@@ -56,6 +56,18 @@ class NaviampConnectLinkTest {
         ).forEach { assertEquals(NaviampConnectLinkParse.Invalid, parseNaviampConnectLink(it), it) }
     }
 
+    @Test fun onlyTheExactConnectLocationIsAccepted() {
+        val fragment = offer.toUri().substringAfter("?")
+        listOf(
+            "naviamp://connectivity?$fragment",
+            "naviamp://connect.example.com?$fragment",
+            "naviamp://connect/pair?$fragment",
+            "naviamp://evil@connect?$fragment",
+            "naviampx://connect?$fragment",
+        ).forEach { assertEquals(NaviampConnectLinkParse.Invalid, parseNaviampConnectLink(it), it) }
+        assertIs<NaviampConnectLinkParse.Offer>(parseNaviampConnectLink("NAVIAMP://CONNECT/?$fragment"))
+    }
+
     @Test fun aLinkFromANewerReleaseIsReportedAsSuch() {
         val newer = offer.toUri().replace("?v=1#", "?v=2#")
         assertEquals(NaviampConnectLinkParse.UnsupportedVersion, parseNaviampConnectLink(newer))

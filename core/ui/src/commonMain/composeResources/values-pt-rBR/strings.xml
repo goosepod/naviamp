@@ -1444,6 +1444,8 @@
     <string name="connect_status_some_accounts_need_attention">Algumas contas não foram copiadas.</string>
     <string name="connect_status_no_accounts_to_copy">%1$s não tem contas para copiar.</string>
     <string name="connect_status_account_copy_failed">Não foi possível copiar suas contas. Tente novamente.</string>
+    <string name="connect_link_confirm_title">Conectar a %1$s?</string>
+    <string name="connect_link_confirm_body">Um link abriu o Naviamp para conectar a %1$s. Continue apenas se esse dispositivo for seu e estiver exibindo um código do Naviamp agora.</string>
     <string name="connect_status_qr_not_recognized">Esse QR code não é um código de conexão do Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Esse QR code precisa de uma versão mais recente do Naviamp. Atualize este dispositivo ou digite o código.</string>
     <string name="connect_status_qr_is_this_device">Esse QR code é deste dispositivo. Escaneie o código exibido no outro dispositivo.</string>

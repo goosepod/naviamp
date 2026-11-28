@@ -716,6 +716,8 @@
     <string name="connect_status_some_accounts_need_attention">部分账户未复制。</string>
     <string name="connect_status_no_accounts_to_copy">%1$s 没有可复制的账户。</string>
     <string name="connect_status_account_copy_failed">无法复制你的账户。请重试。</string>
+    <string name="connect_link_confirm_title">连接到 %1$s？</string>
+    <string name="connect_link_confirm_body">一个链接打开了 Naviamp 以连接到 %1$s。只有当该设备属于你并且现在正显示 Naviamp 代码时才继续。</string>
     <string name="connect_status_qr_not_recognized">这个二维码不是 Naviamp 连接码。</string>
     <string name="connect_status_qr_needs_newer_version">这个二维码需要更新版本的 Naviamp。请更新此设备，或改为输入代码。</string>
     <string name="connect_status_qr_is_this_device">这个二维码属于此设备。请扫描另一台设备上显示的代码。</string>

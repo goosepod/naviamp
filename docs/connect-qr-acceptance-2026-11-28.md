@@ -24,6 +24,15 @@ scan (see Notes).
 | Camera permission denied | Pass: "Camera access is off. Type the code instead…"; typing the TV's code connects |
 | Manifest | Pass: every camera feature is `required="false"` (TVs stay eligible); the library's unused capture activity is removed |
 
+### After review fixes
+
+| Scenario | Result |
+|---|---|
+| Open a TV link from outside the app | Pass: "Connect to onn 4K Pro Streaming Device?" appears first; Cancel connects nothing and the TV keeps the same code |
+| Confirm the link | Pass: connects and opens the post-connect sheet |
+| Cold start of the phone app from the link, confirm, then recreate the activity (dark-mode change) | Pass: the used link is not replayed and no false failure appears |
+| TV Settings → Devices with the code shown | Pass: the row says "scan this QR code or enter the code" next to the QR |
+
 ## Notes
 
 - **Found and fixed (predates #715):** connecting as a controller, including a background trusted

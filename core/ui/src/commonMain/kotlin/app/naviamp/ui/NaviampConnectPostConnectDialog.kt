@@ -196,6 +196,34 @@ internal fun shouldShowConnectCredentialPrompt(connect: NaviampConnectSettingsUi
     connect.needsProvisioningCredential && connect.postConnect == null
 
 @Composable
+internal fun NaviampConnectLinkConfirmationDialog(
+    deviceName: String,
+    colors: NaviampColors,
+    actions: NaviampConnectSettingsActions,
+) {
+    NaviampAlertDialog(
+        onDismissRequest = actions.onDismissLinkStatus,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(Res.string.connect_link_confirm_title, deviceName), color = colors.primaryText,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text(stringResource(Res.string.connect_link_confirm_body, deviceName), color = colors.secondaryText)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = actions.onConfirmConnectLink, modifier = Modifier.testTag("connect-link-confirm")) {
+                Text(stringResource(Res.string.common_connect))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = actions.onDismissLinkStatus, modifier = Modifier.testTag("connect-link-cancel")) {
+                Text(stringResource(Res.string.common_cancel))
+            }
+        },
+    )
+}
+
+@Composable
 internal fun NaviampConnectLinkStatusDialog(
     status: NaviampConnectStatusMessage,
     busy: Boolean,

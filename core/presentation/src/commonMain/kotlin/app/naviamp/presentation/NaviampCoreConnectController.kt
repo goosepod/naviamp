@@ -206,6 +206,8 @@ class NaviampCoreConnectController(
     private var linkHosts: List<String> = emptyList()
     /** A link opened from outside the app shows its progress and outcome app-wide until dismissed. */
     private var linkStatusVisible = false
+    /** A link from outside the app, waiting for the user to confirm the device it names. */
+    private var pendingLinkConfirmation: app.naviamp.domain.connect.NaviampConnectLinkOffer? = null
     /** Failed code attempts while the panel stays open; each failure rotates the code. */
     private var codeFailures = 0
     private var codeRetryJob: Job? = null
@@ -374,7 +376,8 @@ class NaviampCoreConnectController(
         onTargetSelected = ::selectTarget,
         onManualEndpointSelected = ::selectManualEndpoint,
         onConnectLinkScanned = { link -> openConnectLink(link) },
-        onDismissLinkStatus = { linkStatusVisible = false; publish() },
+        onDismissLinkStatus = ::dismissLinkStatus,
+        onConfirmConnectLink = ::confirmConnectLink,
         onManualTrustedEndpointSelected = ::reconnectTrustedDeviceAtAddress,
         onTrustedDeviceSelected = ::reconnectTrustedDevice,
         onPlaybackDeviceSelected = ::selectPlaybackDevice,
@@ -2810,12 +2813,15 @@ class NaviampCoreConnectController(
 
     /**
      * A scanned QR code or an opened `naviamp://connect` link (#715). It connects to the device that
-     * showed it with no typing, then continues into the same post-connect sheet as a code.
+     * showed it with no typing, then continues into the same post-connect sheet as a code. Another app
+     * can hand Naviamp a link, so a link from outside the app connects nothing and trusts no one until
+     * the user confirms the device it names.
      */
     fun openConnectLink(text: String, fromOutsideApp: Boolean = false) {
         if (!canControl) return
         if (codePairingInFlight) return
         linkStatusVisible = fromOutsideApp
+        pendingLinkConfirmation = null
         val offer = when (val parsed = app.naviamp.domain.connect.parseNaviampConnectLink(text)) {
             is app.naviamp.domain.connect.NaviampConnectLinkParse.Offer -> parsed.offer
             app.naviamp.domain.connect.NaviampConnectLinkParse.UnsupportedVersion -> {
@@ -2829,16 +2835,40 @@ class NaviampCoreConnectController(
                 return
             }
         }
+        if (identityState.value !is IdentityState.Ready) {
+            withIdentity { openConnectLink(text, fromOutsideApp) }
+            return
+        }
         val ownFingerprint = (identityState.value as? IdentityState.Ready)?.identity?.identityFingerprint
         if (offer.identityFingerprint == ownFingerprint) {
             report(NaviampConnectStatusText.QrIsThisDevice)
             publish()
             return
         }
-        if (identityState.value !is IdentityState.Ready) {
-            withIdentity { openConnectLink(text, fromOutsideApp) }
+        if (fromOutsideApp) {
+            pendingLinkConfirmation = offer
+            publish()
             return
         }
+        connectWithLink(offer)
+    }
+
+    /** The user confirmed the device an outside link named; only now does pairing start. */
+    private fun confirmConnectLink() {
+        val offer = pendingLinkConfirmation ?: return
+        pendingLinkConfirmation = null
+        connectWithLink(offer)
+    }
+
+    /** Dismissing the confirmation or the result leaves nothing connected and nothing trusted. */
+    private fun dismissLinkStatus() {
+        pendingLinkConfirmation = null
+        linkStatusVisible = false
+        publish()
+    }
+
+    private fun connectWithLink(offer: app.naviamp.domain.connect.NaviampConnectLinkOffer) {
+        if (!canControl || codePairingInFlight) return
         suspendAutomaticReconnectForManualPairing()
         codeTargetWaitJob?.cancel()
         codeTargetWaitJob = null
@@ -2854,8 +2884,11 @@ class NaviampCoreConnectController(
             fun discoveredWithIdentity() = discovery?.state?.value?.targets.orEmpty()
                 .firstOrNull { it.advertisement.identityFingerprint == offer.identityFingerprint }
             var discovered = discoveredWithIdentity()
+            // Discovery started only for this attempt is released when the attempt ends.
+            var temporaryDiscovery = false
             if (discovered == null && offer.hosts.isEmpty()) {
                 discovery?.let { controller ->
+                    temporaryDiscovery = !connectScreenVisible
                     controller.start()
                     discovered = withTimeoutOrNull(CodeTargetWaitMillis) {
                         controller.state.first { state ->
@@ -2874,44 +2907,57 @@ class NaviampCoreConnectController(
             )
             var result: NaviampConnectPairingRuntimeResult =
                 NaviampConnectPairingRuntimeResult.Failed(NaviampConnectErrorCode.TargetUnavailable)
-            for (address in addresses) {
-                val attempt = try {
-                    awaitNaviampConnectSocketOperation(
-                        scope = controllerScope,
-                        timeoutMillis = services.pairingHandshakeTimeoutMillis,
-                        close = { activeManualPairingConnection?.close() },
-                    ) {
-                        runtime.pairWithLink(address, offer, services.nowEpochMillis(), services.newOpaqueId(),
-                            onConnectionOpened = { activeManualPairingConnection = it })
-                    }.also { activeManualPairingConnection = null }
-                } catch (_: Exception) {
-                    null
+            var pairedAddress: String? = null
+            try {
+                for (address in addresses) {
+                    val attempt = try {
+                        awaitNaviampConnectSocketOperation(
+                            scope = controllerScope,
+                            timeoutMillis = services.pairingHandshakeTimeoutMillis,
+                            close = { activeManualPairingConnection?.close() },
+                        ) {
+                            runtime.pairWithLink(address, offer, services.nowEpochMillis(), services.newOpaqueId(),
+                                onConnectionOpened = { activeManualPairingConnection = it })
+                        }.also { activeManualPairingConnection = null }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (attempt != null) result = attempt
+                    if (attempt is NaviampConnectPairingRuntimeResult.Paired) {
+                        pairedAddress = address
+                        break
+                    }
+                    // Only an unreachable address moves on; a device that answered has decided.
+                    if (attempt is NaviampConnectPairingRuntimeResult.Failed &&
+                        attempt.stage != app.naviamp.app.NaviampConnectPairingFailureStage.TransportConnect
+                    ) break
                 }
-                if (attempt != null) result = attempt
-                // Only an unreachable address moves on; a device that answered has decided.
-                if (attempt is NaviampConnectPairingRuntimeResult.Paired ||
-                    attempt is NaviampConnectPairingRuntimeResult.Failed &&
-                    attempt.stage != app.naviamp.app.NaviampConnectPairingFailureStage.TransportConnect
-                ) break
-            }
-            activeManualPairingConnection = null
-            if (result is NaviampConnectPairingRuntimeResult.Paired && selectedTarget == null) {
-                val endpoint = app.naviamp.domain.connect.NaviampConnectManualEndpoint(addresses.first(), offer.port)
-                selectedTarget = result.trust.toManualTarget(endpoint, result.session.protocolVersion, services.nowEpochMillis())
-            }
-            codePairingInFlight = false
-            // Success continues in the post-connect sheet, which is shown app-wide.
-            if (result is NaviampConnectPairingRuntimeResult.Paired) linkStatusVisible = false
-            finishPairing(result, localRole = NaviampConnectDeviceRole.Controller)
-            (result as? NaviampConnectPairingRuntimeResult.Failed)?.let { failed ->
-                if (selectedTarget === discovered) selectedTarget = null
-                report(when {
-                    failed.code == NaviampConnectErrorCode.PairingExpired -> NaviampConnectStatusText.QrNoLongerShown
-                    failed.code == NaviampConnectErrorCode.RateLimited -> NaviampConnectStatusText.TooManyAttempts
-                    failed.stage == app.naviamp.app.NaviampConnectPairingFailureStage.TransportConnect ||
-                        failed.code == NaviampConnectErrorCode.TargetUnavailable -> NaviampConnectStatusText.QrDeviceNotFound
-                    else -> NaviampConnectStatusText.QrNotVerified
-                }, offer.displayName)
+                activeManualPairingConnection = null
+                val paired = result as? NaviampConnectPairingRuntimeResult.Paired
+                if (paired != null && selectedTarget?.addresses?.contains(pairedAddress) != true) {
+                    // Trusted reconnect starts from the address that worked, not one that already failed.
+                    val endpoint = app.naviamp.domain.connect.NaviampConnectManualEndpoint(checkNotNull(pairedAddress), offer.port)
+                    selectedTarget = paired.trust.toManualTarget(endpoint, paired.session.protocolVersion, services.nowEpochMillis())
+                }
+                codePairingInFlight = false
+                finishPairing(result, localRole = NaviampConnectDeviceRole.Controller)
+                // The link dialog gives way to the post-connect sheet only once the session has opened;
+                // a session that never starts keeps the dialog with its failure.
+                if (postConnectOpen) linkStatusVisible = false
+                (result as? NaviampConnectPairingRuntimeResult.Failed)?.let { failed ->
+                    if (selectedTarget === discovered) selectedTarget = null
+                    report(when {
+                        failed.code == NaviampConnectErrorCode.PairingExpired -> NaviampConnectStatusText.QrNoLongerShown
+                        failed.code == NaviampConnectErrorCode.RateLimited -> NaviampConnectStatusText.TooManyAttempts
+                        failed.stage == app.naviamp.app.NaviampConnectPairingFailureStage.TransportConnect ||
+                            failed.code == NaviampConnectErrorCode.TargetUnavailable -> NaviampConnectStatusText.QrDeviceNotFound
+                        else -> NaviampConnectStatusText.QrNotVerified
+                    }, offer.displayName)
+                }
+            } finally {
+                if (temporaryDiscovery && !connectScreenVisible && pendingTrustedDeviceId == null &&
+                    reconnectJob?.isActive != true
+                ) discovery?.stop()
                 publish()
             }
         }.invokeOnCompletion {
@@ -2968,7 +3014,8 @@ class NaviampCoreConnectController(
                     },
                     listeningPort = listener?.port,
                     pairingLink = pairingLink(),
-                    linkStatus = statusMessage?.takeIf { linkStatusVisible },
+                    linkStatus = statusMessage?.takeIf { linkStatusVisible && pendingLinkConfirmation == null },
+                    linkConfirmationDeviceName = pendingLinkConfirmation?.displayName,
                     enteredPairingCode = enteredCode,
                     connectScreenVisible = connectScreenVisible,
                     codeEntryBusy = codePairingInFlight,

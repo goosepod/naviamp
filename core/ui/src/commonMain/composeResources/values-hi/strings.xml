@@ -719,6 +719,8 @@
     <string name="connect_status_some_accounts_need_attention">कुछ खाते कॉपी नहीं हुए।</string>
     <string name="connect_status_no_accounts_to_copy">%1$s पर कॉपी करने के लिए कोई खाता नहीं है।</string>
     <string name="connect_status_account_copy_failed">आपके खाते कॉपी नहीं हो सके। फिर से कोशिश करें।</string>
+    <string name="connect_link_confirm_title">%1$s से कनेक्ट करें?</string>
+    <string name="connect_link_confirm_body">एक लिंक ने %1$s से कनेक्ट करने के लिए Naviamp खोला है। तभी जारी रखें जब वह डिवाइस आपका हो और अभी Naviamp कोड दिखा रहा हो।</string>
     <string name="connect_status_qr_not_recognized">यह QR कोड Naviamp कनेक्ट कोड नहीं है।</string>
     <string name="connect_status_qr_needs_newer_version">इस QR कोड के लिए Naviamp का नया संस्करण चाहिए। इस डिवाइस को अपडेट करें या इसके बजाय कोड दर्ज करें।</string>
     <string name="connect_status_qr_is_this_device">यह QR कोड इसी डिवाइस का है। दूसरे डिवाइस पर दिखाया गया कोड स्कैन करें।</string>

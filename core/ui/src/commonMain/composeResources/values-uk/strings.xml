@@ -725,6 +725,8 @@
     <string name="connect_status_some_accounts_need_attention">Деякі облікові записи не скопійовано.</string>
     <string name="connect_status_no_accounts_to_copy">На %1$s немає облікових записів для копіювання.</string>
     <string name="connect_status_account_copy_failed">Не вдалося скопіювати ваші облікові записи. Спробуйте ще раз.</string>
+    <string name="connect_link_confirm_title">Підключитися до %1$s?</string>
+    <string name="connect_link_confirm_body">Посилання відкрило Naviamp для підключення до %1$s. Продовжуйте, лише якщо це ваш пристрій і на ньому зараз показано код Naviamp.</string>
     <string name="connect_status_qr_not_recognized">Цей QR-код не є кодом підключення Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Для цього QR-коду потрібна новіша версія Naviamp. Оновіть цей пристрій або введіть код.</string>
     <string name="connect_status_qr_is_this_device">Цей QR-код належить цьому пристрою. Відскануйте код на іншому пристрої.</string>

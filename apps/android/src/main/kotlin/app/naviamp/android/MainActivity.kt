@@ -45,7 +45,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleIntent(intent)
+        // A recreated activity still carries its launch intent; its Connect link was already used.
+        handleIntent(intent, acceptConnectLink = savedInstanceState == null)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -111,14 +112,14 @@ class MainActivity : FragmentActivity() {
         handleIntent(intent)
     }
 
-    private fun handleIntent(intent: Intent?) {
+    private fun handleIntent(intent: Intent?, acceptConnectLink: Boolean = true) {
         if (intent?.getBooleanExtra(IntentExtraOpenNowPlaying, false) == true) {
             openNowPlayingRequest += 1
         }
         // A naviamp://connect link is handed to shared Connect; it is never a settings document.
         val data = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "naviamp") {
-            connectLinkRequest = data.toString()
+            if (acceptConnectLink) connectLinkRequest = data.toString()
             return
         }
         settingsDocumentUri(intent)?.let { settingsImportRequest = it.toString() }

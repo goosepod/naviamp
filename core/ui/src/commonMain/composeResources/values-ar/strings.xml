@@ -731,6 +731,8 @@
     <string name="connect_status_some_accounts_need_attention">لم يتم نسخ بعض الحسابات.</string>
     <string name="connect_status_no_accounts_to_copy">لا توجد حسابات لنسخها على %1$s.</string>
     <string name="connect_status_account_copy_failed">تعذّر نسخ حساباتك. حاول مرة أخرى.</string>
+    <string name="connect_link_confirm_title">هل تريد الاتصال بـ %1$s؟</string>
+    <string name="connect_link_confirm_body">فتح رابط Naviamp للاتصال بـ %1$s. تابع فقط إذا كان هذا الجهاز ملكك ويعرض رمز Naviamp الآن.</string>
     <string name="connect_status_qr_not_recognized">رمز QR هذا ليس رمز اتصال من Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">يحتاج رمز QR هذا إلى إصدار أحدث من Naviamp. حدّث هذا الجهاز أو أدخل الرمز بدلاً من ذلك.</string>
     <string name="connect_status_qr_is_this_device">رمز QR هذا خاص بهذا الجهاز. امسح الرمز المعروض على الجهاز الآخر.</string>

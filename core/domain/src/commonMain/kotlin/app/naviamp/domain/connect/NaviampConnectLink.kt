@@ -76,12 +76,19 @@ fun naviampConnectLinkSecret(randomBytes: ByteArray): String {
 
 fun parseNaviampConnectLink(text: String): NaviampConnectLinkParse {
     val value = text.trim()
-    if (value.length > MaxLinkCharacters || !value.startsWith("naviamp://connect", ignoreCase = true)) {
-        return NaviampConnectLinkParse.Invalid
-    }
+    if (value.length > MaxLinkCharacters) return NaviampConnectLinkParse.Invalid
     val fragmentStart = value.indexOf('#')
     if (fragmentStart < 0) return NaviampConnectLinkParse.Invalid
-    val query = value.substring(0, fragmentStart).substringAfter('?', "")
+    val beforeFragment = value.substring(0, fragmentStart)
+    val queryStart = beforeFragment.indexOf('?')
+    // The whole scheme and authority must match: naviamp://connectivity or a path is not this link.
+    val location = if (queryStart < 0) beforeFragment else beforeFragment.substring(0, queryStart)
+    if (!location.equals(NaviampConnectLinkLocation, ignoreCase = true) &&
+        !location.equals("$NaviampConnectLinkLocation/", ignoreCase = true)
+    ) {
+        return NaviampConnectLinkParse.Invalid
+    }
+    val query = if (queryStart < 0) "" else beforeFragment.substring(queryStart + 1)
     val version = query.split('&').firstNotNullOfOrNull { part ->
         part.takeIf { it.startsWith("v=") }?.removePrefix("v=")?.toIntOrNull()
     } ?: return NaviampConnectLinkParse.Invalid
@@ -115,6 +122,7 @@ fun parseNaviampConnectLink(text: String): NaviampConnectLinkParse {
 }
 
 private const val MaxLinkCharacters = 2_048
+private const val NaviampConnectLinkLocation = "naviamp://connect"
 
 private val UrlSafeNoPadding = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 

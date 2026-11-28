@@ -725,6 +725,8 @@
     <string name="connect_status_some_accounts_need_attention">Некоторые аккаунты не скопированы.</string>
     <string name="connect_status_no_accounts_to_copy">На %1$s нет аккаунтов для копирования.</string>
     <string name="connect_status_account_copy_failed">Не удалось скопировать ваши аккаунты. Повторите попытку.</string>
+    <string name="connect_link_confirm_title">Подключиться к %1$s?</string>
+    <string name="connect_link_confirm_body">Ссылка открыла Naviamp для подключения к %1$s. Продолжайте, только если это ваше устройство и на нём сейчас показан код Naviamp.</string>
     <string name="connect_status_qr_not_recognized">Этот QR-код не является кодом подключения Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Для этого QR-кода нужна более новая версия Naviamp. Обновите это устройство или введите код.</string>
     <string name="connect_status_qr_is_this_device">Этот QR-код принадлежит этому устройству. Отсканируйте код на другом устройстве.</string>

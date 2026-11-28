@@ -120,9 +120,113 @@ class NaviampCoreConnectQrTest {
             runCurrent()
             phone.openConnectLink(assertNotNull(tv.state.value.shell.connect.pairingLink))
             runCurrent()
+            assertEquals(Tv, phone.state.value.shell.connect.linkConfirmationDeviceName)
+            phone.actions.shell.connectActions!!.onConfirmConnectLink()
+            runCurrent()
             assertEquals(Tv, phone.state.value.shell.connect.connectedTargetName)
             assertNull(phone.state.value.shell.connect.linkStatus, "Success continues in the post-connect sheet")
             assertNotNull(phone.state.value.shell.connect.postConnect)
+        } finally { phone.close(); tv.close() }
+    }
+
+    @Test
+    fun aLinkFromAnotherAppConnectsNothingUntilTheUserConfirms() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", Tv, network, preTrusted = false, configure = realCrypto)
+        val tv = connectPeer(Tv, "phone", network, preTrusted = false, configure = realCrypto)
+        try {
+            tv.actions.shell.connectActions!!.onStartPairingMode()
+            runCurrent()
+            val link = assertNotNull(tv.state.value.shell.connect.pairingLink)
+            phone.openConnectLink(link)
+            runCurrent()
+            assertEquals(Tv, phone.state.value.shell.connect.linkConfirmationDeviceName)
+            assertNull(phone.state.value.shell.connect.linkStatus, "The confirmation replaces any status")
+            assertEquals(0, network.connectCount, "Nothing is contacted before the user agrees")
+            phone.actions.shell.connectActions!!.onDismissLinkStatus()
+            runCurrent()
+            assertNull(phone.state.value.shell.connect.linkConfirmationDeviceName)
+            assertEquals(0, network.connectCount)
+            assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty(), "Cancelling trusts no one")
+            assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
+            assertEquals(link, tv.state.value.shell.connect.pairingLink, "The TV's offer is untouched")
+        } finally { phone.close(); tv.close() }
+    }
+
+    @Test
+    fun theAddressThatPairedIsTheOneSavedForReconnect() = runTest {
+        val network = ConnectTestNetwork()
+        val tvFingerprint = "b2".repeat(32)
+        var phoneTrust: app.naviamp.app.NaviampConnectTrustRepository? = null
+        val phone = connectPeer("phone", "tv", network, preTrusted = false,
+            configure = { phoneTrust = it.trust; realCrypto(it).copy(discovery = null) })
+        val tv = connectPeer("tv", "phone", network, preTrusted = false, configure = {
+            realCrypto(it).copy(identity = object : app.naviamp.app.NaviampConnectDeviceIdentityEffect {
+                override fun loadOrCreate() = app.naviamp.app.NaviampConnectDeviceIdentity("tv", tvFingerprint, tvFingerprint)
+                override fun sign(payload: ByteArray) = payload.copyOf()
+            })
+        })
+        try {
+            tv.actions.shell.connectActions!!.onStartPairingMode()
+            runCurrent()
+            // Without discovery the QR's hosts are all there is; the first one does not answer.
+            val link = assertNotNull(tv.state.value.shell.connect.pairingLink)
+            val parsed = (app.naviamp.domain.connect.parseNaviampConnectLink(link) as
+                app.naviamp.domain.connect.NaviampConnectLinkParse.Offer).offer
+            val twoHosts = app.naviamp.domain.connect.NaviampConnectLinkOffer(parsed.displayName,
+                listOf("unreachable.example", "tv"), parsed.port, parsed.identityFingerprint, parsed.offerId, parsed.secret)
+            phone.actions.shell.connectActions!!.onConnectLinkScanned(twoHosts.toUri())
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            assertEquals(listOf("tv"), assertNotNull(phoneTrust).load().single().lastKnownEndpoint?.addresses,
+                "Reconnect starts from the address that worked")
+        } finally { phone.close(); tv.close() }
+    }
+
+    @Test
+    fun discoveryStartedForALinkIsReleasedWhenTheAttemptEnds() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", Tv, network, preTrusted = false, configure = realCrypto)
+        try {
+            // No hosts in the link and nothing on the network: the brief search ends with no device.
+            val nobody = app.naviamp.domain.connect.NaviampConnectLinkOffer("Den", emptyList(), 4_000, "c3".repeat(32),
+                "offer-1", naviampConnectLinkSecret(ByteArray(16) { 3 })).toUri()
+            phone.openConnectLink(nobody)
+            runCurrent()
+            phone.actions.shell.connectActions!!.onConfirmConnectLink()
+            runCurrent()
+            assertTrue(network.discoveryListeners > 0, "The link looks for the device it names")
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(NaviampConnectStatusText.QrDeviceNotFound, phone.state.value.shell.connect.linkStatus?.text)
+            assertEquals(0, network.discoveryListeners, "The search stops with the attempt")
+        } finally { phone.close() }
+    }
+
+    @Test
+    fun anOutsideLinkKeepsItsDialogWhenTheSessionNeverStarts() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", Tv, network, preTrusted = false,
+            configure = { realCrypto(it).copy(pairingHandshakeTimeoutMillis = 1_000L) })
+        // Authentication completes (the TV saves its trust), then the TV stops answering before Welcome.
+        val tv = connectPeer(Tv, "phone", network, preTrusted = false, configure = { realCrypto(it).copy(
+            trust = app.naviamp.app.NaviampConnectTrustRepository(app.naviamp.app.NaviampConnectTrustStorageEffect {
+                network.silenced += Tv
+            }),
+        ) })
+        try {
+            tv.actions.shell.connectActions!!.onStartPairingMode()
+            runCurrent()
+            phone.openConnectLink(assertNotNull(tv.state.value.shell.connect.pairingLink))
+            runCurrent()
+            phone.actions.shell.connectActions!!.onConfirmConnectLink()
+            runCurrent()
+            advanceTimeBy(1_001L)
+            runCurrent()
+            val connect = phone.state.value.shell.connect
+            assertNull(connect.postConnect)
+            assertEquals(NaviampConnectStatusText.ThePairedDeviceDidNotStartACompatibleControlSession, connect.linkStatus?.text,
+                "The person who came from the camera sees why nothing happened")
         } finally { phone.close(); tv.close() }
     }
 

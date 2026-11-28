@@ -716,6 +716,8 @@
     <string name="connect_status_some_accounts_need_attention">일부 계정은 복사되지 않았습니다.</string>
     <string name="connect_status_no_accounts_to_copy">%1$s에 복사할 계정이 없습니다.</string>
     <string name="connect_status_account_copy_failed">계정을 복사할 수 없습니다. 다시 시도하세요.</string>
+    <string name="connect_link_confirm_title">%1$s에 연결할까요?</string>
+    <string name="connect_link_confirm_body">링크가 %1$s에 연결하도록 Naviamp를 열었습니다. 해당 기기가 본인의 기기이고 지금 Naviamp 코드를 표시하고 있는 경우에만 계속하세요.</string>
     <string name="connect_status_qr_not_recognized">이 QR 코드는 Naviamp 연결 코드가 아닙니다.</string>
     <string name="connect_status_qr_needs_newer_version">이 QR 코드를 사용하려면 최신 버전의 Naviamp가 필요합니다. 이 기기를 업데이트하거나 코드를 입력하세요.</string>
     <string name="connect_status_qr_is_this_device">이 QR 코드는 이 기기의 코드입니다. 다른 기기에 표시된 코드를 스캔하세요.</string>

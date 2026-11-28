@@ -195,6 +195,8 @@ internal class ConnectTestNetwork {
     val silenced = mutableSetOf<String>()
     var connectCount = 0
         private set
+    /** Discovery sessions currently running on any peer. */
+    val discoveryListeners: Int get() = discoveries.size
 
     fun disconnect() { connections.toList().forEach { it.close() }; connections.clear() }
     fun transport(id: String) = object : NaviampConnectTransportFactory {

@@ -719,6 +719,8 @@
     <string name="connect_status_some_accounts_need_attention">Bazı hesaplar kopyalanmadı.</string>
     <string name="connect_status_no_accounts_to_copy">%1$s cihazında kopyalanacak hesap yok.</string>
     <string name="connect_status_account_copy_failed">Hesaplarınız kopyalanamadı. Tekrar deneyin.</string>
+    <string name="connect_link_confirm_title">%1$s cihazına bağlanılsın mı?</string>
+    <string name="connect_link_confirm_body">Bir bağlantı, %1$s cihazına bağlanmak için Naviamp'ı açtı. Yalnızca bu cihaz sizinse ve şu anda bir Naviamp kodu gösteriyorsa devam edin.</string>
     <string name="connect_status_qr_not_recognized">Bu QR kodu bir Naviamp bağlantı kodu değil.</string>
     <string name="connect_status_qr_needs_newer_version">Bu QR kodu için daha yeni bir Naviamp sürümü gerekiyor. Bu cihazı güncelleyin veya kodu girin.</string>
     <string name="connect_status_qr_is_this_device">Bu QR kodu bu cihaza ait. Diğer cihazda gösterilen kodu tarayın.</string>

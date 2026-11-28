@@ -155,6 +155,8 @@ data class NaviampConnectSettingsUi(
      * (#715); shown app-wide because the user is not on the Connect screen.
      */
     val linkStatus: NaviampConnectStatusMessage? = null,
+    /** A link from outside the app names this device; nothing connects until the user confirms. */
+    val linkConfirmationDeviceName: String? = null,
     val manualEndpointAwaitingCode: Boolean = false,
 ) {
     val remoteOutputSelected: Boolean
@@ -199,6 +201,7 @@ data class NaviampConnectSettingsActions(
     /** A scanned QR code's text (#715); the shared controller validates it. */
     val onConnectLinkScanned: (String) -> Unit = {},
     val onDismissLinkStatus: () -> Unit = {},
+    val onConfirmConnectLink: () -> Unit = {},
     val onManualTrustedEndpointSelected: (NaviampConnectTrustedDeviceUi, String) -> Unit = { _, _ -> },
     val onConnectScreenVisibilityChanged: (Boolean) -> Unit = {},
     val onPostConnectSignInChanged: (Boolean) -> Unit = {},

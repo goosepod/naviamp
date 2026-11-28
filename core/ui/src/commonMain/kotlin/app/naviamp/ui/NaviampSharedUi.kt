@@ -450,6 +450,9 @@ private fun NaviampSharedAppShellContent(
                 NaviampConnectPostConnectDialog(postConnect, colors, uiState.connect, actions)
             }
         }
+        uiState.connect.linkConfirmationDeviceName?.let { deviceName ->
+            connectActions?.let { actions -> NaviampConnectLinkConfirmationDialog(deviceName, colors, actions) }
+        }
         uiState.connect.linkStatus?.takeIf { uiState.connect.postConnect == null }?.let { status ->
             connectActions?.let { actions ->
                 NaviampConnectLinkStatusDialog(status, uiState.connect.codeEntryBusy, colors, actions)

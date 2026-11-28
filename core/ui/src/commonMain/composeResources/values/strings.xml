@@ -885,6 +885,8 @@
     <string name="connect_scan_qr_instructions">Point the camera at the QR code on the other device.</string>
     <string name="connect_camera_denied">Camera access is off. Type the code instead, or allow the camera in system settings.</string>
     <string name="connect_qr_description">QR code for connecting to %1$s</string>
+    <string name="connect_link_confirm_title">Connect to %1$s?</string>
+    <string name="connect_link_confirm_body">A link opened Naviamp to connect to %1$s. Continue only if that device is yours and is showing a Naviamp code right now.</string>
     <string name="connect_show_code_or_scan_instructions">On your other device, open Naviamp → Settings → Devices → Connect a device, then scan this QR code or enter the code.</string>
     <string name="connect_post_sign_in_from">Sign this device in with accounts from %1$s</string>
     <string name="connect_post_choose">Choose accounts and settings</string>
