@@ -601,6 +601,95 @@ class NaviampCoreConnectControllerTest {
         controller.close()
     }
 
+    private fun lastOutputController(
+        trust: NaviampConnectTrustRepository,
+        discovery: RecordingDiscoveryEffect,
+        store: NaviampCoreStateStore,
+    ): NaviampCoreConnectController {
+        val credentials = app.naviamp.app.NaviampConnectSessionCredentialRepository(
+            object : app.naviamp.app.NaviampConnectSessionCredentialStorageEffect {
+                override fun read(peerDeviceId: String) = byteArrayOf(1, 2, 3)
+                override fun write(peerDeviceId: String, value: ByteArray) {}
+                override fun remove(peerDeviceId: String) {}
+                override fun contains(peerDeviceId: String) = true
+            },
+        )
+        return NaviampCoreConnectController(
+            scope = CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            stateStore = store,
+            services = NaviampCoreConnectServices(
+                networkDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+                deviceCapabilities = setOf(NaviampConnectDeviceCapability.ControlPlayback),
+                displayName = "Pixel",
+                identity = FakeIdentity,
+                identityVerifier = FakeIdentityVerifier,
+                transport = UnusedTransportFactory,
+                pake = UnusedPakeFactory,
+                cipher = UnusedCipherFactory,
+                trust = trust,
+                credentials = credentials,
+                discovery = discovery,
+                newOpaqueId = { "unused" },
+                newPairingCode = { "123456" },
+                nowEpochMillis = { 1_000L },
+            ),
+        )
+    }
+
+    @Test
+    fun rememberedOutputIsSuggestedButNeverConnectsAtLaunch() {
+        var storedTrust: String? = null
+        val storage = object : NaviampConnectTrustStorageEffect {
+            override fun read() = storedTrust
+            override fun write(value: String) { storedTrust = value }
+        }
+        val trust = NaviampConnectTrustRepository(storage)
+        val target = NaviampConnectDevice("tv", "Living Room TV", NaviampConnectDeviceRole.Target)
+        trust.upsert(NaviampConnectTrustRecord("trusted-tv", target, "fingerprint", "public-key", 1L))
+        val firstStore = NaviampCoreStateStore()
+        val first = lastOutputController(trust, RecordingDiscoveryEffect(), firstStore)
+        assertFalse(firstStore.state.value.shell.connect.trustedDevices.single().lastUsed)
+        first.actions.onPlaybackDeviceSelected("trusted-tv")
+        assertTrue(firstStore.state.value.shell.connect.trustedDevices.single().lastUsed)
+        first.close()
+
+        // A restart: a new controller over the same device-local storage.
+        val discovery = RecordingDiscoveryEffect()
+        val store = NaviampCoreStateStore()
+        val restarted = lastOutputController(NaviampConnectTrustRepository(storage), discovery, store)
+        assertTrue(store.state.value.shell.connect.trustedDevices.single().lastUsed)
+        assertEquals(
+            app.naviamp.ui.NaviampConnectPlaybackDestinationUiStatus.Local,
+            store.state.value.shell.connect.playbackDestinationStatus,
+        )
+        assertEquals(0, discovery.startCount, "A remembered output must not look for the device by itself")
+        restarted.close()
+    }
+
+    @Test
+    fun choosingThisDeviceClearsTheSuggestion() {
+        var storedTrust: String? = null
+        val trust = NaviampConnectTrustRepository(object : NaviampConnectTrustStorageEffect {
+            override fun read() = storedTrust
+            override fun write(value: String) { storedTrust = value }
+        })
+        val target = NaviampConnectDevice("tv", "Living Room TV", NaviampConnectDeviceRole.Target)
+        trust.upsert(NaviampConnectTrustRecord("trusted-tv", target, "fingerprint", "public-key", 1L))
+        val store = NaviampCoreStateStore()
+        val controller = lastOutputController(trust, RecordingDiscoveryEffect(), store)
+        controller.actions.onPlaybackDeviceSelected("trusted-tv")
+        assertEquals("trusted-tv", trust.loadLastOutput())
+
+        controller.actions.onPlaybackDeviceSelected(null)
+
+        assertNull(trust.loadLastOutput())
+        assertFalse(store.state.value.shell.connect.trustedDevices.single().lastUsed)
+        controller.actions.onPlaybackDeviceSelected("trusted-tv")
+        controller.actions.onForgetTrustedDevice("trusted-tv")
+        assertNull(trust.loadLastOutput(), "Forgetting the remembered device clears it")
+        controller.close()
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun automaticTrustedReconnectRetriesWhenTheTvIsDiscoveredBeforeItsListenerIsReady() = runTest {

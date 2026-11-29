@@ -28,6 +28,13 @@ class NaviampConnectTrustRepository(
 
     fun selfName(): String? = loadState().selfName
 
+    /** The trusted device the user last chose to play on; null when This device was chosen or none yet. */
+    fun loadLastOutput(): String? = loadState().lastOutputDeviceId
+
+    fun saveLastOutput(id: String?) {
+        write(loadState().copy(lastOutputDeviceId = id?.takeIf(String::isNotBlank)))
+    }
+
     fun setSelfName(name: String?): String? {
         val normalized = normalizeDeviceName(name)
         write(loadState().copy(selfName = normalized))
@@ -79,6 +86,8 @@ class NaviampConnectTrustRepository(
                 val root = json.parseToJsonElement(value).jsonObject
                 NaviampConnectTrustState(
                     selfName = root["selfName"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
+                    lastOutputDeviceId = (root["lastOutputDeviceId"] as? kotlinx.serialization.json.JsonPrimitive)
+                        ?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank),
                     records = root["records"]?.let {
                         json.decodeFromJsonElement<List<NaviampConnectTrustRecord>>(it)
                     }.orEmpty(),
@@ -91,6 +100,7 @@ class NaviampConnectTrustRepository(
         storage.write(
             buildJsonObject {
                 state.selfName?.let { put("selfName", it) }
+                state.lastOutputDeviceId?.let { put("lastOutputDeviceId", it) }
                 put("records", json.encodeToJsonElement(state.records))
             }.toString(),
         )
@@ -103,6 +113,7 @@ class NaviampConnectTrustRepository(
 
 private data class NaviampConnectTrustState(
     val selfName: String? = null,
+    val lastOutputDeviceId: String? = null,
     val records: List<NaviampConnectTrustRecord> = emptyList(),
 )
 

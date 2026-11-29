@@ -68,6 +68,8 @@ data class NaviampConnectTrustedDeviceUi(
     val presence: NaviampConnectPeerPresenceUi = NaviampConnectPeerPresenceUi.Unknown,
     /** What the device is playing or has paused, when it reports it. */
     val nowPlayingTitle: String? = null,
+    /** The device the user last chose to play on, remembered on this device across restarts. */
+    val lastUsed: Boolean = false,
 )
 
 /** A trusted device's presence as the controlling device sees it, without a control session. */

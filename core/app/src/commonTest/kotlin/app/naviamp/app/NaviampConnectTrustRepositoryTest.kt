@@ -127,6 +127,40 @@ class NaviampConnectTrustRepositoryTest {
         assertEquals("Phone 🎵", repository.selfName())
     }
 
+    @Test
+    fun lastOutputRoundTripsAndOldStoresDecodeAsNone() {
+        var stored: String? = null
+        val storage = object : NaviampConnectTrustStorageEffect {
+            override fun read() = stored
+            override fun write(value: String) { stored = value }
+        }
+        val repository = NaviampConnectTrustRepository(storage)
+        assertNull(repository.loadLastOutput())
+
+        repository.setSelfName("Kitchen tablet")
+        repository.upsert(trust("trust-a", "TV", 10))
+        repository.saveLastOutput("trust-a")
+        assertEquals("trust-a", NaviampConnectTrustRepository(storage).loadLastOutput())
+        assertEquals("Kitchen tablet", repository.selfName())
+        assertEquals(listOf("trust-a"), repository.load().map { it.trustedDeviceId })
+
+        // Every other writer keeps the saved id.
+        repository.upsert(trust("trust-b", "Desktop", 20))
+        repository.setAlias("trust-a", "Living room")
+        repository.setSelfName("Phone")
+        repository.remove("trust-b")
+        assertEquals("trust-a", repository.loadLastOutput())
+
+        repository.saveLastOutput(null)
+        assertNull(NaviampConnectTrustRepository(storage).loadLastOutput())
+        assertEquals("Phone", repository.selfName())
+
+        stored = """{"selfName":"Old","records":[]}"""
+        assertNull(repository.loadLastOutput())
+        stored = Json.encodeToString(listOf(trust("legacy", "Legacy TV", 1)))
+        assertNull(repository.loadLastOutput())
+    }
+
     private fun trust(id: String, name: String, pairedAt: Long) = NaviampConnectTrustRecord(
         trustedDeviceId = id,
         peerDevice = NaviampConnectDevice("device-$id", name, NaviampConnectDeviceRole.Controller),

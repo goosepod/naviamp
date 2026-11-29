@@ -436,6 +436,8 @@ class NaviampCoreConnectController(
     private fun selectPlaybackDevice(trustedDeviceId: String?) {
         notice = null
         retryableRemoteCommands = emptyList()
+        // Only the user's own choice is remembered; automatic reconnects and presence never are.
+        services.trust.saveLastOutput(trustedDeviceId)
         if (trustedDeviceId == null) {
             if (controllerSession != null) stopControlling() else {
                 automaticReconnectSuppressed = true
@@ -616,6 +618,7 @@ class NaviampCoreConnectController(
         connectAgainDeviceIds -= trust.trustedDeviceId
         services.credentials?.remove(trust.peerDevice.deviceId)
         services.trust.remove(trust.trustedDeviceId)
+        if (services.trust.loadLastOutput() == trust.trustedDeviceId) services.trust.saveLastOutput(null)
     }
 
     init {
@@ -3329,6 +3332,7 @@ class NaviampCoreConnectController(
             ?: statusMessage
             ?: remote?.lastError?.let { NaviampConnectStatusMessage(it.code.statusText()) }
         val trusts = services.trust.load()
+        val lastOutputDeviceId = services.trust.loadLastOutput()
         val trustDisplayNames = disambiguateNaviampConnectDeviceNames(trusts.map { it.visibleDisplayName() })
         val destination = playbackDestination.snapshot()
         val remoteDestination = destination as? NaviampConnectPlaybackDestination.Remote
@@ -3463,7 +3467,11 @@ class NaviampCoreConnectController(
                             reconnectAvailable = canControl &&
                                 trust.peerDevice.canActAs(NaviampConnectDeviceRole.Target) &&
                                 services.credentials?.contains(trust.peerDevice.deviceId) == true,
-                        ).copy(presence = peerPresence, nowPlayingTitle = nowPlayingTitle)
+                        ).copy(
+                            presence = peerPresence,
+                            nowPlayingTitle = nowPlayingTitle,
+                            lastUsed = trust.trustedDeviceId == lastOutputDeviceId,
+                        )
                     },
                 ),
             )
