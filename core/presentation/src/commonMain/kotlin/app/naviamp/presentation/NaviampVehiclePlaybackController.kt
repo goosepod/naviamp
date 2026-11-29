@@ -21,7 +21,7 @@ class NaviampVehiclePlaybackController internal constructor(
     private val product: StateFlow<NaviampCoreState>,
     private val bridge: NaviampCoreExternalPlaybackBridge,
     private val execute: suspend (NaviampCoreCommand) -> NaviampCoreCommandResult,
-    private val labels: NaviampVehiclePlaybackLabels,
+    private var labels: NaviampVehiclePlaybackLabels,
     private val timeoutMillis: Long = 30_000,
 ) {
     private val session = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
@@ -77,6 +77,12 @@ class NaviampVehiclePlaybackController internal constructor(
     }
 
     private fun publish() { mutableState.value = project() }
+
+    /** Republishes the buttons in a newly selected language; requests and alerts are unaffected. */
+    internal fun relabel(next: NaviampVehiclePlaybackLabels) {
+        labels = next
+        publish()
+    }
 
     fun select(action: NaviampExternalPlaybackAction, acceptedRevision: Long) {
         publish()

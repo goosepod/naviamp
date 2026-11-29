@@ -1516,4 +1516,9 @@
     <string name="home_menu_shuffle_mix">Tocar mix em ordem aleatória</string>
     <string name="home_menu_view">Ver</string>
     <string name="action_remove_favorite">Remover dos favoritos</string>
+    <string name="external_browse_playlists_subtitle">Playlists salvas</string>
+    <string name="external_browse_recent_tracks_subtitle">Faixas recentes</string>
+    <string name="external_browse_recent_albums_subtitle">Álbuns tocados recentemente</string>
+    <string name="external_browse_now_playing_subtitle">Reprodução atual</string>
+    <string name="external_playback_channel_description">Controles de reprodução</string>
 </resources>

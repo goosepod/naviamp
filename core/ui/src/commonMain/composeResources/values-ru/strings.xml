@@ -797,4 +797,9 @@
     <string name="home_menu_shuffle_mix">Перемешать микс</string>
     <string name="home_menu_view">Открыть</string>
     <string name="action_remove_favorite">Удалить из избранного</string>
+    <string name="external_browse_playlists_subtitle">Сохранённые плейлисты</string>
+    <string name="external_browse_recent_tracks_subtitle">Недавние треки</string>
+    <string name="external_browse_recent_albums_subtitle">Недавно прослушанные альбомы</string>
+    <string name="external_browse_now_playing_subtitle">Текущее воспроизведение</string>
+    <string name="external_playback_channel_description">Управление воспроизведением</string>
 </resources>

@@ -791,4 +791,9 @@
     <string name="home_menu_shuffle_mix">Mix shuffelen</string>
     <string name="home_menu_view">Bekijken</string>
     <string name="action_remove_favorite">Uit favorieten verwijderen</string>
+    <string name="external_browse_playlists_subtitle">Opgeslagen afspeellijsten</string>
+    <string name="external_browse_recent_tracks_subtitle">Recente nummers</string>
+    <string name="external_browse_recent_albums_subtitle">Recent afgespeelde albums</string>
+    <string name="external_browse_now_playing_subtitle">Huidige weergave</string>
+    <string name="external_playback_channel_description">Afspeelbediening</string>
 </resources>

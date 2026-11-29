@@ -803,4 +803,9 @@
     <string name="home_menu_shuffle_mix">تشغيل المزيج عشوائيًا</string>
     <string name="home_menu_view">عرض</string>
     <string name="action_remove_favorite">إزالة من المفضلة</string>
+    <string name="external_browse_playlists_subtitle">قوائم التشغيل المحفوظة</string>
+    <string name="external_browse_recent_tracks_subtitle">المقاطع الأخيرة</string>
+    <string name="external_browse_recent_albums_subtitle">الألبومات التي شُغّلت مؤخرًا</string>
+    <string name="external_browse_now_playing_subtitle">التشغيل الحالي</string>
+    <string name="external_playback_channel_description">عناصر التحكم في التشغيل</string>
 </resources>

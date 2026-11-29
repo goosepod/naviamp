@@ -791,4 +791,9 @@
     <string name="home_menu_shuffle_mix">Karışımı karıştırarak çal</string>
     <string name="home_menu_view">Görüntüle</string>
     <string name="action_remove_favorite">Favorilerden kaldır</string>
+    <string name="external_browse_playlists_subtitle">Kaydedilen çalma listeleri</string>
+    <string name="external_browse_recent_tracks_subtitle">Son parçalar</string>
+    <string name="external_browse_recent_albums_subtitle">Son çalınan albümler</string>
+    <string name="external_browse_now_playing_subtitle">Şu anki çalma</string>
+    <string name="external_playback_channel_description">Çalma denetimleri</string>
 </resources>

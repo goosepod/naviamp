@@ -21,10 +21,16 @@ internal class NaviampVehicleDownloadsAccess(
     private val storage: NaviampCoreDownloadStoragePort,
     private val canPlay: () -> Boolean,
     private val play: (List<Track>, Int, Boolean, NaviampVehicleLibraryReference) -> Boolean,
-    private val libraryLabels: NaviampVehicleLibraryLabels,
-    val labels: NaviampVehicleDownloadsLabels,
+    private var libraryLabels: NaviampVehicleLibraryLabels,
+    labels: NaviampVehicleDownloadsLabels,
     private val downloadedQueue: () -> Boolean = { false },
 ) {
+    var labels: NaviampVehicleDownloadsLabels = labels
+        private set
+    fun relabel(library: NaviampVehicleLibraryLabels, downloads: NaviampVehicleDownloadsLabels) {
+        libraryLabels = library
+        labels = downloads
+    }
     private var snapshotSource: List<Any?>? = null
     private var snapshot: List<Track>? = null
     private var snapshotKnown = false

@@ -894,4 +894,9 @@
     <string name="home_menu_shuffle_mix">Odtwarzaj mix losowo</string>
     <string name="home_menu_view">Wyświetl</string>
     <string name="action_remove_favorite">Usuń z ulubionych</string>
+    <string name="external_browse_playlists_subtitle">Zapisane playlisty</string>
+    <string name="external_browse_recent_tracks_subtitle">Ostatnie utwory</string>
+    <string name="external_browse_recent_albums_subtitle">Ostatnio odtwarzane albumy</string>
+    <string name="external_browse_now_playing_subtitle">Bieżące odtwarzanie</string>
+    <string name="external_playback_channel_description">Sterowanie odtwarzaniem</string>
 </resources>

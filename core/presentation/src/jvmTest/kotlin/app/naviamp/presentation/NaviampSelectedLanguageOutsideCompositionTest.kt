@@ -6,6 +6,16 @@ import app.naviamp.ui.NaviampExternalPlaybackLabels
 import app.naviamp.ui.NaviampExternalTransportLabel
 import app.naviamp.ui.loadNaviampExternalPlaybackLabels
 import app.naviamp.ui.loadNaviampVehiclePlaybackLabels
+import app.naviamp.ui.NaviampAppShellUiState
+import app.naviamp.ui.NaviampHomeScreenUi
+import app.naviamp.ui.NaviampNowPlayingItemUi
+import app.naviamp.ui.NaviampResourceLanguage
+import app.naviamp.ui.NowPlayingUi
+import app.naviamp.ui.SharedHomeStationUi
+import app.naviamp.ui.SharedHomeUi
+import app.naviamp.ui.SharedMediaItemUi
+import app.naviamp.ui.SharedTrackRowUi
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +72,67 @@ class NaviampSelectedLanguageOutsideCompositionTest {
             assertEquals("Warteschlange", loadNaviampExternalPlaybackLabels().queueTitle)
         }
     }
+
+    @Test fun androidAutoRootSectionsFollowTheSelectedLanguage() = withSystemLocale(Locale.GERMAN) {
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val language = MutableStateFlow(InterfaceLanguage.English)
+            val follower = NaviampResourceLanguage.follow(scope, language)
+            try {
+                val bridge = NaviampCoreExternalPlaybackBridge(MutableStateFlow(everyBrowseSection()), dispatch = {})
+                Locale.setDefault(Locale.GERMAN)
+                assertEquals(listOf(
+                    "Playlists" to "Saved playlists",
+                    "Recently Played" to "Recent tracks",
+                    "Radio" to "Stations",
+                    "Recent Albums" to "Recently played albums",
+                    "Queue" to "3 tracks",
+                    "Now Playing" to "Current playback",
+                ), bridge.browseChildren(NaviampExternalMediaRootId).map { it.title to it.subtitle })
+
+                language.value = InterfaceLanguage.Spanish
+                val spanish = bridge.browseChildren(NaviampExternalMediaRootId).associate { it.mediaId to it.subtitle }
+                assertEquals("Listas guardadas", spanish[NaviampExternalPlaylistsId])
+                assertEquals("Reproducción actual", spanish[NaviampExternalNowPlayingId])
+
+                language.value = InterfaceLanguage.System
+                val german = bridge.browseChildren(NaviampExternalMediaRootId).associate { it.mediaId to it.title }
+                assertEquals("Wiedergabelisten", german[NaviampExternalPlaylistsId])
+            } finally {
+                follower.cancel()
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test fun theNotificationChannelIsDescribedInTheSelectedLanguage() = withSystemLocale(Locale.GERMAN) {
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val follower = NaviampResourceLanguage.follow(scope, MutableStateFlow(InterfaceLanguage.English))
+            try {
+                Locale.setDefault(Locale.GERMAN)
+                val labels = loadNaviampExternalPlaybackLabels()
+                assertEquals("Playback", labels.playback)
+                assertEquals("Playback controls", labels.notificationChannelDescription)
+            } finally {
+                follower.cancel()
+                scope.cancel()
+            }
+        }
+    }
 }
+
+private fun everyBrowseSection() = NaviampCoreState(shell = NaviampAppShellUiState(
+    home = NaviampHomeScreenUi(SharedHomeUi(
+        playlists = listOf(SharedMediaItemUi("playlist", "Mix", "")),
+        recentlyPlayedTracks = listOf(SharedTrackRowUi("track", "Recent", "Artist")),
+        recentAlbums = listOf(SharedMediaItemUi("album", "Album", "Artist")),
+        stations = listOf(SharedHomeStationUi("library", "Library Radio", "")),
+    )),
+    nowPlaying = NowPlayingUi(id = "current", title = "Current", subtitle = "Artist", stateLabel = "Playing",
+        backTo = listOf(NaviampNowPlayingItemUi("earlier", "Earlier", "Artist")),
+        upNext = listOf(NaviampNowPlayingItemUi("later", "Later", "Artist"))),
+))
 
 private fun initialLanguage(language: InterfaceLanguage): NaviampCoreInitialState {
     val initial = NaviampCoreInitialState()

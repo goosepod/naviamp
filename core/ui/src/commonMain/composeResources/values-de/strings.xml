@@ -1507,4 +1507,9 @@
     <string name="home_menu_shuffle_mix">Mix zufällig abspielen</string>
     <string name="home_menu_view">Ansehen</string>
     <string name="action_remove_favorite">Aus Favoriten entfernen</string>
+    <string name="external_browse_playlists_subtitle">Gespeicherte Wiedergabelisten</string>
+    <string name="external_browse_recent_tracks_subtitle">Zuletzt gespielte Titel</string>
+    <string name="external_browse_recent_albums_subtitle">Zuletzt gespielte Alben</string>
+    <string name="external_browse_now_playing_subtitle">Aktuelle Wiedergabe</string>
+    <string name="external_playback_channel_description">Wiedergabesteuerung</string>
 </resources>

@@ -788,4 +788,9 @@
     <string name="home_menu_shuffle_mix">ミックスをシャッフル</string>
     <string name="home_menu_view">表示</string>
     <string name="action_remove_favorite">お気に入りから削除</string>
+    <string name="external_browse_playlists_subtitle">保存したプレイリスト</string>
+    <string name="external_browse_recent_tracks_subtitle">最近の曲</string>
+    <string name="external_browse_recent_albums_subtitle">最近再生したアルバム</string>
+    <string name="external_browse_now_playing_subtitle">現在の再生</string>
+    <string name="external_playback_channel_description">再生コントロール</string>
 </resources>

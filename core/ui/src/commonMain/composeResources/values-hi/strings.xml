@@ -791,4 +791,9 @@
     <string name="home_menu_shuffle_mix">मिक्स शफ़ल करें</string>
     <string name="home_menu_view">देखें</string>
     <string name="action_remove_favorite">पसंदीदा से हटाएँ</string>
+    <string name="external_browse_playlists_subtitle">सहेजी गई प्लेलिस्ट</string>
+    <string name="external_browse_recent_tracks_subtitle">हाल के ट्रैक</string>
+    <string name="external_browse_recent_albums_subtitle">हाल ही में चलाए गए एल्बम</string>
+    <string name="external_browse_now_playing_subtitle">वर्तमान प्लेबैक</string>
+    <string name="external_playback_channel_description">प्लेबैक नियंत्रण</string>
 </resources>

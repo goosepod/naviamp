@@ -793,4 +793,9 @@
     <string name="home_menu_shuffle_mix">Riproduci il mix in ordine casuale</string>
     <string name="home_menu_view">Visualizza</string>
     <string name="action_remove_favorite">Rimuovi dai preferiti</string>
+    <string name="external_browse_playlists_subtitle">Playlist salvate</string>
+    <string name="external_browse_recent_tracks_subtitle">Brani recenti</string>
+    <string name="external_browse_recent_albums_subtitle">Album ascoltati di recente</string>
+    <string name="external_browse_now_playing_subtitle">Riproduzione in corso</string>
+    <string name="external_playback_channel_description">Controlli di riproduzione</string>
 </resources>

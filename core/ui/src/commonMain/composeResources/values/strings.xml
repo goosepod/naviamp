@@ -1537,4 +1537,9 @@
     <string name="home_menu_shuffle_mix">Shuffle mix</string>
     <string name="home_menu_view">View</string>
     <string name="action_remove_favorite">Remove favorite</string>
+    <string name="external_browse_playlists_subtitle">Saved playlists</string>
+    <string name="external_browse_recent_tracks_subtitle">Recent tracks</string>
+    <string name="external_browse_recent_albums_subtitle">Recently played albums</string>
+    <string name="external_browse_now_playing_subtitle">Current playback</string>
+    <string name="external_playback_channel_description">Playback controls</string>
 </resources>

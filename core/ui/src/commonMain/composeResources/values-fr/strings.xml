@@ -793,4 +793,9 @@
     <string name="home_menu_shuffle_mix">Lire le mix en aléatoire</string>
     <string name="home_menu_view">Afficher</string>
     <string name="action_remove_favorite">Retirer des favoris</string>
+    <string name="external_browse_playlists_subtitle">Listes de lecture enregistrées</string>
+    <string name="external_browse_recent_tracks_subtitle">Titres récents</string>
+    <string name="external_browse_recent_albums_subtitle">Albums écoutés récemment</string>
+    <string name="external_browse_now_playing_subtitle">Lecture en cours</string>
+    <string name="external_playback_channel_description">Commandes de lecture</string>
 </resources>

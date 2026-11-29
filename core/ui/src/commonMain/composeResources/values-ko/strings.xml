@@ -788,4 +788,9 @@
     <string name="home_menu_shuffle_mix">믹스 셔플</string>
     <string name="home_menu_view">보기</string>
     <string name="action_remove_favorite">즐겨찾기 해제</string>
+    <string name="external_browse_playlists_subtitle">저장된 재생목록</string>
+    <string name="external_browse_recent_tracks_subtitle">최근 트랙</string>
+    <string name="external_browse_recent_albums_subtitle">최근 재생한 앨범</string>
+    <string name="external_browse_now_playing_subtitle">현재 재생</string>
+    <string name="external_playback_channel_description">재생 컨트롤</string>
 </resources>

@@ -1514,4 +1514,9 @@
     <string name="home_menu_shuffle_mix">Mezcla aleatoria</string>
     <string name="home_menu_view">Ver</string>
     <string name="action_remove_favorite">Quitar de favoritos</string>
+    <string name="external_browse_playlists_subtitle">Listas guardadas</string>
+    <string name="external_browse_recent_tracks_subtitle">Canciones recientes</string>
+    <string name="external_browse_recent_albums_subtitle">Álbumes reproducidos recientemente</string>
+    <string name="external_browse_now_playing_subtitle">Reproducción actual</string>
+    <string name="external_playback_channel_description">Controles de reproducción</string>
 </resources>
