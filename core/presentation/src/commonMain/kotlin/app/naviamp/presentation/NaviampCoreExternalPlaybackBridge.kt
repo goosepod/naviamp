@@ -4,6 +4,7 @@ import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.ui.NaviampNowPlayingItemUi
 import app.naviamp.ui.NaviampAppShellUiState
 import app.naviamp.ui.NaviampExternalPlaybackAction
+import app.naviamp.ui.NaviampExternalBrowseLabels
 import app.naviamp.ui.loadNaviampExternalBrowseLabels
 import app.naviamp.ui.NowPlayingCurrentTrackTarget
 import app.naviamp.ui.NaviampMediaItemActionRequest
@@ -415,6 +416,8 @@ class NaviampCoreExternalPlaybackBridge internal constructor(
     private val state: StateFlow<NaviampCoreState>,
     private val dispatch: (NaviampCoreCommand) -> Unit,
     private val progress: StateFlow<PlaybackProgress>? = null,
+    // Injected so shared tests run where Compose resources cannot load, such as Android host tests.
+    private val browseLabels: suspend (queueSize: Int) -> NaviampExternalBrowseLabels = ::loadNaviampExternalBrowseLabels,
 ) : NaviampExternalPlaybackControl {
     val snapshots: Flow<NaviampExternalPlaybackSnapshot> = (progress?.let { progressFlow ->
         state.combine(progressFlow) { currentState, currentProgress ->
@@ -550,7 +553,7 @@ class NaviampCoreExternalPlaybackBridge internal constructor(
         if (parentId != NaviampExternalMediaRootId) return browseCategory(parentId)
         val playback = snapshot()
         val catalog = playback.browseCatalog
-        val labels = loadNaviampExternalBrowseLabels(playback.queue.size)
+        val labels = browseLabels(playback.queue.size)
         return buildList {
             if (catalog.playlists.isNotEmpty()) {
                 add(section(NaviampExternalPlaylistsId, labels.playlists, labels.playlistsSubtitle))

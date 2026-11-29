@@ -39,7 +39,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
                 canChangeVolume = true, volumePercent = 37),
             home = NaviampHomeScreenUi(SharedHomeUi(playlists = listOf(SharedMediaItemUi("saved", "Saved", "")))),
         )))
-        val bridge = NaviampCoreExternalPlaybackBridge(state, commands::add)
+        val bridge = NaviampCoreExternalPlaybackBridge(state, commands::add, browseLabels = ::fixtureBrowseLabels)
         val snapshot = bridge.snapshot()
         assertNull(snapshot.current)
         assertTrue(snapshot.queue.isEmpty())
@@ -145,7 +145,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
                 NaviampInternetRadioStationUi(saved, "https://example.test/stream"),
             )),
         )))
-        val bridge = NaviampCoreExternalPlaybackBridge(state, commands::add)
+        val bridge = NaviampCoreExternalPlaybackBridge(state, commands::add, browseLabels = ::fixtureBrowseLabels)
 
         assertEquals(listOf(NaviampExternalPlaylistsId, NaviampExternalRecentTracksId,
             NaviampExternalRadioId, NaviampExternalRecentAlbumsId),
@@ -166,7 +166,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
     @Test
     fun catalogChangesWhileIdleInvalidateBrowseWithoutRepublishingPlaybackSurfaces() = runTest {
         val state = MutableStateFlow(NaviampCoreState())
-        val bridge = NaviampCoreExternalPlaybackBridge(state, dispatch = {})
+        val bridge = NaviampCoreExternalPlaybackBridge(state, dispatch = {}, browseLabels = ::fixtureBrowseLabels)
         val planner = NaviampExternalPlaybackPublicationPlanner()
         planner.plan(bridge.snapshot())
         state.value = state.value.copy(shell = state.value.shell.copy(
@@ -443,7 +443,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
                 ),
             ),
         )
-        val bridge = NaviampCoreExternalPlaybackBridge(state, commands::add)
+        val bridge = NaviampCoreExternalPlaybackBridge(state, commands::add, browseLabels = ::fixtureBrowseLabels)
 
         assertTrue(
             bridge.browseChildren(NaviampExternalMediaRootId)
@@ -569,3 +569,10 @@ private fun bridge(
     )
     return NaviampCoreExternalPlaybackBridge(state, commands::add, progress)
 }
+
+/** Fixed root labels; resolving the real resources is covered by the JVM language test. */
+@Suppress("UNUSED_PARAMETER")
+internal fun fixtureBrowseLabels(queueSize: Int) = app.naviamp.ui.NaviampExternalBrowseLabels(
+    "Playlists", "Saved playlists", "Recently Played", "Recent tracks", "Radio", "Stations",
+    "Recent Albums", "Recently played albums", "Queue", "$queueSize tracks", "Now Playing", "Current playback",
+)

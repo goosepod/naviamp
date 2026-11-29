@@ -16,6 +16,16 @@ import kotlin.test.*
 class NaviampVehicleLanguageChangeTest {
     private val english = NaviampVehicleBrowseLabels("Home", "Playlists", "Radio", "Empty", "Loading", "Disconnected", "Failed", "Next", "Previous", "Queue", "Play", "Shuffle", "Retry")
     private val german = NaviampVehicleBrowseLabels("Start", "Wiedergabelisten", "Radio", "Leer", "Lädt", "Getrennt", "Fehler", "Weiter", "Zurück", "Warteschlange", "Abspielen", "Zufall", "Erneut")
+    // Fixed labels: shared tests also run as Android host tests, where Compose resources cannot load.
+    private fun labelSet(browse: NaviampVehicleBrowseLabels) = NaviampVehicleLabelSet(
+        browse = browse,
+        playback = NaviampVehiclePlaybackLabels("Radio", "Favorite", "Unfavorite", "Shuffle", "Repeat off", "Repeat all", "Repeat one", "Failed", "Dismiss"),
+        library = NaviampVehicleLibraryLabels("Library", "Artists", "Albums", "Tracks", "Favorites", "Unavailable"),
+        downloads = NaviampVehicleDownloadsLabels("Downloads", "Refresh", "Play", "Shuffle", "Empty"),
+        connection = NaviampVehicleConnectionLabels("Connections", "Reconnect", "Current", "Connecting", "Failed", "Set up on phone", "Unavailable", "Offline"),
+        search = NaviampVehicleSearchLabels("Search", "Search your library", "No results"),
+    )
+
     private fun product() = MutableStateFlow(NaviampCoreState(shell = NaviampAppShellUiState(
         connectionSettings = NaviampConnectionSettingsUi(currentSourceId = "source"),
         home = NaviampHomeScreenUi(SharedHomeUi(
@@ -34,7 +44,7 @@ class NaviampVehicleLanguageChangeTest {
         assertTrue(before.tabs.map { it.title }.containsAll(listOf("Home", "Playlists")))
         assertTrue(before.tabs[0].rows.any { it.title == "Next" })
 
-        updates.emit(loadNaviampVehicleLabelSet().copy(browse = german))
+        updates.emit(labelSet(german))
         runCurrent()
 
         val after = controller.state.value
@@ -54,7 +64,7 @@ class NaviampVehicleLanguageChangeTest {
         val languages = flowOf(InterfaceLanguage.English, InterfaceLanguage.Spanish, InterfaceLanguage.Spanish, InterfaceLanguage.English)
         val updates = naviampVehicleLabelUpdates(InterfaceLanguage.English, languages) {
             loads++
-            loadNaviampVehicleLabelSet()
+            labelSet(english)
         }.toList()
         assertEquals(2, updates.size, "Spanish, then back to English")
         assertEquals(2, loads)
