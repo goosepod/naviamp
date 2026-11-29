@@ -249,7 +249,7 @@ class AndroidNaviampCoreCatalog private constructor(
                 // The OS CSPRNG is the host boundary; the QR link policy is shared (#715).
                 newLinkSecret = { app.naviamp.domain.connect.naviampConnectLinkSecret(ByteArray(16).also(secureRandom::nextBytes)) },
                 nowEpochMillis = clock::nowEpochMillis,
-                pairingListenPort = if (connectDebugHost == null) 0 else AndroidEmulatorPairingPort,
+                pairingListenPort = if (connectDebugHost == null) app.naviamp.domain.connect.NaviampConnectDefaultListenPort else AndroidEmulatorPairingPort,
             )
             return AndroidNaviampCoreCatalog(
                 environment = NaviampCoreEnvironment(

@@ -117,7 +117,7 @@ data class NaviampCoreConnectServices(
     val pairingLifetimeMillis: Long = 5 * 60_000L,
     val pairingHelloTimeoutMillis: Long = 10_000L,
     val pairingHandshakeTimeoutMillis: Long = 30_000L,
-    val pairingListenPort: Int = 0,
+    val pairingListenPort: Int = app.naviamp.domain.connect.NaviampConnectDefaultListenPort,
     val targetCapabilities: Set<NaviampConnectCapability> = emptySet(),
     val permissionSettings: app.naviamp.app.NaviampConnectPermissionSettingsEffect? = null,
     val networkDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default,
@@ -726,7 +726,9 @@ class NaviampCoreConnectController(
         val advertisingController = advertising ?: return null
         if (identityState.value !is IdentityState.Ready) return null
         return try {
-            val boundListener = listener ?: services.transport.listen(services.pairingListenPort).also { listener = it }
+            val boundListener = listener ?: runCatching { services.transport.listen(services.pairingListenPort) }
+                .getOrElse { if (services.pairingListenPort != 0) services.transport.listen(0) else throw it }
+                .also { listener = it }
             val name = localTargetDevice.displayName
             val current = presenceAdvertisement?.takeIf { it.port == boundListener.port && it.displayName == name }
             val presence = (current ?: NaviampConnectAdvertisement(

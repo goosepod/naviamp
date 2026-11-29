@@ -14,6 +14,9 @@ const val NaviampConnectCurrentProtocolVersion: Int = 1
 const val NaviampConnectMinimumProtocolVersion: Int = 1
 const val NaviampConnectServiceType: String = "_naviamp-connect._tcp"
 
+/** The TCP port a Connect target tries first; a busy port falls back to any free one. */
+const val NaviampConnectDefaultListenPort: Int = 42_430
+
 @Serializable
 data class NaviampConnectProtocolRange(
     val minimum: Int = NaviampConnectMinimumProtocolVersion,

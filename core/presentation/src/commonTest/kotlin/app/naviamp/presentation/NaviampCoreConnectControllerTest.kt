@@ -49,6 +49,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -905,6 +906,67 @@ class NaviampCoreConnectControllerTest {
         controller.close()
         assertTrue(listener.closed)
     }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aTrustedTargetListensOnTheDefaultPort() = runTest {
+        val advertising = RecordingAdvertisingEffect()
+        val transport = PortRecordingTransport(busyPorts = emptySet(), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, advertising, store)
+
+        controller.actions.onStartPairingMode()
+        runCurrent()
+
+        assertEquals(42_430, transport.requestedPorts.first())
+        assertEquals(42_430, store.state.value.shell.connect.listeningPort)
+        controller.close()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aBusyDefaultPortFallsBackAndAdvertisesTheBoundPort() = runTest {
+        val advertising = RecordingAdvertisingEffect()
+        val transport = PortRecordingTransport(busyPorts = setOf(42_430), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, advertising, store)
+
+        controller.actions.onStartPairingMode()
+        runCurrent()
+
+        assertEquals(listOf(42_430, 0), transport.requestedPorts)
+        assertEquals(51_000, store.state.value.shell.connect.listeningPort)
+        assertEquals(51_000, assertNotNull(advertising.service).port)
+        val link = assertNotNull(store.state.value.shell.connect.pairingLink)
+        val parsed = app.naviamp.domain.connect.parseNaviampConnectLink(link)
+        assertEquals(51_000, assertIs<app.naviamp.domain.connect.NaviampConnectLinkParse.Offer>(parsed).offer.port)
+        controller.close()
+    }
+
+    private fun CoroutineScope.portRecordingController(
+        transport: PortRecordingTransport,
+        advertising: NaviampConnectAdvertisingEffect,
+        store: NaviampCoreStateStore,
+    ) = NaviampCoreConnectController(
+        scope = this,
+        stateStore = store,
+        services = NaviampCoreConnectServices(
+            networkDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            deviceCapabilities = NaviampCorePlaybackTargetConnectCapabilities,
+            displayName = "Living Room TV",
+            identity = LinkableIdentity,
+            identityVerifier = LinkableIdentityVerifier,
+            transport = transport,
+            pake = UnusedPakeFactory,
+            cipher = UnusedCipherFactory,
+            trust = NaviampConnectTrustRepository(NaviampConnectTrustStorageEffect {}),
+            advertising = advertising,
+            newOpaqueId = generateSequence(0) { it + 1 }.map { "opaque-$it" }.iterator()::next,
+            newPairingCode = { "123456" },
+            newLinkSecret = { app.naviamp.domain.connect.naviampConnectLinkSecret(ByteArray(16) { it.toByte() }) },
+            nowEpochMillis = { 1_000L },
+        ),
+    )
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
@@ -1877,8 +1939,25 @@ private class RecordingAdvertisingEffect : NaviampConnectAdvertisingEffect {
     override fun stop() = Unit
 }
 
-private class WaitingListener(override val port: Int) : NaviampConnectTransportListener {
+private class PortRecordingTransport(
+    private val busyPorts: Set<Int>,
+    private val portForZero: Int,
+) : NaviampConnectTransportFactory {
+    val requestedPorts = mutableListOf<Int>()
+    override suspend fun connect(host: String, port: Int) = error("unused")
+    override fun listen(port: Int): NaviampConnectTransportListener {
+        requestedPorts += port
+        if (port in busyPorts) error("Address already in use")
+        return WaitingListener(if (port == 0) portForZero else port, listOf("192.168.1.20"))
+    }
+}
+
+private class WaitingListener(
+    override val port: Int,
+    private val addresses: List<String> = emptyList(),
+) : NaviampConnectTransportListener {
     var closed = false
+    override fun localAddresses(): List<String> = addresses
     override suspend fun accept(): NaviampConnectTransportConnection = awaitCancellation()
     override fun close() { closed = true }
 }
@@ -1952,6 +2031,18 @@ internal object UnusedTransportFactory : NaviampConnectTransportFactory {
 internal object FakeIdentity : NaviampConnectDeviceIdentityEffect {
     override fun loadOrCreate() = NaviampConnectDeviceIdentity("target-id", "fingerprint", "public-key")
     override fun sign(payload: ByteArray) = byteArrayOf(1)
+}
+
+private const val LinkableFingerprint = "abababababababababababababababababababababababababababababababab"
+
+private object LinkableIdentity : NaviampConnectDeviceIdentityEffect {
+    override fun loadOrCreate() = NaviampConnectDeviceIdentity("target-id", LinkableFingerprint, "public-key")
+    override fun sign(payload: ByteArray) = byteArrayOf(1)
+}
+
+private object LinkableIdentityVerifier : NaviampConnectIdentityVerifier {
+    override fun fingerprint(publicKeyBase64: String) = LinkableFingerprint
+    override fun verify(publicKeyBase64: String, payload: ByteArray, signature: ByteArray) = true
 }
 
 internal object FakeIdentityVerifier : NaviampConnectIdentityVerifier {
