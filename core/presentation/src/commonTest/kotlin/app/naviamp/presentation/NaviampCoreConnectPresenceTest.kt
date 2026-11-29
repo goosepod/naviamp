@@ -2,6 +2,7 @@ package app.naviamp.presentation
 
 import app.naviamp.domain.connect.*
 import app.naviamp.ui.*
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlin.test.*
 
@@ -91,6 +92,10 @@ class NaviampCoreConnectPresenceTest {
 
             phone.connectActions.onPresenceWatchChanged("devices", true)
             runCurrent()
+            assertEquals(before, network.connectCount, "Discovery gets its grace period first")
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
+            advanceTimeBy(PresenceGrace)
+            runCurrent()
             assertEquals(before + 1, network.connectCount, "Tried once at the last known address")
             assertEquals(42424, network.connectedPorts.last())
             assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence)
@@ -112,9 +117,111 @@ class NaviampCoreConnectPresenceTest {
             runCurrent()
             phone.connectActions.onPresenceWatchChanged("devices", true)
             runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
+            advanceTimeBy(PresenceGrace)
+            runCurrent()
             assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
             assertEquals(0, network.connectCount)
         } finally { phone.close(); runCurrent() }
+    }
+
+    @Test
+    fun aPeerResolvedWithinTheGraceIsAskedThereWithoutAnOfflineFlash() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = tvConfig())
+        try {
+            runCurrent()
+            // A control session records the TV's endpoint, so a stale-address fallback is possible.
+            phone.connectActions.onTrustedDeviceSelected(phone.trusted("tv"))
+            runCurrent()
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            network.deferredResolution += "tv"
+            val before = network.connectCount
+            val seen = recordPresence(phone, "tv")
+
+            phone.connectActions.onPresenceWatchChanged("devices", true)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
+            assertEquals(before, network.connectCount)
+
+            advanceTimeBy(1_000)
+            network.resolve("tv")
+            runCurrent()
+            assertEquals(before + 1, network.connectCount, "Asked once, as soon as it is discovered")
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence)
+
+            advanceTimeBy(PresenceGrace + 1_000)
+            runCurrent()
+            assertEquals(before + 1, network.connectCount, "No query at the last known address after the grace")
+            assertFalse(NaviampConnectPeerPresenceUi.Offline in seen, "Never shown offline: $seen")
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aPeerThatNeverResolvesIsOfflineOnlyAfterTheGrace() = runTest {
+        val network = ConnectTestNetwork()
+        network.deferredResolution += "tv"
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = tvConfig())
+        try {
+            runCurrent()
+            phone.connectActions.onPresenceWatchChanged("devices", true)
+            runCurrent()
+            advanceTimeBy(PresenceGrace - 1)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
+            assertEquals(0, network.connectCount, "No endpoint is known, so nothing is asked")
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aDeviceThatAppearsBetweenRefreshesIsAskedOnceAtOnce() = runTest {
+        val network = ConnectTestNetwork()
+        network.deferredResolution += "tv"
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = tvConfig())
+        try {
+            runCurrent()
+            phone.connectActions.onPresenceWatchChanged("devices", true)
+            runCurrent()
+            advanceTimeBy(5_000)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
+            assertEquals(0, network.connectCount)
+
+            // It appears during the wait: asked at once, then not again until the next refresh.
+            network.resolve("tv")
+            runCurrent()
+            assertEquals(1, network.connectCount)
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence)
+            advanceTimeBy(9_000) // 14 s
+            runCurrent()
+            assertEquals(1, network.connectCount, "No further query before the refresh")
+            advanceTimeBy(1_000) // 15 s
+            runCurrent()
+            assertEquals(2, network.connectCount, "The refresh asks again")
+
+            // It is lost, found offline at the next refresh, then reappears and is asked at once.
+            advanceTimeBy(1_000) // 16 s
+            network.hide("tv")
+            advanceTimeBy(14_000) // 30 s
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
+            assertEquals(2, network.connectCount)
+            advanceTimeBy(5_000) // 35 s
+            network.show("tv")
+            runCurrent()
+            assertEquals(3, network.connectCount, "Asked once when it reappears")
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence)
+            advanceTimeBy(9_000) // 44 s
+            runCurrent()
+            assertEquals(3, network.connectCount, "No further query before the next refresh")
+        } finally { phone.close(); tv.close(); runCurrent() }
     }
 
     @Test
@@ -270,6 +377,17 @@ class NaviampCoreConnectPresenceTest {
     private fun NaviampCore.trusted(name: String): NaviampConnectTrustedDeviceUi =
         state.value.shell.connect.trustedDevices.first { it.displayName == name }
 
+    /** Every presence value published for [name] from now on. */
+    private fun TestScope.recordPresence(core: NaviampCore, name: String): List<NaviampConnectPeerPresenceUi> {
+        val seen = mutableListOf<NaviampConnectPeerPresenceUi>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            core.state.collect { value ->
+                value.shell.connect.trustedDevices.firstOrNull { it.displayName == name }?.presence?.let(seen::add)
+            }
+        }
+        return seen
+    }
+
     private fun NaviampCore.assertStaysLocal() {
         assertEquals(NaviampConnectPlaybackDestinationUiStatus.Local, state.value.shell.connect.playbackDestinationStatus)
         assertNull(state.value.shell.connect.selectedPlaybackDeviceId)
@@ -299,5 +417,6 @@ class NaviampCoreConnectPresenceTest {
 
     private companion object {
         const val PresenceRefresh = 15_000L
+        const val PresenceGrace = 2_000L
     }
 }

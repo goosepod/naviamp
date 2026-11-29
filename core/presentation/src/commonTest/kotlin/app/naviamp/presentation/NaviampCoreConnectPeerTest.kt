@@ -447,9 +447,32 @@ internal class ConnectTestNetwork {
     var discoveryRefreshes = 0
         private set
 
+    private val hidden = mutableMapOf<String, NaviampConnectRegistrationService>()
+    /**
+     * Peers that discovery resolves only when [resolve] is called, as real mDNS resolves some time
+     * after browsing starts. Opt-in; other peers resolve as soon as discovery starts.
+     */
+    val deferredResolution = mutableSetOf<String>()
+
     /** Withdraws [id]'s advertisement while it keeps listening, as when DNS-SD stops seeing a device. */
     fun hide(id: String) {
-        advertisements.remove(id)?.let { service -> discoveries.toList().forEach { it.onServiceLost(service.serviceName) } }
+        advertisements.remove(id)?.let { service ->
+            hidden[id] = service
+            discoveries.toList().forEach { it.onServiceLost(service.serviceName) }
+        }
+    }
+
+    /** Restores an advertisement withdrawn by [hide], and every running discovery resolves it. */
+    fun show(id: String) {
+        val service = hidden.remove(id) ?: return
+        advertisements[id] = service
+        discoveries.toList().forEach { it.onServiceResolved(resolved(id, service)) }
+    }
+
+    /** Running discoveries now resolve [id], which no longer waits for this call. */
+    fun resolve(id: String) {
+        deferredResolution -= id
+        advertisements[id]?.let { service -> discoveries.toList().forEach { it.onServiceResolved(resolved(id, service)) } }
     }
 
     fun disconnect() { connections.toList().forEach { it.close() }; connections.clear() }
@@ -493,7 +516,7 @@ internal class ConnectTestNetwork {
             advertisingStarts[id] = (advertisingStarts[id] ?: 0) + 1
             advertisements[id] = service
             listener.onServiceRegistered(service.serviceName)
-            discoveries.toList().forEach { it.onServiceResolved(resolved(id, service)) }
+            if (id !in deferredResolution) discoveries.toList().forEach { it.onServiceResolved(resolved(id, service)) }
             return NaviampConnectAdvertisingStartResult.Started
         }
         override fun stop() {
@@ -506,7 +529,7 @@ internal class ConnectTestNetwork {
         override fun start(listener: NaviampConnectDiscoveryListener): NaviampConnectDiscoveryStartResult {
             this.listener = listener
             discoveries += listener
-            advertisements.forEach { (id, service) -> listener.onServiceResolved(resolved(id, service)) }
+            advertisements.filterKeys { it !in deferredResolution }.forEach { (id, service) -> listener.onServiceResolved(resolved(id, service)) }
             return NaviampConnectDiscoveryStartResult.Started
         }
         override fun stop() { listener?.let { discoveries.remove(it) }; listener = null }

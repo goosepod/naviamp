@@ -41,6 +41,12 @@ internal fun naviampCoreConnectPresenceStatus(snapshot: NaviampConnectTargetSnap
 internal const val PresenceRefreshMillis = 15_000L
 internal const val PresenceQueryTimeoutMillis = 3_000L
 
+/**
+ * After presence starts, how long discovery has to resolve devices before an undiscovered device is
+ * asked at its last known endpoint or shown offline.
+ */
+internal const val PresenceDiscoveryGraceMillis = 2_000L
+
 /** What one presence query to a trusted device found. */
 internal sealed interface NaviampCoreConnectPresenceQueryResult {
     data class Answered(val status: NaviampConnectPresenceStatus) : NaviampCoreConnectPresenceQueryResult
@@ -60,6 +66,8 @@ internal sealed interface NaviampCoreConnectPresenceQueryResult {
  * devices) watches, discovery runs and is refreshed on [PresenceRefreshMillis], and each trusted
  * playback device that answers presence is queried on the same cadence without a control session.
  * It never selects a target, changes the playback destination, reports a status, or writes trust.
+ * A device discovered at any time is asked at once; an undiscovered one is asked at its last known
+ * endpoint, or shown offline, only after [PresenceDiscoveryGraceMillis].
  *
  * [connectAgain] holds trusted device IDs that refused this device as not trusted; the controller
  * owns it and also clears entries after a successful control resume or a new pairing.
@@ -102,19 +110,37 @@ internal class NaviampCoreConnectPresenceMonitor(
     private fun start() {
         discovery?.start()
         job = scope.launch {
+            // Discovery resolves asynchronously: during the grace period a device is asked only once
+            // it is discovered, and nothing is shown offline or asked at a possibly stale address.
+            withTimeoutOrNull(PresenceDiscoveryGraceMillis) { queryAppearingPeers() }
+            queryPeers(QueryScope.Unanswered)
+            withTimeoutOrNull(PresenceRefreshMillis - PresenceDiscoveryGraceMillis) { queryAppearingPeers() }
             while (true) {
-                queryPeers(newOnly = false)
-                // Between refreshes, a device that appears on the network is asked at once.
-                withTimeoutOrNull(PresenceRefreshMillis) {
-                    val state = discovery?.state ?: awaitCancellation()
-                    while (true) {
-                        state.first { current -> queryable(current.targets).any { (trust, _) -> isNew(trust, current.targets) } }
-                        queryPeers(newOnly = true)
-                    }
-                }
                 discovery?.refresh()
+                queryPeers(QueryScope.All)
+                withTimeoutOrNull(PresenceRefreshMillis) { queryAppearingPeers() }
             }
         }
+    }
+
+    /** Asks each device as soon as it is discovered and has no answer from its discovered address; never returns. */
+    private suspend fun queryAppearingPeers(): Nothing {
+        val state = discovery?.state ?: awaitCancellation()
+        while (true) {
+            state.first { current -> queryable(current.targets).any { (trust, _) -> isNew(trust, current.targets) } }
+            queryPeers(QueryScope.Appeared)
+        }
+    }
+
+    private enum class QueryScope {
+        /** Every device; an undiscovered device that cannot be asked is offline. */
+        All,
+
+        /** Devices without any result yet, after the discovery grace period. */
+        Unanswered,
+
+        /** Devices that are discovered now and have no answer from a discovered address. */
+        Appeared,
     }
 
     private fun discoveredTargets(): List<NaviampConnectDiscoveredTarget> = discovery?.state?.value?.targets.orEmpty()
@@ -155,23 +181,28 @@ internal class NaviampCoreConnectPresenceMonitor(
         }
     }
 
-    /** Not asked during this watch, or last missed while undiscovered and now discovered. */
+    /**
+     * Discovered now, and either not asked during this watch or last missed while undiscovered.
+     * Every query stores a result with the discovered flag set, so a device is new at most once per
+     * appearance and the waiting loop cannot spin.
+     */
     private fun isNew(trust: NaviampConnectTrustRecord, targets: List<NaviampConnectDiscoveredTarget>): Boolean {
+        if (discoveredTarget(trust, targets) == null) return false
         val (result, wasDiscovered) = results[trust.trustedDeviceId] ?: return true
-        return result == NaviampCoreConnectPresenceQueryResult.Unreachable && !wasDiscovered &&
-            discoveredTarget(trust, targets) != null
+        return result == NaviampCoreConnectPresenceQueryResult.Unreachable && !wasDiscovered
     }
 
-    private suspend fun queryPeers(newOnly: Boolean) {
+    private suspend fun queryPeers(which: QueryScope) {
         val targets = discoveredTargets()
         val peers = queryable(targets)
         var changed = false
-        if (!newOnly) {
+        if (which != QueryScope.Appeared) {
             val controlled = controlledPeerDeviceId()
             trustedPeers().forEach { trust ->
                 // An undiscovered device that cannot be asked has nothing to wait for: it is offline.
                 if (trust.peerDevice.deviceId != controlled && discoveredTarget(trust, targets) == null &&
-                    peers.none { it.first.trustedDeviceId == trust.trustedDeviceId }
+                    peers.none { it.first.trustedDeviceId == trust.trustedDeviceId } &&
+                    (which == QueryScope.All || trust.trustedDeviceId !in results)
                 ) {
                     results[trust.trustedDeviceId] = NaviampCoreConnectPresenceQueryResult.Unreachable to false
                     changed = true
@@ -179,7 +210,11 @@ internal class NaviampCoreConnectPresenceMonitor(
             }
         }
         for ((trust, target) in peers) {
-            if (newOnly && !isNew(trust, targets)) continue
+            when (which) {
+                QueryScope.All -> Unit
+                QueryScope.Unanswered -> if (trust.trustedDeviceId in results) continue
+                QueryScope.Appeared -> if (!isNew(trust, targets)) continue
+            }
             val discovered = discoveredTarget(trust) != null
             val result = query(trust, target)
             when (result) {

@@ -1201,12 +1201,28 @@ class NaviampCoreConnectController(
         presence.watch(owner, visible)
     }
 
-    /** One presence-purpose resume: answered with the device's status, never a control session. */
+    /**
+     * A presence-purpose resume, answered with the device's status and never a control session.
+     * Like a control reconnect, each of the target's addresses is tried until one answers.
+     */
     private suspend fun queryPresence(
         trust: NaviampConnectTrustRecord,
         target: NaviampConnectDiscoveredTarget,
     ): NaviampCoreConnectPresenceQueryResult {
         if (!awaitIdentity()) return NaviampCoreConnectPresenceQueryResult.Unreachable
+        var result: NaviampCoreConnectPresenceQueryResult = NaviampCoreConnectPresenceQueryResult.Unreachable
+        for (address in target.addresses) {
+            result = queryPresenceAt(trust, target, address)
+            if (result != NaviampCoreConnectPresenceQueryResult.Unreachable) break
+        }
+        return result
+    }
+
+    private suspend fun queryPresenceAt(
+        trust: NaviampConnectTrustRecord,
+        target: NaviampConnectDiscoveredTarget,
+        address: String,
+    ): NaviampCoreConnectPresenceQueryResult {
         val credential = services.credentials?.read(trust.peerDevice.deviceId)
             ?: return NaviampCoreConnectPresenceQueryResult.NoCredential
         var opened: NaviampConnectTransportConnection? = null
@@ -1225,7 +1241,7 @@ class NaviampCoreConnectController(
                         cipherFactory = services.cipher,
                     )
                     val resumed = runtime.reconnect(
-                        target.addresses.first(),
+                        address,
                         target.advertisement,
                         trust,
                         credential,
