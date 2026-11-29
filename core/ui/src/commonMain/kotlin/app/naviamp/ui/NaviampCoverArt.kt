@@ -35,6 +35,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.min
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 internal data class NaviampDecodedCoverArt(
     val image: ImageBitmap,
@@ -158,7 +160,7 @@ fun NaviampExpandedMediaImage(
         image?.let {
             Image(
                 bitmap = it,
-                contentDescription = "Enlarged image",
+                contentDescription = stringResource(Res.string.misc2_enlarged_image),
                 // The parent already has the bitmap's exact aspect ratio. FillBounds avoids
                 // density/rounding differences exposing the placeholder as letterbox bars.
                 contentScale = ContentScale.FillBounds,

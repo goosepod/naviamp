@@ -182,6 +182,7 @@ import app.naviamp.ui.generated.resources.Res
 import app.naviamp.ui.generated.resources.*
 import app.naviamp.ui.generated.resources.naviamp
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
@@ -502,7 +503,7 @@ fun NaviampSharedSettingsContent(
                         emptyText = stringResource(Res.string.settings_debugging_empty),
                     )
                     onOpenStatsForNerds?.let { openStats ->
-                        PrimaryButton("Open Stats for Nerds", colors, enabled = true, onClick = openStats)
+                        PrimaryButton(stringResource(Res.string.settings2_open_stats_for_nerds), colors, enabled = true, onClick = openStats)
                     }
                     SharedLocalDataActions(
                         colors = colors,
@@ -824,7 +825,7 @@ fun NaviampExperienceSettingsSection(
             title = ExperienceSettingsPage.AppBackground.title(),
             subtitle = ExperienceSettingsPage.AppBackground.subtitle(),
             colors = colors,
-            value = interfaceSettings.appBackgroundStyle.label,
+            value = televisionBackgroundLabel(interfaceSettings.appBackgroundStyle),
         ) {
             selectedSection = ExperienceSettingsPage.AppBackground
         }
@@ -840,7 +841,7 @@ fun NaviampExperienceSettingsSection(
             title = ExperienceSettingsPage.Albums.title(),
             subtitle = ExperienceSettingsPage.Albums.subtitle(),
             colors = colors,
-            value = interfaceSettings.albumCollectionLayout.label,
+            value = interfaceSettings.albumCollectionLayout.settingsLabel(),
         ) {
             selectedSection = ExperienceSettingsPage.Albums
         }
@@ -848,7 +849,7 @@ fun NaviampExperienceSettingsSection(
             title = ExperienceSettingsPage.HomeScreen.title(),
             subtitle = ExperienceSettingsPage.HomeScreen.subtitle(),
             colors = colors,
-            value = "${HomeScreenSectionOptions.size} sections",
+            value = stringResource(Res.string.settings2_home_sections_count, HomeScreenSectionOptions.size),
         ) {
             selectedSection = ExperienceSettingsPage.HomeScreen
         }
@@ -864,7 +865,7 @@ fun NaviampExperienceSettingsSection(
                 title = ExperienceSettingsPage.KeyboardShortcuts.title(),
                 subtitle = ExperienceSettingsPage.KeyboardShortcuts.subtitle(),
                 colors = colors,
-                value = if (interfaceSettings.globalKeyboardShortcuts.enabled) "On" else "Off",
+                value = if (interfaceSettings.globalKeyboardShortcuts.enabled) stringResource(Res.string.tv_on) else stringResource(Res.string.common_off),
             ) {
                 selectedSection = ExperienceSettingsPage.KeyboardShortcuts
             }
@@ -909,8 +910,8 @@ fun NaviampExperienceSettingsSection(
             SettingsCheckboxRow(
                 colors = colors,
                 checked = interfaceSettings.showDesktopTooltips,
-                label = "Show hover tooltips",
-                subtitle = "Show labels when hovering over icon-only controls on desktop.",
+                label = stringResource(Res.string.settings2_show_hover_tooltips),
+                subtitle = stringResource(Res.string.settings2_show_hover_tooltips_subtitle),
                 onCheckedChange = { enabled ->
                     onInterfaceSettingsChanged(interfaceSettings.copy(showDesktopTooltips = enabled).normalized())
                 },
@@ -922,7 +923,7 @@ fun NaviampExperienceSettingsSection(
             title = ExperienceSettingsPage.Updates.title(),
             subtitle = ExperienceSettingsPage.Updates.subtitle(),
             colors = colors,
-            value = if (interfaceSettings.checkForUpdates) updateChannel.label else "Off",
+            value = if (interfaceSettings.checkForUpdates) updateChannel.settingsLabel() else stringResource(Res.string.common_off),
         ) {
             selectedSection = ExperienceSettingsPage.Updates
         }
@@ -1035,13 +1036,13 @@ private fun ExperienceSettingsPage.title(): String =
         ExperienceSettingsPage.Radio -> stringResource(Res.string.settings_experience_related_tracks_title)
         ExperienceSettingsPage.Lyrics -> stringResource(Res.string.settings_lyrics_title)
         ExperienceSettingsPage.Font -> stringResource(Res.string.settings_font_title)
-        ExperienceSettingsPage.AppBackground -> "App Background"
-        ExperienceSettingsPage.Albums -> "Albums"
+        ExperienceSettingsPage.AppBackground -> stringResource(Res.string.settings2_app_background_title)
+        ExperienceSettingsPage.Albums -> stringResource(Res.string.library_view_albums)
         ExperienceSettingsPage.ArtistDetails -> stringResource(Res.string.settings_experience_artist_details_title)
-        ExperienceSettingsPage.HomeScreen -> "Home Screen"
-        ExperienceSettingsPage.KeyboardShortcuts -> "Keyboard Shortcuts"
-        ExperienceSettingsPage.SwipeActions -> "Swipe Actions"
-        ExperienceSettingsPage.Updates -> "Update Notifications"
+        ExperienceSettingsPage.HomeScreen -> stringResource(Res.string.settings2_home_screen_title)
+        ExperienceSettingsPage.KeyboardShortcuts -> stringResource(Res.string.settings2_keyboard_shortcuts_title)
+        ExperienceSettingsPage.SwipeActions -> stringResource(Res.string.settings2_swipe_actions_title)
+        ExperienceSettingsPage.Updates -> stringResource(Res.string.settings2_update_notifications_title)
     }
 
 @Composable
@@ -1051,20 +1052,20 @@ private fun ExperienceSettingsPage.subtitle(): String =
         ExperienceSettingsPage.Radio -> stringResource(Res.string.settings_experience_related_tracks_subtitle)
         ExperienceSettingsPage.Lyrics -> stringResource(Res.string.settings_lyrics_subtitle)
         ExperienceSettingsPage.Font -> stringResource(Res.string.settings_font_subtitle)
-        ExperienceSettingsPage.AppBackground -> "Choose the canvas behind Naviamp"
-        ExperienceSettingsPage.Albums -> "Choose how album collections are presented"
+        ExperienceSettingsPage.AppBackground -> stringResource(Res.string.settings2_app_background_subtitle)
+        ExperienceSettingsPage.Albums -> stringResource(Res.string.settings2_albums_subtitle)
         ExperienceSettingsPage.ArtistDetails -> stringResource(Res.string.settings_experience_artist_details_subtitle)
-        ExperienceSettingsPage.HomeScreen -> "Choose List, Grid, or Carousel for each Home section"
-        ExperienceSettingsPage.KeyboardShortcuts -> "Customize global Desktop shortcuts"
-        ExperienceSettingsPage.SwipeActions -> "Choose gesture shortcuts; actions stay available in each track's More actions menu"
-        ExperienceSettingsPage.Updates -> "Choose whether Naviamp announces stable or beta releases"
+        ExperienceSettingsPage.HomeScreen -> stringResource(Res.string.settings2_home_screen_subtitle)
+        ExperienceSettingsPage.KeyboardShortcuts -> stringResource(Res.string.settings2_keyboard_shortcuts_subtitle)
+        ExperienceSettingsPage.SwipeActions -> stringResource(Res.string.settings2_swipe_actions_subtitle)
+        ExperienceSettingsPage.Updates -> stringResource(Res.string.settings2_update_notifications_subtitle)
     }
 
-private val ApplicationUpdateChannel.label: String
-    get() = when (this) {
-        ApplicationUpdateChannel.Stable -> "Stable"
-        ApplicationUpdateChannel.Beta -> "Beta"
-    }
+@Composable
+private fun ApplicationUpdateChannel.settingsLabel(): String = when (this) {
+    ApplicationUpdateChannel.Stable -> stringResource(Res.string.settings2_update_channel_stable)
+    ApplicationUpdateChannel.Beta -> stringResource(Res.string.settings2_update_channel_beta)
+}
 
 @Composable
 private fun UpdateNotificationSettings(
@@ -1076,8 +1077,8 @@ private fun UpdateNotificationSettings(
     SettingsCheckboxRow(
         colors = colors,
         checked = interfaceSettings.checkForUpdates,
-        label = "Notify me about updates",
-        subtitle = "Check once a day and show a message when a newer release is available.",
+        label = stringResource(Res.string.settings2_notify_updates),
+        subtitle = stringResource(Res.string.settings2_notify_updates_subtitle),
         onCheckedChange = { enabled ->
             onInterfaceSettingsChanged(interfaceSettings.copy(checkForUpdates = enabled))
         },
@@ -1086,7 +1087,7 @@ private fun UpdateNotificationSettings(
         val selectedChannel = interfaceSettings.applicationUpdateChannel
             ?: defaultApplicationUpdateChannel(installedVersion)
         Text(
-            "Release channel",
+            stringResource(Res.string.settings2_release_channel),
             color = colors.primaryText,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
@@ -1099,8 +1100,8 @@ private fun UpdateNotificationSettings(
         )
         SelectableSettingsRow(
             colors = colors,
-            title = ApplicationUpdateChannel.Stable.label,
-            subtitle = "Notify only when a finished public release is available.",
+            title = ApplicationUpdateChannel.Stable.settingsLabel(),
+            subtitle = stringResource(Res.string.settings2_update_channel_stable_subtitle),
             selected = selectedChannel == ApplicationUpdateChannel.Stable,
         ) {
             onInterfaceSettingsChanged(
@@ -1109,8 +1110,8 @@ private fun UpdateNotificationSettings(
         }
         SelectableSettingsRow(
             colors = colors,
-            title = ApplicationUpdateChannel.Beta.label,
-            subtitle = "Notify about beta releases as well as finished public releases.",
+            title = ApplicationUpdateChannel.Beta.settingsLabel(),
+            subtitle = stringResource(Res.string.settings2_update_channel_beta_subtitle),
             selected = selectedChannel == ApplicationUpdateChannel.Beta,
         ) {
             onInterfaceSettingsChanged(
@@ -1128,11 +1129,11 @@ private fun AppBackgroundSettings(
 ) {
     AppBackgroundStyle.entries.forEach { style ->
         SelectableSettingsRow(
-            title = style.label,
+            title = televisionBackgroundLabel(style),
             subtitle = when (style) {
-                AppBackgroundStyle.Aurora -> "Naviamp's dynamic album-color gradient"
-                AppBackgroundStyle.AlbumBlur -> "Fill the app with heavily blurred current album art"
-                AppBackgroundStyle.SingleColor -> "Use one custom dark color throughout the app"
+                AppBackgroundStyle.Aurora -> stringResource(Res.string.settings2_background_aurora_subtitle)
+                AppBackgroundStyle.AlbumBlur -> stringResource(Res.string.settings2_background_album_blur_subtitle)
+                AppBackgroundStyle.SingleColor -> stringResource(Res.string.settings2_background_single_color_subtitle)
             },
             selected = interfaceSettings.appBackgroundStyle == style,
             colors = colors,
@@ -1143,7 +1144,7 @@ private fun AppBackgroundSettings(
 
     if (interfaceSettings.appBackgroundStyle == AppBackgroundStyle.AlbumBlur) {
         CompactBackgroundSlider(
-            label = "Blur amount",
+            label = stringResource(Res.string.tv_blur_amount),
             value = interfaceSettings.albumBlurRadiusDp.toFloat(),
             valueRange = MinAlbumBlurRadiusDp.toFloat()..MaxAlbumBlurRadiusDp.toFloat(),
             valueText = "${interfaceSettings.albumBlurRadiusDp}dp",
@@ -1224,15 +1225,15 @@ private fun AppBackgroundSettings(
                     }
                 },
                 singleLine = true,
-                label = { Text("Color (hex)") },
-                supportingText = { Text("Use a dark color to keep text readable") },
+                label = { Text(stringResource(Res.string.settings2_color_hex)) },
+                supportingText = { Text(stringResource(Res.string.settings2_color_hex_hint)) },
                 modifier = Modifier.weight(1f).naviampTextInputFocus(),
             )
         }
         val selectedColor = naviampColorFromHex(interfaceSettings.singleColorHex) ?: colors.background
         val hsv = naviampColorToHsv(selectedColor)
         CompactBackgroundSlider(
-            label = "Hue",
+            label = stringResource(Res.string.tv_hue),
             value = hsv[0] * 360f,
             valueRange = 0f..360f,
             valueText = "${(hsv[0] * 360f).toInt()}°",
@@ -1248,7 +1249,7 @@ private fun AppBackgroundSettings(
             },
         )
         CompactBackgroundSlider(
-            label = "Saturation",
+            label = stringResource(Res.string.tv_saturation),
             value = hsv[1] * 100f,
             valueRange = 0f..100f,
             valueText = "${(hsv[1] * 100f).toInt()}%",
@@ -1264,7 +1265,7 @@ private fun AppBackgroundSettings(
             },
         )
         CompactBackgroundSlider(
-            label = "Brightness",
+            label = stringResource(Res.string.tv_brightness),
             value = hsv[2] * 100f,
             valueRange = 8f..70f,
             valueText = "${(hsv[2] * 100f).toInt()}%",
@@ -1323,14 +1324,14 @@ private fun AlbumExperienceSettings(
     var selectedPage by rememberSaveable { mutableStateOf<AlbumExperiencePage?>(null) }
 
     selectedPage?.let { page ->
-        SettingsSubsectionHeader(page.title, page.subtitle, colors) { selectedPage = null }
+        SettingsSubsectionHeader(page.title(), page.subtitle(), colors) { selectedPage = null }
         when (page) {
             AlbumExperiencePage.Presentation -> AlbumCollectionLayout.entries.forEach { layout ->
                 SelectableSettingsRow(
-                    title = layout.label,
+                    title = layout.settingsLabel(),
                     subtitle = when (layout) {
-                        AlbumCollectionLayout.List -> "Show album details in compact rows"
-                        AlbumCollectionLayout.Grid -> "Browse albums by cover art in a responsive grid"
+                        AlbumCollectionLayout.List -> stringResource(Res.string.settings2_album_layout_list_subtitle)
+                        AlbumCollectionLayout.Grid -> stringResource(Res.string.settings2_album_layout_grid_subtitle)
                     },
                     selected = interfaceSettings.albumCollectionLayout == layout,
                     colors = colors,
@@ -1340,11 +1341,11 @@ private fun AlbumExperienceSettings(
             }
             AlbumExperiencePage.Sorting -> AlbumSortOrder.entries.forEach { order ->
                 SelectableSettingsRow(
-                    title = order.label,
+                    title = order.settingsLabel(),
                     subtitle = when (order) {
-                        AlbumSortOrder.ReleaseYearAscending -> "Show the earliest releases first"
-                        AlbumSortOrder.ReleaseYearDescending -> "Show the newest releases first"
-                        AlbumSortOrder.Title -> "Sort alphabetically by album title"
+                        AlbumSortOrder.ReleaseYearAscending -> stringResource(Res.string.settings2_album_sort_oldest_subtitle)
+                        AlbumSortOrder.ReleaseYearDescending -> stringResource(Res.string.settings2_album_sort_newest_subtitle)
+                        AlbumSortOrder.Title -> stringResource(Res.string.settings2_album_sort_title_subtitle)
                     },
                     selected = interfaceSettings.albumSortOrder == order,
                     colors = colors,
@@ -1356,26 +1357,26 @@ private fun AlbumExperienceSettings(
     } ?: run {
         SquareAlbumArtworkSetting(colors, interfaceSettings, onInterfaceSettingsChanged)
         SettingsRow(
-            title = AlbumExperiencePage.Presentation.title,
-            subtitle = AlbumExperiencePage.Presentation.subtitle,
+            title = AlbumExperiencePage.Presentation.title(),
+            subtitle = AlbumExperiencePage.Presentation.subtitle(),
             colors = colors,
-            value = interfaceSettings.albumCollectionLayout.label,
+            value = interfaceSettings.albumCollectionLayout.settingsLabel(),
         ) {
             selectedPage = AlbumExperiencePage.Presentation
         }
         SettingsRow(
-            title = AlbumExperiencePage.Sorting.title,
-            subtitle = AlbumExperiencePage.Sorting.subtitle,
+            title = AlbumExperiencePage.Sorting.title(),
+            subtitle = AlbumExperiencePage.Sorting.subtitle(),
             colors = colors,
-            value = interfaceSettings.albumSortOrder.label,
+            value = interfaceSettings.albumSortOrder.settingsLabel(),
         ) {
             selectedPage = AlbumExperiencePage.Sorting
         }
         SettingsCheckboxRow(
             colors = colors,
             checked = interfaceSettings.groupAlbumsByReleaseType,
-            label = "Separate albums by release type",
-            subtitle = "Show albums, EPs, singles, live releases, compilations, remixes, and soundtracks in their own sections",
+            label = stringResource(Res.string.settings2_separate_release_types),
+            subtitle = stringResource(Res.string.settings2_separate_release_types_subtitle),
             onCheckedChange = { enabled ->
                 onInterfaceSettingsChanged(interfaceSettings.copy(groupAlbumsByReleaseType = enabled))
             },
@@ -1399,9 +1400,34 @@ internal fun SquareAlbumArtworkSetting(
     )
 }
 
-private enum class AlbumExperiencePage(val title: String, val subtitle: String) {
-    Presentation("Presentation", "Choose list or album-art grid presentation"),
-    Sorting("Sorting", "Choose how albums are ordered"),
+private enum class AlbumExperiencePage {
+    Presentation,
+    Sorting,
+}
+
+@Composable
+private fun AlbumExperiencePage.title(): String = when (this) {
+    AlbumExperiencePage.Presentation -> stringResource(Res.string.settings2_album_presentation_title)
+    AlbumExperiencePage.Sorting -> stringResource(Res.string.favorite_artists_sort_title)
+}
+
+@Composable
+private fun AlbumExperiencePage.subtitle(): String = when (this) {
+    AlbumExperiencePage.Presentation -> stringResource(Res.string.settings2_album_presentation_subtitle)
+    AlbumExperiencePage.Sorting -> stringResource(Res.string.settings2_album_sorting_subtitle)
+}
+
+@Composable
+private fun AlbumCollectionLayout.settingsLabel(): String = when (this) {
+    AlbumCollectionLayout.List -> stringResource(Res.string.settings_media_layout_list)
+    AlbumCollectionLayout.Grid -> stringResource(Res.string.settings_media_layout_grid)
+}
+
+@Composable
+private fun AlbumSortOrder.settingsLabel(): String = when (this) {
+    AlbumSortOrder.ReleaseYearAscending -> stringResource(Res.string.settings2_album_sort_oldest)
+    AlbumSortOrder.ReleaseYearDescending -> stringResource(Res.string.settings2_album_sort_newest)
+    AlbumSortOrder.Title -> stringResource(Res.string.tv_album_sort_title)
 }
 
 @Composable
@@ -1461,8 +1487,8 @@ private fun GlobalKeyboardShortcutsSettingsPage(
     SettingsCheckboxRow(
         colors = colors,
         checked = settings.enabled,
-        label = "Global keyboard shortcuts",
-        subtitle = "Allow these shortcuts while Naviamp is running, even when its window is not focused",
+        label = stringResource(Res.string.settings2_global_shortcuts),
+        subtitle = stringResource(Res.string.settings2_global_shortcuts_subtitle),
         onCheckedChange = { enabled ->
             onInterfaceSettingsChanged(
                 interfaceSettings.copy(globalKeyboardShortcuts = settings.copy(enabled = enabled)).normalized(),
@@ -1473,17 +1499,21 @@ private fun GlobalKeyboardShortcutsSettingsPage(
         val binding = bindings[action]
         val status = statuses[action]
         val registrationStatus = when {
-            !settings.enabled -> "Global shortcuts are off"
-            binding == null -> "Disabled"
-            status == null -> "Waiting for registration"
-            status.state == GlobalShortcutRegistrationState.Registered -> "Registered"
+            !settings.enabled -> stringResource(Res.string.settings2_shortcuts_off)
+            binding == null -> stringResource(Res.string.tv_disabled)
+            status == null -> stringResource(Res.string.settings2_shortcut_waiting)
+            status.state == GlobalShortcutRegistrationState.Registered -> stringResource(Res.string.settings2_shortcut_registered)
             status.detail.isNotBlank() -> status.detail
-            status.state == GlobalShortcutRegistrationState.Conflict -> "Unavailable because another app or the operating system uses it"
-            else -> "Unavailable on this desktop session"
+            status.state == GlobalShortcutRegistrationState.Conflict -> stringResource(Res.string.settings2_shortcut_conflict)
+            else -> stringResource(Res.string.settings2_shortcut_unavailable)
         }
+        val shortcutText = stringResource(
+            Res.string.settings2_shortcut_value,
+            binding?.label(platform) ?: stringResource(Res.string.common_none),
+        )
         SettingsRow(
-            title = action.label,
-            subtitle = "$registrationStatus\nShortcut: ${binding?.label(platform) ?: "None"}",
+            title = action.settingsLabel(),
+            subtitle = "$registrationStatus\n$shortcutText",
             colors = colors,
         ) {
             capturingAction = action
@@ -1499,7 +1529,7 @@ private fun GlobalKeyboardShortcutsSettingsPage(
         },
         modifier = Modifier.padding(horizontal = SettingsRowHorizontalPadding),
     ) {
-        Text("Reset ${platform.label} defaults")
+        Text(stringResource(Res.string.settings2_reset_shortcut_defaults, platform.label))
     }
 
     capturingAction?.let { action ->
@@ -1527,11 +1557,14 @@ private fun KeyboardShortcutCaptureDialog(
     onDismiss: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
-    var message by remember { mutableStateOf("Press a key together with at least one modifier") }
+    val pressKeyMessage = stringResource(Res.string.settings2_shortcut_press_key)
+    val unsupportedKeyMessage = stringResource(Res.string.settings2_shortcut_key_unsupported)
+    val modifierRequiredMessage = stringResource(Res.string.settings2_shortcut_modifier_required)
+    var message by remember(pressKeyMessage) { mutableStateOf(pressKeyMessage) }
     NaviampPopupPresence()
     NaviampAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(action.label) },
+        title = { Text(action.settingsLabel()) },
         text = {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1549,7 +1582,7 @@ private fun KeyboardShortcutCaptureDialog(
                         }
                         val key = event.toKeyboardShortcutKey()
                         if (key == null) {
-                            message = "That key is not supported. Use a letter, number, arrow, navigation key, Space, or F1–F12."
+                            message = unsupportedKeyMessage
                             return@onKeyEvent true
                         }
                         val binding = KeyboardShortcutBinding(
@@ -1560,7 +1593,7 @@ private fun KeyboardShortcutCaptureDialog(
                             meta = event.isMetaPressed,
                         )
                         if (!binding.hasModifier) {
-                            message = "Global shortcuts require at least one modifier key"
+                            message = modifierRequiredMessage
                         } else {
                             onCaptured(binding)
                         }
@@ -1572,12 +1605,22 @@ private fun KeyboardShortcutCaptureDialog(
             LaunchedEffect(Unit) { focusRequester.requestFocus() }
         },
         confirmButton = {
-            TextButton(onClick = { onCaptured(null) }) { Text("Disable shortcut") }
+            TextButton(onClick = { onCaptured(null) }) { Text(stringResource(Res.string.settings2_disable_shortcut)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_cancel)) }
         },
     )
+}
+
+@Composable
+private fun GlobalShortcutAction.settingsLabel(): String = when (this) {
+    GlobalShortcutAction.PlayPause -> stringResource(Res.string.settings2_shortcut_play_pause)
+    GlobalShortcutAction.NextTrack -> stringResource(Res.string.settings2_shortcut_next_track)
+    GlobalShortcutAction.Previous -> stringResource(Res.string.transport_previous)
+    GlobalShortcutAction.VolumeUp -> stringResource(Res.string.settings2_shortcut_volume_up)
+    GlobalShortcutAction.VolumeDown -> stringResource(Res.string.settings2_shortcut_volume_down)
+    GlobalShortcutAction.BringToFront -> stringResource(Res.string.settings2_shortcut_bring_to_front)
 }
 
 private fun KeyEvent.toKeyboardShortcutKey(): KeyboardShortcutKey? = when (key) {
@@ -1657,7 +1700,7 @@ private fun HomeScreenSectionPresentationSettings(
     SettingsSubsectionHeader(
         title = selectedSection.title,
         subtitle = if (selectedSection.id == HomeSectionIds.Aurral) stringResource(Res.string.home_settings_visible)
-            else "Choose whether this section appears and how it is laid out",
+            else stringResource(Res.string.settings2_home_section_subtitle),
         colors = colors,
     ) { onSelectedSectionChanged(null) }
 
@@ -1692,14 +1735,18 @@ private fun HomeScreenSectionPresentationSettings(
         }
     }
 
-    SettingsSectionTitle("Home screen", colors)
+    SettingsSectionTitle(stringResource(Res.string.settings2_home_screen_section), colors)
     HomeSectionLayout.entries.forEach { layout ->
         SelectableSettingsRow(
-            title = layout.label,
+            title = when (layout) {
+                HomeSectionLayout.List -> stringResource(Res.string.settings_media_layout_list)
+                HomeSectionLayout.Grid -> stringResource(Res.string.settings_media_layout_grid)
+                HomeSectionLayout.Carousel -> stringResource(Res.string.settings2_home_layout_carousel)
+            },
             subtitle = when (layout) {
-                HomeSectionLayout.List -> "Show every item in compact vertical rows"
-                HomeSectionLayout.Grid -> "Wrap items into a thumbnail grid"
-                HomeSectionLayout.Carousel -> "Show one horizontally scrolling row"
+                HomeSectionLayout.List -> stringResource(Res.string.settings2_home_layout_list_subtitle)
+                HomeSectionLayout.Grid -> stringResource(Res.string.settings2_home_layout_grid_subtitle)
+                HomeSectionLayout.Carousel -> stringResource(Res.string.settings2_home_layout_carousel_subtitle)
             },
             selected = presentation.homeLayout == layout,
             colors = colors,
@@ -1714,11 +1761,11 @@ private fun HomeScreenSectionPresentationSettings(
     }
 
     if (selectedSection.id == HomeSectionIds.RecentRadio) {
-        SettingsSectionTitle("Stations shown", colors)
+        SettingsSectionTitle(stringResource(Res.string.settings2_stations_shown), colors)
         RecentRadioHomeItemLimits.forEach { limit ->
             SelectableSettingsRow(
                 title = limit.toString(),
-                subtitle = "Show the $limit most recently played stations on Home",
+                subtitle = stringResource(Res.string.settings2_stations_shown_subtitle, limit),
                 selected = presentation.homeItemLimit == limit,
                 colors = colors,
             ) {
@@ -1732,13 +1779,16 @@ private fun HomeScreenSectionPresentationSettings(
         }
     }
 
-    SettingsSectionTitle("Dedicated page", colors)
+    SettingsSectionTitle(stringResource(Res.string.settings2_dedicated_page), colors)
     HomeSectionPageLayout.entries.forEach { layout ->
         SelectableSettingsRow(
-            title = layout.label,
+            title = when (layout) {
+                HomeSectionPageLayout.List -> stringResource(Res.string.settings_media_layout_list)
+                HomeSectionPageLayout.Grid -> stringResource(Res.string.settings_media_layout_grid)
+            },
             subtitle = when (layout) {
-                HomeSectionPageLayout.List -> "Show every item in compact vertical rows"
-                HomeSectionPageLayout.Grid -> "Show every item in a responsive thumbnail grid"
+                HomeSectionPageLayout.List -> stringResource(Res.string.settings2_home_layout_list_subtitle)
+                HomeSectionPageLayout.Grid -> stringResource(Res.string.settings2_page_layout_grid_subtitle)
             },
             selected = presentation.pageLayout == layout,
             colors = colors,
@@ -1933,17 +1983,17 @@ private fun homeSectionDragGapOffset(
 
 private val HomeSectionOrderRowStep = 52.dp
 
-private enum class SwipeActionSlot(val title: String, val subtitle: String) {
-    LibraryRight("Library: swipe right", "Search, albums, playlists, and library tracks"),
-    LibraryLeft("Library: swipe left", "Search, albums, playlists, and library tracks"),
-    QueueRight("Queue: swipe right", "Back To and Up Next"),
-    QueueLeft("Queue: swipe left", "Back To and Up Next"),
-    RelatedRight("Related: swipe right", "Related and Sonic recommendations"),
-    RelatedLeft("Related: swipe left", "Related and Sonic recommendations"),
-    PlaylistEditRight("Playlist editing: swipe right", "Reorder or remove tracks in the playlist editor"),
-    PlaylistEditLeft("Playlist editing: swipe left", "Reorder or remove tracks in the playlist editor"),
-    DownloadsRight("Downloads: swipe right", "Downloaded tracks in Offline Mode"),
-    DownloadsLeft("Downloads: swipe left", "Downloaded tracks in Offline Mode"),
+private enum class SwipeActionSlot(val title: StringResource, val subtitle: StringResource) {
+    LibraryRight(Res.string.settings2_swipe_library_right, Res.string.settings2_swipe_library_subtitle),
+    LibraryLeft(Res.string.settings2_swipe_library_left, Res.string.settings2_swipe_library_subtitle),
+    QueueRight(Res.string.settings2_swipe_queue_right, Res.string.settings2_swipe_queue_subtitle),
+    QueueLeft(Res.string.settings2_swipe_queue_left, Res.string.settings2_swipe_queue_subtitle),
+    RelatedRight(Res.string.settings2_swipe_related_right, Res.string.settings2_swipe_related_subtitle),
+    RelatedLeft(Res.string.settings2_swipe_related_left, Res.string.settings2_swipe_related_subtitle),
+    PlaylistEditRight(Res.string.settings2_swipe_playlist_edit_right, Res.string.settings2_swipe_playlist_edit_subtitle),
+    PlaylistEditLeft(Res.string.settings2_swipe_playlist_edit_left, Res.string.settings2_swipe_playlist_edit_subtitle),
+    DownloadsRight(Res.string.settings2_swipe_downloads_right, Res.string.settings2_swipe_downloads_subtitle),
+    DownloadsLeft(Res.string.settings2_swipe_downloads_left, Res.string.settings2_swipe_downloads_subtitle),
 }
 
 @Composable
@@ -1956,7 +2006,7 @@ private fun SwipeActionSettings(
     val settings = interfaceSettings.trackSwipes
 
     selectedSlot?.let { slot ->
-        SettingsSubsectionHeader(slot.title, slot.subtitle, colors) { selectedSlot = null }
+        SettingsSubsectionHeader(stringResource(slot.title), stringResource(slot.subtitle), colors) { selectedSlot = null }
         swipeActionChoices(slot).forEach { action ->
             SelectableSettingsRow(
                 colors = colors,
@@ -1974,8 +2024,8 @@ private fun SwipeActionSettings(
 
     SwipeActionSlot.entries.forEach { slot ->
         SettingsRow(
-            title = slot.title,
-            subtitle = slot.subtitle,
+            title = stringResource(slot.title),
+            subtitle = stringResource(slot.subtitle),
             colors = colors,
             value = settings.action(slot).label(),
         ) {
@@ -2051,41 +2101,43 @@ private fun swipeActionChoices(slot: SwipeActionSlot): List<TrackSwipeAction> = 
     )
 }
 
-private fun TrackSwipeAction.label(): String = when (this) {
-    TrackSwipeAction.None -> "No action"
-    TrackSwipeAction.Play -> "Play"
-    TrackSwipeAction.PlayNext -> "Play next"
-    TrackSwipeAction.AddToQueue -> "Add to queue"
-    TrackSwipeAction.AddToPlaylist -> "Add to playlist"
-    TrackSwipeAction.Download -> "Download"
-    TrackSwipeAction.StartRadio -> "Start radio"
-    TrackSwipeAction.ToggleFavorite -> "Favorite / unfavorite"
-    TrackSwipeAction.GoToAlbum -> "Go to album"
-    TrackSwipeAction.GoToArtist -> "Go to artist"
-    TrackSwipeAction.Remove -> "Remove"
-    TrackSwipeAction.MoveUp -> "Move up"
-    TrackSwipeAction.MoveDown -> "Move down"
-    TrackSwipeAction.MoveToTop -> "Move to top"
-    TrackSwipeAction.MoveToBottom -> "Move to bottom"
-}
+@Composable
+private fun TrackSwipeAction.label(): String = stringResource(when (this) {
+    TrackSwipeAction.None -> Res.string.settings2_swipe_no_action
+    TrackSwipeAction.Play -> Res.string.transport_play
+    TrackSwipeAction.PlayNext -> Res.string.tv_play_next
+    TrackSwipeAction.AddToQueue -> Res.string.mix_add_to_queue
+    TrackSwipeAction.AddToPlaylist -> Res.string.action_add_to_playlist
+    TrackSwipeAction.Download -> Res.string.settings2_swipe_download
+    TrackSwipeAction.StartRadio -> Res.string.tv_start_radio
+    TrackSwipeAction.ToggleFavorite -> Res.string.settings2_swipe_toggle_favorite
+    TrackSwipeAction.GoToAlbum -> Res.string.playlist_item_go_album
+    TrackSwipeAction.GoToArtist -> Res.string.playlist_item_go_artist
+    TrackSwipeAction.Remove -> Res.string.mix_remove
+    TrackSwipeAction.MoveUp -> Res.string.home_settings_move_up
+    TrackSwipeAction.MoveDown -> Res.string.home_settings_move_down
+    TrackSwipeAction.MoveToTop -> Res.string.playlist_item_move_top
+    TrackSwipeAction.MoveToBottom -> Res.string.playlist_item_move_bottom
+})
 
-private fun TrackSwipeAction.subtitle(): String = when (this) {
-    TrackSwipeAction.None -> "Disable this swipe direction"
-    TrackSwipeAction.Play -> "Play this downloaded track"
-    TrackSwipeAction.PlayNext -> "Insert or move the track after the current queue group, or after the current track when ungrouped"
-    TrackSwipeAction.AddToQueue -> "Append the track to the end of Up Next"
-    TrackSwipeAction.AddToPlaylist -> "Open the playlist picker"
-    TrackSwipeAction.Download -> "Save the track for offline playback"
-    TrackSwipeAction.StartRadio -> "Build a radio queue from the track"
-    TrackSwipeAction.ToggleFavorite -> "Toggle the track's favorite status"
-    TrackSwipeAction.GoToAlbum -> "Open the track's album"
-    TrackSwipeAction.GoToArtist -> "Open the track's artist"
-    TrackSwipeAction.Remove -> "Remove the track from this queue"
-    TrackSwipeAction.MoveUp -> "Move the track one position earlier"
-    TrackSwipeAction.MoveDown -> "Move the track one position later"
-    TrackSwipeAction.MoveToTop -> "Move the track to the beginning"
-    TrackSwipeAction.MoveToBottom -> "Move the track to the end"
-}
+@Composable
+private fun TrackSwipeAction.subtitle(): String = stringResource(when (this) {
+    TrackSwipeAction.None -> Res.string.settings2_swipe_none_subtitle
+    TrackSwipeAction.Play -> Res.string.settings2_swipe_play_subtitle
+    TrackSwipeAction.PlayNext -> Res.string.settings2_swipe_play_next_subtitle
+    TrackSwipeAction.AddToQueue -> Res.string.settings2_swipe_add_to_queue_subtitle
+    TrackSwipeAction.AddToPlaylist -> Res.string.settings2_swipe_add_to_playlist_subtitle
+    TrackSwipeAction.Download -> Res.string.settings2_swipe_download_subtitle
+    TrackSwipeAction.StartRadio -> Res.string.settings2_swipe_start_radio_subtitle
+    TrackSwipeAction.ToggleFavorite -> Res.string.settings2_swipe_toggle_favorite_subtitle
+    TrackSwipeAction.GoToAlbum -> Res.string.settings2_swipe_go_to_album_subtitle
+    TrackSwipeAction.GoToArtist -> Res.string.settings2_swipe_go_to_artist_subtitle
+    TrackSwipeAction.Remove -> Res.string.settings2_swipe_remove_subtitle
+    TrackSwipeAction.MoveUp -> Res.string.settings2_swipe_move_up_subtitle
+    TrackSwipeAction.MoveDown -> Res.string.settings2_swipe_move_down_subtitle
+    TrackSwipeAction.MoveToTop -> Res.string.settings2_swipe_move_to_top_subtitle
+    TrackSwipeAction.MoveToBottom -> Res.string.settings2_swipe_move_to_bottom_subtitle
+})
 
 @Composable
 private fun NowPlayingDisplaySettings(
@@ -2320,7 +2372,7 @@ fun NaviampAboutSettingsSection(
                 }
                 AboutSettingsPage.Licenses -> {
                     NaviampLegalNotices.forEach { notice ->
-                        SettingsSectionTitle(notice.title, colors)
+                        SettingsSectionTitle(notice.localizedTitle(), colors)
                         Text(
                             notice.body,
                             color = colors.secondaryText,
@@ -2387,14 +2439,10 @@ fun NaviampAboutSettingsSection(
     }
 }
 
-private enum class AboutSettingsPage(
-    val title: String,
-    val subtitle: String,
-    val rowSubtitle: String,
-) {
-    Thanks("Thanks", "Libraries, fonts, and components", "Some of the people and projects that made this app possible."),
-    Licenses("Licenses", "App license", "Open source license information."),
-    Changelog("Changelog", "Latest changes", "What changed in this version."),
+private enum class AboutSettingsPage {
+    Thanks,
+    Licenses,
+    Changelog,
 }
 
 @Composable
@@ -2805,9 +2853,9 @@ private fun AboutInfoRow(
 @Composable
 fun NaviampDiagnosticsSettingsSection(
     colors: NaviampColors,
-    title: String = "Diagnostics",
+    title: String = stringResource(Res.string.tv_diagnostics),
     diagnostics: NaviampDiagnosticsUi,
-    emptyText: String = "No diagnostics yet.",
+    emptyText: String = stringResource(Res.string.settings2_no_diagnostics),
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2930,7 +2978,7 @@ private fun SharedLocalDataActions(
             fontSize = SettingsDetailRowSubtitleSize,
         )
         onRefreshLibrary?.let { refresh ->
-            PrimarySettingsButton("Refresh library index", colors, enabled = true, onClick = refresh)
+            PrimarySettingsButton(stringResource(Res.string.settings2_refresh_library_index), colors, enabled = true, onClick = refresh)
         }
         PrimarySettingsButton(stringResource(Res.string.settings_local_clear_cache), colors, enabled = onClearCache != null) {
             confirmAction = SharedLocalDataAction.ClearCache
@@ -3303,8 +3351,8 @@ fun NaviampDownloadsSettingsSection(
             DownloadsSettingsPage.Playback -> DownloadedTrackPlayback.entries.forEach { preference ->
                 SelectableSettingsRow(
                     colors = colors,
-                    title = preference.label,
-                    subtitle = preference.subtitle,
+                    title = preference.settingsLabel(),
+                    subtitle = preference.settingsSubtitle(),
                     selected = preference == playbackSettings.downloadedTrackPlayback,
                 ) {
                     onPlaybackSettingsChanged(playbackSettings.copy(downloadedTrackPlayback = preference))
@@ -3354,7 +3402,7 @@ fun NaviampDownloadsSettingsSection(
         title = stringResource(Res.string.settings_downloads_playback_title),
         subtitle = stringResource(Res.string.settings_downloads_playback_subtitle),
         colors = colors,
-        value = playbackSettings.downloadedTrackPlayback.label,
+        value = playbackSettings.downloadedTrackPlayback.settingsLabel(),
     ) {
         selectedPage = DownloadsSettingsPage.Playback
     }
@@ -3387,7 +3435,7 @@ fun NaviampDownloadsSettingsSection(
     }
     if (locations.isNotEmpty()) {
         val selected = locations.firstOrNull { it.id == selectedLocationId } ?: locations.first()
-        SettingsRow("Download location", "Where newly saved files are stored", colors, selected.displayLabel()) {
+        SettingsRow(stringResource(Res.string.settings2_download_location), stringResource(Res.string.settings2_download_location_subtitle), colors, selected.displayLabel()) {
             selectedPage = DownloadsSettingsPage.Location
         }
     }
@@ -3402,14 +3450,23 @@ fun NaviampDownloadsSettingsSection(
     }
 }
 
-private enum class DownloadsSettingsPage(
-    val title: String,
-    val subtitle: String,
-) {
-    SavedFiles("Saved Files", "Quality for newly saved files"),
-    Playback("Downloaded Track Playback", "Choose whether saved files or the server are tried first"),
-    StorageBudget("Download Storage Budget", "Maximum space for saved files"),
-    Location("Download Location", "Internal, device, or removable storage"),
+private enum class DownloadsSettingsPage {
+    SavedFiles,
+    Playback,
+    StorageBudget,
+    Location,
+}
+
+@Composable
+private fun DownloadedTrackPlayback.settingsLabel(): String = when (this) {
+    DownloadedTrackPlayback.PreferDownloaded -> stringResource(Res.string.settings2_prefer_downloads)
+    DownloadedTrackPlayback.PreferServer -> stringResource(Res.string.settings2_prefer_server)
+}
+
+@Composable
+private fun DownloadedTrackPlayback.settingsSubtitle(): String = when (this) {
+    DownloadedTrackPlayback.PreferDownloaded -> stringResource(Res.string.settings2_prefer_downloads_subtitle)
+    DownloadedTrackPlayback.PreferServer -> stringResource(Res.string.settings2_prefer_server_subtitle)
 }
 
 @Composable
@@ -3418,7 +3475,7 @@ private fun DownloadsSettingsPage.title(): String =
         DownloadsSettingsPage.SavedFiles -> stringResource(Res.string.settings_downloads_saved_files_title)
         DownloadsSettingsPage.Playback -> stringResource(Res.string.settings_downloads_playback_title)
         DownloadsSettingsPage.StorageBudget -> stringResource(Res.string.settings_downloads_storage_budget_title)
-        DownloadsSettingsPage.Location -> "Download Location"
+        DownloadsSettingsPage.Location -> stringResource(Res.string.settings2_download_location_title)
     }
 
 @Composable
@@ -3427,7 +3484,7 @@ private fun DownloadsSettingsPage.subtitle(): String =
         DownloadsSettingsPage.SavedFiles -> stringResource(Res.string.settings_downloads_saved_files_subtitle)
         DownloadsSettingsPage.Playback -> stringResource(Res.string.settings_downloads_playback_subtitle)
         DownloadsSettingsPage.StorageBudget -> stringResource(Res.string.settings_downloads_storage_budget_subtitle)
-        DownloadsSettingsPage.Location -> "Internal, device, or removable storage"
+        DownloadsSettingsPage.Location -> stringResource(Res.string.settings2_storage_location_subtitle)
     }
 
 @Composable
@@ -3522,7 +3579,7 @@ fun NaviampAudioCacheSettingsSection(
     }
     if (locations.isNotEmpty()) {
         val selected = locations.firstOrNull { it.id == selectedLocationId } ?: locations.first()
-        SettingsRow("Cache location", "Where newly prefetched audio is stored", colors, selected.displayLabel()) {
+        SettingsRow(stringResource(Res.string.settings2_cache_location), stringResource(Res.string.settings2_cache_location_subtitle), colors, selected.displayLabel()) {
             selectedPage = AudioCacheSettingsPage.Location
         }
     }
@@ -3554,7 +3611,7 @@ private fun AudioCacheSettingsPage.title(): String =
         AudioCacheSettingsPage.UnmeteredPrefetchDepth -> stringResource(Res.string.settings_audio_cache_prefetch_unmetered_title)
         AudioCacheSettingsPage.MeteredPrefetchDepth -> stringResource(Res.string.settings_audio_cache_prefetch_metered_title)
         AudioCacheSettingsPage.AudioCacheBudget -> stringResource(Res.string.settings_audio_cache_budget_title)
-        AudioCacheSettingsPage.Location -> "Cache Location"
+        AudioCacheSettingsPage.Location -> stringResource(Res.string.settings2_cache_location_title)
     }
 
 @Composable
@@ -3563,7 +3620,7 @@ private fun AudioCacheSettingsPage.subtitle(): String =
         AudioCacheSettingsPage.UnmeteredPrefetchDepth -> stringResource(Res.string.settings_audio_cache_prefetch_unmetered_subtitle)
         AudioCacheSettingsPage.MeteredPrefetchDepth -> stringResource(Res.string.settings_audio_cache_prefetch_metered_subtitle)
         AudioCacheSettingsPage.AudioCacheBudget -> stringResource(Res.string.settings_audio_cache_budget_subtitle)
-        AudioCacheSettingsPage.Location -> "Internal, device, or removable storage"
+        AudioCacheSettingsPage.Location -> stringResource(Res.string.settings2_storage_location_subtitle)
     }
 
 @Composable
@@ -3665,26 +3722,10 @@ private fun InlineSettingsToggleRow(
     }
 }
 
-private enum class SharedLocalDataAction(
-    val title: String,
-    val message: String,
-    val confirmLabel: String,
-) {
-    ClearCache(
-        title = "Clear Cache",
-        message = "This removes cached images, provider responses, prefetched audio, waveforms, and lyrics. Saved servers and the library index stay intact.",
-        confirmLabel = "Clear cache",
-    ),
-    ClearLibrary(
-        title = "Clear Library Index",
-        message = "This removes the local library index for the active server. You can sync the library again after this finishes.",
-        confirmLabel = "Clear library",
-    ),
-    ResetDatabase(
-        title = "Reset Database",
-        message = "This removes saved servers, local cache, downloads, library data, playback history, and local settings stored in the app database.",
-        confirmLabel = "Reset database",
-    ),
+private enum class SharedLocalDataAction {
+    ClearCache,
+    ClearLibrary,
+    ResetDatabase,
 }
 
 @Composable
@@ -3802,16 +3843,13 @@ fun NaviampPlaybackSettingsSection(
     }
 }
 
-private enum class NaviampPlaybackSettingsSection(
-    val title: String,
-    val subtitle: String,
-) {
-    AudioOutput("Audio Output", "Resampling and output quality"),
-    AudioQuality("Quality", "Streaming, downloads, and network quality"),
-    ReplayGain("Loudness Leveling", "Track and album volume matching"),
-    GaplessCrossfade("Fades", "Album flow and transition timing"),
-    Equalizer("Equalizer", "10-band EQ and saved profiles"),
-    DjBuilder("Radio DJs", "Saved DJs and radio tuning"),
+private enum class NaviampPlaybackSettingsSection {
+    AudioOutput,
+    AudioQuality,
+    ReplayGain,
+    GaplessCrossfade,
+    Equalizer,
+    DjBuilder,
 }
 
 @Composable
@@ -3844,7 +3882,7 @@ private fun playbackSettingsSectionValue(
     when (section) {
         NaviampPlaybackSettingsSection.AudioOutput -> null
         NaviampPlaybackSettingsSection.AudioQuality -> playbackSettings.wifiStreamingQuality.summaryLabel()
-        NaviampPlaybackSettingsSection.ReplayGain -> playbackSettings.replayGainMode.displayName
+        NaviampPlaybackSettingsSection.ReplayGain -> televisionReplayGainLabel(playbackSettings.replayGainMode)
         NaviampPlaybackSettingsSection.GaplessCrossfade -> playbackSettings.fadeSummary()
         NaviampPlaybackSettingsSection.Equalizer -> if (playbackSettings.equalizer.normalized().enabled) {
             stringResource(Res.string.common_enabled)
@@ -3966,8 +4004,8 @@ private fun AudioOutputSettings(
         )
         AudioOutputSettingsPage.SampleRateMatching -> SampleRateMatching.entries.forEach { mode ->
             SelectableSettingsRow(
-                title = mode.label,
-                subtitle = mode.subtitle,
+                title = televisionSampleRateLabel(mode),
+                subtitle = televisionSampleRateSubtitle(mode),
                 colors = colors,
                 selected = playbackSettings.sampleRateMatching == mode,
             ) {
@@ -3984,8 +4022,8 @@ private fun AudioOutputSettings(
         }
         AudioOutputSettingsPage.SampleRateConverter -> SampleRateConverter.entries.forEach { converter ->
             SelectableSettingsRow(
-                title = converter.label,
-                subtitle = converter.subtitle,
+                title = converter.settingsLabel(),
+                subtitle = converter.settingsSubtitle(),
                 colors = colors,
                 selected = playbackSettings.sampleRateConverter == converter,
             ) {
@@ -4005,13 +4043,13 @@ private fun AudioOutputSettings(
                 title = stringResource(Res.string.settings_sample_rate_matching_title),
                 subtitle = stringResource(Res.string.settings_sample_rate_matching_subtitle),
                 colors = colors,
-                value = playbackSettings.sampleRateMatching.label,
+                value = televisionSampleRateLabel(playbackSettings.sampleRateMatching),
             ) { selectedPage = AudioOutputSettingsPage.SampleRateMatching }
             SettingsRow(
                 title = stringResource(Res.string.settings_sample_rate_converter_title),
                 subtitle = stringResource(Res.string.settings_sample_rate_converter_subtitle),
                 colors = colors,
-                value = playbackSettings.sampleRateConverter.label,
+                value = playbackSettings.sampleRateConverter.settingsLabel(),
             ) { selectedPage = AudioOutputSettingsPage.SampleRateConverter }
             if (supportsStereoDownmix) SettingsCheckboxRow(
                 colors = colors,
@@ -4133,7 +4171,7 @@ private fun SelectableTextOption(
     subtitle: String? = null,
     selected: Boolean,
     enabled: Boolean = true,
-    selectedLabel: String = "Selected",
+    selectedLabel: String = stringResource(Res.string.settings_selected_label),
     onClick: () -> Unit,
 ) {
     Row(
@@ -4165,13 +4203,6 @@ private fun SelectableTextOption(
         }
     }
 }
-
-private fun AudioOutputDevice.outputDeviceTitle(selected: Boolean): String =
-    buildString {
-        append(name)
-        if (isDefault) append(" (Default)")
-        if (selected) append(" (Selected)")
-    }
 
 @Composable
 private fun StreamQualityPreference.summaryLabel(): String =
@@ -4323,7 +4354,7 @@ private fun ReplayGainSettings(
         ReplayGainMode.entries.forEach { mode ->
             SelectableSettingsRow(
                 colors = colors,
-                title = mode.displayName,
+                title = televisionReplayGainLabel(mode),
                 subtitle = mode.replayGainSubtitle(),
                 selected = playbackSettings.replayGainMode == mode,
                 enabled = supportsReplayGain,
@@ -4357,7 +4388,7 @@ private fun ReplayGainSettings(
         title = stringResource(Res.string.settings_replay_gain_title),
         subtitle = playbackSettings.replayGainMode.replayGainSubtitle(),
         colors = colors,
-        value = playbackSettings.replayGainMode.displayName,
+        value = televisionReplayGainLabel(playbackSettings.replayGainMode),
         enabled = supportsReplayGain,
     ) {
         replayGainModeOpen = true
@@ -4631,14 +4662,11 @@ private fun PlayerExperienceSettings(
     }
 }
 
-private enum class PlayerBehaviorPage(
-    val title: String,
-    val subtitle: String,
-) {
-    PreviousClick("Previous Click", "Back button behavior"),
-    UpNextSelection("Up Next Selection", "What happens when choosing a queued track"),
-    AlbumYear("Album Year", "Choose which release year Now Playing shows"),
-    Waveforms("Waveforms", "Track waveforms and detail"),
+private enum class PlayerBehaviorPage {
+    PreviousClick,
+    UpNextSelection,
+    AlbumYear,
+    Waveforms,
 }
 
 @Composable
@@ -4678,7 +4706,7 @@ private fun RadioTuningControls(
                 FilterChip(
                     selected = tuning.familiarity == familiarity,
                     onClick = { onTuningChanged(tuning.copy(familiarity = familiarity)) },
-                    label = { Text(familiarity.label) },
+                    label = { Text(familiarity.settingsLabel()) },
                     colors = chipColors,
                 )
             }
@@ -4691,7 +4719,7 @@ private fun RadioTuningControls(
                 FilterChip(
                     selected = tuning.artistSpread == spread,
                     onClick = { onTuningChanged(tuning.copy(artistSpread = spread)) },
-                    label = { Text(spread.label) },
+                    label = { Text(spread.settingsLabel()) },
                     colors = chipColors,
                 )
             }
@@ -4712,7 +4740,7 @@ private fun RadioTuningControls(
                 FilterChip(
                     selected = tuning.artistRunMode == mode,
                     onClick = { onTuningChanged(tuning.copy(artistRunMode = mode)) },
-                    label = { Text(mode.label) },
+                    label = { Text(mode.settingsLabel()) },
                     colors = chipColors,
                 )
             }
@@ -5446,7 +5474,7 @@ private fun EqualizerSettings(
             EqualizerSettingsPage.Preset -> EqualizerPreset.entries.forEach { preset ->
                 SelectableSettingsRow(
                     colors = colors,
-                    title = preset.displayName,
+                    title = preset.settingsLabel(),
                     selected = equalizer.preset == preset,
                     enabled = supportsEqualizer,
                 ) {
@@ -5513,7 +5541,7 @@ private fun EqualizerSettings(
         title = stringResource(Res.string.settings_equalizer_preset_title),
         subtitle = stringResource(Res.string.settings_equalizer_preset_subtitle),
         colors = colors,
-        value = equalizer.preset.displayName,
+        value = equalizer.preset.settingsLabel(),
         enabled = supportsEqualizer,
     ) {
         selectedPage = EqualizerSettingsPage.Preset
@@ -5593,12 +5621,9 @@ private fun EqualizerSettings(
     }
 }
 
-private enum class EqualizerSettingsPage(
-    val title: String,
-    val subtitle: String,
-) {
-    Preset("Preset", "Start from a built-in EQ curve"),
-    Profile("Saved Profile", "Apply a saved EQ curve"),
+private enum class EqualizerSettingsPage {
+    Preset,
+    Profile,
 }
 
 @Composable
@@ -5674,12 +5699,9 @@ internal fun StreamingQualitySettings(
     )
 }
 
-private enum class StreamingQualitySettingsPage(
-    val title: String,
-    val subtitle: String,
-) {
-    Wifi("Wi-Fi / wired", "Quality when on trusted networks"),
-    Mobile("Mobile data", "Quality when using cellular data"),
+private enum class StreamingQualitySettingsPage {
+    Wifi,
+    Mobile,
 }
 
 @Composable
@@ -5979,8 +6001,8 @@ private val StreamingCodec.label: String
 @Composable
 private fun RadioTuningSettings.summaryLabel(): String =
     listOf(
-        familiarity.label,
-        artistSpread.label,
+        familiarity.settingsLabel(),
+        artistSpread.settingsLabel(),
         if (sameDecadeOnly) stringResource(Res.string.settings_radio_same_decade) else stringResource(Res.string.settings_radio_any_decade),
         when (artistRunMode) {
             RadioArtistRunMode.Mixed -> stringResource(Res.string.settings_radio_mixed_artists)
@@ -5992,6 +6014,61 @@ private fun RadioTuningSettings.summaryLabel(): String =
             )
         },
     ).joinToString(" / ")
+
+@Composable
+private fun RadioFamiliarity.settingsLabel(): String = when (this) {
+    RadioFamiliarity.Balanced -> stringResource(Res.string.mix_bias_balanced)
+    RadioFamiliarity.Favorites -> stringResource(Res.string.mix_bias_favorites)
+    RadioFamiliarity.DeepCuts -> stringResource(Res.string.settings2_radio_deep_cuts)
+}
+
+@Composable
+private fun RadioArtistSpread.settingsLabel(): String = when (this) {
+    RadioArtistSpread.Narrow -> stringResource(Res.string.settings2_radio_spread_narrow)
+    RadioArtistSpread.Balanced -> stringResource(Res.string.mix_bias_balanced)
+    RadioArtistSpread.Broad -> stringResource(Res.string.settings2_radio_spread_broad)
+}
+
+@Composable
+private fun RadioArtistRunMode.settingsLabel(): String = when (this) {
+    RadioArtistRunMode.Mixed -> stringResource(Res.string.settings2_radio_run_mixed)
+    RadioArtistRunMode.SingleArtist -> stringResource(Res.string.settings2_radio_run_single_artist)
+    RadioArtistRunMode.ArtistBlocks -> stringResource(Res.string.settings2_radio_run_artist_blocks)
+}
+
+@Composable
+private fun SampleRateConverter.settingsLabel(): String = when (this) {
+    SampleRateConverter.Linear -> stringResource(Res.string.settings2_converter_linear)
+    SampleRateConverter.Sinc8 -> stringResource(Res.string.settings2_converter_sinc, 8)
+    SampleRateConverter.Sinc16 -> stringResource(Res.string.settings2_converter_sinc, 16)
+    SampleRateConverter.Sinc32 -> stringResource(Res.string.settings2_converter_sinc, 32)
+    SampleRateConverter.Sinc64 -> stringResource(Res.string.settings2_converter_sinc, 64)
+}
+
+@Composable
+private fun SampleRateConverter.settingsSubtitle(): String = stringResource(when (this) {
+    SampleRateConverter.Linear -> Res.string.settings2_converter_linear_subtitle
+    SampleRateConverter.Sinc8 -> Res.string.settings2_converter_sinc8_subtitle
+    SampleRateConverter.Sinc16 -> Res.string.settings2_converter_sinc16_subtitle
+    SampleRateConverter.Sinc32 -> Res.string.settings2_converter_sinc32_subtitle
+    SampleRateConverter.Sinc64 -> Res.string.settings2_converter_sinc64_subtitle
+})
+
+@Composable
+private fun EqualizerPreset.settingsLabel(): String = stringResource(when (this) {
+    EqualizerPreset.Flat -> Res.string.settings2_eq_flat
+    EqualizerPreset.BassBoost -> Res.string.settings2_eq_bass_boost
+    EqualizerPreset.TrebleBoost -> Res.string.settings2_eq_treble_boost
+    EqualizerPreset.Rock -> Res.string.settings2_eq_rock
+    EqualizerPreset.Pop -> Res.string.settings2_eq_pop
+    EqualizerPreset.Jazz -> Res.string.settings2_eq_jazz
+    EqualizerPreset.Classical -> Res.string.settings2_eq_classical
+    EqualizerPreset.DanceElectronic -> Res.string.settings2_eq_dance_electronic
+    EqualizerPreset.HipHop -> Res.string.settings2_eq_hip_hop
+    EqualizerPreset.Vocal -> Res.string.settings2_eq_vocal
+    EqualizerPreset.Acoustic -> Res.string.settings2_eq_acoustic
+    EqualizerPreset.Custom -> Res.string.settings2_eq_custom
+})
 
 private fun radioDjIdFor(name: String, existing: List<RadioDjPreset>): String {
     val base = name.trim()

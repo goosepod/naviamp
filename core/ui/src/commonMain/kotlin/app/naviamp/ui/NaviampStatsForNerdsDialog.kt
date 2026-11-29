@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.misc2_no_diagnostics
 import app.naviamp.ui.generated.resources.common_close
 import app.naviamp.ui.generated.resources.tv_stats_for_nerds
 import org.jetbrains.compose.resources.stringResource
@@ -36,12 +37,12 @@ fun NaviampStatsForNerdsDialog(
     NaviampPopupPresence()
     NaviampAlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text("Stats for Nerds") },
+        title = { Text(stringResource(Res.string.tv_stats_for_nerds)) },
         text = {
             NaviampStatsForNerdsContent(diagnostics)
         },
         confirmButton = {
-            TextButton(onClick = onDismissRequest) { Text("Close") }
+            TextButton(onClick = onDismissRequest) { Text(stringResource(Res.string.common_close)) }
         },
     )
 }
@@ -90,7 +91,7 @@ fun NaviampStatsForNerdsContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (diagnostics.sections.isEmpty()) {
-            Text("No diagnostics are available yet.")
+            Text(stringResource(Res.string.misc2_no_diagnostics))
         } else {
             diagnostics.sections.forEach { section ->
                 Column(

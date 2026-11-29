@@ -243,7 +243,7 @@ private fun SwipeTestSurface(
 }
 
 private fun testVisual(label: String, onTriggered: () -> Unit) = TrackSwipeActionVisual(
-    label = label,
+    label = NaviampLabel.Resolved(label),
     icon = NaviampIcons.Queue,
     background = Color.Green,
     onTriggered = onTriggered,

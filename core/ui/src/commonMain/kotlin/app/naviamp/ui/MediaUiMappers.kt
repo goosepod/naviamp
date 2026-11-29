@@ -59,8 +59,7 @@ import app.naviamp.domain.queue.RepeatMode
 import app.naviamp.domain.sonichome.SonicHomeDiscoveryRows
 import app.naviamp.domain.waveform.AudioWaveform
 import kotlin.math.absoluteValue
-import app.naviamp.ui.generated.resources.Res
-import app.naviamp.ui.generated.resources.tv_artist
+import app.naviamp.ui.generated.resources.*
 
 fun Artist.toSharedMediaItemUi(
     coverArtUrl: ((String?) -> String?)? = null,
@@ -486,13 +485,13 @@ fun sharedMixBuilders(
     showSonicMixBuilder: Boolean = false,
 ): List<SharedMixBuilderUi> =
     listOfNotNull(
-        SharedMixBuilderUi("artist", "Artist Mix", "Build a station from selected artists"),
-        SharedMixBuilderUi("album", "Album Mix", "Build a station from selected albums"),
-        SharedMixBuilderUi("genre", "Genre Mix", "Start a station from a genre"),
-        SharedMixBuilderUi("sonic-path", "Sonic Path", "Find a path between two tracks").takeIf {
+        SharedMixBuilderUi("artist", "Artist Mix", "Build a station from selected artists", Res.string.nav_artist_mix, Res.string.mix_builder_artist_subtitle),
+        SharedMixBuilderUi("album", "Album Mix", "Build a station from selected albums", Res.string.nav_album_mix, Res.string.mix_builder_album_subtitle),
+        SharedMixBuilderUi("genre", "Genre Mix", "Start a station from a genre", Res.string.nav_genre_mix, Res.string.mix_builder_genre_subtitle),
+        SharedMixBuilderUi("sonic-path", "Sonic Path", "Find a path between two tracks", Res.string.sonic_path_title, Res.string.mix_builder_sonic_path_subtitle).takeIf {
             showSonicPathBuilder
         },
-        SharedMixBuilderUi("sonic-mix", "Sonic Mix", "Blend multiple seed tracks").takeIf {
+        SharedMixBuilderUi("sonic-mix", "Sonic Mix", "Blend multiple seed tracks", Res.string.nav_sonic_mix, Res.string.mix_builder_sonic_mix_subtitle).takeIf {
             showSonicMixBuilder
         },
     )
