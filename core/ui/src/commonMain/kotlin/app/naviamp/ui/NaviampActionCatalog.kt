@@ -6,18 +6,6 @@ import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Menu text: a shared translated resource, or text the caller already resolved in the selected language. */
-sealed interface NaviampLabel {
-    data class Resource(val resource: StringResource) : NaviampLabel
-    data class Resolved(val text: String) : NaviampLabel
-}
-
-@Composable
-fun NaviampLabel.resolve(): String = when (this) {
-    is NaviampLabel.Resource -> stringResource(resource)
-    is NaviampLabel.Resolved -> text
-}
-
 enum class NaviampAction(
     val labelResource: StringResource,
     val icon: ImageVector,
@@ -275,7 +263,9 @@ fun rememberNaviampLabelText(): (NaviampLabel) -> String {
     val texts = naviampActionLabelResources.distinct().associateWith { stringResource(it) }
     return { label ->
         when (label) {
-            is NaviampLabel.Resource -> texts[label.resource] ?: error("Unregistered catalog label: ${label.resource.key}")
+            is NaviampLabel.Resource -> texts[label.resource]?.takeIf { label.arguments.isEmpty() }
+                ?: error("Unregistered catalog label: ${label.resource.key}")
+            is NaviampLabel.Plural -> error("Catalog labels have no counts: ${label.resource.key}")
             is NaviampLabel.Resolved -> label.text
         }
     }

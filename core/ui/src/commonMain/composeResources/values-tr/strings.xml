@@ -1128,4 +1128,90 @@
     <string name="external_browse_recent_albums_subtitle">Son çalınan albümler</string>
     <string name="external_browse_now_playing_subtitle">Şu anki çalma</string>
     <string name="external_playback_channel_description">Çalma denetimleri</string>
+    <string name="downloads_status_connection_required">İndirmeleri kullanmak için Navidrome’a bağlanın.</string>
+    <string name="downloads_status_up_to_date">İndirmeler güncel.</string>
+    <string name="downloads_status_no_tracks">İndirilecek parça yok.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s güncel.</string>
+    <string name="downloads_status_stopped_keeping">%1$s artık indirilmiş tutulmayacak. Mevcut dosyalar korundu.</string>
+    <string name="downloads_status_keep_failed">%1$s indirilmiş tutulamadı.</string>
+    <string name="downloads_status_collection_refresh_failed">%1$s yenilenemedi.</string>
+    <string name="downloads_status_refresh_failed">İndirmeler yenilenemedi.</string>
+    <string name="downloads_status_download_failed">%1$s indirilemedi.</string>
+    <string name="downloads_status_track_unavailable">İndirilen parça artık kullanılamıyor.</string>
+    <string name="downloads_status_added_to_playlist">%1$s çalma listesine eklendi.</string>
+    <string name="downloads_status_add_to_playlist_failed">Parça çalma listesine eklenemedi.</string>
+    <string name="downloads_status_create_playlist_failed">Çalma listesi oluşturulamadı.</string>
+    <string name="downloads_status_removed">%1$s indirmelerden kaldırıldı.</string>
+    <string name="downloads_status_remove_failed">İndirilen parça kaldırılamadı.</string>
+    <string name="downloads_status_delete_failed">İndirmeler silinemedi.</string>
+    <string name="downloads_status_job_unavailable">İndirme işi artık kullanılamıyor.</string>
+    <string name="downloads_status_job_cannot_retry">İndirme işi yeniden denenemez.</string>
+    <string name="downloads_status_mobile_data_disabled">Mobil veri üzerinden indirmeler devre dışı.</string>
+    <string name="downloads_status_empty">%1$s hiç parça döndürmedi.</string>
+    <string name="downloads_status_starting">%1$s indiriliyor...</string>
+    <string name="downloads_status_progress">%1$s indiriliyor (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">%1$s indirildi.</string>
+    <string name="downloads_status_storage_limit">İndirme depolama sınırı aşıldı.</string>
+    <string name="downloads_collection_favorites">Favoriler</string>
+    <string name="downloads_collection_saved">indirmeleriniz</string>
+    <string name="downloads_job_keeping">%1$s indirilmiş tutuluyor</string>
+    <string name="home_navibeat_still_learning">Zevkinizi hâlâ öğreniyor</string>
+    <string name="home_navibeat_updated_today">Bugün güncellendi</string>
+    <string name="home_navibeat_updated_yesterday">Dün güncellendi</string>
+    <string name="home_navibeat_updated_on">%1$s tarihinde güncellendi</string>
+    <string name="sleep_timer_sleep_in">%1$s sonra uyku</string>
+    <string name="sleep_timer_minutes_seconds">%1$d dk %2$s sn</string>
+    <string name="sleep_timer_seconds">%1$d sn</string>
+    <string name="sleep_timer_after_track">Parçadan sonra uyku</string>
+    <string name="sleep_timer_after_album">Albümden sonra uyku</string>
+    <string name="sleep_timer_after_queue">Kuyruktan sonra uyku</string>
+    <string name="replay_gain_source_provider">Sağlayıcı meta verileri</string>
+    <string name="replay_gain_source_local_tags">Yerel dosya etiketleri</string>
+    <string name="now_playing_sonic_tab">SES</string>
+    <string name="now_playing_sonic_empty">Ses eşleşmeleri yüklenmedi.</string>
+    <string name="now_playing_related_tab">İLGİLİ</string>
+    <string name="now_playing_related_empty">İlgili parçalar yüklenmedi.</string>
+    <string name="now_playing_match_percent">%1$d% eşleşme</string>
+    <string name="media_internet_radio">İnternet radyosu</string>
+    <string name="media_in_library">Kitaplıkta</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">%1$d eksik indirme kaldırıldı.</item>
+        <item quantity="other">%1$d eksik indirme kaldırıldı.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">%1$d indirme silindi.</item>
+        <item quantity="other">%1$d indirme silindi.</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">%1$s indirildi (%2$d parça).</item>
+        <item quantity="other">%1$s indirildi (%2$d parça).</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d albüm</item>
+        <item quantity="other">%1$d albüm</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="one">%1$d saniye</item>
+        <item quantity="other">%1$d saniye</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="one">%1$d adım</item>
+        <item quantity="other">%1$d adım</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="one">%1$d güvenilir</item>
+        <item quantity="other">%1$d güvenilir</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="one">%1$d parça</item>
+        <item quantity="other">%1$d parça</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="one">%1$d yayın</item>
+        <item quantity="other">%1$d yayın</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="one">%1$d öğe</item>
+        <item quantity="other">%1$d öğe</item>
+    </plurals>
 </resources>

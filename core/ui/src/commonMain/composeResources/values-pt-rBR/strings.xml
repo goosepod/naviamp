@@ -1853,4 +1853,66 @@
     <string name="external_browse_recent_albums_subtitle">Álbuns tocados recentemente</string>
     <string name="external_browse_now_playing_subtitle">Reprodução atual</string>
     <string name="external_playback_channel_description">Controles de reprodução</string>
+    <string name="downloads_status_connection_required">Conecte-se ao Navidrome para usar os downloads.</string>
+    <string name="downloads_status_up_to_date">Os downloads estão atualizados.</string>
+    <string name="downloads_status_no_tracks">Nenhuma faixa para baixar.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s está atualizado.</string>
+    <string name="downloads_status_stopped_keeping">%1$s não será mais mantido baixado. Os arquivos existentes foram mantidos.</string>
+    <string name="downloads_status_keep_failed">Não foi possível manter %1$s baixado.</string>
+    <string name="downloads_status_collection_refresh_failed">Não foi possível atualizar %1$s.</string>
+    <string name="downloads_status_refresh_failed">Não foi possível atualizar os downloads.</string>
+    <string name="downloads_status_download_failed">Não foi possível baixar %1$s.</string>
+    <string name="downloads_status_track_unavailable">A faixa baixada não está mais disponível.</string>
+    <string name="downloads_status_added_to_playlist">%1$s adicionada à playlist.</string>
+    <string name="downloads_status_add_to_playlist_failed">Não foi possível adicionar a faixa à playlist.</string>
+    <string name="downloads_status_create_playlist_failed">Não foi possível criar a playlist.</string>
+    <string name="downloads_status_removed">%1$s removida dos downloads.</string>
+    <string name="downloads_status_remove_failed">Não foi possível remover a faixa baixada.</string>
+    <string name="downloads_status_delete_failed">Não foi possível excluir os downloads.</string>
+    <string name="downloads_status_job_unavailable">A tarefa de download não está mais disponível.</string>
+    <string name="downloads_status_job_cannot_retry">A tarefa de download não pode ser repetida.</string>
+    <string name="downloads_status_mobile_data_disabled">Os downloads por dados móveis estão desativados.</string>
+    <string name="downloads_status_empty">%1$s não retornou nenhuma faixa.</string>
+    <string name="downloads_status_starting">Baixando %1$s...</string>
+    <string name="downloads_status_progress">Baixando %1$s (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">%1$s baixado.</string>
+    <string name="downloads_status_storage_limit">Limite de armazenamento de downloads excedido.</string>
+    <string name="downloads_collection_favorites">Favoritas</string>
+    <string name="downloads_collection_saved">seus downloads</string>
+    <string name="downloads_job_keeping">Mantendo %1$s baixado</string>
+    <string name="home_navibeat_still_learning">Ainda aprendendo seu gosto</string>
+    <string name="home_navibeat_updated_today">Atualizado hoje</string>
+    <string name="home_navibeat_updated_yesterday">Atualizado ontem</string>
+    <string name="home_navibeat_updated_on">Atualizado em %1$s</string>
+    <string name="sleep_timer_sleep_in">Suspender em %1$s</string>
+    <string name="sleep_timer_minutes_seconds">%1$d min %2$s s</string>
+    <string name="sleep_timer_seconds">%1$d s</string>
+    <string name="sleep_timer_after_track">Suspender após a faixa</string>
+    <string name="sleep_timer_after_album">Suspender após o álbum</string>
+    <string name="sleep_timer_after_queue">Suspender após a fila</string>
+    <string name="replay_gain_source_provider">Metadados do provedor</string>
+    <string name="replay_gain_source_local_tags">Tags do arquivo local</string>
+    <string name="now_playing_sonic_tab">SONORO</string>
+    <string name="now_playing_sonic_empty">As correspondências sonoras não foram carregadas.</string>
+    <string name="now_playing_related_tab">RELACIONADAS</string>
+    <string name="now_playing_related_empty">As faixas relacionadas não foram carregadas.</string>
+    <string name="now_playing_match_percent">%1$d% de correspondência</string>
+    <string name="media_internet_radio">Rádio pela internet</string>
+    <string name="media_in_library">Na biblioteca</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">%1$d download ausente removido.</item>
+        <item quantity="other">%1$d downloads ausentes removidos.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">%1$d download excluído.</item>
+        <item quantity="other">%1$d downloads excluídos.</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">%1$s baixado (%2$d faixa).</item>
+        <item quantity="other">%1$s baixado (%2$d faixas).</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d álbum</item>
+        <item quantity="other">%1$d álbuns</item>
+    </plurals>
 </resources>

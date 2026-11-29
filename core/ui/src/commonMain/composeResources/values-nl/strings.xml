@@ -1128,4 +1128,90 @@
     <string name="external_browse_recent_albums_subtitle">Recent afgespeelde albums</string>
     <string name="external_browse_now_playing_subtitle">Huidige weergave</string>
     <string name="external_playback_channel_description">Afspeelbediening</string>
+    <string name="downloads_status_connection_required">Maak verbinding met Navidrome om downloads te gebruiken.</string>
+    <string name="downloads_status_up_to_date">Downloads zijn up-to-date.</string>
+    <string name="downloads_status_no_tracks">Geen nummers om te downloaden.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s is up-to-date.</string>
+    <string name="downloads_status_stopped_keeping">%1$s wordt niet meer gedownload gehouden. Bestaande bestanden zijn behouden.</string>
+    <string name="downloads_status_keep_failed">Kan %1$s niet gedownload houden.</string>
+    <string name="downloads_status_collection_refresh_failed">Kan %1$s niet vernieuwen.</string>
+    <string name="downloads_status_refresh_failed">Kan downloads niet vernieuwen.</string>
+    <string name="downloads_status_download_failed">Kan %1$s niet downloaden.</string>
+    <string name="downloads_status_track_unavailable">Gedownload nummer is niet meer beschikbaar.</string>
+    <string name="downloads_status_added_to_playlist">%1$s toegevoegd aan afspeellijst.</string>
+    <string name="downloads_status_add_to_playlist_failed">Kan nummer niet aan afspeellijst toevoegen.</string>
+    <string name="downloads_status_create_playlist_failed">Kan afspeellijst niet maken.</string>
+    <string name="downloads_status_removed">%1$s verwijderd uit downloads.</string>
+    <string name="downloads_status_remove_failed">Kan gedownload nummer niet verwijderen.</string>
+    <string name="downloads_status_delete_failed">Kan downloads niet verwijderen.</string>
+    <string name="downloads_status_job_unavailable">Downloadtaak is niet meer beschikbaar.</string>
+    <string name="downloads_status_job_cannot_retry">Downloadtaak kan niet opnieuw worden geprobeerd.</string>
+    <string name="downloads_status_mobile_data_disabled">Downloaden via mobiele data is uitgeschakeld.</string>
+    <string name="downloads_status_empty">%1$s heeft geen nummers opgeleverd.</string>
+    <string name="downloads_status_starting">%1$s downloaden...</string>
+    <string name="downloads_status_progress">%1$s downloaden (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">%1$s gedownload.</string>
+    <string name="downloads_status_storage_limit">Opslaglimiet voor downloads overschreden.</string>
+    <string name="downloads_collection_favorites">Favorieten</string>
+    <string name="downloads_collection_saved">je downloads</string>
+    <string name="downloads_job_keeping">%1$s gedownload houden</string>
+    <string name="home_navibeat_still_learning">Leert je smaak nog kennen</string>
+    <string name="home_navibeat_updated_today">Vandaag bijgewerkt</string>
+    <string name="home_navibeat_updated_yesterday">Gisteren bijgewerkt</string>
+    <string name="home_navibeat_updated_on">Bijgewerkt op %1$s</string>
+    <string name="sleep_timer_sleep_in">Slaapstand over %1$s</string>
+    <string name="sleep_timer_minutes_seconds">%1$d min %2$s s</string>
+    <string name="sleep_timer_seconds">%1$d s</string>
+    <string name="sleep_timer_after_track">Slaapstand na nummer</string>
+    <string name="sleep_timer_after_album">Slaapstand na album</string>
+    <string name="sleep_timer_after_queue">Slaapstand na wachtrij</string>
+    <string name="replay_gain_source_provider">Metadata van provider</string>
+    <string name="replay_gain_source_local_tags">Tags van lokaal bestand</string>
+    <string name="now_playing_sonic_tab">KLANK</string>
+    <string name="now_playing_sonic_empty">Klankovereenkomsten zijn niet geladen.</string>
+    <string name="now_playing_related_tab">GERELATEERD</string>
+    <string name="now_playing_related_empty">Gerelateerde nummers zijn niet geladen.</string>
+    <string name="now_playing_match_percent">%1$d% overeenkomst</string>
+    <string name="media_internet_radio">Internetradio</string>
+    <string name="media_in_library">In bibliotheek</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">%1$d ontbrekende download verwijderd.</item>
+        <item quantity="other">%1$d ontbrekende downloads verwijderd.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">%1$d download verwijderd.</item>
+        <item quantity="other">%1$d downloads verwijderd.</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">%1$s gedownload (%2$d nummer).</item>
+        <item quantity="other">%1$s gedownload (%2$d nummers).</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="one">%1$d seconde</item>
+        <item quantity="other">%1$d seconden</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="one">%1$d stap</item>
+        <item quantity="other">%1$d stappen</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="one">%1$d vertrouwd</item>
+        <item quantity="other">%1$d vertrouwd</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="one">%1$d nummer</item>
+        <item quantity="other">%1$d nummers</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="one">%1$d release</item>
+        <item quantity="other">%1$d releases</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
 </resources>

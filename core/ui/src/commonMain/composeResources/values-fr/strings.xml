@@ -1130,4 +1130,90 @@
     <string name="external_browse_recent_albums_subtitle">Albums écoutés récemment</string>
     <string name="external_browse_now_playing_subtitle">Lecture en cours</string>
     <string name="external_playback_channel_description">Commandes de lecture</string>
+    <string name="downloads_status_connection_required">Connectez-vous à Navidrome pour utiliser les téléchargements.</string>
+    <string name="downloads_status_up_to_date">Les téléchargements sont à jour.</string>
+    <string name="downloads_status_no_tracks">Aucune piste à télécharger.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s est à jour.</string>
+    <string name="downloads_status_stopped_keeping">%1$s ne sera plus gardé téléchargé. Les fichiers existants ont été conservés.</string>
+    <string name="downloads_status_keep_failed">Impossible de garder %1$s téléchargé.</string>
+    <string name="downloads_status_collection_refresh_failed">Impossible d’actualiser %1$s.</string>
+    <string name="downloads_status_refresh_failed">Impossible d’actualiser les téléchargements.</string>
+    <string name="downloads_status_download_failed">Impossible de télécharger %1$s.</string>
+    <string name="downloads_status_track_unavailable">La piste téléchargée n’est plus disponible.</string>
+    <string name="downloads_status_added_to_playlist">%1$s ajouté à la liste de lecture.</string>
+    <string name="downloads_status_add_to_playlist_failed">Impossible d’ajouter la piste à la liste de lecture.</string>
+    <string name="downloads_status_create_playlist_failed">Impossible de créer la liste de lecture.</string>
+    <string name="downloads_status_removed">%1$s supprimé des téléchargements.</string>
+    <string name="downloads_status_remove_failed">Impossible de supprimer la piste téléchargée.</string>
+    <string name="downloads_status_delete_failed">Impossible de supprimer les téléchargements.</string>
+    <string name="downloads_status_job_unavailable">La tâche de téléchargement n’est plus disponible.</string>
+    <string name="downloads_status_job_cannot_retry">La tâche de téléchargement ne peut pas être relancée.</string>
+    <string name="downloads_status_mobile_data_disabled">Les téléchargements via les données mobiles sont désactivés.</string>
+    <string name="downloads_status_empty">%1$s n’a renvoyé aucune piste.</string>
+    <string name="downloads_status_starting">Téléchargement de %1$s...</string>
+    <string name="downloads_status_progress">Téléchargement de %1$s (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">%1$s téléchargé.</string>
+    <string name="downloads_status_storage_limit">Limite de stockage des téléchargements dépassée.</string>
+    <string name="downloads_collection_favorites">Favoris</string>
+    <string name="downloads_collection_saved">vos téléchargements</string>
+    <string name="downloads_job_keeping">%1$s gardé téléchargé</string>
+    <string name="home_navibeat_still_learning">Apprend encore à vous connaître</string>
+    <string name="home_navibeat_updated_today">Mis à jour aujourd’hui</string>
+    <string name="home_navibeat_updated_yesterday">Mis à jour hier</string>
+    <string name="home_navibeat_updated_on">Mis à jour le %1$s</string>
+    <string name="sleep_timer_sleep_in">Mise en veille dans %1$s</string>
+    <string name="sleep_timer_minutes_seconds">%1$d min %2$s s</string>
+    <string name="sleep_timer_seconds">%1$d s</string>
+    <string name="sleep_timer_after_track">Mise en veille après la piste</string>
+    <string name="sleep_timer_after_album">Mise en veille après l’album</string>
+    <string name="sleep_timer_after_queue">Mise en veille après la file d’attente</string>
+    <string name="replay_gain_source_provider">Métadonnées du fournisseur</string>
+    <string name="replay_gain_source_local_tags">Balises du fichier local</string>
+    <string name="now_playing_sonic_tab">SONORE</string>
+    <string name="now_playing_sonic_empty">Les correspondances sonores ne sont pas chargées.</string>
+    <string name="now_playing_related_tab">ASSOCIÉS</string>
+    <string name="now_playing_related_empty">Les pistes associées ne sont pas chargées.</string>
+    <string name="now_playing_match_percent">%1$d% de correspondance</string>
+    <string name="media_internet_radio">Radio Internet</string>
+    <string name="media_in_library">Dans la bibliothèque</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">%1$d téléchargement manquant supprimé.</item>
+        <item quantity="other">%1$d téléchargements manquants supprimés.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">%1$d téléchargement supprimé.</item>
+        <item quantity="other">%1$d téléchargements supprimés.</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">%1$s téléchargé (%2$d piste).</item>
+        <item quantity="other">%1$s téléchargé (%2$d pistes).</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="one">%1$d seconde</item>
+        <item quantity="other">%1$d secondes</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="one">%1$d niveau</item>
+        <item quantity="other">%1$d niveaux</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="one">%1$d de confiance</item>
+        <item quantity="other">%1$d de confiance</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="one">%1$d piste</item>
+        <item quantity="other">%1$d pistes</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="one">%1$d sortie</item>
+        <item quantity="other">%1$d sorties</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="one">%1$d élément</item>
+        <item quantity="other">%1$d éléments</item>
+    </plurals>
 </resources>

@@ -2,6 +2,7 @@ package app.naviamp.app
 
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.cache.DownloadBlockReason
 import app.naviamp.domain.cache.DownloadJob
 import app.naviamp.domain.cache.DownloadJobUpdate
 import app.naviamp.domain.cache.PersistedDownloadJob
@@ -33,7 +34,7 @@ class NaviampDownloadJobControllerTest {
     @Test
     fun preflightRequiresConnectionAndHonorsMobileDataSetting() {
         assertEquals(
-            "Connect to Navidrome before downloading.",
+            DownloadBlockReason.MissingConnection,
             naviampDownloadPreflightStatus(
                 providerAvailable = false,
                 sourceId = null,
@@ -42,7 +43,7 @@ class NaviampDownloadJobControllerTest {
             ),
         )
         assertEquals(
-            "Downloads over mobile data are disabled.",
+            DownloadBlockReason.MobileDataDisabled,
             naviampDownloadPreflightStatus(
                 providerAvailable = true,
                 sourceId = "source",
@@ -94,8 +95,8 @@ class NaviampDownloadJobControllerTest {
         assertEquals(
             NaviampKeepDownloadedReconciliationApplication(
                 tracksToDownload = emptyList(),
-                downloadLabel = null,
-                status = "Road trip is up to date.",
+                keepingCollection = null,
+                upToDateCollection = "Road trip",
                 refreshDownloads = true,
             ),
             keepDownloadedReconciliationApplication(
@@ -108,7 +109,7 @@ class NaviampDownloadJobControllerTest {
             ),
         )
         assertEquals(
-            "Keeping Road trip downloaded",
+            "Road trip",
             keepDownloadedReconciliationApplication(
                 policy,
                 KeepDownloadedReconciliationPlan(
@@ -116,7 +117,7 @@ class NaviampDownloadJobControllerTest {
                     tracksToDownload = listOf(track("one")),
                     trackIdsToRemove = emptySet(),
                 ),
-            ).downloadLabel,
+            ).keepingCollection,
         )
     }
 

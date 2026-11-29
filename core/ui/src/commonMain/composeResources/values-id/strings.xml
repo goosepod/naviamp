@@ -1125,4 +1125,80 @@
     <string name="external_browse_recent_albums_subtitle">Album yang baru diputar</string>
     <string name="external_browse_now_playing_subtitle">Pemutaran saat ini</string>
     <string name="external_playback_channel_description">Kontrol pemutaran</string>
+    <string name="downloads_status_connection_required">Hubungkan ke Navidrome untuk menggunakan unduhan.</string>
+    <string name="downloads_status_up_to_date">Unduhan sudah terbaru.</string>
+    <string name="downloads_status_no_tracks">Tidak ada lagu untuk diunduh.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s sudah terbaru.</string>
+    <string name="downloads_status_stopped_keeping">%1$s tidak akan lagi tetap diunduh. File yang ada tetap disimpan.</string>
+    <string name="downloads_status_keep_failed">Tidak dapat menjaga %1$s tetap diunduh.</string>
+    <string name="downloads_status_collection_refresh_failed">Tidak dapat memperbarui %1$s.</string>
+    <string name="downloads_status_refresh_failed">Tidak dapat memperbarui unduhan.</string>
+    <string name="downloads_status_download_failed">Tidak dapat mengunduh %1$s.</string>
+    <string name="downloads_status_track_unavailable">Lagu yang diunduh sudah tidak tersedia.</string>
+    <string name="downloads_status_added_to_playlist">%1$s ditambahkan ke daftar putar.</string>
+    <string name="downloads_status_add_to_playlist_failed">Tidak dapat menambahkan lagu ke daftar putar.</string>
+    <string name="downloads_status_create_playlist_failed">Tidak dapat membuat daftar putar.</string>
+    <string name="downloads_status_removed">%1$s dihapus dari unduhan.</string>
+    <string name="downloads_status_remove_failed">Tidak dapat menghapus lagu yang diunduh.</string>
+    <string name="downloads_status_delete_failed">Tidak dapat menghapus unduhan.</string>
+    <string name="downloads_status_job_unavailable">Tugas unduhan sudah tidak tersedia.</string>
+    <string name="downloads_status_job_cannot_retry">Tugas unduhan tidak dapat dicoba ulang.</string>
+    <string name="downloads_status_mobile_data_disabled">Unduhan melalui data seluler dinonaktifkan.</string>
+    <string name="downloads_status_empty">%1$s tidak mengembalikan lagu apa pun.</string>
+    <string name="downloads_status_starting">Mengunduh %1$s...</string>
+    <string name="downloads_status_progress">Mengunduh %1$s (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">%1$s telah diunduh.</string>
+    <string name="downloads_status_storage_limit">Batas penyimpanan unduhan terlampaui.</string>
+    <string name="downloads_collection_favorites">Favorit</string>
+    <string name="downloads_collection_saved">unduhan Anda</string>
+    <string name="downloads_job_keeping">Menjaga %1$s tetap diunduh</string>
+    <string name="home_navibeat_still_learning">Masih mempelajari selera Anda</string>
+    <string name="home_navibeat_updated_today">Diperbarui hari ini</string>
+    <string name="home_navibeat_updated_yesterday">Diperbarui kemarin</string>
+    <string name="home_navibeat_updated_on">Diperbarui %1$s</string>
+    <string name="sleep_timer_sleep_in">Tidur dalam %1$s</string>
+    <string name="sleep_timer_minutes_seconds">%1$d mnt %2$s dtk</string>
+    <string name="sleep_timer_seconds">%1$d dtk</string>
+    <string name="sleep_timer_after_track">Tidur setelah lagu</string>
+    <string name="sleep_timer_after_album">Tidur setelah album</string>
+    <string name="sleep_timer_after_queue">Tidur setelah antrean</string>
+    <string name="replay_gain_source_provider">Metadata penyedia</string>
+    <string name="replay_gain_source_local_tags">Tag file lokal</string>
+    <string name="now_playing_sonic_tab">SONIK</string>
+    <string name="now_playing_sonic_empty">Kecocokan sonik belum dimuat.</string>
+    <string name="now_playing_related_tab">TERKAIT</string>
+    <string name="now_playing_related_empty">Lagu terkait belum dimuat.</string>
+    <string name="now_playing_match_percent">%1$d% cocok</string>
+    <string name="media_internet_radio">Radio internet</string>
+    <string name="media_in_library">Di pustaka</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="other">%1$d unduhan yang hilang dihapus.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="other">%1$d unduhan dihapus.</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="other">%1$s telah diunduh (%2$d lagu).</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="other">%1$d album</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="other">%1$d detik</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="other">%1$d langkah</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="other">%1$d tepercaya</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="other">%1$d lagu</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="other">%1$d rilisan</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="other">%1$d item</item>
+    </plurals>
 </resources>

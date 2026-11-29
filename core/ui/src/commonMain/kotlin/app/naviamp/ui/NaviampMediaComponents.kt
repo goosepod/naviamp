@@ -1959,8 +1959,9 @@ private fun GenreMixGenreRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (genre.subtitle.isNotBlank()) {
-            Text(genre.subtitle, color = colors.secondaryText, fontSize = 12.sp)
+        val genreSubtitle = genre.displaySubtitle()
+        if (genreSubtitle.isNotBlank()) {
+            Text(genreSubtitle, color = colors.secondaryText, fontSize = 12.sp)
         }
     }
 }

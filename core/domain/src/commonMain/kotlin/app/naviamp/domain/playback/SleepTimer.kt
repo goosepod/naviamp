@@ -102,7 +102,6 @@ sealed interface SleepTimerRequest {
 data class SleepTimerSelection(
     val timer: SleepTimerState,
     val nowEpochMillis: Long,
-    val status: String,
 )
 
 fun sleepTimerState(
@@ -192,7 +191,6 @@ fun sleepTimerSelection(
     return SleepTimerSelection(
         timer = timer,
         nowEpochMillis = nowEpochMillis,
-        status = sleepTimerDisplayLabel(timer, nowEpochMillis),
     )
 }
 
@@ -223,26 +221,29 @@ fun sleepTimerRemainingMillis(timer: SleepTimerState, nowEpochMillis: Long): Lon
     return (fadeStart - nowEpochMillis).coerceAtLeast(0L) + timer.fadeMillis - timer.fadePlayedMillisAt(nowEpochMillis)
 }
 
-fun sleepTimerDisplayLabel(timer: SleepTimerState, nowEpochMillis: Long): String =
+/** What the sleep timer shows while it runs; the UI words it in the selected language. */
+sealed interface SleepTimerDisplay {
+    /** A timed sleep whose remaining time is not known yet. */
+    data object Set : SleepTimerDisplay
+    /** A timed sleep with [minutes] and [seconds] left, rounded up to the whole second. */
+    data class Remaining(val minutes: Long, val seconds: Long) : SleepTimerDisplay
+    data object AfterTrack : SleepTimerDisplay
+    data object AfterAlbum : SleepTimerDisplay
+    data object AfterQueue : SleepTimerDisplay
+}
+
+fun sleepTimerDisplay(timer: SleepTimerState, nowEpochMillis: Long): SleepTimerDisplay =
     when (timer.target) {
         SleepTimerTarget.Duration -> sleepTimerRemainingMillis(timer, nowEpochMillis)
-            ?.let { "Sleep in ${sleepTimerDurationLabel(it)}" }
-            ?: "Sleep timer"
-        SleepTimerTarget.TrackEnd -> "Sleep after track"
-        SleepTimerTarget.AlbumEnd -> "Sleep after album"
-        SleepTimerTarget.QueueEnd -> "Sleep after queue"
+            ?.let { millis ->
+                val totalSeconds = ((millis + 999L) / 1_000L).coerceAtLeast(0L)
+                SleepTimerDisplay.Remaining(minutes = totalSeconds / 60L, seconds = totalSeconds % 60L)
+            }
+            ?: SleepTimerDisplay.Set
+        SleepTimerTarget.TrackEnd -> SleepTimerDisplay.AfterTrack
+        SleepTimerTarget.AlbumEnd -> SleepTimerDisplay.AfterAlbum
+        SleepTimerTarget.QueueEnd -> SleepTimerDisplay.AfterQueue
     }
-
-fun sleepTimerDurationLabel(millis: Long): String {
-    val totalSeconds = ((millis + 999L) / 1_000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    return if (minutes > 0L) {
-        "${minutes}m ${seconds.toString().padStart(2, '0')}s"
-    } else {
-        "${seconds}s"
-    }
-}
 
 fun shouldExpireSleepTimer(
     timer: SleepTimerState?,
@@ -272,52 +273,3 @@ fun sleepTimerEndsAfterCurrentTrack(
     }
 }
 
-class SleepTimerController(
-    private val nowPlaying: () -> Track?,
-    private val playbackQueue: () -> PlaybackQueue,
-    private val playbackProgress: () -> PlaybackProgress,
-    private val playbackState: () -> PlaybackState,
-    private val setSleepTimer: (SleepTimerState?) -> Unit,
-    private val setSleepTimerNowEpochMillis: (Long) -> Unit,
-    private val setStatus: (String) -> Unit,
-    private val stopPlayback: () -> Unit,
-    private val nowEpochMillis: () -> Long,
-) {
-    fun snapshot(): SleepTimerPlaybackSnapshot =
-        sleepTimerPlaybackSnapshot(
-            nowPlaying = nowPlaying(),
-            playbackQueue = playbackQueue(),
-            playbackProgress = playbackProgress(),
-            playbackState = playbackState(),
-        )
-
-    fun select(request: SleepTimerRequest) {
-        val nowMillis = nowEpochMillis()
-        val selection = sleepTimerSelection(
-            request = request,
-            nowEpochMillis = nowMillis,
-            nowPlaying = nowPlaying(),
-            playbackQueue = playbackQueue(),
-            playbackProgress = playbackProgress(),
-            playbackState = playbackState(),
-        )
-        setSleepTimer(selection.timer)
-        setSleepTimerNowEpochMillis(selection.nowEpochMillis)
-        setStatus(selection.status)
-    }
-
-    fun cancel() {
-        setSleepTimer(null)
-        setStatus("Sleep timer canceled.")
-    }
-
-    fun tick(nowMillis: Long) {
-        setSleepTimerNowEpochMillis(nowMillis)
-    }
-
-    fun expire() {
-        stopPlayback()
-        setSleepTimer(null)
-        setStatus("Sleep timer stopped playback.")
-    }
-}

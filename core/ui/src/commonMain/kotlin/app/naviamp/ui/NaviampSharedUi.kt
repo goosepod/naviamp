@@ -1257,14 +1257,14 @@ fun NaviampMiniNowPlaying(
             NaviampCoverArt(nowPlaying.coverArtUrl, colors, 40.dp, 5.dp, mediaKind = if (nowPlaying.isLive) SharedMediaItemKind.RadioStation else SharedMediaItemKind.Track)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    nowPlaying.subtitle.ifBlank { stringResource(Res.string.misc2_nothing_playing) },
+                    nowPlaying.displaySubtitle().ifBlank { stringResource(Res.string.misc2_nothing_playing) },
                     color = colors.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp,
                 )
                 Text(
-                    nowPlaying.title.ifBlank { stringResource(Res.string.misc2_queue_is_empty) },
+                    nowPlaying.displayTitle().ifBlank { stringResource(Res.string.misc2_queue_is_empty) },
                     color = colors.primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
