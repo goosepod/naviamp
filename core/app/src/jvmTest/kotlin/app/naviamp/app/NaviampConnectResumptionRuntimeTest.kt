@@ -6,6 +6,7 @@ import app.naviamp.domain.connect.NaviampConnectDevice
 import app.naviamp.domain.connect.NaviampConnectDeviceRole
 import app.naviamp.domain.connect.NaviampConnectPing
 import app.naviamp.domain.connect.NaviampConnectProtocolRange
+import app.naviamp.domain.connect.NaviampConnectResumeHello
 import app.naviamp.domain.connect.NaviampConnectResumePurpose
 import app.naviamp.domain.connect.NaviampConnectTrustRecord
 import java.security.KeyPairGenerator
@@ -57,6 +58,36 @@ class NaviampConnectResumptionRuntimeTest {
         }
     }
 
+    @Test
+    fun aPurposeRewrittenInTransitFailsTheConfirmation(): Unit = runBlocking {
+        val cases = listOf(
+            null to NaviampConnectResumePurpose.Forget,
+            NaviampConnectResumePurpose.Presence to NaviampConnectResumePurpose.Forget,
+            NaviampConnectResumePurpose.Forget to null,
+        )
+        for ((sent, received) in cases) {
+            val attempt = attemptResume(sent, rewritePurpose = { received })
+            try {
+                assertIs<NaviampConnectResumptionResult.Failed>(attempt.controller, "sent $sent, received $received")
+                assertIs<NaviampConnectResumptionResult.Failed>(attempt.target, "sent $sent, received $received")
+            } finally {
+                attempt.close()
+            }
+        }
+    }
+
+    private class Attempt(
+        val controller: NaviampConnectResumptionResult,
+        val target: NaviampConnectResumptionResult,
+        val listener: NaviampConnectTransportListener,
+    ) {
+        fun close() {
+            (controller as? NaviampConnectResumptionResult.Connected)?.session?.close()
+            (target as? NaviampConnectResumptionResult.Connected)?.session?.close()
+            listener.close()
+        }
+    }
+
     private class Resumed(
         val controller: NaviampConnectResumptionResult.Connected,
         val target: NaviampConnectResumptionResult.Connected,
@@ -70,6 +101,19 @@ class NaviampConnectResumptionRuntimeTest {
     }
 
     private suspend fun resume(purpose: NaviampConnectResumePurpose?): Resumed {
+        val attempt = attemptResume(purpose)
+        return Resumed(
+            assertIs<NaviampConnectResumptionResult.Connected>(attempt.controller),
+            assertIs<NaviampConnectResumptionResult.Connected>(attempt.target),
+            attempt.listener,
+        )
+    }
+
+    /** [rewritePurpose] changes the hello's purpose on its way to the target, as an attacker could. */
+    private suspend fun attemptResume(
+        purpose: NaviampConnectResumePurpose?,
+        rewritePurpose: ((NaviampConnectResumePurpose?) -> NaviampConnectResumePurpose?)? = null,
+    ): Attempt {
         val controllerIdentity = TestIdentityEffect()
         val targetIdentity = TestIdentityEffect()
         val controllerDevice = NaviampConnectDevice(
@@ -111,7 +155,11 @@ class NaviampConnectResumptionRuntimeTest {
                 JvmNaviampConnectAuthenticatedCipherFactory,
             ).reconnect(
                 connection = connection,
-                helloEnvelope = connection.receivePlaintext(),
+                helloEnvelope = connection.receivePlaintext().let { envelope ->
+                    val hello = envelope.message as NaviampConnectResumeHello
+                    if (rewritePurpose == null) envelope
+                    else envelope.copy(message = hello.copy(purpose = rewritePurpose(hello.purpose)))
+                },
                 advertisement = advertisement,
                 trust = targetTrust,
                 credential = credential.copyOf(),
@@ -134,11 +182,7 @@ class NaviampConnectResumptionRuntimeTest {
                 purpose = purpose,
             )
         }
-        return Resumed(
-            assertIs<NaviampConnectResumptionResult.Connected>(controller.await()),
-            assertIs<NaviampConnectResumptionResult.Connected>(target.await()),
-            listener,
-        )
+        return Attempt(controller.await(), target.await(), listener)
     }
 
     private class TestIdentityEffect : NaviampConnectDeviceIdentityEffect {

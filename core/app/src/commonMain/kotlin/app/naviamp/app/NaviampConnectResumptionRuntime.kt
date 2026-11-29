@@ -94,6 +94,8 @@ class NaviampConnectControllerResumptionRuntime(
                 role = NaviampConnectPakeRole.Controller,
                 protocolVersion = protocolVersion,
                 sessionId = offer.sessionId,
+                // The purpose this controller sent, never one echoed back by the target.
+                purpose = purpose,
                 cipherFactory = cipherFactory,
             )
             val refreshedTrust = sessionTrust.copy(
@@ -188,6 +190,7 @@ class NaviampConnectTargetResumptionRuntime(
                 role = NaviampConnectPakeRole.Target,
                 protocolVersion = protocolVersion,
                 sessionId = sessionId,
+                purpose = hello.purpose,
                 cipherFactory = cipherFactory,
             )
             val refreshedTrust = sessionTrust.copy(
@@ -224,11 +227,21 @@ private fun resumeChannel(
     role: NaviampConnectPakeRole,
     protocolVersion: Int,
     sessionId: String,
+    purpose: NaviampConnectResumePurpose?,
     cipherFactory: NaviampConnectAuthenticatedCipherFactory,
 ): NaviampConnectAuthenticatedChannel {
     val secret = NaviampConnectSessionSecret(credential)
-    val cipher = cipherFactory.create(secret, role, protocolVersion, sessionId)
+    // The plaintext hello carries the purpose; binding each side's own view of it into the AEAD
+    // context makes a purpose rewritten in transit fail the confirmation exchange. The envelope
+    // session ID stays unchanged, and a control resume derives exactly the original context.
+    val cipher = cipherFactory.create(secret, role, protocolVersion, resumeCipherContext(sessionId, purpose))
     return NaviampConnectAuthenticatedChannel(protocolVersion, sessionId, role, cipher)
+}
+
+private fun resumeCipherContext(sessionId: String, purpose: NaviampConnectResumePurpose?): String = when (purpose) {
+    null -> sessionId
+    NaviampConnectResumePurpose.Presence -> "$sessionId|purpose:presence"
+    NaviampConnectResumePurpose.Forget -> "$sessionId|purpose:forget"
 }
 
 /** Both peers contribute fresh material to the resumption channel and its AEAD derivation context. */

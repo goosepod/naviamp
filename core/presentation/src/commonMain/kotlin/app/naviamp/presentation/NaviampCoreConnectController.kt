@@ -463,16 +463,28 @@ class NaviampCoreConnectController(
 
     private fun forgetTrustedDevice(trustedDeviceId: String) {
         val trust = services.trust.load().firstOrNull { it.trustedDeviceId == trustedDeviceId } ?: return
-        if (playbackDestination.selectedTrustedDeviceId() == trustedDeviceId) {
-            if (controllerSession != null) stopControlling() else playbackDestination.selectLocal()
-        }
-        services.credentials?.remove(trust.peerDevice.deviceId)
-        services.trust.remove(trustedDeviceId)
-        // A forgotten controller does not keep controlling this device.
-        endTargetSessionWith(trust.peerDevice.deviceId)
+        removeTrustedPeer(trust)
         status = "Forgot ${trust.visibleDisplayName()}."
         statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.ForgotDevice, listOf(trust.visibleDisplayName()))
         publish()
+    }
+
+    /**
+     * Deletes [trust] and its session credential, and ends everything this device holds with that
+     * peer in either role, so no session or playback destination refers to removed trust. Used by a
+     * local forget and by a forget the peer requested.
+     */
+    private fun removeTrustedPeer(trust: NaviampConnectTrustRecord) {
+        val peerDeviceId = trust.peerDevice.deviceId
+        val controllingPeer = controllerSession?.state?.value?.target?.deviceId == peerDeviceId
+        if (controllingPeer || playbackDestination.selectedTrustedDeviceId() == trust.trustedDeviceId) {
+            if (controllerSession != null) stopControlling() else playbackDestination.selectLocal()
+        }
+        if (pendingTrustedDeviceId == trust.trustedDeviceId) pendingTrustedDeviceId = null
+        services.credentials?.remove(peerDeviceId)
+        services.trust.remove(trust.trustedDeviceId)
+        // A forgotten controller does not keep controlling this device.
+        endTargetSessionWith(peerDeviceId)
     }
 
     init {
@@ -986,10 +998,9 @@ class NaviampCoreConnectController(
                 app.naviamp.domain.connect.NaviampConnectResumePurpose.Presence ->
                     answerAndClose(result.session, naviampCoreConnectPresenceStatus(presenceSnapshot()))
                 app.naviamp.domain.connect.NaviampConnectResumePurpose.Forget -> {
-                    services.credentials?.remove(trust.peerDevice.deviceId)
-                    services.trust.remove(trust.trustedDeviceId)
+                    removeTrustedPeer(trust)
                     answerAndClose(result.session, app.naviamp.domain.connect.NaviampConnectForgetComplete)
-                    if (!endTargetSessionWith(trust.peerDevice.deviceId)) publish()
+                    publish()
                 }
             }
             return TrustedResumeOutcome.Answered

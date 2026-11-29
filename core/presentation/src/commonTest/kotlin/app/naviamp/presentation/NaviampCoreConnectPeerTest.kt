@@ -127,15 +127,18 @@ class NaviampCoreConnectPeerTest {
     @Test
     fun forgetRemovesTrustOnThePeer() = runTest {
         val network = ConnectTestNetwork()
-        val tv = connectPeer("tv", "phone", network)
+        val tvSecrets = mutableMapOf<String, ByteArray>()
+        val tv = connectPeer("tv", "phone", network, secrets = tvSecrets)
         try {
             runCurrent()
             assertEquals(1, tv.state.value.shell.connect.trustedDevices.size)
+            assertTrue("phone" in tvSecrets)
             val (result, reply) = network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Forget)
             runCurrent()
             assertIs<NaviampConnectResumptionResult.Connected>(result)
             assertEquals(NaviampConnectForgetComplete, reply)
             assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
+            assertFalse("phone" in tvSecrets, "The session credential goes with the trust")
             assertNull(tv.state.value.shell.connect.connectedControllerName)
             // The credential went with the trust: a later resume is told it is not trusted.
             assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.NotTrusted),
@@ -163,6 +166,60 @@ class NaviampCoreConnectPeerTest {
             assertEquals(NaviampConnectStatusText.ControllerDisconnected, tv.state.value.shell.connect.statusMessage?.text)
             assertNull(phone.state.value.shell.connect.connectedTargetName)
         } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aPurposeRewrittenInTransitCannotForgetTheController() = runTest {
+        val network = ConnectTestNetwork()
+        val tvSecrets = mutableMapOf<String, ByteArray>()
+        val tv = connectPeer("tv", "phone", network, secrets = tvSecrets)
+        try {
+            runCurrent()
+            // An attacker on the path turns the phone's control resume into a forget.
+            network.rewriteOutgoing = { frame ->
+                val hello = (NaviampConnectTransportPacketCodec.decode(frame) as? NaviampConnectTransportPacket.Plaintext)
+                    ?.envelope?.takeIf { it.message is NaviampConnectResumeHello }
+                if (hello == null) frame else NaviampConnectTransportPacketCodec.encode(NaviampConnectTransportPacket.Plaintext(
+                    hello.copy(message = (hello.message as NaviampConnectResumeHello).copy(purpose = NaviampConnectResumePurpose.Forget)),
+                ))
+            }
+            val (result, _) = network.resumeAs("phone", "tv", null)
+            runCurrent()
+            assertIs<NaviampConnectResumptionResult.Failed>(result)
+            assertEquals(1, tv.state.value.shell.connect.trustedDevices.size, "A tampered purpose must not remove trust")
+            assertTrue("phone" in tvSecrets, "A tampered purpose must not remove the credential")
+
+            network.rewriteOutgoing = null
+            assertIs<NaviampConnectResumptionResult.Connected>(network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Presence).first)
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun forgetFromThePlaybackTargetStopsControllingIt() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "mac", network)
+        val mac = connectPeer("mac", "phone", network)
+        try {
+            runCurrent()
+            phone.actions.shell.connectActions!!.onTrustedDeviceSelected(phone.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            assertEquals("mac", phone.state.value.shell.connect.connectedTargetName)
+            assertNotNull(phone.state.value.shell.connect.selectedPlaybackDeviceId)
+
+            // The device the phone plays on forgets the phone.
+            val (_, reply) = network.resumeAs("mac", "phone", NaviampConnectResumePurpose.Forget)
+            runCurrent()
+
+            assertEquals(NaviampConnectForgetComplete, reply)
+            assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty())
+            assertNull(phone.state.value.shell.connect.connectedTargetName)
+            assertNull(phone.state.value.shell.connect.selectedPlaybackDeviceId, "No destination may point at removed trust")
+            assertEquals(NaviampConnectPlaybackDestinationUiStatus.Local, phone.state.value.shell.connect.playbackDestinationStatus)
+            val connectsAfterForget = network.connectCount
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertEquals(connectsAfterForget, network.connectCount, "The phone must not reconnect to a device it no longer trusts")
+        } finally { phone.close(); mac.close(); runCurrent() }
     }
 
     @Test
@@ -261,6 +318,8 @@ internal fun TestScope.connectPeer(
     accounts: ConnectTestAccounts? = null,
     /** Further peers this device already trusts, each with the shared test credential. */
     extraTrustedPeers: List<String> = emptyList(),
+    /** This device's stored session credentials by peer device ID, for tests to inspect. */
+    secrets: MutableMap<String, ByteArray> = mutableMapOf(),
     configure: (NaviampCoreConnectServices) -> NaviampCoreConnectServices = { it },
 ): NaviampCore {
     var storedTrust: String? = null
@@ -268,7 +327,6 @@ internal fun TestScope.connectPeer(
         override fun read() = storedTrust
         override fun write(value: String) { storedTrust = value }
     })
-    val secrets = mutableMapOf<String, ByteArray>()
     (if (preTrusted) listOf(peerId) + extraTrustedPeers else extraTrustedPeers).forEach { trustedId ->
         trust.upsert(connectTestTrust(trustedId))
         secrets[trustedId] = ByteArray(32) { 1 }
@@ -316,14 +374,23 @@ private object ConnectTestIdentityVerifier : NaviampConnectIdentityVerifier {
     override fun verify(publicKeyBase64: String, payload: ByteArray, signature: ByteArray) = payload.contentEquals(signature)
 }
 
-/** Pass-through cipher: both peers derive the same channel from the shared test credential. */
+/**
+ * Readable test cipher: frames carry their derivation context, and opening a frame sealed under
+ * another context fails, as real AEAD does when the peers bound different data.
+ */
 private object ConnectTestCipher : NaviampConnectAuthenticatedCipherFactory {
     override fun create(sessionSecret: NaviampConnectSessionSecret, role: NaviampConnectPakeRole,
         protocolVersion: Int, sessionId: String): NaviampConnectAuthenticatedCipher {
         sessionSecret.destroy()
+        val context = "$sessionId|".encodeToByteArray()
         return object : NaviampConnectAuthenticatedCipher {
-            override fun seal(sequence: Long, plaintext: ByteArray, authenticatedData: ByteArray) = plaintext.copyOf()
-            override fun open(sequence: Long, ciphertext: ByteArray, authenticatedData: ByteArray) = ciphertext.copyOf()
+            override fun seal(sequence: Long, plaintext: ByteArray, authenticatedData: ByteArray) = context + plaintext
+            override fun open(sequence: Long, ciphertext: ByteArray, authenticatedData: ByteArray): ByteArray {
+                check(ciphertext.size >= context.size && ciphertext.copyOfRange(0, context.size).contentEquals(context)) {
+                    "The frame was sealed under another context."
+                }
+                return ciphertext.copyOfRange(context.size, ciphertext.size)
+            }
             override fun destroy() = Unit
         }
     }
@@ -370,6 +437,8 @@ internal class ConnectTestNetwork {
     val closedPorts = mutableSetOf<Int>()
     /** Ports each outgoing connection asked for, in order. */
     val connectedPorts = mutableListOf<Int>()
+    /** Rewrites each frame a connecting peer sends, as an active attacker on the path could. */
+    var rewriteOutgoing: ((ByteArray) -> ByteArray)? = null
     /** Discovery sessions currently running on any peer. */
     val discoveryListeners: Int get() = discoveries.size
 
@@ -385,13 +454,16 @@ internal class ConnectTestNetwork {
             if (port in closedPorts) throw IllegalStateException("Connection refused on port $port")
             val outgoing = Channel<ByteArray>(Channel.UNLIMITED)
             val incoming = Channel<ByteArray>(Channel.UNLIMITED)
-            fun endpoint(remote: String, reads: Channel<ByteArray>, writes: Channel<ByteArray>, silent: () -> Boolean = { false }) = object : NaviampConnectTransportConnection {
+            fun endpoint(remote: String, reads: Channel<ByteArray>, writes: Channel<ByteArray>, silent: () -> Boolean = { false },
+                rewrite: () -> ((ByteArray) -> ByteArray)? = { null }) = object : NaviampConnectTransportConnection {
                 override val remoteAddress = remote
-                override suspend fun send(frame: ByteArray) { if (!silent()) writes.send(frame.copyOf()) }
+                override suspend fun send(frame: ByteArray) {
+                    if (!silent()) writes.send(rewrite()?.invoke(frame.copyOf()) ?: frame.copyOf())
+                }
                 override suspend fun receive() = reads.receiveCatching().getOrNull()
                 override fun close() { reads.close(); writes.close() }
             }
-            val local = endpoint(host, incoming, outgoing)
+            val local = endpoint(host, incoming, outgoing, rewrite = { rewriteOutgoing })
             connections += local
             listeners.getValue(host).send(endpoint(id, outgoing, incoming, silent = { host in silenced }))
             return local
