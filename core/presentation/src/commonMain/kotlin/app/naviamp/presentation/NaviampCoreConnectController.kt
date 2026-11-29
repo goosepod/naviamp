@@ -468,6 +468,8 @@ class NaviampCoreConnectController(
         }
         services.credentials?.remove(trust.peerDevice.deviceId)
         services.trust.remove(trustedDeviceId)
+        // A forgotten controller does not keep controlling this device.
+        endTargetSessionWith(trust.peerDevice.deviceId)
         status = "Forgot ${trust.visibleDisplayName()}."
         statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.ForgotDevice, listOf(trust.visibleDisplayName()))
         publish()
@@ -736,7 +738,9 @@ class NaviampCoreConnectController(
                 displayName = name,
                 protocolRange = NaviampConnectProtocolRange(),
                 deviceCapabilities = localTargetDevice.deviceCapabilities,
-                capabilities = if (targetPlayback != null) supportedTargetCapabilities else services.targetCapabilities,
+                // Presence tells controllers this device answers presence and forget resumes.
+                capabilities = (if (targetPlayback != null) supportedTargetCapabilities else services.targetCapabilities) +
+                    NaviampConnectCapability.Presence,
                 port = boundListener.port,
                 identityFingerprint = localIdentity.identityFingerprint,
                 expiresAtEpochMillis = Long.MAX_VALUE,
@@ -799,7 +803,8 @@ class NaviampCoreConnectController(
                     val resumed = resumeTrustedController(connection, initialEnvelope)
                     acceptedPairingConnection = null
                     if (listener !== boundListener) return
-                    if (resumed) continue
+                    // Presence and forget answers, and their refusals, never change what this device shows.
+                    if (resumed != TrustedResumeOutcome.Failed) continue
                     phase = NaviampConnectPairingUiPhase.Advertising
                     status = "A trusted reconnect could not be authenticated. Still waiting for a controller."
                     statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.KnownDeviceCouldNotReconnect)
@@ -912,28 +917,46 @@ class NaviampCoreConnectController(
         operation = connection::receivePlaintext,
     )
 
+    private enum class TrustedResumeOutcome {
+        /** The controller now holds this device's control session. */
+        Controlled,
+
+        /** A presence or forget resume was answered or refused; nothing visible changes. */
+        Answered,
+
+        /** A control resume could not be authenticated. */
+        Failed,
+    }
+
     private suspend fun resumeTrustedController(
         connection: NaviampConnectTransportConnection,
         initialEnvelope: app.naviamp.domain.connect.NaviampConnectEnvelope,
-    ): Boolean {
+    ): TrustedResumeOutcome {
         val hello = initialEnvelope.message as? app.naviamp.domain.connect.NaviampConnectResumeHello
-            ?: return false
+            ?: return TrustedResumeOutcome.Failed
+        val unsuccessful = if (hello.purpose == null) TrustedResumeOutcome.Failed else TrustedResumeOutcome.Answered
         val trust = services.trust.load().firstOrNull { record ->
             record.peerDevice.deviceId == hello.device.deviceId &&
                 record.identityFingerprint == hello.identity.identityFingerprint &&
                 record.publicKeyBase64 == hello.identity.publicKeyBase64
-        } ?: run {
-            connection.close()
-            return false
         }
-        val credential = services.credentials?.read(trust.peerDevice.deviceId) ?: run {
+        val credential = trust?.let { services.credentials?.read(it.peerDevice.deviceId) }
+        if (trust == null || credential == null) {
+            // An unknown or forgotten controller is told so; this is not a pairing attempt.
+            awaitNaviampConnectSocketOperation(
+                scope = controllerScope,
+                timeoutMillis = services.pairingHelloTimeoutMillis,
+                close = connection::close,
+            ) {
+                app.naviamp.app.refuseNaviampConnectUntrustedResume(connection, initialEnvelope.protocolVersion)
+            }
             connection.close()
-            return false
+            return unsuccessful
         }
         val advertisement = presenceAdvertisement ?: run {
             credential.fill(0)
             connection.close()
-            return false
+            return unsuccessful
         }
         val runtime = app.naviamp.app.NaviampConnectTargetResumptionRuntime(
             localDevice = localTargetDevice,
@@ -954,7 +977,23 @@ class NaviampCoreConnectController(
                 credential = credential,
                 targetNonce = services.newOpaqueId(),
             )
-        } ?: return false
+        } ?: return unsuccessful
+        val purpose = (result as? app.naviamp.app.NaviampConnectResumptionResult.Connected)?.purpose
+        if (result is app.naviamp.app.NaviampConnectResumptionResult.Connected && purpose != null) {
+            // Branch before anything control-related: these resumes never take or replace a session.
+            acceptedPairingConnection = null
+            when (purpose) {
+                app.naviamp.domain.connect.NaviampConnectResumePurpose.Presence ->
+                    answerAndClose(result.session, naviampCoreConnectPresenceStatus(presenceSnapshot()))
+                app.naviamp.domain.connect.NaviampConnectResumePurpose.Forget -> {
+                    services.credentials?.remove(trust.peerDevice.deviceId)
+                    services.trust.remove(trust.trustedDeviceId)
+                    answerAndClose(result.session, app.naviamp.domain.connect.NaviampConnectForgetComplete)
+                    if (!endTargetSessionWith(trust.peerDevice.deviceId)) publish()
+                }
+            }
+            return TrustedResumeOutcome.Answered
+        }
         return when (result) {
             is app.naviamp.app.NaviampConnectResumptionResult.Connected -> {
                 acceptedPairingConnection = null
@@ -971,10 +1010,47 @@ class NaviampCoreConnectController(
                     statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.TheTrustedControllerDidNotStartACompatibleSession)
                 }
                 publish()
-                connected
+                if (connected) TrustedResumeOutcome.Controlled else TrustedResumeOutcome.Failed
             }
-            is app.naviamp.app.NaviampConnectResumptionResult.Failed -> false
+            is app.naviamp.app.NaviampConnectResumptionResult.Failed -> unsuccessful
         }
+    }
+
+    /** Sends one reply on a presence or forget session, then closes it; failures are not reported. */
+    private suspend fun answerAndClose(
+        session: NaviampConnectAuthenticatedSession,
+        message: app.naviamp.domain.connect.NaviampConnectMessage,
+    ) {
+        awaitNaviampConnectSocketOperation(
+            scope = controllerScope,
+            timeoutMillis = services.pairingHandshakeTimeoutMillis,
+            close = session::close,
+        ) {
+            runCatching { session.send(message) }
+        }
+        session.close()
+    }
+
+    /** This device's playback as its controllers see it, without starting a control session. */
+    private fun presenceSnapshot(): NaviampConnectTargetSnapshot? {
+        val playback = targetPlayback ?: return null
+        return runCatching {
+            NaviampCoreConnectTargetSnapshotFactory(
+                target = localTargetDevice,
+                capabilities = supportedTargetCapabilities,
+            ).create(
+                revision = 0,
+                live = playback.connectLiveState(),
+                volumePercent = stateStore.state.value.shell.playback.settings.volumePercent,
+            )
+        }.getOrNull()
+    }
+
+    /** Ends this device's control session when [peerDeviceId] holds it; true when one ended. */
+    private fun endTargetSessionWith(peerDeviceId: String): Boolean {
+        if (targetSession == null || authenticatedSession?.trust?.peerDevice?.deviceId != peerDeviceId) return false
+        sessionEnded(NaviampConnectStatusText.ControllerDisconnected)
+        return true
     }
 
     private fun approveController() {

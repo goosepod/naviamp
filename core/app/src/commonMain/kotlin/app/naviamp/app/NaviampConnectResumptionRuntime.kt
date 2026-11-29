@@ -5,6 +5,7 @@ import app.naviamp.domain.connect.NaviampConnectDevice
 import app.naviamp.domain.connect.NaviampConnectDeviceRole
 import app.naviamp.domain.connect.NaviampConnectEnvelope
 import app.naviamp.domain.connect.NaviampConnectErrorCode
+import app.naviamp.domain.connect.NaviampConnectErrorMessage
 import app.naviamp.domain.connect.NaviampConnectPairingConfirmation
 import app.naviamp.domain.connect.NaviampConnectProtocolRange
 import app.naviamp.domain.connect.NaviampConnectResumeHello
@@ -68,6 +69,10 @@ class NaviampConnectControllerResumptionRuntime(
                 ),
             )
             val offerEnvelope = connection.receivePlaintext()
+            // A target that no longer trusts this device says so instead of closing silently.
+            if ((offerEnvelope.message as? NaviampConnectErrorMessage)?.code == NaviampConnectErrorCode.NotTrusted) {
+                return failed(connection, NaviampConnectErrorCode.NotTrusted)
+            }
             val offer = offerEnvelope.message as? NaviampConnectResumeOffer
                 ?: return failed(connection, NaviampConnectErrorCode.AuthenticationRequired)
             if (offerEnvelope.sequence != 0L ||

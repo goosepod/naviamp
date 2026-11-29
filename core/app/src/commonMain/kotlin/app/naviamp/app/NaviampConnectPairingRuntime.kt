@@ -804,3 +804,21 @@ suspend fun refuseNaviampConnectScannedOffer(
     }
     return reject(connection, NaviampConnectErrorCode.PairingExpired)
 }
+
+/** Tells a controller this device does not trust it, so it can ask to connect again, then closes. */
+suspend fun refuseNaviampConnectUntrustedResume(
+    connection: NaviampConnectTransportConnection,
+    protocolVersion: Int,
+) {
+    runCatching {
+        connection.sendPlaintext(NaviampConnectEnvelope(
+            protocolVersion = protocolVersion.coerceAtLeast(1),
+            sequence = 0,
+            message = app.naviamp.domain.connect.NaviampConnectErrorMessage(
+                NaviampConnectErrorCode.NotTrusted,
+                "This device does not trust the controller.",
+            ),
+        ))
+    }
+    connection.close()
+}

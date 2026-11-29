@@ -74,6 +74,138 @@ class NaviampCoreConnectPeerTest {
         } finally { phone.close(); mac.close(); runCurrent() }
     }
 
+    @Test
+    fun presenceQueryDoesNotDisplaceTheControllingPhone() = runTest {
+        val network = ConnectTestNetwork()
+        val phoneA = connectPeer("phoneA", "tv", network)
+        val tv = connectPeer("tv", "phoneA", network, extraTrustedPeers = listOf("phoneB"))
+        try {
+            runCurrent()
+            val track = app.naviamp.domain.Track(id = app.naviamp.domain.TrackId("song"), title = "Song", artistName = "Singer",
+                albumTitle = "Album", durationSeconds = 180, coverArtId = null, audioInfo = null, replayGain = null)
+            tv.updateLivePlayback {
+                it.copy(currentTrack = track, queue = app.naviamp.domain.queue.PlaybackQueue(listOf(track), 0),
+                    playbackState = app.naviamp.domain.playback.PlaybackState.Playing)
+            }
+            runCurrent()
+            phoneA.actions.shell.connectActions!!.onTrustedDeviceSelected(phoneA.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            assertEquals("tv", phoneA.state.value.shell.connect.connectedTargetName)
+            assertEquals("phoneA", tv.state.value.shell.connect.connectedControllerName)
+            assertTrue(NaviampConnectCapability.Presence in assertNotNull(network.advertisement("tv")).capabilities)
+            val statusBefore = tv.state.value.shell.connect.statusMessage
+
+            val (result, reply) = network.resumeAs("phoneB", "tv", NaviampConnectResumePurpose.Presence)
+            runCurrent()
+
+            assertIs<NaviampConnectResumptionResult.Connected>(result)
+            assertEquals(NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Playing, "Song", "Singer"), reply)
+            assertEquals("tv", phoneA.state.value.shell.connect.connectedTargetName)
+            assertEquals(NaviampConnectPlaybackDestinationUiStatus.Connected, phoneA.state.value.shell.connect.playbackDestinationStatus)
+            assertEquals("phoneA", tv.state.value.shell.connect.connectedControllerName)
+            assertEquals(statusBefore, tv.state.value.shell.connect.statusMessage)
+            assertEquals(2, tv.state.value.shell.connect.trustedDevices.size)
+        } finally { phoneA.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun presenceReportsIdleWhenNothingPlays() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            val statusBefore = tv.state.value.shell.connect.statusMessage
+            val (result, reply) = network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Presence)
+            runCurrent()
+            assertIs<NaviampConnectResumptionResult.Connected>(result)
+            assertEquals(NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Idle), reply)
+            assertNull(tv.state.value.shell.connect.connectedControllerName)
+            assertEquals(statusBefore, tv.state.value.shell.connect.statusMessage)
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun forgetRemovesTrustOnThePeer() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            assertEquals(1, tv.state.value.shell.connect.trustedDevices.size)
+            val (result, reply) = network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Forget)
+            runCurrent()
+            assertIs<NaviampConnectResumptionResult.Connected>(result)
+            assertEquals(NaviampConnectForgetComplete, reply)
+            assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
+            assertNull(tv.state.value.shell.connect.connectedControllerName)
+            // The credential went with the trust: a later resume is told it is not trusted.
+            assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.NotTrusted),
+                network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Presence).first)
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun forgetFromTheControllingPhoneEndsItsSession() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            phone.actions.shell.connectActions!!.onTrustedDeviceSelected(phone.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            assertEquals("phone", tv.state.value.shell.connect.connectedControllerName)
+
+            val (_, reply) = network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Forget)
+            runCurrent()
+
+            assertEquals(NaviampConnectForgetComplete, reply)
+            assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
+            assertNull(tv.state.value.shell.connect.connectedControllerName)
+            assertEquals(NaviampConnectStatusText.ControllerDisconnected, tv.state.value.shell.connect.statusMessage?.text)
+            assertNull(phone.state.value.shell.connect.connectedTargetName)
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun anUnknownControllerIsToldItIsNotTrusted() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, extraTrustedPeers = listOf("other"))
+        try {
+            runCurrent()
+            val actions = tv.actions.shell.connectActions!!
+            actions.onForgetTrustedDevice(tv.state.value.shell.connect.trustedDevices.first { it.displayName == "phone" }.deviceId)
+            runCurrent()
+            assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.NotTrusted),
+                network.resumeAs("phone", "tv", null).first)
+            runCurrent()
+            val statusBefore = tv.state.value.shell.connect.statusMessage
+            assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.NotTrusted),
+                network.resumeAs("stranger", "tv", NaviampConnectResumePurpose.Presence).first)
+            runCurrent()
+            assertEquals(statusBefore, tv.state.value.shell.connect.statusMessage, "A presence query never reports a status")
+            // The other trusted controller is unaffected.
+            assertIs<NaviampConnectResumptionResult.Connected>(
+                network.resumeAs("other", "tv", NaviampConnectResumePurpose.Presence).first)
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun presenceStatusMapsPlaybackAndBoundsText() {
+        val target = NaviampConnectDevice("tv", "tv", NaviampConnectDeviceRole.Target)
+        fun snapshot(state: NaviampConnectPlaybackState, title: String = "Song") = NaviampConnectTargetSnapshot(
+            revision = 0, target = target, capabilities = emptySet(),
+            playback = NaviampConnectPlaybackSnapshot(state = state, currentOccurrenceId = "o"),
+            queue = NaviampConnectQueueSnapshot(listOf(NaviampConnectQueueOccurrence("o", "m", title, "Singer")), 0),
+        )
+        assertEquals(NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Idle), naviampCoreConnectPresenceStatus(null))
+        assertEquals(NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Paused, "Song", "Singer"),
+            naviampCoreConnectPresenceStatus(snapshot(NaviampConnectPlaybackState.Paused)))
+        assertEquals(NaviampConnectPresencePlayback.Playing,
+            naviampCoreConnectPresenceStatus(snapshot(NaviampConnectPlaybackState.Buffering)).state)
+        assertEquals(NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Idle),
+            naviampCoreConnectPresenceStatus(snapshot(NaviampConnectPlaybackState.Idle)))
+        assertEquals(200, naviampCoreConnectPresenceStatus(snapshot(NaviampConnectPlaybackState.Playing, "x".repeat(500))).title?.length)
+    }
+
     private fun reversePeers(disconnectFirst: Boolean) = runTest {
         val network = ConnectTestNetwork()
         val phone = connectPeer("phone", "mac", network)
@@ -127,6 +259,8 @@ internal fun TestScope.connectPeer(
     provider: app.naviamp.domain.provider.MediaProvider? = null,
     /** Several saved accounts with secrets and recorded settings; null reproduces a previous release. */
     accounts: ConnectTestAccounts? = null,
+    /** Further peers this device already trusts, each with the shared test credential. */
+    extraTrustedPeers: List<String> = emptyList(),
     configure: (NaviampCoreConnectServices) -> NaviampCoreConnectServices = { it },
 ): NaviampCore {
     var storedTrust: String? = null
@@ -134,11 +268,11 @@ internal fun TestScope.connectPeer(
         override fun read() = storedTrust
         override fun write(value: String) { storedTrust = value }
     })
-    val peer = NaviampConnectDevice(peerId, peerId, NaviampConnectDeviceRole.Target,
-        deviceCapabilities = NaviampCoreBidirectionalConnectCapabilities)
-    if (preTrusted) trust.upsert(NaviampConnectTrustRecord("trusted-$peerId", peer, peerId, peerId, 1L))
     val secrets = mutableMapOf<String, ByteArray>()
-    if (preTrusted) secrets[peerId] = ByteArray(32) { 1 }
+    (if (preTrusted) listOf(peerId) + extraTrustedPeers else extraTrustedPeers).forEach { trustedId ->
+        trust.upsert(connectTestTrust(trustedId))
+        secrets[trustedId] = ByteArray(32) { 1 }
+    }
     val credentials = NaviampConnectSessionCredentialRepository(object : NaviampConnectSessionCredentialStorageEffect {
         override fun read(peerDeviceId: String) = secrets[peerDeviceId]?.copyOf()
         override fun write(peerDeviceId: String, value: ByteArray) { secrets[peerDeviceId] = value.copyOf() }
@@ -155,33 +289,70 @@ internal fun TestScope.connectPeer(
         fullAccountTransfer = accounts != null,
         networkDispatcher = StandardTestDispatcher(testScheduler),
         deviceCapabilities = NaviampCoreBidirectionalConnectCapabilities, displayName = id,
-        identity = object : NaviampConnectDeviceIdentityEffect {
-            override fun loadOrCreate() = NaviampConnectDeviceIdentity(id, id, id)
-            override fun sign(payload: ByteArray) = payload.copyOf()
-        },
-        identityVerifier = object : NaviampConnectIdentityVerifier {
-            override fun fingerprint(publicKeyBase64: String) = publicKeyBase64
-            override fun verify(publicKeyBase64: String, payload: ByteArray, signature: ByteArray) = payload.contentEquals(signature)
-        },
+        identity = connectTestIdentity(id),
+        identityVerifier = ConnectTestIdentityVerifier,
         trust = trust, credentials = credentials,
         transport = network.transport(id), discovery = network.discovery(), advertising = network.advertising(id),
         pake = object : NaviampConnectPakeFactory {
             override fun create(pairingSessionId: String, protocolVersion: Int, localRole: NaviampConnectPakeRole,
                 localDeviceId: String, remoteDeviceId: String, pairingCode: CharArray): NaviampConnectPakeSession = error("Trust is pre-established")
         },
-        cipher = object : NaviampConnectAuthenticatedCipherFactory {
-            override fun create(sessionSecret: NaviampConnectSessionSecret, role: NaviampConnectPakeRole,
-                protocolVersion: Int, sessionId: String): NaviampConnectAuthenticatedCipher {
-                sessionSecret.destroy()
-                return object : NaviampConnectAuthenticatedCipher {
-                    override fun seal(sequence: Long, plaintext: ByteArray, authenticatedData: ByteArray) = plaintext.copyOf()
-                    override fun open(sequence: Long, ciphertext: ByteArray, authenticatedData: ByteArray) = ciphertext.copyOf()
-                    override fun destroy() = Unit
-                }
-            }
-        },
+        cipher = ConnectTestCipher,
         newOpaqueId = { "$id-${++opaqueId}" }, newPairingCode = { "123456" }, nowEpochMillis = { testScheduler.currentTime },
     ))), initialState = NaviampCoreInitialState(connectionInventory = connection?.initialInventory() ?: NaviampCoreConnectionInventory()))
+}
+
+private fun connectTestTrust(peerId: String) = NaviampConnectTrustRecord("trusted-$peerId",
+    NaviampConnectDevice(peerId, peerId, NaviampConnectDeviceRole.Target, deviceCapabilities = NaviampCoreBidirectionalConnectCapabilities),
+    peerId, peerId, 1L)
+
+private fun connectTestIdentity(id: String) = object : NaviampConnectDeviceIdentityEffect {
+    override fun loadOrCreate() = NaviampConnectDeviceIdentity(id, id, id)
+    override fun sign(payload: ByteArray) = payload.copyOf()
+}
+
+private object ConnectTestIdentityVerifier : NaviampConnectIdentityVerifier {
+    override fun fingerprint(publicKeyBase64: String) = publicKeyBase64
+    override fun verify(publicKeyBase64: String, payload: ByteArray, signature: ByteArray) = payload.contentEquals(signature)
+}
+
+/** Pass-through cipher: both peers derive the same channel from the shared test credential. */
+private object ConnectTestCipher : NaviampConnectAuthenticatedCipherFactory {
+    override fun create(sessionSecret: NaviampConnectSessionSecret, role: NaviampConnectPakeRole,
+        protocolVersion: Int, sessionId: String): NaviampConnectAuthenticatedCipher {
+        sessionSecret.destroy()
+        return object : NaviampConnectAuthenticatedCipher {
+            override fun seal(sequence: Long, plaintext: ByteArray, authenticatedData: ByteArray) = plaintext.copyOf()
+            override fun open(sequence: Long, ciphertext: ByteArray, authenticatedData: ByteArray) = ciphertext.copyOf()
+            override fun destroy() = Unit
+        }
+    }
+}
+
+/**
+ * Resumes from [id] to [targetId] with [purpose] as a bare controller runtime, returning the result
+ * and the first message the target sends on the resumed session.
+ */
+internal suspend fun ConnectTestNetwork.resumeAs(
+    id: String,
+    targetId: String,
+    purpose: NaviampConnectResumePurpose?,
+): Pair<NaviampConnectResumptionResult, NaviampConnectMessage?> {
+    val advertisement = assertNotNull(advertisement(targetId), "$targetId is not advertising")
+    val runtime = NaviampConnectControllerResumptionRuntime(
+        localDevice = NaviampConnectDevice(id, id, NaviampConnectDeviceRole.Controller,
+            deviceCapabilities = NaviampCoreBidirectionalConnectCapabilities),
+        identityEffect = connectTestIdentity(id),
+        identityVerifier = ConnectTestIdentityVerifier,
+        transportFactory = transport(id),
+        cipherFactory = ConnectTestCipher,
+    )
+    val result = runtime.reconnect(targetId, advertisement, connectTestTrust(targetId), ByteArray(32) { 1 },
+        controllerNonce = "$id-nonce", purpose = purpose)
+    val reply = (result as? NaviampConnectResumptionResult.Connected)?.session?.let { session ->
+        runCatching { session.receive().message }.getOrNull().also { session.close() }
+    }
+    return result to reply
 }
 
 internal class ConnectTestNetwork {
@@ -203,6 +374,10 @@ internal class ConnectTestNetwork {
     val discoveryListeners: Int get() = discoveries.size
 
     fun disconnect() { connections.toList().forEach { it.close() }; connections.clear() }
+    /** What [id] currently advertises, as discovery decodes it. */
+    fun advertisement(id: String): NaviampConnectAdvertisement? = advertisements[id]?.let { service ->
+        NaviampConnectDiscoveryMetadata.decode(service.textAttributes, service.port, Long.MAX_VALUE)
+    }
     fun transport(id: String) = object : NaviampConnectTransportFactory {
         override suspend fun connect(host: String, port: Int): NaviampConnectTransportConnection {
             connectCount++
