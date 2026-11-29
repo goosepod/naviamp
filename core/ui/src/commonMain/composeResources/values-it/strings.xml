@@ -737,4 +737,9 @@
     <string name="connect_result_failed">Accesso non riuscito</string>
     <string name="connect_send_my_accounts">Invia i miei account</string>
     <string name="connect_get_accounts">Ottieni gli account da questo dispositivo</string>
+    <string name="external_browse_playlists_subtitle">Playlist salvate</string>
+    <string name="external_browse_recent_tracks_subtitle">Brani recenti</string>
+    <string name="external_browse_recent_albums_subtitle">Album ascoltati di recente</string>
+    <string name="external_browse_now_playing_subtitle">Riproduzione in corso</string>
+    <string name="external_playback_channel_description">Controlli di riproduzione</string>
 </resources>

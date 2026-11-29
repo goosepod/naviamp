@@ -732,4 +732,9 @@
     <string name="connect_result_failed">로그인할 수 없음</string>
     <string name="connect_send_my_accounts">내 계정 보내기</string>
     <string name="connect_get_accounts">이 기기에서 계정 가져오기</string>
+    <string name="external_browse_playlists_subtitle">저장된 재생목록</string>
+    <string name="external_browse_recent_tracks_subtitle">최근 트랙</string>
+    <string name="external_browse_recent_albums_subtitle">최근 재생한 앨범</string>
+    <string name="external_browse_now_playing_subtitle">현재 재생</string>
+    <string name="external_playback_channel_description">재생 컨트롤</string>
 </resources>

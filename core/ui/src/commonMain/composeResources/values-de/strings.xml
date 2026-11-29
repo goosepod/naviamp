@@ -1451,4 +1451,9 @@
     <string name="connect_result_failed">Anmeldung nicht möglich</string>
     <string name="connect_send_my_accounts">Meine Konten senden</string>
     <string name="connect_get_accounts">Konten von diesem Gerät abrufen</string>
+    <string name="external_browse_playlists_subtitle">Gespeicherte Wiedergabelisten</string>
+    <string name="external_browse_recent_tracks_subtitle">Zuletzt gespielte Titel</string>
+    <string name="external_browse_recent_albums_subtitle">Zuletzt gespielte Alben</string>
+    <string name="external_browse_now_playing_subtitle">Aktuelle Wiedergabe</string>
+    <string name="external_playback_channel_description">Wiedergabesteuerung</string>
 </resources>

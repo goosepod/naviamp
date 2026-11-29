@@ -732,4 +732,9 @@
     <string name="connect_result_failed">Tidak dapat masuk</string>
     <string name="connect_send_my_accounts">Kirim akun saya</string>
     <string name="connect_get_accounts">Ambil akun dari perangkat ini</string>
+    <string name="external_browse_playlists_subtitle">Daftar putar tersimpan</string>
+    <string name="external_browse_recent_tracks_subtitle">Lagu terbaru</string>
+    <string name="external_browse_recent_albums_subtitle">Album yang baru diputar</string>
+    <string name="external_browse_now_playing_subtitle">Pemutaran saat ini</string>
+    <string name="external_playback_channel_description">Kontrol pemutaran</string>
 </resources>

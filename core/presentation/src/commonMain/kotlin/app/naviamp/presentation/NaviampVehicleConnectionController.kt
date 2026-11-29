@@ -11,7 +11,7 @@ internal data class NaviampVehicleConnectionState(val working: Boolean = false, 
 internal class NaviampVehicleConnectionController(
     scope: CoroutineScope,
     private val product: StateFlow<NaviampCoreState>,
-    val labels: NaviampVehicleConnectionLabels,
+    var labels: NaviampVehicleConnectionLabels,
     private val selectSaved: suspend (String, Boolean) -> Boolean,
     private val timeoutMillis: Long = 30_000L,
 ) {

@@ -838,4 +838,9 @@
     <string name="connect_result_failed">Nie udało się zalogować</string>
     <string name="connect_send_my_accounts">Wyślij moje konta</string>
     <string name="connect_get_accounts">Pobierz konta z tego urządzenia</string>
+    <string name="external_browse_playlists_subtitle">Zapisane playlisty</string>
+    <string name="external_browse_recent_tracks_subtitle">Ostatnie utwory</string>
+    <string name="external_browse_recent_albums_subtitle">Ostatnio odtwarzane albumy</string>
+    <string name="external_browse_now_playing_subtitle">Bieżące odtwarzanie</string>
+    <string name="external_playback_channel_description">Sterowanie odtwarzaniem</string>
 </resources>

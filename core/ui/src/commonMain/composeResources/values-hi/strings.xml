@@ -735,4 +735,9 @@
     <string name="connect_result_failed">साइन इन नहीं हो सका</string>
     <string name="connect_send_my_accounts">मेरे खाते भेजें</string>
     <string name="connect_get_accounts">इस डिवाइस से खाते लें</string>
+    <string name="external_browse_playlists_subtitle">सहेजी गई प्लेलिस्ट</string>
+    <string name="external_browse_recent_tracks_subtitle">हाल के ट्रैक</string>
+    <string name="external_browse_recent_albums_subtitle">हाल ही में चलाए गए एल्बम</string>
+    <string name="external_browse_now_playing_subtitle">वर्तमान प्लेबैक</string>
+    <string name="external_playback_channel_description">प्लेबैक नियंत्रण</string>
 </resources>

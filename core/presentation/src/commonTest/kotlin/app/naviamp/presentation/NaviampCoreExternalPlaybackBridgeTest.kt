@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NaviampCoreExternalPlaybackBridgeTest {
     @Test
-    fun placeholderNowPlayingDoesNotInventAnExternalQueueOrHideTheBrowseCatalog() {
+    fun placeholderNowPlayingDoesNotInventAnExternalQueueOrHideTheBrowseCatalog() = runTest {
         val commands = mutableListOf<NaviampCoreCommand>()
         val state = MutableStateFlow(NaviampCoreState(shell = NaviampAppShellUiState(
             nowPlaying = NowPlayingUi(title = "Choose something to play", subtitle = "Nothing Playing", stateLabel = "Idle",
@@ -123,7 +123,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
     }
 
     @Test
-    fun carBrowsePrioritizesPlaylistsAndUsesTheSavedStationCatalogBeforeAnyRadioWasPlayed() {
+    fun carBrowsePrioritizesPlaylistsAndUsesTheSavedStationCatalogBeforeAnyRadioWasPlayed() = runTest {
         val playlist = SharedMediaItemUi("favorites-smart", "My favorites", "Smart playlist")
         val saved = SharedMediaItemUi("rp", "Radio Paradise", "Station", coverArtUrl = "https://example.test/logo.jpg")
         val commands = mutableListOf<NaviampCoreCommand>()
@@ -150,7 +150,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
         assertEquals(listOf(NaviampExternalPlaylistsId, NaviampExternalRecentTracksId,
             NaviampExternalRadioId, NaviampExternalRecentAlbumsId),
             bridge.browseChildren(NaviampExternalMediaRootId).map { it.mediaId })
-        val radio = bridge.browseChildren(NaviampExternalRadioId)
+        val radio = bridge.browseCategory(NaviampExternalRadioId)
         assertEquals(listOf("Radio Paradise", "Library Radio"), radio.map { it.title })
         assertEquals(saved.coverArtUrl, radio.first().artworkUrl)
         assertTrue(bridge.playMediaId(radio.first().mediaId))
@@ -164,7 +164,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
     }
 
     @Test
-    fun catalogChangesWhileIdleInvalidateBrowseWithoutRepublishingPlaybackSurfaces() {
+    fun catalogChangesWhileIdleInvalidateBrowseWithoutRepublishingPlaybackSurfaces() = runTest {
         val state = MutableStateFlow(NaviampCoreState())
         val bridge = NaviampCoreExternalPlaybackBridge(state, dispatch = {})
         val planner = NaviampExternalPlaybackPublicationPlanner()
@@ -431,7 +431,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
     }
 
     @Test
-    fun automotiveCatalogAndSelectionAreOwnedByCore() {
+    fun automotiveCatalogAndSelectionAreOwnedByCore() = runTest {
         val commands = mutableListOf<NaviampCoreCommand>()
         val track = SharedTrackRowUi("recent", "Recent Track", "Artist")
         val state = MutableStateFlow(
@@ -449,7 +449,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
             bridge.browseChildren(NaviampExternalMediaRootId)
                 .any { it.mediaId == NaviampExternalRecentTracksId && !it.playable },
         )
-        val playable = bridge.browseChildren(NaviampExternalRecentTracksId).single()
+        val playable = bridge.browseCategory(NaviampExternalRecentTracksId).single()
         assertTrue(bridge.playMediaId(playable.mediaId))
 
         val command = assertIs<NaviampCoreCommand.Home.RecentTrackAction>(commands.single())
@@ -461,7 +461,7 @@ class NaviampCoreExternalPlaybackBridgeTest {
     fun automotiveQueueStartsAtCurrentAndRetainsPlaybackHistory() {
         val bridge = bridge()
 
-        val queue = bridge.browseChildren(NaviampExternalQueueId)
+        val queue = bridge.browseCategory(NaviampExternalQueueId)
 
         assertEquals(listOf("Current", "Later", "Earlier"), queue.map(NaviampExternalMediaItem::title))
         assertEquals(listOf(1, 2, 0), queue.map(NaviampExternalMediaItem::queueIndex))

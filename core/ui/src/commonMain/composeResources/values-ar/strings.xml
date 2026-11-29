@@ -747,4 +747,9 @@
     <string name="connect_result_failed">تعذّر تسجيل الدخول</string>
     <string name="connect_send_my_accounts">إرسال حساباتي</string>
     <string name="connect_get_accounts">جلب الحسابات من هذا الجهاز</string>
+    <string name="external_browse_playlists_subtitle">قوائم التشغيل المحفوظة</string>
+    <string name="external_browse_recent_tracks_subtitle">المقاطع الأخيرة</string>
+    <string name="external_browse_recent_albums_subtitle">الألبومات التي شُغّلت مؤخرًا</string>
+    <string name="external_browse_now_playing_subtitle">التشغيل الحالي</string>
+    <string name="external_playback_channel_description">عناصر التحكم في التشغيل</string>
 </resources>

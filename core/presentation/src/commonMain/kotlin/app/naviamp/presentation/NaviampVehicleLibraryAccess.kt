@@ -24,6 +24,8 @@ internal class NaviampVehicleLibraryPage(
 /** Scene-independent catalog contract; no phone Library state or selection is mutated. */
 internal interface NaviampVehicleLibraryAccess {
     val labels: NaviampVehicleLibraryLabels
+    /** Category titles in a newly selected language. Pages already loaded keep their titles. */
+    fun relabel(labels: NaviampVehicleLibraryLabels) {}
     val available: Boolean
     fun categories(favorites: Boolean = false): List<NaviampVehicleLibraryEntry>
     suspend fun load(reference: NaviampVehicleLibraryReference, request: MediaPageRequest): NaviampVehicleLibraryPage
@@ -34,8 +36,11 @@ internal class NaviampCoreVehicleLibraryAccess(
     private val product: StateFlow<NaviampCoreState>,
     private val providerSource: NaviampCoreMediaProviderSource,
     private val play: (Track) -> Boolean,
-    override val labels: NaviampVehicleLibraryLabels,
+    labels: NaviampVehicleLibraryLabels,
 ) : NaviampVehicleLibraryAccess {
+    override var labels: NaviampVehicleLibraryLabels = labels
+        private set
+    override fun relabel(labels: NaviampVehicleLibraryLabels) { this.labels = labels }
     override val available: Boolean get() = product.value.shell.let { shell ->
         !shell.connectionSettings.currentSourceId.isNullOrBlank() &&
             !shell.connectionSettings.connection.isConnecting && !shell.connectionSettings.connection.restoringConnection &&

@@ -737,4 +737,9 @@
     <string name="connect_result_failed">Connexion impossible</string>
     <string name="connect_send_my_accounts">Envoyer mes comptes</string>
     <string name="connect_get_accounts">Récupérer les comptes de cet appareil</string>
+    <string name="external_browse_playlists_subtitle">Listes de lecture enregistrées</string>
+    <string name="external_browse_recent_tracks_subtitle">Titres récents</string>
+    <string name="external_browse_recent_albums_subtitle">Albums écoutés récemment</string>
+    <string name="external_browse_now_playing_subtitle">Lecture en cours</string>
+    <string name="external_playback_channel_description">Commandes de lecture</string>
 </resources>
