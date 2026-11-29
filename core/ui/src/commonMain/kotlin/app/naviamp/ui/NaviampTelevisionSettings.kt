@@ -492,7 +492,8 @@ internal fun TelevisionControllersSettings(
             item(key = "pairing-mode") {
                 TelevisionSettingsRow(
                     title = stringResource(Res.string.connect_let_another_device_connect),
-                    subtitle = stringResource(Res.string.connect_show_code_instructions) +
+                    subtitle = stringResource(if (codeShown && connect.pairingLink != null) Res.string.connect_show_code_or_scan_instructions
+                        else Res.string.connect_show_code_instructions) +
                         (connect.listeningPort?.takeIf { codeShown }?.let { port ->
                             "\n" + stringResource(Res.string.connect_port, port)
                         } ?: ""),
@@ -502,6 +503,12 @@ internal fun TelevisionControllersSettings(
                     colors = colors,
                     onClick = { codeShown = !codeShown },
                 )
+            }
+            connect.pairingLink?.takeIf { codeShown && connect.pairingCode != null }?.let { link ->
+                item(key = "pairing-qr") {
+                    NaviampConnectQrCode(link, stringResource(Res.string.connect_qr_description, connect.localDeviceName),
+                        modifier = Modifier.padding(vertical = 8.dp), size = 220.dp)
+                }
             }
         }
         if (connect.canDiscover) {
