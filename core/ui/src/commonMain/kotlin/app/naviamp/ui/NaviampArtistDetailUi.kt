@@ -64,6 +64,7 @@ import app.naviamp.domain.settings.toggleSelectedMusicFolderId
 import app.naviamp.domain.media.AlbumReleaseSection
 import app.naviamp.ui.generated.resources.discovery_find_in_aurral
 import app.naviamp.ui.generated.resources.Res
+import org.jetbrains.compose.resources.pluralStringResource
 import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -100,10 +101,10 @@ fun NaviampArtistDetailContent(
     if (detail == null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             IconButton(onClick = actions.onBack, modifier = Modifier.size(36.dp)) {
-                Icon(NaviampIcons.Back, contentDescription = "Back", tint = colors.primaryText)
+                Icon(NaviampIcons.Back, contentDescription = stringResource(Res.string.common_back), tint = colors.primaryText)
             }
             Text(
-                screen.selectedArtist?.title ?: "Artist",
+                screen.selectedArtist?.title ?: stringResource(Res.string.tv_artist),
                 color = colors.primaryText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -310,11 +311,11 @@ private fun ArtistDetailContent(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            NaviampTooltip("Back", colors) {
+            NaviampTooltip(stringResource(Res.string.common_back), colors) {
                 IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
                     Icon(
                         NaviampIcons.Back,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(Res.string.common_back),
                         tint = colors.primaryText,
                         modifier = Modifier.size(18.dp),
                     )
@@ -362,36 +363,36 @@ private fun ArtistDetailContent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    detail.localLibraryLabel.ifBlank { "${detail.albums.size} albums" },
+                    detail.localLibraryLabel.ifBlank { pluralStringResource(Res.plurals.tv_release_count, detail.albums.size, detail.albums.size) },
                     color = colors.secondaryText,
                     fontSize = 13.sp,
                 )
                 NaviampResponsiveActionRow(
                     colors = colors,
                     actions = listOfNotNull(
-                        NaviampDetailAction("Play artist catalog", NaviampTransportIcons.Play, { onArtistPlay(displayedAlbums) }, displayedAlbums.isNotEmpty()),
-                        NaviampDetailAction("Start artist radio", NaviampTransportIcons.Radio, onArtistRadio, detail.albums.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_play_artist_catalog), NaviampTransportIcons.Play, { onArtistPlay(displayedAlbums) }, displayedAlbums.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_start_artist_radio), NaviampTransportIcons.Radio, onArtistRadio, detail.albums.isNotEmpty()),
                         NaviampDetailAction(
                             stringResource(if (keptDownloaded) Res.string.download_stop_keeping_collection else Res.string.download_keep_collection),
                             NaviampIcons.Downloads, onKeepDownloaded, detail.albums.isNotEmpty() || keptDownloaded,
                             selected = keptDownloaded,
                         ),
                         NaviampDetailAction(
-                            if (detail.artist.favoriteActive) "Remove artist favorite" else "Favorite artist",
+                            stringResource(if (detail.artist.favoriteActive) Res.string.action_remove_artist_favorite else Res.string.action_favorite_artist),
                             if (detail.artist.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                             onArtistFavoriteToggled,
                             detail.artist.canFavorite,
                             selected = detail.artist.favoriteActive,
                         ),
                         NaviampDetailAction(
-                            if (similarArtistsVisible) "Hide similar artists" else "Find similar artists",
+                            stringResource(if (similarArtistsVisible) Res.string.misc2_hide_similar_artists else Res.string.misc2_find_similar_artists),
                             NaviampIcons.Artist,
                             onFindSimilarArtists,
                             selected = similarArtistsVisible,
                         ),
-                        NaviampDetailAction("Add artist to queue", NaviampIcons.Queue, onArtistAddToQueue, detail.albums.isNotEmpty()),
-                        NaviampDetailAction("Add artist to playlist", NaviampIcons.Playlist, { addArtistToPlaylistOpen = true }, detail.albums.isNotEmpty()),
-                        NaviampDetailAction("Shuffle artist catalog", NaviampTransportIcons.Shuffle, { onArtistShuffle(displayedAlbums) }, displayedAlbums.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_add_artist_to_queue), NaviampIcons.Queue, onArtistAddToQueue, detail.albums.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_add_artist_to_playlist), NaviampIcons.Playlist, { addArtistToPlaylistOpen = true }, detail.albums.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_shuffle_artist_catalog), NaviampTransportIcons.Shuffle, { onArtistShuffle(displayedAlbums) }, displayedAlbums.isNotEmpty()),
                         onFindInAurral?.let { NaviampDetailAction(stringResource(Res.string.discovery_find_in_aurral), NaviampIcons.Search, it) },
                     ),
                 )
@@ -410,12 +411,12 @@ private fun ArtistDetailContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Similar Artists".uppercase(),
+                        stringResource(Res.string.discovery_similar_artists).uppercase(),
                         color = colors.primaryText,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                     )
-                    MiniPlayerIconButton(colors, true, NaviampIcons.Artist, "Hide similar artists", onFindSimilarArtists)
+                    MiniPlayerIconButton(colors, true, NaviampIcons.Artist, stringResource(Res.string.misc2_hide_similar_artists), onFindSimilarArtists)
                 }
                 detail.similarArtistsStatus?.let {
                     Text(it, color = colors.secondaryText, fontSize = 11.sp)
@@ -441,9 +442,9 @@ private fun ArtistDetailContent(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (detail.popularTracks.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Play, "Play popular tracks", onPopularPlay)
-                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Radio, "Start popular tracks radio", onPopularRadio)
-                            MiniPlayerIconButton(colors, true, NaviampIcons.Queue, "Add popular tracks to queue", onPopularAddToQueue)
+                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Play, stringResource(Res.string.misc2_play_popular_tracks), onPopularPlay)
+                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Radio, stringResource(Res.string.misc2_start_popular_tracks_radio), onPopularRadio)
+                            MiniPlayerIconButton(colors, true, NaviampIcons.Queue, stringResource(Res.string.misc2_add_popular_tracks_to_queue), onPopularAddToQueue)
                         }
                     }
                     detail.popularTracksStatus?.let { status ->
@@ -745,14 +746,14 @@ private fun SimilarArtistRow(
             )
         }
         if (!opensLocalArtist && externalUrl != null) {
-            NaviampTooltip("View in browser", colors) {
+            NaviampTooltip(stringResource(Res.string.misc2_view_in_browser), colors) {
                 IconButton(
                     onClick = { onSimilarArtistExternalSelected(externalUrl) },
                     modifier = Modifier.size(34.dp),
                 ) {
                     Icon(
                         imageVector = NaviampIcons.ExternalLink,
-                        contentDescription = "View in browser",
+                        contentDescription = stringResource(Res.string.misc2_view_in_browser),
                         tint = colors.secondaryText,
                         modifier = Modifier.size(18.dp),
                     )

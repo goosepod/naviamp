@@ -753,7 +753,7 @@ private fun HomeCollectionTitleRow(
         IconButton(onClick = onBack) {
             Icon(
                 imageVector = NaviampIcons.ChevronRight,
-                contentDescription = "Back to Home",
+                contentDescription = stringResource(Res.string.misc2_back_to_home),
                 tint = colors.primaryText,
                 modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = 180f },
             )
@@ -1152,7 +1152,7 @@ private fun MixBuilderSection(
 ) {
     if (builders.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionHeader("MIX BUILDERS", colors)
+        SectionHeader(stringResource(Res.string.tv_home_mix_builders).uppercase(), colors)
         builders.forEach { builder ->
             MixBuilderRow(
                 builder = builder,
@@ -1196,7 +1196,7 @@ private fun MixBuilderRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                builder.title,
+                builder.displayTitle(),
                 color = colors.primaryText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1204,7 +1204,7 @@ private fun MixBuilderRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                builder.subtitle,
+                builder.displaySubtitle(),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
