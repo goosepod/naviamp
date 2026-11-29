@@ -133,7 +133,7 @@ class NaviampCoreNowPlayingMediaControllerTest {
         val bridge = NaviampCoreExternalPlaybackBridge(fixture.store.state, commands::add)
         val controller = NaviampCoreTrackActionController(registry, fixture.transactions, openPlaylistMembership = {})
         assertTrue(registry.search.tracks.isEmpty())
-        assertTrue(bridge.playMediaId(bridge.browseChildren(NaviampExternalRecentTracksId)[1].mediaId))
+        assertTrue(bridge.playMediaId(bridge.browseCategory(NaviampExternalRecentTracksId)[1].mediaId))
         controller.execute(commands.removeAt(0))
         assertEquals("recent-second", fixture.live.state.value.currentTrack?.id?.value)
         assertEquals(tracks, fixture.live.state.value.queue.tracks)
