@@ -1195,7 +1195,7 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = nowPlaying.hasPrevious,
                     icon = NaviampTransportIcons.Previous,
-                    contentDescription = "Previous",
+                    contentDescription = stringResource(Res.string.transport_previous),
                     colors = controlColors,
                     buttonSize = transportButtonSize,
                     iconSize = transportIconSize,
@@ -1204,7 +1204,7 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = canTogglePlayback,
                     icon = if (nowPlaying.isPlaying) NaviampTransportIcons.Pause else NaviampTransportIcons.Play,
-                    contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
+                    contentDescription = stringResource(if (nowPlaying.isPlaying) Res.string.transport_pause else Res.string.transport_play),
                     colors = controlColors,
                     prominent = true,
                     buttonSize = prominentTransportButtonSize,
@@ -1220,7 +1220,7 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = nowPlaying.hasNext,
                     icon = NaviampTransportIcons.Next,
-                    contentDescription = "Next",
+                    contentDescription = stringResource(Res.string.transport_next),
                     colors = controlColors,
                     buttonSize = transportButtonSize,
                     iconSize = transportIconSize,
@@ -1275,7 +1275,7 @@ private fun NowPlayingDetails(
                     NaviampTransportIconButton(
                         enabled = nowPlaying.canStartRadio,
                         icon = NaviampTransportIcons.Radio,
-                        contentDescription = "Start track radio",
+                        contentDescription = stringResource(Res.string.tv_start_radio),
                         colors = colors,
                         buttonSize = bottomActionButtonSize,
                         iconSize = bottomActionIconSize,
@@ -1285,7 +1285,7 @@ private fun NowPlayingDetails(
                         NaviampTransportIconButton(
                             enabled = true,
                             icon = NaviampIcons.Turntable,
-                            contentDescription = "DJs",
+                            contentDescription = stringResource(Res.string.settings_playback_radio_djs_title),
                             colors = colors,
                             selected = nowPlaying.activeRadioDjId != null,
                             buttonSize = bottomActionButtonSize,
@@ -1350,7 +1350,7 @@ private fun NowPlayingDetails(
                         ) {
                             Icon(
                                 imageVector = NaviampIcons.ChevronDown,
-                                contentDescription = "Collapse player",
+                                contentDescription = stringResource(Res.string.now_playing_collapse_player),
                                 tint = colors.secondaryText,
                                 modifier = Modifier.requiredSize(bottomActionIconSize),
                             )
@@ -1452,11 +1452,7 @@ private fun NowPlayingDetails(
                                 canPlaySomethingNew = actions.onPlaySomethingNew != null,
                             ).forEach { action ->
                                 NaviampDropdownMenuItem(
-                                    label = when (action.action) {
-                                        NaviampAction.StartTrackRadio -> stringResource(Res.string.tv_start_radio)
-                                        NaviampAction.PlaySomethingNew -> stringResource(Res.string.something_new_title)
-                                        else -> action.label
-                                    },
+                                    label = action.label.resolve(),
                                     icon = action.icon,
                                     enabled = action.enabled,
                                     onClick = {
@@ -2210,7 +2206,7 @@ internal fun RatingRow(
         ) {
             Icon(
                 imageVector = if (favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
-                contentDescription = if (favoriteActive) "Remove favorite" else "Favorite",
+                contentDescription = stringResource(if (favoriteActive) Res.string.action_remove_favorite else Res.string.tv_favorite),
                 tint = if (favoriteActive) colors.favorite else inactiveColor,
                 modifier = Modifier.size(iconSize),
             )
@@ -2474,8 +2470,8 @@ private fun NowPlayingSidePanel(
             NaviampNowPlayingTab.UpNext -> if (nowPlaying.queueManagementActionsOnly) {
                 listOf(
                     NaviampAction.RemoveFromQueue.toSpec(),
-                    NaviampAction.PlayNext.toSpec().copy(label = playAfterCurrentGroupLabel),
-                    NaviampAction.PlayNextTrack.toSpec().copy(label = playImmediatelyNextLabel),
+                    NaviampAction.PlayNext.toSpec(),
+                    NaviampAction.PlayNextTrack.toSpec(),
                 )
             } else {
                 upNextQueueRowActions(playAfterCurrentGroupLabel, playImmediatelyNextLabel)
@@ -3494,7 +3490,7 @@ private fun NowPlayingItemList(
                 }?.let { action ->
                     NaviampActionSpec(
                         action = action,
-                        label = if (item.favoriteActive) "Unfavorite" else "Favorite",
+                        label = NaviampLabel.Resource(if (item.favoriteActive) Res.string.playlist_item_unfavorite else Res.string.tv_favorite),
                     )
                 },
             )
@@ -3564,7 +3560,7 @@ private fun NowPlayingItemList(
                             ) {
                                 visibleRowActions.forEach { action ->
                                     NaviampDropdownMenuItem(
-                                        label = action.label,
+                                        label = action.label.resolve(),
                                         icon = if (action.action == NaviampAction.ToggleFavorite && item.favoriteActive) NaviampTransportIcons.HeartFilled else action.icon,
                                         enabled = action.enabled,
                                         onClick = {

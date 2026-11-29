@@ -1,5 +1,6 @@
 package app.naviamp.ui
 
+import app.naviamp.ui.generated.resources.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -59,7 +60,7 @@ class NaviampActionCatalogTest {
             ),
             actions.map { it.action },
         )
-        assertEquals("Start Radio", actions.first { it.action == NaviampAction.StartTrackRadio }.label)
+        assertEquals(NaviampLabel.Resource(Res.string.tv_start_radio), actions.first { it.action == NaviampAction.StartTrackRadio }.label)
     }
 
     @Test
@@ -73,7 +74,7 @@ class NaviampActionCatalogTest {
             listOf(NaviampAction.StartAlbumRadio, NaviampAction.ToggleFavorite),
             actions.map { it.action },
         )
-        assertEquals("Start Radio", actions.first().label)
+        assertEquals(NaviampLabel.Resource(Res.string.tv_start_radio), actions.first().label)
     }
 
     @Test
@@ -98,7 +99,7 @@ class NaviampActionCatalogTest {
             ),
             actions.map { it.action },
         )
-        assertEquals("Unfavorite", actions.first { it.action == NaviampAction.ToggleFavorite }.label)
+        assertEquals(NaviampLabel.Resource(Res.string.playlist_item_unfavorite), actions.first { it.action == NaviampAction.ToggleFavorite }.label)
     }
 
     @Test
@@ -160,7 +161,7 @@ class NaviampActionCatalogTest {
         val inactive = playlistRowActions(canKeepDownloaded = true).single()
         val active = playlistRowActions(canKeepDownloaded = true, keepDownloadedActive = true).single()
 
-        assertEquals("Keep downloaded", inactive.label)
-        assertEquals("Stop keeping downloaded", active.label)
+        assertEquals(NaviampLabel.Resource(Res.string.download_keep_collection), inactive.label)
+        assertEquals(NaviampLabel.Resource(Res.string.download_stop_keeping_collection), active.label)
     }
 }

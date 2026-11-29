@@ -1218,7 +1218,7 @@ fun NaviampSettingsContent(
 @Composable
 private fun PlaceholderRoute(colors: NaviampColors, route: SharedRoute) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(route.label, color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(route.label), color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         PlaceholderTile("This screen is wired into the shared shell and ready for the desktop panel extraction.", colors)
     }
 }
@@ -1269,14 +1269,14 @@ fun NaviampMiniNowPlaying(
             colors = colors,
             enabled = nowPlaying.hasPrevious,
             icon = NaviampTransportIcons.Previous,
-            contentDescription = "Previous",
+            contentDescription = stringResource(Res.string.transport_previous),
             onClick = { actions.playback(NowPlayingPlaybackAction.Previous) },
         )
         MiniPlayerIconButton(
             colors = colors,
             enabled = nowPlaying.canPlayPause,
             icon = if (nowPlaying.isPlaying) NaviampTransportIcons.Pause else NaviampTransportIcons.Play,
-            contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
+            contentDescription = stringResource(if (nowPlaying.isPlaying) Res.string.transport_pause else Res.string.transport_play),
             onClick = {
                 if (nowPlaying.isPlaying) {
                     actions.playback(NowPlayingPlaybackAction.Pause)
@@ -1291,7 +1291,7 @@ fun NaviampMiniNowPlaying(
             colors = colors,
             enabled = nowPlaying.hasNext,
             icon = NaviampTransportIcons.Next,
-            contentDescription = "Next",
+            contentDescription = stringResource(Res.string.transport_next),
             onClick = { actions.playback(NowPlayingPlaybackAction.Next) },
         )
     }

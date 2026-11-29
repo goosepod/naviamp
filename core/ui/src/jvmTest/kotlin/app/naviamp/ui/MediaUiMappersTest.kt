@@ -358,12 +358,13 @@ class MediaUiMappersTest {
         val ui = job.toDownloadJobUi()
 
         assertEquals("job-1", ui.id)
-        assertEquals("1 of 2", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Running, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertEquals(0.5f, ui.progress)
         assertTrue(ui.canCancel)
         assertFalse(ui.canRetry)
-        assertEquals("Downloading two", ui.activeItemLabel)
-        assertNull(ui.failedItemLabel)
+        assertEquals("two", ui.activeTrackTitle)
+        assertNull(ui.failedTrackTitle)
     }
 
     @Test
@@ -384,10 +385,11 @@ class MediaUiMappersTest {
 
         val ui = job.toDownloadJobUi()
 
-        assertEquals("Failed - 1 of 2 saved", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Failed, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertFalse(ui.canCancel)
         assertTrue(ui.canRetry)
-        assertEquals("two: Network unavailable", ui.failedItemLabel)
+        assertEquals("two" to "Network unavailable", ui.failedTrackTitle to ui.failureMessage)
     }
 
     @Test

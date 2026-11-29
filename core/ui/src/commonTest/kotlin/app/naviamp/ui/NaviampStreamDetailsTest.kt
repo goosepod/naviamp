@@ -17,7 +17,7 @@ class NaviampStreamDetailsTest {
         val action = nowPlayingTrackMenuActions(false, true, ui.streamDetailSections.isNotEmpty(), false, false,
             false, "Sleep timer", detailsLabel = "Stream Details").single { it.action == NaviampAction.TrackDetails }
         assertTrue(action.enabled)
-        assertEquals("Stream Details", action.label)
+        assertEquals(NaviampLabel.Resolved("Stream Details"), action.label)
     }
 
     @Test fun richMetadataExposesGroupedFieldsAndCustomTags() {

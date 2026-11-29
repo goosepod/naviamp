@@ -277,6 +277,7 @@ private fun ArtistDetailContent(
         sortOrder = albumSortOrder,
     )
     val displayedAlbums = visibleAlbumSections.flatMap { section -> section.albums }
+    val labelText = rememberNaviampLabelText()
     val albumMenuItems: (SharedMediaItemUi) -> List<NaviampRowMenuItem> = { album ->
         albumRowActions(
             canStartRadio = true,
@@ -289,14 +290,14 @@ private fun ArtistDetailContent(
             val command = action.action.albumMediaCommandOrNull()
             when {
                 action.action == NaviampAction.AddToPlaylist -> NaviampRowMenuItem(
-                    action.label,
+                    labelText(action.label),
                     action.icon,
                     { albumForPlaylist = album },
                     action.enabled,
                 )
                 command != null -> {
                 NaviampRowMenuItem(
-                    action.label,
+                    labelText(action.label),
                     action.icon,
                     { onAlbumAction(NaviampArtistAlbumActionRequest(album, command)) },
                     action.enabled,
