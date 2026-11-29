@@ -89,6 +89,8 @@ class NaviampCoreConnectionController(
     private val onReconnected: (String) -> Unit = {},
     private val recoveryScope: CoroutineScope? = null,
     private val reconnectSchedule: NaviampCoreReconnectSchedule = NaviampCoreReconnectSchedule(),
+    /** Recent connection attempts and what started them, for diagnostics. */
+    val attemptLog: NaviampConnectionAttemptLog = NaviampConnectionAttemptLog(),
 ) : NaviampCoreCommandController {
     private var inventory = initialInventory
     private var editingConnectionId: String? = null
@@ -99,6 +101,10 @@ class NaviampCoreConnectionController(
     private var runtimeRecoveryScope: CoroutineScope? = null
     private var recoveringSourceId: String? = null
     private var certificateSelectionGeneration = 0L
+    /** Changes whenever the editor opens, closes or changes, so a slow save can tell it is stale. */
+    private var editorGeneration = 0L
+    /** The route the open editor belongs to; null while no editor is open. */
+    private var editorRoute: app.naviamp.ui.SharedRoute? = null
 
     init {
         publishConnection()
@@ -116,6 +122,9 @@ class NaviampCoreConnectionController(
      * rather than adding a new connection that would duplicate it.
      */
     fun editImportedConnection(id: String, form: ConnectionFormState) {
+        editorGeneration++
+        // The import moves to Settings to show this editor.
+        editorRoute = app.naviamp.ui.SharedRoute.Settings
         editingConnectionId = id
         originalEditingForm = form
         stateStore.updateShell { shell ->
@@ -137,10 +146,12 @@ class NaviampCoreConnectionController(
      * so importing settings never asks again for a password this device already has.
      */
     suspend fun reconnectImportedConnection(id: String): Boolean =
-        connect(NaviampCoreConnectionRequest.Saved(id))
+        connect(NaviampCoreConnectionRequest.Saved(id), NaviampConnectionAttemptTrigger.SettingsImport)
 
     suspend fun resetAfterDatabaseClear() {
         certificateSelectionGeneration++
+        // Before anything suspends: a save waiting on its companion check must not commit afterwards.
+        editorGeneration++
         accountAttempt?.cancel()
         accountAttempt?.join()
         accountAttempt = null
@@ -184,7 +195,7 @@ class NaviampCoreConnectionController(
                 clearExistingPlayback = false)
             return
         }
-        connect(NaviampCoreConnectionRequest.Saved(saved.id), userInitiated = false)
+        connect(NaviampCoreConnectionRequest.Saved(saved.id), NaviampConnectionAttemptTrigger.StartupRestore, userInitiated = false)
     }
 
     private fun networkDisconnected(): Boolean =
@@ -281,6 +292,7 @@ class NaviampCoreConnectionController(
         val attempt = async {
             connect(
                 NaviampCoreConnectionRequest.Saved(sourceId),
+                NaviampConnectionAttemptTrigger.OfflineRecovery,
                 preserveExistingSession = true,
                 userInitiated = false,
                 onPreservedFailure = { cause = it },
@@ -326,9 +338,32 @@ class NaviampCoreConnectionController(
         if (sessionPort.currentSourceId() != sourceId) return false
         return connect(
             NaviampCoreConnectionRequest.Form(editable.form.copy(password = password), sourceId),
+            NaviampConnectionAttemptTrigger.ProvisioningCredential,
             preserveExistingSession = true,
         )
     }
+
+    /**
+     * Saves a transferred account without changing the active account (#714). Returns its id, or
+     * null when the form is invalid or the server rejects it.
+     */
+    internal suspend fun saveTransferredConnection(form: ConnectionFormState, existingSourceId: String?): String? {
+        if (connectionFormError(form, hasSavedConnectionForLogin = existingSourceId != null) != null) return null
+        val id = try {
+            sessionPort.saveValidatedConnection(form, existingSourceId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        replaceSavedConnections(sessionPort.initialInventory().connections)
+        return id
+    }
+
+    /** Makes a transferred account the active one, as choosing it in the account switcher would. */
+    internal suspend fun activateTransferredConnection(id: String): Boolean =
+        id == inventory.currentSourceId && connection.state.value.connected ||
+            connect(NaviampCoreConnectionRequest.Saved(id), NaviampConnectionAttemptTrigger.AccountTransfer)
 
     /** Validates and commits an encrypted Connect offer through the normal provider-session owner. */
     internal suspend fun provisionConnect(form: ConnectionFormState): Boolean {
@@ -338,15 +373,13 @@ class NaviampCoreConnectionController(
             connection.state.value.connected &&
             active != null &&
             active.providerId == form.providerId &&
-            active.serverUrl.trim().trimEnd('/').equals(
-                form.serverUrl.trim().trimEnd('/'),
-                ignoreCase = true,
-            ) &&
+            sameServerUrl(active.serverUrl, form.serverUrl) &&
             active.username == form.username.trim()
         ) {
             val companion = form.aurralCompanion ?: return true
             if (connectionFormError(form, hasSavedConnectionForLogin = true) != null) return false
             return try {
+                if (companion.enabled && companionVerificationError(companion) != null) return false
                 sessionPort.saveAurralCompanion(active.id, companion)
                 onCompanionChanged(active.id)
                 true
@@ -356,7 +389,10 @@ class NaviampCoreConnectionController(
                 false
             }
         }
-        return connect(NaviampCoreConnectionRequest.Form(form))
+        val companion = form.aurralCompanion
+        if (companion != null && companion.enabled && form.providerId != app.naviamp.domain.provider.ProviderIdAurral &&
+            companionVerificationError(companion) != null) return false
+        return connect(NaviampCoreConnectionRequest.Form(form), NaviampConnectionAttemptTrigger.ConnectProvisioning)
     }
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult {
@@ -370,6 +406,7 @@ class NaviampCoreConnectionController(
                 val adding = accountSwitcher().addingAccount
                 accountAttempt?.cancel()
                 setEditing(false)
+                discardFormStatus()
                 if (adding) updateAccounts { NaviampAccountSwitcherUi(visible = true) }
             }
             NaviampCoreCommand.Connection.OpenAccounts -> updateAccounts {
@@ -411,29 +448,7 @@ class NaviampCoreConnectionController(
         }
         when (command) {
             is NaviampCoreCommand.Connection.ChooseCertificate -> chooseCertificate(command.kind, command.companion)
-            NaviampCoreCommand.Connection.Connect -> {
-                val request = NaviampCoreConnectionRequest.Form(
-                    stateStore.state.value.shell.connectionSettings.connection.form, editingConnectionId)
-                val savedId = request.savedConnectionId
-                val companion = request.form.aurralCompanion
-                if (savedId != null && companion != null && isCompanionOnlyEdit(request.form)) {
-                    val error = connectionFormError(request.form, hasSavedConnectionForLogin = true)
-                    if (error != null) {
-                        stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
-                            connection = shell.connectionSettings.connection.copy(status = error, statusIsError = true))) }
-                    } else {
-                        try {
-                            sessionPort.saveAurralCompanion(savedId, companion)
-                            setEditing(false)
-                            onCompanionChanged(savedId)
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                        catch (_: Exception) {
-                            stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
-                                connection = shell.connectionSettings.connection.copy(status = "connection_aurral_companion_save_failed", statusIsError = true))) }
-                        }
-                    }
-                } else if (accountSwitcher().addingAccount) connectAccount(request) else connect(request)
-            }
+            NaviampCoreCommand.Connection.Connect -> save()
             is NaviampCoreCommand.Connection.SelectSavedSource -> {
                 val runtime = connection.state.value
                 if (command.id.isBlank() || foregroundConnecting() || stateStore.state.value.shell.connect.remotePlaybackAuthorityActive ||
@@ -444,7 +459,7 @@ class NaviampCoreConnectionController(
                     return NaviampCoreCommandResult.SavedSourceSelected(true)
                 val previousId = inventory.currentSourceId
                 val selected = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                    connect(NaviampCoreConnectionRequest.Saved(command.id), preserveExistingSession = true,
+                    connect(NaviampCoreConnectionRequest.Saved(command.id), NaviampConnectionAttemptTrigger.SavedSourceSelection, preserveExistingSession = true,
                         userInitiated = false, preserveEditor = true,
                         onSessionConnected = { id -> onSavedSourceSelected(id, id != previousId) })
                 } == true
@@ -468,7 +483,7 @@ class NaviampCoreConnectionController(
                 }
             }
             is NaviampCoreCommand.Connection.ConnectSaved ->
-                connect(NaviampCoreConnectionRequest.Saved(command.connection.id))
+                connect(NaviampCoreConnectionRequest.Saved(command.connection.id), NaviampConnectionAttemptTrigger.SavedConnectionButton)
             NaviampCoreCommand.Connection.EditCurrent -> {
                 val id = inventory.currentSourceId
                 if (id == null) publishStatus("No active connection to edit.") else edit(id)
@@ -519,6 +534,7 @@ class NaviampCoreConnectionController(
 
     private suspend fun connect(
         request: NaviampCoreConnectionRequest,
+        trigger: NaviampConnectionAttemptTrigger,
         preserveExistingSession: Boolean = false,
         userInitiated: Boolean = true,
         forceSourceRefresh: Boolean = false,
@@ -530,17 +546,26 @@ class NaviampCoreConnectionController(
         /** True only for Core's own offline recovery; anything else supersedes that recovery. */
         automatic: Boolean = false,
     ): Boolean {
+        // An attempt that may close the editor, or that switches to another source, supersedes any
+        // save still waiting on its companion check, before anything here suspends (stopRecovery joins a running retry). Background retries of the
+        // current source that keep the editor open leave it alone.
+        val switchesSource = (request as? NaviampCoreConnectionRequest.Saved)?.id?.let { it != inventory.currentSourceId } == true
+        if (!preserveEditor || switchesSource) editorGeneration++
         // A switch or reconnect the user asked for replaces a background retry; otherwise begin()
         // would refuse it while the retry is connecting and the request would be lost.
         if (!automatic) stopRecovery()
+        val attempt = attemptLog.started(trigger, request, route = currentRoute().name,
+            editorOpen = stateStore.state.value.shell.connectionSettings.connection.editingConnection)
         if (request is NaviampCoreConnectionRequest.Form) {
             connectionFormError(
                 form = request.form,
                 hasSavedConnectionForLogin = request.savedConnectionId != null,
             )?.let { error ->
+                attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Invalid, error)
                 if (!preserveExistingSession) {
                     connection.failed(error)
                     publishConnection()
+                    countErrorOccurrence()
                 } else {
                     onPreservedFailure(null)
                 }
@@ -554,7 +579,11 @@ class NaviampCoreConnectionController(
             preserveExistingConnection = preserveExistingSession,
             automaticRecovery = automatic,
         )
-            ?: return false
+        if (plan == null) {
+            attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Refused)
+            return false
+        }
+        attemptLog.planned(attempt, restoring = plan.restoreSavedSession, clearsPlayback = plan.clearExistingPlayback)
         val previousSourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
         publishConnection()
         var connected = false
@@ -562,6 +591,7 @@ class NaviampCoreConnectionController(
             sessionPort.connect(request, plan).also { kotlinx.coroutines.currentCoroutineContext().ensureActive() }
         }.onSuccess { session ->
                 if (!commitIf()) {
+                    attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Discarded)
                     connection.restore(previousConnection)
                     publishConnection()
                     stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
@@ -595,10 +625,16 @@ class NaviampCoreConnectionController(
                 publishConnection()
                 onSessionConnected(session.sourceId)
                 if (userInitiated) onUserConnected(session.sourceId)
+                attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Connected)
                 connected = true
             }
             .onFailure { cause ->
                 if (cause is kotlinx.coroutines.CancellationException || preserveExistingSession) {
+                    attemptLog.finished(attempt,
+                        if (cause is kotlinx.coroutines.CancellationException) NaviampConnectionAttemptOutcome.Cancelled
+                        else NaviampConnectionAttemptOutcome.KeptPrevious,
+                        (cause as? kotlinx.coroutines.CancellationException)?.let { null }
+                            ?: connectionFailureStatus(cause, "Could not connect to the music server."))
                     connection.restore(previousConnection)
                     publishConnection()
                     stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
@@ -613,10 +649,15 @@ class NaviampCoreConnectionController(
                 }
                 val savedSourceId = (request as? NaviampCoreConnectionRequest.Saved)?.id
                 if (savedSourceId != null && connectionFailureAllowsOfflineRestoration(cause)) {
+                    attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Offline,
+                        connectionFailureStatus(cause, "Could not connect to the music server."))
                     enterOffline(savedSourceId, previousSourceId, plan.clearExistingPlayback)
                 } else {
-                    connection.failed(connectionFailureStatus(cause, "Could not connect to the music server."))
+                    val status = connectionFailureStatus(cause, "Could not connect to the music server.")
+                    attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Failed, status)
+                    connection.failed(status)
                     publishConnection()
+                    countErrorOccurrence()
                 }
             }
         return connected
@@ -656,7 +697,7 @@ class NaviampCoreConnectionController(
         updateAccounts { it.copy(connecting = true,
             switchingConnectionId = (request as? NaviampCoreConnectionRequest.Saved)?.id, error = null) }
         try {
-            val succeeded = connect(request, preserveExistingSession = true)
+            val succeeded = connect(request, NaviampConnectionAttemptTrigger.AccountSwitch, preserveExistingSession = true)
             if (succeeded) completeAccountSelection() else updateAccounts { it.copy(
                 visible = !adding, connecting = false, switchingConnectionId = null,
                 error = NaviampAccountSwitcherError.ConnectionFailed) }
@@ -732,6 +773,7 @@ class NaviampCoreConnectionController(
                 form = editable.form.copy(selectedMusicFolderIds = picker.selectedIds),
                 savedConnectionId = sourceId,
             ),
+            trigger = NaviampConnectionAttemptTrigger.LibrarySources,
             preserveExistingSession = true,
             userInitiated = false,
             forceSourceRefresh = true,
@@ -763,6 +805,8 @@ class NaviampCoreConnectionController(
     private suspend fun edit(id: String) {
         runCatching { sessionPort.editableConnection(id) }
             .onSuccess { editable ->
+                editorGeneration++
+                editorRoute = currentRoute()
                 editingConnectionId = id
                 originalEditingForm = editable.form
                 stateStore.updateShell { shell ->
@@ -807,12 +851,109 @@ class NaviampCoreConnectionController(
             }
     }
 
+    /**
+     * Saves the editor. Everything the decision depends on is captured before the companion check
+     * suspends; a check that completes after Cancel, a form change or a newer save is discarded.
+     */
+    private suspend fun save() {
+        val form = stateStore.state.value.shell.connectionSettings.connection.form
+        val editId = editingConnectionId
+        val original = originalEditingForm
+        val generation = ++editorGeneration
+        val request = NaviampCoreConnectionRequest.Form(form, editId)
+        val companion = form.aurralCompanion
+        val formError = connectionFormError(form, hasSavedConnectionForLogin = editId != null)
+        // Local validation never touches a session that is in use; the editor reports it.
+        if (formError != null && (connection.state.value.connected || editId != null)) {
+            showFormError(formError)
+            return
+        }
+        if (formError == null && companion != null && companionNeedsVerification(form, editId, original)) {
+            val error = companionVerificationError(companion)
+            if (generation != editorGeneration) return
+            if (error != null) { showFormError(error); return }
+        }
+        when {
+            editId != null && companion != null && isCompanionOnlyEdit(form, editId, original) -> try {
+                sessionPort.saveAurralCompanion(editId, companion)
+                if (generation == editorGeneration) setEditing(false)
+                onCompanionChanged(editId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { showFormError("connection_aurral_companion_save_failed") }
+            accountSwitcher().addingAccount -> connectAccount(request)
+            isSameAccountEditOfCurrentSource(form, editId, original) -> connect(
+                request,
+                NaviampConnectionAttemptTrigger.EditorSave,
+                // The edited account is the one already in use: keep its queue, playback and
+                // Library cache, and report a failed save on the form without dropping the session.
+                preserveExistingSession = true,
+                onPreservedFailure = { cause ->
+                    showFormError(cause?.let { connectionFailureStatus(it, ConnectionSaveFailedStatus) }
+                        ?: ConnectionSaveFailedStatus)
+                },
+                onSessionConnected = { id -> onSavedSourceSelected(id, false) },
+            )
+            else -> connect(request, NaviampConnectionAttemptTrigger.EditorSave)
+        }
+    }
+
+    /** A new or changed enabled companion must prove it can sign in before anything is saved. */
+    private fun companionNeedsVerification(form: ConnectionFormState, editId: String?, original: ConnectionFormState?): Boolean {
+        val companion = form.aurralCompanion ?: return false
+        return companion.enabled && form.providerId != app.naviamp.domain.provider.ProviderIdAurral &&
+            (editId == null || companion != original?.aurralCompanion)
+    }
+
+    private suspend fun companionVerificationError(companion: app.naviamp.domain.source.AurralCompanion): String? {
+        val status = try {
+            sessionPort.verifyAurralCompanion(companion)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            app.naviamp.domain.provider.ProviderDiscoveryStatus.Unavailable
+        }
+        return aurralCompanionVerificationError(status)
+    }
+
+    /** Same saved account, server and Library scope as the session in use; only details such as the name or password differ. */
+    private fun isSameAccountEditOfCurrentSource(form: ConnectionFormState, editId: String?, original: ConnectionFormState?): Boolean {
+        if (editId == null || original == null || editId != inventory.currentSourceId) return false
+        return form.providerId == original.providerId &&
+            sameServerUrl(form.serverUrl, original.serverUrl) &&
+            form.username.trim() == original.username.trim() &&
+            form.selectedMusicFolderIds.toSet() == original.selectedMusicFolderIds.toSet()
+    }
+
+    private fun countErrorOccurrence() {
+        stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
+            connection = shell.connectionSettings.connection.copy(
+                errorOccurrence = shell.connectionSettings.connection.errorOccurrence + 1L))) }
+    }
+
+    /** A discarded form's error belongs to the form; show the runtime connection's own status again. */
+    private fun discardFormStatus() {
+        val runtime = connection.state.value
+        stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
+            connection = shell.connectionSettings.connection.copy(status = runtime.status,
+                statusIsError = runtime.phase == NaviampConnectionPhase.Failed || runtime.statusIsError))) }
+    }
+
+    private fun showFormError(status: String) {
+        stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
+            connection = shell.connectionSettings.connection.copy(status = status, statusIsError = true,
+                errorOccurrence = shell.connectionSettings.connection.errorOccurrence + 1L))) }
+    }
+
     private fun isCompanionOnlyEdit(form: ConnectionFormState): Boolean =
-        editingConnectionId != null && form.aurralCompanion != null &&
-            form.aurralCompanion != originalEditingForm?.aurralCompanion &&
-            originalEditingForm?.copy(aurralCompanion = form.aurralCompanion) == form
+        isCompanionOnlyEdit(form, editingConnectionId, originalEditingForm)
+
+    private fun isCompanionOnlyEdit(form: ConnectionFormState, editId: String?, original: ConnectionFormState?): Boolean =
+        editId != null && form.aurralCompanion != null &&
+            form.aurralCompanion != original?.aurralCompanion &&
+            original?.copy(aurralCompanion = form.aurralCompanion) == form
 
     private fun updateForm(form: ConnectionFormState) {
+        editorGeneration++
         stateStore.updateShell { shell ->
             shell.copy(
                 connectionSettings = shell.connectionSettings.copy(
@@ -823,6 +964,8 @@ class NaviampCoreConnectionController(
     }
 
     private fun openNewForm() {
+        editorGeneration++
+        editorRoute = currentRoute()
         originalEditingForm = null
         editingConnectionId = null
         stateStore.updateShell { shell ->
@@ -842,7 +985,8 @@ class NaviampCoreConnectionController(
     }
 
     private fun setEditing(editing: Boolean) {
-        if (!editing) { editingConnectionId = null; originalEditingForm = null }
+        editorGeneration++
+        if (!editing) { editingConnectionId = null; originalEditingForm = null; editorRoute = null }
         stateStore.updateShell { shell ->
             shell.copy(
                 connectionSettings = shell.connectionSettings.copy(
@@ -858,6 +1002,24 @@ class NaviampCoreConnectionController(
                 ),
             )
         }
+    }
+
+    private fun currentRoute(): app.naviamp.ui.SharedRoute = stateStore.state.value.shell.shellChrome.selectedRoute
+
+    /**
+     * The editor belongs to the route it was opened on. Choosing another route closes it like
+     * Cancel, so it never takes over that route; a save already in progress finishes first.
+     */
+    fun routeSelected(route: app.naviamp.ui.SharedRoute) {
+        val owner = editorRoute ?: return
+        if (route == owner || foregroundConnecting() ||
+            !stateStore.state.value.shell.connectionSettings.connection.editingConnection) return
+        certificateSelectionGeneration++
+        val adding = accountSwitcher().addingAccount
+        accountAttempt?.cancel()
+        setEditing(false)
+        discardFormStatus()
+        if (adding) updateAccounts { NaviampAccountSwitcherUi() }
     }
 
     private fun publishStatus(status: String) {
@@ -908,4 +1070,34 @@ class NaviampCoreConnectionController(
             )
         }
     }
+}
+
+/** Form status key for a companion sign-in check, or null when the companion accepted it. */
+internal fun aurralCompanionVerificationError(status: app.naviamp.domain.provider.ProviderDiscoveryStatus): String? = when (status) {
+    app.naviamp.domain.provider.ProviderDiscoveryStatus.Ready,
+    app.naviamp.domain.provider.ProviderDiscoveryStatus.Building,
+    -> null
+    app.naviamp.domain.provider.ProviderDiscoveryStatus.PasswordRequired,
+    app.naviamp.domain.provider.ProviderDiscoveryStatus.SignInRequired,
+    -> "connection_aurral_companion_sign_in_failed"
+    app.naviamp.domain.provider.ProviderDiscoveryStatus.Forbidden -> "connection_aurral_companion_forbidden"
+    app.naviamp.domain.provider.ProviderDiscoveryStatus.Unsupported -> "connection_aurral_companion_unsupported"
+    app.naviamp.domain.provider.ProviderDiscoveryStatus.Unavailable -> "connection_aurral_companion_unreachable"
+}
+
+/** Resource key shown when saving an edit fails without a more specific reason. */
+internal const val ConnectionSaveFailedStatus = "connection_save_failed"
+
+/**
+ * True when two server URLs name the same server. Scheme and host are case-insensitive; the path
+ * keeps its case, since a reverse proxy can serve different libraries at /Music and /music.
+ */
+internal fun sameServerUrl(first: String, second: String): Boolean {
+    fun split(url: String): Pair<String, String> {
+        val value = url.trim().trimEnd('/')
+        val schemeEnd = value.indexOf("://").takeIf { it >= 0 }?.plus(3) ?: 0
+        val pathStart = value.indexOf('/', schemeEnd).takeIf { it >= 0 } ?: value.length
+        return value.substring(0, pathStart).lowercase() to value.substring(pathStart)
+    }
+    return split(first) == split(second)
 }

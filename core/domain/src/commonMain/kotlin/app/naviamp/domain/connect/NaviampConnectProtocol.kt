@@ -128,6 +128,10 @@ data class NaviampConnectAdvertisement(
     val port: Int,
     val identityFingerprint: String,
     val expiresAtEpochMillis: Long,
+    /** True while the device is showing a code that accepts new connections. */
+    val pairable: Boolean = true,
+    /** True when the advertisement carried the flag; protocol-v1 targets omit it. */
+    val codeFlagAdvertised: Boolean = false,
 ) {
     init {
         require(instanceId.isNotBlank()) { "A discovery instance ID is required." }
@@ -184,9 +188,17 @@ data class NaviampConnectHello(
     val protocolRange: NaviampConnectProtocolRange,
     val capabilities: Set<NaviampConnectCapability>,
     val trustedDeviceId: String? = null,
+    /**
+     * Additive (#715): the offer a scanned QR code named. The target then authenticates with that
+     * offer's QR secret instead of the six digits. Only targets that show a QR code receive it.
+     */
+    val pairingOfferId: String? = null,
 ) : NaviampConnectMessage {
     init {
         require(identity.deviceId == device.deviceId) { "The hello identity must belong to the device." }
+        require(pairingOfferId == null || pairingOfferId.isNotBlank() && pairingOfferId.length <= 120) {
+            "A scanned offer ID must be present and bounded."
+        }
     }
 }
 
@@ -256,6 +268,10 @@ data class NaviampConnectWelcome(
     val initialSetupAllowed: Boolean = false,
     /** Additive negotiation: older targets must not silently discard an attached account. */
     val companionProvisioningSupported: Boolean = false,
+    /** Additive: whether the target has any saved account; null from targets that predate it. */
+    val hasSavedAccounts: Boolean? = null,
+    /** Additive (#714): the target receives and serves full account transfers. */
+    val accountTransferSupported: Boolean = false,
 ) : NaviampConnectMessage
 
 /** An opaque PAKE exchange payload. A short code is never placed in a wire message. */
@@ -656,6 +672,9 @@ fun NaviampConnectCommand.requiredCapability(): NaviampConnectCapability? = when
     }
     is NaviampConnectQueueMedia -> NaviampConnectCapability.QueueEdit
     is NaviampConnectOfferConnectionProvisioning -> NaviampConnectCapability.ConnectionProvisioning
+    is NaviampConnectOfferAccountTransfer,
+    is NaviampConnectRequestAccountTransfer,
+    -> NaviampConnectCapability.ConnectionProvisioning
     is NaviampConnectHandoffQueue -> NaviampConnectCapability.QueueHandoff
 }
 

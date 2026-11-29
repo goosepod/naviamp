@@ -69,7 +69,20 @@ interface NaviampCoreProviderSessionPort {
         error("Companion persistence is unavailable.")
     }
 
+    /** Signs in to [companion] once, without saving it, so bad settings are reported before they are kept. */
+    suspend fun verifyAurralCompanion(
+        companion: app.naviamp.domain.source.AurralCompanion,
+    ): app.naviamp.domain.provider.ProviderDiscoveryStatus = app.naviamp.domain.provider.ProviderDiscoveryStatus.Unsupported
+
     suspend fun editableConnection(id: String): NaviampCoreEditableConnection
+
+    /**
+     * Validates [form] and saves it as an account without changing the active account (#714).
+     * [savedConnectionId] names an existing account to update instead of adding a new one.
+     * Returns the saved account's id; throws when validation fails.
+     */
+    suspend fun saveValidatedConnection(form: ConnectionFormState, savedConnectionId: String?): String =
+        error("Saving an account without activating it is unavailable.")
 
     suspend fun currentProvisioningConnection(): NaviampCoreEditableConnection? =
         currentSourceId()?.let { id -> editableConnection(id) }

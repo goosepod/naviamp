@@ -253,7 +253,8 @@ class NaviampCoreDownloadsControllerTest {
 
         val failed = fixture.store.state.value.shell.downloads.jobs.single()
         assertTrue(failed.canRetry)
-        assertEquals("Failed - 0 of 2 saved", failed.statusLabel)
+        assertEquals(app.naviamp.domain.cache.DownloadJobStatus.Failed, failed.status)
+        assertEquals(0 to 2, failed.completedCount to failed.totalCount)
 
         fixture.controller.execute(NaviampCoreCommand.Downloads.RetryJob(failed.id))
         advanceUntilIdle()

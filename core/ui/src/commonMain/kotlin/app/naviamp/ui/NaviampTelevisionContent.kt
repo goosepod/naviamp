@@ -1003,7 +1003,7 @@ internal fun TelevisionSearch(
                 TelevisionMediaGridItem(
                     key = "artist:${artist.id}",
                     title = artist.title,
-                    subtitle = artist.subtitle,
+                    subtitle = artist.displaySubtitle(),
                     coverArtUrl = artist.coverArtUrl,
                     mediaKind = SharedMediaItemKind.Artist,
                     action = {

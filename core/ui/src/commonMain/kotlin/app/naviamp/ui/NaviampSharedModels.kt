@@ -23,6 +23,8 @@ import app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult
 import app.naviamp.domain.smartplaylist.editingResult
 import app.naviamp.domain.waveform.AudioWaveform
 import app.naviamp.domain.media.AlbumReleaseSection
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 
 data class NaviampColors(
     val background: Color = Color(0xFF101114),
@@ -66,29 +68,30 @@ data class NaviampColors(
     }
 }
 
-enum class NaviampVisualizer(val label: String) {
-    AlbumArtReactive("Album Art"),
-    AnalogSignalFailure("Analog Signal Failure"),
-    AudioSphere("Audio Sphere"),
-    AudioTunnel("Audio Tunnel"),
-    FluidGradient("Fluid Gradient"),
-    FrequencyTerrain("Frequency Terrain"),
-    FftMountain("Mountains"),
-    FluidicNebulae("Fluidic Nebulae"),
-    LyricMirrorTunnel("Lyric Mirror Tunnel"),
-    OceanHorizon("Ocean Horizon"),
-    OceanOfInk("Ocean Of Ink"),
-    ParticleField("Particle Field"),
-    ParticleGalaxy("Particle Galaxy"),
-    PixelMountain("Pixel Mountains"),
-    PixelRidge("Pixel Ridge"),
-    RaymarchedSphereLiquid("Liquid Sphere"),
-    ReactiveBars("Reactive Bars"),
-    RibbonTrail("Ribbon Trail"),
-    SpectrumBars("Spectrum Bars"),
-    SpectralRidge("Spectral Ridge"),
-    WaveInterference("Wave Interference"),
-    VinylGroove("Vinyl Groove"),
+/** [label] is the stable English name used for ordering and probes; [labelResource] is what users see. */
+enum class NaviampVisualizer(val label: String, val labelResource: StringResource) {
+    AlbumArtReactive("Album Art", Res.string.visualizer_album_art_reactive),
+    AnalogSignalFailure("Analog Signal Failure", Res.string.visualizer_analog_signal_failure),
+    AudioSphere("Audio Sphere", Res.string.visualizer_audio_sphere),
+    AudioTunnel("Audio Tunnel", Res.string.visualizer_audio_tunnel),
+    FluidGradient("Fluid Gradient", Res.string.visualizer_fluid_gradient),
+    FrequencyTerrain("Frequency Terrain", Res.string.visualizer_frequency_terrain),
+    FftMountain("Mountains", Res.string.visualizer_fft_mountain),
+    FluidicNebulae("Fluidic Nebulae", Res.string.visualizer_fluidic_nebulae),
+    LyricMirrorTunnel("Lyric Mirror Tunnel", Res.string.visualizer_lyric_mirror_tunnel),
+    OceanHorizon("Ocean Horizon", Res.string.visualizer_ocean_horizon),
+    OceanOfInk("Ocean Of Ink", Res.string.visualizer_ocean_of_ink),
+    ParticleField("Particle Field", Res.string.visualizer_particle_field),
+    ParticleGalaxy("Particle Galaxy", Res.string.visualizer_particle_galaxy),
+    PixelMountain("Pixel Mountains", Res.string.visualizer_pixel_mountain),
+    PixelRidge("Pixel Ridge", Res.string.visualizer_pixel_ridge),
+    RaymarchedSphereLiquid("Liquid Sphere", Res.string.visualizer_raymarched_sphere_liquid),
+    ReactiveBars("Reactive Bars", Res.string.visualizer_reactive_bars),
+    RibbonTrail("Ribbon Trail", Res.string.visualizer_ribbon_trail),
+    SpectrumBars("Spectrum Bars", Res.string.visualizer_spectrum_bars),
+    SpectralRidge("Spectral Ridge", Res.string.visualizer_spectral_ridge),
+    WaveInterference("Wave Interference", Res.string.visualizer_wave_interference),
+    VinylGroove("Vinyl Groove", Res.string.visualizer_vinyl_groove),
 }
 
 enum class VisualizerCycleDirection { Previous, Next }
@@ -289,6 +292,8 @@ data class SharedMediaItemUi(
     val canFavorite: Boolean = false,
     /** Present only while this item is shown from its saved offline copy. */
     val offlineAvailability: NaviampOfflineAvailabilityUi? = null,
+    /** Translated subtitle, such as "Artist", shown instead of [subtitle] when set. */
+    val subtitleResource: StringResource? = null,
 )
 
 data class NaviampOfflineAvailabilityUi(val availableCount: Int, val totalCount: Int)
@@ -320,15 +325,20 @@ data class SharedAlbumDiscSectionUi(
     val fallbackCoverArtUrl: String? = null,
 )
 
+/** A download job's state; the Downloads page words it in the selected language. */
 data class NaviampDownloadJobUi(
     val id: String,
     val label: String,
-    val statusLabel: String,
+    val status: app.naviamp.domain.cache.DownloadJobStatus,
+    val completedCount: Int,
+    val totalCount: Int,
     val progress: Float,
     val canCancel: Boolean,
     val canRetry: Boolean,
-    val activeItemLabel: String? = null,
-    val failedItemLabel: String? = null,
+    val activeTrackTitle: String? = null,
+    val failedTrackTitle: String? = null,
+    /** The provider's reason, when it gave one. */
+    val failureMessage: String? = null,
 )
 
 data class NaviampDownloadsScreenUi(
@@ -558,7 +568,7 @@ data class NaviampSmartPlaylistActions(
     val onReferences: suspend () -> List<app.naviamp.domain.smartplaylist.SmartPlaylistReference> = { emptyList() },
     val onSyncLibrary: NaviampSmartPlaylistSync? = null,
     val onPreview: suspend (SmartPlaylistDefinition) -> app.naviamp.domain.smartplaylist.SmartPlaylistPreview = {
-        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = "Preview is unavailable.")
+        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = naviampString(Res.string.smart_playlist_preview_unavailable))
     },
     val onSave: suspend (SmartPlaylistDefinition) -> Unit,
     val onUpdate: suspend (SharedMediaItemUi, SmartPlaylistDefinition) -> Unit,
@@ -753,6 +763,9 @@ data class SharedMixBuilderUi(
     val id: String,
     val title: String,
     val subtitle: String,
+    /** Translated title and subtitle; [title] and [subtitle] remain stable English fallbacks. */
+    val titleResource: StringResource? = null,
+    val subtitleResource: StringResource? = null,
 )
 
 data class SharedHomeStationUi(
@@ -1424,6 +1437,8 @@ data class NaviampShellConnectionUi(
     val statusIsError: Boolean = false,
     val serverVersion: String? = null,
     val connected: Boolean = false,
+    /** Counts failures; the same message failing again still brings the editor's error into view. */
+    val errorOccurrence: Long = 0L,
     val editingConnection: Boolean = false,
     val editingSavedConnection: Boolean = false,
     val restoringConnection: Boolean = false,
@@ -1690,19 +1705,19 @@ data class NaviampPlaylistChoiceUi(
     val subtitle: String = "",
 )
 
-enum class SharedRoute(val label: String, val icon: ImageVector) {
-    Home("Home", NaviampIcons.Home),
-    Playlists("Playlists", NaviampIcons.Playlist),
-    Library("Library", NaviampIcons.Library),
-    Search("Search", NaviampIcons.Search),
-    ArtistMix("Artist Mix", NaviampTransportIcons.Radio),
-    AlbumMix("Album Mix", NaviampTransportIcons.Radio),
-    GenreMix("Genre Mix", NaviampTransportIcons.Radio),
-    SonicPath("Sonic Path", NaviampIcons.Brain),
-    SonicMix("Sonic Mix", NaviampIcons.Brain),
-    Radio("Radio", NaviampIcons.InternetRadio),
-    Downloads("Downloads", NaviampIcons.Downloads),
-    Settings("Settings", NaviampIcons.Settings),
+enum class SharedRoute(val label: StringResource, val icon: ImageVector) {
+    Home(Res.string.home_music_title, NaviampIcons.Home),
+    Playlists(Res.string.playlists_title, NaviampIcons.Playlist),
+    Library(Res.string.library_title, NaviampIcons.Library),
+    Search(Res.string.search_title, NaviampIcons.Search),
+    ArtistMix(Res.string.nav_artist_mix, NaviampTransportIcons.Radio),
+    AlbumMix(Res.string.nav_album_mix, NaviampTransportIcons.Radio),
+    GenreMix(Res.string.nav_genre_mix, NaviampTransportIcons.Radio),
+    SonicPath(Res.string.sonic_path_title, NaviampIcons.Brain),
+    SonicMix(Res.string.nav_sonic_mix, NaviampIcons.Brain),
+    Radio(Res.string.settings_experience_related_tracks_title, NaviampIcons.InternetRadio),
+    Downloads(Res.string.downloads_offline_title, NaviampIcons.Downloads),
+    Settings(Res.string.nav_settings, NaviampIcons.Settings),
 }
 
 data class NaviampLibrarySyncStatusUi(
@@ -1717,7 +1732,7 @@ data class NaviampLibrarySyncStatusUi(
             isSyncing
 }
 
-enum class SharedPlaylistSortMode(val label: String) {
-    Alphabetical("A-Z"),
-    RecentlyPlayed("Recent"),
+enum class SharedPlaylistSortMode(val label: String, val labelResource: StringResource) {
+    Alphabetical("A-Z", Res.string.playlists_sort_alphabetical),
+    RecentlyPlayed("Recent", Res.string.mix_bias_recent),
 }

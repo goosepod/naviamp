@@ -59,6 +59,7 @@ import app.naviamp.domain.queue.RepeatMode
 import app.naviamp.domain.sonichome.SonicHomeDiscoveryRows
 import app.naviamp.domain.waveform.AudioWaveform
 import kotlin.math.absoluteValue
+import app.naviamp.ui.generated.resources.*
 
 fun Artist.toSharedMediaItemUi(
     coverArtUrl: ((String?) -> String?)? = null,
@@ -67,7 +68,8 @@ fun Artist.toSharedMediaItemUi(
     SharedMediaItemUi(
         id = id.value,
         title = name,
-        subtitle = "Artist",
+        subtitle = "",
+        subtitleResource = Res.string.tv_artist,
         coverArtUrl = coverArtUrl?.invoke(id.value),
         favoriteActive = favoritedAtIso8601 != null,
         canFavorite = canFavorite,
@@ -483,13 +485,13 @@ fun sharedMixBuilders(
     showSonicMixBuilder: Boolean = false,
 ): List<SharedMixBuilderUi> =
     listOfNotNull(
-        SharedMixBuilderUi("artist", "Artist Mix", "Build a station from selected artists"),
-        SharedMixBuilderUi("album", "Album Mix", "Build a station from selected albums"),
-        SharedMixBuilderUi("genre", "Genre Mix", "Start a station from a genre"),
-        SharedMixBuilderUi("sonic-path", "Sonic Path", "Find a path between two tracks").takeIf {
+        SharedMixBuilderUi("artist", "Artist Mix", "Build a station from selected artists", Res.string.nav_artist_mix, Res.string.mix_builder_artist_subtitle),
+        SharedMixBuilderUi("album", "Album Mix", "Build a station from selected albums", Res.string.nav_album_mix, Res.string.mix_builder_album_subtitle),
+        SharedMixBuilderUi("genre", "Genre Mix", "Start a station from a genre", Res.string.nav_genre_mix, Res.string.mix_builder_genre_subtitle),
+        SharedMixBuilderUi("sonic-path", "Sonic Path", "Find a path between two tracks", Res.string.sonic_path_title, Res.string.mix_builder_sonic_path_subtitle).takeIf {
             showSonicPathBuilder
         },
-        SharedMixBuilderUi("sonic-mix", "Sonic Mix", "Blend multiple seed tracks").takeIf {
+        SharedMixBuilderUi("sonic-mix", "Sonic Mix", "Blend multiple seed tracks", Res.string.nav_sonic_mix, Res.string.mix_builder_sonic_mix_subtitle).takeIf {
             showSonicMixBuilder
         },
     )
@@ -1607,22 +1609,18 @@ fun Playlist.toSharedPlaylistDetailUi(
 fun DownloadJob.toDownloadJobUi(): NaviampDownloadJobUi {
     val activeItem = items.firstOrNull { it.status == DownloadJobItemStatus.Downloading }
     val failedItem = items.firstOrNull { it.status == DownloadJobItemStatus.Failed }
-    val statusLabel = when (status) {
-        DownloadJobStatus.Queued -> "Queued"
-        DownloadJobStatus.Running -> "$completedCount of $totalCount"
-        DownloadJobStatus.Completed -> "Completed - $totalCount tracks"
-        DownloadJobStatus.Failed -> "Failed - $completedCount of $totalCount saved"
-        DownloadJobStatus.Cancelled -> "Cancelled - $completedCount of $totalCount saved"
-    }
     return NaviampDownloadJobUi(
         id = id,
         label = label,
-        statusLabel = statusLabel,
+        status = status,
+        completedCount = completedCount,
+        totalCount = totalCount,
         progress = progress,
         canCancel = canCancel,
         canRetry = canRetry,
-        activeItemLabel = activeItem?.let { "Downloading ${it.track.title}" },
-        failedItemLabel = failedItem?.let { "${it.track.title}: ${it.failureMessage ?: "Download failed"}" },
+        activeTrackTitle = activeItem?.track?.title,
+        failedTrackTitle = failedItem?.track?.title,
+        failureMessage = failedItem?.failureMessage,
     )
 }
 
@@ -1657,7 +1655,8 @@ fun AlbumDetails.toSharedAlbumDetailUi(
             SharedMediaItemUi(
                 id = artistId.value,
                 title = credit.name,
-                subtitle = "Artist",
+                subtitle = "",
+                subtitleResource = Res.string.tv_artist,
             )
         } ?: nameOnlyArtistCredit(credit.name).toSharedMediaItemUi()
     }

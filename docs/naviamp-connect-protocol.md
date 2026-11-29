@@ -62,7 +62,80 @@ vectors exist.
 
 ### Protected assets and trust boundary
 
-September 10 consent update: explicitly choosing **Show pairing code** authorizes one live
+November 2026 QR connect update (#715):
+
+- **Link.** `naviamp://connect?v=1#n=<name>&h=<hosts>&p=<port>&f=<fingerprint>&o=<offer id>&s=<secret>`,
+  with every value percent-encoded in the fragment. `s` is 16 CSPRNG bytes (base64url, no padding),
+  `o` is the offer's pairing session ID, and `f` is the 64-hex identity fingerprint, which identifies the
+  device (no separate device ID). `NaviampConnectLinkOffer` validates every field, refuses repeated
+  fields, and redacts the secret. Symbols use byte mode at error-correction level M.
+- **One offer.** The code and the QR secret are issued together. They share the offer's lifetime and
+  session ID, and both are replaced when the offer is used, expires, or the panel closes. The QR is shown
+  only next to the code.
+- **Handshake.** `NaviampConnectHello.pairingOfferId` is additive. When it is present, the target uses the
+  QR secret instead of the six digits as the J-PAKE password. The transcript binding, identity proofs and
+  key confirmation are unchanged. The controller also requires `offer.identity.identityFingerprint == f`
+  and `offer.pairingSessionId == o`. An earlier, used or closed offer gets a plaintext `PairingExpired`
+  error before the target closes, so the scanner can say the QR was replaced. That rejection is not a
+  failed attempt, and the code on screen keeps working. A wrong secret fails J-PAKE and counts as a
+  failed attempt, like a wrong code. Only targets that show a QR receive the field, so older peers never
+  see it.
+- **Routes.** The scanner tries the addresses of a discovered target with the scanned fingerprint first,
+  then the QR's hosts (from the listener's interfaces). If the QR has no hosts and the device has not been
+  discovered yet, it searches briefly.
+- **Platforms.** Encoding, decoding, validation, rendering and the scan flow are shared. Android supplies
+  only the camera preview, its permission prompt and `naviamp://connect` intent delivery. Desktop shows
+  the QR and has no scanner.
+
+November 2026 full sign-in update (#714):
+
+- **Advertised additively.** A target sets `Welcome.accountTransferSupported` when it can receive and
+  serve a full account transfer. Controllers send the new commands only to such a target; older
+  targets keep the single-account `offer_connection_provisioning`. Protocol version stays 1, and no
+  capability enum value was added (older peers reject unknown enum values).
+- **Payload.** `NaviampConnectAccountTransfer` carries the shared `SettingsSyncDocument` (profiles and,
+  when chosen, portable preferences; no secrets, no certificate paths) plus one
+  `NaviampConnectAccountCredential` per profile: a password or an API key, secret header values, and
+  the Aurral companion password. Session tokens (Subsonic token/salt, Navidrome native session,
+  Jellyfin device-bound token) never travel. Accounts without a password or API key are listed as
+  `NeedsPassword` (the sending device may supply one) and certificate-file accounts as
+  `SetUpOnDevice`. Every credential type redacts itself in `toString`.
+- **Send:** `offer_account_transfer` → `account_transfer_result` (per-account Added, Updated,
+  NeedsPassword, SetUpOnDevice, Failed). **Pull:** `request_account_transfer` →
+  `account_transfer_payload`. Both commands require `ConnectionProvisioning`, are non-idempotent, and
+  are never retained for replay.
+- **Receiver policy (Core).** Each account is validated and saved without switching the active
+  account; the same provider + server + user updates the receiver's account (keeping its library
+  choice and name) and nothing is deleted. Settings apply only when chosen, through the settings-sync
+  normalization, keeping the receiver's device-local fields. The sender's active account is then
+  activated; a receiver that had no account activates the first one saved. The receiver never
+  prompts.
+
+November 2026 one-flow update (#713) — supersedes the September 10 consent rules below:
+
+- **Presence vs. code offer.** A target with any trust record keeps its listener and DNS-SD
+  registration alive for trusted resumption without generating a code. A code exists only while the
+  user keeps the *Let another device connect* panel open (or the TV first-run screen is shown); it
+  regenerates on expiry and after each failed attempt, and five failures pause new codes for 30 s.
+  Trusted resumption validates against the presence advertisement and never consumes the code.
+- **Showing a code is the consent.** A pairing request can exist only while a code is shown, so it
+  is approved automatically; there is no approval prompt. Every authenticated session therefore came
+  from a displayed code or a trusted device, and the target applies its provisioning offers without
+  approval (validation and rollback are unchanged). `NaviampConnectInitialSetupAuthorization` was
+  removed.
+- **Discovery TXT `code`.** `"1"` while the device is showing a code, `"0"` for presence only; a
+  missing key (protocol-v1 targets) means it may be showing one. Controllers list `code=1` and
+  missing-key devices as *Nearby*. When six digits are typed, a single `code=1` device is chosen
+  automatically (waiting up to 5 s for one to appear); a missing-key device is never chosen without a
+  tap, so a device that briefly drops off discovery never sends the code to another device.
+- **Additive Welcome fields.** `initialSetupAllowed` is `true` only when the target supports
+  provisioning and has no saved accounts, so a v1 controller still sets up an empty target but never
+  replaces a configured one. `hasSavedAccounts` (nullable) tells the controller whether to preselect
+  sign-in in its post-connect sheet. Controllers no longer provision automatically; the user chooses
+  *Sign it in*, *Play on …*, or *Done*.
+- The protocol version remains 1: these changes are additive and v1 peers keep pairing and resuming.
+
+September 10 consent update (historical): explicitly choosing **Show pairing code** authorizes one live
 code-authenticated peer to pair. On an empty target, that same action also authorizes initial
 source and portable-settings provisioning in the resulting authenticated session. The UI explains
 this before displaying the code. Background advertisements and trusted reconnects never create this
@@ -242,8 +315,9 @@ Hosts provide only the native effects that cannot live in common Kotlin:
   the simulator does not model it completely.
 - Desktop: the selected OS/JVM DNS-SD, socket, and secure-value implementations.
 
-Discovery does not imply trust. An unpaired target advertises only while its explicit pairing screen
-is active, and discovery alone never enables commands or connection provisioning.
+Discovery does not imply trust. A target advertises `code=1` only while its code is shown and
+otherwise only presence for already-trusted peers; discovery alone never enables commands or
+connection provisioning.
 
 ## Delivery sequence
 

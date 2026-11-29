@@ -131,6 +131,7 @@ import app.naviamp.domain.settings.NowPlayingDisplaySettings
 import app.naviamp.domain.settings.TrackSwipeAction
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import app.naviamp.ui.generated.resources.Res
 import app.naviamp.ui.generated.resources.*
@@ -892,7 +893,7 @@ private fun VisualizerDropdownMenuItems(
 ) {
     orderedNaviampVisualizers.forEach { visualizer ->
         NaviampDropdownMenuItem(
-            label = if (visualizer == selectedVisualizer) "${visualizer.label} ✓" else visualizer.label,
+            label = stringResource(visualizer.labelResource).let { name -> if (visualizer == selectedVisualizer) "$name ✓" else name },
             enabled = visualizer != selectedVisualizer,
             onClick = { onVisualizerSelected(visualizer) },
         )
@@ -1078,7 +1079,7 @@ private fun NowPlayingDetails(
                         )
                     }
                     val albumText = when {
-                        nowPlaying.isLive -> "Live stream"
+                        nowPlaying.isLive -> stringResource(Res.string.ui2_live_stream)
                         nowPlaying.albumTitle.isNotBlank() && displaySettings.showAlbumYear && nowPlaying.albumYear != null ->
                             "${nowPlaying.albumTitle} (${nowPlaying.albumYear})"
                         nowPlaying.albumTitle.isNotBlank() -> nowPlaying.albumTitle
@@ -1185,7 +1186,7 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = nowPlaying.shuffleEnabled,
                     icon = NaviampTransportIcons.Shuffle,
-                    contentDescription = if (nowPlaying.shuffleActive) "Turn shuffle off" else "Shuffle Up Next",
+                    contentDescription = stringResource(if (nowPlaying.shuffleActive) Res.string.ui2_turn_shuffle_off else Res.string.ui2_shuffle_up_next),
                     colors = controlColors,
                     selected = nowPlaying.shuffleActive,
                     buttonSize = secondaryTransportButtonSize,
@@ -1195,7 +1196,7 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = nowPlaying.hasPrevious,
                     icon = NaviampTransportIcons.Previous,
-                    contentDescription = "Previous",
+                    contentDescription = stringResource(Res.string.transport_previous),
                     colors = controlColors,
                     buttonSize = transportButtonSize,
                     iconSize = transportIconSize,
@@ -1204,7 +1205,7 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = canTogglePlayback,
                     icon = if (nowPlaying.isPlaying) NaviampTransportIcons.Pause else NaviampTransportIcons.Play,
-                    contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
+                    contentDescription = stringResource(if (nowPlaying.isPlaying) Res.string.transport_pause else Res.string.transport_play),
                     colors = controlColors,
                     prominent = true,
                     buttonSize = prominentTransportButtonSize,
@@ -1220,7 +1221,7 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = nowPlaying.hasNext,
                     icon = NaviampTransportIcons.Next,
-                    contentDescription = "Next",
+                    contentDescription = stringResource(Res.string.transport_next),
                     colors = controlColors,
                     buttonSize = transportButtonSize,
                     iconSize = transportIconSize,
@@ -1229,11 +1230,13 @@ private fun NowPlayingDetails(
                 NaviampTransportIconButton(
                     enabled = nowPlaying.canRepeat,
                     icon = naviampRepeatIcon(nowPlaying.repeatMode),
-                    contentDescription = when (nowPlaying.repeatMode) {
-                        NaviampRepeatMode.Off -> "Repeat off"
-                        NaviampRepeatMode.Queue -> "Repeat queue"
-                        NaviampRepeatMode.Track -> "Repeat current track"
-                    },
+                    contentDescription = stringResource(
+                        when (nowPlaying.repeatMode) {
+                            NaviampRepeatMode.Off -> Res.string.tv_repeat_off
+                            NaviampRepeatMode.Queue -> Res.string.ui2_repeat_queue
+                            NaviampRepeatMode.Track -> Res.string.ui2_repeat_current_track
+                        },
+                    ),
                     colors = controlColors,
                     selected = nowPlaying.repeatMode != NaviampRepeatMode.Off,
                     buttonSize = secondaryTransportButtonSize,
@@ -1275,7 +1278,7 @@ private fun NowPlayingDetails(
                     NaviampTransportIconButton(
                         enabled = nowPlaying.canStartRadio,
                         icon = NaviampTransportIcons.Radio,
-                        contentDescription = "Start track radio",
+                        contentDescription = stringResource(Res.string.tv_start_radio),
                         colors = colors,
                         buttonSize = bottomActionButtonSize,
                         iconSize = bottomActionIconSize,
@@ -1285,7 +1288,7 @@ private fun NowPlayingDetails(
                         NaviampTransportIconButton(
                             enabled = true,
                             icon = NaviampIcons.Turntable,
-                            contentDescription = "DJs",
+                            contentDescription = stringResource(Res.string.settings_playback_radio_djs_title),
                             colors = colors,
                             selected = nowPlaying.activeRadioDjId != null,
                             buttonSize = bottomActionButtonSize,
@@ -1298,7 +1301,7 @@ private fun NowPlayingDetails(
                             offset = DpOffset(0.dp, 6.dp),
                         ) {
                             NaviampDropdownMenuItem(
-                                label = "Default radio",
+                                label = stringResource(Res.string.ui2_default_radio),
                                 icon = NaviampIcons.Turntable,
                                 enabled = true,
                                 selected = nowPlaying.activeRadioDjId == null,
@@ -1309,7 +1312,7 @@ private fun NowPlayingDetails(
                             )
                             if (nowPlaying.radioDjs.isEmpty()) {
                                 NaviampDropdownMenuItem(
-                                    label = "No DJs saved",
+                                    label = stringResource(Res.string.ui2_no_djs_saved),
                                     icon = NaviampIcons.Turntable,
                                     enabled = false,
                                     onClick = {},
@@ -1343,14 +1346,14 @@ private fun NowPlayingDetails(
                     }
                 }
                 if (showCollapse) Box(modifier = Modifier.align(Alignment.Center)) {
-                    NaviampTooltip("Collapse player", colors) {
+                    NaviampTooltip(stringResource(Res.string.now_playing_collapse_player), colors) {
                         IconButton(
                             onClick = { actions.display(NowPlayingDisplayAction.Collapse) },
                             modifier = Modifier.requiredSize(bottomActionButtonSize),
                         ) {
                             Icon(
                                 imageVector = NaviampIcons.ChevronDown,
-                                contentDescription = "Collapse player",
+                                contentDescription = stringResource(Res.string.now_playing_collapse_player),
                                 tint = colors.secondaryText,
                                 modifier = Modifier.requiredSize(bottomActionIconSize),
                             )
@@ -1380,7 +1383,7 @@ private fun NowPlayingDetails(
                     NaviampTransportIconButton(
                         enabled = nowPlaying.lyricsAvailable,
                         icon = NaviampTransportIcons.Lyrics,
-                        contentDescription = if (nowPlaying.lyricsVisible) "Hide lyrics" else "Show lyrics",
+                        contentDescription = stringResource(if (nowPlaying.lyricsVisible) Res.string.action_hide_lyrics else Res.string.action_show_lyrics),
                         colors = colors,
                         selected = nowPlaying.lyricsVisible,
                         buttonSize = bottomActionButtonSize,
@@ -1391,7 +1394,7 @@ private fun NowPlayingDetails(
                         NaviampTransportIconButton(
                             enabled = nowPlayingActionMenuEnabled(nowPlaying) || fullscreenInMenu,
                             icon = NaviampTransportIcons.MoreVertical,
-                            contentDescription = if (nowPlaying.isLive) stringResource(Res.string.stream_actions) else "Track actions",
+                            contentDescription = stringResource(if (nowPlaying.isLive) Res.string.stream_actions else Res.string.tv_track_actions_title),
                             colors = colors,
                             buttonSize = bottomActionButtonSize,
                             iconSize = bottomActionIconSize,
@@ -1452,11 +1455,7 @@ private fun NowPlayingDetails(
                                 canPlaySomethingNew = actions.onPlaySomethingNew != null,
                             ).forEach { action ->
                                 NaviampDropdownMenuItem(
-                                    label = when (action.action) {
-                                        NaviampAction.StartTrackRadio -> stringResource(Res.string.tv_start_radio)
-                                        NaviampAction.PlaySomethingNew -> stringResource(Res.string.something_new_title)
-                                        else -> action.label
-                                    },
+                                    label = action.label.resolve(),
                                     icon = action.icon,
                                     enabled = action.enabled,
                                     onClick = {
@@ -1540,9 +1539,9 @@ private fun NowPlayingDetails(
     }
     if (emptyQueueDialogOpen) {
         ConfirmActionDialog(
-            title = "Empty queue?",
-            message = "Remove all tracks from Up Next.",
-            confirmLabel = "Empty queue",
+            title = stringResource(Res.string.ui2_empty_queue_title),
+            message = stringResource(Res.string.ui2_empty_queue_message),
+            confirmLabel = stringResource(Res.string.action_empty_queue),
             colors = colors,
             onDismissRequest = { emptyQueueDialogOpen = false },
             onConfirm = {
@@ -1945,7 +1944,7 @@ private fun NowPlayingProgressRow(
             )
         }
         Text(
-            if (nowPlaying.isLive) "Radio" else secondsLabel(durationSeconds),
+            if (nowPlaying.isLive) stringResource(Res.string.settings_experience_related_tracks_title) else secondsLabel(durationSeconds),
             color = colors.primaryText,
             textAlign = TextAlign.Center,
             fontSize = timeFontSize,
@@ -1962,9 +1961,10 @@ internal fun NowPlayingPositionLabel(
     fontSize: TextUnit,
     width: Dp,
 ) {
+    val liveLabel = stringResource(Res.string.ui2_live)
     NaviampRasterValueText(text = {
         val positionSeconds = progressState?.value?.positionSeconds ?: nowPlaying.positionSeconds
-        AnnotatedString(if (nowPlaying.isLive) "LIVE" else secondsLabel(positionSeconds))
+        AnnotatedString(if (nowPlaying.isLive) liveLabel else secondsLabel(positionSeconds))
     }, style = TextStyle(color = colors.primaryText, fontSize = fontSize, textAlign = TextAlign.Center), width = width)
 }
 
@@ -2210,7 +2210,7 @@ internal fun RatingRow(
         ) {
             Icon(
                 imageVector = if (favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
-                contentDescription = if (favoriteActive) "Remove favorite" else "Favorite",
+                contentDescription = stringResource(if (favoriteActive) Res.string.action_remove_favorite else Res.string.tv_favorite),
                 tint = if (favoriteActive) colors.favorite else inactiveColor,
                 modifier = Modifier.size(iconSize),
             )
@@ -2228,7 +2228,7 @@ internal fun RatingRow(
                 ) {
                     Icon(
                         imageVector = if (selected) NaviampTransportIcons.StarFilled else NaviampTransportIcons.Star,
-                        contentDescription = "$value star rating",
+                        contentDescription = stringResource(Res.string.ui2_star_rating, value),
                         tint = if (selected) colors.primaryText else inactiveColor,
                         modifier = Modifier.size(iconSize),
                     )
@@ -2415,7 +2415,7 @@ private fun NowPlayingSidePanel(
             .padding(8.dp),
     ) {
         if (showStationList) {
-            Text("STATIONS", color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.tv_home_stations).uppercase(), color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             NowPlayingItemList(
                 items = nowPlaying.radioStations,
                 colors = colors,
@@ -2438,12 +2438,12 @@ private fun NowPlayingSidePanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                NowPlayingTabButton("BACK TO", selectedTab == NaviampNowPlayingTab.BackTo, colors) {
+                NowPlayingTabButton(stringResource(Res.string.ui2_tab_back_to), selectedTab == NaviampNowPlayingTab.BackTo, colors) {
                     onTabSelected(NaviampNowPlayingTab.BackTo)
                 }
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                NowPlayingTabButton("UP NEXT", selectedTab == NaviampNowPlayingTab.UpNext, colors) {
+                NowPlayingTabButton(stringResource(Res.string.ui2_tab_up_next), selectedTab == NaviampNowPlayingTab.UpNext, colors) {
                     onTabSelected(NaviampNowPlayingTab.UpNext)
                 }
             }
@@ -2474,8 +2474,8 @@ private fun NowPlayingSidePanel(
             NaviampNowPlayingTab.UpNext -> if (nowPlaying.queueManagementActionsOnly) {
                 listOf(
                     NaviampAction.RemoveFromQueue.toSpec(),
-                    NaviampAction.PlayNext.toSpec().copy(label = playAfterCurrentGroupLabel),
-                    NaviampAction.PlayNextTrack.toSpec().copy(label = playImmediatelyNextLabel),
+                    NaviampAction.PlayNext.toSpec(),
+                    NaviampAction.PlayNextTrack.toSpec(),
                 )
             } else {
                 upNextQueueRowActions(playAfterCurrentGroupLabel, playImmediatelyNextLabel)
@@ -2493,8 +2493,8 @@ private fun NowPlayingSidePanel(
             colors = colors,
             listState = listState,
             emptyLabel = when (selectedTab) {
-                NaviampNowPlayingTab.BackTo -> "Playback history will appear here."
-                NaviampNowPlayingTab.UpNext -> "Queue is empty."
+                NaviampNowPlayingTab.BackTo -> stringResource(Res.string.ui2_back_to_empty)
+                NaviampNowPlayingTab.UpNext -> stringResource(Res.string.ui2_up_next_empty)
                 NaviampNowPlayingTab.Related -> nowPlaying.relatedEmptyLabel
             },
             playlistChoices = nowPlaying.playlistChoices,
@@ -2834,7 +2834,7 @@ private fun LyricsOffsetControls(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
-            text = "Offset ${offsetMillis.offsetSecondsLabel()}",
+            text = stringResource(Res.string.ui2_lyrics_offset, offsetMillis.offsetSecondsLabel()),
             color = colors.secondaryText,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2843,7 +2843,7 @@ private fun LyricsOffsetControls(
         NaviampTransportIconButton(
             enabled = enabled,
             icon = NaviampIcons.Minus,
-            contentDescription = "Decrease lyrics offset",
+            contentDescription = stringResource(Res.string.ui2_decrease_lyrics_offset),
             colors = colors,
             buttonSize = 28.dp,
             iconSize = 16.dp,
@@ -2852,7 +2852,7 @@ private fun LyricsOffsetControls(
         NaviampTransportIconButton(
             enabled = enabled,
             icon = NaviampIcons.Plus,
-            contentDescription = "Increase lyrics offset",
+            contentDescription = stringResource(Res.string.ui2_increase_lyrics_offset),
             colors = colors,
             buttonSize = 28.dp,
             iconSize = 16.dp,
@@ -2924,6 +2924,7 @@ fun TrackDetailsDialog(
     onDismissRequest: () -> Unit,
     title: String = stringResource(Res.string.playlist_item_details),
 ) {
+    val localizedSections = sections.localizedTrackDetailSections()
     NaviampPopupPresence()
     NaviampAlertDialog(
         onDismissRequest = onDismissRequest,
@@ -2938,7 +2939,7 @@ fun TrackDetailsDialog(
                         .heightIn(max = 520.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    sections.forEach { section ->
+                    localizedSections.forEach { section ->
                         if (section.rows.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(section.title, color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -2993,7 +2994,7 @@ fun ConfirmActionDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismissRequest) {
-                Text("Cancel")
+                Text(stringResource(Res.string.common_cancel))
             }
         },
     )
@@ -3017,28 +3018,28 @@ fun AddToPlaylistDialog(
 
     NaviampAlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text("Add to playlist", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(Res.string.action_add_to_playlist), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Add $title to a server playlist.", color = colors.secondaryText, fontSize = 12.sp)
+                Text(stringResource(Res.string.ui2_add_to_server_playlist, title), color = colors.secondaryText, fontSize = 12.sp)
                 status?.let { Text(it, color = colors.secondaryText, fontSize = 12.sp) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NowPlayingTabButton("EXISTING", !createNew, colors) { createNew = false }
-                    NowPlayingTabButton("NEW", createNew, colors) { createNew = true }
+                    NowPlayingTabButton(stringResource(Res.string.ui2_playlist_tab_existing), !createNew, colors) { createNew = false }
+                    NowPlayingTabButton(stringResource(Res.string.ui2_playlist_tab_new), createNew, colors) { createNew = true }
                 }
                 if (createNew) {
                     OutlinedTextField(
                         colors = naviampOutlinedTextFieldColors(colors),
                         value = playlistName,
                         onValueChange = { playlistName = it },
-                        label = { Text("Playlist name") },
+                        label = { Text(stringResource(Res.string.playlists_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().naviampTextInputFocus(),
                     )
                 } else {
                     if (playlists.isEmpty()) {
                         Text(
-                            "No existing playlists are available.",
+                            stringResource(Res.string.ui2_no_existing_playlists),
                             color = colors.secondaryText,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 12.dp),
@@ -3109,13 +3110,13 @@ fun AddToPlaylistDialog(
                     enabled = playlistName.isNotBlank(),
                     onClick = { onCreateAndAdd(playlistName.trim()) },
                 ) {
-                    Text("Create and add")
+                    Text(stringResource(Res.string.ui2_create_and_add))
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismissRequest) {
-                Text("Cancel")
+                Text(stringResource(Res.string.common_cancel))
             }
         },
     )
@@ -3312,8 +3313,8 @@ fun TrackPlaylistMembershipDialog(
 fun SaveQueueAsPlaylistDialog(
     colors: NaviampColors,
     status: String?,
-    title: String = "Save queue as playlist",
-    description: String = "Save the current queue in order as a server playlist.",
+    title: String = stringResource(Res.string.action_save_queue_as_playlist),
+    description: String = stringResource(Res.string.ui2_save_queue_description),
     onDismissRequest: () -> Unit,
     onSave: (String) -> Unit,
 ) {
@@ -3332,7 +3333,7 @@ fun SaveQueueAsPlaylistDialog(
                     colors = naviampOutlinedTextFieldColors(colors),
                     value = playlistName,
                     onValueChange = { playlistName = it },
-                    label = { Text("Playlist name") },
+                    label = { Text(stringResource(Res.string.playlists_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().naviampTextInputFocus(),
                 )
@@ -3343,12 +3344,12 @@ fun SaveQueueAsPlaylistDialog(
                 enabled = playlistName.isNotBlank(),
                 onClick = { onSave(playlistName.trim()) },
             ) {
-                Text("Save")
+                Text(stringResource(Res.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismissRequest) {
-                Text("Cancel")
+                Text(stringResource(Res.string.common_cancel))
             }
         },
     )
@@ -3365,41 +3366,38 @@ fun SleepTimerDialog(
     NaviampPopupPresence()
     NaviampAlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text("Sleep timer", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(Res.string.action_sleep_timer), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (timer.active) {
                     Text(timer.label, color = colors.secondaryText, fontSize = 12.sp)
                 }
                 SleepTimerOptionRow(
-                    labels = listOf("15 min", "30 min", "45 min", "60 min"),
-                    onClick = { label ->
-                        val minutes = label.substringBefore(" ").toIntOrNull() ?: 15
-                        onTimerSelected(SleepTimerRequest.DurationMinutes(minutes))
+                    options = listOf(15, 30, 45, 60).map { minutes ->
+                        stringResource(Res.string.settings_minutes_short, minutes) to SleepTimerRequest.DurationMinutes(minutes)
                     },
+                    onClick = onTimerSelected,
                 )
                 SleepTimerOptionRow(
-                    labels = listOf("Track end", "Album end", "Queue end"),
-                    onClick = { label ->
-                        when (label) {
-                            "Track end" -> onTimerSelected(SleepTimerRequest.TrackEnd)
-                            "Album end" -> onTimerSelected(SleepTimerRequest.AlbumEnd)
-                            "Queue end" -> onTimerSelected(SleepTimerRequest.QueueEnd)
-                        }
-                    },
+                    options = listOf(
+                        stringResource(Res.string.ui2_sleep_track_end) to SleepTimerRequest.TrackEnd,
+                        stringResource(Res.string.ui2_sleep_album_end) to SleepTimerRequest.AlbumEnd,
+                        stringResource(Res.string.ui2_sleep_queue_end) to SleepTimerRequest.QueueEnd,
+                    ),
+                    onClick = onTimerSelected,
                 )
             }
         },
         confirmButton = {
             if (timer.active) {
                 TextButton(onClick = onCancelTimer) {
-                    Text("Cancel timer")
+                    Text(stringResource(Res.string.ui2_cancel_timer))
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismissRequest) {
-                Text("Close")
+                Text(stringResource(Res.string.common_close))
             }
         },
     )
@@ -3407,16 +3405,16 @@ fun SleepTimerDialog(
 
 @Composable
 private fun SleepTimerOptionRow(
-    labels: List<String>,
-    onClick: (String) -> Unit,
+    options: List<Pair<String, SleepTimerRequest>>,
+    onClick: (SleepTimerRequest) -> Unit,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        labels.forEach { label ->
+        options.forEach { (label, request) ->
             TextButton(
-                onClick = { onClick(label) },
+                onClick = { onClick(request) },
                 modifier = Modifier.weight(1f),
             ) {
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -3447,7 +3445,7 @@ private fun NowPlayingItemList(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     currentId: String? = null,
-    emptyLabel: String = "Nothing here yet.",
+    emptyLabel: String = stringResource(Res.string.ui2_nothing_here_yet),
     playlistChoices: List<NaviampPlaylistChoiceUi> = emptyList(),
     useInlinePlaylistPicker: Boolean = true,
     canAddToPlaylist: Boolean = true,
@@ -3474,9 +3472,9 @@ private fun NowPlayingItemList(
     ) {
         itemsIndexed(items, key = ::nowPlayingListItemKey) { index, item ->
             if (item.playNextPriority && index == 0) {
-                QueueSectionHeader("PLAY NEXT", colors)
+                QueueSectionHeader(stringResource(Res.string.tv_play_next_uppercase), colors)
             } else if (!item.playNextPriority && index > 0 && items[index - 1].playNextPriority) {
-                QueueSectionHeader("QUEUE", colors)
+                QueueSectionHeader(stringResource(Res.string.tv_queue), colors)
             }
             val selected = item.id == currentId
             var menuExpanded by remember { mutableStateOf(false) }
@@ -3494,7 +3492,7 @@ private fun NowPlayingItemList(
                 }?.let { action ->
                     NaviampActionSpec(
                         action = action,
-                        label = if (item.favoriteActive) "Unfavorite" else "Favorite",
+                        label = NaviampLabel.Resource(if (item.favoriteActive) Res.string.playlist_item_unfavorite else Res.string.tv_favorite),
                     )
                 },
             )
@@ -3545,14 +3543,14 @@ private fun NowPlayingItemList(
                     }
                     if (showActions) {
                         Box {
-                            NaviampTooltip("More actions", colors) {
+                            NaviampTooltip(stringResource(Res.string.playlist_item_more_actions), colors) {
                                 IconButton(
                                     onClick = { menuExpanded = !menuExpanded },
                                     modifier = Modifier.size(28.dp),
                                 ) {
                                     Icon(
                                         imageVector = NaviampTransportIcons.MoreVertical,
-                                        contentDescription = "More actions",
+                                        contentDescription = stringResource(Res.string.playlist_item_more_actions),
                                         tint = colors.secondaryText,
                                         modifier = Modifier.size(17.dp),
                                     )
@@ -3564,7 +3562,7 @@ private fun NowPlayingItemList(
                             ) {
                                 visibleRowActions.forEach { action ->
                                     NaviampDropdownMenuItem(
-                                        label = action.label,
+                                        label = action.label.resolve(),
                                         icon = if (action.action == NaviampAction.ToggleFavorite && item.favoriteActive) NaviampTransportIcons.HeartFilled else action.icon,
                                         enabled = action.enabled,
                                         onClick = {
@@ -3685,34 +3683,34 @@ internal fun nowPlayingSwipeActionVisual(
     TrackSwipeAction.None,
     TrackSwipeAction.Play,
     -> null
-    TrackSwipeAction.PlayNext -> swipeVisual("Play next", NaviampIcons.Queue) {
+    TrackSwipeAction.PlayNext -> swipeVisual(Res.string.tv_play_next, NaviampIcons.Queue) {
         onAction(nowPlayingItemActionRequest(item, NowPlayingItemAction.PlayNext))
     }
-    TrackSwipeAction.AddToQueue -> swipeVisual("Add to queue", NaviampIcons.Queue) {
+    TrackSwipeAction.AddToQueue -> swipeVisual(Res.string.playlist_item_add_queue, NaviampIcons.Queue) {
         onAction(nowPlayingItemActionRequest(item, NowPlayingItemAction.AddToQueue))
     }
-    TrackSwipeAction.AddToPlaylist -> swipeVisual("Add to playlist", NaviampIcons.Playlist, onTriggered = onAddToPlaylist)
-    TrackSwipeAction.Download -> swipeVisual("Download", NaviampIcons.Downloads) {
+    TrackSwipeAction.AddToPlaylist -> swipeVisual(Res.string.action_add_to_playlist, NaviampIcons.Playlist, onTriggered = onAddToPlaylist)
+    TrackSwipeAction.Download -> swipeVisual(Res.string.ui2_download, NaviampIcons.Downloads) {
         onAction(nowPlayingItemActionRequest(item, NowPlayingItemAction.Download))
     }
-    TrackSwipeAction.StartRadio -> swipeVisual("Start radio", NaviampTransportIcons.Radio) {
+    TrackSwipeAction.StartRadio -> swipeVisual(Res.string.tv_start_radio, NaviampTransportIcons.Radio) {
         onAction(nowPlayingItemActionRequest(item, NowPlayingItemAction.StartRadio))
     }
     TrackSwipeAction.ToggleFavorite -> if (canToggleFavorite) {
         swipeVisual(
-            if (item.favoriteActive) "Unfavorite" else "Favorite",
+            if (item.favoriteActive) Res.string.playlist_item_unfavorite else Res.string.tv_favorite,
             if (item.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
         ) {
             onAction(nowPlayingItemActionRequest(item, NowPlayingItemAction.ToggleFavorite))
         }
     } else null
     TrackSwipeAction.GoToAlbum -> if (item.hasAlbum) {
-        swipeVisual("Go to album", NaviampIcons.Album) {
+        swipeVisual(Res.string.playlist_item_go_album, NaviampIcons.Album) {
             onAction(nowPlayingItemActionRequest(item, NowPlayingItemAction.GoToAlbum))
         }
     } else null
     TrackSwipeAction.GoToArtist -> if (item.hasArtist) {
-        swipeVisual("Go to artist", NaviampIcons.Artist) {
+        swipeVisual(Res.string.playlist_item_go_artist, NaviampIcons.Artist) {
             onAction(nowPlayingItemActionRequest(item, NowPlayingItemAction.GoToArtist))
         }
     } else null
@@ -3721,7 +3719,7 @@ internal fun nowPlayingSwipeActionVisual(
         if (!queueContext || index == null) {
             null
         } else {
-            swipeVisual("Remove", NaviampIcons.Trash, destructive = true) {
+            swipeVisual(Res.string.mix_remove, NaviampIcons.Trash, destructive = true) {
                 onAction(
                     NowPlayingItemActionRequest(
                         item = item,
@@ -3740,12 +3738,12 @@ internal fun nowPlayingSwipeActionVisual(
 }
 
 private fun swipeVisual(
-    label: String,
+    label: StringResource,
     icon: ImageVector,
     destructive: Boolean = false,
     onTriggered: () -> Unit,
 ): TrackSwipeActionVisual = TrackSwipeActionVisual(
-    label = label,
+    label = NaviampLabel.Resource(label),
     icon = icon,
     background = if (destructive) Color(0xFFC62828) else Color(0xFF2E7D32),
     onTriggered = onTriggered,

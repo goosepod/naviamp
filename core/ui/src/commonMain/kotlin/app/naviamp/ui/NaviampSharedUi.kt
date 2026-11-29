@@ -236,7 +236,7 @@ private fun NaviampSharedAppShellContent(
             outerContentScrollState.scrollTo(0)
         }
     }
-    LaunchedEffect(connection.statusIsError, connection.status) {
+    LaunchedEffect(connection.statusIsError, connection.status, connection.errorOccurrence) {
         if (connection.statusIsError && !connection.status.isNullOrBlank()) {
             outerContentScrollState.animateScrollTo(0)
         }
@@ -358,7 +358,7 @@ private fun NaviampSharedAppShellContent(
                                     Text(status, color = colors.secondaryText, fontSize = 13.sp)
                                 }
                                 serverVersion?.let {
-                                    Text("Connected to Navidrome $it.", color = colors.secondaryText, fontSize = 13.sp)
+                                    Text(stringResource(Res.string.misc2_connected_to_navidrome, it), color = colors.secondaryText, fontSize = 13.sp)
                                 }
                             }
 
@@ -373,6 +373,7 @@ private fun NaviampSharedAppShellContent(
                                     isConnecting = isConnecting,
                                     connectionStatus = connectionStatus,
                                     connectionStatusIsError = connection.statusIsError,
+                                    connectionErrorOccurrence = connection.errorOccurrence,
                                     availableMusicFolders = availableMusicFolders,
                                     musicFoldersStatus = musicFoldersStatus,
                                     capabilities = connectionCapabilities,
@@ -444,6 +445,22 @@ private fun NaviampSharedAppShellContent(
                 onPlaybackSettingsChanged = valueActions.onPlaybackSettingsChanged,
                 onDismissRequest = { radioDjCreationOpen = false },
             )
+        }
+        uiState.connect.postConnect?.let { postConnect ->
+            connectActions?.let { actions ->
+                NaviampConnectPostConnectDialog(postConnect, colors, uiState.connect, actions)
+            }
+        }
+        uiState.connect.linkConfirmationDeviceName?.let { deviceName ->
+            connectActions?.let { actions -> NaviampConnectLinkConfirmationDialog(deviceName, colors, actions) }
+        }
+        uiState.connect.linkStatus?.takeIf { uiState.connect.postConnect == null }?.let { status ->
+            connectActions?.let { actions ->
+                NaviampConnectLinkStatusDialog(status, uiState.connect.codeEntryBusy, colors, actions)
+            }
+        }
+        if (shouldShowConnectCredentialPrompt(uiState.connect)) connectActions?.let { actions ->
+            NaviampConnectCredentialDialog(uiState.connect, colors, actions)
         }
         uiState.connect.sourceMismatchRecovery?.let { recovery ->
             NaviampConnectSourceMismatchDialog(
@@ -780,7 +797,7 @@ internal fun ConnectedContent(
                     )
                 }
                 if (artistMixBuilder.selectedArtists.isNotEmpty()) {
-                    PrimaryButton("Play Mix", colors, onClick = artistMixActions.onPlay)
+                    PrimaryButton(stringResource(Res.string.mix_play_mix), colors, onClick = artistMixActions.onPlay)
                 }
             }
             SharedRoute.AlbumMix -> Column(
@@ -802,7 +819,7 @@ internal fun ConnectedContent(
                     )
                 }
                 if (albumMixBuilder.selectedAlbums.isNotEmpty()) {
-                    PrimaryButton("Play Mix", colors, onClick = albumMixActions.onPlay)
+                    PrimaryButton(stringResource(Res.string.mix_play_mix), colors, onClick = albumMixActions.onPlay)
                 }
             }
             SharedRoute.GenreMix -> Column(
@@ -824,7 +841,7 @@ internal fun ConnectedContent(
                     )
                 }
                 if (genreMixBuilder.selectedGenres.isNotEmpty()) {
-                    PrimaryButton("Play Mix", colors, onClick = genreMixActions.onPlay)
+                    PrimaryButton(stringResource(Res.string.mix_play_mix), colors, onClick = genreMixActions.onPlay)
                 }
             }
             SharedRoute.SonicPath -> Column(
@@ -848,13 +865,13 @@ internal fun ConnectedContent(
                 if (sonicPathBuilder.hasPath) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = sonicPathActions.onPlay, modifier = Modifier.weight(1f)) {
-                            Text("Play Path")
+                            Text(stringResource(Res.string.sonic_path_play))
                         }
                         Button(onClick = sonicPathActions.onAddToQueue, modifier = Modifier.weight(1f)) {
-                            Text("Add to Queue")
+                            Text(stringResource(Res.string.mix_add_to_queue))
                         }
                         Button(onClick = { saveSonicPathDialogOpen = true }, modifier = Modifier.weight(1f)) {
-                            Text("Save")
+                            Text(stringResource(Res.string.common_save))
                         }
                     }
                 }
@@ -880,13 +897,13 @@ internal fun ConnectedContent(
                 if (sonicMixBuilder.hasMix) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = sonicMixActions.onPlay, modifier = Modifier.weight(1f)) {
-                            Text("Play Mix")
+                            Text(stringResource(Res.string.mix_play_mix))
                         }
                         Button(onClick = sonicMixActions.onAddToQueue, modifier = Modifier.weight(1f)) {
-                            Text("Add to Queue")
+                            Text(stringResource(Res.string.mix_add_to_queue))
                         }
                         Button(onClick = { saveSonicMixDialogOpen = true }, modifier = Modifier.weight(1f)) {
-                            Text("Save")
+                            Text(stringResource(Res.string.common_save))
                         }
                     }
                 }
@@ -960,8 +977,8 @@ internal fun ConnectedContent(
         SaveQueueAsPlaylistDialog(
             colors = colors,
             status = playlists.status,
-            title = "Save path as playlist",
-            description = "Save this Sonic Path in order as a server playlist.",
+            title = stringResource(Res.string.misc2_save_path_as_playlist),
+            description = stringResource(Res.string.misc2_save_path_as_playlist_description),
             onDismissRequest = { saveSonicPathDialogOpen = false },
             onSave = { name ->
                 sonicPathActions.onSaveAsPlaylist(name)
@@ -973,8 +990,8 @@ internal fun ConnectedContent(
         SaveQueueAsPlaylistDialog(
             colors = colors,
             status = playlists.status,
-            title = "Save mix as playlist",
-            description = "Save this Sonic Mix in order as a server playlist.",
+            title = stringResource(Res.string.misc2_save_mix_as_playlist),
+            description = stringResource(Res.string.misc2_save_mix_as_playlist_description),
             onDismissRequest = { saveSonicMixDialogOpen = false },
             onSave = { name ->
                 sonicMixActions.onSaveAsPlaylist(name)
@@ -1140,6 +1157,7 @@ fun NaviampSettingsContent(
         isConnecting = connection.isConnecting,
         connectionStatus = connection.status,
         connectionStatusIsError = connection.statusIsError,
+        connectionErrorOccurrence = connection.errorOccurrence,
         settingsSyncStatus = settingsSync.status,
         availableMusicFolders = connection.availableMusicFolders,
         musicFoldersStatus = connection.musicFoldersStatus,
@@ -1208,7 +1226,7 @@ fun NaviampSettingsContent(
 @Composable
 private fun PlaceholderRoute(colors: NaviampColors, route: SharedRoute) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(route.label, color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(route.label), color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         PlaceholderTile("This screen is wired into the shared shell and ready for the desktop panel extraction.", colors)
     }
 }
@@ -1239,14 +1257,14 @@ fun NaviampMiniNowPlaying(
             NaviampCoverArt(nowPlaying.coverArtUrl, colors, 40.dp, 5.dp, mediaKind = if (nowPlaying.isLive) SharedMediaItemKind.RadioStation else SharedMediaItemKind.Track)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    nowPlaying.subtitle.ifBlank { "Nothing Playing" },
+                    nowPlaying.subtitle.ifBlank { stringResource(Res.string.misc2_nothing_playing) },
                     color = colors.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp,
                 )
                 Text(
-                    nowPlaying.title.ifBlank { "Queue is empty" },
+                    nowPlaying.title.ifBlank { stringResource(Res.string.misc2_queue_is_empty) },
                     color = colors.primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1259,14 +1277,14 @@ fun NaviampMiniNowPlaying(
             colors = colors,
             enabled = nowPlaying.hasPrevious,
             icon = NaviampTransportIcons.Previous,
-            contentDescription = "Previous",
+            contentDescription = stringResource(Res.string.transport_previous),
             onClick = { actions.playback(NowPlayingPlaybackAction.Previous) },
         )
         MiniPlayerIconButton(
             colors = colors,
             enabled = nowPlaying.canPlayPause,
             icon = if (nowPlaying.isPlaying) NaviampTransportIcons.Pause else NaviampTransportIcons.Play,
-            contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
+            contentDescription = stringResource(if (nowPlaying.isPlaying) Res.string.transport_pause else Res.string.transport_play),
             onClick = {
                 if (nowPlaying.isPlaying) {
                     actions.playback(NowPlayingPlaybackAction.Pause)
@@ -1281,7 +1299,7 @@ fun NaviampMiniNowPlaying(
             colors = colors,
             enabled = nowPlaying.hasNext,
             icon = NaviampTransportIcons.Next,
-            contentDescription = "Next",
+            contentDescription = stringResource(Res.string.transport_next),
             onClick = { actions.playback(NowPlayingPlaybackAction.Next) },
         )
     }

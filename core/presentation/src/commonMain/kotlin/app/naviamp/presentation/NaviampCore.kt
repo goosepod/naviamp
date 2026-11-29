@@ -1,4 +1,5 @@
 package app.naviamp.presentation
+import app.naviamp.ui.toSharedRoute
 import app.naviamp.domain.isInternetRadioTrack
 
 import app.naviamp.app.NaviampConnectionController
@@ -105,6 +106,7 @@ class NaviampCore private constructor(
     private val nowPlayingController: NaviampCoreNowPlayingMediaController,
     private val nowPlayingPresenter: NaviampCoreNowPlayingPresenter,
     private val providerSessionLifecycle: NaviampCoreProviderSessionLifecycle,
+    private val connectionAttemptLog: NaviampConnectionAttemptLog,
     /** Starts offline reconnection on the runtime scope; runtime-owned like provider-session renewal. */
     private val startConnectionRecovery: (CoroutineScope) -> Unit = {},
     private val runtimeScope: CoroutineScope,
@@ -194,6 +196,7 @@ class NaviampCore private constructor(
         playbackEngineRows = playbackDiagnostics(),
         playbackProfileRows = playbackController.playbackProfileDiagnostics(),
         external = diagnostics.snapshot(),
+        connectionAttemptRows = connectionAttemptLog.diagnosticRows(),
     )
 
     /** Uses the same storage facts as Stats for Nerds, only while Settings is mounted. */
@@ -261,6 +264,15 @@ class NaviampCore private constructor(
         if (closed) return
         stateStore.update { it.copy(playbackIntentGeneration = it.playbackIntentGeneration + 1L) }
         if (castPicker != null) castPicker.selectLocal() else castController?.selectLocal()
+    }
+
+    /**
+     * A `naviamp://connect` link the OS delivered, for example from the system camera (#715). The
+     * shared Connect controller validates it and connects exactly as an in-app scan does.
+     */
+    fun openConnectLink(link: String) {
+        if (closed) return
+        connectController?.openConnectLink(link, fromOutsideApp = true)
     }
 
     /** Starts runtime-owned work once, including when an external surface launches without phone UI. */
@@ -341,11 +353,14 @@ class NaviampCore private constructor(
             routedPlaybackEffects.onSelectionStarted = selectionStarted
             val deferredArtistNavigator = DeferredArtistNavigator()
             val mediaRegistry = NaviampCoreMediaRegistry()
+            // The connection editor belongs to the route it was opened on; it is created below.
+            var routeSelected: (app.naviamp.ui.SharedRoute) -> Unit = {}
             val navigation = NaviampCoreNavigationController(
                 navigationState,
                 stateStore,
                 deferredArtistNavigator,
                 onLeaveDiscovery = samplePlayback::stop,
+                onRouteSelected = { route -> routeSelected(route.toSharedRoute()) },
                 persistNowPlayingOpen = { open ->
                     val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
                     services.playback.sessions.updateNowPlayingOpen(open, sourceId)
@@ -795,6 +810,7 @@ class NaviampCore private constructor(
             if (initialState.connectionInventory.currentSourceId != null) {
                 scope.launch { providerSessionLifecycle.refreshNow() }
             }
+            routeSelected = connection::routeSelected
             completeDatabaseReset = {
                 playback.resetAfterDatabaseClear()
                 connection.resetAfterDatabaseClear()
@@ -885,6 +901,8 @@ class NaviampCore private constructor(
                     playbackOutputs = playbackOutputs,
                     trackSelectionContext = mediaRegistry::connectTrackSelectionContext,
                 savedPlaybackProfile = playbackProfiles::profile,
+                    localSettingsSnapshot = { runCatching { services.settings.sync.controller.localSnapshot() }.getOrNull() },
+                    applyTransferredPreferences = settingsSync::applyTransferredPreferences,
                 )
             }
             val castEffect = services.cast?.let { castServices ->
@@ -947,6 +965,7 @@ class NaviampCore private constructor(
                 nowPlayingController = nowPlaying,
                 nowPlayingPresenter = nowPlayingPresenter,
                 providerSessionLifecycle = providerSessionLifecycle,
+                connectionAttemptLog = connection.attemptLog,
                 startConnectionRecovery = connection::startRecovery,
                 runtimeScope = scope,
                 homeController = home,

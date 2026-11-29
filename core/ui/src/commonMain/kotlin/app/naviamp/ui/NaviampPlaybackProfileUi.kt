@@ -30,11 +30,8 @@ import app.naviamp.domain.playback.PlaybackProfile
 import app.naviamp.domain.playback.PlaybackReplayGainMode
 import app.naviamp.domain.playback.PlaybackTransitionMode
 import app.naviamp.domain.settings.AlbumArtworkPreference
-import app.naviamp.ui.generated.resources.Res
-import app.naviamp.ui.generated.resources.album_artwork_album
-import app.naviamp.ui.generated.resources.album_artwork_inherit
-import app.naviamp.ui.generated.resources.album_artwork_preference
-import app.naviamp.ui.generated.resources.album_artwork_track
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -46,7 +43,7 @@ fun PlaybackProfileDialog(
     onSave: (PlaybackProfile) -> Unit,
     initialArtworkPreference: AlbumArtworkPreference? = null,
     onSaveArtworkPreference: ((AlbumArtworkPreference) -> Unit)? = null,
-    description: String = "Choose only the values this sequence should override. Inherited values continue to follow global playback settings.",
+    description: String = stringResource(Res.string.ui2_playback_profile_description),
 ) {
     val normalized = initialProfile.normalized()
     var transition by remember(title, normalized) { mutableStateOf(normalized.transitionMode) }
@@ -72,14 +69,16 @@ fun PlaybackProfileDialog(
                     fontSize = 12.sp,
                 )
                 ProfileChoiceSection(
-                    label = "Transitions",
+                    label = stringResource(Res.string.ui2_playback_transitions),
                     choices = PlaybackTransitionMode.entries.map { mode ->
-                        mode to when (mode) {
-                            PlaybackTransitionMode.Inherit -> "Inherit"
-                            PlaybackTransitionMode.Gapless -> "Gapless"
-                            PlaybackTransitionMode.Crossfade -> "Crossfade"
-                            PlaybackTransitionMode.Pause -> "Pause"
-                        }
+                        mode to stringResource(
+                            when (mode) {
+                                PlaybackTransitionMode.Inherit -> Res.string.album_artwork_inherit
+                                PlaybackTransitionMode.Gapless -> Res.string.settings_gapless_title
+                                PlaybackTransitionMode.Crossfade -> Res.string.settings_crossfade_title
+                                PlaybackTransitionMode.Pause -> Res.string.ui2_transition_pause
+                            },
+                        )
                     },
                     selected = transition,
                     colors = colors,
@@ -91,13 +90,13 @@ fun PlaybackProfileDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Crossfade duration", color = colors.secondaryText, fontSize = 13.sp)
+                        Text(stringResource(Res.string.ui2_crossfade_duration), color = colors.secondaryText, fontSize = 13.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(
                                 enabled = crossfadeSeconds > MinPlaybackProfileCrossfadeSeconds,
                                 onClick = { crossfadeSeconds-- },
                             ) { Text("−") }
-                            Text("$crossfadeSeconds seconds", color = colors.primaryText, fontSize = 13.sp)
+                            Text(pluralStringResource(Res.plurals.tv_seconds, crossfadeSeconds, crossfadeSeconds), color = colors.primaryText, fontSize = 13.sp)
                             TextButton(
                                 enabled = crossfadeSeconds < MaxPlaybackProfileCrossfadeSeconds,
                                 onClick = { crossfadeSeconds++ },
@@ -106,14 +105,16 @@ fun PlaybackProfileDialog(
                     }
                 }
                 ProfileChoiceSection(
-                    label = "ReplayGain",
+                    label = stringResource(Res.string.tv_replaygain),
                     choices = PlaybackReplayGainMode.entries.map { mode ->
-                        mode to when (mode) {
-                            PlaybackReplayGainMode.Inherit -> "Inherit"
-                            PlaybackReplayGainMode.Off -> "Off"
-                            PlaybackReplayGainMode.Track -> "Track"
-                            PlaybackReplayGainMode.Album -> "Album"
-                        }
+                        mode to stringResource(
+                            when (mode) {
+                                PlaybackReplayGainMode.Inherit -> Res.string.album_artwork_inherit
+                                PlaybackReplayGainMode.Off -> Res.string.common_off
+                                PlaybackReplayGainMode.Track -> Res.string.tv_track
+                                PlaybackReplayGainMode.Album -> Res.string.tv_album
+                            },
+                        )
                     },
                     selected = replayGain,
                     colors = colors,
@@ -144,8 +145,8 @@ fun PlaybackProfileDialog(
                         onSave(PlaybackProfile())
                         onDismissRequest()
                     },
-                ) { Text("Use global settings") }
-                TextButton(onClick = onDismissRequest) { Text("Cancel") }
+                ) { Text(stringResource(Res.string.ui2_use_global_settings)) }
+                TextButton(onClick = onDismissRequest) { Text(stringResource(Res.string.common_cancel)) }
             }
         },
         confirmButton = {
@@ -165,7 +166,7 @@ fun PlaybackProfileDialog(
                     )
                     onDismissRequest()
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(Res.string.common_save)) }
         },
     )
 }
