@@ -746,4 +746,9 @@
     <string name="connect_result_failed">无法登录</string>
     <string name="connect_send_my_accounts">发送我的账户</string>
     <string name="connect_get_accounts">从此设备获取账户</string>
+    <string name="external_browse_playlists_subtitle">已保存的播放列表</string>
+    <string name="external_browse_recent_tracks_subtitle">最近的曲目</string>
+    <string name="external_browse_recent_albums_subtitle">最近播放的专辑</string>
+    <string name="external_browse_now_playing_subtitle">当前播放</string>
+    <string name="external_playback_channel_description">播放控制</string>
 </resources>

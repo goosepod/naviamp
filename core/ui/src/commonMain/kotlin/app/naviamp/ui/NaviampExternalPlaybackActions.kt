@@ -17,6 +17,40 @@ data class NaviampExternalPlaybackLabels(
     val actions: Map<NaviampExternalPlaybackAction, String>,
     val transport: Map<NaviampExternalTransportLabel, String> = emptyMap(),
     val playback: String = "",
+    /** Describes the playback notification channel in the system's notification settings. */
+    val notificationChannelDescription: String = "",
+)
+
+/** Section titles and subtitles a native media browser, such as Android Auto, shows at its root. */
+data class NaviampExternalBrowseLabels(
+    val playlists: String,
+    val playlistsSubtitle: String,
+    val recentTracks: String,
+    val recentTracksSubtitle: String,
+    val radio: String,
+    val radioSubtitle: String,
+    val recentAlbums: String,
+    val recentAlbumsSubtitle: String,
+    val queue: String,
+    val queueSubtitle: String,
+    val nowPlaying: String,
+    val nowPlayingSubtitle: String,
+)
+
+/** Resolved on every request, so the root follows the selected language and the queue's size. */
+suspend fun loadNaviampExternalBrowseLabels(queueSize: Int) = NaviampExternalBrowseLabels(
+    playlists = naviampString(Res.string.playlists_title),
+    playlistsSubtitle = naviampString(Res.string.external_browse_playlists_subtitle),
+    recentTracks = naviampString(Res.string.tv_home_recently_played),
+    recentTracksSubtitle = naviampString(Res.string.external_browse_recent_tracks_subtitle),
+    radio = naviampString(Res.string.settings_experience_related_tracks_title),
+    radioSubtitle = naviampString(Res.string.tv_home_stations),
+    recentAlbums = naviampString(Res.string.home_recent_albums),
+    recentAlbumsSubtitle = naviampString(Res.string.external_browse_recent_albums_subtitle),
+    queue = naviampString(Res.string.player_queue),
+    queueSubtitle = naviampPluralString(Res.plurals.tv_track_count, queueSize, queueSize),
+    nowPlaying = naviampString(Res.string.tv_now_playing_uppercase),
+    nowPlayingSubtitle = naviampString(Res.string.external_browse_now_playing_subtitle),
 )
 
 /** Reuses the maintained shared translations rather than introducing host-owned copy. */
@@ -41,6 +75,7 @@ suspend fun loadNaviampExternalPlaybackLabels(): NaviampExternalPlaybackLabels {
             NaviampExternalTransportLabel.Next to naviampString(Res.string.transport_next),
         ),
         playback = naviampString(Res.string.settings_category_playback_title),
+        notificationChannelDescription = naviampString(Res.string.external_playback_channel_description),
     )
 }
 

@@ -1474,4 +1474,9 @@
     <string name="connect_result_failed">Não foi possível entrar</string>
     <string name="connect_send_my_accounts">Enviar minhas contas</string>
     <string name="connect_get_accounts">Obter contas deste dispositivo</string>
+    <string name="external_browse_playlists_subtitle">Playlists salvas</string>
+    <string name="external_browse_recent_tracks_subtitle">Faixas recentes</string>
+    <string name="external_browse_recent_albums_subtitle">Álbuns tocados recentemente</string>
+    <string name="external_browse_now_playing_subtitle">Reprodução atual</string>
+    <string name="external_playback_channel_description">Controles de reprodução</string>
 </resources>

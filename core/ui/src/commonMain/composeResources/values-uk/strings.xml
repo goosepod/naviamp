@@ -755,4 +755,9 @@
     <string name="connect_result_failed">Не вдалося увійти</string>
     <string name="connect_send_my_accounts">Надіслати мої облікові записи</string>
     <string name="connect_get_accounts">Отримати облікові записи з цього пристрою</string>
+    <string name="external_browse_playlists_subtitle">Збережені списки відтворення</string>
+    <string name="external_browse_recent_tracks_subtitle">Нещодавні треки</string>
+    <string name="external_browse_recent_albums_subtitle">Нещодавно прослухані альбоми</string>
+    <string name="external_browse_now_playing_subtitle">Поточне відтворення</string>
+    <string name="external_playback_channel_description">Керування відтворенням</string>
 </resources>

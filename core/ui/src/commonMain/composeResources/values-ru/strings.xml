@@ -755,4 +755,9 @@
     <string name="connect_result_failed">Не удалось войти</string>
     <string name="connect_send_my_accounts">Отправить мои аккаунты</string>
     <string name="connect_get_accounts">Получить аккаунты с этого устройства</string>
+    <string name="external_browse_playlists_subtitle">Сохранённые плейлисты</string>
+    <string name="external_browse_recent_tracks_subtitle">Недавние треки</string>
+    <string name="external_browse_recent_albums_subtitle">Недавно прослушанные альбомы</string>
+    <string name="external_browse_now_playing_subtitle">Текущее воспроизведение</string>
+    <string name="external_playback_channel_description">Управление воспроизведением</string>
 </resources>

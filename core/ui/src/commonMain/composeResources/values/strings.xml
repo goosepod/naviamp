@@ -1495,4 +1495,9 @@
     <string name="status_library_index_cleared">Library index cleared.</string>
     <string name="status_database_reset">Database reset. Saved servers were removed.</string>
     <string name="status_home_failed">Could not load Home.</string>
+    <string name="external_browse_playlists_subtitle">Saved playlists</string>
+    <string name="external_browse_recent_tracks_subtitle">Recent tracks</string>
+    <string name="external_browse_recent_albums_subtitle">Recently played albums</string>
+    <string name="external_browse_now_playing_subtitle">Current playback</string>
+    <string name="external_playback_channel_description">Playback controls</string>
 </resources>

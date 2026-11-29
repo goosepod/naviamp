@@ -1472,4 +1472,9 @@
     <string name="connect_result_failed">No se pudo iniciar sesión</string>
     <string name="connect_send_my_accounts">Enviar mis cuentas</string>
     <string name="connect_get_accounts">Obtener cuentas de este dispositivo</string>
+    <string name="external_browse_playlists_subtitle">Listas guardadas</string>
+    <string name="external_browse_recent_tracks_subtitle">Canciones recientes</string>
+    <string name="external_browse_recent_albums_subtitle">Álbumes reproducidos recientemente</string>
+    <string name="external_browse_now_playing_subtitle">Reproducción actual</string>
+    <string name="external_playback_channel_description">Controles de reproducción</string>
 </resources>

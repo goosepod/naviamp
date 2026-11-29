@@ -749,4 +749,9 @@
     <string name="connect_result_failed">Oturum açılamadı</string>
     <string name="connect_send_my_accounts">Hesaplarımı gönder</string>
     <string name="connect_get_accounts">Bu cihazdaki hesapları al</string>
+    <string name="external_browse_playlists_subtitle">Kaydedilen çalma listeleri</string>
+    <string name="external_browse_recent_tracks_subtitle">Son parçalar</string>
+    <string name="external_browse_recent_albums_subtitle">Son çalınan albümler</string>
+    <string name="external_browse_now_playing_subtitle">Şu anki çalma</string>
+    <string name="external_playback_channel_description">Çalma denetimleri</string>
 </resources>

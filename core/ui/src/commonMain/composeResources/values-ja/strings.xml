@@ -746,4 +746,9 @@
     <string name="connect_result_failed">サインインできませんでした</string>
     <string name="connect_send_my_accounts">自分のアカウントを送信</string>
     <string name="connect_get_accounts">このデバイスからアカウントを取得</string>
+    <string name="external_browse_playlists_subtitle">保存したプレイリスト</string>
+    <string name="external_browse_recent_tracks_subtitle">最近の曲</string>
+    <string name="external_browse_recent_albums_subtitle">最近再生したアルバム</string>
+    <string name="external_browse_now_playing_subtitle">現在の再生</string>
+    <string name="external_playback_channel_description">再生コントロール</string>
 </resources>
