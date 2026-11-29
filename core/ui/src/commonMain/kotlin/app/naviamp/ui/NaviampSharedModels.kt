@@ -23,6 +23,8 @@ import app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult
 import app.naviamp.domain.smartplaylist.editingResult
 import app.naviamp.domain.waveform.AudioWaveform
 import app.naviamp.domain.media.AlbumReleaseSection
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 
 data class NaviampColors(
     val background: Color = Color(0xFF101114),
@@ -289,6 +291,8 @@ data class SharedMediaItemUi(
     val canFavorite: Boolean = false,
     /** Present only while this item is shown from its saved offline copy. */
     val offlineAvailability: NaviampOfflineAvailabilityUi? = null,
+    /** Translated subtitle, such as "Artist", shown instead of [subtitle] when set. */
+    val subtitleResource: StringResource? = null,
 )
 
 data class NaviampOfflineAvailabilityUi(val availableCount: Int, val totalCount: Int)
@@ -320,15 +324,20 @@ data class SharedAlbumDiscSectionUi(
     val fallbackCoverArtUrl: String? = null,
 )
 
+/** A download job's state; the Downloads page words it in the selected language. */
 data class NaviampDownloadJobUi(
     val id: String,
     val label: String,
-    val statusLabel: String,
+    val status: app.naviamp.domain.cache.DownloadJobStatus,
+    val completedCount: Int,
+    val totalCount: Int,
     val progress: Float,
     val canCancel: Boolean,
     val canRetry: Boolean,
-    val activeItemLabel: String? = null,
-    val failedItemLabel: String? = null,
+    val activeTrackTitle: String? = null,
+    val failedTrackTitle: String? = null,
+    /** The provider's reason, when it gave one. */
+    val failureMessage: String? = null,
 )
 
 data class NaviampDownloadsScreenUi(
@@ -1692,19 +1701,19 @@ data class NaviampPlaylistChoiceUi(
     val subtitle: String = "",
 )
 
-enum class SharedRoute(val label: String, val icon: ImageVector) {
-    Home("Home", NaviampIcons.Home),
-    Playlists("Playlists", NaviampIcons.Playlist),
-    Library("Library", NaviampIcons.Library),
-    Search("Search", NaviampIcons.Search),
-    ArtistMix("Artist Mix", NaviampTransportIcons.Radio),
-    AlbumMix("Album Mix", NaviampTransportIcons.Radio),
-    GenreMix("Genre Mix", NaviampTransportIcons.Radio),
-    SonicPath("Sonic Path", NaviampIcons.Brain),
-    SonicMix("Sonic Mix", NaviampIcons.Brain),
-    Radio("Radio", NaviampIcons.InternetRadio),
-    Downloads("Downloads", NaviampIcons.Downloads),
-    Settings("Settings", NaviampIcons.Settings),
+enum class SharedRoute(val label: StringResource, val icon: ImageVector) {
+    Home(Res.string.home_music_title, NaviampIcons.Home),
+    Playlists(Res.string.playlists_title, NaviampIcons.Playlist),
+    Library(Res.string.library_title, NaviampIcons.Library),
+    Search(Res.string.search_title, NaviampIcons.Search),
+    ArtistMix(Res.string.nav_artist_mix, NaviampTransportIcons.Radio),
+    AlbumMix(Res.string.nav_album_mix, NaviampTransportIcons.Radio),
+    GenreMix(Res.string.nav_genre_mix, NaviampTransportIcons.Radio),
+    SonicPath(Res.string.sonic_path_title, NaviampIcons.Brain),
+    SonicMix(Res.string.nav_sonic_mix, NaviampIcons.Brain),
+    Radio(Res.string.settings_experience_related_tracks_title, NaviampIcons.InternetRadio),
+    Downloads(Res.string.downloads_offline_title, NaviampIcons.Downloads),
+    Settings(Res.string.nav_settings, NaviampIcons.Settings),
 }
 
 data class NaviampLibrarySyncStatusUi(

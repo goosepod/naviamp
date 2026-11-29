@@ -59,6 +59,8 @@ import app.naviamp.domain.queue.RepeatMode
 import app.naviamp.domain.sonichome.SonicHomeDiscoveryRows
 import app.naviamp.domain.waveform.AudioWaveform
 import kotlin.math.absoluteValue
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.tv_artist
 
 fun Artist.toSharedMediaItemUi(
     coverArtUrl: ((String?) -> String?)? = null,
@@ -67,7 +69,8 @@ fun Artist.toSharedMediaItemUi(
     SharedMediaItemUi(
         id = id.value,
         title = name,
-        subtitle = "Artist",
+        subtitle = "",
+        subtitleResource = Res.string.tv_artist,
         coverArtUrl = coverArtUrl?.invoke(id.value),
         favoriteActive = favoritedAtIso8601 != null,
         canFavorite = canFavorite,
@@ -1607,22 +1610,18 @@ fun Playlist.toSharedPlaylistDetailUi(
 fun DownloadJob.toDownloadJobUi(): NaviampDownloadJobUi {
     val activeItem = items.firstOrNull { it.status == DownloadJobItemStatus.Downloading }
     val failedItem = items.firstOrNull { it.status == DownloadJobItemStatus.Failed }
-    val statusLabel = when (status) {
-        DownloadJobStatus.Queued -> "Queued"
-        DownloadJobStatus.Running -> "$completedCount of $totalCount"
-        DownloadJobStatus.Completed -> "Completed - $totalCount tracks"
-        DownloadJobStatus.Failed -> "Failed - $completedCount of $totalCount saved"
-        DownloadJobStatus.Cancelled -> "Cancelled - $completedCount of $totalCount saved"
-    }
     return NaviampDownloadJobUi(
         id = id,
         label = label,
-        statusLabel = statusLabel,
+        status = status,
+        completedCount = completedCount,
+        totalCount = totalCount,
         progress = progress,
         canCancel = canCancel,
         canRetry = canRetry,
-        activeItemLabel = activeItem?.let { "Downloading ${it.track.title}" },
-        failedItemLabel = failedItem?.let { "${it.track.title}: ${it.failureMessage ?: "Download failed"}" },
+        activeTrackTitle = activeItem?.track?.title,
+        failedTrackTitle = failedItem?.track?.title,
+        failureMessage = failedItem?.failureMessage,
     )
 }
 
@@ -1657,7 +1656,8 @@ fun AlbumDetails.toSharedAlbumDetailUi(
             SharedMediaItemUi(
                 id = artistId.value,
                 title = credit.name,
-                subtitle = "Artist",
+                subtitle = "",
+                subtitleResource = Res.string.tv_artist,
             )
         } ?: nameOnlyArtistCredit(credit.name).toSharedMediaItemUi()
     }

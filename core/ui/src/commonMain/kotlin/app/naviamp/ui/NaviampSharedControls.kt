@@ -436,11 +436,12 @@ fun SharedBottomNavigationBar(
                 .padding(vertical = 2.dp),
         ) {
             bottomRoutes.forEach { route ->
-                NaviampTooltip(route.label, colors) {
+                val routeLabel = stringResource(route.label)
+                NaviampTooltip(routeLabel, colors) {
                     IconButton(onClick = { onRouteSelected(route) }, modifier = Modifier.size(42.dp)) {
                         Icon(
                             route.icon,
-                            contentDescription = route.label,
+                            contentDescription = routeLabel,
                             tint = if (!queueSelected && route == selectedRoute) colors.primaryText else colors.mutedText,
                             modifier = Modifier.size(21.dp),
                         )

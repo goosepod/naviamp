@@ -154,7 +154,7 @@ private fun PlaylistsContent(
                 NaviampRowOverflowMenu(
                     colors = colors,
                     items = listOf(
-                        NaviampRowMenuItem("Refresh", NaviampIcons.Refresh, onRefresh, enabled = !refreshing),
+                        NaviampRowMenuItem(stringResource(Res.string.library_refresh), NaviampIcons.Refresh, onRefresh, enabled = !refreshing),
                     ),
                 )
             }
@@ -396,13 +396,13 @@ private fun PlaylistListRow(
             )).mapNotNull { action ->
                 when (action.action) {
                     NaviampAction.DownloadPlaylist -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { onAction(playlist.playlistDetailRequest(NaviampPlaylistDetailCommand.Download(null))) },
                         action.enabled,
                     )
                     NaviampAction.KeepPlaylistDownloaded -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         {
                             onAction(playlist.playlistDetailRequest(NaviampPlaylistDetailCommand.Download(KeepDownloadedActionValue)))
@@ -410,20 +410,20 @@ private fun PlaylistListRow(
                         action.enabled,
                     )
                     NaviampAction.AddToQueue -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { onAction(playlist.playlistDetailRequest(NaviampPlaylistDetailCommand.AddToQueue)) },
                         action.enabled,
                     )
                     NaviampAction.AddPlaylistToPlaylist -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { onAddToPlaylist() },
                         action.enabled,
                     )
-                    NaviampAction.RenamePlaylist -> NaviampRowMenuItem(action.label, action.icon, onRename, action.enabled)
+                    NaviampAction.RenamePlaylist -> NaviampRowMenuItem(action.label.resolve(), action.icon, onRename, action.enabled)
                     NaviampAction.EditSmartPlaylist -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         {
                             onAction(playlist.playlistRequest(NaviampPlaylistMediaCommand.EditSmartPlaylist))
@@ -431,8 +431,8 @@ private fun PlaylistListRow(
                         action.enabled,
                     )
                     NaviampAction.DuplicateSmartPlaylist ->
-                        NaviampRowMenuItem(action.label, action.icon, onDuplicateSmartPlaylist, action.enabled)
-                    NaviampAction.DeletePlaylist -> NaviampRowMenuItem(action.label, action.icon, onDelete, action.enabled)
+                        NaviampRowMenuItem(action.label.resolve(), action.icon, onDuplicateSmartPlaylist, action.enabled)
+                    NaviampAction.DeletePlaylist -> NaviampRowMenuItem(action.label.resolve(), action.icon, onDelete, action.enabled)
                     else -> null
                 }
             },
