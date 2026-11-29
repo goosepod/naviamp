@@ -61,7 +61,25 @@ data class NaviampConnectTrustedDeviceUi(
     val localAlias: String? = null,
     val reconnectAvailable: Boolean = false,
     val playbackTarget: Boolean = false,
+    /** Live status while a screen watches presence; [NaviampConnectPeerPresenceUi.Unknown] otherwise. */
+    val presence: NaviampConnectPeerPresenceUi = NaviampConnectPeerPresenceUi.Unknown,
+    /** What the device is playing or has paused, when it reports it. */
+    val nowPlayingTitle: String? = null,
 )
+
+/** A trusted device's presence as the controlling device sees it, without a control session. */
+enum class NaviampConnectPeerPresenceUi {
+    /** Not watched yet, or the device cannot be played on. */
+    Unknown,
+    /** Reachable and not playing. */
+    Available,
+    Playing,
+    Paused,
+    /** Not found on this network and not reachable at its last address. */
+    Offline,
+    /** The device no longer trusts this one; a new code is needed. */
+    ConnectAgain,
+}
 
 /** Shown on the connecting device right after a code connection. */
 data class NaviampConnectPostConnectUi(
@@ -217,6 +235,11 @@ data class NaviampConnectSettingsActions(
     /** Your devices: send this device's accounts to a trusted device, or get its accounts. */
     val onSendAccountsToDevice: (NaviampConnectTrustedDeviceUi) -> Unit = {},
     val onGetAccountsFromDevice: (NaviampConnectTrustedDeviceUi) -> Unit = {},
+    /**
+     * A screen that shows trusted devices' presence ("picker", "devices", "connect") became visible
+     * or hidden; presence runs while any is visible.
+     */
+    val onPresenceWatchChanged: (owner: String, visible: Boolean) -> Unit = { _, _ -> },
 )
 
 fun disambiguateNaviampConnectDeviceNames(names: List<String>): List<String> {

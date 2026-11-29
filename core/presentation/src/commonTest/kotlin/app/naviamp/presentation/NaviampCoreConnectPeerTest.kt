@@ -441,6 +441,16 @@ internal class ConnectTestNetwork {
     var rewriteOutgoing: ((ByteArray) -> ByteArray)? = null
     /** Discovery sessions currently running on any peer. */
     val discoveryListeners: Int get() = discoveries.size
+    /** Peers whose discovered advertisement omits the presence capability, as a previous release's does. */
+    val withoutPresence = mutableSetOf<String>()
+    /** Times any peer asked its native discovery to refresh. */
+    var discoveryRefreshes = 0
+        private set
+
+    /** Withdraws [id]'s advertisement while it keeps listening, as when DNS-SD stops seeing a device. */
+    fun hide(id: String) {
+        advertisements.remove(id)?.let { service -> discoveries.toList().forEach { it.onServiceLost(service.serviceName) } }
+    }
 
     fun disconnect() { connections.toList().forEach { it.close() }; connections.clear() }
     /** What [id] currently advertises, as discovery decodes it. */
@@ -500,9 +510,13 @@ internal class ConnectTestNetwork {
             return NaviampConnectDiscoveryStartResult.Started
         }
         override fun stop() { listener?.let { discoveries.remove(it) }; listener = null }
+        override fun refresh() { discoveryRefreshes++ }
     }
     private fun resolved(id: String, service: NaviampConnectRegistrationService) = NaviampConnectResolvedService(
         serviceName = service.serviceName,
-        addresses = listOf(id), port = service.port, textAttributes = service.textAttributes,
+        addresses = listOf(id), port = service.port,
+        textAttributes = if (id !in withoutPresence) service.textAttributes else service.textAttributes.mapValues { (key, value) ->
+            if (key != "caps") value else value.split(',').filter { it != "presence" }.joinToString(",")
+        },
     )
 }

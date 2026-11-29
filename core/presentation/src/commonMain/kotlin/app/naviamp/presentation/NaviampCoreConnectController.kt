@@ -253,6 +253,26 @@ class NaviampCoreConnectController(
         }
     }.toMap().toMutableMap()
     private var reconnectJob: Job? = null
+    /**
+     * Trusted device IDs that refused this device as not trusted. In memory only: a later successful
+     * resume (presence or control) or a new pairing with the device removes it.
+     */
+    private val connectAgainDeviceIds = mutableSetOf<String>()
+    private val presence = NaviampCoreConnectPresenceMonitor(
+        scope = controllerScope,
+        discovery = discovery,
+        trustedPeers = { services.trust.load() },
+        hasCredential = { trust -> services.credentials?.contains(trust.peerDevice.deviceId) == true },
+        controlledPeerDeviceId = { controllerSession?.state?.value?.target?.deviceId },
+        connectAgain = connectAgainDeviceIds,
+        query = ::queryPresence,
+        onChanged = { publish() },
+        onStopped = {
+            if (!connectScreenVisible && pendingTrustedDeviceId == null && reconnectJob?.isActive != true) {
+                discovery?.stop()
+            }
+        },
+    )
     private var automaticReconnectRetryJob: Job? = null
     private var activeReconnectConnection: NaviampConnectTransportConnection? = null
     private var automaticReconnectSuppressed = false
@@ -373,6 +393,7 @@ class NaviampCoreConnectController(
         },
         onSendAccountsToDevice = { device -> copyAccountsWith(device, pull = false) },
         onGetAccountsFromDevice = { device -> copyAccountsWith(device, pull = true) },
+        onPresenceWatchChanged = ::watchPresence,
         onTargetSelected = ::selectTarget,
         onManualEndpointSelected = ::selectManualEndpoint,
         onConnectLinkScanned = { link -> openConnectLink(link) },
@@ -481,6 +502,7 @@ class NaviampCoreConnectController(
             if (controllerSession != null) stopControlling() else playbackDestination.selectLocal()
         }
         if (pendingTrustedDeviceId == trust.trustedDeviceId) pendingTrustedDeviceId = null
+        connectAgainDeviceIds -= trust.trustedDeviceId
         services.credentials?.remove(peerDeviceId)
         services.trust.remove(trust.trustedDeviceId)
         // A forgotten controller does not keep controlling this device.
@@ -1165,9 +1187,76 @@ class NaviampCoreConnectController(
         } else {
             // Panel-only messages must not outlive the panel.
             if (statusMessage?.text in ConnectPanelStatuses) report(null)
-            if (pendingTrustedDeviceId == null && reconnectJob?.isActive != true) discovery.stop()
+            if (pendingTrustedDeviceId == null && reconnectJob?.isActive != true && !presence.watching) discovery.stop()
         }
         publish()
+    }
+
+    /**
+     * A screen showing trusted devices ("picker", "devices", "connect") became visible or hidden.
+     * Presence runs while any is visible, and only on a device that can control another.
+     */
+    fun watchPresence(owner: String, visible: Boolean) {
+        if (!canControl) return
+        presence.watch(owner, visible)
+    }
+
+    /** One presence-purpose resume: answered with the device's status, never a control session. */
+    private suspend fun queryPresence(
+        trust: NaviampConnectTrustRecord,
+        target: NaviampConnectDiscoveredTarget,
+    ): NaviampCoreConnectPresenceQueryResult {
+        if (!awaitIdentity()) return NaviampCoreConnectPresenceQueryResult.Unreachable
+        val credential = services.credentials?.read(trust.peerDevice.deviceId)
+            ?: return NaviampCoreConnectPresenceQueryResult.NoCredential
+        var opened: NaviampConnectTransportConnection? = null
+        return try {
+            awaitNaviampConnectSocketOperation(
+                scope = controllerScope,
+                timeoutMillis = PresenceQueryTimeoutMillis,
+                close = { opened?.close() },
+            ) {
+                withContext(services.networkDispatcher) {
+                    val runtime = app.naviamp.app.NaviampConnectControllerResumptionRuntime(
+                        localDevice = localControllerDevice,
+                        identityEffect = services.identity,
+                        identityVerifier = services.identityVerifier,
+                        transportFactory = services.transport,
+                        cipherFactory = services.cipher,
+                    )
+                    val resumed = runtime.reconnect(
+                        target.addresses.first(),
+                        target.advertisement,
+                        trust,
+                        credential,
+                        controllerNonce = services.newOpaqueId(),
+                        purpose = app.naviamp.domain.connect.NaviampConnectResumePurpose.Presence,
+                        onConnectionOpened = { opened = it },
+                    )
+                    when (resumed) {
+                        is app.naviamp.app.NaviampConnectResumptionResult.Connected -> try {
+                            (resumed.session.receive().message as? app.naviamp.domain.connect.NaviampConnectPresenceStatus)
+                                ?.let(NaviampCoreConnectPresenceQueryResult::Answered)
+                                ?: NaviampCoreConnectPresenceQueryResult.Unreachable
+                        } finally {
+                            resumed.session.close()
+                        }
+                        is app.naviamp.app.NaviampConnectResumptionResult.Failed ->
+                            if (resumed.code == NaviampConnectErrorCode.NotTrusted) {
+                                NaviampCoreConnectPresenceQueryResult.NotTrusted
+                            } else {
+                                NaviampCoreConnectPresenceQueryResult.Unreachable
+                            }
+                    }
+                }
+            } ?: NaviampCoreConnectPresenceQueryResult.Unreachable
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            NaviampCoreConnectPresenceQueryResult.Unreachable
+        } finally {
+            credential.fill(0)
+        }
     }
 
     /** Devices that are showing a code right now, excluding this device. */
@@ -1343,9 +1432,10 @@ class NaviampCoreConnectController(
             }
             when (result) {
                 is app.naviamp.app.NaviampConnectResumptionResult.Connected -> {
+                    connectAgainDeviceIds -= trust.trustedDeviceId
                     services.trust.upsert(result.trust.withLastKnownEndpoint(target))
                     // The open Connect screen keeps finding devices that show a code.
-                    if (!connectScreenVisible) discovery?.stop()
+                    if (!connectScreenVisible && !presence.watching) discovery?.stop()
                     val connected = awaitNaviampConnectSocketOperation(
                         scope = controllerScope,
                         timeoutMillis = services.pairingHandshakeTimeoutMillis,
@@ -1590,6 +1680,9 @@ class NaviampCoreConnectController(
                     result.trust
                 }
                 services.trust.upsert(persistedTrust)
+                // A new pairing re-establishes trust in both directions.
+                services.trust.load().filter { it.peerDevice.deviceId == persistedTrust.peerDevice.deviceId }
+                    .forEach { connectAgainDeviceIds -= it.trustedDeviceId }
                 val credentialSaved = try {
                     services.credentials?.write(
                         result.trust.peerDevice.deviceId,
@@ -1605,7 +1698,7 @@ class NaviampCoreConnectController(
                     NaviampConnectDeviceRole.Controller -> {
                         playbackDestination.select(persistedTrust)
                         playbackDestination.connecting(persistedTrust.trustedDeviceId)
-                        if (!connectScreenVisible) discovery?.stop()
+                        if (!connectScreenVisible && !presence.watching) discovery?.stop()
                         if (codeVisible) stopPairingMode()
                         ensureTrustedTargetListener()
                         // One session at a time: a previous session (or a late reconnect) must not leak.
@@ -2192,7 +2285,8 @@ class NaviampCoreConnectController(
         automaticReconnectRetryJob?.cancel()
         automaticReconnectRetryJob = null
         pendingTrustedDeviceId = null
-        discovery?.stop()
+        // Watched presence keeps discovering the devices it shows.
+        if (!presence.watching) discovery?.stop()
         closeAuthenticatedSession()
         playbackDestination.selectLocal()
         phase = NaviampConnectPairingUiPhase.Inactive
@@ -3049,7 +3143,7 @@ class NaviampCoreConnectController(
                 }
             } finally {
                 if (temporaryDiscovery && !connectScreenVisible && pendingTrustedDeviceId == null &&
-                    reconnectJob?.isActive != true
+                    reconnectJob?.isActive != true && !presence.watching
                 ) discovery?.stop()
                 publish()
             }
@@ -3214,12 +3308,13 @@ class NaviampCoreConnectController(
                         )
                     },
                     trustedDevices = trusts.mapIndexed { index, trust ->
+                        val (peerPresence, nowPlayingTitle) = presence.presence(trust, remoteSnapshot)
                         trust.toUi(
                             displayName = trustDisplayNames[index],
                             reconnectAvailable = canControl &&
                                 trust.peerDevice.canActAs(NaviampConnectDeviceRole.Target) &&
                                 services.credentials?.contains(trust.peerDevice.deviceId) == true,
-                        )
+                        ).copy(presence = peerPresence, nowPlayingTitle = nowPlayingTitle)
                     },
                 ),
             )
