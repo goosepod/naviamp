@@ -78,6 +78,7 @@ enum class NaviampConnectCapability {
     DisplayControl,
     QueueHandoff,
     ConnectionProvisioning,
+    Presence,
 }
 
 @Serializable
@@ -214,6 +215,8 @@ data class NaviampConnectResumeHello(
     val protocolRange: NaviampConnectProtocolRange,
     /** Fresh controller contribution that prevents replay of an earlier target resume offer. */
     val controllerNonce: String,
+    /** Additive (#716): null is a control resume, so older builds read it as one. */
+    val purpose: NaviampConnectResumePurpose? = null,
 ) : NaviampConnectMessage {
     init {
         require(identity.deviceId == device.deviceId) { "The resume identity must belong to the device." }
@@ -222,6 +225,42 @@ data class NaviampConnectResumeHello(
         require(controllerNonce.length <= 120) { "The resume controller nonce is too large." }
     }
 }
+
+/** Why a trusted controller is resuming: a lightweight presence probe, or asking to be forgotten. */
+@Serializable
+enum class NaviampConnectResumePurpose {
+    @SerialName("presence")
+    Presence,
+
+    @SerialName("forget")
+    Forget,
+}
+
+@Serializable
+enum class NaviampConnectPresencePlayback {
+    Idle,
+    Playing,
+    Paused,
+}
+
+/** Minimal playback summary a target sends to a presence-purpose resume. */
+@Serializable
+@SerialName("presence_status")
+data class NaviampConnectPresenceStatus(
+    val state: NaviampConnectPresencePlayback,
+    val title: String? = null,
+    val artist: String? = null,
+) : NaviampConnectMessage {
+    init {
+        require(title == null || title.length <= 200) { "The presence title is too large." }
+        require(artist == null || artist.length <= 200) { "The presence artist is too large." }
+    }
+}
+
+/** Acknowledges that a target removed the controller's trust after a forget resume. */
+@Serializable
+@SerialName("forget_complete")
+data object NaviampConnectForgetComplete : NaviampConnectMessage
 
 /** Fresh target-selected session binding for a trusted reconnect. */
 @Serializable
@@ -372,6 +411,9 @@ enum class NaviampConnectErrorCode {
     MediaUnavailable,
     TargetUnavailable,
     InternalFailure,
+
+    @SerialName("not_trusted")
+    NotTrusted,
 }
 
 @Serializable

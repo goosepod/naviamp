@@ -355,6 +355,83 @@ class NaviampConnectProtocolTest {
         }
     }
 
+    private fun controllerResumeHello(purpose: NaviampConnectResumePurpose?) = NaviampConnectResumeHello(
+        NaviampConnectDevice("controller", "Phone", NaviampConnectDeviceRole.Controller),
+        NaviampConnectPublicIdentity("controller", "controller-fingerprint", "controller-key"),
+        NaviampConnectProtocolRange(),
+        controllerNonce = "fresh-controller-challenge",
+        purpose = purpose,
+    )
+
+    @Test
+    fun aControlResumeHelloOmitsPurpose() {
+        val encoded = NaviampConnectWireCodec.encode(
+            NaviampConnectEnvelope(1, sequence = 0, message = controllerResumeHello(null)),
+        )
+        assertFalse(encoded.contains("\"purpose\""), encoded)
+    }
+
+    @Test
+    fun presenceResumeHelloRoundTrips() {
+        val encoded = NaviampConnectWireCodec.encode(
+            NaviampConnectEnvelope(1, sequence = 0, message = controllerResumeHello(NaviampConnectResumePurpose.Presence)),
+        )
+        assertTrue(encoded.contains("\"purpose\":\"presence\""), encoded)
+        val hello = NaviampConnectWireCodec.decode(encoded).message as NaviampConnectResumeHello
+        assertEquals(NaviampConnectResumePurpose.Presence, hello.purpose)
+        val forget = NaviampConnectWireCodec.decode(
+            NaviampConnectWireCodec.encode(
+                NaviampConnectEnvelope(1, sequence = 0, message = controllerResumeHello(NaviampConnectResumePurpose.Forget)),
+            ),
+        ).message as NaviampConnectResumeHello
+        assertEquals(NaviampConnectResumePurpose.Forget, forget.purpose)
+    }
+
+    @Test
+    fun presenceStatusRejectsOversizeTitle() {
+        assertFailsWith<IllegalArgumentException> {
+            NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Playing, title = "t".repeat(201))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Playing, artist = "a".repeat(201))
+        }
+        val original = NaviampConnectEnvelope(
+            1,
+            sequence = 1,
+            message = NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Paused, "t".repeat(200), "Artist"),
+        )
+        assertEquals(original, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(original)))
+        val idle = NaviampConnectEnvelope(1, sequence = 2, message = NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Idle))
+        assertEquals(idle, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(idle)))
+    }
+
+    @Test
+    fun forgetCompleteRoundTrips() {
+        val original = NaviampConnectEnvelope(1, sequence = 3, message = NaviampConnectForgetComplete)
+        assertEquals(original, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(original)))
+        val error = NaviampConnectEnvelope(
+            1,
+            sequence = 4,
+            message = NaviampConnectErrorMessage(NaviampConnectErrorCode.NotTrusted, "Not trusted."),
+        )
+        val encoded = NaviampConnectWireCodec.encode(error)
+        assertTrue(encoded.contains("\"not_trusted\""), encoded)
+        assertEquals(error, NaviampConnectWireCodec.decode(encoded))
+    }
+
+    @Test
+    fun anOlderDecoderIgnoresPurpose() {
+        // An older build lacks `purpose`, so it reads a presence resume as a control resume. This is
+        // why a controller must only send a purpose to a target that advertises the capability.
+        @kotlinx.serialization.Serializable
+        data class OlderResumeHello(val controllerNonce: String)
+        val older = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val decoded = older.decodeFromString<OlderResumeHello>(
+            """{"type":"resume_hello","controllerNonce":"n","purpose":"presence"}""",
+        )
+        assertEquals("n", decoded.controllerNonce)
+    }
+
     @Test
     fun wireRoundTripPreservesADeviceThatCanControlAndPlay() {
         val device = NaviampConnectDevice(

@@ -8,6 +8,7 @@ import app.naviamp.domain.connect.NaviampConnectErrorCode
 import app.naviamp.domain.connect.NaviampConnectPairingConfirmation
 import app.naviamp.domain.connect.NaviampConnectProtocolRange
 import app.naviamp.domain.connect.NaviampConnectResumeHello
+import app.naviamp.domain.connect.NaviampConnectResumePurpose
 import app.naviamp.domain.connect.NaviampConnectResumeOffer
 import app.naviamp.domain.connect.NaviampConnectTrustRecord
 import app.naviamp.domain.connect.forPeerSessionRole
@@ -17,6 +18,7 @@ sealed interface NaviampConnectResumptionResult {
     data class Connected(
         val trust: NaviampConnectTrustRecord,
         val session: NaviampConnectAuthenticatedSession,
+        val purpose: NaviampConnectResumePurpose? = null,
     ) : NaviampConnectResumptionResult
 
     data class Failed(val code: NaviampConnectErrorCode) : NaviampConnectResumptionResult
@@ -37,6 +39,7 @@ class NaviampConnectControllerResumptionRuntime(
         trust: NaviampConnectTrustRecord,
         credential: ByteArray,
         controllerNonce: String,
+        purpose: NaviampConnectResumePurpose? = null,
         onConnectionOpened: (NaviampConnectTransportConnection) -> Unit = {},
     ): NaviampConnectResumptionResult {
         var connection: NaviampConnectTransportConnection? = null
@@ -60,6 +63,7 @@ class NaviampConnectControllerResumptionRuntime(
                         localIdentity,
                         localProtocolRange,
                         controllerNonce,
+                        purpose,
                     ),
                 ),
             )
@@ -105,7 +109,7 @@ class NaviampConnectControllerResumptionRuntime(
                 return failed(session, NaviampConnectErrorCode.AuthenticationRequired)
             }
             session.send(NaviampConnectPairingConfirmation(trust.identityFingerprint))
-            NaviampConnectResumptionResult.Connected(refreshedTrust, session).also { session = null }
+            NaviampConnectResumptionResult.Connected(refreshedTrust, session, purpose).also { session = null }
         } catch (_: Exception) {
             NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.AuthenticationRequired)
         } finally {
@@ -199,7 +203,7 @@ class NaviampConnectTargetResumptionRuntime(
             if (controllerConfirmation.verifiedIdentityFingerprint != localIdentity.identityFingerprint) {
                 return failed(session, NaviampConnectErrorCode.AuthenticationRequired)
             }
-            NaviampConnectResumptionResult.Connected(refreshedTrust, session).also { session = null }
+            NaviampConnectResumptionResult.Connected(refreshedTrust, session, hello.purpose).also { session = null }
         } catch (_: Exception) {
             NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.AuthenticationRequired)
         } finally {
