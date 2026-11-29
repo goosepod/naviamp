@@ -195,6 +195,10 @@ internal class ConnectTestNetwork {
     val silenced = mutableSetOf<String>()
     var connectCount = 0
         private set
+    /** Ports nothing listens on any more, as after the target app restarts on a new port. */
+    val closedPorts = mutableSetOf<Int>()
+    /** Ports each outgoing connection asked for, in order. */
+    val connectedPorts = mutableListOf<Int>()
     /** Discovery sessions currently running on any peer. */
     val discoveryListeners: Int get() = discoveries.size
 
@@ -202,6 +206,8 @@ internal class ConnectTestNetwork {
     fun transport(id: String) = object : NaviampConnectTransportFactory {
         override suspend fun connect(host: String, port: Int): NaviampConnectTransportConnection {
             connectCount++
+            connectedPorts += port
+            if (port in closedPorts) throw IllegalStateException("Connection refused on port $port")
             val outgoing = Channel<ByteArray>(Channel.UNLIMITED)
             val incoming = Channel<ByteArray>(Channel.UNLIMITED)
             fun endpoint(remote: String, reads: Channel<ByteArray>, writes: Channel<ByteArray>, silent: () -> Boolean = { false }) = object : NaviampConnectTransportConnection {

@@ -2934,8 +2934,12 @@ class NaviampCoreConnectController(
                 }
                 activeManualPairingConnection = null
                 val paired = result as? NaviampConnectPairingRuntimeResult.Paired
-                if (paired != null && selectedTarget?.addresses?.contains(pairedAddress) != true) {
-                    // Trusted reconnect starts from the address that worked, not one that already failed.
+                val provenEndpointSelected = selectedTarget?.let { target ->
+                    pairedAddress in target.addresses && target.advertisement.port == offer.port
+                } == true
+                if (paired != null && !provenEndpointSelected) {
+                    // Trusted reconnect starts from the host and port that worked; a discovered entry can
+                    // hold the same host with the port of a listener that no longer exists.
                     val endpoint = app.naviamp.domain.connect.NaviampConnectManualEndpoint(checkNotNull(pairedAddress), offer.port)
                     selectedTarget = paired.trust.toManualTarget(endpoint, paired.session.protocolVersion, services.nowEpochMillis())
                 }

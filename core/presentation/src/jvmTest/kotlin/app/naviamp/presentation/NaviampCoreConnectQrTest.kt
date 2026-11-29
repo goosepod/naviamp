@@ -184,6 +184,68 @@ class NaviampCoreConnectQrTest {
     }
 
     @Test
+    fun aStaleDiscoveredPortIsNotSavedForReconnect() = runTest {
+        val network = ConnectTestNetwork()
+        val tvFingerprint = "b2".repeat(32)
+        val stalePort = 1_111
+        // The phone's discovery still holds the TV at the same address but its previous listener port.
+        var discoveryAvailable = true
+        val staleDiscovery = object : app.naviamp.app.NaviampConnectDiscoveryEffect {
+            private val live = network.discovery()
+            override fun start(listener: app.naviamp.app.NaviampConnectDiscoveryListener): app.naviamp.app.NaviampConnectDiscoveryStartResult {
+                if (!discoveryAvailable) return app.naviamp.app.NaviampConnectDiscoveryStartResult.Unavailable("Off")
+                return live.start(object : app.naviamp.app.NaviampConnectDiscoveryListener by listener {
+                    override fun onServiceResolved(service: app.naviamp.app.NaviampConnectResolvedService) =
+                        listener.onServiceResolved(service.copy(port = stalePort))
+                })
+            }
+            override fun stop() = live.stop()
+        }
+        var phoneTrust: app.naviamp.app.NaviampConnectTrustRepository? = null
+        var phoneCredentials: app.naviamp.app.NaviampConnectSessionCredentialRepository? = null
+        val tv = connectPeer("tv", "phone", network, preTrusted = false, configure = {
+            realCrypto(it).copy(identity = object : app.naviamp.app.NaviampConnectDeviceIdentityEffect {
+                override fun loadOrCreate() = app.naviamp.app.NaviampConnectDeviceIdentity("tv", tvFingerprint, tvFingerprint)
+                override fun sign(payload: ByteArray) = payload.copyOf()
+            })
+        })
+        val phone = connectPeer("phone", "tv", network, preTrusted = false, configure = {
+            phoneTrust = it.trust; phoneCredentials = it.credentials
+            realCrypto(it).copy(discovery = staleDiscovery)
+        })
+        var reconnecting: app.naviamp.presentation.NaviampCore? = null
+        try {
+            phone.actions.shell.connectActions!!.onConnectScreenVisibilityChanged(true)
+            tv.actions.shell.connectActions!!.onStartPairingMode()
+            runCurrent()
+            assertTrue(phone.state.value.shell.connect.discoveredTargets.any { it.displayName == "tv" })
+            network.closedPorts += stalePort
+            phone.actions.shell.connectActions!!.onConnectLinkScanned(assertNotNull(tv.state.value.shell.connect.pairingLink))
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            val saved = assertNotNull(assertNotNull(phoneTrust).load().single().lastKnownEndpoint)
+            assertEquals(listOf("tv"), saved.addresses)
+            assertNotEquals(stalePort, saved.advertisement.port, "The port that paired is saved, not the discovered one")
+
+            // Later, with discovery unavailable, the phone reconnects from what it saved.
+            phone.close()
+            network.disconnect()
+            runCurrent()
+            discoveryAvailable = false
+            network.connectedPorts.clear()
+            reconnecting = connectPeer("phone", "tv", network, preTrusted = false, configure = {
+                realCrypto(it).copy(discovery = staleDiscovery, trust = phoneTrust!!, credentials = phoneCredentials!!)
+            })
+            reconnecting.actions.shell.connectActions!!.onTrustedDeviceSelected(
+                reconnecting.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            assertEquals(listOf(saved.advertisement.port), network.connectedPorts.distinct())
+            assertEquals(NaviampConnectStatusText.ReconnectedToDevice, reconnecting.state.value.shell.connect.statusMessage?.text,
+                "Reconnect reaches the TV on the port that paired")
+        } finally { reconnecting?.close(); phone.close(); tv.close() }
+    }
+
+    @Test
     fun discoveryStartedForALinkIsReleasedWhenTheAttemptEnds() = runTest {
         val network = ConnectTestNetwork()
         val phone = connectPeer("phone", Tv, network, preTrusted = false, configure = realCrypto)
