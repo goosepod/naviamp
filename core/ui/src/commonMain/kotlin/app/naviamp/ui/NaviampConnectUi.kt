@@ -61,7 +61,10 @@ data class NaviampConnectTrustedDeviceUi(
     val localAlias: String? = null,
     val reconnectAvailable: Boolean = false,
     val playbackTarget: Boolean = false,
-    /** Live status while a screen watches presence; [NaviampConnectPeerPresenceUi.Unknown] otherwise. */
+    /**
+     * Live status while a screen watches presence; [NaviampConnectPeerPresenceUi.Unknown] otherwise,
+     * except that [NaviampConnectPeerPresenceUi.ConnectAgain] is shown whenever it is known.
+     */
     val presence: NaviampConnectPeerPresenceUi = NaviampConnectPeerPresenceUi.Unknown,
     /** What the device is playing or has paused, when it reports it. */
     val nowPlayingTitle: String? = null,

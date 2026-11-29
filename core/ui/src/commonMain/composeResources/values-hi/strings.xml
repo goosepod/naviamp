@@ -674,6 +674,12 @@
     <string name="connect_your_devices">आपके डिवाइस</string>
     <string name="connect_device_rename_label">इस डिवाइस पर नाम</string>
     <string name="connect_forget">भूल जाएँ</string>
+    <string name="connect_presence_available">उपलब्ध</string>
+    <string name="connect_presence_playing">%1$s चला रहा है</string>
+    <string name="connect_presence_paused">रुका हुआ</string>
+    <string name="connect_presence_offline">ऑफ़लाइन</string>
+    <string name="connect_presence_connect_again">फिर से कनेक्ट करें</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s में अब यह डिवाइस नहीं है। नए कोड से फिर से कनेक्ट करें।</string>
     <string name="connect_device_plays_music">संगीत चलाता है</string>
     <string name="connect_device_remote">रिमोट</string>
     <string name="connect_post_title">%1$s कनेक्ट हो गया है</string>

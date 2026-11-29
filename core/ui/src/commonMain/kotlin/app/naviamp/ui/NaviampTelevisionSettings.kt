@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
@@ -441,6 +442,8 @@ internal fun TelevisionControllersSettings(
         val stop by rememberUpdatedState(actions.onStopPairingMode)
         NaviampWhileVisibleEffect(onVisible = { start() }, onHidden = { stop() })
     }
+    NaviampConnectDevicesPresenceWatch(actions)
+    var managedDeviceId by remember { mutableStateOf<String?>(null) }
     var renameOpen by remember { mutableStateOf(false) }
     var deviceName by remember(connect.localDeviceName) { mutableStateOf(connect.localDeviceName) }
     if (renameOpen) {
@@ -548,18 +551,80 @@ internal fun TelevisionControllersSettings(
             }
         }
         items(connect.trustedDevices, key = { "trusted-${it.deviceId}" }) { device ->
+            val presence = device.presenceText()
             TelevisionSettingsRow(
                 title = device.displayName,
-                subtitle = stringResource(Res.string.tv_paired_device),
+                subtitle = stringResource(Res.string.tv_paired_device) + (presence?.let { " · $it" } ?: ""),
                 value = if (device.reconnectAvailable) stringResource(Res.string.common_reconnect) else stringResource(Res.string.tv_trusted),
                 icon = NaviampIcons.Player,
-                enabled = device.reconnectAvailable,
-                disclosure = device.reconnectAvailable,
+                disclosure = true,
                 colors = colors,
-                onClick = { actions.onTrustedDeviceSelected(device) },
+                onClick = { managedDeviceId = device.deviceId },
             )
         }
     }
+    connect.trustedDevices.firstOrNull { it.deviceId == managedDeviceId }?.let { device ->
+        TelevisionTrustedDeviceDialog(device, colors, actions, onDismiss = { managedDeviceId = null })
+    }
+}
+
+/** Reconnect (when this TV can play there), rename, or forget one trusted device, with the remote. */
+@Composable
+private fun TelevisionTrustedDeviceDialog(
+    device: NaviampConnectTrustedDeviceUi,
+    colors: NaviampColors,
+    actions: NaviampConnectSettingsActions,
+    onDismiss: () -> Unit,
+) {
+    var alias by remember(device.deviceId, device.localAlias) { mutableStateOf(device.localAlias.orEmpty()) }
+    NaviampPopupPresence()
+    NaviampAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(device.displayName) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (device.reconnectAvailable) {
+                    TextButton(
+                        onClick = {
+                            actions.onTrustedDeviceSelected(device)
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("tv-trusted-reconnect"),
+                    ) { Text(stringResource(Res.string.common_reconnect)) }
+                }
+                OutlinedTextField(
+                    colors = naviampOutlinedTextFieldColors(colors),
+                    value = alias,
+                    onValueChange = { if (it.length <= 64) alias = it },
+                    singleLine = true,
+                    label = { Text(stringResource(Res.string.connect_device_rename_label)) },
+                    modifier = Modifier.testTag("tv-trusted-alias"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = alias.trim() != device.localAlias.orEmpty(),
+                onClick = {
+                    actions.onTrustedDeviceAliasChanged(device.deviceId, alias)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("tv-trusted-save"),
+            ) { Text(stringResource(Res.string.common_save)) }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = {
+                        actions.onForgetTrustedDevice(device.deviceId)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("tv-trusted-forget"),
+                ) { Text(stringResource(Res.string.connect_forget)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_cancel)) }
+            }
+        },
+    )
 }
 
 internal fun formatNaviampConnectPairingCode(code: String): String =

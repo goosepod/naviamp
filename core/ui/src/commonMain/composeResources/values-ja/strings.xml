@@ -671,6 +671,12 @@
     <string name="connect_your_devices">あなたのデバイス</string>
     <string name="connect_device_rename_label">このデバイスでの名前</string>
     <string name="connect_forget">削除</string>
+    <string name="connect_presence_available">利用可能</string>
+    <string name="connect_presence_playing">%1$s を再生中</string>
+    <string name="connect_presence_paused">一時停止中</string>
+    <string name="connect_presence_offline">オフライン</string>
+    <string name="connect_presence_connect_again">再接続</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s にはこのデバイスが登録されていません。新しいコードで再接続してください。</string>
     <string name="connect_device_plays_music">音楽を再生</string>
     <string name="connect_device_remote">リモコン</string>
     <string name="connect_post_title">%1$sが接続されました</string>

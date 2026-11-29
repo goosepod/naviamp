@@ -41,6 +41,51 @@ class NaviampTelevisionConnectSetupTest {
         assertEquals(listOf("start", "stop"), calls, "Leaving the page ends the offer")
     }
 
+    @Test fun televisionDeviceRowsOfferRenameAndForget() = runComposeUiTest {
+        val calls = mutableListOf<String>()
+        setContent {
+            TelevisionControllersSettings(target().copy(trustedDevices = listOf(
+                NaviampConnectTrustedDeviceUi("trusted-phone", "Pixel"),
+                NaviampConnectTrustedDeviceUi("trusted-mac", "Mac", reconnectAvailable = true, playbackTarget = true,
+                    presence = NaviampConnectPeerPresenceUi.Playing, nowPlayingTitle = "Song"),
+            )), actions(calls).copy(
+                onTrustedDeviceAliasChanged = { id, alias -> calls += "alias:$id:$alias" },
+                onForgetTrustedDevice = { calls += "forget:$it" },
+                onTrustedDeviceSelected = { calls += "reconnect:${it.deviceId}" },
+                onPresenceWatchChanged = { owner, visible -> calls += "watch:$owner:$visible" },
+            ), NaviampColors.Dark, FocusRequester())
+        }
+        waitForIdle()
+        assertEquals(listOf("watch:devices:true"), calls)
+        onNodeWithText("Playing Song", substring = true).assertExists()
+
+        // A device that cannot be reconnected from here can still be renamed.
+        onNodeWithText("Pixel").performClick()
+        waitForIdle()
+        onNodeWithTag("tv-trusted-alias").performTextClearance()
+        onNodeWithTag("tv-trusted-alias").performTextInput("Kitchen phone")
+        onNodeWithTag("tv-trusted-save").performClick()
+        waitForIdle()
+        assertEquals("alias:trusted-phone:Kitchen phone", calls.last())
+        onNodeWithTag("tv-trusted-alias").assertDoesNotExist()
+
+        onNodeWithText("Pixel").performClick()
+        waitForIdle()
+        onNodeWithTag("tv-trusted-forget").performClick()
+        waitForIdle()
+        assertEquals("forget:trusted-phone", calls.last())
+
+        // A device this TV can play on keeps its reconnect action.
+        onNodeWithText("Mac").performClick()
+        waitForIdle()
+        onNodeWithTag("tv-trusted-reconnect").performClick()
+        waitForIdle()
+        assertEquals("reconnect:trusted-mac", calls.last())
+        onNodeWithText("Pixel").performClick()
+        waitForIdle()
+        onNodeWithTag("tv-trusted-reconnect").assertDoesNotExist()
+    }
+
     @Test fun setupIntroPutsTheDirectOptionBelowTheCode() = runComposeUiTest {
         setContent {
             androidx.compose.foundation.layout.Column {

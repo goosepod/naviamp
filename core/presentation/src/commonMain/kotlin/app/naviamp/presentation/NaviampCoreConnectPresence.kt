@@ -233,10 +233,11 @@ internal class NaviampCoreConnectPresenceMonitor(
         trust: NaviampConnectTrustRecord,
         controlledSnapshot: NaviampConnectTargetSnapshot?,
     ): Pair<NaviampConnectPeerPresenceUi, String?> {
+        // A device that refused this one stays marked even while nothing watches: it is not live status.
+        if (trust.trustedDeviceId in connectAgain) return NaviampConnectPeerPresenceUi.ConnectAgain to null
         if (!watching || !trust.peerDevice.canActAs(NaviampConnectDeviceRole.Target)) {
             return NaviampConnectPeerPresenceUi.Unknown to null
         }
-        if (trust.trustedDeviceId in connectAgain) return NaviampConnectPeerPresenceUi.ConnectAgain to null
         if (trust.peerDevice.deviceId == controlledPeerDeviceId()) {
             return naviampCoreConnectPresenceStatus(controlledSnapshot).toUi()
         }

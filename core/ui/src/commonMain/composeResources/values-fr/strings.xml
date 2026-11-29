@@ -676,6 +676,12 @@
     <string name="connect_your_devices">Vos appareils</string>
     <string name="connect_device_rename_label">Nom sur cet appareil</string>
     <string name="connect_forget">Oublier</string>
+    <string name="connect_presence_available">Disponible</string>
+    <string name="connect_presence_playing">Lecture de %1$s</string>
+    <string name="connect_presence_paused">En pause</string>
+    <string name="connect_presence_offline">Hors ligne</string>
+    <string name="connect_presence_connect_again">Reconnecter</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s ne connaît plus cet appareil. Reconnectez-le avec un nouveau code.</string>
     <string name="connect_device_plays_music">Lit de la musique</string>
     <string name="connect_device_remote">Télécommande</string>
     <string name="connect_post_title">%1$s est connecté</string>

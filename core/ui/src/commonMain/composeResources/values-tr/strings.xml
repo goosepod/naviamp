@@ -674,6 +674,12 @@
     <string name="connect_your_devices">Cihazlarınız</string>
     <string name="connect_device_rename_label">Bu cihazdaki adı</string>
     <string name="connect_forget">Unut</string>
+    <string name="connect_presence_available">Kullanılabilir</string>
+    <string name="connect_presence_playing">%1$s çalıyor</string>
+    <string name="connect_presence_paused">Duraklatıldı</string>
+    <string name="connect_presence_offline">Çevrimdışı</string>
+    <string name="connect_presence_connect_again">Yeniden bağlan</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s artık bu cihazı tanımıyor. Yeni bir kodla yeniden bağlanın.</string>
     <string name="connect_device_plays_music">Müzik çalar</string>
     <string name="connect_device_remote">Kumanda</string>
     <string name="connect_post_title">%1$s bağlandı</string>

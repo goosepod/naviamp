@@ -309,17 +309,26 @@ class NaviampCoreConnectPresenceTest {
     fun aDeviceThatForgotThisOneShowsConnectAgainUntilItAnswers() = runTest {
         val network = ConnectTestNetwork()
         val tvSecrets = mutableMapOf<String, ByteArray>()
+        var tvTrust: app.naviamp.app.NaviampConnectTrustRepository? = null
         val phone = connectPeer("phone", "tv", network)
-        val tv = connectPeer("tv", "phone", network, secrets = tvSecrets, configure = tvConfig())
+        val tv = connectPeer("tv", "phone", network, secrets = tvSecrets, configure = { services ->
+            tvTrust = services.trust
+            tvConfig()(services)
+        })
         try {
             runCurrent()
-            // The TV can no longer authenticate the phone, so it refuses it as not trusted.
+            // The TV forgot the phone without telling it, so it refuses it as not trusted.
+            val trusts = assertNotNull(tvTrust)
+            val savedTrust = trusts.load().single()
             val saved = assertNotNull(tvSecrets.remove("phone")).copyOf()
+            trusts.remove(savedTrust.trustedDeviceId)
             phone.connectActions.onPresenceWatchChanged("devices", true)
             runCurrent()
             assertEquals(NaviampConnectPeerPresenceUi.ConnectAgain, phone.trusted("tv").presence)
             phone.assertStaysLocal()
 
+            // The TV trusts the phone again, as after pairing anew.
+            trusts.upsert(savedTrust)
             tvSecrets["phone"] = saved
             advanceTimeBy(PresenceRefresh)
             runCurrent()

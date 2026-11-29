@@ -231,10 +231,13 @@ class NaviampCoreConnectPeerTest {
             val actions = tv.actions.shell.connectActions!!
             actions.onForgetTrustedDevice(tv.state.value.shell.connect.trustedDevices.first { it.displayName == "phone" }.deviceId)
             runCurrent()
+            val statusBefore = tv.state.value.shell.connect.statusMessage
+            assertEquals(NaviampConnectStatusText.ForgotDevice, statusBefore?.text)
             assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.NotTrusted),
                 network.resumeAs("phone", "tv", null).first)
             runCurrent()
-            val statusBefore = tv.state.value.shell.connect.statusMessage
+            assertEquals(statusBefore, tv.state.value.shell.connect.statusMessage,
+                "A forgotten controller's control resume is refused quietly")
             assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.NotTrusted),
                 network.resumeAs("stranger", "tv", NaviampConnectResumePurpose.Presence).first)
             runCurrent()
@@ -243,6 +246,163 @@ class NaviampCoreConnectPeerTest {
             assertIs<NaviampConnectResumptionResult.Connected>(
                 network.resumeAs("other", "tv", NaviampConnectResumePurpose.Presence).first)
         } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aTrustedControllerWhoseSecretCannotBeReadIsNotToldItIsForgotten() = runTest {
+        val network = ConnectTestNetwork()
+        val tvSecrets = mutableMapOf<String, ByteArray>()
+        val tv = connectPeer("tv", "phone", network, secrets = tvSecrets)
+        try {
+            runCurrent()
+            // The trust is kept; only its secret is unreadable, as after a transient keystore failure.
+            tvSecrets.remove("phone")
+            val presence = network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Presence).first
+            runCurrent()
+            assertIs<NaviampConnectResumptionResult.Failed>(presence)
+            assertNotEquals(NaviampConnectErrorCode.NotTrusted, presence.code)
+            val control = network.resumeAs("phone", "tv", null).first
+            runCurrent()
+            assertIs<NaviampConnectResumptionResult.Failed>(control)
+            assertNotEquals(NaviampConnectErrorCode.NotTrusted, control.code)
+            assertEquals(NaviampConnectStatusText.KnownDeviceCouldNotReconnect, tv.state.value.shell.connect.statusMessage?.text)
+            assertEquals(1, tv.state.value.shell.connect.trustedDevices.size)
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aTargetThatForgotThisDeviceStopsAutomaticRetries() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            phone.actions.shell.connectActions!!.onTrustedDeviceSelected(phone.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            assertEquals("phone", tv.state.value.shell.connect.connectedControllerName)
+            // The phone cannot be told, as when it is not on the network when the TV forgets it.
+            network.hide("phone")
+            val connectsBefore = network.connectCount
+            tv.actions.shell.connectActions!!.onForgetTrustedDevice(tv.state.value.shell.connect.trustedDevices.single().deviceId)
+            runCurrent()
+            assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
+            val tvStatus = tv.state.value.shell.connect.statusMessage
+
+            advanceTimeBy(30_000)
+            runCurrent()
+
+            assertEquals(connectsBefore + 1, network.connectCount, "One automatic attempt, then no retries")
+            val connect = phone.state.value.shell.connect
+            assertEquals(NaviampConnectPeerPresenceUi.ConnectAgain, connect.trustedDevices.single().presence)
+            assertEquals(NaviampConnectStatusMessage(NaviampConnectStatusText.PeerForgotThisDevice, listOf("tv")), connect.statusMessage)
+            assertNotEquals(NaviampConnectPlaybackDestinationUiStatus.Reconnecting, connect.playbackDestinationStatus)
+            assertNotEquals(NaviampConnectPlaybackDestinationUiStatus.Connecting, connect.playbackDestinationStatus)
+            assertEquals(tvStatus, tv.state.value.shell.connect.statusMessage, "The refused phone changes nothing on the TV")
+
+            // The user may still try once, since the device may have been paired again.
+            phone.actions.shell.connectActions!!.onTrustedDeviceSelected(connect.trustedDevices.single())
+            runCurrent()
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertEquals(connectsBefore + 2, network.connectCount)
+            assertEquals(NaviampConnectPeerPresenceUi.ConnectAgain, phone.state.value.shell.connect.trustedDevices.single().presence)
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun forgettingOnThePhoneRemovesItFromTheTv() = runTest {
+        val network = ConnectTestNetwork()
+        val phoneSecrets = mutableMapOf<String, ByteArray>()
+        val tvSecrets = mutableMapOf<String, ByteArray>()
+        val phone = connectPeer("phone", "tv", network, secrets = phoneSecrets)
+        val tv = connectPeer("tv", "phone", network, secrets = tvSecrets)
+        try {
+            runCurrent()
+            val actions = phone.actions.shell.connectActions!!
+            actions.onTrustedDeviceSelected(phone.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            assertEquals("phone", tv.state.value.shell.connect.connectedControllerName)
+
+            actions.onForgetTrustedDevice(phone.state.value.shell.connect.trustedDevices.single().deviceId)
+            runCurrent()
+
+            assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty())
+            assertFalse("tv" in phoneSecrets)
+            assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty(), "The TV forgets the phone too")
+            assertFalse("phone" in tvSecrets)
+            assertNull(tv.state.value.shell.connect.connectedControllerName)
+            assertNull(phone.state.value.shell.connect.connectedTargetName)
+            assertEquals(NaviampConnectStatusMessage(NaviampConnectStatusText.ForgotDevice, listOf("tv")),
+                phone.state.value.shell.connect.statusMessage)
+            assertEquals(NaviampConnectPlaybackDestinationUiStatus.Local, phone.state.value.shell.connect.playbackDestinationStatus)
+            val connectsAfterForget = network.connectCount
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertEquals(connectsAfterForget, network.connectCount)
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun forgettingAnUnreachableOrSilentPeerStillForgetsLocally() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            val actions = phone.actions.shell.connectActions!!
+            actions.onTrustedDeviceSelected(phone.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            actions.onStopControlling()
+            runCurrent()
+            // The TV takes the request but never answers.
+            network.silenced += "tv"
+            actions.onForgetTrustedDevice(phone.state.value.shell.connect.trustedDevices.single().deviceId)
+            runCurrent()
+            advanceTimeBy(3_100)
+            runCurrent()
+            assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty(), "Local forget waits at most 3 s")
+            assertEquals(NaviampConnectStatusText.ForgotDevice, phone.state.value.shell.connect.statusMessage?.text)
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun forgettingAPeerThatCannotBeReachedForgetsAtOnce() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            val actions = phone.actions.shell.connectActions!!
+            actions.onTrustedDeviceSelected(phone.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            actions.onStopControlling()
+            runCurrent()
+            network.closedPorts += 42424
+            actions.onForgetTrustedDevice(phone.state.value.shell.connect.trustedDevices.single().deviceId)
+            runCurrent()
+            assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty())
+            assertEquals(1, tv.state.value.shell.connect.trustedDevices.size, "The TV was never told")
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun forgettingAnOlderPeerSendsNothing() = runTest {
+        val network = ConnectTestNetwork()
+        network.withoutPresence += "tv"
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            phone.actions.shell.connectActions!!.onConnectScreenVisibilityChanged(true)
+            runCurrent()
+            // The TV is discovered but does not say it answers forget, and no endpoint of it is known.
+            val connects = network.connectCount
+            phone.actions.shell.connectActions!!.onForgetTrustedDevice(phone.state.value.shell.connect.trustedDevices.single().deviceId)
+            runCurrent()
+            assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty())
+            assertEquals(connects, network.connectCount)
+            assertEquals(1, tv.state.value.shell.connect.trustedDevices.size)
+        } finally { phone.close(); tv.close(); runCurrent() }
     }
 
     @Test

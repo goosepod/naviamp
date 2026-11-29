@@ -811,6 +811,12 @@
     <string name="connect_your_devices">Tus dispositivos</string>
     <string name="connect_device_rename_label">Nombre en este dispositivo</string>
     <string name="connect_forget">Olvidar</string>
+    <string name="connect_presence_available">Disponible</string>
+    <string name="connect_presence_playing">Reproduciendo %1$s</string>
+    <string name="connect_presence_paused">En pausa</string>
+    <string name="connect_presence_offline">Sin conexión</string>
+    <string name="connect_presence_connect_again">Volver a conectar</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s ya no tiene este dispositivo. Vuelve a conectar con un código nuevo.</string>
     <string name="connect_device_plays_music">Reproduce música</string>
     <string name="connect_device_remote">Control remoto</string>
     <string name="connect_post_title">%1$s está conectado</string>
