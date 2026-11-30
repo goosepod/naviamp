@@ -1,5 +1,17 @@
 package app.naviamp.domain.audio
 
+import app.naviamp.audiotags.AudioByteSource
+import app.naviamp.audiotags.asAudioByteSource
+import app.naviamp.audiotags.readAudioFileTags
+import app.naviamp.audiotags.testing.AudioTagFixtures
+import app.naviamp.audiotags.testing.Bytes
+import app.naviamp.audiotags.testing.SegmentedSource
+import app.naviamp.audiotags.testing.id3Frame
+import app.naviamp.audiotags.testing.id3Tag
+import app.naviamp.audiotags.testing.id3Text
+import app.naviamp.audiotags.testing.indexOfAscii
+import app.naviamp.audiotags.testing.inflatedMdat
+import app.naviamp.audiotags.testing.mpegXingFrame
 import app.naviamp.domain.*
 import app.naviamp.domain.provider.*
 import app.naviamp.domain.playback.emptyPlaybackAudioAssetRepository

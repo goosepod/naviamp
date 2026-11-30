@@ -1,5 +1,8 @@
 package app.naviamp.domain.audio
 
+import app.naviamp.audiotags.readAudioFileTags
+import app.naviamp.audiotags.SparseAudioBytes
+import app.naviamp.audiotags.AudioFileTags
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track

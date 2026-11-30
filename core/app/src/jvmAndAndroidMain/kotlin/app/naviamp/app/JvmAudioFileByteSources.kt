@@ -1,7 +1,7 @@
 package app.naviamp.app
 
-import app.naviamp.domain.audio.AudioFileByteSourceOpener
-import app.naviamp.domain.audio.CloseableAudioByteSource
+import app.naviamp.audiotags.CloseableAudioByteSource
+import app.naviamp.audiotags.AudioFileByteSourceOpener
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files

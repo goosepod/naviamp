@@ -1,4 +1,4 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
 private class Atom(val type: String, val start: Long, val headerLength: Int, val size: Long) {
     val bodyStart: Long get() = start + headerLength

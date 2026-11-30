@@ -2,8 +2,8 @@
 
 package app.naviamp.storage
 
-import app.naviamp.domain.audio.AudioFileByteSourceOpener
-import app.naviamp.domain.audio.CloseableAudioByteSource
+import app.naviamp.audiotags.AudioFileByteSourceOpener
+import app.naviamp.audiotags.CloseableAudioByteSource
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert

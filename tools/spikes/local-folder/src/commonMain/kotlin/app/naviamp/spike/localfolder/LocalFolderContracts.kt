@@ -1,6 +1,6 @@
 package app.naviamp.spike.localfolder
 
-import app.naviamp.domain.audio.CloseableAudioByteSource
+import app.naviamp.audiotags.CloseableAudioByteSource
 
 /**
  * A persisted, host-issued folder grant. Core stores [token] verbatim and never parses it: it is a

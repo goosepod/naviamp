@@ -1,6 +1,6 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags.testing
 
-internal class Bytes {
+class Bytes {
     private val out = mutableListOf<Byte>()
     val size: Int get() = out.size
     fun u8(value: Int) = apply { out += value.toByte() }
@@ -16,9 +16,9 @@ internal class Bytes {
     fun build(): ByteArray = out.toByteArray()
 }
 
-internal fun utf16le(text: String): ByteArray = Bytes().u8(0xFF).u8(0xFE).apply { text.forEach { u16le(it.code) } }.build()
+fun utf16le(text: String): ByteArray = Bytes().u8(0xFF).u8(0xFE).apply { text.forEach { u16le(it.code) } }.build()
 
-internal fun id3Frame(version: Int, id: String, body: ByteArray): ByteArray = Bytes().ascii(id).apply {
+fun id3Frame(version: Int, id: String, body: ByteArray): ByteArray = Bytes().ascii(id).apply {
     when (version) {
         2 -> u24be(body.size)
         3 -> u32be(body.size.toLong()).u16be(0)
@@ -26,20 +26,20 @@ internal fun id3Frame(version: Int, id: String, body: ByteArray): ByteArray = By
     }
 }.bytes(body).build()
 
-internal fun id3Text(text: String, encoding: Int = 3): ByteArray = Bytes().u8(encoding).bytes(
+fun id3Text(text: String, encoding: Int = 3): ByteArray = Bytes().u8(encoding).bytes(
     when (encoding) { 0 -> text.encodeToByteArray(); 1 -> utf16le(text); else -> text.encodeToByteArray() },
 ).build()
 
-internal fun id3Tag(version: Int, frames: List<ByteArray>, padding: Int = 64): ByteArray {
+fun id3Tag(version: Int, frames: List<ByteArray>, padding: Int = 64): ByteArray {
     val body = Bytes().apply { frames.forEach(::bytes) }.zeros(padding).build()
     return Bytes().ascii("ID3").u8(version).u8(0).u8(0).syncSafe(body.size).bytes(body).build()
 }
 
 /** One MPEG-1 Layer III 128 kbps 44.1 kHz frame carrying a Xing header with [frames] frames. */
-internal fun mpegXingFrame(frames: Long): ByteArray =
+fun mpegXingFrame(frames: Long): ByteArray =
     Bytes().u8(0xFF).u8(0xFB).u8(0x90).u8(0x64).zeros(32).ascii("Xing").u32be(1).u32be(frames).zeros(417 - 48).build()
 
-internal fun apeTag(items: List<Pair<String, String>>): ByteArray {
+fun apeTag(items: List<Pair<String, String>>): ByteArray {
     val body = Bytes().apply {
         items.forEach { (key, value) ->
             val bytes = value.encodeToByteArray()
@@ -50,11 +50,11 @@ internal fun apeTag(items: List<Pair<String, String>>): ByteArray {
         .u32le(0).zeros(8).build()
 }
 
-internal fun mp4Atom(type: String, vararg children: ByteArray): ByteArray {
+fun mp4Atom(type: String, vararg children: ByteArray): ByteArray {
     val body = Bytes().apply { children.forEach(::bytes) }.build()
     return Bytes().u32be(8L + body.size).bytes(ByteArray(4) { type[it].code.toByte() }).bytes(body).build()
 }
 
-internal fun mp4Data(kind: Int, payload: ByteArray) = mp4Atom("data", Bytes().u32be(kind.toLong()).u32be(0).bytes(payload).build())
-internal fun mp4Text(type: String, text: String) = mp4Atom(type, mp4Data(1, text.encodeToByteArray()))
-internal fun mp4FullBox(type: String, body: ByteArray) = mp4Atom(type, Bytes().u32be(0).bytes(body).build())
+fun mp4Data(kind: Int, payload: ByteArray) = mp4Atom("data", Bytes().u32be(kind.toLong()).u32be(0).bytes(payload).build())
+fun mp4Text(type: String, text: String) = mp4Atom(type, mp4Data(1, text.encodeToByteArray()))
+fun mp4FullBox(type: String, body: ByteArray) = mp4Atom(type, Bytes().u32be(0).bytes(body).build())

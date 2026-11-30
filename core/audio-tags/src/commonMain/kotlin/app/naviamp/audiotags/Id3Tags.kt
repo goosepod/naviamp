@@ -1,4 +1,4 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
 internal class Id3v2Result(val read: ContainerRead, val endOffset: Long, val lengthMillis: Long?)
 

@@ -1,4 +1,4 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
 internal class ApeTagResult(val read: ContainerRead, val startOffset: Long)
 

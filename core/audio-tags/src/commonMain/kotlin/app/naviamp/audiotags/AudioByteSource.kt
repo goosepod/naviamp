@@ -1,4 +1,4 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
 /**
  * Positional, blocking reads over the bytes of one audio file. Hosts back it with `pread` on a
@@ -22,7 +22,7 @@ interface AudioByteSource {
 /** A byte source that owns a native resource, such as an open file descriptor. */
 interface CloseableAudioByteSource : AudioByteSource, AutoCloseable
 
-/** The narrow host effect: opens a local audio file for positional reads, or returns null. */
+/** Opens a local audio file by path for positional reads, or returns null when it cannot. */
 fun interface AudioFileByteSourceOpener {
     fun open(path: String): CloseableAudioByteSource?
 }

@@ -1,7 +1,7 @@
 package app.naviamp.bootstrap
 
 import app.cash.sqldelight.db.SqlDriver
-import app.naviamp.domain.audio.AudioFileByteSourceOpener
+import app.naviamp.audiotags.AudioFileByteSourceOpener
 import app.naviamp.domain.bass.BassAudioBackend
 import app.naviamp.domain.bass.BassStreamHandle
 import app.naviamp.domain.cache.AudioByteStore

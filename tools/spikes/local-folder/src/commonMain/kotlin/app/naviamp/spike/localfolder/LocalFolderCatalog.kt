@@ -6,7 +6,9 @@ import app.naviamp.domain.AudioInfo
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.PlaybackRandomAccessSource
-import app.naviamp.domain.audio.AudioFileTags
+import app.naviamp.audiotags.AudioFileTags
+import app.naviamp.domain.audio.audioInfo
+import app.naviamp.domain.audio.replayGainFromAudioTags
 
 private const val UnknownArtist = "Unknown Artist"
 
@@ -39,7 +41,7 @@ fun localFolderTrack(sourceId: String, file: ScannedFile, tags: AudioFileTags?, 
             bitDepth = tags?.audioInfo?.bitDepth,
             samplingRateHz = tags?.audioInfo?.samplingRateHz,
         ),
-        replayGain = tags?.replayGain,
+        replayGain = tags?.let { replayGainFromAudioTags(it.tags) },
         genres = tags?.genres.orEmpty(),
         musicFolderId = folder.ifEmpty { null },
         discNumber = tags?.discNumber,

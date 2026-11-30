@@ -87,7 +87,7 @@ The host also supplies a folder picker that returns a `FolderGrant`. All of thes
 - **Enumeration** (`FolderTreeAccess.scan`): an iterative walk with deterministic ordering. It
   filters by extension, skips hidden entries, honors `.nomedia` and checks for cancellation. Each
   directory that fails to list is recorded, and a scan with any failure is marked incomplete.
-- **Tag reading** (`readAudioFileTags(AudioByteSource)` in `app.naviamp.domain.audio`, #699): detects the container from its content, not its
+- **Tag reading** (`readAudioFileTags(AudioByteSource)` in the `core:audio-tags` module, #699): detects the container from its content, not its
   extension, and reads through a three-slot, 32 KiB read cache. Artwork is recorded as an offset,
   length and MIME type and read lazily.
 - **Change detection** (`planRescan`): compares the previous index with the new listing by relative
@@ -218,7 +218,7 @@ paths longer than 260 characters, and non-ASCII names.
 ## Tag reading: chosen approach and measurements
 
 **Decision: one common Kotlin reader for every platform, over `LocalByteSource`.** #699 implemented
-it as `readAudioFileTags` over `AudioByteSource` in `app.naviamp.domain.audio`; `LocalByteSource` now
+it as `readAudioFileTags` over `AudioByteSource` in the standalone `core:audio-tags` module; `LocalByteSource` now
 extends that contract and the spike no longer has its own reader. It replaces the
 fixed-prefix input of `AudioTagParser` with positional reads and adds the formats needed for indexing.
 BASS tag functions are not used: they need an open decoder stream per file and lack ReplayGain parsing
@@ -243,7 +243,7 @@ muxer headers. It writes a manifest of the expected tags.
   that support ReplayGain carry track gain and peak. Some titles contain Latin-1 and CJK characters.
 - Monkey's Audio, ID3v2.2, ID3v1, mp3gain-style APEv2 on MP3, MP4 freeform ReplayGain, FLAC with a
   leading ID3v2 tag, and UTF-16 frames are covered by unit fixtures (now `AudioFileTagsLayoutTest` in
-  `core:domain`, next to encoder-written regression fixtures), because ffmpeg
+  `core:audio-tags`, next to encoder-written regression fixtures), because ffmpeg
   cannot write them.
 
 ### Results

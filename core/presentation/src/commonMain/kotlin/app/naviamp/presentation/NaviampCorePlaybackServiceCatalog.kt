@@ -4,7 +4,7 @@ import app.naviamp.app.NaviampPlaybackSessionController
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.audio.AudioMetadataSidecarService
-import app.naviamp.domain.audio.AudioFileByteSourceOpener
+import app.naviamp.audiotags.AudioFileByteSourceOpener
 import app.naviamp.domain.audio.LocalAudioFileTagReader
 import app.naviamp.domain.cache.AudioWaveformStorageRepository
 import app.naviamp.domain.cache.LyricsOffsetRepository

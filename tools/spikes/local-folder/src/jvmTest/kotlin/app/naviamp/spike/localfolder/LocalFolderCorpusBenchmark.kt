@@ -1,8 +1,9 @@
 package app.naviamp.spike.localfolder
 
 import app.naviamp.domain.Track
-import app.naviamp.domain.audio.AudioFileTags
-import app.naviamp.domain.audio.readAudioFileTags
+import app.naviamp.audiotags.AudioFileTags
+import app.naviamp.audiotags.readAudioFileTags
+import app.naviamp.domain.audio.audioInfo
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.lang.management.MemoryType

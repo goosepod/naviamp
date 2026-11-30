@@ -1,5 +1,15 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
+import app.naviamp.audiotags.testing.Bytes
+import app.naviamp.audiotags.testing.apeTag
+import app.naviamp.audiotags.testing.id3Frame
+import app.naviamp.audiotags.testing.id3Tag
+import app.naviamp.audiotags.testing.id3Text
+import app.naviamp.audiotags.testing.mp4Atom
+import app.naviamp.audiotags.testing.mp4Data
+import app.naviamp.audiotags.testing.mp4FullBox
+import app.naviamp.audiotags.testing.mp4Text
+import app.naviamp.audiotags.testing.mpegXingFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -36,7 +46,7 @@ class AudioFileTagsLayoutTest {
         assertEquals(listOf("Rock"), tags.genres)
         assertEquals(-6.5, tags.replayGain?.trackGainDb)
         assertEquals(100L * 1152 * 1000 / 44100, tags.durationMillis)
-        assertEquals(44100, tags.audioInfo?.samplingRateHz)
+        assertEquals(44100, tags.properties?.sampleRateHz)
         val artwork = requireNotNull(tags.artwork)
         assertEquals(cover.size.toLong(), artwork.length)
         assertEquals(cover.toList(), file.copyOfRange(artwork.offset.toInt(), (artwork.offset + artwork.length).toInt()).toList())
@@ -116,9 +126,9 @@ class AudioFileTagsLayoutTest {
         assertEquals(AudioContainer.Flac, tags.container)
         assertEquals("Native", tags.title)
         assertEquals(listOf("Flac"), tags.artists)
-        assertEquals(44100, tags.audioInfo?.samplingRateHz)
+        assertEquals(44100, tags.properties?.sampleRateHz)
         assertEquals(2, tags.channels)
-        assertEquals(16, tags.audioInfo?.bitDepth)
+        assertEquals(16, tags.properties?.bitDepth)
     }
 
     @Test
@@ -140,7 +150,7 @@ class AudioFileTagsLayoutTest {
         val read = read(file)
         assertEquals(AudioContainer.OggOpus, read.container)
         assertEquals("Muxed Opus", read.title)
-        assertEquals(44100, read.audioInfo?.samplingRateHz)
+        assertEquals(44100, read.properties?.sampleRateHz)
         assertEquals(AudioContainer.OggOpus, detectAudioContainer(file.asAudioByteSource()))
     }
 
@@ -156,7 +166,7 @@ class AudioFileTagsLayoutTest {
         val footer = Bytes().ascii("APETAGEX").u32le(2000).u32le(items.size + 32L).u32le(2).u32le(0).zeros(8).build()
         val file = mpegXingFrame(10) + items + footer
         val tags = read(file)
-        assertEquals("After the cover", tags.lyrics?.lines?.single()?.text)
+        assertEquals("[00:01.00]After the cover", tags.lyricsText)
         assertEquals("image/jpeg", tags.artwork?.mimeType)
         assertEquals(cover.toLong(), tags.artwork?.length)
         assertTrue(tags.cost.bytesRead < 200 * 1024, "read ${tags.cost.bytesRead} bytes")

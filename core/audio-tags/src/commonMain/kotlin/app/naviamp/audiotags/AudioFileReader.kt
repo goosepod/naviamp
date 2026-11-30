@@ -1,10 +1,6 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
-import app.naviamp.domain.AudioInfo
-import app.naviamp.domain.Lyrics
-import app.naviamp.domain.ReplayGain
-
-/** Audio containers the shared reader recognizes from their content, never from a file name. */
+/** Audio containers the reader recognizes from their content, never from a file name. */
 enum class AudioContainer(val codecName: String, val contentType: String) {
     Mp3("MP3", "audio/mpeg"),
     Flac("FLAC", "audio/flac"),
@@ -34,11 +30,20 @@ enum class AudioArtworkEncoding {
     Id3Unsynchronized,
 }
 
+/** Properties of the file itself, which may differ from a transcoded stream. */
+data class AudioFileProperties(
+    val codec: String?,
+    val contentType: String,
+    val sampleRateHz: Int?,
+    /** Only reported for lossless codecs; lossy encoders store no meaningful bit depth. */
+    val bitDepth: Int?,
+)
+
 /** How much a read cost, for I/O budgets and diagnostics. */
 data class AudioReadCost(val nativeReads: Int, val bytesRead: Long)
 
 /**
- * Everything the shared reader found in one audio file.
+ * Everything the reader found in one audio file.
  *
  * [complete] is false when the reader needed bytes the source could not supply, for example while
  * a stream is still arriving or when only a prefix was fetched. [missing] names the first such range
@@ -49,8 +54,7 @@ class AudioFileTags internal constructor(
     val container: AudioContainer?,
     /** Display-ready tags, merged by key and in a stable order. */
     val tags: List<AudioTag>,
-    /** File properties; the bit depth is only reported for lossless codecs. */
-    val audioInfo: AudioInfo?,
+    val properties: AudioFileProperties?,
     val durationMillis: Long?,
     val channels: Int?,
     val artwork: AudioArtworkLocation?,
@@ -71,8 +75,10 @@ class AudioFileTags internal constructor(
     val discTotal: Int? get() = numberPair("discnumber", "disc").second ?: first("disctotal", "totaldiscs")?.toIntOrNull()
     val year: Int? get() = first("date", "year", "originaldate", "originalyear")?.trim()?.take(4)?.toIntOrNull()?.takeIf { it in 1..9999 }
     val genres: List<String> get() = all("genre")
-    val replayGain: ReplayGain? get() = replayGainFromAudioTags(tags)
-    val lyrics: Lyrics? get() = lyricsFromAudioTags(tags)
+    val replayGain: AudioTagReplayGain? get() = replayGainFromTags(tags)
+
+    /** The first embedded lyrics value, unparsed (it may be plain text or LRC). */
+    val lyricsText: String? get() = first("lyrics", "unsyncedlyrics", "unsynchronizedlyrics", "lyric", "syncedlyrics", "synchronizedlyrics")
 
     private fun all(vararg keys: String): List<String> =
         fields.filter { it.key.normalizedTagKey() in keys }.map { it.value }.distinct()
@@ -86,7 +92,7 @@ class AudioFileTags internal constructor(
     }
 
     override fun toString(): String =
-        "AudioFileTags(container=$container, complete=$complete, missing=$missing, tags=$tags, audioInfo=$audioInfo)"
+        "AudioFileTags(container=$container, complete=$complete, missing=$missing, tags=$tags, properties=$properties)"
 }
 
 /**
@@ -160,19 +166,18 @@ internal class ContainerRead(
             val value = tag.value.trim().trimEnd('\u0000')
             if (key.isBlank() || value.isBlank()) null else AudioTag(key, value)
         }
-        val info = container?.let {
-            AudioInfo(
+        val properties = container?.let {
+            AudioFileProperties(
                 codec = codec,
-                bitrateKbps = null,
                 contentType = it.contentType,
+                sampleRateHz = sampleRateHz?.takeIf { rate -> rate > 0 },
                 bitDepth = bitsPerSample?.takeIf { lossless && it > 0 },
-                samplingRateHz = sampleRateHz?.takeIf { rate -> rate > 0 },
             )
         }
         return AudioFileTags(
             container = container,
             tags = normalized.groupedForDisplay(),
-            audioInfo = info,
+            properties = properties,
             durationMillis = durationMillis?.takeIf { it > 0 },
             channels = channels?.takeIf { it > 0 },
             artwork = artwork,

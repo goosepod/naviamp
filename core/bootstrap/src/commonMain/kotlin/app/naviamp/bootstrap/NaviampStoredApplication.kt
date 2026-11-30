@@ -42,7 +42,7 @@ import app.naviamp.storage.StorageObjectByteStore
 import app.naviamp.ui.NaviampStorageLocationUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import app.naviamp.domain.audio.AudioFileByteSourceOpener
+import app.naviamp.audiotags.AudioFileByteSourceOpener
 import app.naviamp.domain.bass.BassAudioBackend
 import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.network.SharedHttpClient

@@ -1,8 +1,8 @@
 package app.naviamp.spike.localfolder
 
 import app.naviamp.domain.playback.BassFileCallbacks
-import app.naviamp.domain.audio.asAudioByteSource
-import app.naviamp.domain.audio.readAudioFileTags
+import app.naviamp.audiotags.asAudioByteSource
+import app.naviamp.audiotags.readAudioFileTags
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals

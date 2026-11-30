@@ -1,4 +1,4 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
 private const val MaxCommentBytes = 16 * 1024 * 1024
 

@@ -1,6 +1,6 @@
-package app.naviamp.domain.audio
+package app.naviamp.audiotags
 
-import app.naviamp.domain.LyricsSource
+import app.naviamp.audiotags.testing.AudioTagFixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -25,10 +25,7 @@ class AudioFileTagFixturesTest {
     }
 
     private fun AudioFileTags.assertLyricsAndReplayGain() {
-        val lyrics = assertNotNull(lyrics, "lyrics in $tags")
-        assertEquals(LyricsSource.Embedded, lyrics.source)
-        assertEquals(listOf("First fixture line", "Second fixture line"), lyrics.lines.map { it.text })
-        assertEquals(listOf(500L, 1250L), lyrics.lines.map { it.startMillis })
+        assertEquals("[00:00.50]First fixture line\n[00:01.25]Second fixture line", lyricsText, "lyrics in $tags")
         val gain = assertNotNull(replayGain, "ReplayGain in $tags")
         assertEquals(-6.5, gain.trackGainDb)
         assertEquals(0.912345, gain.trackPeak)
@@ -43,8 +40,8 @@ class AudioFileTagFixturesTest {
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
         assertEquals(listOf("Fixture Genre"), tags.genres)
-        assertEquals(44100, tags.audioInfo?.samplingRateHz)
-        assertNull(tags.audioInfo?.bitDepth, "lossy files have no bit depth")
+        assertEquals(44100, tags.properties?.sampleRateHz)
+        assertNull(tags.properties?.bitDepth, "lossy files have no bit depth")
         assertEquals("image/png", tags.artwork?.mimeType)
         assertPng(AudioTagFixtures.mp3Id3v24, assertNotNull(tags.artwork))
     }
@@ -85,9 +82,9 @@ class AudioFileTagFixturesTest {
         assertEquals(AudioContainer.Flac, tags.container)
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
-        assertEquals(44100, tags.audioInfo?.samplingRateHz)
-        assertEquals(16, tags.audioInfo?.bitDepth)
-        assertEquals("FLAC", tags.audioInfo?.codec)
+        assertEquals(44100, tags.properties?.sampleRateHz)
+        assertEquals(16, tags.properties?.bitDepth)
+        assertEquals("FLAC", tags.properties?.codec)
         assertEquals(100L, tags.durationMillis)
         assertPng(AudioTagFixtures.flac, assertNotNull(tags.artwork))
     }
@@ -98,8 +95,8 @@ class AudioFileTagFixturesTest {
         assertEquals(AudioContainer.OggVorbis, tags.container)
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
-        assertEquals(44100, tags.audioInfo?.samplingRateHz)
-        assertNull(tags.audioInfo?.bitDepth)
+        assertEquals(44100, tags.properties?.sampleRateHz)
+        assertNull(tags.properties?.bitDepth)
         assertTrue((tags.durationMillis ?: 0) in 90L..110L, "duration ${tags.durationMillis}")
     }
 
@@ -109,8 +106,8 @@ class AudioFileTagFixturesTest {
         assertEquals(AudioContainer.OggOpus, tags.container)
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
-        assertEquals("Opus", tags.audioInfo?.codec)
-        assertEquals(48000, tags.audioInfo?.samplingRateHz)
+        assertEquals("Opus", tags.properties?.codec)
+        assertEquals(48000, tags.properties?.sampleRateHz)
         assertTrue((tags.durationMillis ?: 0) in 90L..110L, "duration ${tags.durationMillis}")
     }
 
@@ -120,10 +117,10 @@ class AudioFileTagFixturesTest {
         assertEquals(AudioContainer.Mp4, tags.container)
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
-        assertEquals("AAC", tags.audioInfo?.codec)
-        assertEquals("audio/mp4", tags.audioInfo?.contentType)
-        assertEquals(44100, tags.audioInfo?.samplingRateHz)
-        assertNull(tags.audioInfo?.bitDepth)
+        assertEquals("AAC", tags.properties?.codec)
+        assertEquals("audio/mp4", tags.properties?.contentType)
+        assertEquals(44100, tags.properties?.sampleRateHz)
+        assertNull(tags.properties?.bitDepth)
         assertPng(AudioTagFixtures.m4aAac, assertNotNull(tags.artwork))
     }
 
@@ -133,9 +130,9 @@ class AudioFileTagFixturesTest {
         assertEquals(AudioContainer.Mp4, tags.container)
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
-        assertEquals("ALAC", tags.audioInfo?.codec)
-        assertEquals(24, tags.audioInfo?.bitDepth)
-        assertEquals(96000, tags.audioInfo?.samplingRateHz)
+        assertEquals("ALAC", tags.properties?.codec)
+        assertEquals(24, tags.properties?.bitDepth)
+        assertEquals(96000, tags.properties?.sampleRateHz)
         assertEquals(1, tags.channels)
         assertPng(AudioTagFixtures.m4aAlac, assertNotNull(tags.artwork))
     }
@@ -146,8 +143,8 @@ class AudioFileTagFixturesTest {
         assertEquals(AudioContainer.WavPack, tags.container)
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
-        assertEquals(48000, tags.audioInfo?.samplingRateHz)
-        assertEquals(16, tags.audioInfo?.bitDepth)
+        assertEquals(48000, tags.properties?.sampleRateHz)
+        assertEquals(16, tags.properties?.bitDepth)
         assertEquals(1, tags.channels)
         assertEquals(100L, tags.durationMillis)
     }
@@ -159,8 +156,8 @@ class AudioFileTagFixturesTest {
         assertEquals(AudioContainer.MonkeysAudio, tags.container)
         tags.assertCommonTags()
         tags.assertLyricsAndReplayGain()
-        assertEquals(44100, tags.audioInfo?.samplingRateHz)
-        assertEquals(16, tags.audioInfo?.bitDepth)
+        assertEquals(44100, tags.properties?.sampleRateHz)
+        assertEquals(16, tags.properties?.bitDepth)
         assertEquals(100L, tags.durationMillis)
     }
 
