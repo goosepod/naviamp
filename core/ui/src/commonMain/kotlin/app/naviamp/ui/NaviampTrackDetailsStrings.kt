@@ -18,9 +18,17 @@ internal fun List<NaviampDetailSectionUi>.localizedTrackDetailSections(): List<N
         rows = section.rows.map { (label, value) ->
             if (embeddedTags && label != TrackDetailStatus) label to value
             else (TrackDetailText[label]?.let { stringResource(it) } ?: label) to
-                (TrackDetailValueText[value]?.let { stringResource(it) } ?: value)
+                (replayGainValueLabel(label, value)?.resolve()
+                    ?: TrackDetailValueText[value]?.let { stringResource(it) } ?: value)
         },
     )
+}
+
+/** The ReplayGain inspector's mode and source rows carry the domain names, which are worded only on those rows. */
+private fun replayGainValueLabel(label: String, value: String): NaviampLabel? = when (label) {
+    "Selected mode" -> app.naviamp.domain.playback.ReplayGainMode.entries.firstOrNull { it.displayName == value }?.label()
+    "Source" -> app.naviamp.domain.playback.ReplayGainSource.entries.firstOrNull { it.displayName == value }?.label()
+    else -> null
 }
 
 internal const val TrackDetailSectionEmbeddedTags = "Embedded tags"

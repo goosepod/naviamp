@@ -1125,4 +1125,80 @@
     <string name="external_browse_recent_albums_subtitle">最近播放的专辑</string>
     <string name="external_browse_now_playing_subtitle">当前播放</string>
     <string name="external_playback_channel_description">播放控制</string>
+    <string name="downloads_status_connection_required">连接到 Navidrome 以使用下载功能。</string>
+    <string name="downloads_status_up_to_date">下载已是最新。</string>
+    <string name="downloads_status_no_tracks">没有可下载的曲目。</string>
+    <string name="downloads_status_collection_up_to_date">%1$s 已是最新。</string>
+    <string name="downloads_status_stopped_keeping">%1$s 将不再保持已下载。现有文件已保留。</string>
+    <string name="downloads_status_keep_failed">无法保持 %1$s 已下载。</string>
+    <string name="downloads_status_collection_refresh_failed">无法刷新 %1$s。</string>
+    <string name="downloads_status_refresh_failed">无法刷新下载。</string>
+    <string name="downloads_status_download_failed">无法下载 %1$s。</string>
+    <string name="downloads_status_track_unavailable">已下载的曲目不再可用。</string>
+    <string name="downloads_status_added_to_playlist">已将 %1$s 添加到播放列表。</string>
+    <string name="downloads_status_add_to_playlist_failed">无法将曲目添加到播放列表。</string>
+    <string name="downloads_status_create_playlist_failed">无法创建播放列表。</string>
+    <string name="downloads_status_removed">已从下载中移除 %1$s。</string>
+    <string name="downloads_status_remove_failed">无法移除已下载的曲目。</string>
+    <string name="downloads_status_delete_failed">无法删除下载。</string>
+    <string name="downloads_status_job_unavailable">下载任务不再可用。</string>
+    <string name="downloads_status_job_cannot_retry">无法重试下载任务。</string>
+    <string name="downloads_status_mobile_data_disabled">已禁用通过移动数据下载。</string>
+    <string name="downloads_status_empty">%1$s 未返回任何曲目。</string>
+    <string name="downloads_status_starting">正在下载 %1$s...</string>
+    <string name="downloads_status_progress">正在下载 %1$s (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">已下载 %1$s。</string>
+    <string name="downloads_status_storage_limit">已超出下载存储上限。</string>
+    <string name="downloads_collection_favorites">收藏</string>
+    <string name="downloads_collection_saved">你的下载</string>
+    <string name="downloads_job_keeping">正在保持 %1$s 已下载</string>
+    <string name="home_navibeat_still_learning">仍在了解你的口味</string>
+    <string name="home_navibeat_updated_today">今天更新</string>
+    <string name="home_navibeat_updated_yesterday">昨天更新</string>
+    <string name="home_navibeat_updated_on">更新于 %1$s</string>
+    <string name="sleep_timer_sleep_in">%1$s 后睡眠</string>
+    <string name="sleep_timer_minutes_seconds">%1$d分%2$s秒</string>
+    <string name="sleep_timer_seconds">%1$d秒</string>
+    <string name="sleep_timer_after_track">播放完曲目后睡眠</string>
+    <string name="sleep_timer_after_album">播放完专辑后睡眠</string>
+    <string name="sleep_timer_after_queue">播放完队列后睡眠</string>
+    <string name="replay_gain_source_provider">提供方元数据</string>
+    <string name="replay_gain_source_local_tags">本地文件标签</string>
+    <string name="now_playing_sonic_tab">声音</string>
+    <string name="now_playing_sonic_empty">尚未加载声音匹配。</string>
+    <string name="now_playing_related_tab">相关</string>
+    <string name="now_playing_related_empty">尚未加载相关曲目。</string>
+    <string name="now_playing_match_percent">%1$d% 匹配</string>
+    <string name="media_internet_radio">网络电台</string>
+    <string name="media_in_library">在媒体库中</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="other">已移除 %1$d 个缺失的下载。</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="other">已删除 %1$d 个下载。</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="other">已下载 %1$s（%2$d 首曲目）。</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="other">%1$d 张专辑</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="other">%1$d 秒</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="other">%1$d 级</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="other">%1$d 个受信任</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="other">%1$d 首曲目</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="other">%1$d 个发行作品</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="other">%1$d 项</item>
+    </plurals>
 </resources>

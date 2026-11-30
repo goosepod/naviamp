@@ -1128,4 +1128,90 @@
     <string name="external_browse_recent_albums_subtitle">हाल ही में चलाए गए एल्बम</string>
     <string name="external_browse_now_playing_subtitle">वर्तमान प्लेबैक</string>
     <string name="external_playback_channel_description">प्लेबैक नियंत्रण</string>
+    <string name="downloads_status_connection_required">डाउनलोड का उपयोग करने के लिए Navidrome से कनेक्ट करें।</string>
+    <string name="downloads_status_up_to_date">डाउनलोड अप टू डेट हैं।</string>
+    <string name="downloads_status_no_tracks">डाउनलोड करने के लिए कोई ट्रैक नहीं।</string>
+    <string name="downloads_status_collection_up_to_date">%1$s अप टू डेट है।</string>
+    <string name="downloads_status_stopped_keeping">%1$s अब डाउनलोड नहीं रखा जाएगा। मौजूदा फ़ाइलें रखी गईं।</string>
+    <string name="downloads_status_keep_failed">%1$s को डाउनलोड नहीं रखा जा सका।</string>
+    <string name="downloads_status_collection_refresh_failed">%1$s को रीफ़्रेश नहीं किया जा सका।</string>
+    <string name="downloads_status_refresh_failed">डाउनलोड रीफ़्रेश नहीं किए जा सके।</string>
+    <string name="downloads_status_download_failed">%1$s डाउनलोड नहीं किया जा सका।</string>
+    <string name="downloads_status_track_unavailable">डाउनलोड किया गया ट्रैक अब उपलब्ध नहीं है।</string>
+    <string name="downloads_status_added_to_playlist">%1$s को प्लेलिस्ट में जोड़ा गया।</string>
+    <string name="downloads_status_add_to_playlist_failed">ट्रैक को प्लेलिस्ट में नहीं जोड़ा जा सका।</string>
+    <string name="downloads_status_create_playlist_failed">प्लेलिस्ट नहीं बनाई जा सकी।</string>
+    <string name="downloads_status_removed">%1$s को डाउनलोड से हटाया गया।</string>
+    <string name="downloads_status_remove_failed">डाउनलोड किया गया ट्रैक नहीं हटाया जा सका।</string>
+    <string name="downloads_status_delete_failed">डाउनलोड नहीं हटाए जा सके।</string>
+    <string name="downloads_status_job_unavailable">डाउनलोड जॉब अब उपलब्ध नहीं है।</string>
+    <string name="downloads_status_job_cannot_retry">डाउनलोड जॉब को दोबारा नहीं चलाया जा सकता।</string>
+    <string name="downloads_status_mobile_data_disabled">मोबाइल डेटा पर डाउनलोड बंद हैं।</string>
+    <string name="downloads_status_empty">%1$s ने कोई ट्रैक नहीं लौटाया।</string>
+    <string name="downloads_status_starting">%1$s डाउनलोड हो रहा है...</string>
+    <string name="downloads_status_progress">%1$s डाउनलोड हो रहा है (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">%1$s डाउनलोड हो गया।</string>
+    <string name="downloads_status_storage_limit">डाउनलोड स्टोरेज सीमा पार हो गई।</string>
+    <string name="downloads_collection_favorites">पसंदीदा</string>
+    <string name="downloads_collection_saved">आपके डाउनलोड</string>
+    <string name="downloads_job_keeping">%1$s को डाउनलोड रखा जा रहा है</string>
+    <string name="home_navibeat_still_learning">अभी आपकी पसंद सीख रहा है</string>
+    <string name="home_navibeat_updated_today">आज अपडेट किया गया</string>
+    <string name="home_navibeat_updated_yesterday">कल अपडेट किया गया</string>
+    <string name="home_navibeat_updated_on">%1$s को अपडेट किया गया</string>
+    <string name="sleep_timer_sleep_in">%1$s में स्लीप</string>
+    <string name="sleep_timer_minutes_seconds">%1$d मि %2$s से</string>
+    <string name="sleep_timer_seconds">%1$d से</string>
+    <string name="sleep_timer_after_track">ट्रैक के बाद स्लीप</string>
+    <string name="sleep_timer_after_album">एल्बम के बाद स्लीप</string>
+    <string name="sleep_timer_after_queue">कतार के बाद स्लीप</string>
+    <string name="replay_gain_source_provider">प्रदाता मेटाडेटा</string>
+    <string name="replay_gain_source_local_tags">स्थानीय फ़ाइल टैग</string>
+    <string name="now_playing_sonic_tab">सोनिक</string>
+    <string name="now_playing_sonic_empty">सोनिक मिलान लोड नहीं हुए हैं।</string>
+    <string name="now_playing_related_tab">संबंधित</string>
+    <string name="now_playing_related_empty">संबंधित ट्रैक लोड नहीं हुए हैं।</string>
+    <string name="now_playing_match_percent">%1$d% मिलान</string>
+    <string name="media_internet_radio">इंटरनेट रेडियो</string>
+    <string name="media_in_library">लाइब्रेरी में</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">%1$d गुम डाउनलोड हटाया गया।</item>
+        <item quantity="other">%1$d गुम डाउनलोड हटाए गए।</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">%1$d डाउनलोड हटाया गया।</item>
+        <item quantity="other">%1$d डाउनलोड हटाए गए।</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">%1$s डाउनलोड हो गया (%2$d ट्रैक)।</item>
+        <item quantity="other">%1$s डाउनलोड हो गया (%2$d ट्रैक)।</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d एल्बम</item>
+        <item quantity="other">%1$d एल्बम</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="one">%1$d सेकंड</item>
+        <item quantity="other">%1$d सेकंड</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="one">%1$d चरण</item>
+        <item quantity="other">%1$d चरण</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="one">%1$d विश्वसनीय</item>
+        <item quantity="other">%1$d विश्वसनीय</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="one">%1$d ट्रैक</item>
+        <item quantity="other">%1$d ट्रैक</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="one">%1$d रिलीज़</item>
+        <item quantity="other">%1$d रिलीज़</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="one">%1$d आइटम</item>
+        <item quantity="other">%1$d आइटम</item>
+    </plurals>
 </resources>

@@ -292,8 +292,8 @@ data class SharedMediaItemUi(
     val canFavorite: Boolean = false,
     /** Present only while this item is shown from its saved offline copy. */
     val offlineAvailability: NaviampOfflineAvailabilityUi? = null,
-    /** Translated subtitle, such as "Artist", shown instead of [subtitle] when set. */
-    val subtitleResource: StringResource? = null,
+    /** Subtitle in the selected language, such as "Artist" or a track count, shown instead of [subtitle] when set. */
+    val subtitleLabel: NaviampLabel? = null,
 )
 
 data class NaviampOfflineAvailabilityUi(val availableCount: Int, val totalCount: Int)
@@ -329,6 +329,8 @@ data class SharedAlbumDiscSectionUi(
 data class NaviampDownloadJobUi(
     val id: String,
     val label: String,
+    /** The kind of collection the job keeps downloaded, when it is one. */
+    val keptCollectionKind: app.naviamp.domain.cache.KeepDownloadedCollectionKind? = null,
     val status: app.naviamp.domain.cache.DownloadJobStatus,
     val completedCount: Int,
     val totalCount: Int,
@@ -343,7 +345,7 @@ data class NaviampDownloadJobUi(
 
 data class NaviampDownloadsScreenUi(
     val downloads: List<NaviampDownloadedTrackUi> = emptyList(),
-    val status: String? = null,
+    val status: NaviampDownloadsStatus? = null,
     val jobs: List<NaviampDownloadJobUi> = emptyList(),
     val downloadBytes: Long = 0L,
     val maxDownloadBytes: Long = 0L,
@@ -457,7 +459,6 @@ data class SharedArtistDetailUi(
     val appearanceLoadFailed: Boolean = false,
     val appearancesTruncated: Boolean = false,
     val sourceContextLabel: String = "",
-    val localLibraryLabel: String = "",
     val biography: String? = null,
     val popularTracks: List<SharedTrackRowUi> = emptyList(),
     val popularTracksVisible: Boolean = true,
@@ -540,7 +541,6 @@ data class SharedAlbumSectionUi(
 data class SharedSimilarArtistUi(
     val id: String,
     val title: String,
-    val subtitle: String,
     val imageUrl: String? = null,
     val localArtistId: String? = null,
     val externalUrl: String? = null,
@@ -676,7 +676,7 @@ data class SharedNavibeatMixUi(
     val playlist: SharedMediaItemUi,
     val kind: String,
     val description: String,
-    val statusLabel: String,
+    val statusLabel: NaviampLabel,
 )
 
 enum class SharedHomeCollectionArtwork {
@@ -706,6 +706,9 @@ data class SharedHomeCollectionItemUi(
     val mediaKind: SharedMediaItemKind,
     val title: String = mediaItem.title,
     val subtitle: String = mediaItem.subtitle,
+    /** Title and subtitle in the selected language, shown instead of [title] and [subtitle] when set. */
+    val titleLabel: NaviampLabel? = null,
+    val subtitleLabel: NaviampLabel? = mediaItem.subtitleLabel,
     val artwork: SharedHomeCollectionArtwork = SharedHomeCollectionArtwork.CoverArt,
     val artworkKey: String? = null,
     val action: SharedHomeCollectionItemAction,
@@ -1277,7 +1280,8 @@ enum class SharedSonicMixBiasUi(val label: String) {
 data class SharedGenreMixItemUi(
     val id: String,
     val title: String,
-    val subtitle: String = "",
+    val albumCount: Int? = null,
+    val trackCount: Int? = null,
 )
 
 data class SharedGenreMixTreeRowUi(
@@ -1318,6 +1322,10 @@ data class NowPlayingUi(
     val albumId: String? = null,
     val title: String,
     val subtitle: String,
+    /** The artist line in the selected language, such as "Internet radio", shown instead of [subtitle] when set. */
+    val subtitleLabel: NaviampLabel? = null,
+    /** No track is queued; the UI shows its placeholders in place of [title] and [subtitle]. */
+    val queueEmpty: Boolean = false,
     val artistCredits: List<SharedArtistCreditUi> = emptyList(),
     val stateLabel: String,
     val queueContext: NowPlayingQueueContextUi? = null,
@@ -1383,8 +1391,8 @@ data class NowPlayingUi(
     val backTo: List<NaviampNowPlayingItemUi> = emptyList(),
     val upNext: List<NaviampNowPlayingItemUi> = emptyList(),
     val related: List<NaviampNowPlayingItemUi> = emptyList(),
-    val relatedTabLabel: String = "RELATED",
-    val relatedEmptyLabel: String = "Related tracks are not loaded.",
+    val relatedTabLabel: NaviampLabel = naviampLabel(Res.string.now_playing_related_tab),
+    val relatedEmptyLabel: NaviampLabel = naviampLabel(Res.string.now_playing_related_empty),
     val radioStations: List<NaviampNowPlayingItemUi> = emptyList(),
     val radioDjs: List<RadioDjPreset> = emptyList(),
     val activeRadioDjId: String? = null,
@@ -1423,7 +1431,7 @@ data class NaviampCastOutputUi(
 
 data class NaviampSleepTimerUi(
     val active: Boolean = false,
-    val label: String = "Sleep timer",
+    val label: NaviampLabel = naviampLabel(Res.string.action_sleep_timer),
 )
 
 data class NaviampConnectionCapabilitiesUi(
@@ -1702,7 +1710,7 @@ data class NaviampDetailSectionUi(
 data class NaviampPlaylistChoiceUi(
     val id: String,
     val name: String,
-    val subtitle: String = "",
+    val trackCount: Int? = null,
 )
 
 enum class SharedRoute(val label: StringResource, val icon: ImageVector) {

@@ -1983,9 +1983,9 @@ fun NaviampDownloadsContent(
                 )
             }
         }
-        screen.status?.takeIf { it.isNotBlank() }?.let { message ->
+        screen.status?.let { status ->
             item {
-                Text(message, color = colors.secondaryText, fontSize = 12.sp)
+                Text(status.label.resolve(), color = colors.secondaryText, fontSize = 12.sp)
             }
         }
         if (downloads.isEmpty()) {
@@ -2122,7 +2122,7 @@ internal fun DownloadJobCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(job.label, color = colors.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(downloadJobTitle(job), color = colors.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(downloadJobStatusText(job), color = colors.secondaryText, fontSize = 11.sp)
             }
             val jobActionColors = ButtonDefaults.textButtonColors(
@@ -2148,7 +2148,7 @@ internal fun DownloadJobCard(
         job.failedTrackTitle?.let { title ->
             Text(
                 stringResource(Res.string.downloads_job_item_failed, title,
-                    job.failureMessage ?: stringResource(Res.string.downloads_job_download_failed)),
+                    downloadFailureText(job.failureMessage)),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
             )

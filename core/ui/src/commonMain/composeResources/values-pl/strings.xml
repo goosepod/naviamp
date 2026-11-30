@@ -1231,4 +1231,110 @@
     <string name="external_browse_recent_albums_subtitle">Ostatnio odtwarzane albumy</string>
     <string name="external_browse_now_playing_subtitle">Bieżące odtwarzanie</string>
     <string name="external_playback_channel_description">Sterowanie odtwarzaniem</string>
+    <string name="downloads_status_connection_required">Połącz się z Navidrome, aby korzystać z pobranych.</string>
+    <string name="downloads_status_up_to_date">Pobrane są aktualne.</string>
+    <string name="downloads_status_no_tracks">Brak utworów do pobrania.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s: wszystko aktualne.</string>
+    <string name="downloads_status_stopped_keeping">Przestano zachowywać pobrane: %1$s. Istniejące pliki zostały zachowane.</string>
+    <string name="downloads_status_keep_failed">Nie udało się zachować pobranych: %1$s.</string>
+    <string name="downloads_status_collection_refresh_failed">Nie udało się odświeżyć: %1$s.</string>
+    <string name="downloads_status_refresh_failed">Nie udało się odświeżyć pobranych.</string>
+    <string name="downloads_status_download_failed">Nie udało się pobrać: %1$s.</string>
+    <string name="downloads_status_track_unavailable">Pobrany utwór nie jest już dostępny.</string>
+    <string name="downloads_status_added_to_playlist">Dodano %1$s do playlisty.</string>
+    <string name="downloads_status_add_to_playlist_failed">Nie udało się dodać utworu do playlisty.</string>
+    <string name="downloads_status_create_playlist_failed">Nie udało się utworzyć playlisty.</string>
+    <string name="downloads_status_removed">Usunięto %1$s z pobranych.</string>
+    <string name="downloads_status_remove_failed">Nie udało się usunąć pobranego utworu.</string>
+    <string name="downloads_status_delete_failed">Nie udało się usunąć pobranych.</string>
+    <string name="downloads_status_job_unavailable">Zadanie pobierania nie jest już dostępne.</string>
+    <string name="downloads_status_job_cannot_retry">Nie można ponowić zadania pobierania.</string>
+    <string name="downloads_status_mobile_data_disabled">Pobieranie przez komórkową transmisję danych jest wyłączone.</string>
+    <string name="downloads_status_empty">Brak utworów w: %1$s.</string>
+    <string name="downloads_status_starting">Pobieranie: %1$s...</string>
+    <string name="downloads_status_progress">Pobieranie: %1$s (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">Pobrano: %1$s.</string>
+    <string name="downloads_status_storage_limit">Przekroczono limit miejsca na pobrane.</string>
+    <string name="downloads_collection_favorites">Ulubione</string>
+    <string name="downloads_collection_saved">twoje pobrane</string>
+    <string name="downloads_job_keeping">Zachowywanie pobranych: %1$s</string>
+    <string name="home_navibeat_still_learning">Wciąż poznaje Twój gust</string>
+    <string name="home_navibeat_updated_today">Zaktualizowano dziś</string>
+    <string name="home_navibeat_updated_yesterday">Zaktualizowano wczoraj</string>
+    <string name="home_navibeat_updated_on">Zaktualizowano %1$s</string>
+    <string name="sleep_timer_sleep_in">Wyłączenie za %1$s</string>
+    <string name="sleep_timer_minutes_seconds">%1$d min %2$s s</string>
+    <string name="sleep_timer_seconds">%1$d s</string>
+    <string name="sleep_timer_after_track">Wyłącz po utworze</string>
+    <string name="sleep_timer_after_album">Wyłącz po albumie</string>
+    <string name="sleep_timer_after_queue">Wyłącz po kolejce</string>
+    <string name="replay_gain_source_provider">Metadane dostawcy</string>
+    <string name="replay_gain_source_local_tags">Tagi pliku lokalnego</string>
+    <string name="now_playing_sonic_tab">BRZMIENIE</string>
+    <string name="now_playing_sonic_empty">Dopasowania brzmieniowe nie zostały wczytane.</string>
+    <string name="now_playing_related_tab">POWIĄZANE</string>
+    <string name="now_playing_related_empty">Powiązane utwory nie zostały wczytane.</string>
+    <string name="now_playing_match_percent">%1$d% dopasowania</string>
+    <string name="media_internet_radio">Radio internetowe</string>
+    <string name="media_in_library">W bibliotece</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">Usunięto %1$d brakujący pobrany utwór.</item>
+        <item quantity="few">Usunięto %1$d brakujące pobrane utwory.</item>
+        <item quantity="many">Usunięto %1$d brakujących pobranych utworów.</item>
+        <item quantity="other">Usunięto %1$d brakującego pobranego utworu.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">Usunięto %1$d pobrany plik.</item>
+        <item quantity="few">Usunięto %1$d pobrane pliki.</item>
+        <item quantity="many">Usunięto %1$d pobranych plików.</item>
+        <item quantity="other">Usunięto %1$d pobranego pliku.</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">Pobrano: %1$s (%2$d utwór).</item>
+        <item quantity="few">Pobrano: %1$s (%2$d utwory).</item>
+        <item quantity="many">Pobrano: %1$s (%2$d utworów).</item>
+        <item quantity="other">Pobrano: %1$s (%2$d utworu).</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="few">%1$d albumy</item>
+        <item quantity="many">%1$d albumów</item>
+        <item quantity="other">%1$d albumu</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="one">%1$d sekunda</item>
+        <item quantity="few">%1$d sekundy</item>
+        <item quantity="many">%1$d sekund</item>
+        <item quantity="other">%1$d sekundy</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="one">%1$d poziom</item>
+        <item quantity="few">%1$d poziomy</item>
+        <item quantity="many">%1$d poziomów</item>
+        <item quantity="other">%1$d poziomu</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="one">%1$d zaufane</item>
+        <item quantity="few">%1$d zaufane</item>
+        <item quantity="many">%1$d zaufanych</item>
+        <item quantity="other">%1$d zaufanego</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="one">%1$d utwór</item>
+        <item quantity="few">%1$d utwory</item>
+        <item quantity="many">%1$d utworów</item>
+        <item quantity="other">%1$d utworu</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="one">%1$d wydanie</item>
+        <item quantity="few">%1$d wydania</item>
+        <item quantity="many">%1$d wydań</item>
+        <item quantity="other">%1$d wydania</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="one">%1$d element</item>
+        <item quantity="few">%1$d elementy</item>
+        <item quantity="many">%1$d elementów</item>
+        <item quantity="other">%1$d elementu</item>
+    </plurals>
 </resources>

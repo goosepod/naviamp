@@ -6,7 +6,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** The subtitle in the selected language; a translated label takes precedence over provider text. */
 @Composable
-fun SharedMediaItemUi.displaySubtitle(): String = subtitleResource?.let { stringResource(it) } ?: subtitle
+fun SharedMediaItemUi.displaySubtitle(): String = subtitleLabel?.resolve() ?: subtitle
 
 @Composable
 fun SharedMixBuilderUi.displayTitle(): String = titleResource?.let { stringResource(it) } ?: title
