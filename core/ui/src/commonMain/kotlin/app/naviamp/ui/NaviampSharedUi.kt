@@ -190,7 +190,7 @@ private fun NaviampSharedAppShellContent(
     val isConnectionFormOpen = connection.editingConnection
     val isConnecting = connection.isConnecting
     val connectionStatus = connection.status
-    val settingsSyncStatus = settingsSync.status
+    val settingsSyncStatus = settingsSync.statusText()
     val settingsSyncAutoExportEnabled = settingsSync.autoExportEnabled
     val availableMusicFolders = connection.availableMusicFolders
     val musicFoldersStatus = connection.musicFoldersStatus
@@ -1158,7 +1158,7 @@ fun NaviampSettingsContent(
         connectionStatus = connection.status,
         connectionStatusIsError = connection.statusIsError,
         connectionErrorOccurrence = connection.errorOccurrence,
-        settingsSyncStatus = settingsSync.status,
+        settingsSyncStatus = settingsSync.statusText(),
         availableMusicFolders = connection.availableMusicFolders,
         musicFoldersStatus = connection.musicFoldersStatus,
         connectionForm = connection.form,

@@ -1214,4 +1214,5 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp kan de locatie voor instellingensynchronisatie niet meer openen. Kies deze opnieuw.</string>
 </resources>

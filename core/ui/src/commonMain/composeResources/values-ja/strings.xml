@@ -1201,4 +1201,5 @@
     <plurals name="tv_item_count">
         <item quantity="other">%1$d 件</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp は設定の同期先を開けなくなりました。もう一度選択してください。</string>
 </resources>
