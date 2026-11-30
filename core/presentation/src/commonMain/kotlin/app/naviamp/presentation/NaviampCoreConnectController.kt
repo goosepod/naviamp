@@ -262,10 +262,16 @@ class NaviampCoreConnectController(
      * resume (presence or control) or a new pairing with the device removes it.
      */
     private val connectAgainDeviceIds = mutableSetOf<String>()
+
+    /**
+     * Trusted devices being forgotten while the peer is told; each is deleted within [ForgetTimeoutMillis].
+     * Until then they are hidden, never reconnected, and never queried.
+     */
+    private val forgettingDeviceIds = mutableSetOf<String>()
     private val presence = NaviampCoreConnectPresenceMonitor(
         scope = controllerScope,
         discovery = discovery,
-        trustedPeers = { services.trust.load() },
+        trustedPeers = { services.trust.load().filterNot { it.trustedDeviceId in forgettingDeviceIds } },
         hasCredential = { trust -> services.credentials?.contains(trust.peerDevice.deviceId) == true },
         controlledPeerDeviceId = { controllerSession?.state?.value?.target?.deviceId },
         connectAgain = connectAgainDeviceIds,
@@ -462,13 +468,11 @@ class NaviampCoreConnectController(
      * playback untouched.
      */
     internal fun continueOn(trustedDeviceId: String) {
-        if (!canControl) return
+        if (!canControl || trustedDeviceId in forgettingDeviceIds) return
         val trust = services.trust.load().firstOrNull { it.trustedDeviceId == trustedDeviceId } ?: return
         val request = NaviampCoreConnectContinueRequest(
             trustedDeviceId = trustedDeviceId,
             peerDeviceId = trust.peerDevice.deviceId,
-            playing = localPlayback?.connectLiveState()?.playbackState ==
-                app.naviamp.domain.playback.PlaybackState.Playing,
             currentOccurrence = localContinueOccurrence(),
             confirmedAtEpochMillis = services.nowEpochMillis(),
         )
@@ -481,7 +485,7 @@ class NaviampCoreConnectController(
         ) {
             pendingContinue = null
             services.trust.saveLastOutput(trustedDeviceId)
-            handoffLocalQueue(playing = request.playing, continued = request)
+            handoffLocalQueue(playing = localPlaying(), continued = request)
             return
         }
         pendingContinue = request
@@ -541,10 +545,17 @@ class NaviampCoreConnectController(
                 publish()
                 return@launch
             }
-            handoffLocalQueue(playing = request.playing, continued = request)
+            handoffLocalQueue(playing = localPlaying(), continued = request)
         }
         return true
     }
+
+    /**
+     * Whether this device plays now. A Continue reads it when the queue is handed over, not when it
+     * was confirmed: a pause here while the device was still being found arrives paused.
+     */
+    private fun localPlaying(): Boolean =
+        localPlayback?.connectLiveState()?.playbackState == app.naviamp.domain.playback.PlaybackState.Playing
 
     /** The queue item playing here, so a Continue never moves a different one. */
     private fun localContinueOccurrence(): String? = localPlayback?.connectLiveState()?.queue?.let { queue ->
@@ -557,6 +568,7 @@ class NaviampCoreConnectController(
             services.nowEpochMillis() - request.confirmedAtEpochMillis <= NaviampConnectContinueRequestTimeoutMillis
 
     private fun selectPlaybackDevice(trustedDeviceId: String?) {
+        if (trustedDeviceId != null && trustedDeviceId in forgettingDeviceIds) return
         notice = null
         retryableRemoteCommands = emptyList()
         pendingContinue = pendingContinue?.takeIf { it.trustedDeviceId == trustedDeviceId }
@@ -608,9 +620,6 @@ class NaviampCoreConnectController(
             }
     }
 
-    /** Trusted devices being forgotten while the peer is told; each is deleted within [ForgetTimeoutMillis]. */
-    private val forgettingDeviceIds = mutableSetOf<String>()
-
     /**
      * Forgets a trusted device on both sides: a device that answers forget is told first, at most
      * for [ForgetTimeoutMillis], and the local trust is deleted whether or not that succeeds.
@@ -626,6 +635,8 @@ class NaviampCoreConnectController(
         forgettingDeviceIds += trustedDeviceId
         // Nothing keeps using the device while it is told, and its ending a session is not a reason to reconnect.
         releaseTrustedPeer(trust)
+        if (pendingContinue?.trustedDeviceId == trustedDeviceId) pendingContinue = null
+        publish()
         controllerScope.launch {
             try {
                 withTimeoutOrNull(ForgetTimeoutMillis) { tellPeerToForget(trust, target) }
@@ -637,6 +648,15 @@ class NaviampCoreConnectController(
     }
 
     private fun finishForget(trust: NaviampConnectTrustRecord) {
+        // A device paired again while it was being told keeps its new trust and credential.
+        val current = services.trust.load().firstOrNull { it.peerDevice.deviceId == trust.peerDevice.deviceId }
+        if (current != null && (current.trustedDeviceId != trust.trustedDeviceId ||
+                current.pairedAtEpochMillis != trust.pairedAtEpochMillis ||
+                current.publicKeyBase64 != trust.publicKeyBase64)
+        ) {
+            publish()
+            return
+        }
         removeTrustedPeer(trust)
         status = "Forgot ${trust.visibleDisplayName()}."
         statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.ForgotDevice, listOf(trust.visibleDisplayName()))
@@ -1285,9 +1305,15 @@ class NaviampCoreConnectController(
             identityVerifier = services.identityVerifier,
             cipherFactory = services.cipher,
         )
+        // A presence or forget resume is small and answered at once; it must not hold the accept loop.
+        val handshakeTimeoutMillis = if (hello.purpose == null) {
+            services.pairingHandshakeTimeoutMillis
+        } else {
+            minOf(NaviampConnectPurposeResumeTimeoutMillis, services.pairingHandshakeTimeoutMillis)
+        }
         val result = awaitNaviampConnectSocketOperation(
             scope = controllerScope,
-            timeoutMillis = services.pairingHandshakeTimeoutMillis,
+            timeoutMillis = handshakeTimeoutMillis,
             close = connection::close,
         ) {
             runtime.reconnect(
@@ -1343,7 +1369,7 @@ class NaviampCoreConnectController(
     ) {
         awaitNaviampConnectSocketOperation(
             scope = controllerScope,
-            timeoutMillis = services.pairingHandshakeTimeoutMillis,
+            timeoutMillis = minOf(NaviampConnectPurposeResumeTimeoutMillis, services.pairingHandshakeTimeoutMillis),
             close = session::close,
         ) {
             runCatching { session.send(message) }
@@ -1604,7 +1630,7 @@ class NaviampCoreConnectController(
     }
 
     private fun reconnectTrustedDevice(device: NaviampConnectTrustedDeviceUi) {
-        if (!canControl) return
+        if (!canControl || device.deviceId in forgettingDeviceIds) return
         retryableRemoteCommands = emptyList()
         val discoveryController = discovery ?: run { pendingContinue = null; return }
         val trust = services.trust.load().firstOrNull { it.trustedDeviceId == device.deviceId }
@@ -1653,7 +1679,7 @@ class NaviampCoreConnectController(
     }
 
     private fun reconnectTrustedDeviceAtAddress(device: NaviampConnectTrustedDeviceUi, value: String) {
-        if (!canControl) return
+        if (!canControl || device.deviceId in forgettingDeviceIds) return
         val endpoint = parseNaviampConnectManualEndpoint(value)
         if (endpoint == null) {
             status = null
@@ -1677,6 +1703,10 @@ class NaviampCoreConnectController(
         target: NaviampConnectDiscoveredTarget,
         manual: Boolean = false,
     ) {
+        if (trust.trustedDeviceId in forgettingDeviceIds) {
+            pendingTrustedDeviceId = null
+            return
+        }
         if (identityState.value !is IdentityState.Ready) {
             withIdentity { startTrustedReconnect(trust, target, manual) }
             return
@@ -1762,7 +1792,7 @@ class NaviampCoreConnectController(
                         pendingContinue?.takeIf { it.peerDeviceId == trust.peerDevice.deviceId }?.let { request ->
                             pendingContinue = null
                             // A late device, or a different track here, only selects the device.
-                            if (continueStillWanted(request)) handoffLocalQueue(playing = request.playing, continued = request)
+                            if (continueStillWanted(request)) handoffLocalQueue(playing = localPlaying(), continued = request)
                         }
                     } else {
                         pendingContinue = null
@@ -3547,7 +3577,8 @@ class NaviampCoreConnectController(
         val effectiveStatusMessage = discovered?.problem?.let { NaviampConnectStatusMessage(it.statusText()) }
             ?: statusMessage
             ?: remote?.lastError?.let { NaviampConnectStatusMessage(it.code.statusText()) }
-        val trusts = services.trust.load()
+        // A device being forgotten is already gone for the user: nothing can be chosen on it.
+        val trusts = services.trust.load().filterNot { it.trustedDeviceId in forgettingDeviceIds }
         val lastOutputDeviceId = services.trust.loadLastOutput()
         val trustDisplayNames = disambiguateNaviampConnectDeviceNames(trusts.map { it.visibleDisplayName() })
         val destination = playbackDestination.snapshot()
@@ -3697,13 +3728,12 @@ class NaviampCoreConnectController(
 }
 
 /**
- * The output picker's "Continue on": which device, whether this device was playing, which queue
- * item was current when the user confirmed, and when.
+ * The output picker's "Continue on": which device, which queue item was current when the user
+ * confirmed, and when. The play state is read again at handoff.
  */
 internal data class NaviampCoreConnectContinueRequest(
     val trustedDeviceId: String,
     val peerDeviceId: String,
-    val playing: Boolean,
     val currentOccurrence: String? = null,
     val confirmedAtEpochMillis: Long = 0L,
 )
@@ -3880,6 +3910,13 @@ private const val AutomaticReconnectDelayMillis = 750L
 private const val AutomaticReconnectRetryMillis = 2_000L
 /** The longest a local forget waits to tell the other device before deleting the trust anyway. */
 private const val ForgetTimeoutMillis = 3_000L
+
+/**
+ * On a playback device, the longest a presence or forget resume (named by its hello) may take to
+ * authenticate and to be answered. Incoming connections are handled one at a time, so a stalled
+ * query must not hold up a control resume for the full pairing handshake timeout.
+ */
+internal const val NaviampConnectPurposeResumeTimeoutMillis = 3_000L
 private const val MaximumCodeFailures = 5
 private const val CodeFailureLockoutMillis = 30_000L
 private const val CodeTargetWaitMillis = 5_000L

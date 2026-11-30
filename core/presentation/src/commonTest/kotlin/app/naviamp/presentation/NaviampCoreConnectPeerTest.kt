@@ -4,6 +4,7 @@ import app.naviamp.app.*
 import app.naviamp.domain.connect.*
 import app.naviamp.ui.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlin.test.*
 
@@ -106,6 +107,30 @@ class NaviampCoreConnectPeerTest {
             assertEquals(statusBefore, tv.state.value.shell.connect.statusMessage)
             assertEquals(2, tv.state.value.shell.connect.trustedDevices.size)
         } finally { phoneA.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aStalledPresenceQueryHoldsUpAControlResumeOnlyBriefly() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, extraTrustedPeers = listOf("phoneB"))
+        try {
+            runCurrent()
+            // phoneB's presence query reaches the TV, but the TV's offer never reaches phoneB.
+            network.silenced += "tv"
+            backgroundScope.launch { network.resumeAs("phoneB", "tv", NaviampConnectResumePurpose.Presence) }
+            runCurrent()
+            network.silenced -= "tv"
+
+            phone.actions.shell.connectActions!!.onTrustedDeviceSelected(phone.state.value.shell.connect.trustedDevices.single())
+            runCurrent()
+            advanceTimeBy(NaviampConnectPurposeResumeTimeoutMillis + 500)
+            runCurrent()
+
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName,
+                "The control resume waits no longer than the presence bound")
+            assertEquals("phone", tv.state.value.shell.connect.connectedControllerName)
+        } finally { phone.close(); tv.close(); runCurrent() }
     }
 
     @Test
@@ -364,6 +389,53 @@ class NaviampCoreConnectPeerTest {
             runCurrent()
             assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty(), "Local forget waits at most 3 s")
             assertEquals(NaviampConnectStatusText.ForgotDevice, phone.state.value.shell.connect.statusMessage?.text)
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aDeviceBeingForgottenCannotBeUsedAndANewPairingSurvivesTheForget() = runTest {
+        val network = ConnectTestNetwork()
+        val phoneSecrets = mutableMapOf<String, ByteArray>()
+        var phoneTrust: NaviampConnectTrustRepository? = null
+        val phone = connectPeer("phone", "tv", network, secrets = phoneSecrets, configure = { services ->
+            phoneTrust = services.trust
+            services
+        })
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            val actions = phone.actions.shell.connectActions!!
+            val row = phone.state.value.shell.connect.trustedDevices.single()
+            actions.onTrustedDeviceSelected(row)
+            runCurrent()
+            actions.onStopControlling()
+            runCurrent()
+            // The TV takes the forget but never answers, so the phone waits up to 3 s.
+            network.silenced += "tv"
+            actions.onForgetTrustedDevice(row.deviceId)
+            runCurrent()
+            advanceTimeBy(1_000)
+            runCurrent()
+
+            assertTrue(phone.state.value.shell.connect.trustedDevices.isEmpty(), "The row goes while it is forgotten")
+            val connects = network.connectCount
+            network.silenced -= "tv"
+            actions.onTrustedDeviceSelected(row)
+            actions.onPlaybackDeviceSelected(row.deviceId)
+            runCurrent()
+            assertEquals(connects, network.connectCount, "A device being forgotten is not reconnected")
+            assertNull(phone.state.value.shell.connect.connectedTargetName)
+
+            // The TV is paired again within the window, under a new trust record.
+            val trusts = assertNotNull(phoneTrust)
+            val repaired = trusts.load().single().copy(trustedDeviceId = "trusted-tv-again", pairedAtEpochMillis = 99L)
+            trusts.upsert(repaired)
+            phoneSecrets["tv"] = ByteArray(32) { 2 }
+            advanceTimeBy(2_500)
+            runCurrent()
+
+            assertEquals(listOf("trusted-tv-again"), trusts.load().map { it.trustedDeviceId }, "The new pairing is kept")
+            assertTrue("tv" in phoneSecrets, "The new pairing's credential is kept")
         } finally { phone.close(); tv.close(); runCurrent() }
     }
 

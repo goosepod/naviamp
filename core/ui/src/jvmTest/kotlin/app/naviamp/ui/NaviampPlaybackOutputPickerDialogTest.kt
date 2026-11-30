@@ -66,6 +66,21 @@ class NaviampPlaybackOutputPickerDialogTest {
     }
 
     @Test
+    fun withOnlyCastThePickerIsTitledLikeTheCastButton() = runDesktopComposeUiTest(520, 720) {
+        setContent {
+            MaterialTheme {
+                NaviampPlaybackOutputPickerDialog(
+                    NaviampPlaybackOutputPickerUi(visible = true, rows = listOf(local, kitchen), castOnly = true),
+                    Recorded().actions,
+                )
+            }
+        }
+        onNodeWithText("Cast to a device").assertIsDisplayed()
+        onNodeWithText("Play on").assertDoesNotExist()
+        onNodeWithText("Kitchen speaker").assertIsDisplayed()
+    }
+
+    @Test
     fun pickerShowsPresenceAndLastUsed() = runDesktopComposeUiTest(520, 720) {
         val recorded = Recorded()
         setContent {

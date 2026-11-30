@@ -64,6 +64,8 @@ data class NaviampPlaybackOutputPickerUi(
     val castProblem: NaviampCastPickerProblemUi? = null,
     /** In-app Cast discovery runs and has found nothing yet. */
     val castSearching: Boolean = false,
+    /** Connect outputs are unavailable here, so the picker is titled like the Cast button that opened it. */
+    val castOnly: Boolean = false,
 )
 
 data class NaviampPlaybackOutputPickerActions(
@@ -101,7 +103,9 @@ fun NaviampPlaybackOutputPickerDialog(
     ) {
         AlertDialog(
             onDismissRequest = actions.onDismiss,
-            title = { Text(stringResource(Res.string.output_picker_title)) },
+            title = {
+                Text(stringResource(if (state.castOnly) Res.string.now_playing_cast_to_device else Res.string.output_picker_title))
+            },
             text = {
                 Column(Modifier.widthIn(min = 260.dp, max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (state.castProblem) {

@@ -107,15 +107,25 @@ November 2026 presence update (#716):
 - **Presence monitor.** While the playback picker, Devices settings, or the Connect screen is visible, a
   controlling device runs discovery and queries each trusted device, refreshing every 15 seconds. A
   query times out after 3 seconds, and a device must be missing from discovery for a 2 second grace
-  period before it shows Offline. Statuses are Available, Playing, Paused, Offline, and Connect again.
-  The monitor never opens a control session.
+  period before it is asked at its last known endpoint. It shows Offline only when that query failed;
+  a device that cannot be asked at all (an older build, or one never seen to advertise `presence`)
+  shows no status and can still be chosen. Statuses are Available, Playing, Paused, Offline, and
+  Connect again. The monitor never opens a control session.
+- **Manual endpoints.** Reconnecting at an address keeps the capabilities from the device's last
+  authenticated advertisement, so a device reached only over a Tailnet is still asked for presence and
+  told to forget at that address.
+- **Target bound.** A target authenticates and answers a `presence` or `forget` resume within 3
+  seconds, because it handles incoming connections one at a time.
+- **Stored trust.** The trust store never writes the `Presence` capability value, which 2.12 and
+  earlier cannot decode. It stores `answersPresence: true` on the endpoint instead (older builds
+  ignore unknown keys) and restores the capability when loading.
 - **Forget.** Either side may forget the other. The forgetting device removes its own trust and tells
   the other device with a `forget` resume when it can reach it. A `not_trusted` reply marks the row
   Connect again and stops automatic retries.
 - **Last used.** The trust store keeps the last chosen playback device (`lastOutputDeviceId`) on this
   device only. It is shown as "Last used" and never causes a connection at launch.
 - **Play on.** The picker offers Continue on a device, bounded to a 30 second request, and only while
-  the local track is unchanged. When the device is signed in to a different source, the picker shows
+  the local track is unchanged. The play state is read when the queue is handed over. When the device is signed in to a different source, the picker shows
   "Sign in <device> first"; the retry waits up to 15 seconds for the device's source to match.
 - **Advertising.** DNS-SD is advertised only while Naviamp is in use (foreground, playing, in a session,
   or showing a code) and either a trust record exists or a code is visible. The listener stays open in

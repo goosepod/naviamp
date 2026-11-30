@@ -228,5 +228,7 @@ internal fun naviampPlaybackOutputPickerUi(
         signInFirstTarget = connect.pickerSignInFirstDeviceId?.takeIf { id -> connectRows.any { it.id == id } },
         castProblem = cast?.problem,
         castSearching = cast != null && cast.targets.isEmpty() && cast.problem == null,
+        // The same rule as the Now Playing button's label.
+        castOnly = !connect.connectOutputsAvailable,
     )
 }

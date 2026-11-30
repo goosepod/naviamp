@@ -348,6 +348,27 @@ class NaviampCoreConnectContinueTest {
     }
 
     @Test
+    fun aContinuePausedHereWhileWaitingArrivesPaused() = runTest {
+        val network = ConnectTestNetwork()
+        val peers = peersOn(network)
+        try {
+            continueWhileTheTvIsAway(peers, network)
+            // The user pauses the same track here before the TV is found.
+            peers.phone.updateLivePlayback { it.copy(playbackState = PlaybackState.Paused) }
+            runCurrent()
+            advanceTimeBy(5_000)
+            network.show("tv")
+            runCurrent()
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals("Song 2", peers.tv.state.value.shell.nowPlaying?.title, "The queue still moves")
+            assertFalse(peers.phone.state.value.shell.connect.remotePlaying, "The TV takes the play state at handoff")
+            assertNotEquals(true, peers.tv.state.value.shell.nowPlaying?.isPlaying)
+        } finally { peers.phone.close(); peers.tv.close(); runCurrent() }
+    }
+
+    @Test
     fun aContinueWhoseDeviceAppearsInTimeStillMovesTheQueue() = runTest {
         val network = ConnectTestNetwork()
         val peers = peersOn(network)
@@ -399,6 +420,11 @@ class NaviampCoreConnectContinueTest {
         assertTrue(cast.connecting)
         assertEquals(NaviampCastPickerProblemUi.Connection, desktop.castProblem)
         assertTrue(desktop.rows.none { it.kind == NaviampPlaybackOutputKind.CastChooser })
+        assertFalse(desktop.castOnly, "With Connect devices the picker is \"Play on\", like its button")
+        val castOnlyDesktop = naviampPlaybackOutputPickerUi(visible = true, continueTargetId = null,
+            connect = connect.copy(available = false), cast = NaviampCastPickerUi(visible = true),
+            castChooser = false, castSelected = false)
+        assertTrue(castOnlyDesktop.castOnly, "Cast only: titled like the \"Cast to a device\" button")
 
         val television = naviampPlaybackOutputPickerUi(visible = false, continueTargetId = null,
             connect = connect.copy(role = NaviampConnectUiRole.Target), cast = null, castChooser = false, castSelected = false)
