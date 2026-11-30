@@ -86,11 +86,11 @@ class AudioMetadataSidecarService(
         val remote = probeMutex.withLock {
             if (cachedProbeKey == key) return@withLock cachedProbe
             val result = withTimeoutOrNull(10_000) { probeAudioFileMetadata(provider, track) }
-            if (result != null) {
+            if (result?.cacheable == true) {
                 cachedProbeKey = key
-                cachedProbe = result
+                cachedProbe = result.metadata
             }
-            result
+            result?.metadata
         }
         return AudioFileMetadata(localTags.ifEmpty { remote?.tags.orEmpty() }, remote?.audioInfo)
     }

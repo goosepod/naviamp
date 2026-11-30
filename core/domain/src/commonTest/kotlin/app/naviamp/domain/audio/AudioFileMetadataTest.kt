@@ -127,6 +127,40 @@ class AudioFileMetadataRangeProbeTest {
         assertTrue(provider.delivered < AudioTagFixtures.flac.size, "transferred ${provider.delivered}")
     }
 
+    @Test fun serversThatIgnoreRangeAreReadUntilTagsBeyondTheFirstBlockArrive() = runTest {
+        val cover = Bytes().u8(0).ascii("image/jpeg").u8(0).u8(3).u8(0).zeros(100 * 1024).build()
+        val tag = id3Tag(4, listOf(
+            id3Frame(4, "APIC", cover),
+            id3Frame(4, "TIT2", id3Text("After the cover")),
+            id3Frame(4, "TXXX", Bytes().u8(3).ascii("REPLAYGAIN_TRACK_GAIN").u8(0).ascii("-4.5 dB").build()),
+        ))
+        val file = SegmentedSource(tag + mpegXingFrame(10), zeros = 8L * 1024 * 1024, insertAt = tag.size + 417)
+        val provider = RangeProvider(file, ignoreRange = true)
+        val service = AudioMetadataSidecarService(emptyPlaybackAudioAssetRepository()) { emptyList() }
+        val result = service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
+        assertEquals("After the cover", result.tags.firstOrNull { it.key == "Title" }?.value)
+        assertEquals(-4.5, replayGainFromAudioTags(result.tags)?.trackGainDb)
+        assertTrue(provider.delivered <= AudioMetadataProbeBudgetBytes, "transferred ${provider.delivered}")
+    }
+
+    @Test fun failedFollowUpRangesKeepTheProbeRetryable() = runTest {
+        val file = SegmentedSource(
+            AudioTagFixtures.wavPack, zeros = 8L * 1024 * 1024,
+            insertAt = AudioTagFixtures.wavPack.indexOfAscii("APETAGEX"),
+        )
+        val provider = RangeProvider(file, nonzeroStatus = 503)
+        val service = AudioMetadataSidecarService(emptyPlaybackAudioAssetRepository()) { emptyList() }
+        val partial = service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
+        assertNull(replayGainFromAudioTags(partial.tags))
+        assertEquals(48000, partial.audioInfo?.samplingRateHz)
+        provider.nonzeroStatus = null
+        val recovered = service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
+        assertEquals(-6.5, replayGainFromAudioTags(recovered.tags)?.trackGainDb)
+        val requests = provider.ranges.size
+        service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
+        assertEquals(requests, provider.ranges.size, "a complete probe is reused")
+    }
+
     @Test fun nextRangesAlignToTheFileEndAndRespectTheBudget() {
         assertEquals(1000L until 1000L + AudioMetadataProbeBlockBytes, nextProbeRange(1000L..1010L, 10_000_000, 1_000_000))
         val length = 10_000_000L
@@ -139,7 +173,12 @@ class AudioFileMetadataRangeProbeTest {
 
 private fun fileInfo(bytes: ByteArray) = readAudioFileTags(bytes.asAudioByteSource()).audioInfo
 
-private class RangeProvider(private val file: AudioByteSource, private val chunkBytes: Int = 8192) : MediaProvider {
+private class RangeProvider(
+    private val file: AudioByteSource,
+    private val chunkBytes: Int = 8192,
+    var ignoreRange: Boolean = false,
+    var nonzeroStatus: Int? = null,
+) : MediaProvider {
     override val id = ProviderId("range")
     override val displayName = "Range"
     override val capabilities = ProviderCapabilities(false, false, false, false, false)
@@ -153,8 +192,20 @@ private class RangeProvider(private val file: AudioByteSource, private val chunk
         ranges += header
         val length = requireNotNull(file.lengthBytes)
         val start = header.removePrefix("bytes=").substringBefore('-').toLong()
+        nonzeroStatus?.takeIf { start > 0 }?.let { status ->
+            onResponse(ProviderMediaByteResponse(status, "text/plain", 0, null))
+            return false
+        }
+        if (ignoreRange) {
+            onResponse(ProviderMediaByteResponse(200, "audio/x-test", length, null))
+            return stream(0, length - 1, writeChunk)
+        }
         val end = minOf(header.substringAfter('-').toLong(), length - 1)
         onResponse(ProviderMediaByteResponse(206, "audio/x-test", end - start + 1, "bytes $start-$end/$length"))
+        return stream(start, end, writeChunk)
+    }
+
+    private suspend fun stream(start: Long, end: Long, writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
         var position = start
         val buffer = ByteArray(chunkBytes)
         while (position <= end) {

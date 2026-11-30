@@ -2,7 +2,9 @@ package app.naviamp.domain.audio
 
 internal class ApeTagResult(val read: ContainerRead, val startOffset: Long)
 
-private const val MaxApeTagBytes = 16 * 1024 * 1024
+private const val MaxApeTagBytes = 256L * 1024 * 1024
+private const val MaxApeKeyBytes = 255
+private const val MaxApeTextBytes = 1024L * 1024
 
 /** APEv2 (and v1) footer before an optional trailing ID3v1 tag. */
 internal fun readApeTag(window: ByteWindow): ApeTagResult? {
@@ -20,35 +22,43 @@ internal fun readApeTag(window: ByteWindow): ApeTagResult? {
     if (size < 32 || size > end || size > MaxApeTagBytes || count > 10_000) return null
     val itemsStart = end - size
     val headerBytes = if (flags and 0x80000000L != 0L) 32 else 0
-    val items = window.bytes(itemsStart, (size - 32).toInt())
+    val itemsEnd = end - 32
     val fields = TagFields()
     var artwork: AudioArtworkLocation? = null
-    var at = 0
+    var at = itemsStart
     var index = 0L
-    while (index < count) {
+    // Walk item headers positionally so binary payloads such as covers are skipped, never copied.
+    while (index < count && at + 8 < itemsEnd) {
         index++
-        if (at + 8 > items.size) break
-        val valueSize = items.u32le(at)
-        val itemFlags = items.u32le(at + 4)
-        var keyEnd = at + 8
-        while (keyEnd < items.size && items[keyEnd] != 0.toByte()) keyEnd++
-        val key = items.latin1(at + 8, keyEnd - at - 8)
-        val valueStart = keyEnd + 1
-        if (valueSize > items.size - valueStart) break
-        val valueEnd = valueStart + valueSize.toInt()
+        val head = window.bytes(at, minOf(8L + MaxApeKeyBytes + 1, itemsEnd - at).toInt())
+        if (head.size < 9) break
+        val valueSize = head.u32le(0)
+        val itemFlags = head.u32le(4)
+        var keyEnd = 8
+        while (keyEnd < head.size && head[keyEnd] != 0.toByte()) keyEnd++
+        if (keyEnd >= head.size) break
+        val key = head.latin1(8, keyEnd - 8)
+        val valueStart = at + keyEnd + 1
+        val valueEnd = valueStart + valueSize
+        if (valueEnd > itemsEnd) break
         when ((itemFlags shr 1) and 3L) {
-            0L -> items.utf8(valueStart, valueEnd - valueStart).split('\u0000').forEach { fields.put(key, it) }
+            0L -> if (valueSize <= MaxApeTextBytes) {
+                window.bytes(valueStart, valueSize.toInt()).utf8().split('\u0000').forEach { fields.put(key, it) }
+            }
             1L -> if (key.startsWith("Cover Art", ignoreCase = true)) {
-                var nameEnd = valueStart
-                while (nameEnd < valueEnd && items[nameEnd] != 0.toByte()) nameEnd++
-                val name = items.latin1(valueStart, nameEnd - valueStart).lowercase()
-                val mime = when {
-                    name.endsWith(".png") -> "image/png"
-                    name.endsWith(".jpg") || name.endsWith(".jpeg") -> "image/jpeg"
-                    else -> null
-                }
-                if (artwork == null || key.contains("Front", ignoreCase = true)) {
-                    artwork = AudioArtworkLocation(itemsStart + nameEnd + 1, (valueEnd - nameEnd - 1).toLong(), mime)
+                // A binary cover starts with its file name; only that name is read.
+                val name = window.bytes(valueStart, minOf(valueSize, 512L).toInt())
+                val nameEnd = name.indexOf(0.toByte()).takeIf { it >= 0 }
+                if (nameEnd != null) {
+                    val fileName = name.latin1(0, nameEnd).lowercase()
+                    val mime = when {
+                        fileName.endsWith(".png") -> "image/png"
+                        fileName.endsWith(".jpg") || fileName.endsWith(".jpeg") -> "image/jpeg"
+                        else -> null
+                    }
+                    if (artwork == null || key.contains("Front", ignoreCase = true)) {
+                        artwork = AudioArtworkLocation(valueStart + nameEnd + 1, valueSize - nameEnd - 1, mime)
+                    }
                 }
             }
         }

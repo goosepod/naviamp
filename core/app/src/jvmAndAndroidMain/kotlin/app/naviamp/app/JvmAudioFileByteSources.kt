@@ -5,13 +5,13 @@ import app.naviamp.domain.audio.CloseableAudioByteSource
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
-import java.nio.file.Path
+import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 
 /** JVM positional file reads (`FileChannel.read(buffer, position)`); tag reading stays in Core. */
 object JvmAudioFileByteSources : AudioFileByteSourceOpener {
     override fun open(path: String): CloseableAudioByteSource? {
-        val file = Path.of(path)
+        val file = Paths.get(path) // Path.of needs Android API 34
         if (!Files.isRegularFile(file)) return null
         val channel = FileChannel.open(file, StandardOpenOption.READ)
         return try {

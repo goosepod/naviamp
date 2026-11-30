@@ -127,4 +127,59 @@ class AudioFileTagsLayoutTest {
         assertNull(tags.container)
         assertNull(tags.title)
     }
+
+    @Test
+    fun oggSkeletonBeforeTheAudioStreamIsSkipped() {
+        val skeleton = "fishead\u0000".encodeToByteArray() + ByteArray(56)
+        val head = "OpusHead".encodeToByteArray() + byteArrayOf(1, 2, 0x38, 1) + Bytes().u32le(44100).build() + ByteArray(3)
+        val comment = "TITLE=Muxed Opus".encodeToByteArray()
+        val tags = Bytes().ascii("OpusTags").u32le(4).ascii("test").u32le(1).u32le(comment.size.toLong()).bytes(comment).build()
+        val bone = "fisbone\u0000".encodeToByteArray() + ByteArray(44)
+        val file = oggPage(7, beginsStream = true, skeleton) + oggPage(9, beginsStream = true, head) +
+            oggPage(7, beginsStream = false, bone) + oggPage(9, beginsStream = false, tags) + oggPage(7, beginsStream = false, ByteArray(0))
+        val read = read(file)
+        assertEquals(AudioContainer.OggOpus, read.container)
+        assertEquals("Muxed Opus", read.title)
+        assertEquals(44100, read.audioInfo?.samplingRateHz)
+        assertEquals(AudioContainer.OggOpus, detectAudioContainer(file.asAudioByteSource()))
+    }
+
+    @Test
+    fun apeCoverPayloadIsSkippedNotRead() {
+        val cover = 3 * 1024 * 1024
+        val name = "cover.jpg\u0000".encodeToByteArray()
+        val lyrics = "[00:01.00]After the cover".encodeToByteArray()
+        val items = Bytes()
+            .u32le((name.size + cover).toLong()).u32le(2).ascii("Cover Art (Front)").u8(0).bytes(name).zeros(cover)
+            .u32le(lyrics.size.toLong()).u32le(0).ascii("Lyrics").u8(0).bytes(lyrics)
+            .build()
+        val footer = Bytes().ascii("APETAGEX").u32le(2000).u32le(items.size + 32L).u32le(2).u32le(0).zeros(8).build()
+        val file = mpegXingFrame(10) + items + footer
+        val tags = read(file)
+        assertEquals("After the cover", tags.lyrics?.lines?.single()?.text)
+        assertEquals("image/jpeg", tags.artwork?.mimeType)
+        assertEquals(cover.toLong(), tags.artwork?.length)
+        assertTrue(tags.cost.bytesRead < 200 * 1024, "read ${tags.cost.bytesRead} bytes")
+    }
+
+    @Test
+    fun truncatedFirstMpegFrameIsNotAudio() {
+        val frame = mpegXingFrame(10)
+        listOf(frame.copyOf(4), frame.copyOf(200), frame.copyOf(frame.size - 1)).forEach { truncated ->
+            assertNull(detectAudioContainer(truncated.asAudioByteSource()), "${truncated.size} bytes")
+            assertNull(read(truncated).container, "${truncated.size} bytes")
+        }
+        assertEquals(AudioContainer.Mp3, detectAudioContainer(frame.asAudioByteSource()))
+    }
+}
+
+private fun oggPage(serial: Long, beginsStream: Boolean, packet: ByteArray): ByteArray {
+    require(packet.size < 255 * 255)
+    val lacing = Bytes().apply {
+        var remaining = packet.size
+        while (remaining >= 255) { u8(255); remaining -= 255 }
+        u8(remaining)
+    }.build()
+    return Bytes().ascii("OggS").u8(0).u8(if (beginsStream) 2 else 0).zeros(8).u32le(serial).u32le(0).zeros(4)
+        .u8(lacing.size).bytes(lacing).bytes(packet).build()
 }

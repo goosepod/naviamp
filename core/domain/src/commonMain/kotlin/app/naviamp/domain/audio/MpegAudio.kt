@@ -42,9 +42,14 @@ internal fun readMpegInfo(window: ByteWindow, audioStart: Long, audioEnd: Long):
 internal fun hasMpegFrames(window: ByteWindow, audioStart: Long): Boolean {
     val head = window.bytes(audioStart, 4)
     val first = mpegFrame(head, 0, audioStart) ?: return false
-    val next = window.bytes(audioStart + first.frameBytes, 4)
-    if (next.size < 4) return window.knownLength != null && audioStart + first.frameBytes >= window.length
-    val second = mpegFrame(next, 0, audioStart + first.frameBytes) ?: return false
+    val frameEnd = audioStart + first.frameBytes
+    val length = window.knownLength
+    // A file that ends inside its first frame is truncated, not audio.
+    if (length != null && frameEnd > length) return false
+    val next = window.bytes(frameEnd, 8)
+    // A single whole frame may end the file; otherwise the next frame must be readable.
+    if (next.size < 4) return length != null && length - frameEnd < 4
+    val second = mpegFrame(next, 0, frameEnd) ?: return next.endsAudioAt(0, allowPadding = false)
     return second.version == first.version && second.layer == first.layer && second.sampleRateHz == first.sampleRateHz
 }
 
@@ -55,6 +60,8 @@ private fun findFrame(scan: ByteArray, scanStart: Long, audioEnd: Long): MpegFra
             val frame = mpegFrame(scan, index, scanStart + index)
             if (frame != null) {
                 val nextAt = index + frame.frameBytes
+                // A frame that runs past the end of the audio is truncated.
+                if (scanStart + nextAt > audioEnd) { index++; continue }
                 val next = if (nextAt + 4 <= scan.size) mpegFrame(scan, nextAt, scanStart + nextAt) else null
                 val nextIsPastScan = nextAt + 4 > scan.size || scanStart + nextAt >= audioEnd
                 val consistent = next != null && next.layer == frame.layer && next.sampleRateHz == frame.sampleRateHz
@@ -112,8 +119,8 @@ private fun mpegFrame(bytes: ByteArray, at: Int, position: Long): MpegFrameInfo?
 }
 
 /** The last frame may be followed by padding or a trailing tag instead of another frame. */
-private fun ByteArray.endsAudioAt(at: Int): Boolean {
+private fun ByteArray.endsAudioAt(at: Int, allowPadding: Boolean = true): Boolean {
     val marker = latin1(at, 8)
-    return (at + 4 <= size && (0 until 4).all { this[at + it] == 0.toByte() }) ||
+    return (allowPadding && at + 4 <= size && (0 until 4).all { this[at + it] == 0.toByte() }) ||
         marker.startsWith("TAG") || marker.startsWith("APETAGEX") || marker.startsWith("LYRICS") || marker.startsWith("ID3")
 }

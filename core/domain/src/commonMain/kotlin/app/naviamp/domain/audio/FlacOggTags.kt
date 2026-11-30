@@ -92,8 +92,9 @@ private fun parseStreamInfo(streamInfo: ByteArray): StreamInfo? {
     return StreamInfo(rate, channels, bits, if (samples > 0) samples * 1000 / rate else null)
 }
 
-private class OggPage(val serial: Long, val segments: IntArray, val bodyAt: Long) {
+private class OggPage(val headerType: Int, val serial: Long, val segments: IntArray, val bodyAt: Long) {
     val bodyLength: Int get() = segments.sum()
+    val beginsStream: Boolean get() = headerType and 0x02 != 0
 }
 
 private fun readOggPage(window: ByteWindow, at: Long): OggPage? {
@@ -102,45 +103,70 @@ private fun readOggPage(window: ByteWindow, at: Long): OggPage? {
     val count = header.u8(26)
     val table = window.bytes(at + 27, count)
     if (table.size < count) return null
-    return OggPage(header.u32le(14), IntArray(count) { table.u8(it) }, at + 27 + count)
+    return OggPage(header.u8(5), header.u32le(14), IntArray(count) { table.u8(it) }, at + 27 + count)
 }
 
-/** Reassembles the first two packets of the first logical stream: identification and comments. */
+private fun ByteArray.isOggAudioIdentification(): Boolean =
+    latin1(0, 7) == "\u0001vorbis" || latin1(0, 8) == "OpusHead" || latin1(0, 5) == "\u007FFLAC"
+
+private const val MaxOggHeaderPages = 1024
+
+/**
+ * Reassembles the identification and comment packets of the first audio stream. Streams are
+ * tracked by serial, so a leading Ogg Skeleton (or any other non-audio) stream is skipped.
+ */
 private fun readOggPackets(window: ByteWindow): Pair<List<ByteArray>, Long?> {
     var position = 0L
-    val packets = mutableListOf<ByteArray>()
-    var current = ByteArrayBuilder()
-    var serial: Long? = null
-    while (packets.size < 2) {
+    val packets = mutableMapOf<Long, MutableList<ByteArray>>()
+    val current = mutableMapOf<Long, ByteArrayBuilder>()
+    var audioSerial: Long? = null
+    var pages = 0
+    while (pages++ < MaxOggHeaderPages) {
         val page = readOggPage(window, position) ?: break
-        if (serial == null) serial = page.serial
-        if (page.serial == serial) {
-            var bodyAt = page.bodyAt
-            for (segment in page.segments) {
-                if (current.size + segment > MaxCommentBytes) return packets to serial
-                current.append(window.bytes(bodyAt, segment))
-                bodyAt += segment
-                if (segment < 255) {
-                    packets += current.toByteArray()
-                    current = ByteArrayBuilder()
-                    if (packets.size == 2) break
+        position = page.bodyAt + page.bodyLength
+        val serial = page.serial
+        if (audioSerial != null && serial != audioSerial) continue
+        val streamPackets = packets.getOrPut(serial) { mutableListOf() }
+        // Only the audio stream's packets are kept once its identification packet is known.
+        if (audioSerial == null && streamPackets.isNotEmpty()) continue
+        var builder = current.getOrPut(serial) { ByteArrayBuilder() }
+        var bodyAt = page.bodyAt
+        for (segment in page.segments) {
+            if (builder.size + segment > MaxCommentBytes) return emptyList<ByteArray>() to null
+            builder.append(window.bytes(bodyAt, segment))
+            bodyAt += segment
+            if (segment < 255) {
+                val packet = builder.toByteArray()
+                builder = ByteArrayBuilder()
+                current[serial] = builder
+                streamPackets += packet
+                if (audioSerial == null) {
+                    if (!packet.isOggAudioIdentification()) break
+                    audioSerial = serial
                 }
+                if (streamPackets.size == 2) return streamPackets to serial
             }
         }
-        position = page.bodyAt + page.bodyLength
     }
-    return packets to serial
+    val serial = audioSerial ?: return emptyList<ByteArray>() to null
+    return packets.getValue(serial) to serial
 }
 
 internal fun detectOgg(window: ByteWindow): AudioContainer? {
-    val page = readOggPage(window, 0) ?: return null
-    val first = window.bytes(page.bodyAt, 8)
-    return when {
-        first.latin1(0, 7) == "\u0001vorbis" -> AudioContainer.OggVorbis
-        first.latin1(0, 8) == "OpusHead" -> AudioContainer.OggOpus
-        first.latin1(0, 5) == "\u007FFLAC" -> AudioContainer.OggFlac
-        else -> null
+    // Every stream's beginning-of-stream page precedes all other pages, so check each of them.
+    var position = 0L
+    repeat(MaxOggHeaderPages) {
+        val page = readOggPage(window, position) ?: return null
+        if (position > 0 && !page.beginsStream) return null
+        val first = window.bytes(page.bodyAt, 8)
+        when {
+            first.latin1(0, 7) == "\u0001vorbis" -> return AudioContainer.OggVorbis
+            first.latin1(0, 8) == "OpusHead" -> return AudioContainer.OggOpus
+            first.latin1(0, 5) == "\u007FFLAC" -> return AudioContainer.OggFlac
+        }
+        position = page.bodyAt + page.bodyLength
     }
+    return null
 }
 
 internal fun readOgg(window: ByteWindow): ContainerRead? {
