@@ -1214,4 +1214,5 @@
         <item quantity="one">%1$d öğe</item>
         <item quantity="other">%1$d öğe</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp artık ayar eşitleme konumunu açamıyor. Konumu yeniden seçin.</string>
 </resources>

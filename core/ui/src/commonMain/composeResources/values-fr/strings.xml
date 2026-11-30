@@ -1216,4 +1216,5 @@
         <item quantity="one">%1$d élément</item>
         <item quantity="other">%1$d éléments</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp ne peut plus ouvrir l'emplacement de synchronisation des paramètres. Choisissez-le à nouveau.</string>
 </resources>
