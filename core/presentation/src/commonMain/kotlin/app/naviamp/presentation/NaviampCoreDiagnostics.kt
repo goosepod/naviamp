@@ -6,7 +6,10 @@ import app.naviamp.domain.provider.ProviderCapabilities
 import app.naviamp.domain.settings.streamQualityForNetwork
 import app.naviamp.ui.NaviampAppShellUiState
 import app.naviamp.ui.NaviampDiagnosticsSectionUi
+import app.naviamp.ui.NaviampDiagnosticValue
+import app.naviamp.ui.NaviampDiagnosticsSectionBuilder
 import app.naviamp.ui.NaviampDiagnosticsUi
+import app.naviamp.ui.naviampDiagnosticsSection
 import app.naviamp.ui.bytesLabel
 import app.naviamp.ui.label
 import kotlin.math.roundToInt
@@ -49,7 +52,7 @@ internal fun naviampCoreDiagnostics(
     provider: MediaProvider?,
     sidecars: NaviampCoreNowPlayingSidecars,
     playbackEngineRows: List<Pair<String, String>>,
-    playbackProfileRows: List<Pair<String, String>> = emptyList(),
+    playbackProfile: NaviampDiagnosticsSectionUi? = null,
     external: NaviampCoreDiagnosticsSnapshot,
     connectionAttemptRows: List<Pair<String, String>> = emptyList(),
 ): NaviampDiagnosticsUi {
@@ -61,160 +64,169 @@ internal fun naviampCoreDiagnostics(
     val storage = external.storage
     val sections = mutableListOf<NaviampDiagnosticsSectionUi>()
 
-    sections += NaviampDiagnosticsSectionUi(
-        "Application",
-        listOf(
-            "Version" to shell.general.about.version,
-            "Build" to shell.general.about.buildNumber,
-            "Route" to shell.shellChrome.selectedRoute.name,
-            "Now Playing open" to shell.shellChrome.nowPlayingOpen.toString(),
-        ) + external.platformRows,
-    )
-    sections += NaviampDiagnosticsSectionUi(
-        "Connection",
-        listOf(
-            "Server" to (currentConnection?.serverUrl ?: connection.form.serverUrl).ifBlank { "Not set" },
-            "Username" to (currentConnection?.username ?: connection.form.username).ifBlank { "Not set" },
-            "Provider" to (provider?.displayName ?: "Not connected"),
-            "Provider cache namespace" to (provider?.cacheNamespace ?: "Not connected"),
-            "Source ID" to (shell.connectionSettings.currentSourceId ?: "None"),
-            "Connected" to connection.connected.toString(),
-            "Status" to (connection.status?.toString() ?: "None"),
-            "Server version" to (connection.serverVersion ?: "Unknown"),
-            "Saved connections" to connection.savedConnections.size.toString(),
-            "Selected libraries" to (currentConnection?.selectedLibrarySummary?.ifBlank { "All" } ?: "Unknown"),
-        ),
-    )
+    sections += naviampDiagnosticsSection("Application") {
+        row("Version", shell.general.about.version)
+        row("Build", shell.general.about.buildNumber)
+        row("Route", shell.shellChrome.selectedRoute.name)
+        row("Now Playing open", shell.shellChrome.nowPlayingOpen)
+        rows(external.platformRows)
+    }
+    sections += naviampDiagnosticsSection("Connection") {
+        rowOr("Server", currentConnection?.serverUrl ?: connection.form.serverUrl, NaviampDiagnosticValue.NotSet)
+        rowOr("Username", currentConnection?.username ?: connection.form.username, NaviampDiagnosticValue.NotSet)
+        rowOr("Provider", provider?.displayName, NaviampDiagnosticValue.NotConnected)
+        rowOr("Provider cache namespace", provider?.cacheNamespace, NaviampDiagnosticValue.NotConnected)
+        rowOr("Source ID", shell.connectionSettings.currentSourceId, NaviampDiagnosticValue.None)
+        row("Connected", connection.connected)
+        connection.status?.let { status -> row("Status", status.label(), status.toString()) }
+            ?: row("Status", NaviampDiagnosticValue.None)
+        rowOr("Server version", connection.serverVersion, NaviampDiagnosticValue.Unknown)
+        row("Saved connections", connection.savedConnections.size.toString())
+        when (val summary = currentConnection?.selectedLibrarySummary) {
+            null -> row("Selected libraries", NaviampDiagnosticValue.Unknown)
+            else -> rowOr("Selected libraries", summary, NaviampDiagnosticValue.All)
+        }
+    }
     if (connectionAttemptRows.isNotEmpty()) {
-        sections += NaviampDiagnosticsSectionUi("Connection attempts", connectionAttemptRows)
+        sections += naviampDiagnosticsSection("Connection attempts") { rows(connectionAttemptRows) }
     }
-    sections += NaviampDiagnosticsSectionUi(
-        "Library",
-        listOf(
-            "View" to shell.library.selectedView.name,
-            "Syncing" to shell.library.selectedCatalog.syncStatus.isSyncing.toString(),
-            "Status" to (shell.library.selectedCatalog.syncStatus.message?.toString() ?: "Idle"),
-            "Search query" to shell.library.selectedCatalog.query.ifBlank { "None" },
-            "Loaded artists" to shell.library.artists.items.size.toString(),
-            "Loaded albums" to shell.library.albums.items.size.toString(),
-            "Loaded songs" to shell.library.songs.tracks.size.toString(),
-            "Indexed artists" to (storage?.libraryArtistCount?.toString() ?: "Unknown"),
-            "Indexed albums" to (storage?.libraryAlbumCount?.toString() ?: "Unknown"),
-            "Indexed tracks" to (storage?.libraryTrackCount?.toString() ?: "Unknown"),
-        ),
-    )
-    sections += NaviampDiagnosticsSectionUi(
-        "Playback",
-        listOf(
-            "State" to (nowPlaying?.playbackState?.toString() ?: nowPlaying?.stateLabel?.ifBlank { null } ?: "Idle"),
-            "Track ID" to (nowPlaying?.id ?: "None"),
-            "Title" to (nowPlaying?.title ?: "None"),
-            "Artist" to (nowPlaying?.subtitle ?: "None"),
-            "Album" to (nowPlaying?.albumLine?.ifBlank { "Unknown" } ?: "None"),
-            "Audio" to (nowPlaying?.audioInfo?.ifBlank { "Unknown" } ?: "None"),
-            "Position" to nowPlaying?.positionSeconds.secondsLabel(),
-            "Duration" to nowPlaying?.durationSeconds.secondsLabel(),
-            "Queue" to "${(nowPlaying?.backTo?.size ?: 0) + (nowPlaying?.upNext?.size ?: 0) + if (nowPlaying != null) 1 else 0}",
-            "Shuffle" to (nowPlaying?.shuffleActive == true).toString(),
-            "Repeat" to (nowPlaying?.repeatMode?.name ?: "Off"),
-            "Volume" to "${settings.volumePercent}%",
-            "Stream quality" to settings.streamQualityForNetwork(isMobileData = false).label(),
-            "ReplayGain" to settings.replayGainMode.displayName,
-            "Gapless" to settings.gaplessEnabled.toString(),
-            "Crossfade" to if (settings.crossfadeDurationSeconds > 0) "${settings.crossfadeDurationSeconds}s" else "Off",
-        ),
-    )
-    sections += NaviampDiagnosticsSectionUi(
-        "Track sidecars",
-        listOf(
-            "Waveform" to (sidecars.waveform?.amplitudes?.size?.toString() ?: "Unavailable"),
-            "Embedded tags" to (sidecars.audioTags?.size?.toString() ?: "Not loaded"),
-            "Lyrics" to (sidecars.lyrics?.let { "${it.source.name} · ${it.lines.size}" } ?: sidecars.lyricsStatus?.let { "Unavailable" } ?: "Not loaded"),
-            "Lyrics synced" to (sidecars.lyrics?.synced?.toString() ?: "Unknown"),
-            "Lyrics karaoke cues" to (sidecars.lyrics?.cueLines?.sumOf { it.cues.size }?.toString() ?: "Unknown"),
-            "Lyrics offset" to (sidecars.lyrics?.offsetMillis?.let { "${it}ms" } ?: "None"),
-            "Visualizer" to (sidecars.visualizerFrame?.bands?.size?.toString() ?: "Waiting"),
-            "Selected visualizer" to shell.shellChrome.selectedVisualizer.name,
-            "Related tracks" to "${sidecars.relatedTracks.size} (${sidecars.relatedTracksSource.name}, ${sidecars.relatedTracksStatus.name})",
-            "Stream metadata title" to (streamMetadata.title ?: "None"),
-            "Stream metadata" to streamMetadata.properties.entries
-                .sortedBy { it.key.lowercase() }
-                .joinToString(", ") { (key, value) -> "$key=$value" }
-                .ifBlank { "None" },
-        ),
-    )
+    sections += naviampDiagnosticsSection("Library") {
+        row("View", shell.library.selectedView.name)
+        row("Syncing", shell.library.selectedCatalog.syncStatus.isSyncing)
+        shell.library.selectedCatalog.syncStatus.message?.let { status -> row("Status", status, status.toString()) }
+            ?: row("Status", NaviampDiagnosticValue.Idle)
+        rowOr("Search query", shell.library.selectedCatalog.query, NaviampDiagnosticValue.None)
+        row("Loaded artists", shell.library.artists.items.size.toString())
+        row("Loaded albums", shell.library.albums.items.size.toString())
+        row("Loaded songs", shell.library.songs.tracks.size.toString())
+        rowOr("Indexed artists", storage?.libraryArtistCount?.toString(), NaviampDiagnosticValue.Unknown)
+        rowOr("Indexed albums", storage?.libraryAlbumCount?.toString(), NaviampDiagnosticValue.Unknown)
+        rowOr("Indexed tracks", storage?.libraryTrackCount?.toString(), NaviampDiagnosticValue.Unknown)
+    }
+    sections += naviampDiagnosticsSection("Playback") {
+        val state = nowPlaying?.playbackState
+        val remoteState = nowPlaying?.stateLabel
+        when {
+            state != null -> row("State", state.label(), state.toString())
+            !remoteState.isNullOrBlank() -> row("State", remoteState)
+            else -> row("State", NaviampDiagnosticValue.Idle)
+        }
+        rowOr("Track ID", nowPlaying?.id, NaviampDiagnosticValue.None)
+        rowOr("Title", nowPlaying?.title, NaviampDiagnosticValue.None)
+        rowOr("Artist", nowPlaying?.subtitle, NaviampDiagnosticValue.None)
+        if (nowPlaying == null) row("Album", NaviampDiagnosticValue.None)
+        else rowOr("Album", nowPlaying.albumLine, NaviampDiagnosticValue.Unknown)
+        if (nowPlaying == null) row("Audio", NaviampDiagnosticValue.None)
+        else rowOr("Audio", nowPlaying.audioInfo, NaviampDiagnosticValue.Unknown)
+        rowOr("Position", nowPlaying?.positionSeconds.secondsLabel(), NaviampDiagnosticValue.Unknown)
+        rowOr("Duration", nowPlaying?.durationSeconds.secondsLabel(), NaviampDiagnosticValue.Unknown)
+        row("Queue", "${(nowPlaying?.backTo?.size ?: 0) + (nowPlaying?.upNext?.size ?: 0) + if (nowPlaying != null) 1 else 0}")
+        row("Shuffle", nowPlaying?.shuffleActive == true)
+        rowOr("Repeat", nowPlaying?.repeatMode?.name, NaviampDiagnosticValue.Off)
+        row("Volume", "${settings.volumePercent}%")
+        row("Stream quality", settings.streamQualityForNetwork(isMobileData = false).label())
+        row("ReplayGain", settings.replayGainMode.displayName)
+        row("Gapless", settings.gaplessEnabled)
+        if (settings.crossfadeDurationSeconds > 0) row("Crossfade", "${settings.crossfadeDurationSeconds}s")
+        else row("Crossfade", NaviampDiagnosticValue.Off)
+    }
+    sections += naviampDiagnosticsSection("Track sidecars") {
+        rowOr("Waveform", sidecars.waveform?.amplitudes?.size?.toString(), NaviampDiagnosticValue.Unavailable)
+        rowOr("Embedded tags", sidecars.audioTags?.size?.toString(), NaviampDiagnosticValue.NotLoaded)
+        val lyrics = sidecars.lyrics
+        val lyricsStatus = sidecars.lyricsStatus
+        when {
+            lyrics != null -> row("Lyrics", "${lyrics.source.name} · ${lyrics.lines.size}")
+            // A lookup in progress, or a provider message on failure, reads as the Now Playing lyrics view shows it.
+            lyricsStatus != null -> row("Lyrics", lyricsStatus, lyricsStatus.toString())
+            else -> row("Lyrics", NaviampDiagnosticValue.NotLoaded)
+        }
+        lyrics?.synced?.let { row("Lyrics synced", it) } ?: row("Lyrics synced", NaviampDiagnosticValue.Unknown)
+        rowOr("Lyrics karaoke cues", lyrics?.cueLines?.sumOf { it.cues.size }?.toString(), NaviampDiagnosticValue.Unknown)
+        rowOr("Lyrics offset", lyrics?.offsetMillis?.let { "${it}ms" }, NaviampDiagnosticValue.None)
+        rowOr("Visualizer", sidecars.visualizerFrame?.bands?.size?.toString(), NaviampDiagnosticValue.Waiting)
+        row("Selected visualizer", shell.shellChrome.selectedVisualizer.name)
+        row("Related tracks", "${sidecars.relatedTracks.size} (${sidecars.relatedTracksSource.name}, ${sidecars.relatedTracksStatus.name})")
+        rowOr("Stream metadata title", streamMetadata.title, NaviampDiagnosticValue.None)
+        rowOr(
+            "Stream metadata",
+            streamMetadata.properties.entries.sortedBy { it.key.lowercase() }.joinToString(", ") { (key, value) -> "$key=$value" },
+            NaviampDiagnosticValue.None,
+        )
+    }
     if (playbackEngineRows.isNotEmpty()) {
-        sections += NaviampDiagnosticsSectionUi("Playback engine", playbackEngineRows)
+        sections += naviampDiagnosticsSection("Playback engine") {
+            playbackEngineRows.forEach { (label, value) ->
+                // Only the session load source is a fixed Core value; every other engine fact is shown as written.
+                val source = SessionLoadSources.firstOrNull { it.raw == value }?.takeIf { label == "Session load source" }
+                if (source != null) row(label, source) else row(label, value)
+            }
+        }
     }
-    if (playbackProfileRows.isNotEmpty()) {
-        sections += NaviampDiagnosticsSectionUi("Playback profile", playbackProfileRows)
-    }
+    playbackProfile?.takeIf { it.rows.isNotEmpty() }?.let { sections += it }
     provider?.capabilities?.let { capabilities ->
-        sections += NaviampDiagnosticsSectionUi("Provider features", capabilities.diagnosticRows())
+        sections += naviampDiagnosticsSection("Provider features") { capabilityRows(capabilities) }
     }
     if (storage != null) {
-        sections += NaviampDiagnosticsSectionUi(
-            "Database",
-            listOf(
-                "Database" to storage.databaseLabel,
-                "File size" to storage.databaseBytes.bytesLabel(),
-                "Saved sources" to storage.mediaSourceCount.toString(),
-                "Playback sessions" to storage.playbackSessionCount.toString(),
-                "Pending provider actions" to storage.pendingProviderActionCount.toString(),
-                "Pending listens" to storage.pendingListenCount.toString(),
-                "Failed provider actions" to storage.failedPendingProviderActionCount.toString(),
-            ),
-        )
-        sections += NaviampDiagnosticsSectionUi(
-            "Storage",
-            listOf(
-                "Images" to "${storage.imageCount} (${storage.imageBytes.bytesLabel()})",
-                "Provider responses" to storage.responseCount.toString(),
-                "Audio cache" to "${storage.audioCount} (${storage.audioBytes.bytesLabel()})",
-                "Downloads" to "${storage.downloadCount} (${storage.downloadBytes.bytesLabel()})",
-                "Waveforms" to "${storage.audioWaveformCount} (${storage.audioWaveformBytes.bytesLabel()})",
-                "Lyrics" to "${storage.lyricsCount} (${storage.lyricsBytes.bytesLabel()})",
-                "Hot images" to "${storage.hotImageCount} (${storage.hotImageBytes.bytesLabel()})",
-                "Image budget" to storage.maxImageBytes.bytesLabel(),
-                "Audio budget" to storage.maxAudioBytes.bytesLabel(),
-                "Waveform budget" to storage.maxAudioWaveformBytes.bytesLabel(),
-                "Hot image budget" to storage.maxHotImageBytes.bytesLabel(),
-                "Audio cache directory" to storage.audioCacheDirectory.ifBlank { "Unknown" },
-                "Download directory" to storage.downloadDirectory.ifBlank { "Unknown" },
-            ),
-        )
+        sections += naviampDiagnosticsSection("Database") {
+            row("Database", storage.databaseLabel)
+            row("File size", storage.databaseBytes.bytesLabel())
+            row("Saved sources", storage.mediaSourceCount.toString())
+            row("Playback sessions", storage.playbackSessionCount.toString())
+            row("Pending provider actions", storage.pendingProviderActionCount.toString())
+            row("Pending listens", storage.pendingListenCount.toString())
+            row("Failed provider actions", storage.failedPendingProviderActionCount.toString())
+        }
+        sections += naviampDiagnosticsSection("Storage") {
+            row("Images", "${storage.imageCount} (${storage.imageBytes.bytesLabel()})")
+            row("Provider responses", storage.responseCount.toString())
+            row("Audio cache", "${storage.audioCount} (${storage.audioBytes.bytesLabel()})")
+            row("Downloads", "${storage.downloadCount} (${storage.downloadBytes.bytesLabel()})")
+            row("Waveforms", "${storage.audioWaveformCount} (${storage.audioWaveformBytes.bytesLabel()})")
+            row("Lyrics", "${storage.lyricsCount} (${storage.lyricsBytes.bytesLabel()})")
+            row("Hot images", "${storage.hotImageCount} (${storage.hotImageBytes.bytesLabel()})")
+            row("Image budget", storage.maxImageBytes.bytesLabel())
+            row("Audio budget", storage.maxAudioBytes.bytesLabel())
+            row("Waveform budget", storage.maxAudioWaveformBytes.bytesLabel())
+            row("Hot image budget", storage.maxHotImageBytes.bytesLabel())
+            rowOr("Audio cache directory", storage.audioCacheDirectory, NaviampDiagnosticValue.Unknown)
+            rowOr("Download directory", storage.downloadDirectory, NaviampDiagnosticValue.Unknown)
+        }
     }
     sections += shell.cache.diagnostics.sections
     val apiCalls = provider?.recentApiCalls(50).orEmpty()
     if (apiCalls.isNotEmpty()) {
-        sections += NaviampDiagnosticsSectionUi(
-            "Recent API calls",
-            apiCalls.take(50).flatMapIndexed { index, call ->
-                listOf(
-                    "${index + 1}. ${call.source}" to "${if (call.success) "OK" else "ERROR"} · ${call.durationMillis}ms · ${call.endpoint}",
-                    "URL" to call.sanitizedUrl,
-                ) + call.errorMessage?.let { listOf("Error" to it) }.orEmpty()
-            },
-        )
+        sections += naviampDiagnosticsSection("Recent API calls") {
+            apiCalls.take(50).forEachIndexed { index, call ->
+                row("${index + 1}. ${call.source}", "${if (call.success) "OK" else "ERROR"} · ${call.durationMillis}ms · ${call.endpoint}")
+                row("URL", call.sanitizedUrl)
+                call.errorMessage?.let { row("Error", it) }
+            }
+        }
     }
     return NaviampDiagnosticsUi(sections.distinctBy { it.title })
 }
 
-private fun Double?.secondsLabel(): String = this
-    ?.let { seconds -> "${(seconds * 10.0).roundToInt() / 10.0}s" }
-    ?: "Unknown"
+private val SessionLoadSources = listOf(NaviampDiagnosticValue.Memory, NaviampDiagnosticValue.Database)
 
-private fun ProviderCapabilities.diagnosticRows(): List<Pair<String, String>> = listOf(
-    "Streaming transcode" to supportsStreamingTranscode.toString(),
-    "Download transcode" to supportsDownloadTranscode.toString(),
-    "Artist radio" to supportsArtistRadio.toString(),
-    "Album radio" to supportsAlbumRadio.toString(),
-    "Track radio" to supportsTrackRadio.toString(),
-    "Track favorites" to supportsTrackFavorites.toString(),
-    "Artist favorites" to supportsArtistFavorites.toString(),
-    "Album favorites" to supportsAlbumFavorites.toString(),
-    "Track ratings" to supportsTrackRatings.toString(),
-    "Play reporting" to supportsPlayReporting.toString(),
-    "Smart playlists" to supportsSmartPlaylists.toString(),
-    "Sonic similarity" to supportsSonicSimilarity.toString(),
-)
+/** A value shown as written, or the worded [fallback] when there is none. */
+private fun NaviampDiagnosticsSectionBuilder.rowOr(label: String, value: String?, fallback: NaviampDiagnosticValue) {
+    if (value.isNullOrBlank()) row(label, fallback) else row(label, value)
+}
+
+private fun Double?.secondsLabel(): String? = this?.let { seconds -> "${(seconds * 10.0).roundToInt() / 10.0}s" }
+
+private fun NaviampDiagnosticsSectionBuilder.capabilityRows(capabilities: ProviderCapabilities) = with(capabilities) {
+    row("Streaming transcode", supportsStreamingTranscode)
+    row("Download transcode", supportsDownloadTranscode)
+    row("Artist radio", supportsArtistRadio)
+    row("Album radio", supportsAlbumRadio)
+    row("Track radio", supportsTrackRadio)
+    row("Track favorites", supportsTrackFavorites)
+    row("Artist favorites", supportsArtistFavorites)
+    row("Album favorites", supportsAlbumFavorites)
+    row("Track ratings", supportsTrackRatings)
+    row("Play reporting", supportsPlayReporting)
+    row("Smart playlists", supportsSmartPlaylists)
+    row("Sonic similarity", supportsSonicSimilarity)
+}

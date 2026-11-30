@@ -5,22 +5,28 @@ import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** Localizes shared diagnostic vocabulary while leaving provider/native error details intact. */
+/** A diagnostics section title or row label in the selected language; unknown labels, such as a host's own, stay as written. */
 @Composable
-internal fun localizedDiagnosticText(text: String): String = when {
-    text == "Listen reporting mode" -> stringResource(Res.string.diagnostics_listen_reporting_mode)
+internal fun localizedDiagnosticLabel(text: String): String = when (text) {
+    "Listen reporting mode" -> stringResource(Res.string.diagnostics_listen_reporting_mode)
+    "Last listen reporting failure" -> stringResource(Res.string.diagnostics_last_listen_reporting_failure)
+    "External scrobbling" -> stringResource(Res.string.diagnostics_external_scrobbling)
+    "Pending listens" -> stringResource(Res.string.diagnostics_pending_listens)
+    else -> CoreDiagnosticLabels[text]?.let { stringResource(it) } ?: text
+}
+
+/**
+ * A row value the section has no typed wording for. Values are library metadata, names and provider text, so
+ * they are shown verbatim; only the listen-reporting vocabulary those rows have always used is translated.
+ */
+@Composable
+internal fun localizedDiagnosticValue(text: String): String = when {
     text == "Idle" -> stringResource(Res.string.diagnostics_mode_idle)
-    text.startsWith("Crossfade ") -> stringResource(Res.string.diagnostics_crossfade) + text.removePrefix("Crossfade")
-    text in CoreDiagnosticTexts -> stringResource(CoreDiagnosticTexts.getValue(text))
     text == "Timeline presence" -> stringResource(Res.string.diagnostics_mode_timeline_presence)
     text == "Legacy presence" -> stringResource(Res.string.diagnostics_mode_legacy_presence)
     text == "Legacy fallback" -> stringResource(Res.string.diagnostics_mode_legacy_fallback)
-    text == "Last listen reporting failure" ->
-        stringResource(Res.string.diagnostics_last_listen_reporting_failure)
-    text == "External scrobbling" -> stringResource(Res.string.diagnostics_external_scrobbling)
     text == "Server-managed; API acceptance does not confirm external delivery" ->
         stringResource(Res.string.diagnostics_external_scrobbling_server_managed)
-    text == "Pending listens" -> stringResource(Res.string.diagnostics_pending_listens)
     text.startsWith("Legacy presence: ") ->
         stringResource(Res.string.diagnostics_failure_legacy_presence) + text.removePrefix("Legacy presence")
     text.startsWith("Listen submission: ") ->
@@ -30,8 +36,105 @@ internal fun localizedDiagnosticText(text: String): String = when {
     else -> text
 }
 
-/** Labels and fixed values Core writes into its diagnostics sections; they are stable English identifiers. */
-private val CoreDiagnosticTexts: Map<String, StringResource> by lazy {
+/** A diagnostics row value in the selected language: the section's typed wording, or [localizedDiagnosticValue]. */
+@Composable
+internal fun NaviampDiagnosticsSectionUi.localizedValue(index: Int): String =
+    valueLabels[index]?.resolve() ?: localizedDiagnosticValue(rows[index].second)
+
+/** Fixed diagnostics values Core words in the selected language; [raw] is the stable value kept in the row. */
+enum class NaviampDiagnosticValue(val raw: String) {
+    NotSet("Not set"),
+    NotConnected("Not connected"),
+    None("None"),
+    Unknown("Unknown"),
+    All("All"),
+    Idle("Idle"),
+    NotLoaded("Not loaded"),
+    Unavailable("Unavailable"),
+    Waiting("Waiting"),
+    Off("Off"),
+    Yes("true"),
+    No("false"),
+    Memory("Memory"),
+    Database("Database"),
+    NoNextTrack("No next track"),
+    CustomGroupProfile("Custom group profile"),
+    GroupInheritsGlobal("Group inherits global"),
+    GlobalAtGroupBoundary("Global at group boundary"),
+    GlobalPlayerSettings("Global player settings"),
+    TrackBreak("Track break"),
+    ;
+
+    val label: NaviampLabel get() = naviampLabel(
+        when (this) {
+            NotSet -> Res.string.diagnostics_not_set
+            NotConnected -> Res.string.diagnostics_not_connected
+            None -> Res.string.diagnostics_none
+            Unknown -> Res.string.diagnostics_unknown
+            All -> Res.string.diagnostics_all
+            Idle -> Res.string.diagnostics_mode_idle
+            NotLoaded -> Res.string.diagnostics_not_loaded
+            Unavailable -> Res.string.diagnostics_unavailable
+            Waiting -> Res.string.diagnostics_waiting
+            Off -> Res.string.diagnostics_off
+            Yes -> Res.string.diagnostics_true
+            No -> Res.string.diagnostics_false
+            Memory -> Res.string.diagnostics_memory
+            Database -> Res.string.diagnostics_database
+            NoNextTrack -> Res.string.diagnostics_no_next_track
+            CustomGroupProfile -> Res.string.diagnostics_custom_group_profile
+            GroupInheritsGlobal -> Res.string.diagnostics_group_inherits_global
+            GlobalAtGroupBoundary -> Res.string.diagnostics_global_at_group_boundary
+            GlobalPlayerSettings -> Res.string.diagnostics_global_player_settings
+            TrackBreak -> Res.string.diagnostics_track_break
+        },
+    )
+
+    companion object {
+        fun of(value: Boolean): NaviampDiagnosticValue = if (value) Yes else No
+    }
+}
+
+/** Builds a diagnostics section, recording which values Core words in the selected language. */
+class NaviampDiagnosticsSectionBuilder(private val title: String) {
+    private val rows = mutableListOf<Pair<String, String>>()
+    private val valueLabels = mutableMapOf<Int, NaviampLabel>()
+
+    /** A value shown verbatim: a name, a number, library metadata or a provider's own text. */
+    fun row(label: String, value: String) {
+        rows += label to value
+    }
+
+    /** A value worded in the selected language; [raw] is the stable value kept in the row. */
+    fun row(label: String, value: NaviampLabel, raw: String) {
+        valueLabels[rows.size] = value
+        rows += label to raw
+    }
+
+    fun row(label: String, value: NaviampDiagnosticValue) = row(label, value.label, value.raw)
+
+    fun row(label: String, value: Boolean) = row(label, NaviampDiagnosticValue.of(value))
+
+    /** Rows whose values are shown verbatim, such as a host's own facts. */
+    fun rows(more: List<Pair<String, String>>) {
+        rows += more
+    }
+
+    fun build(): NaviampDiagnosticsSectionUi = NaviampDiagnosticsSectionUi(title, rows.toList(), valueLabels.toMap())
+}
+
+/** A crossfade transition and its length, such as "Crossfade: 3s", in the selected language. */
+fun naviampDiagnosticCrossfade(seconds: Int): NaviampLabel =
+    naviampLabel(Res.string.radio_status, naviampLabel(Res.string.diagnostics_crossfade), "${seconds}s")
+
+/** A gapless transition, in the selected language. */
+fun naviampDiagnosticGapless(): NaviampLabel = naviampLabel(Res.string.diagnostics_gapless)
+
+fun naviampDiagnosticsSection(title: String, build: NaviampDiagnosticsSectionBuilder.() -> Unit): NaviampDiagnosticsSectionUi =
+    NaviampDiagnosticsSectionBuilder(title).apply(build).build()
+
+/** Section titles and row labels Core writes into its diagnostics; they are stable English identifiers. */
+private val CoreDiagnosticLabels: Map<String, StringResource> by lazy {
     mapOf(
         "Application" to Res.string.diagnostics_application,
         "Version" to Res.string.diagnostics_version,
@@ -132,15 +235,8 @@ private val CoreDiagnosticTexts: Map<String, StringResource> by lazy {
         "Resolved ReplayGain" to Res.string.diagnostics_resolved_replay_gain,
         "Next transition source" to Res.string.diagnostics_next_transition_source,
         "Next transition" to Res.string.diagnostics_next_transition,
-        "No next track" to Res.string.diagnostics_no_next_track,
-        "Custom group profile" to Res.string.diagnostics_custom_group_profile,
-        "Group inherits global" to Res.string.diagnostics_group_inherits_global,
-        "Global at group boundary" to Res.string.diagnostics_global_at_group_boundary,
-        "Global player settings" to Res.string.diagnostics_global_player_settings,
-        "Track break" to Res.string.diagnostics_track_break,
         "Session load total" to Res.string.diagnostics_session_load_total,
         "Session load source" to Res.string.diagnostics_session_load_source,
-        "Memory" to Res.string.diagnostics_memory,
         "Session plan total" to Res.string.diagnostics_session_plan_total,
         "Session save total" to Res.string.diagnostics_session_save_total,
         "Session database read" to Res.string.diagnostics_session_database_read,
@@ -149,21 +245,5 @@ private val CoreDiagnosticTexts: Map<String, StringResource> by lazy {
         "Session database write" to Res.string.diagnostics_session_database_write,
         "Session payload characters" to Res.string.diagnostics_session_payload_characters,
         "Session queue rewritten" to Res.string.diagnostics_session_queue_rewritten,
-        "Not set" to Res.string.diagnostics_not_set,
-        "Not connected" to Res.string.diagnostics_not_connected,
-        "None" to Res.string.diagnostics_none,
-        "Unknown" to Res.string.diagnostics_unknown,
-        "All" to Res.string.diagnostics_all,
-        "Not loaded" to Res.string.diagnostics_not_loaded,
-        "Unavailable" to Res.string.diagnostics_unavailable,
-        "Waiting" to Res.string.diagnostics_waiting,
-        "Off" to Res.string.diagnostics_off,
-        "true" to Res.string.diagnostics_true,
-        "false" to Res.string.diagnostics_false,
-        "Loading" to Res.string.tv_loading,
-        "Playing" to Res.string.playback_state_playing,
-        "Paused" to Res.string.playback_state_paused,
-        "Stopped" to Res.string.playback_state_stopped,
-        "Finished" to Res.string.playback_state_finished,
     )
 }

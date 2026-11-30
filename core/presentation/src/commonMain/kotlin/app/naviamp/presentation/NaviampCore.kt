@@ -194,7 +194,7 @@ class NaviampCore private constructor(
         provider = providerSource.current(),
         sidecars = sidecars.snapshot(),
         playbackEngineRows = playbackDiagnostics(),
-        playbackProfileRows = playbackController.playbackProfileDiagnostics(),
+        playbackProfile = playbackController.playbackProfileDiagnostics(),
         external = diagnostics.snapshot(),
         connectionAttemptRows = connectionAttemptLog.diagnosticRows(),
     )

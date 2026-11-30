@@ -102,13 +102,13 @@ fun NaviampStatsForNerdsContent(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        localizedDiagnosticText(section.title),
+                        localizedDiagnosticLabel(section.title),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    section.rows.forEach { (label, value) ->
+                    section.rows.forEachIndexed { index, (label, _) ->
                         Text(
-                            "${localizedDiagnosticText(label)}: ${localizedDiagnosticText(value)}",
+                            "${localizedDiagnosticLabel(label)}: ${section.localizedValue(index)}",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )

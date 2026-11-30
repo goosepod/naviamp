@@ -87,7 +87,7 @@ class NaviampCoreStatusLanguageTest {
             Text(NaviampStatusMessage.QueueSaved("Mix").label.resolve())
             Text(SharedHomeStationUi("library", "Library Radio", "",
                 titleLabel = HomeStationKind.Library.titleLabel()).titleLabel.resolve())
-            Text(localizedDiagnosticText("Playback") + "|" + localizedDiagnosticText("Queue group"))
+            Text(localizedDiagnosticLabel("Playback") + "|" + localizedDiagnosticLabel("Queue group"))
         }
         onNodeWithText("Wähle zuerst mindestens ein Genre aus.").assertExists()
         onNodeWithText("Der verbundene Server unterstützt keine Sonic-Funktionen.").assertExists()
@@ -101,5 +101,22 @@ class NaviampCoreStatusLanguageTest {
         onNodeWithText("Wiedergabe|Warteschlangengruppe").assertExists()
         assertNoEnglish("Select at least", "does not support", "library genres", "Paused", "Lyrics unavailable",
             "Loading track radio", "profile saved", "Library Radio", "Queue group")
+    }
+
+    @Test fun diagnosticsWordTypedValuesAndKeepLiteralValues() = runComposeUiTest {
+        val section = naviampDiagnosticsSection("Playback") {
+            row("Title", "Album")
+            row("Status", NaviampConnectionStatus.Connected("Home").label(), "Connected")
+            row("Lyrics", NaviampLyricsStatus.Loading(online = false), "Loading")
+            row("Shuffle", false)
+        }
+        inGerman {
+            section.rows.indices.forEach { index -> Text("${section.rows[index].first}=${section.localizedValue(index)}") }
+        }
+        // A track titled "Album" keeps its title; only Core's own statuses and fixed values are translated.
+        onNodeWithText("Title=Album").assertExists()
+        onNodeWithText("Status=Verbunden mit Home.").assertExists()
+        onNodeWithText("Lyrics=Songtexte werden geladen...").assertExists()
+        assertNoEnglish("Connected(", "Loading lyrics", "Status=Connected", "Shuffle=false")
     }
 }
