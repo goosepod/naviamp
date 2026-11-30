@@ -1240,4 +1240,5 @@
         <item quantity="many">%1$d елементів</item>
         <item quantity="other">%1$d елемента</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp більше не може відкрити місце синхронізації налаштувань. Виберіть його знову.</string>
 </resources>
