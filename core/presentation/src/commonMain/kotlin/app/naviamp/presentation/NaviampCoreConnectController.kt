@@ -311,6 +311,8 @@ class NaviampCoreConnectController(
     private var pickerSignInFirst: NaviampCoreConnectContinueRequest? = null
     /** Sign-in started from the picker; a successful copy retries that Continue once. */
     private var signInFirstRetry: NaviampCoreConnectContinueRequest? = null
+    /** The retry after sign-in, waiting for the device to report this device's source. */
+    private var continueRetryJob: Job? = null
     /** The connected target receives and serves full account transfers (#714). */
     private var controllerAccountTransferSupported = false
     /** The sheet signs this device in from the other one. */
@@ -463,9 +465,13 @@ class NaviampCoreConnectController(
             peerDeviceId = trust.peerDevice.deviceId,
             playing = localPlayback?.connectLiveState()?.playbackState ==
                 app.naviamp.domain.playback.PlaybackState.Playing,
+            currentOccurrence = localContinueOccurrence(),
+            confirmedAtEpochMillis = services.nowEpochMillis(),
         )
         pickerSignInFirst = null
         signInFirstRetry = null
+        continueRetryJob?.cancel()
+        continueRetryJob = null
         if (controllerSession != null &&
             controllerSession?.state?.value?.target?.deviceId == trust.peerDevice.deviceId
         ) {
@@ -493,24 +499,58 @@ class NaviampCoreConnectController(
         val request = pickerSignInFirst?.takeIf { it.trustedDeviceId == trustedDeviceId } ?: return
         val trust = services.trust.load().firstOrNull { it.trustedDeviceId == trustedDeviceId } ?: return
         pickerSignInFirst = null
-        signInFirstRetry = request
-        copyAccountsWith(trust.toUi(reconnectAvailable = true), pull = false)
+        // The retry is armed only while this sheet, for this connected device, is open.
+        val connected = controllerSession?.state?.value?.target?.deviceId == request.peerDeviceId
+        if (connected && copyAccountsWith(trust.toUi(reconnectAvailable = true), pull = false) && postConnectOpen) {
+            signInFirstRetry = request
+        }
         publish()
     }
 
-    /** A successful sign-in started from the picker retries its Continue; true when it did. */
+    /**
+     * A successful sign-in started from the picker retries its Continue once; true when it did.
+     * It waits (bounded) for the device to report this device's source, since the device switches
+     * to the copied account after acknowledging it.
+     */
     private fun retryContinueAfterSignIn(): Boolean {
         val request = signInFirstRetry ?: return false
-        if (controllerSession?.state?.value?.target?.deviceId != request.peerDeviceId) return false
+        val connected = controllerSession ?: return false
+        if (connected.state.value.target?.deviceId != request.peerDeviceId) return false
         signInFirstRetry = null
         postConnectOpen = false
         postConnectPendingPlay = null
         postConnectSignIn = false
         postConnectSignInFailed = false
         resetAccountChoices()
-        handoffLocalQueue(playing = request.playing, continued = request)
+        continueRetryJob?.cancel()
+        continueRetryJob = controllerScope.launch {
+            withTimeoutOrNull(NaviampConnectContinueSourceWaitMillis) {
+                connected.state.first { state ->
+                    val local = sourceIdentity()
+                    local != null && state.snapshot?.sourceIdentity?.let(local::isCompatibleWith) == true
+                }
+            }
+            continueRetryJob = null
+            if (controllerSession !== connected) return@launch
+            // The user changed what plays here while signing in: that queue was never asked to move.
+            if (localContinueOccurrence() != request.currentOccurrence) {
+                publish()
+                return@launch
+            }
+            handoffLocalQueue(playing = request.playing, continued = request)
+        }
         return true
     }
+
+    /** The queue item playing here, so a Continue never moves a different one. */
+    private fun localContinueOccurrence(): String? = localPlayback?.connectLiveState()?.queue?.let { queue ->
+        queue.current?.let { "${queue.currentIndex}:${it.id.value}" }
+    }
+
+    /** A Continue that reached its device still applies: same item here, and not too late. */
+    private fun continueStillWanted(request: NaviampCoreConnectContinueRequest): Boolean =
+        localContinueOccurrence() == request.currentOccurrence &&
+            services.nowEpochMillis() - request.confirmedAtEpochMillis <= NaviampConnectContinueRequestTimeoutMillis
 
     private fun selectPlaybackDevice(trustedDeviceId: String?) {
         notice = null
@@ -1520,8 +1560,9 @@ class NaviampCoreConnectController(
     private fun reconnectTrustedDevice(device: NaviampConnectTrustedDeviceUi) {
         if (!canControl) return
         retryableRemoteCommands = emptyList()
-        val discoveryController = discovery ?: return
-        val trust = services.trust.load().firstOrNull { it.trustedDeviceId == device.deviceId } ?: return
+        val discoveryController = discovery ?: run { pendingContinue = null; return }
+        val trust = services.trust.load().firstOrNull { it.trustedDeviceId == device.deviceId }
+            ?: run { pendingContinue = null; return }
         if (services.credentials?.contains(trust.peerDevice.deviceId) != true) {
             pendingContinue = null
             report(NaviampConnectStatusText.ConnectAgainWithANewCode, trust.visibleDisplayName())
@@ -1674,7 +1715,8 @@ class NaviampCoreConnectController(
                         }
                         pendingContinue?.takeIf { it.peerDeviceId == trust.peerDevice.deviceId }?.let { request ->
                             pendingContinue = null
-                            handoffLocalQueue(playing = request.playing, continued = request)
+                            // A late device, or a different track here, only selects the device.
+                            if (continueStillWanted(request)) handoffLocalQueue(playing = request.playing, continued = request)
                         }
                     } else {
                         pendingContinue = null
@@ -2040,17 +2082,19 @@ class NaviampCoreConnectController(
      * Your devices → Send my accounts / Get accounts: connect to the trusted device (if needed) and
      * open the post-connect sheet in that direction with sign-in selected.
      */
-    private fun copyAccountsWith(device: NaviampConnectTrustedDeviceUi, pull: Boolean) {
-        if (!canControl || controllerProvisioningBusy) return
+    /** Returns false when nothing started (busy, or not a trusted device). */
+    private fun copyAccountsWith(device: NaviampConnectTrustedDeviceUi, pull: Boolean): Boolean {
+        if (!canControl || controllerProvisioningBusy) return false
         val connectedId = controllerSession?.state?.value?.target?.deviceId
-        val trust = services.trust.load().firstOrNull { it.trustedDeviceId == device.deviceId } ?: return
+        val trust = services.trust.load().firstOrNull { it.trustedDeviceId == device.deviceId } ?: return false
         if (connectedId == trust.peerDevice.deviceId && controllerSession != null) {
             openAccountCopySheet(pull)
             publish()
-            return
+            return true
         }
         accountCopyRequest = trust.peerDevice.deviceId to pull
         reconnectTrustedDevice(device)
+        return true
     }
 
     private fun openAccountCopySheet(pull: Boolean) {
@@ -2097,6 +2141,8 @@ class NaviampCoreConnectController(
     }
 
     private fun completePostConnect(playOnDevice: Boolean) {
+        // Closing the sheet any way but its sign-in succeeding disarms a picker's Continue retry.
+        signInFirstRetry = null
         postConnectOpen = false
         postConnectPendingPlay = null
         resetAccountChoices()
@@ -2408,6 +2454,11 @@ class NaviampCoreConnectController(
     }
 
     private fun sessionEnded(message: NaviampConnectStatusText?, reconnectAutomatically: Boolean = true) {
+        // A picker's Continue belongs to the session it was asked in.
+        pickerSignInFirst = null
+        signInFirstRetry = null
+        continueRetryJob?.cancel()
+        continueRetryJob = null
         if (reconnectAutomatically) {
             retryableRemoteCommands += controllerSession
                 ?.state
@@ -2526,6 +2577,8 @@ class NaviampCoreConnectController(
         pendingContinue = null
         pickerSignInFirst = null
         signInFirstRetry = null
+        continueRetryJob?.cancel()
+        continueRetryJob = null
         val targetName = controllerSession?.state?.value?.target?.displayName ?: return
         automaticReconnectSuppressed = true
         automaticReconnectRetryJob?.cancel()
@@ -3594,14 +3647,25 @@ class NaviampCoreConnectController(
     }
 }
 
-/** A deliberate reconnect adopts playback already in progress, but leaves an idle target armed. */
-/** The output picker's "Continue on": which device, and whether this device was playing. */
+/**
+ * The output picker's "Continue on": which device, whether this device was playing, which queue
+ * item was current when the user confirmed, and when.
+ */
 internal data class NaviampCoreConnectContinueRequest(
     val trustedDeviceId: String,
     val peerDeviceId: String,
     val playing: Boolean,
+    val currentOccurrence: String? = null,
+    val confirmedAtEpochMillis: Long = 0L,
 )
 
+/** A Continue still waiting for its device after this long is dropped: it never moves a later queue. */
+internal const val NaviampConnectContinueRequestTimeoutMillis = 30_000L
+
+/** A sign-in-first retry waits this long for the device to report the same source before giving up. */
+internal const val NaviampConnectContinueSourceWaitMillis = 15_000L
+
+/** A deliberate reconnect adopts playback already in progress, but leaves an idle target armed. */
 internal fun NaviampConnectTargetSnapshot?.shouldResumeNaviampConnectPlaybackAuthority(): Boolean =
     this != null && playback.state != app.naviamp.domain.connect.NaviampConnectPlaybackState.Idle
 
