@@ -106,6 +106,8 @@ class NaviampCoreStatusLanguageTest {
     @Test fun diagnosticsWordTypedValuesAndKeepLiteralValues() = runComposeUiTest {
         val section = naviampDiagnosticsSection("Playback") {
             row("Title", "Album")
+            row("Title", "Idle")
+            row("Listen reporting mode", "Idle")
             row("Status", NaviampConnectionStatus.Connected("Home").label(), "Connected")
             row("Lyrics", NaviampLyricsStatus.Loading(online = false), "Loading")
             row("Shuffle", false)
@@ -115,8 +117,11 @@ class NaviampCoreStatusLanguageTest {
         }
         // A track titled "Album" keeps its title; only Core's own statuses and fixed values are translated.
         onNodeWithText("Title=Album").assertExists()
+        // Listen-reporting vocabulary is translated only in its own rows: a track titled "Idle" keeps its title.
+        onNodeWithText("Title=Idle").assertExists()
+        onNodeWithText("Listen reporting mode=Inaktiv").assertExists()
         onNodeWithText("Status=Verbunden mit Home.").assertExists()
         onNodeWithText("Lyrics=Songtexte werden geladen...").assertExists()
-        assertNoEnglish("Connected(", "Loading lyrics", "Status=Connected", "Shuffle=false")
+        assertNoEnglish("Connected(", "Loading lyrics", "Status=Connected", "Shuffle=false", "Title=Inaktiv")
     }
 }

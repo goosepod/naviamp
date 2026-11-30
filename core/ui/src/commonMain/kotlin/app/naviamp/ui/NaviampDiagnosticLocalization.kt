@@ -17,29 +17,38 @@ internal fun localizedDiagnosticLabel(text: String): String = when (text) {
 
 /**
  * A row value the section has no typed wording for. Values are library metadata, names and provider text, so
- * they are shown verbatim; only the listen-reporting vocabulary those rows have always used is translated.
+ * they are shown verbatim; only the listen-reporting rows' own vocabulary is translated, and only in those rows.
  */
 @Composable
-internal fun localizedDiagnosticValue(text: String): String = when {
-    text == "Idle" -> stringResource(Res.string.diagnostics_mode_idle)
-    text == "Timeline presence" -> stringResource(Res.string.diagnostics_mode_timeline_presence)
-    text == "Legacy presence" -> stringResource(Res.string.diagnostics_mode_legacy_presence)
-    text == "Legacy fallback" -> stringResource(Res.string.diagnostics_mode_legacy_fallback)
-    text == "Server-managed; API acceptance does not confirm external delivery" ->
-        stringResource(Res.string.diagnostics_external_scrobbling_server_managed)
-    text.startsWith("Legacy presence: ") ->
-        stringResource(Res.string.diagnostics_failure_legacy_presence) + text.removePrefix("Legacy presence")
-    text.startsWith("Listen submission: ") ->
-        stringResource(Res.string.diagnostics_failure_listen_submission) + text.removePrefix("Listen submission")
-    text.startsWith("Timeline ") && ": " in text ->
-        stringResource(Res.string.diagnostics_failure_timeline) + text.removePrefix("Timeline")
+internal fun localizedDiagnosticValue(label: String, text: String): String = when (label) {
+    "Listen reporting mode" -> when (text) {
+        "Idle" -> stringResource(Res.string.diagnostics_mode_idle)
+        "Timeline presence" -> stringResource(Res.string.diagnostics_mode_timeline_presence)
+        "Legacy presence" -> stringResource(Res.string.diagnostics_mode_legacy_presence)
+        "Legacy fallback" -> stringResource(Res.string.diagnostics_mode_legacy_fallback)
+        else -> text
+    }
+    "External scrobbling" -> when (text) {
+        "Server-managed; API acceptance does not confirm external delivery" ->
+            stringResource(Res.string.diagnostics_external_scrobbling_server_managed)
+        else -> text
+    }
+    "Last listen reporting failure" -> when {
+        text.startsWith("Legacy presence: ") ->
+            stringResource(Res.string.diagnostics_failure_legacy_presence) + text.removePrefix("Legacy presence")
+        text.startsWith("Listen submission: ") ->
+            stringResource(Res.string.diagnostics_failure_listen_submission) + text.removePrefix("Listen submission")
+        text.startsWith("Timeline ") && ": " in text ->
+            stringResource(Res.string.diagnostics_failure_timeline) + text.removePrefix("Timeline")
+        else -> text
+    }
     else -> text
 }
 
 /** A diagnostics row value in the selected language: the section's typed wording, or [localizedDiagnosticValue]. */
 @Composable
 internal fun NaviampDiagnosticsSectionUi.localizedValue(index: Int): String =
-    valueLabels[index]?.resolve() ?: localizedDiagnosticValue(rows[index].second)
+    valueLabels[index]?.resolve() ?: rows[index].let { (label, value) -> localizedDiagnosticValue(label, value) }
 
 /** Fixed diagnostics values Core words in the selected language; [raw] is the stable value kept in the row. */
 enum class NaviampDiagnosticValue(val raw: String) {
