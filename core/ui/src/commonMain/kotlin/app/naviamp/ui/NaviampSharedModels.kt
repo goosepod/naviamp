@@ -1518,6 +1518,8 @@ data class NaviampSettingsSyncUi(
     val autoExportEnabled: Boolean = false,
     val status: NaviampLabel? = null,
     val available: Boolean = false,
+    /** The saved settings location can no longer be reached and must be chosen again. */
+    val locationNeedsReselection: Boolean = false,
 )
 
 data class NaviampSettingsSyncActions(

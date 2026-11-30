@@ -1572,4 +1572,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">جارٍ البحث عن كلمات الأغنية...</string>
     <string name="lyrics_status_loading">جارٍ تحميل كلمات الأغنية...</string>
+    <string name="settings_sync_choose_location_again">لم يعد بإمكان Naviamp فتح موقع مزامنة الإعدادات. اختره مرة أخرى.</string>
 </resources>

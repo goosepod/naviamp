@@ -1508,4 +1508,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">गीत के बोल खोजे जा रहे हैं...</string>
     <string name="lyrics_status_loading">गीत के बोल लोड हो रहे हैं...</string>
+    <string name="settings_sync_choose_location_again">Naviamp अब सेटिंग्स सिंक स्थान नहीं खोल सकता। इसे फिर से चुनें।</string>
 </resources>

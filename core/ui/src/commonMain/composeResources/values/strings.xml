@@ -2230,4 +2230,5 @@
         <item quantity="one">%1$d library genre</item>
         <item quantity="other">%1$d library genres</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp can no longer open the settings sync location. Choose it again.</string>
 </resources>

@@ -2200,4 +2200,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">Songtexte werden gesucht...</string>
     <string name="lyrics_status_loading">Songtexte werden geladen...</string>
+    <string name="settings_sync_choose_location_again">Naviamp kann den Speicherort für die Einstellungssynchronisierung nicht mehr öffnen. Wählen Sie ihn erneut aus.</string>
 </resources>

@@ -878,7 +878,7 @@ private fun TelevisionConnectionScreen(
                 capabilities = connectionSettings.capabilities,
                 allowLocalFileInputs = false,
                 allowFallbackUrls = false,
-                settingsSyncStatus = settingsSync.status?.resolve(),
+                settingsSyncStatus = settingsSync.statusText(),
                 onFormChanged = actions.connectionActions.onFormChanged,
                 onConnect = actions.connectionActions.onConnect,
                 onImportSettingsSyncFile = null,

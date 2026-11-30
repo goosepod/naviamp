@@ -7,6 +7,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import app.naviamp.app.NaviampSettingsSyncController
 import app.naviamp.app.settingsSyncAutoExportEnabled
+import app.naviamp.domain.access.PersistedGrantAccess
+import app.naviamp.domain.access.PersistedGrantEffect
+import app.naviamp.domain.access.resolvePersistedGrant
 import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncLocalSnapshot
 import app.naviamp.domain.settings.settingsSyncImportedConnection
@@ -85,6 +88,12 @@ interface NaviampCoreSettingsSyncPort {
     suspend fun chooseDocument(currentPath: String?, title: String): String?
     fun defaultDirectory(): String
     val available: Boolean
+
+    /**
+     * Resolves and recreates persisted location grants when the host issues them (Apple
+     * security-scoped bookmarks). Null when saved locations are plain paths that never go stale.
+     */
+    val locationGrants: PersistedGrantEffect? get() = null
 }
 
 /** Default for hosts without a native document picker; network settings transfer remains shared. */
@@ -117,6 +126,11 @@ class NaviampCoreSettingsSyncController(
     private val onDocumentApplied: suspend (SettingsSyncLocalSnapshot, SavedMediaSource?) -> Unit = { _, _ -> },
 ) : NaviampCoreCommandController {
     private var status: NaviampSettingsSyncStatus? = null
+        set(value) {
+            field = value
+            locationNeedsReselection = false
+        }
+    private var locationNeedsReselection = false
 
     init {
         services.controller.setAutoExportEnabled(configuration().autoExportEnabled)
@@ -173,7 +187,8 @@ class NaviampCoreSettingsSyncController(
     }
 
     private suspend fun import() {
-        val directory = configuredDirectory() ?: return missingDirectory()
+        val configured = configuredDirectory() ?: return missingDirectory()
+        val directory = accessibleLocation(configured, persist = true) ?: return
         val document = services.port.readDocument(directory)
             ?: error("No settings sync file found in that folder.")
         status = services.controller.applySyncedDocument(document).status()
@@ -218,7 +233,8 @@ class NaviampCoreSettingsSyncController(
         importFile(selected)
     }
 
-    private suspend fun importFile(path: String) {
+    private suspend fun importFile(selectedPath: String) {
+        val path = accessibleLocation(selectedPath, persist = false) ?: return
         val document = services.port.readDocumentFile(path)
             ?: error("The selected file is not a Naviamp settings document.")
         status = services.controller.applySyncedDocument(document).status()
@@ -239,7 +255,8 @@ class NaviampCoreSettingsSyncController(
             missingDirectory()
             return
         }
-        val displayName = services.port.writeDocument(directory, document)
+        val accessible = accessibleLocation(directory, persist = true) ?: return
+        val displayName = services.port.writeDocument(accessible, document)
         services.controller.documentWritten(document)
         status = NaviampSettingsSyncStatus.Exported(displayName, automatic)
     }
@@ -259,6 +276,26 @@ class NaviampCoreSettingsSyncController(
 
     private fun missingDirectory() {
         status = NaviampSettingsSyncStatus.MissingLocation
+    }
+
+    /**
+     * Applies the shared grant policy before a document transaction. A refreshed grant replaces the
+     * saved folder when [persist] is set; an unreachable one asks the user to choose it again.
+     */
+    private fun accessibleLocation(reference: String, persist: Boolean): String? {
+        val grants = services.port.locationGrants ?: return reference
+        return when (val access = resolvePersistedGrant(reference, grants)) {
+            is PersistedGrantAccess.Valid -> access.token
+            is PersistedGrantAccess.Refreshed -> {
+                if (persist) save(configuration().copy(directoryPath = access.token))
+                access.token
+            }
+            PersistedGrantAccess.NeedsReselection -> {
+                status = null
+                locationNeedsReselection = true
+                null
+            }
+        }
     }
 
     private suspend fun publishAppliedSnapshot(snapshot: SettingsSyncLocalSnapshot, document: SettingsSyncDocument) {
@@ -284,6 +321,7 @@ class NaviampCoreSettingsSyncController(
                     autoExportEnabled = configuration.autoExportEnabled,
                     status = status,
                     available = services.port.available,
+                    locationNeedsReselection = locationNeedsReselection,
                 ),
             )
         }

@@ -1637,4 +1637,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">Wyszukiwanie tekstu...</string>
     <string name="lyrics_status_loading">Wczytywanie tekstu...</string>
+    <string name="settings_sync_choose_location_again">Naviamp nie może już otworzyć lokalizacji synchronizacji ustawień. Wybierz ją ponownie.</string>
 </resources>

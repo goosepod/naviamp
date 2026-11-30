@@ -1,7 +1,9 @@
 package app.naviamp.ui
 
+import androidx.compose.runtime.Composable
 import app.naviamp.domain.settings.SettingsSyncOperationKind
 import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 /** The outcome of a settings sync step, worded by the UI in the selected language. [fileName] is the written file's own name. */
 sealed class NaviampSettingsSyncStatus : NaviampLabel.Status {
@@ -51,3 +53,8 @@ enum class NaviampSettingsSyncPicker {
         },
     )
 }
+
+/** The settings sync status line in the selected language; an unreachable saved location asks to choose it again. */
+@Composable
+fun NaviampSettingsSyncUi.statusText(): String? =
+    if (locationNeedsReselection) stringResource(Res.string.settings_sync_choose_location_again) else status?.resolve()

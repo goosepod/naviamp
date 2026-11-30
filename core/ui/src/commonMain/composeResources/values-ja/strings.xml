@@ -1492,4 +1492,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">歌詞を検索しています...</string>
     <string name="lyrics_status_loading">歌詞を読み込んでいます...</string>
+    <string name="settings_sync_choose_location_again">Naviamp は設定の同期先を開けなくなりました。もう一度選択してください。</string>
 </resources>

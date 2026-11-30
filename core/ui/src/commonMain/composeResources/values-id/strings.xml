@@ -1492,4 +1492,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">Mencari lirik...</string>
     <string name="lyrics_status_loading">Memuat lirik...</string>
+    <string name="settings_sync_choose_location_again">Naviamp tidak dapat lagi membuka lokasi sinkronisasi pengaturan. Pilih lagi.</string>
 </resources>

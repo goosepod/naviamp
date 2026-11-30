@@ -1510,4 +1510,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">Ricerca del testo...</string>
     <string name="lyrics_status_loading">Caricamento del testo...</string>
+    <string name="settings_sync_choose_location_again">Naviamp non riesce più ad aprire la posizione di sincronizzazione delle impostazioni. Sceglila di nuovo.</string>
 </resources>

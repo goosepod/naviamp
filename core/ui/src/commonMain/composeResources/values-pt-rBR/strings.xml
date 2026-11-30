@@ -2209,4 +2209,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">Buscando letras...</string>
     <string name="lyrics_status_loading">Carregando letras...</string>
+    <string name="settings_sync_choose_location_again">O Naviamp não consegue mais abrir o local de sincronização das configurações. Escolha-o novamente.</string>
 </resources>

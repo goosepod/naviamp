@@ -1492,4 +1492,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">正在查找歌词...</string>
     <string name="lyrics_status_loading">正在加载歌词...</string>
+    <string name="settings_sync_choose_location_again">Naviamp 无法再打开设置同步位置。请重新选择。</string>
 </resources>

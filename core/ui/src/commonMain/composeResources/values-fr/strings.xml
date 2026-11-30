@@ -1510,4 +1510,5 @@
     </plurals>
     <string name="lyrics_status_grabbing">Recherche des paroles...</string>
     <string name="lyrics_status_loading">Chargement des paroles...</string>
+    <string name="settings_sync_choose_location_again">Naviamp ne peut plus ouvrir l'emplacement de synchronisation des paramètres. Choisissez-le à nouveau.</string>
 </resources>
