@@ -43,7 +43,7 @@ internal const val PresenceQueryTimeoutMillis = 3_000L
 
 /**
  * After presence starts, how long discovery has to resolve devices before an undiscovered device is
- * asked at its last known endpoint or shown offline.
+ * asked at its last known endpoint.
  */
 internal const val PresenceDiscoveryGraceMillis = 2_000L
 
@@ -67,7 +67,8 @@ internal sealed interface NaviampCoreConnectPresenceQueryResult {
  * playback device that answers presence is queried on the same cadence without a control session.
  * It never selects a target, changes the playback destination, reports a status, or writes trust.
  * A device discovered at any time is asked at once; an undiscovered one is asked at its last known
- * endpoint, or shown offline, only after [PresenceDiscoveryGraceMillis].
+ * endpoint only after [PresenceDiscoveryGraceMillis]. A device is shown offline only when a query
+ * to it failed while it was not discovered; one that cannot be asked at all stays unknown.
  *
  * [connectAgain] holds trusted device IDs that refused this device as not trusted; the controller
  * owns it and also clears entries after a successful control resume or a new pairing.
@@ -133,7 +134,7 @@ internal class NaviampCoreConnectPresenceMonitor(
     }
 
     private enum class QueryScope {
-        /** Every device; an undiscovered device that cannot be asked is offline. */
+        /** Every device; an undiscovered device that cannot be asked loses any earlier result. */
         All,
 
         /** Devices without any result yet, after the discovery grace period. */
@@ -196,15 +197,14 @@ internal class NaviampCoreConnectPresenceMonitor(
         val targets = discoveredTargets()
         val peers = queryable(targets)
         var changed = false
-        if (which != QueryScope.Appeared) {
-            val controlled = controlledPeerDeviceId()
+        if (which == QueryScope.All) {
             trustedPeers().forEach { trust ->
-                // An undiscovered device that cannot be asked has nothing to wait for: it is offline.
-                if (trust.peerDevice.deviceId != controlled && discoveredTarget(trust, targets) == null &&
+                // An undiscovered device that cannot be asked (an older device, or one reached only by an
+                // address) is unknown, not offline: nothing tried it. An earlier result no longer applies.
+                if (discoveredTarget(trust, targets) == null &&
                     peers.none { it.first.trustedDeviceId == trust.trustedDeviceId } &&
-                    (which == QueryScope.All || trust.trustedDeviceId !in results)
+                    results.remove(trust.trustedDeviceId) != null
                 ) {
-                    results[trust.trustedDeviceId] = NaviampCoreConnectPresenceQueryResult.Unreachable to false
                     changed = true
                 }
             }

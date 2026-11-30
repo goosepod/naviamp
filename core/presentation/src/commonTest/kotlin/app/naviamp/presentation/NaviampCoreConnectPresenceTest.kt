@@ -110,7 +110,7 @@ class NaviampCoreConnectPresenceTest {
     }
 
     @Test
-    fun aPeerWithoutAnyKnownEndpointIsOfflineWithoutAConnection() = runTest {
+    fun aPeerWithoutAnyKnownEndpointStaysUnknownAndPickableWithoutAConnection() = runTest {
         val network = ConnectTestNetwork()
         val phone = connectPeer("phone", "tv", network)
         try {
@@ -118,11 +118,46 @@ class NaviampCoreConnectPresenceTest {
             phone.connectActions.onPresenceWatchChanged("devices", true)
             runCurrent()
             assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
-            advanceTimeBy(PresenceGrace)
+            advanceTimeBy(PresenceGrace + PresenceRefresh)
             runCurrent()
-            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
+            // Nothing was asked, so nothing says it is offline: a device reached only by address stays pickable.
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
+            assertTrue(phone.pickerRow("tv").enabled)
             assertEquals(0, network.connectCount)
         } finally { phone.close(); runCurrent() }
+    }
+
+    @Test
+    fun aDeviceReconnectedAtAnAddressIsStillAskedThereAndPickable() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = tvConfig())
+        try {
+            runCurrent()
+            // Discovery once recorded that the TV answers presence; then it is reached only by address.
+            phone.connectActions.onTrustedDeviceSelected(phone.trusted("tv"))
+            runCurrent()
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            network.hide("tv")
+            phone.connectActions.onManualTrustedEndpointSelected(phone.trusted("tv"), "tv:42424")
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            val before = network.connectCount
+
+            phone.connectActions.onPresenceWatchChanged("picker", true)
+            runCurrent()
+            advanceTimeBy(PresenceGrace)
+            runCurrent()
+
+            assertEquals(before + 1, network.connectCount, "Asked at the address it was reconnected at")
+            assertEquals(42424, network.connectedPorts.last())
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence)
+            assertTrue(phone.pickerRow("tv").enabled, "A reachable device reached by address can be chosen")
+            phone.assertStaysLocal()
+        } finally { phone.close(); tv.close(); runCurrent() }
     }
 
     @Test
@@ -160,7 +195,7 @@ class NaviampCoreConnectPresenceTest {
     }
 
     @Test
-    fun aPeerThatNeverResolvesIsOfflineOnlyAfterTheGrace() = runTest {
+    fun aPeerThatNeverResolvesAndCannotBeAskedStaysUnknown() = runTest {
         val network = ConnectTestNetwork()
         network.deferredResolution += "tv"
         val phone = connectPeer("phone", "tv", network)
@@ -172,9 +207,10 @@ class NaviampCoreConnectPresenceTest {
             advanceTimeBy(PresenceGrace - 1)
             runCurrent()
             assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
-            advanceTimeBy(1)
+            advanceTimeBy(1 + PresenceRefresh)
             runCurrent()
-            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence,
+                "Offline only after a query fails")
             assertEquals(0, network.connectCount, "No endpoint is known, so nothing is asked")
         } finally { phone.close(); tv.close(); runCurrent() }
     }
@@ -191,7 +227,7 @@ class NaviampCoreConnectPresenceTest {
             runCurrent()
             advanceTimeBy(5_000)
             runCurrent()
-            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
             assertEquals(0, network.connectCount)
 
             // It appears during the wait: asked at once, then not again until the next refresh.
@@ -206,12 +242,12 @@ class NaviampCoreConnectPresenceTest {
             runCurrent()
             assertEquals(2, network.connectCount, "The refresh asks again")
 
-            // It is lost, found offline at the next refresh, then reappears and is asked at once.
+            // It is lost and cannot be asked anywhere, so it is unknown; then it reappears and is asked at once.
             advanceTimeBy(1_000) // 16 s
             network.hide("tv")
             advanceTimeBy(14_000) // 30 s
             runCurrent()
-            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence)
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
             assertEquals(2, network.connectCount)
             advanceTimeBy(5_000) // 35 s
             network.show("tv")
@@ -385,6 +421,13 @@ class NaviampCoreConnectPresenceTest {
 
     private fun NaviampCore.trusted(name: String): NaviampConnectTrustedDeviceUi =
         state.value.shell.connect.trustedDevices.first { it.displayName == name }
+
+    /** [name]'s row in the "Play on" picker built from the published Connect state. */
+    private fun NaviampCore.pickerRow(name: String): NaviampPlaybackOutputRowUi =
+        naviampPlaybackOutputPickerUi(
+            visible = true, continueTargetId = null, connect = state.value.shell.connect,
+            cast = null, castChooser = false, castSelected = false,
+        ).rows.first { it.kind == NaviampPlaybackOutputKind.Connect && it.name == name }
 
     /** Every presence value published for [name] from now on. */
     private fun TestScope.recordPresence(core: NaviampCore, name: String): List<NaviampConnectPeerPresenceUi> {

@@ -3776,7 +3776,11 @@ private fun NaviampConnectTrustRecord.toManualTarget(
         displayName = peerDevice.displayName,
         protocolRange = NaviampConnectProtocolRange(protocolVersion, protocolVersion),
         deviceCapabilities = peerDevice.deviceCapabilities,
-        capabilities = emptySet(),
+        // An address is a route only: what the device said it supports (such as answering presence
+        // and forget) is kept from its last authenticated advertisement, which a manual endpoint lacks.
+        capabilities = lastKnownEndpoint?.advertisement
+            ?.takeIf { it.identityFingerprint == identityFingerprint }
+            ?.capabilities.orEmpty(),
         port = endpoint.port,
         identityFingerprint = identityFingerprint,
         expiresAtEpochMillis = nowEpochMillis + 120_000L,
