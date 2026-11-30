@@ -54,5 +54,17 @@
   [
     "app.naviamp.ios.settings.IosCoreSettingsSyncPortTest",
     "persistsNormalizedCoreConfigurationWithoutOwningSettingsPolicy"
+  ],
+  [
+    "app.naviamp.ios.settings.AppleSecurityScopedBookmarksTest",
+    "bookmarkTokenRoundTripsAndCanBeRecreated"
+  ],
+  [
+    "app.naviamp.ios.settings.AppleSecurityScopedBookmarksTest",
+    "plainPathsResolveAsCurrentGrants"
+  ],
+  [
+    "app.naviamp.ios.settings.AppleSecurityScopedBookmarksTest",
+    "undecodableBookmarkDoesNotResolve"
   ]
 ]

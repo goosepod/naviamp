@@ -1201,4 +1201,5 @@
     <plurals name="tv_item_count">
         <item quantity="other">%1$d 项</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp 无法再打开设置同步位置。请重新选择。</string>
 </resources>

@@ -1,6 +1,8 @@
 package app.naviamp.presentation
 
 import app.naviamp.app.NaviampSettingsSyncController
+import app.naviamp.domain.access.PersistedGrantEffect
+import app.naviamp.domain.access.PersistedGrantResolution
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncLocalSnapshot
@@ -249,9 +251,104 @@ class NaviampCoreSettingsSyncControllerTest {
         assertEquals(listOf("read-file:content://shared/settings"), port.operations)
         assertEquals("Settings imported.", store.state.value.settingsSync.status)
     }
+
+    @Test
+    fun validLocationGrantIsUsedAsSaved() = runTest {
+        val store = NaviampCoreStateStore()
+        val grants = FakeLocationGrants(PersistedGrantResolution.Resolved(stale = false), recreated = "grant:new")
+        val port = RecordingSettingsSyncPort().apply {
+            locationGrants = grants
+            document = SettingsSyncDocument(updatedAtEpochMillis = 200L)
+        }
+        val controller = grantTestController(store, port)
+
+        controller.execute(NaviampCoreCommand.SettingsSync.ChangeDirectory("grant:old"))
+        controller.execute(NaviampCoreCommand.SettingsSync.Import)
+
+        assertEquals(listOf("read:grant:old"), port.operations)
+        assertEquals(emptyList(), grants.recreatedTokens)
+        assertEquals("grant:old", store.state.value.settingsSync.directoryPath)
+        assertFalse(store.state.value.settingsSync.locationNeedsReselection)
+    }
+
+    @Test
+    fun staleReachableLocationGrantIsRefreshedAndPersistedBeforeUse() = runTest {
+        val store = NaviampCoreStateStore()
+        val grants = FakeLocationGrants(PersistedGrantResolution.Resolved(stale = true), recreated = "grant:new")
+        val port = RecordingSettingsSyncPort().apply { locationGrants = grants }
+        val controller = grantTestController(store, port)
+
+        controller.execute(NaviampCoreCommand.SettingsSync.ChangeDirectory("grant:old"))
+        controller.execute(NaviampCoreCommand.SettingsSync.Export)
+
+        assertEquals(listOf("grant:old"), grants.recreatedTokens)
+        assertEquals(listOf("write:grant:new"), port.operations)
+        assertEquals("grant:new", port.configuration().directoryPath)
+        assertEquals("grant:new", store.state.value.settingsSync.directoryPath)
+        assertEquals("Settings exported to naviamp-settings.json.", store.state.value.settingsSync.status)
+    }
+
+    @Test
+    fun staleUnreachableLocationGrantAsksForTheLocationAgain() = runTest {
+        val store = NaviampCoreStateStore()
+        val grants = FakeLocationGrants(PersistedGrantResolution.Resolved(stale = true), recreated = null)
+        val port = RecordingSettingsSyncPort().apply { locationGrants = grants }
+        val controller = grantTestController(store, port)
+
+        controller.execute(NaviampCoreCommand.SettingsSync.ChangeDirectory("grant:old"))
+        controller.execute(NaviampCoreCommand.SettingsSync.Import)
+
+        assertEquals(emptyList(), port.operations)
+        assertEquals("grant:old", port.configuration().directoryPath)
+        assertTrue(store.state.value.settingsSync.locationNeedsReselection)
+        assertEquals(null, store.state.value.settingsSync.status)
+
+        // Choosing the folder again replaces the request with the normal status.
+        grants.resolution = PersistedGrantResolution.Resolved(stale = false)
+        controller.execute(NaviampCoreCommand.SettingsSync.ChangeDirectory("grant:chosen"))
+
+        assertFalse(store.state.value.settingsSync.locationNeedsReselection)
+        assertEquals("Settings sync folder selected.", store.state.value.settingsSync.status)
+    }
+}
+
+private fun grantTestController(
+    store: NaviampCoreStateStore,
+    port: RecordingSettingsSyncPort,
+): NaviampCoreSettingsSyncController {
+    var runtime = SettingsSyncRuntimeState()
+    return NaviampCoreSettingsSyncController(
+        store,
+        NaviampCoreSettingsSyncServices(
+            controller = NaviampSettingsSyncController(
+                deviceId = "test",
+                state = { runtime },
+                saveState = { runtime = it },
+                nowEpochMillis = { 100L },
+                snapshot = { SettingsSyncLocalSnapshot() },
+                applyDocument = {},
+            ),
+            port = port,
+        ),
+    )
+}
+
+private class FakeLocationGrants(
+    var resolution: PersistedGrantResolution,
+    private val recreated: String?,
+) : PersistedGrantEffect {
+    val recreatedTokens = mutableListOf<String>()
+
+    override fun resolve(token: String): PersistedGrantResolution = resolution
+
+    override fun recreate(token: String): String? {
+        recreatedTokens += token
+        return recreated
+    }
 }
 
 private class RecordingSettingsSyncPort(override val available: Boolean = true) : NaviampCoreSettingsSyncPort {
+    override var locationGrants: PersistedGrantEffect? = null
     private var saved = NaviampCoreSettingsSyncConfiguration()
     val operations = mutableListOf<String>()
     var document: SettingsSyncDocument? = null

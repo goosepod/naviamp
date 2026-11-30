@@ -1913,4 +1913,5 @@
         <item quantity="one">%1$d álbum</item>
         <item quantity="other">%1$d álbumes</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp ya no puede abrir la ubicación de sincronización de ajustes. Vuelve a elegirla.</string>
 </resources>

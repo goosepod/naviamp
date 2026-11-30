@@ -1214,4 +1214,5 @@
         <item quantity="one">%1$d आइटम</item>
         <item quantity="other">%1$d आइटम</item>
     </plurals>
+    <string name="settings_sync_choose_location_again">Naviamp अब सेटिंग्स सिंक स्थान नहीं खोल सकता। इसे फिर से चुनें।</string>
 </resources>
