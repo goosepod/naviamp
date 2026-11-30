@@ -88,6 +88,46 @@ check_launch "LANG=C.UTF-8" "" LANG=C.UTF-8
 grep -qx 'LC_ALL=null LC_CTYPE=null LANG=C.UTF-8' "$work/launch.log" || {
   echo "FAIL: the entry point changed an already UTF-8 session" >&2; failures=$((failures + 1)); }
 
+# A category naming a locale that is not installed makes the C library ignore every category,
+# so the inherited value must not survive. Java keeps the locale the session asked for.
+missing=fr_FR.ISO-8859-1
+if [ -n "$(LC_ALL=$missing locale 2>&1 >/dev/null)" ]; then
+  check_launch "LC_ALL=$missing (not installed)" fr_FR/fr_FR LC_ALL=$missing
+  check_launch "LANG=$missing (not installed)" fr_FR/fr_FR LANG=$missing
+  check_launch "LANG=C LC_TIME=$missing (not installed)" en_US/en_US LANG=C LC_TIME=$missing
+else
+  echo "FAIL: $missing is installed on this host; the missing-locale cases cannot run" >&2
+  failures=$((failures + 1))
+fi
+
+# An installed legacy locale without a UTF-8 variant: file names switch to UTF-8 while Java's
+# format and display locales stay German. The locale is compiled privately through LOCPATH.
+legacy=de_DE.ISO-8859-1
+locales=$work/locales
+mkdir -p "$locales"
+if command -v localedef >/dev/null 2>&1 && [ -f /usr/share/i18n/locales/de_DE ]; then
+  # localedef exits non-zero for harmless compliance warnings; the compiled directory decides.
+  localedef -i de_DE -f ISO-8859-1 "$locales/$legacy" > /dev/null 2>&1 || true
+fi
+if [ -d "$locales/$legacy" ]; then
+  if [ -n "$(LOCPATH=$locales LC_ALL=de_DE.UTF-8 locale 2>&1 >/dev/null)" ]; then
+    echo "== $legacy has no installed UTF-8 variant here; the C.UTF-8 fallback is exercised"
+  fi
+  clean_env LOCPATH="$locales" LC_ALL=$legacy "$java" @"$work/jvm-options" \
+    "$here/Utf8FileNameProbe.java" "$work/legacy-direct" > "$work/legacy-direct.log" 2>&1 || true
+  grep '^locale=\|^sun.jnu' "$work/legacy-direct.log"
+  if ! grep -qx 'locale=de_DE/de_DE' "$work/legacy-direct.log"; then
+    echo "FAIL: the private $legacy locale did not load" >&2; failures=$((failures + 1))
+  fi
+  check_launch "LC_ALL=$legacy (installed)" de_DE/de_DE LOCPATH="$locales" LC_ALL=$legacy
+  check_launch "LANG=$legacy (installed)" de_DE/de_DE LOCPATH="$locales" LANG=$legacy
+elif [ "${NAVIAMP_REQUIRE_LEGACY_LOCALE:-}" = true ]; then
+  echo "FAIL: could not compile $legacy (needs localedef and the de_DE locale source)" >&2
+  failures=$((failures + 1))
+else
+  echo "== SKIP: cannot compile $legacy here"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures UTF-8 file-name check(s) failed." >&2
   exit 1

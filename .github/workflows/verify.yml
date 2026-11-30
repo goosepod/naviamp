@@ -600,9 +600,13 @@ jobs:
         run: ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.bass.platform=linux-x64 :apps:desktop:verifyDesktopDistributable
 
       - name: Verify non-ASCII file names under a non-UTF-8 locale (app image)
+        env:
+          NAVIAMP_REQUIRE_LEGACY_LOCALE: "true"
         run: scripts/linux-locale/check-utf8-file-names.sh apps/desktop/build/compose/binaries/main/app/Naviamp
 
       - name: Verify non-ASCII file names under a non-UTF-8 locale (.deb)
+        env:
+          NAVIAMP_REQUIRE_LEGACY_LOCALE: "true"
         run: |
           ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.bass.platform=linux-x64 :apps:desktop:packageDeb
           deb=$(find apps/desktop/build/compose/binaries/main/deb -name '*.deb' | head -n 1)
