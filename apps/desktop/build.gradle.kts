@@ -251,6 +251,13 @@ tasks.withType<AbstractJPackageTask>().configureEach {
         )
         else -> Unit
     }
+    if (targetFormat == TargetFormat.Deb || targetFormat == TargetFormat.Rpm) {
+        // Package the finished app image, including its UTF-8 launcher. Without an app image,
+        // Compose has jpackage rebuild one from the jars and ships its stock native launcher.
+        val release = name.contains("Release")
+        dependsOn(if (release) "createReleaseDistributable" else "createDistributable")
+        appImage.set(if (release) desktopReleasePackagedAppDir else desktopPackagedAppDir)
+    }
 }
 
 tasks.matching {
