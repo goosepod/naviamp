@@ -1134,4 +1134,110 @@
     <string name="external_browse_recent_albums_subtitle">Нещодавно прослухані альбоми</string>
     <string name="external_browse_now_playing_subtitle">Поточне відтворення</string>
     <string name="external_playback_channel_description">Керування відтворенням</string>
+    <string name="downloads_status_connection_required">Підключіться до Navidrome, щоб використовувати завантаження.</string>
+    <string name="downloads_status_up_to_date">Завантаження актуальні.</string>
+    <string name="downloads_status_no_tracks">Немає треків для завантаження.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s: усе актуально.</string>
+    <string name="downloads_status_stopped_keeping">Більше не зберігається завантаженим: %1$s. Наявні файли збережено.</string>
+    <string name="downloads_status_keep_failed">Не вдалося зберігати завантаженим: %1$s.</string>
+    <string name="downloads_status_collection_refresh_failed">Не вдалося оновити: %1$s.</string>
+    <string name="downloads_status_refresh_failed">Не вдалося оновити завантаження.</string>
+    <string name="downloads_status_download_failed">Не вдалося завантажити: %1$s.</string>
+    <string name="downloads_status_track_unavailable">Завантажений трек більше недоступний.</string>
+    <string name="downloads_status_added_to_playlist">%1$s: додано до списку відтворення.</string>
+    <string name="downloads_status_add_to_playlist_failed">Не вдалося додати трек до списку відтворення.</string>
+    <string name="downloads_status_create_playlist_failed">Не вдалося створити список відтворення.</string>
+    <string name="downloads_status_removed">%1$s: видалено із завантажень.</string>
+    <string name="downloads_status_remove_failed">Не вдалося видалити завантажений трек.</string>
+    <string name="downloads_status_delete_failed">Не вдалося видалити завантаження.</string>
+    <string name="downloads_status_job_unavailable">Завдання завантаження більше недоступне.</string>
+    <string name="downloads_status_job_cannot_retry">Завдання завантаження не можна повторити.</string>
+    <string name="downloads_status_mobile_data_disabled">Завантаження через мобільні дані вимкнено.</string>
+    <string name="downloads_status_empty">%1$s: треки не отримано.</string>
+    <string name="downloads_status_starting">Завантаження: %1$s...</string>
+    <string name="downloads_status_progress">Завантаження: %1$s (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">Завантажено: %1$s.</string>
+    <string name="downloads_status_storage_limit">Перевищено ліміт сховища завантажень.</string>
+    <string name="downloads_collection_favorites">Улюблене</string>
+    <string name="downloads_collection_saved">ваші завантаження</string>
+    <string name="downloads_job_keeping">Зберігається завантаженим: %1$s</string>
+    <string name="home_navibeat_still_learning">Ще вивчає ваші смаки</string>
+    <string name="home_navibeat_updated_today">Оновлено сьогодні</string>
+    <string name="home_navibeat_updated_yesterday">Оновлено вчора</string>
+    <string name="home_navibeat_updated_on">Оновлено %1$s</string>
+    <string name="sleep_timer_sleep_in">Сон через %1$s</string>
+    <string name="sleep_timer_minutes_seconds">%1$d хв %2$s с</string>
+    <string name="sleep_timer_seconds">%1$d с</string>
+    <string name="sleep_timer_after_track">Сон після треку</string>
+    <string name="sleep_timer_after_album">Сон після альбому</string>
+    <string name="sleep_timer_after_queue">Сон після черги</string>
+    <string name="replay_gain_source_provider">Метадані постачальника</string>
+    <string name="replay_gain_source_local_tags">Теги локального файлу</string>
+    <string name="now_playing_sonic_tab">ЗВУЧАННЯ</string>
+    <string name="now_playing_sonic_empty">Збіги за звучанням не завантажено.</string>
+    <string name="now_playing_related_tab">СХОЖІ</string>
+    <string name="now_playing_related_empty">Схожі треки не завантажено.</string>
+    <string name="now_playing_match_percent">Збіг %1$d%</string>
+    <string name="media_internet_radio">Інтернет-радіо</string>
+    <string name="media_in_library">У бібліотеці</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">Видалено %1$d відсутнє завантаження.</item>
+        <item quantity="few">Видалено %1$d відсутні завантаження.</item>
+        <item quantity="many">Видалено %1$d відсутніх завантажень.</item>
+        <item quantity="other">Видалено %1$d відсутнього завантаження.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">Видалено %1$d завантаження.</item>
+        <item quantity="few">Видалено %1$d завантаження.</item>
+        <item quantity="many">Видалено %1$d завантажень.</item>
+        <item quantity="other">Видалено %1$d завантаження.</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">Завантажено: %1$s (%2$d трек).</item>
+        <item quantity="few">Завантажено: %1$s (%2$d треки).</item>
+        <item quantity="many">Завантажено: %1$s (%2$d треків).</item>
+        <item quantity="other">Завантажено: %1$s (%2$d трека).</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d альбом</item>
+        <item quantity="few">%1$d альбоми</item>
+        <item quantity="many">%1$d альбомів</item>
+        <item quantity="other">%1$d альбому</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="one">%1$d секунда</item>
+        <item quantity="few">%1$d секунди</item>
+        <item quantity="many">%1$d секунд</item>
+        <item quantity="other">%1$d секунди</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="one">%1$d рівень</item>
+        <item quantity="few">%1$d рівні</item>
+        <item quantity="many">%1$d рівнів</item>
+        <item quantity="other">%1$d рівня</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="one">%1$d довірене</item>
+        <item quantity="few">%1$d довірені</item>
+        <item quantity="many">%1$d довірених</item>
+        <item quantity="other">%1$d довіреного</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="one">%1$d трек</item>
+        <item quantity="few">%1$d треки</item>
+        <item quantity="many">%1$d треків</item>
+        <item quantity="other">%1$d трека</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="one">%1$d реліз</item>
+        <item quantity="few">%1$d релізи</item>
+        <item quantity="many">%1$d релізів</item>
+        <item quantity="other">%1$d релізу</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="one">%1$d елемент</item>
+        <item quantity="few">%1$d елементи</item>
+        <item quantity="many">%1$d елементів</item>
+        <item quantity="other">%1$d елемента</item>
+    </plurals>
 </resources>

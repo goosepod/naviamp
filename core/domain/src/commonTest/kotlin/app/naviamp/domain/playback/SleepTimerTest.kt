@@ -21,7 +21,8 @@ class SleepTimerTest {
             queueLastTrackId = "one",
         )
 
-        assertEquals("Sleep in 15m 00s", sleepTimerDisplayLabel(timer, 1_000L))
+        assertEquals(SleepTimerDisplay.Remaining(minutes = 15, seconds = 0), sleepTimerDisplay(timer, 1_000L))
+        assertEquals(SleepTimerDisplay.Remaining(minutes = 0, seconds = 1), sleepTimerDisplay(timer, 1_000L + 15 * 60_000L - 1))
         assertFalse(shouldExpireSleepTimer(timer, 1_000L + 14 * 60_000L, snapshot(trackId = "one")))
         assertTrue(shouldExpireSleepTimer(timer, 1_000L + 15 * 60_000L, snapshot(trackId = "one")))
     }

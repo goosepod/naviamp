@@ -180,7 +180,11 @@ data class NaviampNowPlayingItemUi(
     val id: String,
     val title: String,
     val subtitle: String,
+    /** The subtitle in the selected language, shown instead of [subtitle] when set. */
+    val subtitleLabel: NaviampLabel? = null,
     val meta: String = "",
+    /** A sonic match, worded with its percentage in the selected language in place of [meta]. */
+    val matchPercent: Int? = null,
     val coverArtUrl: String? = null,
     val favoriteActive: Boolean = false,
     val hasAlbum: Boolean = false,
@@ -1039,7 +1043,7 @@ private fun NowPlayingDetails(
                         .padding(bottom = if (mobileLayout) 1.dp else 0.dp),
                 ) {
                     NowPlayingIdentityText(
-                        text = nowPlaying.title,
+                        text = nowPlaying.displayTitle(),
                         alignStart = largePresentation,
                         color = colors.primaryText,
                         fontSize = titleFontSize,
@@ -1064,7 +1068,7 @@ private fun NowPlayingDetails(
                         )
                     } else {
                         NowPlayingIdentityText(
-                            text = nowPlaying.subtitle,
+                            text = nowPlaying.displaySubtitle(),
                             alignStart = largePresentation,
                             color = colors.secondaryText,
                             fontSize = metadataFontSize,
@@ -1451,7 +1455,7 @@ private fun NowPlayingDetails(
                                 canAddToPlaylist = nowPlaying.canAddToPlaylist && nowPlaying.canEditPlaylistMembership,
                                 canSaveQueueAsPlaylist = nowPlaying.canSaveQueueAsPlaylist,
                                 canEmptyQueue = nowPlaying.upNext.isNotEmpty(),
-                                sleepTimerLabel = nowPlaying.sleepTimer.label,
+                                sleepTimerLabel = nowPlaying.sleepTimer.label.resolve(),
                                 canPlaySomethingNew = actions.onPlaySomethingNew != null,
                             ).forEach { action ->
                                 NaviampDropdownMenuItem(
@@ -2448,7 +2452,7 @@ private fun NowPlayingSidePanel(
                 }
             }
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                NowPlayingTabButton(nowPlaying.relatedTabLabel, selectedTab == NaviampNowPlayingTab.Related, colors) {
+                NowPlayingTabButton(nowPlaying.relatedTabLabel.resolve(), selectedTab == NaviampNowPlayingTab.Related, colors) {
                     onTabSelected(NaviampNowPlayingTab.Related)
                 }
             }
@@ -2495,7 +2499,7 @@ private fun NowPlayingSidePanel(
             emptyLabel = when (selectedTab) {
                 NaviampNowPlayingTab.BackTo -> stringResource(Res.string.ui2_back_to_empty)
                 NaviampNowPlayingTab.UpNext -> stringResource(Res.string.ui2_up_next_empty)
-                NaviampNowPlayingTab.Related -> nowPlaying.relatedEmptyLabel
+                NaviampNowPlayingTab.Related -> nowPlaying.relatedEmptyLabel.resolve()
             },
             playlistChoices = nowPlaying.playlistChoices,
             useInlinePlaylistPicker = false,
@@ -3065,8 +3069,8 @@ fun AddToPlaylistDialog(
                                     Icon(NaviampIcons.Playlist, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(17.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(playlist.name, color = colors.primaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (playlist.subtitle.isNotBlank()) {
-                                            Text(playlist.subtitle, color = colors.mutedText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (playlist.displaySubtitle().isNotBlank()) {
+                                            Text(playlist.displaySubtitle(), color = colors.mutedText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -3370,7 +3374,7 @@ fun SleepTimerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (timer.active) {
-                    Text(timer.label, color = colors.secondaryText, fontSize = 12.sp)
+                    Text(timer.label.resolve(), color = colors.secondaryText, fontSize = 12.sp)
                 }
                 SleepTimerOptionRow(
                     options = listOf(15, 30, 45, 60).map { minutes ->
@@ -3536,10 +3540,10 @@ private fun NowPlayingItemList(
                     NaviampCoverArt(item.coverArtUrl, colors, artworkSize, 4.dp, mediaKind = item.mediaKind)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(item.title, color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.subtitle, color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.displaySubtitle(), color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (item.meta.isNotBlank()) {
-                        Text(item.meta, color = colors.mutedText, fontSize = 10.sp)
+                    if (item.displayMeta().isNotBlank()) {
+                        Text(item.displayMeta(), color = colors.mutedText, fontSize = 10.sp)
                     }
                     if (showActions) {
                         Box {

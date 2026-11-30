@@ -1874,4 +1874,66 @@
     <string name="external_browse_recent_albums_subtitle">Recently played albums</string>
     <string name="external_browse_now_playing_subtitle">Current playback</string>
     <string name="external_playback_channel_description">Playback controls</string>
+    <string name="downloads_status_connection_required">Connect to Navidrome to use downloads.</string>
+    <string name="downloads_status_up_to_date">Downloads are up to date.</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="one">Removed %1$d missing download.</item>
+        <item quantity="other">Removed %1$d missing downloads.</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="one">Deleted %1$d download.</item>
+        <item quantity="other">Deleted %1$d downloads.</item>
+    </plurals>
+    <string name="downloads_status_no_tracks">No tracks to download.</string>
+    <string name="downloads_status_collection_up_to_date">%1$s is up to date.</string>
+    <string name="downloads_status_stopped_keeping">%1$s will no longer be kept downloaded. Existing files were kept.</string>
+    <string name="downloads_status_keep_failed">Could not keep %1$s downloaded.</string>
+    <string name="downloads_status_collection_refresh_failed">Could not refresh %1$s.</string>
+    <string name="downloads_status_refresh_failed">Could not refresh downloads.</string>
+    <string name="downloads_status_download_failed">Could not download %1$s.</string>
+    <string name="downloads_status_track_unavailable">Downloaded track is no longer available.</string>
+    <string name="downloads_status_added_to_playlist">Added %1$s to playlist.</string>
+    <string name="downloads_status_add_to_playlist_failed">Could not add track to playlist.</string>
+    <string name="downloads_status_create_playlist_failed">Could not create playlist.</string>
+    <string name="downloads_status_removed">Removed %1$s from downloads.</string>
+    <string name="downloads_status_remove_failed">Could not remove downloaded track.</string>
+    <string name="downloads_status_delete_failed">Could not delete downloads.</string>
+    <string name="downloads_status_job_unavailable">Download job is no longer available.</string>
+    <string name="downloads_status_job_cannot_retry">Download job cannot be retried.</string>
+    <string name="downloads_status_mobile_data_disabled">Downloads over mobile data are disabled.</string>
+    <string name="downloads_status_empty">%1$s did not return any tracks.</string>
+    <string name="downloads_status_starting">Downloading %1$s...</string>
+    <string name="downloads_status_progress">Downloading %1$s (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">Downloaded %1$s.</string>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="one">Downloaded %1$s (%2$d track).</item>
+        <item quantity="other">Downloaded %1$s (%2$d tracks).</item>
+    </plurals>
+    <string name="downloads_status_storage_limit">Download storage limit exceeded.</string>
+    <string name="downloads_collection_favorites">Favorites</string>
+    <string name="downloads_collection_saved">your downloads</string>
+    <string name="downloads_job_keeping">Keeping %1$s downloaded</string>
+    <string name="home_navibeat_still_learning">Still learning you</string>
+    <string name="home_navibeat_updated_today">Updated today</string>
+    <string name="home_navibeat_updated_yesterday">Updated yesterday</string>
+    <string name="home_navibeat_updated_on">Updated %1$s</string>
+    <string name="sleep_timer_sleep_in">Sleep in %1$s</string>
+    <string name="sleep_timer_minutes_seconds">%1$dm %2$ss</string>
+    <string name="sleep_timer_seconds">%1$ds</string>
+    <string name="sleep_timer_after_track">Sleep after track</string>
+    <string name="sleep_timer_after_album">Sleep after album</string>
+    <string name="sleep_timer_after_queue">Sleep after queue</string>
+    <string name="replay_gain_source_provider">Provider metadata</string>
+    <string name="replay_gain_source_local_tags">Local file tags</string>
+    <string name="now_playing_sonic_tab">SONIC</string>
+    <string name="now_playing_sonic_empty">Sonic matches are not loaded.</string>
+    <string name="now_playing_related_tab">RELATED</string>
+    <string name="now_playing_related_empty">Related tracks are not loaded.</string>
+    <string name="now_playing_match_percent">%1$d% match</string>
+    <string name="media_internet_radio">Internet radio</string>
+    <string name="media_in_library">In library</string>
+    <plurals name="media_album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
 </resources>

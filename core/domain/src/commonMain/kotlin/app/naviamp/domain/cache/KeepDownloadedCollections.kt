@@ -2,6 +2,7 @@ package app.naviamp.domain.cache
 
 import app.naviamp.domain.Track
 
+@kotlinx.serialization.Serializable
 enum class KeepDownloadedCollectionKind {
     Playlist,
     SmartPlaylist,

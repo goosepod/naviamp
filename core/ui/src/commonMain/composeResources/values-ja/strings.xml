@@ -1125,4 +1125,80 @@
     <string name="external_browse_recent_albums_subtitle">最近再生したアルバム</string>
     <string name="external_browse_now_playing_subtitle">現在の再生</string>
     <string name="external_playback_channel_description">再生コントロール</string>
+    <string name="downloads_status_connection_required">ダウンロードを使用するには Navidrome に接続してください。</string>
+    <string name="downloads_status_up_to_date">ダウンロードは最新です。</string>
+    <string name="downloads_status_no_tracks">ダウンロードする曲がありません。</string>
+    <string name="downloads_status_collection_up_to_date">%1$s は最新です。</string>
+    <string name="downloads_status_stopped_keeping">%1$s のダウンロード保持を解除しました。既存のファイルは残されています。</string>
+    <string name="downloads_status_keep_failed">%1$s のダウンロードを保持できませんでした。</string>
+    <string name="downloads_status_collection_refresh_failed">%1$s を更新できませんでした。</string>
+    <string name="downloads_status_refresh_failed">ダウンロードを更新できませんでした。</string>
+    <string name="downloads_status_download_failed">%1$s をダウンロードできませんでした。</string>
+    <string name="downloads_status_track_unavailable">ダウンロードした曲は利用できなくなりました。</string>
+    <string name="downloads_status_added_to_playlist">%1$s をプレイリストに追加しました。</string>
+    <string name="downloads_status_add_to_playlist_failed">曲をプレイリストに追加できませんでした。</string>
+    <string name="downloads_status_create_playlist_failed">プレイリストを作成できませんでした。</string>
+    <string name="downloads_status_removed">%1$s をダウンロードから削除しました。</string>
+    <string name="downloads_status_remove_failed">ダウンロードした曲を削除できませんでした。</string>
+    <string name="downloads_status_delete_failed">ダウンロードを削除できませんでした。</string>
+    <string name="downloads_status_job_unavailable">ダウンロードジョブは利用できなくなりました。</string>
+    <string name="downloads_status_job_cannot_retry">ダウンロードジョブを再試行できません。</string>
+    <string name="downloads_status_mobile_data_disabled">モバイルデータでのダウンロードは無効です。</string>
+    <string name="downloads_status_empty">%1$s から曲が返されませんでした。</string>
+    <string name="downloads_status_starting">%1$s をダウンロード中...</string>
+    <string name="downloads_status_progress">%1$s をダウンロード中 (%2$d/%3$d)...</string>
+    <string name="downloads_status_completed">%1$s をダウンロードしました。</string>
+    <string name="downloads_status_storage_limit">ダウンロードの保存容量の上限を超えました。</string>
+    <string name="downloads_collection_favorites">お気に入り</string>
+    <string name="downloads_collection_saved">ダウンロード済みの曲</string>
+    <string name="downloads_job_keeping">%1$s のダウンロードを保持中</string>
+    <string name="home_navibeat_still_learning">あなたの好みを学習中</string>
+    <string name="home_navibeat_updated_today">今日更新</string>
+    <string name="home_navibeat_updated_yesterday">昨日更新</string>
+    <string name="home_navibeat_updated_on">%1$s に更新</string>
+    <string name="sleep_timer_sleep_in">%1$s 後にスリープ</string>
+    <string name="sleep_timer_minutes_seconds">%1$d分%2$s秒</string>
+    <string name="sleep_timer_seconds">%1$d秒</string>
+    <string name="sleep_timer_after_track">曲の終了後にスリープ</string>
+    <string name="sleep_timer_after_album">アルバムの終了後にスリープ</string>
+    <string name="sleep_timer_after_queue">キューの終了後にスリープ</string>
+    <string name="replay_gain_source_provider">プロバイダーのメタデータ</string>
+    <string name="replay_gain_source_local_tags">ローカルファイルのタグ</string>
+    <string name="now_playing_sonic_tab">サウンド</string>
+    <string name="now_playing_sonic_empty">サウンドの一致は読み込まれていません。</string>
+    <string name="now_playing_related_tab">関連</string>
+    <string name="now_playing_related_empty">関連する曲は読み込まれていません。</string>
+    <string name="now_playing_match_percent">%1$d% 一致</string>
+    <string name="media_internet_radio">インターネットラジオ</string>
+    <string name="media_in_library">ライブラリ内</string>
+    <plurals name="downloads_status_removed_missing">
+        <item quantity="other">見つからないダウンロードを %1$d 件削除しました。</item>
+    </plurals>
+    <plurals name="downloads_status_deleted">
+        <item quantity="other">%1$d 件のダウンロードを削除しました。</item>
+    </plurals>
+    <plurals name="downloads_status_completed_tracks">
+        <item quantity="other">%1$s をダウンロードしました (%2$d 曲)。</item>
+    </plurals>
+    <plurals name="media_album_count">
+        <item quantity="other">アルバム %1$d 枚</item>
+    </plurals>
+    <plurals name="tv_seconds">
+        <item quantity="other">%1$d 秒</item>
+    </plurals>
+    <plurals name="tv_waveform_steps">
+        <item quantity="other">%1$d 段階</item>
+    </plurals>
+    <plurals name="tv_trusted_devices_count">
+        <item quantity="other">信頼済み %1$d 台</item>
+    </plurals>
+    <plurals name="tv_track_count">
+        <item quantity="other">%1$d 曲</item>
+    </plurals>
+    <plurals name="tv_release_count">
+        <item quantity="other">リリース %1$d 件</item>
+    </plurals>
+    <plurals name="tv_item_count">
+        <item quantity="other">%1$d 件</item>
+    </plurals>
 </resources>

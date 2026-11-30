@@ -363,7 +363,7 @@ private fun ArtistDetailContent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    detail.localLibraryLabel.ifBlank { pluralStringResource(Res.plurals.tv_release_count, detail.albums.size, detail.albums.size) },
+                    pluralStringResource(Res.plurals.tv_release_count, detail.albums.size, detail.albums.size),
                     color = colors.secondaryText,
                     fontSize = 13.sp,
                 )
@@ -738,7 +738,7 @@ private fun SimilarArtistRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                artist.subtitle,
+                artist.displaySubtitle(),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
