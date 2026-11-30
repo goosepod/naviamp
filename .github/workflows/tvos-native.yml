@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'core/domain/**'
+      - 'core/audio-tags/**'
+      - 'core/audio-tags-fixtures/**'
       - 'core/host-api/**'
       - 'core/app/**'
       - 'core/storage/**'
@@ -21,6 +23,8 @@ on:
     branches: [main]
     paths:
       - 'core/domain/**'
+      - 'core/audio-tags/**'
+      - 'core/audio-tags-fixtures/**'
       - 'core/host-api/**'
       - 'core/app/**'
       - 'core/storage/**'
