@@ -87,6 +87,46 @@ November 2026 QR connect update (#715):
   only the camera preview, its permission prompt and `naviamp://connect` intent delivery. Desktop shows
   the QR and has no scanner.
 
+November 2026 presence update (#716):
+
+- **Port.** A target listens on the fixed default port `NaviampConnectDefaultListenPort` (42430) so
+  that a trusted controller can find it again after a restart. When that port is busy, the listener
+  falls back to an OS-assigned port. The QR link and the "Can't connect?" help always show the port that
+  is actually bound.
+- **Resume purposes.** `resume_hello` carries an optional `purpose`: `presence`, `forget`, or absent
+  (an ordinary control session). The purpose is bound into the resumption cipher context on both sides,
+  so a tampered purpose fails key confirmation. Presence and forget never open a control session.
+- **Messages.** A `presence` resume is answered with `presence_status`: a state (Idle, Playing or
+  Paused) and an optional title and artist, each at most 200 characters. A `forget` resume is answered
+  with `forget_complete` after the target has removed its trust for the controller and released that
+  controller's sessions. The error `not_trusted` is sent only when the target has no trust record for the
+  controller. An unreadable credential still closes the connection silently.
+- **Capability gate.** Targets advertise the `presence` capability token. Controllers send the new
+  purposes only to a target that advertises it, and targets only send the new messages in reply to those
+  purposes, so older builds never receive them. Protocol version stays 1.
+- **Presence monitor.** While the playback picker, Devices settings, or the Connect screen is visible, a
+  controlling device runs discovery and queries each trusted device, refreshing every 15 seconds. A
+  query times out after 3 seconds, and a device must be missing from discovery for a 2 second grace
+  period before it shows Offline. Statuses are Available, Playing, Paused, Offline, and Connect again.
+  The monitor never opens a control session.
+- **Forget.** Either side may forget the other. The forgetting device removes its own trust and tells
+  the other device with a `forget` resume when it can reach it. A `not_trusted` reply marks the row
+  Connect again and stops automatic retries.
+- **Last used.** The trust store keeps the last chosen playback device (`lastOutputDeviceId`) on this
+  device only. It is shown as "Last used" and never causes a connection at launch.
+- **Play on.** The picker offers Continue on a device, bounded to a 30 second request, and only while
+  the local track is unchanged. When the device is signed in to a different source, the picker shows
+  "Sign in <device> first"; the retry waits up to 15 seconds for the device's source to match.
+- **Advertising.** DNS-SD is advertised only while Naviamp is in use (foreground, playing, in a session,
+  or showing a code) and either a trust record exists or a code is visible. The listener stays open in
+  the background. On Android, Activity start and stop drive the foreground state. Android and Desktop
+  discovery `refresh()` re-resolves services that were already found, so a device that starts showing a
+  code appears without reopening the screen.
+- **Accepted limitation.** `not_trusted` is a plaintext error, because the target cannot encrypt to a
+  controller it does not know. An attacker on the local network can therefore spoof it. The effect is
+  limited: the row is marked Connect again and automatic retries stop. Trust is never deleted by it, and
+  the user can reconnect manually.
+
 November 2026 full sign-in update (#714):
 
 - **Advertised additively.** A target sets `Welcome.accountTransferSupported` when it can receive and
@@ -393,3 +433,12 @@ the active output, kept **Stop controlling** first, and both crash buffers remai
 first-Play run began with different phone and TV queues, atomically installed the phone's 38-item
 queue on the TV, started the selected track through the TV's native BASS engine, and then accepted
 phone Pause and Resume commands.
+
+Presence (#716) is covered by `NaviampCoreConnectPresenceTest` and `NaviampCoreConnectContinueTest`
+(presence monitor, forget on both sides, Continue on and the sign-in retry), additions to
+`NaviampCoreConnectControllerTest` and the shared peer harness, `NaviampConnectProtocolTest` and
+`NaviampConnectDiscoveryMetadataTest` (purposes, messages, capability token),
+`NaviampConnectResumptionRuntimeTest` (real-crypto purpose binding), `NaviampConnectDiscoveryControllerTest`
+and `NaviampConnectTrustRepositoryTest` (refresh, last output), `NaviampConnectDevicesSettingsTest` and
+`NaviampPlaybackOutputPickerDialogTest` (device rows and the picker), and
+`DesktopNaviampConnectEffectsTest`.
