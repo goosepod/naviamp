@@ -12,6 +12,8 @@ import app.naviamp.audiotags.testing.id3Text
 import app.naviamp.audiotags.testing.indexOfAscii
 import app.naviamp.audiotags.testing.inflatedMdat
 import app.naviamp.audiotags.testing.mpegXingFrame
+import app.naviamp.audiotags.testing.oggStream
+import app.naviamp.audiotags.testing.vorbisComments
 import app.naviamp.domain.*
 import app.naviamp.domain.provider.*
 import app.naviamp.domain.playback.emptyPlaybackAudioAssetRepository
@@ -173,6 +175,32 @@ class AudioFileMetadataRangeProbeTest {
         assertEquals(requests, provider.ranges.size, "a complete probe is reused")
     }
 
+    @Test fun aLongOggCommentPacketUsesTheWholeBudgetAndMatchesTheLocalRead() = runTest {
+        val picture = "METADATA_BLOCK_PICTURE=" + "A".repeat(512 * 1024)
+        val comments = vorbisComments("OpusTags", listOf(
+            picture,
+            "TITLE=After the artwork",
+            "LYRICS=[00:01.00]Line after the artwork",
+            "REPLAYGAIN_TRACK_GAIN=-3.5 dB",
+        ))
+        val head = Bytes().ascii("OpusHead").u8(1).u8(2).u16le(312).u32le(48000).zeros(3).build()
+        val ogg = oggStream(3, listOf(head, comments))
+        val file = SegmentedSource(ogg, zeros = 32L * 1024 * 1024, insertAt = ogg.size)
+        val local = readAudioFileTags(file)
+        assertEquals("After the artwork", local.title)
+
+        val provider = RangeProvider(file)
+        val service = AudioMetadataSidecarService(emptyPlaybackAudioAssetRepository()) { emptyList() }
+        val remote = service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
+        assertEquals(local.tags, remote.tags, "requested ${provider.ranges}")
+        assertEquals(local.audioInfo, remote.audioInfo)
+        assertEquals(-3.5, replayGainFromAudioTags(remote.tags)?.trackGainDb)
+        assertNotNull(lyricsFromAudioTags(remote.tags))
+        assertTrue(provider.delivered <= AudioMetadataProbeBudgetBytes, "transferred ${provider.delivered}")
+        // Each continuation starts where the previous range ended, so no byte is fetched twice.
+        assertTrue(provider.delivered < ogg.size + 2L * AudioMetadataProbeBlockBytes, "transferred ${provider.delivered}")
+    }
+
     @Test fun nextRangesAlignToTheFileEndAndRespectTheBudget() {
         assertEquals(1000L until 1000L + AudioMetadataProbeBlockBytes, nextProbeRange(1000L..1010L, 10_000_000, 1_000_000))
         val length = 10_000_000L
@@ -180,6 +208,11 @@ class AudioFileMetadataRangeProbeTest {
         assertNull(nextProbeRange(Long.MAX_VALUE..Long.MAX_VALUE, null, 1_000_000))
         assertNull(nextProbeRange(0L..10L, length, 0))
         assertEquals(0L until 300_000L, nextProbeRange(0L until 300_000L, length, 1_000_000))
+        assertEquals(
+            length - 100 until length,
+            nextProbeRange(length - 100 until length - 90, length, 1_000_000, blockBytes = 256 * 1024, alignToEnd = false),
+        )
+        assertEquals(5000L until 5000L + 256 * 1024, nextProbeRange(5000L..5010L, length, 1_000_000, blockBytes = 256 * 1024))
     }
 }
 

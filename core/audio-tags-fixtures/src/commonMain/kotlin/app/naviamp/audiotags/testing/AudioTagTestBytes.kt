@@ -58,3 +58,34 @@ fun mp4Atom(type: String, vararg children: ByteArray): ByteArray {
 fun mp4Data(kind: Int, payload: ByteArray) = mp4Atom("data", Bytes().u32be(kind.toLong()).u32be(0).bytes(payload).build())
 fun mp4Text(type: String, text: String) = mp4Atom(type, mp4Data(1, text.encodeToByteArray()))
 fun mp4FullBox(type: String, body: ByteArray) = mp4Atom(type, Bytes().u32be(0).bytes(body).build())
+
+/** A Vorbis comment packet: [magic], a vendor string and the `KEY=value` [comments]. */
+fun vorbisComments(magic: String, comments: List<String>): ByteArray = Bytes().ascii(magic).u32le(4).ascii("test")
+    .u32le(comments.size.toLong())
+    .apply { comments.forEach { val bytes = it.encodeToByteArray(); u32le(bytes.size.toLong()).bytes(bytes) } }
+    .build()
+
+/**
+ * The pages of one Ogg logical stream carrying [packets]. Each packet starts a new page, a packet
+ * longer than one page continues on the next ones, and the first page begins the stream.
+ */
+fun oggStream(serial: Long, packets: List<ByteArray>, beginsStream: Boolean = true): ByteArray {
+    val out = Bytes()
+    var sequence = 0L
+    packets.forEach { packet ->
+        val lacing = IntArray(packet.size / 255 + 1) { if (it < packet.size / 255) 255 else packet.size % 255 }
+        var segment = 0
+        var bodyAt = 0
+        while (segment < lacing.size) {
+            val count = minOf(255, lacing.size - segment)
+            val body = (segment until segment + count).sumOf { lacing[it] }
+            val flags = (if (segment > 0) 1 else 0) or (if (beginsStream && sequence == 0L) 2 else 0)
+            out.ascii("OggS").u8(0).u8(flags).zeros(8).u32le(serial).u32le(sequence++).zeros(4).u8(count)
+            (segment until segment + count).forEach { out.u8(lacing[it]) }
+            out.bytes(packet.copyOfRange(bodyAt, bodyAt + body))
+            bodyAt += body
+            segment += count
+        }
+    }
+    return out.build()
+}

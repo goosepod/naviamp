@@ -24,9 +24,11 @@ internal class RemoteProbeResult(val metadata: AudioFileMetadata, val cacheable:
 /**
  * Reads tags and file properties from the original file by requesting only the ranges the shared
  * reader asks for: a block at the head, then (for tail tags or a trailing MP4 movie box) a block
- * at the needed offset. Each response is parsed while it arrives and closed as soon as the reader
- * has what it needs, so a partial prefix is enough when the tags are at the head of the file.
- * A server that ignores Range is read from the start until the tags arrive or the budget is spent.
+ * at the needed offset. A structure that continues past the previous range (a long Ogg comment
+ * packet or ID3 frame) gets doubling consecutive ranges, so it can use the whole budget. Each
+ * response is parsed while it arrives and closed as soon as the reader has what it needs, so a
+ * partial prefix is enough when the tags are at the head of the file. A server that ignores Range
+ * is read from the start until the tags arrive or the budget is spent.
  *
  * Returns null when nothing could be read. A partial result after a failed follow-up request is
  * returned but not cacheable, so the probe is retried once the server recovers.
@@ -34,6 +36,7 @@ internal class RemoteProbeResult(val metadata: AudioFileMetadata, val cacheable:
 internal suspend fun probeAudioFileMetadata(provider: MediaProvider, track: Track): RemoteProbeResult? {
     val file = SparseAudioBytes()
     var request: LongRange = 0L until AudioMetadataProbeBlockBytes.toLong()
+    var blockBytes = AudioMetadataProbeBlockBytes.toLong()
     var transferred = 0L
     var result: AudioFileTags? = null
     for (attempt in 0 until MaxProbeRequests) {
@@ -46,8 +49,16 @@ internal suspend fun probeAudioFileMetadata(provider: MediaProvider, track: Trac
                 val read = fetch.result
                 result = read
                 if (read.complete) break
-                request = nextProbeRange(read.missing ?: break, file.lengthBytes, AudioMetadataProbeBudgetBytes - transferred)
-                    ?: break
+                val missing = read.missing ?: break
+                val continues = missing.first == request.first + fetch.receivedBytes
+                blockBytes = if (continues) blockBytes * 2 else AudioMetadataProbeBlockBytes.toLong()
+                request = nextProbeRange(
+                    missing,
+                    file.lengthBytes,
+                    AudioMetadataProbeBudgetBytes - transferred,
+                    blockBytes,
+                    alignToEnd = !continues,
+                ) ?: break
             }
         }
     }
@@ -57,12 +68,22 @@ internal suspend fun probeAudioFileMetadata(provider: MediaProvider, track: Trac
 
 private fun AudioFileTags.toMetadata() = AudioFileMetadata(tags, audioInfo)
 
-/** The next range to request for [missing], aligned to the file end for tail tags. */
-internal fun nextProbeRange(missing: LongRange, length: Long?, budget: Long): LongRange? {
+/**
+ * The next range of at least [blockBytes] to request for [missing]. With [alignToEnd], a range near
+ * the end of the file starts early enough to fill a whole block, for tags read back from a tail
+ * footer; a forward continuation starts exactly at [missing] so no byte is fetched twice.
+ */
+internal fun nextProbeRange(
+    missing: LongRange,
+    length: Long?,
+    budget: Long,
+    blockBytes: Long = AudioMetadataProbeBlockBytes.toLong(),
+    alignToEnd: Boolean = true,
+): LongRange? {
     if (missing.first == Long.MAX_VALUE || budget <= 0) return null
     val wanted = (missing.last - missing.first + 1).coerceAtLeast(1)
-    val size = maxOf(AudioMetadataProbeBlockBytes.toLong(), wanted).coerceAtMost(budget)
-    val start = if (length != null) minOf(missing.first, (length - size).coerceAtLeast(0)) else missing.first
+    val size = maxOf(blockBytes, wanted).coerceAtMost(budget)
+    val start = if (length != null && alignToEnd) minOf(missing.first, (length - size).coerceAtLeast(0)) else missing.first
     val end = if (length != null) minOf(length, start + size) else start + size
     return if (end > start) start until end else null
 }
