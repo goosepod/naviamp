@@ -22,7 +22,7 @@ class NaviampCoreDiagnosticsTest {
                     artists = NaviampLibraryCatalogUi(
                         items = listOf(SharedMediaItemUi("artist", "Artist", "")),
                         query = "art",
-                        syncStatus = NaviampLibrarySyncStatusUi("Indexed", isSyncing = false),
+                        syncStatus = NaviampLibrarySyncStatusUi(app.naviamp.ui.NaviampLibraryStatus.Scanning, isSyncing = false),
                     ),
                 ),
             ),

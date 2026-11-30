@@ -855,7 +855,7 @@ internal fun NaviampCoreState.toExternalPlaybackSnapshot(
     val state = when {
         nowPlaying.isPlaying -> NaviampExternalPlaybackState.Playing
         nowPlaying.isPaused -> NaviampExternalPlaybackState.Paused
-        nowPlaying.stateLabel.equals("Loading", ignoreCase = true) -> NaviampExternalPlaybackState.Loading
+        nowPlaying.playbackState == app.naviamp.domain.playback.PlaybackState.Loading -> NaviampExternalPlaybackState.Loading
         else -> NaviampExternalPlaybackState.Idle
     }
     return NaviampExternalPlaybackSnapshot(

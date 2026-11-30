@@ -7,16 +7,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import app.naviamp.app.NaviampSettingsSyncController
 import app.naviamp.app.settingsSyncAutoExportEnabled
-import app.naviamp.app.settingsSyncAutoExportStatus
-import app.naviamp.app.settingsSyncExportStatus
-import app.naviamp.app.settingsSyncLocationStatus
-import app.naviamp.app.settingsSyncMissingLocationStatus
-import app.naviamp.app.settingsSyncReconciliationStatus
 import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncLocalSnapshot
 import app.naviamp.domain.settings.settingsSyncImportedConnection
 import app.naviamp.domain.source.SavedMediaSource
+import app.naviamp.domain.settings.SettingsSyncOperationResult
+import app.naviamp.ui.NaviampSettingsSyncPicker
+import app.naviamp.ui.NaviampSettingsSyncStatus
 import app.naviamp.ui.NaviampSettingsSyncUi
+import app.naviamp.ui.load
 import app.naviamp.ui.naviampVisualizerFromName
 
 data class NaviampCoreSettingsSyncConfiguration(
@@ -106,6 +105,8 @@ object UnavailableNaviampCoreSettingsSyncPort : NaviampCoreSettingsSyncPort {
 data class NaviampCoreSettingsSyncServices(
     val controller: NaviampSettingsSyncController,
     val port: NaviampCoreSettingsSyncPort,
+    /** Words a native picker title in the selected language. */
+    val pickerTitle: suspend (NaviampSettingsSyncPicker) -> String = { it.label.load() },
 )
 
 /** Owns every settings-sync transaction and publishes its common state. */
@@ -115,7 +116,7 @@ class NaviampCoreSettingsSyncController(
     // Receives the saved connection the document's first server profile resolved to, if any.
     private val onDocumentApplied: suspend (SettingsSyncLocalSnapshot, SavedMediaSource?) -> Unit = { _, _ -> },
 ) : NaviampCoreCommandController {
-    private var status: String? = null
+    private var status: NaviampSettingsSyncStatus? = null
 
     init {
         services.controller.setAutoExportEnabled(configuration().autoExportEnabled)
@@ -152,7 +153,7 @@ class NaviampCoreSettingsSyncController(
 
     private fun changeDirectory(path: String?) {
         save(configuration().copy(directoryPath = path))
-        status = settingsSyncLocationStatus(configuration().directoryPath != null)
+        status = NaviampSettingsSyncStatus.Location(configuration().directoryPath != null)
     }
 
     private suspend fun selectImportDirectory(path: String) {
@@ -163,7 +164,7 @@ class NaviampCoreSettingsSyncController(
     private suspend fun changeAutoExport(enabled: Boolean) {
         save(configuration().copy(autoExportEnabled = enabled))
         services.controller.setAutoExportEnabled(configuration().autoExportEnabled)
-        status = settingsSyncAutoExportStatus(configuration().autoExportEnabled)
+        status = NaviampSettingsSyncStatus.AutoExport(configuration().autoExportEnabled)
         if (configuration().autoExportEnabled) write(services.controller.autoExport()?.documentToWrite, automatic = true)
     }
 
@@ -175,7 +176,7 @@ class NaviampCoreSettingsSyncController(
         val directory = configuredDirectory() ?: return missingDirectory()
         val document = services.port.readDocument(directory)
             ?: error("No settings sync file found in that folder.")
-        status = settingsSyncReconciliationStatus(services.controller.applySyncedDocument(document))
+        status = services.controller.applySyncedDocument(document).status()
         publishAppliedSnapshot(services.controller.localSnapshot(), document)
     }
 
@@ -200,19 +201,19 @@ class NaviampCoreSettingsSyncController(
     }
 
     private suspend fun chooseFolder() {
-        val selected = pickDirectory("Choose settings sync folder") ?: return
+        val selected = pickDirectory(NaviampSettingsSyncPicker.ChooseFolder) ?: return
         changeDirectory(selected)
     }
 
     private suspend fun selectAndImport() {
-        val selected = pickDirectory("Import Naviamp settings") ?: return
+        val selected = pickDirectory(NaviampSettingsSyncPicker.Import) ?: return
         selectImportDirectory(selected)
     }
 
     private suspend fun selectAndImportFile() {
         val selected = services.port.chooseDocument(
             currentPath = configuredDirectory() ?: services.port.defaultDirectory(),
-            title = "Import Naviamp settings",
+            title = services.pickerTitle(NaviampSettingsSyncPicker.Import),
         ) ?: return
         importFile(selected)
     }
@@ -220,12 +221,12 @@ class NaviampCoreSettingsSyncController(
     private suspend fun importFile(path: String) {
         val document = services.port.readDocumentFile(path)
             ?: error("The selected file is not a Naviamp settings document.")
-        status = settingsSyncReconciliationStatus(services.controller.applySyncedDocument(document))
+        status = services.controller.applySyncedDocument(document).status()
         publishAppliedSnapshot(services.controller.localSnapshot(), document)
     }
 
     private suspend fun exportFolder() {
-        val selected = pickDirectory("Export Naviamp settings") ?: return
+        val selected = pickDirectory(NaviampSettingsSyncPicker.Export) ?: return
         save(configuration().copy(directoryPath = selected))
         export()
     }
@@ -240,12 +241,12 @@ class NaviampCoreSettingsSyncController(
         }
         val displayName = services.port.writeDocument(directory, document)
         services.controller.documentWritten(document)
-        status = settingsSyncExportStatus(displayName, automatic)
+        status = NaviampSettingsSyncStatus.Exported(displayName, automatic)
     }
 
-    private suspend fun pickDirectory(title: String): String? = services.port.chooseDirectory(
+    private suspend fun pickDirectory(picker: NaviampSettingsSyncPicker): String? = services.port.chooseDirectory(
         currentPath = configuredDirectory() ?: services.port.defaultDirectory(),
-        title = title,
+        title = services.pickerTitle(picker),
     )
 
     private fun configuration() = services.port.configuration().normalized()
@@ -257,7 +258,7 @@ class NaviampCoreSettingsSyncController(
     }
 
     private fun missingDirectory() {
-        status = settingsSyncMissingLocationStatus()
+        status = NaviampSettingsSyncStatus.MissingLocation
     }
 
     private suspend fun publishAppliedSnapshot(snapshot: SettingsSyncLocalSnapshot, document: SettingsSyncDocument) {
@@ -288,3 +289,6 @@ class NaviampCoreSettingsSyncController(
         }
     }
 }
+
+private fun SettingsSyncOperationResult.status(): NaviampSettingsSyncStatus =
+    NaviampSettingsSyncStatus.Reconciled(kind, needsCredentials)

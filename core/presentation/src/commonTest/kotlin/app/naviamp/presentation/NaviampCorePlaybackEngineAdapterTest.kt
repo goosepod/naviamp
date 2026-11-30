@@ -14,7 +14,7 @@ import app.naviamp.domain.playback.QueueAwarePlaybackEngine
 import app.naviamp.domain.playback.NetworkCertificateVerificationPlaybackEngine
 import app.naviamp.domain.playback.StereoDownmixPlaybackEngine
 import app.naviamp.domain.playback.VisualizerPlaybackEngine
-import app.naviamp.domain.playback.lyricsLoadingStatus
+import app.naviamp.ui.NaviampLyricsStatus
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.AudioCodec
@@ -1903,7 +1903,7 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(null, sidecars.snapshot().lyricsStatus)
         advanceTimeBy(151L)
         runCurrent()
-        assertEquals(lyricsLoadingStatus(onlineLyricsEnabled = true), sidecars.snapshot().lyricsStatus)
+        assertEquals(NaviampLyricsStatus.Loading(online = true), sidecars.snapshot().lyricsStatus)
         lyricsLoad.join()
         assertEquals("Core lyric", sidecars.snapshot().lyrics?.lines?.single()?.text)
         assertEquals(125, sidecars.snapshot().lyrics?.offsetMillis)
@@ -1921,7 +1921,7 @@ class NaviampCorePlaybackEngineAdapterTest {
         advanceTimeBy(151L)
         runCurrent()
         assertEquals(null, sidecars.snapshot().lyrics)
-        assertEquals(lyricsLoadingStatus(onlineLyricsEnabled = true), sidecars.snapshot().lyricsStatus)
+        assertEquals(NaviampLyricsStatus.Loading(online = true), sidecars.snapshot().lyricsStatus)
         lyricsReload.join()
         assertEquals("Core lyric", sidecars.snapshot().lyrics?.lines?.single()?.text)
 

@@ -67,9 +67,9 @@ suspend fun <InputConnection, Connection, PreparedConnection, Provider : MediaPr
     )
 }
 
-fun connectionFailureStatus(error: Throwable, fallback: String = "Connection failed."): String {
+fun connectionFailure(error: Throwable): ConnectionFailure {
     val message = error.message?.trim().orEmpty()
-    if (message.isEmpty()) return fallback
+    if (message.isEmpty()) return ConnectionFailure.Unknown
 
     val normalized = message.lowercase()
     if (
@@ -78,11 +78,10 @@ fun connectionFailureStatus(error: Throwable, fallback: String = "Connection fai
         "certificate" in normalized ||
         "nsurlerrordomain code=-1200" in normalized
     ) {
-        return "TLS certificate verification failed. Enable \"Skip TLS certificate verification\" " +
-            "under Show Advanced only if you trust this server."
+        return ConnectionFailure.CertificateVerification
     }
     if ("timed out" in normalized || "timeout" in normalized) {
-        return "The server did not respond in time."
+        return ConnectionFailure.Timeout
     }
     if (
         "unknown host" in normalized ||
@@ -90,7 +89,7 @@ fun connectionFailureStatus(error: Throwable, fallback: String = "Connection fai
         "unable to resolve" in normalized ||
         "could not resolve" in normalized
     ) {
-        return "The server address could not be resolved."
+        return ConnectionFailure.UnresolvedHost
     }
 
     // Native networking failures can include full URLs, credentials, certificates, and internal
@@ -105,7 +104,11 @@ fun connectionFailureStatus(error: Throwable, fallback: String = "Connection fai
         "\n",
         "\r",
     ).any { marker -> message.contains(marker, ignoreCase = true) }
-    return if (message.length <= 240 && !containsSensitiveStructure) message else fallback
+    return if (message.length <= 240 && !containsSensitiveStructure) {
+        ConnectionFailure.ProviderMessage(message)
+    } else {
+        ConnectionFailure.Unknown
+    }
 }
 
 private val HttpStatusPattern = Regex("""\bhttp\s*(?:status\s*)?(\d{3})\b""")

@@ -304,27 +304,27 @@ class NaviampCoreNowPlayingMediaController(
     private suspend fun addToPlaylist(track: Track, playlistId: String?) {
         val provider = providerOrPublish() ?: return
         if (playlistId.isNullOrBlank()) {
-            publishPlaylistStatus(NaviampStatusMessage.ChoosePlaylist, "Choose a playlist first.")
+            publishPlaylistStatus(NaviampStatusMessage.ChoosePlaylist)
             return
         }
         runCatching { provider.addTracksToPlaylist(playlistId, listOf(track.id)) }
             .onSuccess {
                 downloads.playlistTracksChanged(playlistId)
-                publishPlaylistStatus(NaviampStatusMessage.AddedToAPlaylist, "Added ${track.title} to playlist.")
+                publishPlaylistStatus(NaviampStatusMessage.AddedToAPlaylist)
             }
-            .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message ?: "Could not add track to playlist.") }
+            .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
     }
 
     private suspend fun createPlaylist(track: Track, requestedName: String?) {
         val provider = providerOrPublish() ?: return
         val name = requestedName?.trim().orEmpty()
         if (name.isEmpty()) {
-            publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank, "Playlist name cannot be blank.")
+            publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank)
             return
         }
         runCatching { provider.createPlaylist(name, listOf(track.id)) }
-            .onSuccess { publishPlaylistStatus(NaviampStatusMessage.PlaylistCreated(name), "Created $name.") }
-            .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message ?: "Could not create playlist.") }
+            .onSuccess { publishPlaylistStatus(NaviampStatusMessage.PlaylistCreated(name)) }
+            .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
     }
 
     private suspend fun toggleFavorite(track: Track): Boolean {
@@ -429,8 +429,8 @@ class NaviampCoreNowPlayingMediaController(
     private fun staleTrack() = publishStatus(NaviampStatusMessage.TrackUnavailable)
 
     /** [dialogText] keeps the playlist dialog's existing in-place line; the notice is the translated outcome. */
-    private fun publishPlaylistStatus(message: NaviampStatusMessage, dialogText: String) {
-        playbackController.updateDisplay { it.copy(playlistActionStatus = dialogText) }
+    private fun publishPlaylistStatus(message: NaviampStatusMessage, providerMessage: String? = null) {
+        playbackController.updateDisplay { it.copy(playlistActionStatus = app.naviamp.ui.providerMessageOr(providerMessage) { message }) }
         publishStatus(message)
     }
 

@@ -79,7 +79,7 @@ internal fun naviampCoreDiagnostics(
             "Provider cache namespace" to (provider?.cacheNamespace ?: "Not connected"),
             "Source ID" to (shell.connectionSettings.currentSourceId ?: "None"),
             "Connected" to connection.connected.toString(),
-            "Status" to (connection.status ?: "None"),
+            "Status" to (connection.status?.toString() ?: "None"),
             "Server version" to (connection.serverVersion ?: "Unknown"),
             "Saved connections" to connection.savedConnections.size.toString(),
             "Selected libraries" to (currentConnection?.selectedLibrarySummary?.ifBlank { "All" } ?: "Unknown"),
@@ -93,7 +93,7 @@ internal fun naviampCoreDiagnostics(
         listOf(
             "View" to shell.library.selectedView.name,
             "Syncing" to shell.library.selectedCatalog.syncStatus.isSyncing.toString(),
-            "Status" to (shell.library.selectedCatalog.syncStatus.message ?: "Idle"),
+            "Status" to (shell.library.selectedCatalog.syncStatus.message?.toString() ?: "Idle"),
             "Search query" to shell.library.selectedCatalog.query.ifBlank { "None" },
             "Loaded artists" to shell.library.artists.items.size.toString(),
             "Loaded albums" to shell.library.albums.items.size.toString(),
@@ -106,7 +106,7 @@ internal fun naviampCoreDiagnostics(
     sections += NaviampDiagnosticsSectionUi(
         "Playback",
         listOf(
-            "State" to (nowPlaying?.stateLabel ?: "Idle"),
+            "State" to (nowPlaying?.playbackState?.toString() ?: nowPlaying?.stateLabel?.ifBlank { null } ?: "Idle"),
             "Track ID" to (nowPlaying?.id ?: "None"),
             "Title" to (nowPlaying?.title ?: "None"),
             "Artist" to (nowPlaying?.subtitle ?: "None"),
@@ -114,7 +114,7 @@ internal fun naviampCoreDiagnostics(
             "Audio" to (nowPlaying?.audioInfo?.ifBlank { "Unknown" } ?: "None"),
             "Position" to nowPlaying?.positionSeconds.secondsLabel(),
             "Duration" to nowPlaying?.durationSeconds.secondsLabel(),
-            "Queue" to "${(nowPlaying?.backTo?.size ?: 0) + (nowPlaying?.upNext?.size ?: 0) + if (nowPlaying != null) 1 else 0} tracks",
+            "Queue" to "${(nowPlaying?.backTo?.size ?: 0) + (nowPlaying?.upNext?.size ?: 0) + if (nowPlaying != null) 1 else 0}",
             "Shuffle" to (nowPlaying?.shuffleActive == true).toString(),
             "Repeat" to (nowPlaying?.repeatMode?.name ?: "Off"),
             "Volume" to "${settings.volumePercent}%",
@@ -127,13 +127,13 @@ internal fun naviampCoreDiagnostics(
     sections += NaviampDiagnosticsSectionUi(
         "Track sidecars",
         listOf(
-            "Waveform" to (sidecars.waveform?.amplitudes?.let { "${it.size} buckets" } ?: "Unavailable"),
+            "Waveform" to (sidecars.waveform?.amplitudes?.size?.toString() ?: "Unavailable"),
             "Embedded tags" to (sidecars.audioTags?.size?.toString() ?: "Not loaded"),
-            "Lyrics" to (sidecars.lyrics?.let { "${it.source.name}, ${it.lines.size} lines" } ?: sidecars.lyricsStatus ?: "Not loaded"),
+            "Lyrics" to (sidecars.lyrics?.let { "${it.source.name} · ${it.lines.size}" } ?: sidecars.lyricsStatus?.let { "Unavailable" } ?: "Not loaded"),
             "Lyrics synced" to (sidecars.lyrics?.synced?.toString() ?: "Unknown"),
             "Lyrics karaoke cues" to (sidecars.lyrics?.cueLines?.sumOf { it.cues.size }?.toString() ?: "Unknown"),
             "Lyrics offset" to (sidecars.lyrics?.offsetMillis?.let { "${it}ms" } ?: "None"),
-            "Visualizer" to (sidecars.visualizerFrame?.bands?.let { "${it.size} FFT bands" } ?: "Waiting"),
+            "Visualizer" to (sidecars.visualizerFrame?.bands?.size?.toString() ?: "Waiting"),
             "Selected visualizer" to shell.shellChrome.selectedVisualizer.name,
             "Related tracks" to "${sidecars.relatedTracks.size} (${sidecars.relatedTracksSource.name}, ${sidecars.relatedTracksStatus.name})",
             "Stream metadata title" to (streamMetadata.title ?: "None"),

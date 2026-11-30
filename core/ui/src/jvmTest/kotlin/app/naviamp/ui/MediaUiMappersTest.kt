@@ -204,7 +204,7 @@ class MediaUiMappersTest {
 
     @Test
     fun connectionSettingsCarryConnectionAndTlsCapabilities() {
-        val connection = NaviampShellConnectionUi(status = "Ready")
+        val connection = NaviampShellConnectionUi(status = app.naviamp.domain.source.NaviampConnectionStatus.Connecting)
         val ui = connection.toConnectionSettingsUi(
             capabilities = NaviampShellCapabilitiesUi(
                 connection = NaviampConnectionCapabilitiesUi(clientCertificates = true),
@@ -222,13 +222,13 @@ class MediaUiMappersTest {
         val withoutPicker = settingsSyncUi(
             directoryPath = "sync",
             autoExportEnabled = true,
-            status = "Ready",
+            status = NaviampSettingsSyncStatus.MissingLocation,
             capabilities = NaviampShellCapabilitiesUi(settingsImportExport = true),
         )
         val available = settingsSyncUi(
             directoryPath = "sync",
             autoExportEnabled = true,
-            status = "Ready",
+            status = NaviampSettingsSyncStatus.MissingLocation,
             capabilities = NaviampShellCapabilitiesUi(
                 settingsImportExport = true,
                 fileSelection = true,
@@ -239,7 +239,7 @@ class MediaUiMappersTest {
         assertTrue(available.available)
         assertEquals("sync", available.directoryPath)
         assertTrue(available.autoExportEnabled)
-        assertEquals("Ready", available.status)
+        assertEquals(NaviampSettingsSyncStatus.MissingLocation, available.status)
     }
 
     @Test
@@ -1035,7 +1035,7 @@ class MediaUiMappersTest {
             replayGain = null,
         ).toNowPlayingUi(
             NowPlayingTrackUiConfig(
-                stateLabel = "Paused",
+                playbackState = app.naviamp.domain.playback.PlaybackState.Paused,
                 coverArtUrl = "cover://track",
                 albumCoverArtUrl = "cover://album",
                 albumReleaseYear = 1990,

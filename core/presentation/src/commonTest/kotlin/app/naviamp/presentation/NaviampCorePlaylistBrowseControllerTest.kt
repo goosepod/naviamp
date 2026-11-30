@@ -203,7 +203,7 @@ class NaviampCorePlaylistBrowseControllerTest {
         assertEquals(listOf("Track 1", "Track 2"), state.detail?.tracks?.map { it.title })
         assertEquals(listOf("Artist - Album", "Artist - Album"), state.detail?.tracks?.map { it.subtitle })
         assertEquals(2, state.detail?.playlist?.trackCount)
-        assertEquals("Connected.", state.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.Connected, state.status)
     }
 
     @Test
@@ -309,10 +309,10 @@ class NaviampCorePlaylistBrowseControllerTest {
             ),
         )
 
-        assertEquals("Connect to Navidrome to load playlists.", store.state.value.shell.playlists.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.ListDisconnected, store.state.value.shell.playlists.status)
         assertNull(store.state.value.shell.playlistDetail.detail)
         assertEquals(
-            "Connect to Navidrome to load a playlist.",
+            app.naviamp.ui.NaviampPlaylistStatus.DetailDisconnected,
             store.state.value.shell.playlistDetail.status,
         )
     }

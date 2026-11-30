@@ -139,8 +139,8 @@ class NaviampNowPlayingPresentationTest {
     fun emptyQueueInvitesPlaybackWithoutClaimingTheSourceIsDisconnected() {
         val presentation = input(track = null).toPresentationUi()
 
-        assertEquals("Choose something to play", presentation.nowPlaying.title)
-        assertEquals("Nothing Playing", presentation.nowPlaying.subtitle)
+        assertTrue(presentation.nowPlaying.queueEmpty)
+        assertEquals(null, presentation.nowPlaying.subtitleLabel)
     }
 
     @Test
@@ -188,13 +188,13 @@ class NaviampNowPlayingPresentationTest {
             content = base.content.copy(
                 durationSeconds = 360.0,
                 playlistChoices = listOf(NaviampPlaylistChoiceUi("playlist", "Road Trip")),
-                playlistActionStatus = "Ready",
+                playlistActionStatus = NaviampLabel.Resolved("Ready"),
             ),
         ).toPresentationUi()
 
         assertEquals(360.0, presentation.nowPlaying.durationSeconds)
         assertEquals(listOf("Road Trip"), presentation.nowPlaying.playlistChoices.map { it.name })
-        assertEquals("Ready", presentation.nowPlaying.playlistActionStatus)
+        assertEquals(NaviampLabel.Resolved("Ready"), presentation.nowPlaying.playlistActionStatus)
     }
 
     private fun input(
@@ -206,7 +206,6 @@ class NaviampNowPlayingPresentationTest {
         playbackState: PlaybackState = PlaybackState.Paused,
     ): NaviampNowPlayingPresentationInput = NaviampNowPlayingPresentationInput(
         content = NaviampNowPlayingContentInput(
-            stateLabel = playbackState.toString(),
             playbackEngineName = "Test engine",
             capabilities = nowPlayingTrackCapabilities(
                 isLiveStream = currentStationId != null,

@@ -2867,7 +2867,7 @@ fun NaviampDiagnosticsSettingsSection(
         } else {
             diagnostics.sections.forEach { section ->
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(section.title, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize, fontWeight = FontWeight.SemiBold)
+                    Text(localizedDiagnosticText(section.title), color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize, fontWeight = FontWeight.SemiBold)
                     section.rows.forEach { (label, value) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),

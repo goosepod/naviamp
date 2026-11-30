@@ -1,5 +1,8 @@
 package app.naviamp.presentation
 
+import app.naviamp.ui.NaviampLabel
+import app.naviamp.ui.NaviampPlaylistStatus
+import app.naviamp.ui.load
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
@@ -63,7 +66,7 @@ fun naviampCoreSmartPlaylistPreviewPort(
 ): NaviampCoreSmartPlaylistPreviewPort = NaviampCoreSmartPlaylistPreviewPort { definition ->
     val activeSourceId = sourceId()
         ?: return@NaviampCoreSmartPlaylistPreviewPort SmartPlaylistPreview(
-            message = "Connect to a library to preview.",
+            message = app.naviamp.ui.smartPlaylistPreviewNoLibraryMessage(),
         )
     previewSmartPlaylist(
         definition = definition,
@@ -83,7 +86,7 @@ class NaviampCorePlaylistTransactionController(
     private val history: NaviampCorePlaylistHistoryPort = naviampCorePlaylistHistoryPort(),
     private val sessionPort: NaviampCoreProviderSessionPort,
     private val preview: NaviampCoreSmartPlaylistPreviewPort = NaviampCoreSmartPlaylistPreviewPort {
-        SmartPlaylistPreview(message = "Preview is not available for this connection.")
+        SmartPlaylistPreview(message = app.naviamp.ui.smartPlaylistPreviewUnavailableMessage())
     },
     private val openNowPlaying: () -> Unit = {},
     private val onPlaylistTracksChanged: suspend (String) -> Unit = {},
@@ -112,7 +115,7 @@ class NaviampCorePlaylistTransactionController(
 
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? = when (command) {
         NaviampCoreCommand.SmartPlaylist.References -> {
-            val provider = smartProvider(null, "load")
+            val provider = smartProvider(null, NaviampPlaylistStatus.SmartPlaylistAction.Load)
             val generation = browseController.sourceGeneration
             browseController.loadLibraries(provider)
             val references = try {
@@ -167,7 +170,7 @@ class NaviampCorePlaylistTransactionController(
         }
         val provider = providerOrPublish() ?: return
         val playlist = browseController.resolvePlaylist(request.playlist)
-        publishStatus("Loading ${playlist.name}...")
+        publishStatus(NaviampPlaylistStatus.Loading(playlist.name))
         runCatching {
             when (val command = request.command) {
                 is NaviampPlaylistDetailCommand.Play -> {
@@ -181,8 +184,8 @@ class NaviampCorePlaylistTransactionController(
                 is NaviampPlaylistDetailCommand.Download -> {
                     // Read first so an unreachable playlist never leaves a starting status behind.
                     val tracks = provider.playlistTracks(playlist.id)
-                    val listStatus = "Starting download for ${playlist.name}..."
-                    val detailStatus = "Download started."
+                    val listStatus = NaviampPlaylistStatus.DownloadStarting(playlist.name)
+                    val detailStatus = NaviampPlaylistStatus.DownloadStarted
                     browseController.recordDownloadFailure(playlist.id, null)
                     publishListStatus(listStatus)
                     publishStatus(detailStatus)
@@ -192,8 +195,8 @@ class NaviampCorePlaylistTransactionController(
                             NaviampCoreDownloadOutcome.AlreadyDownloaded -> messages.alreadyDownloaded(playlist.name)
                             NaviampCoreDownloadOutcome.Completed, NaviampCoreDownloadOutcome.Cancelled -> null
                         }
-                        browseController.recordDownloadFailure(playlist.id, result)
-                        replaceStatusesIfUnchanged(listStatus, detailStatus, result)
+                        browseController.recordDownloadFailure(playlist.id, result?.let(NaviampLabel::Resolved))
+                        replaceStatusesIfUnchanged(listStatus, detailStatus, result?.let(NaviampLabel::Resolved))
                     }
                     return
                 }
@@ -201,34 +204,34 @@ class NaviampCorePlaylistTransactionController(
                     val tracks = provider.playlistTracks(playlist.id)
                     provider.addTracksToPlaylist(command.choice.id, tracks.map(Track::id))
                     onPlaylistTracksChanged(command.choice.id)
-                    browseController.refreshAfterMutation("Added ${tracks.size} tracks to ${command.choice.name}.")
+                    browseController.refreshAfterMutation(NaviampPlaylistStatus.AddedTracks(tracks.size, command.choice.name))
                     return
                 }
                 is NaviampPlaylistDetailCommand.CreatePlaylistAndAdd -> {
                     val tracks = provider.playlistTracks(playlist.id)
                     provider.createPlaylist(requireName(command.name), tracks.map(Track::id))
-                    browseController.refreshAfterMutation("Created ${command.name.trim()}.")
+                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Created(command.name.trim()))
                     return
                 }
                 is NaviampPlaylistDetailCommand.Copy -> {
                     val tracks = provider.playlistTracks(playlist.id)
                     val copiedTracks = if (command.deduplicate) tracks.distinctBy { it.id } else tracks
                     provider.createPlaylist(requireName(command.name), copiedTracks.map(Track::id))
-                    browseController.refreshAfterMutation("Copied ${playlist.name}.")
+                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Copied(playlist.name))
                     return
                 }
                 is NaviampPlaylistDetailCommand.Rename -> {
                     if (!playlist.canEdit) throw UnsupportedOperationException()
                     val name = requireName(command.name)
                     provider.renamePlaylist(playlist.id, name)
-                    browseController.refreshAfterMutation("Renamed playlist.")
+                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Renamed)
                     updateSelectedPlaylistName(playlist.id, name)
                     return
                 }
                 NaviampPlaylistDetailCommand.Delete -> {
                     if (!playlist.canManage) throw UnsupportedOperationException()
                     provider.deletePlaylist(playlist.id)
-                    browseController.refreshAfterMutation("Deleted playlist.")
+                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Deleted)
                     clearDeletedSelection(playlist.id)
                     return
                 }
@@ -237,9 +240,9 @@ class NaviampCorePlaylistTransactionController(
                     return
                 }
             }
-            publishStatus("Connected.")
+            publishStatus(NaviampPlaylistStatus.Connected)
         }.onFailure { cause ->
-            publishStatus(cause.message ?: "Playlist action failed.")
+            publishStatus(cause.playlistStatus { NaviampPlaylistStatus.ActionFailed(it) })
         }
     }
 
@@ -249,7 +252,7 @@ class NaviampCorePlaylistTransactionController(
             when (command) {
                 is NaviampPlaylistDetailCommand.Play -> {
                     val tracks = browseController.offlinePlayableTracks(playlist.id)
-                    if (tracks.isEmpty()) return publishStatus(messages.offlineNothingPlayable())
+                    if (tracks.isEmpty()) return publishStatus(NaviampLabel.Resolved(messages.offlineNothingPlayable()))
                     playback.play(playlist, tracks, command.shuffle)
                     publishStatus(null)
                     openNowPlaying()
@@ -257,7 +260,7 @@ class NaviampCorePlaylistTransactionController(
                 }
                 NaviampPlaylistDetailCommand.AddToQueue -> {
                     val tracks = browseController.offlinePlayableTracks(playlist.id)
-                    if (tracks.isEmpty()) return publishStatus(messages.offlineNothingPlayable())
+                    if (tracks.isEmpty()) return publishStatus(NaviampLabel.Resolved(messages.offlineNothingPlayable()))
                     queue.addToQueue(playlist, tracks)
                     publishStatus(null)
                 }
@@ -269,18 +272,18 @@ class NaviampCorePlaylistTransactionController(
                 is NaviampPlaylistDetailCommand.Copy,
                 is NaviampPlaylistDetailCommand.Rename,
                 NaviampPlaylistDetailCommand.Delete,
-                -> publishStatus(messages.offlineActionUnavailable())
+                -> publishStatus(NaviampLabel.Resolved(messages.offlineActionUnavailable()))
             }
         }.onFailure { cause ->
             if (cause is CancellationException) throw cause
-            publishStatus(cause.message ?: "Playlist action failed.")
+            publishStatus(cause.playlistStatus { NaviampPlaylistStatus.ActionFailed(it) })
         }
     }
 
     private suspend fun updateTracks(item: SharedMediaItemUi, requestedTrackIds: List<TrackId>, expectedTrackIds: List<String>?) {
         if (browseController.isPresentedOffline(item.id)) {
             val message = messages.offlineActionUnavailable()
-            publishStatus(message)
+            publishStatus(NaviampLabel.Resolved(message))
             throw IllegalStateException(message)
         }
         val provider = providerOrPublish() ?: return
@@ -288,7 +291,7 @@ class NaviampCorePlaylistTransactionController(
         fun isCurrent() = generation == browseController.sourceGeneration && providerSource.isCurrent(provider)
         val playlist = browseController.resolvePlaylist(item)
         if (playlist.isSmart || !playlist.canEdit) throw UnsupportedOperationException()
-        publishStatus("Updating ${playlist.name}...")
+        publishStatus(NaviampPlaylistStatus.Updating(playlist.name))
         try {
             // Read again on every attempt: a lost response may follow a successful or partial write.
             val currentTracks = provider.playlistTracks(playlist.id)
@@ -310,31 +313,31 @@ class NaviampCorePlaylistTransactionController(
             val tracksById = currentTracks.associateBy(Track::id)
             val savedTracks = requestedTrackIds.mapNotNull(tracksById::get)
             if (savedTracks.size == requestedTrackIds.size) browseController.reconcileContents(playlist.id, savedTracks)
-            browseController.refreshAfterMutation("Updated playlist.")
-            if (isCurrent()) publishStatus("Updated playlist.")
+            browseController.refreshAfterMutation(NaviampPlaylistStatus.Updated)
+            if (isCurrent()) publishStatus(NaviampPlaylistStatus.Updated)
         } catch (cause: Throwable) {
             if (isCurrent() && cause !is CancellationException) {
-                publishStatus(cause.message ?: "Could not update playlist.")
+                publishStatus(NaviampPlaylistStatus.UpdateFailed(cause.message))
             }
             throw cause
         }
     }
 
     private suspend fun saveSmartPlaylist(definition: SmartPlaylistDefinition, password: String?) {
-        val provider = smartProvider(password, "save")
+        val provider = smartProvider(password, NaviampPlaylistStatus.SmartPlaylistAction.Save)
         val generation = browseController.sourceGeneration
-        publishListStatus("Saving ${definition.name}...")
+        publishListStatus(NaviampPlaylistStatus.Saving(definition.name))
         try {
             val created = provider.createSmartPlaylist(definition)
             sessionPort.persistActiveSession()
             if (generation != browseController.sourceGeneration || !providerSource.isCurrent(provider)) return
-            browseController.refreshAfterMutation("Saved smart playlist ${definition.name}.")
+            browseController.refreshAfterMutation(NaviampPlaylistStatus.SmartSaved(definition.name))
             if (generation == browseController.sourceGeneration && providerSource.isCurrent(provider)) {
                 browseController.reconcileCreatedSmartPlaylist(created)
             }
         } catch (cause: Throwable) {
             sessionPort.persistActiveSession()
-            publishListStatus(cause.message ?: "Could not save smart playlist.")
+            publishListStatus(NaviampPlaylistStatus.SmartSaveFailed(cause.message))
             throw cause
         }
     }
@@ -345,25 +348,25 @@ class NaviampCorePlaylistTransactionController(
         password: String?,
     ) {
         if (!item.canManagePlaylist) throw UnsupportedOperationException()
-        val provider = smartProvider(password, "update")
+        val provider = smartProvider(password, NaviampPlaylistStatus.SmartPlaylistAction.Update)
         val playlist = browseController.resolvePlaylist(item)
         if (definition.referencesPlaylist(playlist.id)) {
             throw IllegalArgumentException(selfReferenceMessage())
         }
-        publishListStatus("Updating ${definition.name}...")
+        publishListStatus(NaviampPlaylistStatus.Updating(definition.name))
         try {
             provider.updateSmartPlaylist(playlist.id, definition)
             sessionPort.persistActiveSession()
-            browseController.refreshAfterMutation("Updated smart playlist ${definition.name}.")
+            browseController.refreshAfterMutation(NaviampPlaylistStatus.SmartUpdated(definition.name))
         } catch (cause: Throwable) {
             sessionPort.persistActiveSession()
-            publishListStatus(cause.message ?: "Could not update smart playlist.")
+            publishListStatus(NaviampPlaylistStatus.SmartUpdateFailed(cause.message))
             throw cause
         }
     }
 
     private suspend fun inspectSmartPlaylist(item: SharedMediaItemUi, password: String?): app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult {
-        val provider = smartProvider(password, "load")
+        val provider = smartProvider(password, NaviampPlaylistStatus.SmartPlaylistAction.Load)
         browseController.loadLibraries(provider)
         val playlist = browseController.resolvePlaylist(item)
         return try {
@@ -378,10 +381,10 @@ class NaviampCorePlaylistTransactionController(
         item: SharedMediaItemUi,
         password: String?,
     ): SmartPlaylistDefinition {
-        val provider = smartProvider(password, "load")
+        val provider = smartProvider(password, NaviampPlaylistStatus.SmartPlaylistAction.Load)
         browseController.loadLibraries(provider)
         val playlist = browseController.resolvePlaylist(item)
-        publishListStatus("Loading ${playlist.name} rules...")
+        publishListStatus(NaviampPlaylistStatus.LoadingRules(playlist.name))
         return try {
             provider.smartPlaylistDefinition(playlist.id).also {
                 sessionPort.persistActiveSession()
@@ -389,26 +392,26 @@ class NaviampCorePlaylistTransactionController(
             }
         } catch (cause: Throwable) {
             sessionPort.persistActiveSession()
-            publishListStatus(cause.message ?: "Could not load smart playlist rules.")
+            publishListStatus(NaviampPlaylistStatus.RulesLoadFailed(cause.message))
             throw cause
         }
     }
 
     private fun providerOrPublish(): MediaProvider? = providerSource.current().also { provider ->
-        if (provider == null) publishStatus("Connect to Navidrome to use playlists.")
+        if (provider == null) publishStatus(NaviampPlaylistStatus.ConnectionRequired)
     }
 
-    private suspend fun smartProvider(password: String?, action: String): MediaProvider {
+    private suspend fun smartProvider(password: String?, action: NaviampPlaylistStatus.SmartPlaylistAction): MediaProvider {
         val provider = sessionPort.smartPlaylistProvider(password)
         if (provider == null) {
-            val message = "Connect to Navidrome before attempting to $action a smart playlist."
-            publishListStatus(message)
-            throw IllegalStateException(message)
+            val status = NaviampPlaylistStatus.SmartDisconnected(action)
+            publishListStatus(status)
+            throw IllegalStateException(status.label.load())
         }
         if (!provider.capabilities.supportsSmartPlaylists) {
-            val message = "The connected server does not support smart playlists."
-            publishListStatus(message)
-            throw UnsupportedOperationException(message)
+            val status = NaviampPlaylistStatus.SmartUnsupported
+            publishListStatus(status)
+            throw UnsupportedOperationException(status.label.load())
         }
         return provider
     }
@@ -423,11 +426,11 @@ class NaviampCorePlaylistTransactionController(
 
     private fun List<Track>.requireNotEmpty(playlist: Playlist): List<Track> =
         takeIf { it.isNotEmpty() }
-            ?: throw IllegalStateException("${playlist.name} did not return any tracks.")
+            ?: throw PlaylistStatusException(NaviampPlaylistStatus.NoTracks(playlist.name))
 
     private fun requireName(name: String): String =
         name.trim().takeIf(String::isNotEmpty)
-            ?: throw IllegalArgumentException("Playlist name cannot be blank.")
+            ?: throw PlaylistStatusException(NaviampPlaylistStatus.NameBlank)
 
     private fun updateSelectedPlaylistName(playlistId: String, name: String) {
         stateStore.updateShell { shell ->
@@ -450,13 +453,13 @@ class NaviampCorePlaylistTransactionController(
         }
     }
 
-    private fun publishStatus(status: String?) {
+    private fun publishStatus(status: NaviampLabel?) {
         stateStore.updateShell { shell ->
             shell.copy(playlistDetail = shell.playlistDetail.copy(status = status))
         }
     }
 
-    private fun replaceStatusesIfUnchanged(listStatus: String, detailStatus: String, result: String?) {
+    private fun replaceStatusesIfUnchanged(listStatus: NaviampLabel, detailStatus: NaviampLabel, result: NaviampLabel?) {
         stateStore.updateShell { shell ->
             shell.copy(
                 playlists = if (shell.playlists.status == listStatus) shell.playlists.copy(status = result) else shell.playlists,
@@ -467,9 +470,15 @@ class NaviampCorePlaylistTransactionController(
         }
     }
 
-    private fun publishListStatus(status: String?) {
+    private fun publishListStatus(status: NaviampLabel?) {
         stateStore.updateShell { shell ->
             shell.copy(playlists = shell.playlists.copy(status = status))
         }
     }
 }
+
+/** A playlist outcome the page reports through its status line. */
+private class PlaylistStatusException(val status: NaviampPlaylistStatus) : IllegalStateException(status.toString())
+
+private inline fun Throwable.playlistStatus(fallback: (String?) -> NaviampLabel): NaviampLabel =
+    (this as? PlaylistStatusException)?.status ?: fallback(message)

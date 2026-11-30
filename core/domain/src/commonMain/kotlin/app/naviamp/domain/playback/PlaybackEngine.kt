@@ -470,13 +470,5 @@ enum class PlaybackFailureReason {
     UnsupportedFormat,
 }
 
-fun PlaybackState.label(): String =
-    when (this) {
-        PlaybackState.Idle -> "Nothing Playing"
-        PlaybackState.Loading -> "Loading"
-        PlaybackState.Playing -> "Playing"
-        PlaybackState.Paused -> "Paused"
-        PlaybackState.Stopped -> "Stopped"
-        PlaybackState.Finished -> "Finished"
-        is PlaybackState.Error -> message
-    }
+/** The [PlaybackState.Error] message identity for a stream that needs a server connection; the UI words it. */
+const val PlaybackStreamRequiresConnection = "playback_stream_requires_connection"

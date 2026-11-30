@@ -278,27 +278,33 @@ class HomeService(
 
 private const val HomeRecentlyAddedMaximumAgeMillis = 5 * 60 * 1000L
 
+/** What a Home station plays; the shared UI words its title and subtitle in the selected language. */
+sealed interface HomeStationKind {
+    data object SomethingNew : HomeStationKind
+    data object Library : HomeStationKind
+    data object RandomAlbum : HomeStationKind
+    data class Genre(val name: String) : HomeStationKind
+    data class Decade(val label: String) : HomeStationKind
+}
+
 data class HomeStation(
     val id: String,
-    val title: String,
-    val subtitle: String,
+    val kind: HomeStationKind,
 )
 
 fun homeStations(homeContent: HomeContent): List<HomeStation> =
     buildList {
-        // Rendered with translated copy by the shared Home UI.
-        add(HomeStation(HomeStationSomethingNew, "Play something new", "A track you have never played"))
-        add(HomeStation(HomeStationLibrary, "Library Radio", "Random tracks from your full library"))
-        add(HomeStation(HomeStationRandomAlbum, "Random Album Radio", "Start from a random album"))
+        add(HomeStation(HomeStationSomethingNew, HomeStationKind.SomethingNew))
+        add(HomeStation(HomeStationLibrary, HomeStationKind.Library))
+        add(HomeStation(HomeStationRandomAlbum, HomeStationKind.RandomAlbum))
         homeContent.genres.take(3).forEach { genre ->
-            add(HomeStation(homeGenreStationId(genre.name), "${genre.name} Radio", "A random ${genre.name} station"))
+            add(HomeStation(homeGenreStationId(genre.name), HomeStationKind.Genre(genre.name)))
         }
         if (homeContent.decadeAlbums.isNotEmpty()) {
             add(
                 HomeStation(
                     homeDecadeStationId(homeContent.decadeFromYear, homeContent.decadeToYear),
-                    "${homeContent.decadeLabel} Radio",
-                    "Random songs from ${homeContent.decadeLabel}",
+                    HomeStationKind.Decade(homeContent.decadeLabel),
                 ),
             )
         }

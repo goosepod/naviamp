@@ -57,7 +57,7 @@ data class NaviampCoreMixServices(
 data class NaviampCorePlaylistServices(
     val history: NaviampCorePlaylistHistoryPort,
     val preview: NaviampCoreSmartPlaylistPreviewPort = NaviampCoreSmartPlaylistPreviewPort {
-        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = "Preview is unavailable.")
+        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = app.naviamp.ui.smartPlaylistPreviewUnavailableMessage())
     },
     val messages: NaviampCorePlaylistMessages = NaviampCorePlaylistMessages(),
 )

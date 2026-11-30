@@ -805,17 +805,17 @@ class NaviampCorePlaybackController(
     private suspend fun saveQueue(requestedName: String?) {
         val provider = providerSource.current()
         if (provider == null) {
-            publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired, "Connect to Navidrome to save the queue.")
+            publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired)
             return
         }
         val name = requestedName?.trim().orEmpty()
         val tracks = playback.state.value.queue.tracks.filterNot { it.id.isDiscoveryPreview() }
         when {
-            name.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank, "Playlist name cannot be blank.")
-            tracks.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.QueueEmpty, "The queue is empty.")
+            name.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank)
+            tracks.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.QueueEmpty)
             else -> runCatching { provider.createPlaylist(name, tracks.map { it.id }) }
-                .onSuccess { publishPlaylistStatus(NaviampStatusMessage.QueueSaved(name), "Saved $name.") }
-                .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message ?: "Could not save queue.") }
+                .onSuccess { publishPlaylistStatus(NaviampStatusMessage.QueueSaved(name)) }
+                .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
         }
     }
 
@@ -959,8 +959,8 @@ class NaviampCorePlaybackController(
     }
 
     /** [dialogText] keeps the playlist dialog's existing in-place line; the notice is the translated outcome. */
-    private fun publishPlaylistStatus(message: NaviampStatusMessage, dialogText: String) {
-        display = display.copy(playlistActionStatus = dialogText)
+    private fun publishPlaylistStatus(message: NaviampStatusMessage, providerMessage: String? = null) {
+        display = display.copy(playlistActionStatus = app.naviamp.ui.providerMessageOr(providerMessage) { message })
         publishStatus(message)
     }
 

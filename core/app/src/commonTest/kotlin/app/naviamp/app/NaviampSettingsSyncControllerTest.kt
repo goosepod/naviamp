@@ -86,18 +86,9 @@ class NaviampSettingsSyncControllerTest {
     }
 
     @Test
-    fun sharedStatusesCoverImportSetupAndAutomaticSync() {
-        assertEquals("Settings imported.", settingsSyncImportStatus(needsCredentials = false))
-        assertEquals(
-            "Settings imported. Enter the Navidrome password to finish connecting.",
-            settingsSyncImportStatus(needsCredentials = true),
-        )
-        assertEquals("Auto-sync enabled.", settingsSyncAutoExportStatus(enabled = true))
-        assertEquals("Settings sync disabled.", settingsSyncLocationStatus(configured = false))
-        assertEquals("Choose a settings sync folder first.", settingsSyncMissingLocationStatus())
-        assertEquals("Settings exported to naviamp-settings.json.", settingsSyncExportStatus("naviamp-settings.json", false))
-        assertEquals("Settings auto-exported to naviamp-settings.json.", settingsSyncExportStatus("naviamp-settings.json", true))
+    fun autoExportNeedsASyncLocation() {
         assertEquals(false, settingsSyncAutoExportEnabled(requested = true, locationConfigured = false))
+        assertEquals(true, settingsSyncAutoExportEnabled(requested = true, locationConfigured = true))
     }
 
     private fun controller(

@@ -1,19 +1,8 @@
 package app.naviamp.ui
 
 import androidx.compose.runtime.Composable
-import app.naviamp.ui.generated.resources.Res
-import app.naviamp.ui.generated.resources.diagnostics_external_scrobbling
-import app.naviamp.ui.generated.resources.diagnostics_external_scrobbling_server_managed
-import app.naviamp.ui.generated.resources.diagnostics_failure_legacy_presence
-import app.naviamp.ui.generated.resources.diagnostics_failure_listen_submission
-import app.naviamp.ui.generated.resources.diagnostics_failure_timeline
-import app.naviamp.ui.generated.resources.diagnostics_last_listen_reporting_failure
-import app.naviamp.ui.generated.resources.diagnostics_listen_reporting_mode
-import app.naviamp.ui.generated.resources.diagnostics_mode_idle
-import app.naviamp.ui.generated.resources.diagnostics_mode_legacy_fallback
-import app.naviamp.ui.generated.resources.diagnostics_mode_legacy_presence
-import app.naviamp.ui.generated.resources.diagnostics_mode_timeline_presence
-import app.naviamp.ui.generated.resources.diagnostics_pending_listens
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** Localizes shared diagnostic vocabulary while leaving provider/native error details intact. */
@@ -21,6 +10,8 @@ import org.jetbrains.compose.resources.stringResource
 internal fun localizedDiagnosticText(text: String): String = when {
     text == "Listen reporting mode" -> stringResource(Res.string.diagnostics_listen_reporting_mode)
     text == "Idle" -> stringResource(Res.string.diagnostics_mode_idle)
+    text.startsWith("Crossfade ") -> stringResource(Res.string.diagnostics_crossfade) + text.removePrefix("Crossfade")
+    text in CoreDiagnosticTexts -> stringResource(CoreDiagnosticTexts.getValue(text))
     text == "Timeline presence" -> stringResource(Res.string.diagnostics_mode_timeline_presence)
     text == "Legacy presence" -> stringResource(Res.string.diagnostics_mode_legacy_presence)
     text == "Legacy fallback" -> stringResource(Res.string.diagnostics_mode_legacy_fallback)
@@ -37,4 +28,142 @@ internal fun localizedDiagnosticText(text: String): String = when {
     text.startsWith("Timeline ") && ": " in text ->
         stringResource(Res.string.diagnostics_failure_timeline) + text.removePrefix("Timeline")
     else -> text
+}
+
+/** Labels and fixed values Core writes into its diagnostics sections; they are stable English identifiers. */
+private val CoreDiagnosticTexts: Map<String, StringResource> by lazy {
+    mapOf(
+        "Application" to Res.string.diagnostics_application,
+        "Version" to Res.string.diagnostics_version,
+        "Build" to Res.string.diagnostics_build,
+        "Route" to Res.string.diagnostics_route,
+        "Now Playing open" to Res.string.diagnostics_now_playing_open,
+        "Connection" to Res.string.diagnostics_connection,
+        "Server" to Res.string.diagnostics_server,
+        "Username" to Res.string.diagnostics_username,
+        "Provider" to Res.string.diagnostics_provider,
+        "Provider cache namespace" to Res.string.diagnostics_provider_cache_namespace,
+        "Source ID" to Res.string.diagnostics_source_id,
+        "Connected" to Res.string.diagnostics_connected,
+        "Status" to Res.string.diagnostics_status,
+        "Server version" to Res.string.diagnostics_server_version,
+        "Saved connections" to Res.string.diagnostics_saved_connections,
+        "Selected libraries" to Res.string.diagnostics_selected_libraries,
+        "Connection attempts" to Res.string.diagnostics_connection_attempts,
+        "Library" to Res.string.diagnostics_library,
+        "View" to Res.string.diagnostics_view,
+        "Syncing" to Res.string.diagnostics_syncing,
+        "Search query" to Res.string.diagnostics_search_query,
+        "Loaded artists" to Res.string.diagnostics_loaded_artists,
+        "Loaded albums" to Res.string.diagnostics_loaded_albums,
+        "Loaded songs" to Res.string.diagnostics_loaded_songs,
+        "Indexed artists" to Res.string.diagnostics_indexed_artists,
+        "Indexed albums" to Res.string.diagnostics_indexed_albums,
+        "Indexed tracks" to Res.string.diagnostics_indexed_tracks,
+        "Playback" to Res.string.diagnostics_playback,
+        "State" to Res.string.diagnostics_state,
+        "Track ID" to Res.string.diagnostics_track_id,
+        "Title" to Res.string.diagnostics_title,
+        "Artist" to Res.string.diagnostics_artist,
+        "Album" to Res.string.diagnostics_album,
+        "Audio" to Res.string.diagnostics_audio,
+        "Position" to Res.string.diagnostics_position,
+        "Duration" to Res.string.diagnostics_duration,
+        "Queue" to Res.string.diagnostics_queue,
+        "Shuffle" to Res.string.diagnostics_shuffle,
+        "Repeat" to Res.string.diagnostics_repeat,
+        "Volume" to Res.string.diagnostics_volume,
+        "Stream quality" to Res.string.diagnostics_stream_quality,
+        "Gapless" to Res.string.diagnostics_gapless,
+        "Crossfade" to Res.string.diagnostics_crossfade,
+        "Track sidecars" to Res.string.diagnostics_track_sidecars,
+        "Waveform" to Res.string.diagnostics_waveform,
+        "Embedded tags" to Res.string.diagnostics_embedded_tags,
+        "Lyrics" to Res.string.diagnostics_lyrics,
+        "Lyrics synced" to Res.string.diagnostics_lyrics_synced,
+        "Lyrics karaoke cues" to Res.string.diagnostics_lyrics_karaoke_cues,
+        "Lyrics offset" to Res.string.diagnostics_lyrics_offset,
+        "Visualizer" to Res.string.diagnostics_visualizer,
+        "Selected visualizer" to Res.string.diagnostics_selected_visualizer,
+        "Related tracks" to Res.string.diagnostics_related_tracks,
+        "Stream metadata title" to Res.string.diagnostics_stream_metadata_title,
+        "Stream metadata" to Res.string.diagnostics_stream_metadata,
+        "Playback engine" to Res.string.diagnostics_playback_engine,
+        "Playback profile" to Res.string.diagnostics_playback_profile,
+        "Provider features" to Res.string.diagnostics_provider_features,
+        "Database" to Res.string.diagnostics_database,
+        "File size" to Res.string.diagnostics_file_size,
+        "Saved sources" to Res.string.diagnostics_saved_sources,
+        "Playback sessions" to Res.string.diagnostics_playback_sessions,
+        "Pending provider actions" to Res.string.diagnostics_pending_provider_actions,
+        "Failed provider actions" to Res.string.diagnostics_failed_provider_actions,
+        "Storage" to Res.string.diagnostics_storage,
+        "Images" to Res.string.diagnostics_images,
+        "Provider responses" to Res.string.diagnostics_provider_responses,
+        "Audio cache" to Res.string.diagnostics_audio_cache,
+        "Downloads" to Res.string.diagnostics_downloads,
+        "Waveforms" to Res.string.diagnostics_waveforms,
+        "Hot images" to Res.string.diagnostics_hot_images,
+        "Image budget" to Res.string.diagnostics_image_budget,
+        "Audio budget" to Res.string.diagnostics_audio_budget,
+        "Waveform budget" to Res.string.diagnostics_waveform_budget,
+        "Hot image budget" to Res.string.diagnostics_hot_image_budget,
+        "Audio cache directory" to Res.string.diagnostics_audio_cache_directory,
+        "Download directory" to Res.string.diagnostics_download_directory,
+        "Recent API calls" to Res.string.diagnostics_recent_api_calls,
+        "Error" to Res.string.diagnostics_error,
+        "Streaming transcode" to Res.string.diagnostics_streaming_transcode,
+        "Download transcode" to Res.string.diagnostics_download_transcode,
+        "Artist radio" to Res.string.diagnostics_artist_radio,
+        "Album radio" to Res.string.diagnostics_album_radio,
+        "Track radio" to Res.string.diagnostics_track_radio,
+        "Track favorites" to Res.string.diagnostics_track_favorites,
+        "Artist favorites" to Res.string.diagnostics_artist_favorites,
+        "Album favorites" to Res.string.diagnostics_album_favorites,
+        "Track ratings" to Res.string.diagnostics_track_ratings,
+        "Play reporting" to Res.string.diagnostics_play_reporting,
+        "Smart playlists" to Res.string.diagnostics_smart_playlists,
+        "Sonic similarity" to Res.string.diagnostics_sonic_similarity,
+        "Custom profile active" to Res.string.diagnostics_custom_profile_active,
+        "Queue group" to Res.string.diagnostics_queue_group,
+        "Profile target" to Res.string.diagnostics_profile_target,
+        "Transition override" to Res.string.diagnostics_transition_override,
+        "ReplayGain override" to Res.string.diagnostics_replay_gain_override,
+        "Resolved ReplayGain" to Res.string.diagnostics_resolved_replay_gain,
+        "Next transition source" to Res.string.diagnostics_next_transition_source,
+        "Next transition" to Res.string.diagnostics_next_transition,
+        "No next track" to Res.string.diagnostics_no_next_track,
+        "Custom group profile" to Res.string.diagnostics_custom_group_profile,
+        "Group inherits global" to Res.string.diagnostics_group_inherits_global,
+        "Global at group boundary" to Res.string.diagnostics_global_at_group_boundary,
+        "Global player settings" to Res.string.diagnostics_global_player_settings,
+        "Track break" to Res.string.diagnostics_track_break,
+        "Session load total" to Res.string.diagnostics_session_load_total,
+        "Session load source" to Res.string.diagnostics_session_load_source,
+        "Memory" to Res.string.diagnostics_memory,
+        "Session plan total" to Res.string.diagnostics_session_plan_total,
+        "Session save total" to Res.string.diagnostics_session_save_total,
+        "Session database read" to Res.string.diagnostics_session_database_read,
+        "Session JSON decode" to Res.string.diagnostics_session_json_decode,
+        "Session JSON encode" to Res.string.diagnostics_session_json_encode,
+        "Session database write" to Res.string.diagnostics_session_database_write,
+        "Session payload characters" to Res.string.diagnostics_session_payload_characters,
+        "Session queue rewritten" to Res.string.diagnostics_session_queue_rewritten,
+        "Not set" to Res.string.diagnostics_not_set,
+        "Not connected" to Res.string.diagnostics_not_connected,
+        "None" to Res.string.diagnostics_none,
+        "Unknown" to Res.string.diagnostics_unknown,
+        "All" to Res.string.diagnostics_all,
+        "Not loaded" to Res.string.diagnostics_not_loaded,
+        "Unavailable" to Res.string.diagnostics_unavailable,
+        "Waiting" to Res.string.diagnostics_waiting,
+        "Off" to Res.string.diagnostics_off,
+        "true" to Res.string.diagnostics_true,
+        "false" to Res.string.diagnostics_false,
+        "Loading" to Res.string.tv_loading,
+        "Playing" to Res.string.playback_state_playing,
+        "Paused" to Res.string.playback_state_paused,
+        "Stopped" to Res.string.playback_state_stopped,
+        "Finished" to Res.string.playback_state_finished,
+    )
 }

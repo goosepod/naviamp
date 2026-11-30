@@ -306,7 +306,7 @@ class NaviampCoreMediaDetailControllerTest {
         assertTrue(state.shell.albumDetail.selectedAlbum?.canFavorite == true)
         assertEquals("Track one", state.shell.albumDetail.detail?.tracks?.single()?.title)
         assertTrue(state.shell.albumDetail.detail?.tracks?.single()?.popular == true)
-        assertEquals("Connected.", state.shell.albumDetail.status)
+        assertEquals(app.naviamp.ui.NaviampMediaDetailStatus.Connected, state.shell.albumDetail.status)
     }
 
     @Test
@@ -363,13 +363,13 @@ class NaviampCoreMediaDetailControllerTest {
         controller.media.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("album-1", "Album").albumActionRequest(NaviampArtistAlbumCommand.Select)))
         assertEquals(SharedRoute.Home, store.state.value.shell.shellChrome.selectedRoute)
         assertNull(store.state.value.shell.albumDetail.detail)
-        assertEquals("Connect to Navidrome to load an album.", store.state.value.shell.albumDetail.status)
+        assertEquals(app.naviamp.ui.NaviampMediaDetailStatus.AlbumDisconnected, store.state.value.shell.albumDetail.status)
 
         controller.media.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("artist-a", "Artist").artistActionRequest(NaviampArtistMediaCommand.Select)))
 
         assertNull(store.state.value.shell.albumDetail.selectedAlbum)
         assertNull(store.state.value.shell.artistDetail.detail)
-        assertEquals("Connect to Navidrome to load an artist.", store.state.value.shell.artistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampMediaDetailStatus.ArtistDisconnected, store.state.value.shell.artistDetail.status)
     }
 
     @Test

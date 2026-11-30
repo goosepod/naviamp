@@ -4,6 +4,7 @@ import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.radio.recentSavedInternetRadioStationsWith
 import app.naviamp.domain.settings.SavedInternetRadioStation
 import app.naviamp.ui.NaviampInternetRadioStationEditUi
+import app.naviamp.ui.NaviampInternetRadioStatus
 import app.naviamp.ui.StationRowAction
 import app.naviamp.ui.toInternetRadioStation
 import app.naviamp.ui.toInternetRadioStationUi
@@ -92,14 +93,14 @@ class NaviampCoreInternetRadioController(
         return NaviampCoreCommandResult.Completed
     }
 
-    private suspend fun refresh(finalStatus: String? = null) {
+    private suspend fun refresh(finalStatus: NaviampInternetRadioStatus? = null) {
         val requestGeneration = ++generation
         stateStore.updateShell { shell ->
-            shell.copy(radio = shell.radio.copy(refreshing = true, status = "Loading internet radio..."))
+            shell.copy(radio = shell.radio.copy(refreshing = true, status = NaviampInternetRadioStatus.Loading))
         }
         val provider = providerSource.current()
         if (provider == null) {
-            publishFailure("Connect to Navidrome to load internet radio.")
+            publishFailure(NaviampInternetRadioStatus.Disconnected)
             return
         }
         runCatching { provider.internetRadioStations() }
@@ -119,7 +120,7 @@ class NaviampCoreInternetRadioController(
             }
             .onFailure { cause ->
                 if (requestGeneration == generation) {
-                    publishFailure(cause.message ?: "Could not load internet radio stations.")
+                    publishFailure(NaviampInternetRadioStatus.LoadFailed(cause.message))
                 }
             }
     }
@@ -156,10 +157,10 @@ class NaviampCoreInternetRadioController(
     private suspend fun save(edit: NaviampInternetRadioStationEditUi) {
         val provider = providerOrPublish() ?: return
         val station = runCatching { validated(edit.toInternetRadioStation()) }.getOrElse { cause ->
-            publishStatus(cause.message ?: "Station details are invalid.")
+            publishStatus((cause as? InvalidStationException)?.status ?: NaviampInternetRadioStatus.SaveFailed(cause.message))
             return
         }
-        publishStatus("Saving ${station.name}...")
+        publishStatus(NaviampInternetRadioStatus.Saving(station.name))
         runCatching {
             if (edit.id == null) {
                 provider.createInternetRadioStation(station.name, station.streamUrl, station.homePageUrl)
@@ -167,30 +168,30 @@ class NaviampCoreInternetRadioController(
                 provider.updateInternetRadioStation(station)
             }
         }.onSuccess {
-            refresh("Saved ${station.name}.")
+            refresh(NaviampInternetRadioStatus.Saved(station.name))
         }.onFailure { cause ->
-            publishStatus(cause.message ?: "Could not save station.")
+            publishStatus(NaviampInternetRadioStatus.SaveFailed(cause.message))
         }
     }
 
     private suspend fun delete(station: InternetRadioStation) {
         val provider = providerOrPublish() ?: return
-        publishStatus("Deleting ${station.name}...")
+        publishStatus(NaviampInternetRadioStatus.Deleting(station.name))
         runCatching { provider.deleteInternetRadioStation(station.id) }
-            .onSuccess { refresh("Deleted ${station.name}.") }
-            .onFailure { cause -> publishStatus(cause.message ?: "Could not delete station.") }
+            .onSuccess { refresh(NaviampInternetRadioStatus.Deleted(station.name)) }
+            .onFailure { cause -> publishStatus(NaviampInternetRadioStatus.DeleteFailed(cause.message)) }
     }
 
     private suspend fun deleteResolved(resolve: () -> InternetRadioStation) {
         val station = runCatching(resolve).getOrElse { cause ->
-            publishStatus(cause.message ?: "Station not found.")
+            publishStatus(cause.radioStatus())
             return
         }
         delete(station)
     }
 
     private suspend fun play(station: InternetRadioStation): Boolean {
-        publishStatus("Starting ${station.name}...")
+        publishStatus(NaviampInternetRadioStatus.Starting(station.name))
         return runCatching {
             onPlaybackStarted(station)
             playback.play(station)
@@ -207,38 +208,46 @@ class NaviampCoreInternetRadioController(
                     ),
                 )
             }
-        }.onFailure { cause -> publishStatus(cause.message ?: "Could not play station.") }
+        }.onFailure { cause -> publishStatus(NaviampInternetRadioStatus.PlayFailed(cause.message)) }
             .isSuccess
     }
 
     private suspend fun playResolved(resolve: () -> InternetRadioStation) {
         val station = runCatching(resolve).getOrElse { cause ->
-            publishStatus(cause.message ?: "Station not found.")
+            publishStatus(cause.radioStatus())
             return
         }
         play(station)
     }
 
     private fun resolve(id: String, title: String): InternetRadioStation =
-        stationsById[id] ?: throw IllegalStateException("Station $title is no longer available.")
+        stationsById[id] ?: throw StationUnavailableException(title)
 
     private fun validated(station: InternetRadioStation): InternetRadioStation {
-        require(station.name.isNotBlank()) { "Station name cannot be blank." }
-        require(station.streamUrl.isNotBlank()) { "Station URL cannot be blank." }
+        if (station.name.isBlank()) throw InvalidStationException(NaviampInternetRadioStatus.NameRequired)
+        if (station.streamUrl.isBlank()) throw InvalidStationException(NaviampInternetRadioStatus.StreamUrlRequired)
         return station
     }
 
     private fun providerOrPublish() = providerSource.current().also { provider ->
-        if (provider == null) publishStatus("Connect to Navidrome to manage internet radio.")
+        if (provider == null) publishStatus(NaviampInternetRadioStatus.ManageDisconnected)
     }
 
-    private fun publishFailure(status: String) {
+    private fun publishFailure(status: NaviampInternetRadioStatus) {
         stateStore.updateShell { shell ->
             shell.copy(radio = shell.radio.copy(refreshing = false, status = status))
         }
     }
 
-    private fun publishStatus(status: String?) {
+    private fun publishStatus(status: NaviampInternetRadioStatus?) {
         stateStore.updateShell { shell -> shell.copy(radio = shell.radio.copy(status = status)) }
     }
 }
+
+private class StationUnavailableException(val title: String) : IllegalStateException("Station is no longer available.")
+
+private fun Throwable.radioStatus(): NaviampInternetRadioStatus =
+    (this as? StationUnavailableException)?.let { NaviampInternetRadioStatus.StationUnavailable(it.title) }
+        ?: NaviampInternetRadioStatus.PlayFailed(message)
+
+private class InvalidStationException(val status: NaviampInternetRadioStatus) : IllegalArgumentException("Station details are invalid.")

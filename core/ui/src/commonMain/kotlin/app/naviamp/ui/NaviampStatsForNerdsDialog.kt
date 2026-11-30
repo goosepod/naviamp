@@ -102,7 +102,7 @@ fun NaviampStatsForNerdsContent(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        section.title,
+                        localizedDiagnosticText(section.title),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                     )

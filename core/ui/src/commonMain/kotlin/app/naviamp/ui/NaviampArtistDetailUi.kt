@@ -109,7 +109,7 @@ fun NaviampArtistDetailContent(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
-            screen.status?.let { Text(it, color = colors.secondaryText) }
+            screen.status?.let { Text(it.resolve(), color = colors.secondaryText) }
         }
         return
     }
@@ -419,7 +419,7 @@ private fun ArtistDetailContent(
                     MiniPlayerIconButton(colors, true, NaviampIcons.Artist, stringResource(Res.string.misc2_hide_similar_artists), onFindSimilarArtists)
                 }
                 detail.similarArtistsStatus?.let {
-                    Text(it, color = colors.secondaryText, fontSize = 11.sp)
+                    Text(it.resolve(), color = colors.secondaryText, fontSize = 11.sp)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     detail.similarArtists.forEach { artist ->
@@ -448,7 +448,7 @@ private fun ArtistDetailContent(
                         }
                     }
                     detail.popularTracksStatus?.let { status ->
-                        Text(status, color = colors.secondaryText, fontSize = 11.sp)
+                        Text(status.resolve(), color = colors.secondaryText, fontSize = 11.sp)
                     }
                     detail.popularTracks.forEach { track ->
                         TrackRow(
