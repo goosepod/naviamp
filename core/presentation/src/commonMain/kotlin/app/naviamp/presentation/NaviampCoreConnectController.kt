@@ -743,6 +743,8 @@ class NaviampCoreConnectController(
         services.credentials?.remove(trust.peerDevice.deviceId)
         services.trust.remove(trust.trustedDeviceId)
         if (services.trust.loadLastOutput() == trust.trustedDeviceId) services.trust.saveLastOutput(null)
+        // Forgetting the last trusted device withdraws presence unless a code is shown.
+        updatePresenceRegistration()
     }
 
     init {
@@ -1030,7 +1032,7 @@ class NaviampCoreConnectController(
                 expiresAtEpochMillis = Long.MAX_VALUE,
             )).copy(pairable = pairable)
             presenceAdvertisement = presence
-            if (!presenceInUse()) {
+            if (!presenceRegistrable()) {
                 // Out of use only DNS-SD is withdrawn; the listener keeps answering trusted devices
                 // at their last known address, and the same presence is registered again on return.
                 if (registeredAdvertisement() != null) advertisingController.stop()
@@ -1067,7 +1069,11 @@ class NaviampCoreConnectController(
     private fun presenceInUse(): Boolean =
         appForeground || localPlaybackActive || authenticatedSession != null || codeVisible
 
-    /** Re-applies [presenceInUse] to established presence, keeping its current "showing a code" flag. */
+    /** Presence is registered while in use, and only for a trusted device or a shown code. */
+    private fun presenceRegistrable(): Boolean =
+        presenceInUse() && (codeVisible || services.trust.load().isNotEmpty())
+
+    /** Re-applies [presenceRegistrable] to established presence, keeping its current "showing a code" flag. */
     private fun updatePresenceRegistration() {
         val presence = presenceAdvertisement ?: return
         if (!canPlayRemotely || advertising == null) return
@@ -2282,11 +2288,11 @@ class NaviampCoreConnectController(
             initialOutboundSequence = session.nextOutboundSequence(),
         )
         authenticatedSession = session
-        updatePresenceRegistration()
         targetSession = connectedTarget
         trace(NaviampCoreConnectTraceKind.TargetSessionStarted)
         targetSnapshotFactory = snapshots
         lastObservedTargetPlayback = live
+        updatePresenceRegistration()
         authenticatedSessionJob = controllerScope.launch { receiveTargetSession(session, connectedTarget) }
         return true
     }

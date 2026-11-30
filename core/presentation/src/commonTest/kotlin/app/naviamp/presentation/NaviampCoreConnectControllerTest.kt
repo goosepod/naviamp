@@ -2010,6 +2010,28 @@ class NaviampCoreConnectControllerTest {
         } finally { tv.close(); runCurrent() }
     }
 
+    @Test
+    fun aDeviceNothingTrustsIsNotRegisteredAgainOnReturn() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            assertNotNull(network.advertisement("tv"))
+            tv.connectActions.onForgetTrustedDevice(tv.trustedDevice("phone").deviceId)
+            runCurrent()
+            assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
+
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Playing)
+            runCurrent()
+
+            assertNull(network.advertisement("tv"), "Presence is only for trusted devices or a shown code")
+        } finally { tv.close(); runCurrent() }
+    }
+
     private val playbackTargetOnly = { services: NaviampCoreConnectServices ->
         services.copy(deviceCapabilities = NaviampCorePlaybackTargetConnectCapabilities)
     }

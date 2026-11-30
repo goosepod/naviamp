@@ -129,7 +129,7 @@ class DesktopNaviampConnectEffectsTest {
         override fun clone(): ServiceEvent = this
     }
 
-    private fun registrationService() =NaviampConnectRegistrationService(
+    private fun registrationService() = NaviampConnectRegistrationService(
         serviceName = "Naviamp Office",
         port = 42_425,
         textAttributes = mapOf(

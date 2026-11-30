@@ -133,6 +133,7 @@ class NaviampCoreConnectPeerTest {
             runCurrent()
             assertEquals(1, tv.state.value.shell.connect.trustedDevices.size)
             assertTrue("phone" in tvSecrets)
+            val lastAddress = assertNotNull(network.advertisement("tv"))
             val (result, reply) = network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Forget)
             runCurrent()
             assertIs<NaviampConnectResumptionResult.Connected>(result)
@@ -140,9 +141,10 @@ class NaviampCoreConnectPeerTest {
             assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
             assertFalse("phone" in tvSecrets, "The session credential goes with the trust")
             assertNull(tv.state.value.shell.connect.connectedControllerName)
-            // The credential went with the trust: a later resume is told it is not trusted.
+            assertNull(network.advertisement("tv"), "A device nothing trusts withdraws its presence")
+            // The credential went with the trust: a later resume at the last address is told it is not trusted.
             assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.NotTrusted),
-                network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Presence).first)
+                network.resumeAs("phone", "tv", NaviampConnectResumePurpose.Presence, lastAddress).first)
         } finally { tv.close(); runCurrent() }
     }
 
@@ -564,8 +566,9 @@ internal suspend fun ConnectTestNetwork.resumeAs(
     id: String,
     targetId: String,
     purpose: NaviampConnectResumePurpose?,
+    /** Where to resume; defaults to what [targetId] advertises now. */
+    advertisement: NaviampConnectAdvertisement = assertNotNull(advertisement(targetId), "$targetId is not advertising"),
 ): Pair<NaviampConnectResumptionResult, NaviampConnectMessage?> {
-    val advertisement = assertNotNull(advertisement(targetId), "$targetId is not advertising")
     val runtime = NaviampConnectControllerResumptionRuntime(
         localDevice = NaviampConnectDevice(id, id, NaviampConnectDeviceRole.Controller,
             deviceCapabilities = NaviampCoreBidirectionalConnectCapabilities),
