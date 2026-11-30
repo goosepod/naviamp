@@ -143,6 +143,42 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
     }
 
     @Test
+    fun aVanishedServiceDoesNotBlockLaterResolutions() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val advertising = AndroidNaviampConnectAdvertisingEffect(context)
+        val discovery = AndroidNaviampConnectDiscoveryEffect(context, resolveTimeoutMillis = 2_000)
+        val serviceName = "Naviamp Unblocked Test"
+        val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
+        try {
+            assertEquals(NaviampConnectDiscoveryStartResult.Started, discovery.start(object : NaviampConnectDiscoveryListener {
+                override fun onServiceResolved(service: NaviampConnectResolvedService) { resolved += service }
+                override fun onServiceLost(serviceName: String) = Unit
+                override fun onDiscoveryFailed(message: String) = Unit
+            }))
+            // A cached service that is no longer on the network resolves first; its legacy
+            // resolve may never call back.
+            discovery.deliverServiceFound(NsdServiceInfo().apply {
+                this.serviceName = "Naviamp Vanished Test"
+                serviceType = "_naviamp-connect._tcp."
+            })
+            val shown = RegistrationOutcome()
+            assertEquals(NaviampConnectAdvertisingStartResult.Started,
+                advertising.start(registrationService(serviceName), shown))
+            shown.awaitSuccess("registration")
+
+            val deadline = SystemClock.elapsedRealtime() + 30_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val service = resolved.poll(1, TimeUnit.SECONDS) ?: continue
+                if (service.serviceName == serviceName) return
+            }
+            fail("$serviceName was not resolved after a vanished service")
+        } finally {
+            discovery.stop()
+            advertising.stop()
+        }
+    }
+
+    @Test
     fun nativeServiceInfoIsTranslatedWithoutInterpretingConnectMetadata() {
         val advertisement = NaviampConnectAdvertisement(
             instanceId = "target-instance",

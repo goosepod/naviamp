@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.VisibleForTesting
 import app.naviamp.app.NaviampConnectDiscoveryEffect
 import app.naviamp.app.NaviampConnectDiscoveryListener
 import app.naviamp.app.NaviampConnectDiscoveryStartResult
@@ -11,15 +14,21 @@ import app.naviamp.app.NaviampConnectResolvedService
 import app.naviamp.domain.connect.NaviampConnectServiceType
 
 /** Android DNS-SD callback adapter. Discovery policy and result interpretation remain in Core. */
-class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDiscoveryEffect {
+class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal constructor(
+    context: Context,
+    private val resolveTimeoutMillis: Long,
+) : NaviampConnectDiscoveryEffect {
+    constructor(context: Context) : this(context, ResolveTimeoutMillis)
+
     private val nsdManager = context.applicationContext.getSystemService(NsdManager::class.java)
+    private val watchdogs = Handler(Looper.getMainLooper())
     private val pendingResolutions = ArrayDeque<NsdServiceInfo>()
     /** Services the current browse found and has not lost; a refresh resolves each of them again. */
     private val foundServices = LinkedHashMap<String, NsdServiceInfo>()
     private var discovery: NativeDiscovery? = null
     // Legacy NsdManager.resolveService permits only one in-flight resolution. Keep that native
-    // lifetime across browse restarts; its callback releases the slot for the current request.
-    private var resolving = false
+    // lifetime across browse restarts; its callback, or its watchdog, releases the slot.
+    private var activeResolution: NativeResolution? = null
 
     private inner class NativeDiscovery(val listener: NaviampConnectDiscoveryListener) : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(serviceType: String) = Unit
@@ -53,6 +62,31 @@ class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDis
         }
     }
 
+    /**
+     * One native resolve. A legacy resolve of a service that has left the network can stay pending
+     * with no callback, so a watchdog abandons it; a callback from an abandoned resolve is ignored.
+     */
+    private inner class NativeResolution(val request: NativeDiscovery) : NsdManager.ResolveListener {
+        val watchdog = Runnable { abandon(this) }
+
+        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+            synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
+                if (activeResolution !== this) return
+                if (errorCode == AndroidNsdPermissionDenied) {
+                    failDiscovery(request, "Permission denied", permissionDenied = true)
+                }
+                finishResolution(this, null)
+            }
+        }
+
+        override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+            synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
+                if (activeResolution !== this) return
+                finishResolution(this, serviceInfo.toNaviampConnectResolvedService())
+            }
+        }
+    }
+
     @Synchronized
     override fun start(listener: NaviampConnectDiscoveryListener): NaviampConnectDiscoveryStartResult {
         if (discovery != null) return NaviampConnectDiscoveryStartResult.Started
@@ -83,7 +117,8 @@ class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDis
 
     /**
      * NsdManager reports a found service once and does not report its TXT changing, so each found
-     * service is resolved again through the one-at-a-time queue; none is queued twice.
+     * service is resolved again through the one-at-a-time queue; none is queued twice. A service
+     * whose resolve was abandoned stays found, so the next refresh tries it again.
      */
     @Synchronized
     override fun refresh() {
@@ -94,40 +129,53 @@ class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDis
         resolveNextLocked()
     }
 
+    /** Feeds a native found-service callback to the current browse, as NsdManager would. */
+    @VisibleForTesting
+    internal fun deliverServiceFound(serviceInfo: NsdServiceInfo) {
+        val request = synchronized(this) { discovery } ?: return
+        request.onServiceFound(serviceInfo)
+    }
+
     @Suppress("DEPRECATION")
     private fun resolveNextLocked() {
         val request = discovery ?: return
-        if (resolving) return
+        if (activeResolution != null) return
         val service = pendingResolutions.removeFirstOrNull() ?: return
-        resolving = true
+        val resolution = NativeResolution(request)
+        activeResolution = resolution
+        watchdogs.postDelayed(resolution.watchdog, resolveTimeoutMillis)
         try {
-            nsdManager.resolveService(service, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                    synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
-                        if (errorCode == AndroidNsdPermissionDenied) {
-                            failDiscovery(request, "Permission denied", permissionDenied = true)
-                        }
-                        finishResolution(request, null)
-                    }
-                }
-
-                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                    finishResolution(request, serviceInfo.toNaviampConnectResolvedService())
-                }
-            })
+            nsdManager.resolveService(service, resolution)
         } catch (_: SecurityException) {
             failDiscovery(request, "Permission denied", permissionDenied = true)
-            finishResolution(request, null)
+            finishResolution(resolution, null)
         } catch (_: RuntimeException) {
-            finishResolution(request, null)
+            finishResolution(resolution, null)
         }
     }
 
     @Synchronized
-    private fun finishResolution(request: NativeDiscovery, service: NaviampConnectResolvedService?) {
-        resolving = false
+    private fun finishResolution(resolution: NativeResolution, service: NaviampConnectResolvedService?) {
+        if (activeResolution !== resolution) return
+        activeResolution = null
+        watchdogs.removeCallbacks(resolution.watchdog)
+        val request = resolution.request
         if (discovery === request && service != null) request.listener.onServiceResolved(service)
         resolveNextLocked()
+    }
+
+    /** Releases a resolve that produced no callback in time; API 34+ also cancels it natively. */
+    @Synchronized
+    private fun abandon(resolution: NativeResolution) {
+        if (activeResolution !== resolution) return
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                nsdManager.stopServiceResolution(resolution)
+            } catch (_: IllegalArgumentException) {
+            } catch (_: IllegalStateException) {
+            }
+        }
+        finishResolution(resolution, null)
     }
 
     @Synchronized
@@ -156,6 +204,9 @@ internal fun NsdServiceInfo.toNaviampConnectResolvedService(): NaviampConnectRes
         )
     }.getOrNull()
 }
+
+// A legacy resolve with no callback in this time is abandoned so later services can resolve.
+private const val ResolveTimeoutMillis = 10_000L
 
 // NsdManager.FAILURE_PERMISSION_DENIED (API 37 / T Extensions 22). Keep the native value
 // while compiling against SDK 36; this is an OS error translation, not permission policy.
