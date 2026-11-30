@@ -15,10 +15,18 @@ java=${JAVA_HOME:+$JAVA_HOME/bin/}java
 java=$(command -v "$java")
 "$java" -version 2>&1 | head -n 1
 
-test -x "$image/bin/Naviamp"
-test -x "$image/bin/Naviamp-jvm"
 config=$image/lib/app/Naviamp-jvm.cfg
-test -f "$config"
+require() {
+  if ! test "$@"; then
+    echo "FAIL: $image is not a UTF-8 launcher image (test $* failed). Contents:" >&2
+    ls -la "$image/bin" "$image/lib" "$image/lib/app" >&2 || true
+    exit 1
+  fi
+}
+require -x "$image/bin/Naviamp"
+require -x "$image/bin/Naviamp-jvm"
+require -f "$config"
+require -f "$image/lib/naviamp-utf8-locale.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
