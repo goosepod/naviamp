@@ -166,6 +166,8 @@ data class NaviampConnectSettingsUi(
     val canProvisionTarget: Boolean = false,
     val sourceMismatchRecovery: NaviampConnectSourceMismatchUi? = null,
     val postConnect: NaviampConnectPostConnectUi? = null,
+    /** The trusted device that refused the picker's Continue for a missing account; the picker offers sign-in. */
+    val pickerSignInFirstDeviceId: String? = null,
     val needsProvisioningCredential: Boolean = false,
     val provisioningBusy: Boolean = false,
     val discoveredTargets: List<NaviampConnectDiscoveredTargetUi> = emptyList(),
@@ -194,6 +196,10 @@ data class NaviampConnectSettingsUi(
     val pairingActive: Boolean
         get() = pairingPhase != NaviampConnectPairingUiPhase.Inactive &&
             pairingPhase != NaviampConnectPairingUiPhase.Failed
+
+    /** This device controls others and trusts at least one that plays music: the "Play on" picker lists them. */
+    val connectOutputsAvailable: Boolean
+        get() = available && canDiscover && trustedDevices.any { it.playbackTarget }
 }
 
 data class NaviampConnectSettingsActions(

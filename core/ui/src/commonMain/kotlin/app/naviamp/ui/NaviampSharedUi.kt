@@ -1007,6 +1007,7 @@ internal fun NaviampNowPlayingActions.withLocalDisplayActions(
 
 internal fun NowPlayingUi.withSelectedRemoteOutput(connect: NaviampConnectSettingsUi): NowPlayingUi =
     connect.trustedDevices.filter { it.playbackTarget }.let { targets -> copy(
+        connectOutputsAvailable = connect.connectOutputsAvailable,
         remoteOutputDeviceName = connect.selectedPlaybackDeviceName.takeIf {
             connect.playbackDestinationStatus == NaviampConnectPlaybackDestinationUiStatus.Connected &&
                 connect.remotePlaybackAuthorityActive

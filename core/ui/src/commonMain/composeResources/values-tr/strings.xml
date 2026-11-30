@@ -679,6 +679,10 @@
     <string name="connect_presence_paused">Duraklatıldı</string>
     <string name="connect_presence_offline">Çevrimdışı</string>
     <string name="connect_presence_connect_again">Yeniden bağlan</string>
+    <string name="output_picker_title">Şurada çal</string>
+    <string name="output_last_used">Son kullanılan</string>
+    <string name="output_continue_on">%1$s üzerinde devam et</string>
+    <string name="output_sign_in_first">Önce %1$s üzerinde oturum açın</string>
     <string name="connect_status_peer_forgot_this_device">%1$s artık bu cihazı tanımıyor. Yeni bir kodla yeniden bağlanın.</string>
     <string name="connect_device_plays_music">Müzik çalar</string>
     <string name="connect_device_remote">Kumanda</string>

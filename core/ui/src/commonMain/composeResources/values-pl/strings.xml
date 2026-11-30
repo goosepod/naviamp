@@ -782,6 +782,10 @@
     <string name="connect_presence_paused">Wstrzymano</string>
     <string name="connect_presence_offline">Offline</string>
     <string name="connect_presence_connect_again">Połącz ponownie</string>
+    <string name="output_picker_title">Odtwarzaj na</string>
+    <string name="output_last_used">Ostatnio używane</string>
+    <string name="output_continue_on">Kontynuuj na %1$s</string>
+    <string name="output_sign_in_first">Najpierw zaloguj się na %1$s</string>
     <string name="connect_status_peer_forgot_this_device">%1$s nie ma już tego urządzenia. Połącz ponownie, używając nowego kodu.</string>
     <string name="connect_device_plays_music">Odtwarza muzykę</string>
     <string name="connect_device_remote">Pilot</string>

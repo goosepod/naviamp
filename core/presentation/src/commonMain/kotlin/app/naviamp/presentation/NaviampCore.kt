@@ -251,13 +251,30 @@ class NaviampCore private constructor(
     val castAvailable: Boolean get() = showCastRoutePicker != null || castPicker != null
     val castPickerState: StateFlow<app.naviamp.ui.NaviampCastPickerUi>? get() = castPicker?.state
 
-    fun showCastPicker() { if (castPicker != null) castPicker.show() else showCastRoutePicker?.invoke() }
-    fun dismissCastPicker() { castPicker?.dismiss() }
+    /** The shared "Play on" picker: This device, trusted Connect devices and Cast. */
+    internal val outputPicker = NaviampCorePlaybackOutputPicker(
+        scope = runtimeScope,
+        coreState = stateStore.state,
+        connect = connectController,
+        castPicker = castPicker,
+        showCastRoutePicker = showCastRoutePicker,
+        outputs = playbackOutputs,
+        selectCastTarget = { id, onAccepted -> selectCastTarget(id, onAccepted) },
+        selectLocalCast = { selectLocalPlayback() },
+    )
+    val outputPickerState: StateFlow<app.naviamp.ui.NaviampPlaybackOutputPickerUi> get() = outputPicker.state
+
+    /**
+     * The Now Playing cast button: opens the shared picker when there are Connect devices or in-app
+     * Cast discovery; otherwise the system Cast chooser, as before.
+     */
+    fun showCastPicker() { if (!closed) outputPicker.open() }
+    fun dismissCastPicker() { outputPicker.dismiss() }
     fun retryCastDiscovery() { castPicker?.retry() }
-    fun selectCastTarget(id: String) {
+    fun selectCastTarget(id: String, onAccepted: () -> Unit = {}) {
         if (closed) return
         stateStore.update { it.copy(playbackIntentGeneration = it.playbackIntentGeneration + 1L) }
-        castPicker?.select(id)
+        castPicker?.select(id, onAccepted)
     }
 
     fun selectLocalPlayback() {

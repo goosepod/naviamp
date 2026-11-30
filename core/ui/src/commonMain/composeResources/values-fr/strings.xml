@@ -681,6 +681,10 @@
     <string name="connect_presence_paused">En pause</string>
     <string name="connect_presence_offline">Hors ligne</string>
     <string name="connect_presence_connect_again">Reconnecter</string>
+    <string name="output_picker_title">Lire sur</string>
+    <string name="output_last_used">Dernière utilisation</string>
+    <string name="output_continue_on">Continuer sur %1$s</string>
+    <string name="output_sign_in_first">Connectez-vous d\'abord sur %1$s</string>
     <string name="connect_status_peer_forgot_this_device">%1$s ne connaît plus cet appareil. Reconnectez-le avec un nouveau code.</string>
     <string name="connect_device_plays_music">Lit de la musique</string>
     <string name="connect_device_remote">Télécommande</string>

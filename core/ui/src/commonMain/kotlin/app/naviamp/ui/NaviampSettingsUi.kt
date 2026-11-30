@@ -614,7 +614,11 @@ internal fun NaviampConnectDevicesPresenceWatch(actions: NaviampConnectSettingsA
 
 /** What a trusted device's row says about its presence; null when it is not known. */
 @Composable
-internal fun NaviampConnectTrustedDeviceUi.presenceText(): String? = when (presence) {
+internal fun NaviampConnectTrustedDeviceUi.presenceText(): String? = naviampConnectPresenceText(presence, nowPlayingTitle)
+
+/** What a device's presence says, wherever the device is listed; null when it is not known. */
+@Composable
+internal fun naviampConnectPresenceText(presence: NaviampConnectPeerPresenceUi, nowPlayingTitle: String?): String? = when (presence) {
     NaviampConnectPeerPresenceUi.Unknown -> null
     NaviampConnectPeerPresenceUi.Available -> stringResource(Res.string.connect_presence_available)
     NaviampConnectPeerPresenceUi.Playing -> nowPlayingTitle?.let { stringResource(Res.string.connect_presence_playing, it) }

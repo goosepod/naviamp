@@ -679,6 +679,10 @@
     <string name="connect_presence_paused">रुका हुआ</string>
     <string name="connect_presence_offline">ऑफ़लाइन</string>
     <string name="connect_presence_connect_again">फिर से कनेक्ट करें</string>
+    <string name="output_picker_title">इस पर चलाएँ</string>
+    <string name="output_last_used">पिछली बार उपयोग किया गया</string>
+    <string name="output_continue_on">%1$s पर जारी रखें</string>
+    <string name="output_sign_in_first">पहले %1$s पर साइन इन करें</string>
     <string name="connect_status_peer_forgot_this_device">%1$s में अब यह डिवाइस नहीं है। नए कोड से फिर से कनेक्ट करें।</string>
     <string name="connect_device_plays_music">संगीत चलाता है</string>
     <string name="connect_device_remote">रिमोट</string>

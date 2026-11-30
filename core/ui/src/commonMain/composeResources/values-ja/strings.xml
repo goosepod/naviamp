@@ -676,6 +676,10 @@
     <string name="connect_presence_paused">一時停止中</string>
     <string name="connect_presence_offline">オフライン</string>
     <string name="connect_presence_connect_again">再接続</string>
+    <string name="output_picker_title">再生先</string>
+    <string name="output_last_used">前回使用</string>
+    <string name="output_continue_on">%1$sで続ける</string>
+    <string name="output_sign_in_first">先に%1$sでサインイン</string>
     <string name="connect_status_peer_forgot_this_device">%1$s にはこのデバイスが登録されていません。新しいコードで再接続してください。</string>
     <string name="connect_device_plays_music">音楽を再生</string>
     <string name="connect_device_remote">リモコン</string>

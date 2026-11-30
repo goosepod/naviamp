@@ -676,6 +676,10 @@
     <string name="connect_presence_paused">Dijeda</string>
     <string name="connect_presence_offline">Offline</string>
     <string name="connect_presence_connect_again">Hubungkan lagi</string>
+    <string name="output_picker_title">Putar di</string>
+    <string name="output_last_used">Terakhir digunakan</string>
+    <string name="output_continue_on">Lanjutkan di %1$s</string>
+    <string name="output_sign_in_first">Masuk di %1$s terlebih dahulu</string>
     <string name="connect_status_peer_forgot_this_device">%1$s tidak lagi mengenali perangkat ini. Hubungkan lagi dengan kode baru.</string>
     <string name="connect_device_plays_music">Memutar musik</string>
     <string name="connect_device_remote">Remote</string>
