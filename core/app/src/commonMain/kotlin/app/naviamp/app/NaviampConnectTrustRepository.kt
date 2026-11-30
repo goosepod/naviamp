@@ -1,10 +1,15 @@
 package app.naviamp.app
 
+import app.naviamp.domain.connect.NaviampConnectCapability
 import app.naviamp.domain.connect.NaviampConnectTrustRecord
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -78,7 +83,7 @@ class NaviampConnectTrustRepository(
         return if (value.trimStart().startsWith("[")) {
             NaviampConnectTrustState(
                 records = runCatching {
-                    json.decodeFromString<List<NaviampConnectTrustRecord>>(value)
+                    decodeRecords(json.parseToJsonElement(value))
                 }.getOrNull().orEmpty(),
             )
         } else {
@@ -89,7 +94,7 @@ class NaviampConnectTrustRepository(
                     lastOutputDeviceId = (root["lastOutputDeviceId"] as? kotlinx.serialization.json.JsonPrimitive)
                         ?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank),
                     records = root["records"]?.let {
-                        json.decodeFromJsonElement<List<NaviampConnectTrustRecord>>(it)
+                        decodeRecords(it)
                     }.orEmpty(),
                 )
             }.getOrNull() ?: NaviampConnectTrustState()
@@ -101,13 +106,54 @@ class NaviampConnectTrustRepository(
             buildJsonObject {
                 state.selfName?.let { put("selfName", it) }
                 state.lastOutputDeviceId?.let { put("lastOutputDeviceId", it) }
-                put("records", json.encodeToJsonElement(state.records))
+                put("records", encodeRecords(state.records))
             }.toString(),
         )
     }
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Release 2.12 and earlier cannot decode the Presence capability value and would then read
+         * the whole store as empty and overwrite every trust on its next write. Presence support is
+         * stored instead as an additive endpoint field, which those releases ignore.
+         */
+        const val PresenceSupportKey = "answersPresence"
+        val PresenceCapabilityValue: JsonPrimitive =
+            json.encodeToJsonElement(NaviampConnectCapability.Presence) as JsonPrimitive
+
+        fun encodeRecords(records: List<NaviampConnectTrustRecord>): JsonArray = JsonArray(
+            json.encodeToJsonElement(records).jsonArray.map { record -> record.mapEndpoint(::storePresenceSupport) },
+        )
+
+        fun decodeRecords(element: JsonElement): List<NaviampConnectTrustRecord> = json.decodeFromJsonElement(
+            JsonArray(element.jsonArray.map { record -> record.mapEndpoint(::loadPresenceSupport) }),
+        )
+
+        fun JsonElement.mapEndpoint(transform: (JsonObject) -> JsonObject): JsonElement {
+            val record = this as? JsonObject ?: return this
+            val endpoint = record["lastKnownEndpoint"] as? JsonObject ?: return this
+            return JsonObject(record + ("lastKnownEndpoint" to transform(endpoint)))
+        }
+
+        fun storePresenceSupport(endpoint: JsonObject): JsonObject {
+            val advertisement = endpoint["advertisement"] as? JsonObject ?: return endpoint
+            val capabilities = advertisement["capabilities"] as? JsonArray ?: return endpoint
+            if (PresenceCapabilityValue !in capabilities) return endpoint
+            val stored = JsonObject(advertisement + ("capabilities" to JsonArray(capabilities - PresenceCapabilityValue)))
+            return JsonObject(endpoint + ("advertisement" to stored) + (PresenceSupportKey to JsonPrimitive(true)))
+        }
+
+        fun loadPresenceSupport(endpoint: JsonObject): JsonObject {
+            val supported = (endpoint[PresenceSupportKey] as? JsonPrimitive)?.booleanOrNull == true
+            val advertisement = endpoint["advertisement"] as? JsonObject
+            val capabilities = advertisement?.get("capabilities") as? JsonArray
+            if (!supported || advertisement == null || capabilities == null || PresenceCapabilityValue in capabilities) {
+                return endpoint
+            }
+            return JsonObject(endpoint + ("advertisement" to JsonObject(advertisement + ("capabilities" to JsonArray(capabilities + PresenceCapabilityValue)))))
+        }
     }
 }
 
