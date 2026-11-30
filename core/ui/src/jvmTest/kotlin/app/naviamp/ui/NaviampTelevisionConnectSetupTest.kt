@@ -46,8 +46,7 @@ class NaviampTelevisionConnectSetupTest {
         setContent {
             TelevisionControllersSettings(target().copy(trustedDevices = listOf(
                 NaviampConnectTrustedDeviceUi("trusted-phone", "Pixel"),
-                NaviampConnectTrustedDeviceUi("trusted-mac", "Mac", reconnectAvailable = true, playbackTarget = true,
-                    presence = NaviampConnectPeerPresenceUi.Playing, nowPlayingTitle = "Song"),
+                NaviampConnectTrustedDeviceUi("trusted-mac", "Mac", playbackTarget = true),
             )), actions(calls).copy(
                 onTrustedDeviceAliasChanged = { id, alias -> calls += "alias:$id:$alias" },
                 onForgetTrustedDevice = { calls += "forget:$it" },
@@ -57,7 +56,10 @@ class NaviampTelevisionConnectSetupTest {
         }
         waitForIdle()
         assertEquals(listOf("watch:devices:true"), calls)
-        onNodeWithText("Playing Song", substring = true).assertExists()
+        // The same device descriptions as the phone's rows, never "paired".
+        onNodeWithText("Remote").assertExists()
+        onNodeWithText("Plays music").assertExists()
+        onAllNodesWithText("Paired", substring = true, ignoreCase = true).assertCountEquals(0)
 
         // A device that cannot be reconnected from here can still be renamed.
         onNodeWithText("Pixel").performClick()
@@ -75,15 +77,12 @@ class NaviampTelevisionConnectSetupTest {
         waitForIdle()
         assertEquals("forget:trusted-phone", calls.last())
 
-        // A device this TV can play on keeps its reconnect action.
+        // A TV never controls another device: even one that plays music offers no reconnect.
         onNodeWithText("Mac").performClick()
         waitForIdle()
-        onNodeWithTag("tv-trusted-reconnect").performClick()
-        waitForIdle()
-        assertEquals("reconnect:trusted-mac", calls.last())
-        onNodeWithText("Pixel").performClick()
-        waitForIdle()
-        onNodeWithTag("tv-trusted-reconnect").assertDoesNotExist()
+        onNodeWithTag("tv-trusted-alias").assertExists()
+        onNodeWithText("Reconnect").assertDoesNotExist()
+        kotlin.test.assertTrue(calls.none { it.startsWith("reconnect:") })
     }
 
     @Test fun setupIntroPutsTheDirectOptionBelowTheCode() = runComposeUiTest {

@@ -550,12 +550,14 @@ internal fun TelevisionControllersSettings(
                 )
             }
         }
+        // A TV never controls another device, so its rows carry no live status or reconnect action.
         items(connect.trustedDevices, key = { "trusted-${it.deviceId}" }) { device ->
-            val presence = device.presenceText()
             TelevisionSettingsRow(
                 title = device.displayName,
-                subtitle = stringResource(Res.string.tv_paired_device) + (presence?.let { " · $it" } ?: ""),
-                value = if (device.reconnectAvailable) stringResource(Res.string.common_reconnect) else stringResource(Res.string.tv_trusted),
+                subtitle = stringResource(
+                    if (device.playbackTarget) Res.string.connect_device_plays_music else Res.string.connect_device_remote,
+                ),
+                value = stringResource(Res.string.tv_trusted),
                 icon = NaviampIcons.Player,
                 disclosure = true,
                 colors = colors,
@@ -568,7 +570,7 @@ internal fun TelevisionControllersSettings(
     }
 }
 
-/** Reconnect (when this TV can play there), rename, or forget one trusted device, with the remote. */
+/** Rename or forget one trusted device, with the remote. */
 @Composable
 private fun TelevisionTrustedDeviceDialog(
     device: NaviampConnectTrustedDeviceUi,
@@ -583,15 +585,6 @@ private fun TelevisionTrustedDeviceDialog(
         title = { Text(device.displayName) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (device.reconnectAvailable) {
-                    TextButton(
-                        onClick = {
-                            actions.onTrustedDeviceSelected(device)
-                            onDismiss()
-                        },
-                        modifier = Modifier.testTag("tv-trusted-reconnect"),
-                    ) { Text(stringResource(Res.string.common_reconnect)) }
-                }
                 OutlinedTextField(
                     colors = naviampOutlinedTextFieldColors(colors),
                     value = alias,
