@@ -10,6 +10,7 @@ import app.naviamp.audiotags.testing.mp4Data
 import app.naviamp.audiotags.testing.mp4FullBox
 import app.naviamp.audiotags.testing.mp4Text
 import app.naviamp.audiotags.testing.mpegXingFrame
+import app.naviamp.audiotags.testing.oggStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -152,6 +153,17 @@ class AudioFileTagsLayoutTest {
         assertEquals("Muxed Opus", read.title)
         assertEquals(44100, read.properties?.sampleRateHz)
         assertEquals(AudioContainer.OggOpus, detectAudioContainer(file.asAudioByteSource()))
+    }
+
+    @Test
+    fun unsupportedOggStreamStopsAfterItsHeaders() {
+        val speex = "Speex   ".encodeToByteArray() + ByteArray(72)
+        val file = oggStream(5, listOf(speex) + List(1000) { ByteArray(4000) { 1 } })
+        assertTrue(file.size > 4_000_000)
+        val tags = read(file)
+        assertNull(tags.container)
+        assertNull(detectAudioContainer(file.asAudioByteSource()))
+        assertTrue(tags.cost.bytesRead < 128 * 1024, "read ${tags.cost.bytesRead} bytes in ${tags.cost.nativeReads} reads")
     }
 
     @Test

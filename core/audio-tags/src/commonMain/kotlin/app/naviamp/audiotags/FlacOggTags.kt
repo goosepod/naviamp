@@ -114,6 +114,8 @@ private const val MaxOggHeaderPages = 1024
 /**
  * Reassembles the identification and comment packets of the first audio stream. Streams are
  * tracked by serial, so a leading Ogg Skeleton (or any other non-audio) stream is skipped.
+ * Every stream begins before any stream continues, so once the beginning-of-stream pages are over
+ * and each stream's identification packet has ruled it out, no audio stream can follow.
  */
 private fun readOggPackets(window: ByteWindow): Pair<List<ByteArray>, Long?> {
     var position = 0L
@@ -123,6 +125,7 @@ private fun readOggPackets(window: ByteWindow): Pair<List<ByteArray>, Long?> {
     var pages = 0
     while (pages++ < MaxOggHeaderPages) {
         val page = readOggPage(window, position) ?: break
+        if (audioSerial == null && !page.beginsStream && packets.isNotEmpty() && packets.values.none { it.isEmpty() }) break
         position = page.bodyAt + page.bodyLength
         val serial = page.serial
         if (audioSerial != null && serial != audioSerial) continue
