@@ -47,17 +47,21 @@ naviamp_java_locale_options() {
 
 naviamp_use_utf8_locale() {
     if ! command -v locale >/dev/null 2>&1; then
-        # Nothing can be checked without the locale tool. glibc 2.35+ always provides C.UTF-8.
-        case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
-            *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) return 0 ;;
-        esac
-        if [ -n "${LC_ALL:-}" ]; then
-            LANG=$LC_ALL
-            export LANG
-            unset LC_ALL
+        # Without the locale tool no inherited name can be verified, and one missing category makes
+        # the C library ignore all of them. Use C.UTF-8, which glibc 2.35+ always provides, for
+        # every category, and keep Java's locale what the session asked for.
+        naviamp_format=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+        naviamp_display=${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}
+        # shellcheck disable=SC2086
+        unset LANG LC_CTYPE $naviamp_locale_categories
+        LC_ALL=C.UTF-8
+        export LC_ALL
+        naviamp_options="$(naviamp_java_locale_options "$naviamp_display" '' .display)$(naviamp_java_locale_options "$naviamp_format" .format)"
+        if [ -n "$naviamp_options" ]; then
+            JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }${naviamp_options# }"
+            export JAVA_TOOL_OPTIONS
         fi
-        LC_CTYPE=C.UTF-8
-        export LC_CTYPE
+        unset naviamp_format naviamp_display naviamp_options naviamp_name naviamp_language naviamp_country
         return 0
     fi
 

@@ -100,6 +100,17 @@ else
   failures=$((failures + 1))
 fi
 
+# Without the locale utility nothing can be verified, so every category must still be loadable.
+# PATH holds only what bin/Naviamp itself runs.
+mkdir -p "$work/no-locale-tool"
+for tool in sh dirname readlink; do ln -s "$(command -v "$tool")" "$work/no-locale-tool/$tool"; done
+no_tool=PATH=$work/no-locale-tool
+check_launch "no locale utility, LC_ALL=$missing" fr_FR/fr_FR "$no_tool" LC_ALL=$missing
+check_launch "no locale utility, LANG=$missing" fr_FR/fr_FR "$no_tool" LANG=$missing
+check_launch "no locale utility, LANG=C LC_TIME=$missing" en_US/en_US "$no_tool" LANG=C LC_TIME=$missing
+check_launch "no locale utility, LC_ALL=C" en_US/en_US "$no_tool" LC_ALL=C
+check_launch "no locale utility, no locale variables" en_US/en_US "$no_tool"
+
 # An installed legacy locale without a UTF-8 variant: file names switch to UTF-8 while Java's
 # format and display locales stay German. The locale is compiled privately through LOCPATH.
 legacy=de_DE.ISO-8859-1
@@ -121,6 +132,7 @@ if [ -d "$locales/$legacy" ]; then
   fi
   check_launch "LC_ALL=$legacy (installed)" de_DE/de_DE LOCPATH="$locales" LC_ALL=$legacy
   check_launch "LANG=$legacy (installed)" de_DE/de_DE LOCPATH="$locales" LANG=$legacy
+  check_launch "no locale utility, LC_ALL=$legacy (installed)" de_DE/de_DE LOCPATH="$locales" "$no_tool" LC_ALL=$legacy
 elif [ "${NAVIAMP_REQUIRE_LEGACY_LOCALE:-}" = true ]; then
   echo "FAIL: could not compile $legacy (needs localedef and the de_DE locale source)" >&2
   failures=$((failures + 1))
