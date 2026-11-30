@@ -47,6 +47,20 @@ class ReleasePackagingTest(unittest.TestCase):
                                  ("--filesystem=home", "--filesystem=host", "--socket=session-bus", "--device=all")))
             self.assertEqual("2.10.0", json.loads((output / "source.json").read_text())["application_version"])
 
+    def test_wrapper_selects_a_utf8_locale_from_the_shared_library(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            prepare.prepare(self.release, output)
+            manifest = json.loads((output / f"{prepare.APP_ID}.json").read_text())
+            module = manifest["modules"][-1]
+            library = prepare.UTF8_LOCALE
+            self.assertEqual((prepare.ROOT / "packaging/linux" / library).read_bytes(),
+                             (output / library).read_bytes())
+            self.assertIn({"type": "file", "path": library}, module["sources"])
+            self.assertIn(f"install -Dm644 {library} /app/share/naviamp/{library}", module["build-commands"])
+            wrapper = (output / "naviamp").read_text()
+            self.assertIn(f". /app/share/naviamp/{library}\nnaviamp_use_utf8_locale\n", wrapper)
+
 
 if __name__ == "__main__":
     unittest.main()

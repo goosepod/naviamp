@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Launches a Linux Naviamp app image's entry point under non-UTF-8 locales and requires the JVM
+# behind it to create, list and read a file with a non-ASCII name.
+#
+# Usage: check-utf8-file-names.sh <app image directory>  (for example the .deb's /opt/naviamp)
+#
+# The app image's bin/Naviamp and lib/naviamp-utf8-locale.sh run unchanged. The native jpackage
+# launcher is replaced by a stub that starts a JDK (JAVA_HOME, Java 21 in CI) with the
+# java-options from the image's launcher configuration and runs Utf8FileNameProbe instead of
+# the application.
+set -euo pipefail
+image=$(realpath "${1:?app image directory}")
+here=$(cd "$(dirname "$0")" && pwd)
+java=${JAVA_HOME:+$JAVA_HOME/bin/}java
+java=$(command -v "$java")
+"$java" -version 2>&1 | head -n 1
+
+test -x "$image/bin/Naviamp"
+test -x "$image/bin/Naviamp-jvm"
+config=$image/lib/app/Naviamp-jvm.cfg
+test -f "$config"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# The options the packaged launcher passes to the JVM, as a Java argument file.
+sed -n 's/^java-options=//p' "$config" | sed 's|\$APPDIR|'"$image/lib/app"'|g' > "$work/jvm-options"
+grep -qx -- '-Dfile.encoding=UTF-8' "$work/jvm-options"
+echo "Launcher JVM options:"; sed 's/^/  /' "$work/jvm-options"
+
+mkdir -p "$work/image/bin" "$work/image/lib"
+cp "$image/bin/Naviamp" "$work/image/bin/Naviamp"
+cp "$image/lib/naviamp-utf8-locale.sh" "$work/image/lib/"
+cat > "$work/image/bin/Naviamp-jvm" <<STUB
+#!/bin/sh
+exec "$java" @"$work/jvm-options" "$here/Utf8FileNameProbe.java" "\$@"
+STUB
+chmod +x "$work/image/bin/Naviamp" "$work/image/bin/Naviamp-jvm"
+
+failures=0
+clean_env() { env -i PATH=/usr/bin:/bin HOME="$work/home" "$@"; }
+
+# Without the entry point, the system properties alone do not choose the file-name charset.
+echo "== Direct JVM, LC_ALL=C, -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 (expected to fail)"
+if clean_env LC_ALL=C "$java" @"$work/jvm-options" -Dsun.jnu.encoding=UTF-8 -Dfile.encoding=UTF-8 \
+    "$here/Utf8FileNameProbe.java" "$work/direct" > "$work/direct.log" 2>&1; then
+  cat "$work/direct.log"
+  echo "FAIL: the JVM accepted the file name without a UTF-8 locale; this check no longer reproduces #700." >&2
+  failures=$((failures + 1))
+else
+  cat "$work/direct.log"
+  grep -q 'InvalidPathException' "$work/direct.log" || { echo "FAIL: unexpected direct-launch error" >&2; failures=$((failures + 1)); }
+fi
+
+check_launch() {
+  local label=$1 expected_locale=$2; shift 2
+  echo "== bin/Naviamp, $label"
+  if clean_env "$@" "$work/image/bin/Naviamp" "$work/files-$RANDOM" > "$work/launch.log" 2>&1; then
+    cat "$work/launch.log"
+    if ! grep -qx 'sun.jnu.encoding=UTF-8' "$work/launch.log"; then
+      echo "FAIL: file names are not UTF-8 under $label" >&2; failures=$((failures + 1))
+    fi
+    if [ -n "$expected_locale" ] && ! grep -qx "locale=$expected_locale" "$work/launch.log"; then
+      echo "FAIL: Java's default locale changed under $label (expected $expected_locale)" >&2; failures=$((failures + 1))
+    fi
+  else
+    cat "$work/launch.log"
+    echo "FAIL: bin/Naviamp could not handle a non-ASCII file name under $label" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+check_launch "LC_ALL=C" en_US/en_US LC_ALL=C
+check_launch "LANG=C LC_ALL=C" en_US/en_US LANG=C LC_ALL=C
+check_launch "LANG=C" en_US/en_US LANG=C
+check_launch "LANG=POSIX" en_US/en_US LANG=POSIX
+check_launch "no locale variables" en_US/en_US
+check_launch "LANG=C LC_MESSAGES=C LC_CTYPE=POSIX" en_US/en_US LANG=C LC_MESSAGES=C LC_CTYPE=POSIX
+# A UTF-8 session is left exactly as it is.
+check_launch "LANG=C.UTF-8" "" LANG=C.UTF-8
+grep -qx 'LC_ALL=null LC_CTYPE=null LANG=C.UTF-8' "$work/launch.log" || {
+  echo "FAIL: the entry point changed an already UTF-8 session" >&2; failures=$((failures + 1)); }
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures UTF-8 file-name check(s) failed." >&2
+  exit 1
+fi
+echo "Non-ASCII file names work through bin/Naviamp under every tested locale."
