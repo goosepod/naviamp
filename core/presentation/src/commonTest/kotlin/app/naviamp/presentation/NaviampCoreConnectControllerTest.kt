@@ -1907,6 +1907,127 @@ class NaviampCoreConnectControllerTest {
         controller.close()
     }
 
+    @Test
+    fun backgroundStopsAdvertisingButKeepsTheListener() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            // A control session records the TV's endpoint; then the phone stops controlling it.
+            phone.connectActions.onTrustedDeviceSelected(phone.trustedDevice("tv"))
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "A trusted TV in use advertises")
+
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+
+            assertNull(network.advertisement("tv"), "Out of use, the TV withdraws its DNS-SD registration")
+            assertEquals(1, network.advertisingStops["tv"])
+            val before = network.connectCount
+            phone.connectActions.onTrustedDeviceSelected(phone.trustedDevice("tv"))
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName,
+                "The listener stays open, so a trusted controller resumes at the last known address")
+            assertEquals(before + 1, network.connectCount)
+            assertEquals(42424, network.connectedPorts.last())
+            assertNotNull(network.advertisement("tv"), "A live session puts the TV back in use")
+
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            assertNull(network.advertisement("tv"), "The session ended while the TV is still in the background")
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun playingInTheBackgroundKeepsAdvertising() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Playing)
+            runCurrent()
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Playing in the background is still in use")
+            assertNull(network.advertisingStops["tv"])
+
+            tv.playLocally("Next song", app.naviamp.domain.playback.PlaybackState.Loading)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Loading the next track does not withdraw presence")
+            assertNull(network.advertisingStops["tv"])
+
+            tv.playLocally("Next song", app.naviamp.domain.playback.PlaybackState.Paused)
+            runCurrent()
+            assertNull(network.advertisement("tv"), "Paused in the background is out of use")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun returningToTheForegroundRegistersTheSamePresenceAgain() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            val registered = assertNotNull(network.advertisement("tv"))
+            val starts = network.advertisingStarts.getValue("tv")
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            assertNull(network.advertisement("tv"))
+
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+
+            val restored = assertNotNull(network.advertisement("tv"), "The foreground puts the TV back in use")
+            assertEquals(registered.instanceId, restored.instanceId)
+            assertEquals(registered.port, restored.port)
+            assertEquals(starts + 1, network.advertisingStarts.getValue("tv"))
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+            assertEquals(starts + 1, network.advertisingStarts.getValue("tv"), "An unchanged state registers nothing")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aVisibleCodeKeepsAdvertisingInTheBackground() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            tv.connectActions.onStartPairingMode()
+            runCurrent()
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            assertTrue(assertNotNull(network.advertisement("tv"), "A shown code keeps the TV in use").pairable)
+            assertNotNull(tv.state.value.shell.connect.pairingCode)
+
+            tv.connectActions.onStopPairingMode()
+            runCurrent()
+            assertNull(network.advertisement("tv"), "Hiding the code in the background withdraws presence")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    private val playbackTargetOnly = { services: NaviampCoreConnectServices ->
+        services.copy(deviceCapabilities = NaviampCorePlaybackTargetConnectCapabilities)
+    }
+
+    private val NaviampCore.connectActions: app.naviamp.ui.NaviampConnectSettingsActions
+        get() = actions.shell.connectActions!!
+
+    private fun NaviampCore.trustedDevice(name: String): app.naviamp.ui.NaviampConnectTrustedDeviceUi =
+        state.value.shell.connect.trustedDevices.first { it.displayName == name }
+
+    private fun NaviampCore.playLocally(title: String, state: app.naviamp.domain.playback.PlaybackState) {
+        val track = app.naviamp.domain.Track(id = app.naviamp.domain.TrackId(title), title = title, artistName = "Singer",
+            albumTitle = "Album", durationSeconds = 180, coverArtId = null, audioInfo = null, replayGain = null)
+        updateLivePlayback {
+            it.copy(currentTrack = track, queue = app.naviamp.domain.queue.PlaybackQueue(listOf(track), 0), playbackState = state)
+        }
+    }
+
     private class ConnectScreenFixture(
         val controller: NaviampCoreConnectController,
         val store: NaviampCoreStateStore,

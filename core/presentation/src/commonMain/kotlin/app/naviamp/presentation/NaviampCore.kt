@@ -292,6 +292,15 @@ class NaviampCore private constructor(
         connectController?.openConnectLink(link, fromOutsideApp = true)
     }
 
+    /**
+     * The host's app is (or is no longer) in front of the user. Connect advertises this device on the
+     * network only while it is in use; hosts without a background state never call this.
+     */
+    fun onAppForegroundChanged(foreground: Boolean) {
+        if (closed) return
+        connectController?.onAppForegroundChanged(foreground)
+    }
+
     /** Starts runtime-owned work once, including when an external surface launches without phone UI. */
     fun startRuntimeServices() {
         if (closed) return

@@ -101,6 +101,48 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
     }
 
     @Test
+    fun refreshResolvesAServiceWhoseTxtChanged() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val advertising = AndroidNaviampConnectAdvertisingEffect(context)
+        val discovery = AndroidNaviampConnectDiscoveryEffect(context)
+        val serviceName = "Naviamp Refresh Test"
+        val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
+        fun awaitCodeFlag(expected: String, stage: String) {
+            val deadline = SystemClock.elapsedRealtime() + 30_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val service = resolved.poll(1, TimeUnit.SECONDS) ?: continue
+                if (service.serviceName == serviceName && service.textAttributes["code"] == expected) return
+            }
+            fail("$stage did not resolve $serviceName with code=$expected")
+        }
+        try {
+            val shown = RegistrationOutcome()
+            assertEquals(NaviampConnectAdvertisingStartResult.Started,
+                advertising.start(registrationService(serviceName, pairable = false), shown))
+            shown.awaitSuccess("initial registration")
+            assertEquals(NaviampConnectDiscoveryStartResult.Started, discovery.start(object : NaviampConnectDiscoveryListener {
+                override fun onServiceResolved(service: NaviampConnectResolvedService) { resolved += service }
+                override fun onServiceLost(serviceName: String) = Unit
+                override fun onDiscoveryFailed(message: String) = Unit
+            }))
+            awaitCodeFlag("0", "initial resolution")
+
+            // The same service now shows a code: only its TXT record changes.
+            advertising.stop()
+            val changed = RegistrationOutcome()
+            assertEquals(NaviampConnectAdvertisingStartResult.Started,
+                advertising.start(registrationService(serviceName, pairable = true), changed))
+            changed.awaitSuccess("changed registration")
+            resolved.clear()
+            discovery.refresh()
+            awaitCodeFlag("1", "refresh")
+        } finally {
+            discovery.stop()
+            advertising.stop()
+        }
+    }
+
+    @Test
     fun nativeServiceInfoIsTranslatedWithoutInterpretingConnectMetadata() {
         val advertisement = NaviampConnectAdvertisement(
             instanceId = "target-instance",
@@ -170,7 +212,10 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
         }
     }
 
-    private fun registrationService(serviceName: String = "Naviamp Instrumented TV"): NaviampConnectRegistrationService {
+    private fun registrationService(
+        serviceName: String = "Naviamp Instrumented TV",
+        pairable: Boolean = false,
+    ): NaviampConnectRegistrationService {
         val advertisement = NaviampConnectAdvertisement(
             instanceId = "instrumented-target",
             displayName = "Instrumented TV",
@@ -179,6 +224,7 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
             port = 42_424,
             identityFingerprint = "instrumented-fingerprint",
             expiresAtEpochMillis = Long.MAX_VALUE,
+            pairable = pairable,
         )
         return NaviampConnectRegistrationService(
             serviceName = serviceName,

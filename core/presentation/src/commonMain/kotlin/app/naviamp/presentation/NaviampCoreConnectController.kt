@@ -202,6 +202,10 @@ class NaviampCoreConnectController(
     private var presenceAdvertisement: NaviampConnectAdvertisement? = null
     /** True while the user keeps the code panel open; only then does a code exist. */
     private var codeVisible = false
+    /** The host's app is in front of the user. Hosts without a background state leave it true. */
+    private var appForeground = true
+    /** Local playback is playing (or loading its next item), which keeps this device in use. */
+    private var localPlaybackActive = false
     /** This device's addresses, read when an offer is issued, for the QR link (#715). */
     private var linkHosts: List<String> = emptyList()
     /** A link opened from outside the app shows its progress and outcome app-wide until dismissed. */
@@ -834,9 +838,23 @@ class NaviampCoreConnectController(
         controllerScope.cancel()
     }
 
+    /** The host's app came to or left the foreground; presence is registered only while in use. */
+    fun onAppForegroundChanged(foreground: Boolean) {
+        if (appForeground == foreground) return
+        appForeground = foreground
+        updatePresenceRegistration()
+    }
+
     fun onLocalPlaybackChanged(live: NaviampLivePlaybackState) {
         val previous = lastObservedTargetPlayback
         lastObservedTargetPlayback = live
+        // Only play/stop transitions matter here; progress ticks never touch DNS-SD.
+        val active = live.playbackState == app.naviamp.domain.playback.PlaybackState.Playing ||
+            live.playbackState == app.naviamp.domain.playback.PlaybackState.Loading
+        if (active != localPlaybackActive) {
+            localPlaybackActive = active
+            updatePresenceRegistration()
+        }
         val connectedTarget = targetSession
         if (connectedTarget == null) {
             targetTimeline = null
@@ -1012,14 +1030,20 @@ class NaviampCoreConnectController(
                 expiresAtEpochMillis = Long.MAX_VALUE,
             )).copy(pairable = pairable)
             presenceAdvertisement = presence
-            if (registeredAdvertisement() != presence) {
-                advertisingFailure = null
-                advertisingController.start(presence)
-            }
-            (advertisingController.state.value as? NaviampConnectAdvertisingStatus.Failed)?.let {
-                handleAdvertisingFailure(it)
-                publish()
-                return null
+            if (!presenceInUse()) {
+                // Out of use only DNS-SD is withdrawn; the listener keeps answering trusted devices
+                // at their last known address, and the same presence is registered again on return.
+                if (registeredAdvertisement() != null) advertisingController.stop()
+            } else {
+                if (registeredAdvertisement() != presence) {
+                    advertisingFailure = null
+                    advertisingController.start(presence)
+                }
+                (advertisingController.state.value as? NaviampConnectAdvertisingStatus.Failed)?.let {
+                    handleAdvertisingFailure(it)
+                    publish()
+                    return null
+                }
             }
             if (listenerJob?.isActive != true) {
                 listenerJob = controllerScope.launch { acceptPairingRequests(boundListener) }
@@ -1034,6 +1058,22 @@ class NaviampCoreConnectController(
             publish()
             null
         }
+    }
+
+    /**
+     * Naviamp is in use while it is in the foreground, playing, in a Connect session, or showing a
+     * code. Only then is presence registered on the network (#716).
+     */
+    private fun presenceInUse(): Boolean =
+        appForeground || localPlaybackActive || authenticatedSession != null || codeVisible
+
+    /** Re-applies [presenceInUse] to established presence, keeping its current "showing a code" flag. */
+    private fun updatePresenceRegistration() {
+        val presence = presenceAdvertisement ?: return
+        if (!canPlayRemotely || advertising == null) return
+        val registeredBefore = registeredAdvertisement()
+        ensurePresence(pairable = presence.pairable)
+        if (registeredAdvertisement() != registeredBefore) publish()
     }
 
     private fun registeredAdvertisement(): NaviampConnectAdvertisement? = when (val current = advertising?.state?.value) {
@@ -2242,6 +2282,7 @@ class NaviampCoreConnectController(
             initialOutboundSequence = session.nextOutboundSequence(),
         )
         authenticatedSession = session
+        updatePresenceRegistration()
         targetSession = connectedTarget
         trace(NaviampCoreConnectTraceKind.TargetSessionStarted)
         targetSnapshotFactory = snapshots
@@ -2286,6 +2327,7 @@ class NaviampCoreConnectController(
             lastReceivedSequence = welcomeEnvelope.sequence,
         )
         authenticatedSession = session
+        updatePresenceRegistration()
         controllerTargetHasSavedAccounts = welcome.hasSavedAccounts ?: (welcome.snapshot.sourceIdentity != null)
         controllerAccountTransferSupported = welcome.accountTransferSupported &&
             NaviampConnectCapability.ConnectionProvisioning in welcome.capabilities && accountTransfersAvailable()
@@ -2569,6 +2611,7 @@ class NaviampCoreConnectController(
         controllerSession = null
         pendingProvisioning = null
         pendingProvisioningSession = null
+        updatePresenceRegistration()
     }
 
     private fun stopControlling() {

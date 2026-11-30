@@ -106,6 +106,16 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AndroidNaviampApplicationRuntime.get(applicationContext).core.onAppForegroundChanged(true)
+    }
+
+    override fun onStop() {
+        AndroidNaviampApplicationRuntime.get(applicationContext).core.onAppForegroundChanged(false)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

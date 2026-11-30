@@ -7,7 +7,11 @@ import app.naviamp.app.NaviampConnectDiscoveryStartResult
 import app.naviamp.app.NaviampConnectRegistrationService
 import app.naviamp.app.NaviampConnectResolvedService
 import java.lang.reflect.Proxy
+import javax.jmdns.JmDNS
 import javax.jmdns.JmmDNS
+import javax.jmdns.ServiceEvent
+import javax.jmdns.ServiceInfo
+import javax.jmdns.ServiceListener
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -81,7 +85,51 @@ class DesktopNaviampConnectEffectsTest {
         assertFalse(calls.isEmpty())
     }
 
-    private fun registrationService() = NaviampConnectRegistrationService(
+    @Test
+    fun refreshAsksJmDnsAgainForEveryServiceStillBrowsed() {
+        val requested = mutableListOf<String>()
+        var serviceListener: ServiceListener? = null
+        val jmDns = Proxy.newProxyInstance(
+            JmmDNS::class.java.classLoader,
+            arrayOf(JmmDNS::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "addServiceListener" -> serviceListener = args[1] as ServiceListener
+                "requestServiceInfo" -> requested += args[1] as String
+            }
+            null
+        } as JmmDNS
+        val discovery = DesktopNaviampConnectDiscoveryEffect(DesktopNaviampConnectNetwork(createJmDns = { jmDns }, closeJmDns = {}))
+        discovery.refresh()
+        discovery.start(object : NaviampConnectDiscoveryListener {
+            override fun onServiceResolved(service: NaviampConnectResolvedService) = Unit
+            override fun onServiceLost(serviceName: String) = Unit
+            override fun onDiscoveryFailed(message: String) = Unit
+        })
+        val listener = checkNotNull(serviceListener)
+        listener.serviceAdded(browsedEvent("Naviamp Office"))
+        listener.serviceAdded(browsedEvent("Naviamp Kitchen"))
+        listener.serviceRemoved(browsedEvent("Naviamp Kitchen"))
+        requested.clear()
+
+        discovery.refresh()
+
+        assertEquals(listOf("Naviamp Office"), requested, "Only services still browsed are resolved again")
+        discovery.stop()
+        requested.clear()
+        discovery.refresh()
+        assertTrue(requested.isEmpty(), "A stopped browse refreshes nothing")
+    }
+
+    private fun browsedEvent(name: String): ServiceEvent = object : ServiceEvent(Any()) {
+        override fun getDNS(): JmDNS? = null
+        override fun getType() = "_naviamp-connect._tcp.local."
+        override fun getName() = name
+        override fun getInfo(): ServiceInfo? = null
+        override fun clone(): ServiceEvent = this
+    }
+
+    private fun registrationService() =NaviampConnectRegistrationService(
         serviceName = "Naviamp Office",
         port = 42_425,
         textAttributes = mapOf(

@@ -14,6 +14,8 @@ import app.naviamp.domain.connect.NaviampConnectServiceType
 class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDiscoveryEffect {
     private val nsdManager = context.applicationContext.getSystemService(NsdManager::class.java)
     private val pendingResolutions = ArrayDeque<NsdServiceInfo>()
+    /** Services the current browse found and has not lost; a refresh resolves each of them again. */
+    private val foundServices = LinkedHashMap<String, NsdServiceInfo>()
     private var discovery: NativeDiscovery? = null
     // Legacy NsdManager.resolveService permits only one in-flight resolution. Keep that native
     // lifetime across browse restarts; its callback releases the slot for the current request.
@@ -26,6 +28,7 @@ class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDis
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
             synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
                 if (discovery !== this || serviceInfo.serviceType.trimEnd('.') != NaviampConnectServiceType) return
+                foundServices[serviceInfo.serviceName] = serviceInfo
                 pendingResolutions.addLast(serviceInfo)
                 resolveNextLocked()
             }
@@ -34,6 +37,7 @@ class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDis
         override fun onServiceLost(serviceInfo: NsdServiceInfo) {
             synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
                 if (discovery !== this) return
+                foundServices.remove(serviceInfo.serviceName)
                 pendingResolutions.removeAll { it.serviceName == serviceInfo.serviceName }
                 listener.onServiceLost(serviceInfo.serviceName)
             }
@@ -73,7 +77,21 @@ class AndroidNaviampConnectDiscoveryEffect(context: Context) : NaviampConnectDis
         val request = discovery
         discovery = null
         pendingResolutions.clear()
+        foundServices.clear()
         if (request != null) runCatching { nsdManager.stopServiceDiscovery(request) }
+    }
+
+    /**
+     * NsdManager reports a found service once and does not report its TXT changing, so each found
+     * service is resolved again through the one-at-a-time queue; none is queued twice.
+     */
+    @Synchronized
+    override fun refresh() {
+        if (discovery == null) return
+        foundServices.values.forEach { service ->
+            if (pendingResolutions.none { it.serviceName == service.serviceName }) pendingResolutions.addLast(service)
+        }
+        resolveNextLocked()
     }
 
     @Suppress("DEPRECATION")
