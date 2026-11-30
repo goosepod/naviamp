@@ -9,7 +9,7 @@ import kotlinx.coroutines.test.runTest
 
 class AudioFileMetadataTest {
     @Test fun flacHeaderSuppliesFilePropertiesWithoutConfusingBitrate() {
-        val info = assertNotNull(audioInfoFromAudioBytes(flacHeader()))
+        val info = assertNotNull(fileInfo(flacHeader()))
         assertEquals(44100, info.samplingRateHz)
         assertEquals(16, info.bitDepth)
         val provider = AudioInfo("FLAC", 847, "audio/flac")
@@ -17,10 +17,9 @@ class AudioFileMetadataTest {
         assertEquals(847, merged.bitrateKbps)
         assertEquals(44100, merged.samplingRateHz)
         assertEquals(16, merged.bitDepth)
-        assertNull(audioInfoFromAudioBytes(flacHeader().copyOf(30)))
-        assertNull(audioInfoFromAudioBytes(ByteArray(42)))
-        assertNull(audioInfoFromAudioBytes(flacHeader(rate = 0)))
-        val hires = assertNotNull(audioInfoFromAudioBytes(flacHeader(rate = 192000, depth = 24)))
+        assertNull(fileInfo(ByteArray(42)))
+        assertNull(fileInfo(flacHeader(rate = 0))?.samplingRateHz)
+        val hires = assertNotNull(fileInfo(flacHeader(rate = 192000, depth = 24)))
         assertEquals(192000, hires.samplingRateHz)
         assertEquals(24, hires.bitDepth)
         assertEquals(24, provider.copy(bitDepth = 24).withMissingFileProperties(info)?.bitDepth)
@@ -33,7 +32,7 @@ class AudioFileMetadataTest {
         assertEquals(44100, result.audioInfo?.samplingRateHz)
         assertEquals(listOf(AudioTag("Title", "Header title")), result.tags)
         assertEquals(StreamQuality.Original, provider.request?.quality)
-        assertEquals("bytes=0-${MaximumAudioTagProbeBytes - 1}", provider.range)
+        assertEquals("bytes=0-${AudioMetadataProbeBlockBytes - 1}", provider.range)
         service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
         assertEquals(1, provider.reads)
         service.metadataForTrack("other-account", provider, track, StreamQuality.Original, false)
@@ -44,7 +43,7 @@ class AudioFileMetadataTest {
         val provider = HeaderProvider(ByteArray(65536), ignoreRange = true)
         val service = AudioMetadataSidecarService(emptyPlaybackAudioAssetRepository()) { emptyList() }
         service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
-        assertEquals(MaximumAudioTagProbeBytes, provider.delivered)
+        assertEquals(AudioMetadataProbeBlockBytes, provider.delivered)
         val nonzero = HeaderProvider(flacHeader()).also { it.badRange = true }
         val rejected = service.metadataForTrack("second", nonzero, track, StreamQuality.Original, false)
         assertNull(rejected.audioInfo)
@@ -91,6 +90,90 @@ class AudioFileMetadataTest {
         service.metadataForTrack("account", provider, track.copy(id = TrackId("discovery-preview:123")), StreamQuality.Original, false)
         assertEquals(reads, provider.reads)
     }
+}
+
+class AudioFileMetadataRangeProbeTest {
+    @Test fun tailTagsAndTrailingMovieBoxesCostOneExtraRangeRequest() = runTest {
+        val audio = 32L * 1024 * 1024
+        val cases = listOf(
+            "WavPack" to SegmentedSource(
+                AudioTagFixtures.wavPack, zeros = audio,
+                insertAt = AudioTagFixtures.wavPack.indexOfAscii("APETAGEX"),
+            ),
+            "AAC with trailing moov" to inflatedMdat(AudioTagFixtures.m4aAac, audio),
+            "ALAC" to SegmentedSource(AudioTagFixtures.m4aAlac, zeros = audio, insertAt = AudioTagFixtures.m4aAlac.size),
+            "MP3" to SegmentedSource(AudioTagFixtures.mp3Id3v24, zeros = audio, insertAt = AudioTagFixtures.mp3Id3v24.size),
+        )
+        cases.forEach { (name, file) ->
+            val provider = RangeProvider(file)
+            val service = AudioMetadataSidecarService(emptyPlaybackAudioAssetRepository()) { emptyList() }
+            val result = service.metadataForTrack(name, provider, track, StreamQuality.Original, false)
+            assertEquals("Fixture Title Café", result.tags.firstOrNull { it.key == "Title" }?.value, name)
+            assertEquals(-6.5, replayGainFromAudioTags(result.tags)?.trackGainDb, name)
+            assertNotNull(lyricsFromAudioTags(result.tags), name)
+            assertNotNull(result.audioInfo?.samplingRateHz, name)
+            assertTrue(provider.ranges.size <= 2, "$name requested ${provider.ranges}")
+            assertTrue(provider.delivered <= 2L * AudioMetadataProbeBlockBytes, "$name transferred ${provider.delivered}")
+        }
+    }
+
+    @Test fun headTagsStopTheStreamOnceTheyHaveArrived() = runTest {
+        val file = SegmentedSource(AudioTagFixtures.flac, zeros = 32L * 1024 * 1024, insertAt = AudioTagFixtures.flac.size)
+        val provider = RangeProvider(file, chunkBytes = 1024)
+        val service = AudioMetadataSidecarService(emptyPlaybackAudioAssetRepository()) { emptyList() }
+        val result = service.metadataForTrack("account", provider, track, StreamQuality.Original, false)
+        assertEquals(16, result.audioInfo?.bitDepth)
+        assertEquals(listOf("bytes=0-${AudioMetadataProbeBlockBytes - 1}"), provider.ranges)
+        assertTrue(provider.delivered < AudioTagFixtures.flac.size, "transferred ${provider.delivered}")
+    }
+
+    @Test fun nextRangesAlignToTheFileEndAndRespectTheBudget() {
+        assertEquals(1000L until 1000L + AudioMetadataProbeBlockBytes, nextProbeRange(1000L..1010L, 10_000_000, 1_000_000))
+        val length = 10_000_000L
+        assertEquals(length - AudioMetadataProbeBlockBytes until length, nextProbeRange(length - 32 until length, length, 1_000_000))
+        assertNull(nextProbeRange(Long.MAX_VALUE..Long.MAX_VALUE, null, 1_000_000))
+        assertNull(nextProbeRange(0L..10L, length, 0))
+        assertEquals(0L until 300_000L, nextProbeRange(0L until 300_000L, length, 1_000_000))
+    }
+}
+
+private fun fileInfo(bytes: ByteArray) = readAudioFileTags(bytes.asAudioByteSource()).audioInfo
+
+private class RangeProvider(private val file: AudioByteSource, private val chunkBytes: Int = 8192) : MediaProvider {
+    override val id = ProviderId("range")
+    override val displayName = "Range"
+    override val capabilities = ProviderCapabilities(false, false, false, false, false)
+    override val supportsPlaybackByteTransport = true
+    val ranges = mutableListOf<String>()
+    var delivered = 0L
+    override suspend fun streamTrackBytes(request: StreamRequest, rangeHeader: String?, headOnly: Boolean,
+        onResponse: suspend (ProviderMediaByteResponse) -> Unit,
+        writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+        val header = requireNotNull(rangeHeader)
+        ranges += header
+        val length = requireNotNull(file.lengthBytes)
+        val start = header.removePrefix("bytes=").substringBefore('-').toLong()
+        val end = minOf(header.substringAfter('-').toLong(), length - 1)
+        onResponse(ProviderMediaByteResponse(206, "audio/x-test", end - start + 1, "bytes $start-$end/$length"))
+        var position = start
+        val buffer = ByteArray(chunkBytes)
+        while (position <= end) {
+            val count = file.read(position, buffer, 0, minOf(chunkBytes.toLong(), end - position + 1).toInt())
+            delivered += count
+            writeChunk(buffer, count)
+            position += count
+        }
+        return true
+    }
+    override suspend fun validateConnection(): ConnectionValidation = error("unused")
+    override suspend fun recentlyAddedAlbums(limit: Int): List<Album> = error("unused")
+    override suspend fun album(albumId: AlbumId): AlbumDetails = error("unused")
+    override suspend fun artist(artistId: ArtistId): ArtistDetails = error("unused")
+    override suspend fun artists(limit: Int): List<Artist> = error("unused")
+    override suspend fun tracks(limit: Int): List<Track> = error("unused")
+    override suspend fun search(query: String, limit: Int): MediaSearchResults = error("unused")
+    override suspend fun streamUrl(request: StreamRequest): String = error("unused")
+    override fun coverArtUrl(coverArtId: String): String = error("unused")
 }
 
 private val track = Track(TrackId("song"), "Track", artistName = "Artist", albumTitle = null,

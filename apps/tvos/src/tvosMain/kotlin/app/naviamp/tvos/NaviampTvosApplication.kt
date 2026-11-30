@@ -55,7 +55,7 @@ class NaviampTvosApplication(
                 databaseLabel = cacheDirectory, audioCacheDirectory = appleStorageAudioDirectory("$cacheDirectory/audio"),
                 downloadDirectory = appleStorageAudioDirectory("$cacheDirectory/downloads"),
                 playbackEngine = engine, waveformBass = TvosBassAudioBackend(), localFilePath = ::applePlaybackLocalFilePath,
-                audioTagReader = AppleAudioTagReader(), externalUri = AppleCoreExternalUriPort(), homeDate = AppleHomeDateSource,
+                audioFiles = AppleAudioFileByteSources, externalUri = AppleCoreExternalUriPort(), homeDate = AppleHomeDateSource,
                 shellCapabilities = capabilities.toShellCapabilitiesUi(engine, sonicSimilarityAvailable = false),
                 actionAvailability = capabilities.toCoreActionAvailability(),
                 providerDeviceId = "naviamp-tvos", providerDeviceName = "tvOS", settingsSyncDeviceId = "tvos",

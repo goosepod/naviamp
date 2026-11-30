@@ -1,5 +1,7 @@
 package app.naviamp.spike.localfolder
 
+import app.naviamp.domain.audio.CloseableAudioByteSource
+
 /**
  * A persisted, host-issued folder grant. Core stores [token] verbatim and never parses it: it is a
  * SAF tree URI on Android, a base64 security-scoped bookmark on Apple and an absolute path on
@@ -32,11 +34,8 @@ data class FolderEntry(
 )
 
 /** Positional, blocking reads; hosts back it with pread on a file descriptor or a file channel. */
-interface LocalByteSource : AutoCloseable {
-    val lengthBytes: Long
-
-    /** Returns the number of bytes copied, or -1 at end of file. Never advances shared state. */
-    fun read(position: Long, buffer: ByteArray, offset: Int, count: Int): Int
+interface LocalByteSource : CloseableAudioByteSource {
+    override val lengthBytes: Long
 }
 
 /** The complete native effect a host supplies. Everything else in this spike is common code. */

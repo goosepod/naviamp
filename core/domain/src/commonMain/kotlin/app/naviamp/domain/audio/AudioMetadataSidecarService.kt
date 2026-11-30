@@ -57,7 +57,7 @@ class AudioMetadataSidecarService(
         return audioTags(localAudio)
     }
 
-    /** Reads a bounded original-file header when no local tags or file properties are available.
+    /** Reads only the original file's tag ranges when no local tags or file properties are available.
      * This does not enable caching, download a complete track, or inspect discovery samples.
      */
     suspend fun metadataForTrack(
@@ -140,48 +140,3 @@ data class AudioFileMetadata(
     val audioInfo: AudioInfo? = null,
 )
 
-private class AudioProbeComplete : CancellationException("Metadata header received")
-
-private suspend fun probeAudioFileMetadata(provider: MediaProvider, track: Track): AudioFileMetadata? {
-    val bytes = ByteArray(MaximumAudioTagProbeBytes)
-    var size = 0
-    var acceptedResponse = false
-    return try {
-        try {
-            val success = provider.streamTrackBytes(
-                StreamRequest(track.id, StreamQuality.Original),
-                rangeHeader = "bytes=0-${MaximumAudioTagProbeBytes - 1}",
-                headOnly = false,
-                onResponse = { response ->
-                    acceptedResponse = response.statusCode == 200 ||
-                        (response.statusCode == 206 && response.contentRange?.startsWith("bytes 0-") == true)
-                    if (!acceptedResponse) throw AudioProbeComplete()
-                },
-                writeChunk = { chunk, count ->
-                    if (!acceptedResponse) throw AudioProbeComplete()
-                    val copied = minOf(count, bytes.size - size)
-                    chunk.copyInto(bytes, size, 0, copied)
-                    size += copied
-                    // A server may ignore Range. Stop consuming at the memory/network budget.
-                    if (size == bytes.size) throw AudioProbeComplete()
-                    if (size >= 42 && bytes[0] == 'f'.code.toByte() && bytes[1] == 'L'.code.toByte()) {
-                        val prefix = bytes.copyOf(size)
-                        if (audioInfoFromAudioBytes(prefix) != null && audioTagsFromAudioBytes(prefix).isNotEmpty()) {
-                            throw AudioProbeComplete()
-                        }
-                    }
-                },
-            )
-            if (!success) return null
-        } catch (_: AudioProbeComplete) {
-            // The scoped streaming response is closed as this exception unwinds the provider.
-        }
-        if (!acceptedResponse || size == 0) return null
-        val prefix = bytes.copyOf(size)
-        AudioFileMetadata(audioTagsFromAudioBytes(prefix), audioInfoFromAudioBytes(prefix))
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        null // Missing metadata must not interrupt playback; failures remain retryable.
-    }
-}

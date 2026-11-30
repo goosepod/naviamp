@@ -1,14 +1,13 @@
-package app.naviamp.spike.localfolder
+package app.naviamp.domain.audio
 
-import app.naviamp.spike.localfolder.tags.AudioContainer
-import app.naviamp.spike.localfolder.tags.readAudioTags
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class TagReaderTest {
-    private fun read(bytes: ByteArray) = readAudioTags(MemoryByteSource(bytes))
+/** Hand-built layouts for edge cases that encoders do not produce on demand. */
+class AudioFileTagsLayoutTest {
+    private fun read(bytes: ByteArray) = readAudioFileTags(bytes.asAudioByteSource())
 
     @Test
     fun id3v24TextReplayGainAndArtworkLocation() {
@@ -26,8 +25,7 @@ class TagReaderTest {
             id3Frame(4, "APIC", apic),
         ))
         val file = tag + mpegXingFrame(100) + ByteArray(2000)
-        val result = read(file)
-        val tags = result.tags
+        val tags = read(file)
         assertEquals(AudioContainer.Mp3, tags.container)
         assertEquals("Night River", tags.title)
         assertEquals(listOf("One", "Two"), tags.artists)
@@ -36,21 +34,21 @@ class TagReaderTest {
         assertEquals(2, tags.discNumber)
         assertEquals(1999, tags.year)
         assertEquals(listOf("Rock"), tags.genres)
-        assertEquals(-6.5, tags.replayGain.trackGainDb)
+        assertEquals(-6.5, tags.replayGain?.trackGainDb)
         assertEquals(100L * 1152 * 1000 / 44100, tags.durationMillis)
-        assertEquals(44100, tags.sampleRateHz)
+        assertEquals(44100, tags.audioInfo?.samplingRateHz)
         val artwork = requireNotNull(tags.artwork)
         assertEquals(cover.size.toLong(), artwork.length)
         assertEquals(cover.toList(), file.copyOfRange(artwork.offset.toInt(), (artwork.offset + artwork.length).toInt()).toList())
-        assertTrue(result.bytesRead < file.size, "artwork bytes must not be read during the scan")
+        assertTrue(tags.cost.bytesRead < file.size, "artwork bytes must not be read during the scan")
     }
 
     @Test
     fun id3v23Utf16AndId3v22() {
         val v23 = id3Tag(3, listOf(id3Frame(3, "TIT2", id3Text("été 音楽", encoding = 1))))
-        assertEquals("été 音楽", read(v23 + mpegXingFrame(10)).tags.title)
+        assertEquals("été 音楽", read(v23 + mpegXingFrame(10)).title)
         val v22 = id3Tag(2, listOf(id3Frame(2, "TT2", id3Text("Old", 0)), id3Frame(2, "TP1", id3Text("Writer", 0))))
-        val tags = read(v22 + mpegXingFrame(10)).tags
+        val tags = read(v22 + mpegXingFrame(10))
         assertEquals("Old", tags.title)
         assertEquals(listOf("Writer"), tags.artists)
     }
@@ -60,13 +58,13 @@ class TagReaderTest {
         val id3v1 = Bytes().ascii("TAG").ascii("Legacy".padEnd(30, '\u0000')).ascii("Old Artist".padEnd(30, '\u0000'))
             .ascii("".padEnd(30, '\u0000')).ascii("1984").zeros(28).u8(0).u8(7).u8(8).build()
         val file = mpegXingFrame(50) + apeTag(listOf("REPLAYGAIN_TRACK_GAIN" to "-3.21 dB", "REPLAYGAIN_ALBUM_GAIN" to "-4 dB")) + id3v1
-        val tags = read(file).tags
+        val tags = read(file)
         assertEquals("Legacy", tags.title)
         assertEquals(listOf("Old Artist"), tags.artists)
         assertEquals(7, tags.trackNumber)
         assertEquals(listOf("Jazz"), tags.genres)
-        assertEquals(-3.21, tags.replayGain.trackGainDb)
-        assertEquals(-4.0, tags.replayGain.albumGainDb)
+        assertEquals(-3.21, tags.replayGain?.trackGainDb)
+        assertEquals(-4.0, tags.replayGain?.albumGainDb)
     }
 
     @Test
@@ -74,7 +72,7 @@ class TagReaderTest {
         val descriptor = Bytes().ascii("MAC ").u16le(3990).u16le(0).u32le(52).u32le(24).zeros(52 - 16).build()
         val header = Bytes().u16le(2000).u16le(0).u32le(73728).u32le(1000).u32le(11).u16le(16).u16le(2).u32le(44100).build()
         val file = descriptor + header + ByteArray(1000) + apeTag(listOf("Title" to "Lossless", "Artist" to "Band", "Track" to "4"))
-        val tags = read(file).tags
+        val tags = read(file)
         assertEquals(AudioContainer.MonkeysAudio, tags.container)
         assertEquals("Lossless", tags.title)
         assertEquals(4, tags.trackNumber)
@@ -96,15 +94,14 @@ class TagReaderTest {
         val ftyp = mp4Atom("ftyp", "M4A ".encodeToByteArray() + ByteArray(4))
         val mdat = mp4Atom("mdat", ByteArray(200_000))
         val file = ftyp + mdat + moov
-        val result = read(file)
-        val tags = result.tags
+        val tags = read(file)
         assertEquals("Harbor", tags.title)
         assertEquals(5 to 9, tags.trackNumber to tags.trackTotal)
         assertEquals(2004, tags.year)
-        assertEquals(-2.5, tags.replayGain.trackGainDb)
+        assertEquals(-2.5, tags.replayGain?.trackGainDb)
         assertEquals(185_000L, tags.durationMillis)
         assertEquals(cover.size.toLong(), tags.artwork?.length)
-        assertTrue(result.bytesRead < 100_000, "a trailing moov must not read mdat: ${result.bytesRead}")
+        assertTrue(tags.cost.bytesRead < 100_000, "a trailing moov must not read mdat: ${tags.cost.bytesRead}")
     }
 
     @Test
@@ -115,19 +112,19 @@ class TagReaderTest {
         val info = Bytes().zeros(10).u32be((44100L shl 12) or (1L shl 9) or (15L shl 4)).u32be(88200).zeros(16).build()
         val flac = Bytes().ascii("fLaC").u8(0).u24be(34).bytes(info).u8(0x84).u24be(comment.size).bytes(comment).build()
         val file = id3Tag(3, listOf(id3Frame(3, "TIT2", id3Text("Prefixed")))) + flac
-        val tags = read(file).tags
+        val tags = read(file)
         assertEquals(AudioContainer.Flac, tags.container)
         assertEquals("Native", tags.title)
         assertEquals(listOf("Flac"), tags.artists)
-        assertEquals(44100, tags.sampleRateHz)
+        assertEquals(44100, tags.audioInfo?.samplingRateHz)
         assertEquals(2, tags.channels)
-        assertEquals(16, tags.bitsPerSample)
+        assertEquals(16, tags.audioInfo?.bitDepth)
     }
 
     @Test
     fun unknownBytesAreNotFatal() {
-        val tags = read(ByteArray(4096) { 0x55 }).tags
-        assertEquals(AudioContainer.Unknown, tags.container)
+        val tags = read(ByteArray(4096) { 0x55 })
+        assertNull(tags.container)
         assertNull(tags.title)
     }
 }

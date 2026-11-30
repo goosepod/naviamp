@@ -87,7 +87,7 @@ The host also supplies a folder picker that returns a `FolderGrant`. All of thes
 - **Enumeration** (`FolderTreeAccess.scan`): an iterative walk with deterministic ordering. It
   filters by extension, skips hidden entries, honors `.nomedia` and checks for cancellation. Each
   directory that fails to list is recorded, and a scan with any failure is marked incomplete.
-- **Tag reading** (`readAudioTags(LocalByteSource)`): detects the container from its content, not its
+- **Tag reading** (`readAudioFileTags(AudioByteSource)` in `app.naviamp.domain.audio`, #699): detects the container from its content, not its
   extension, and reads through a three-slot, 32 KiB read cache. Artwork is recorded as an offset,
   length and MIME type and read lazily.
 - **Change detection** (`planRescan`): compares the previous index with the new listing by relative
@@ -217,7 +217,9 @@ paths longer than 260 characters, and non-ASCII names.
 
 ## Tag reading: chosen approach and measurements
 
-**Decision: one common Kotlin reader for every platform, over `LocalByteSource`.** It replaces the
+**Decision: one common Kotlin reader for every platform, over `LocalByteSource`.** #699 implemented
+it as `readAudioFileTags` over `AudioByteSource` in `app.naviamp.domain.audio`; `LocalByteSource` now
+extends that contract and the spike no longer has its own reader. It replaces the
 fixed-prefix input of `AudioTagParser` with positional reads and adds the formats needed for indexing.
 BASS tag functions are not used: they need an open decoder stream per file and lack ReplayGain parsing
 across formats. They would also make indexing depend on a native decoder.
@@ -240,7 +242,8 @@ muxer headers. It writes a manifest of the expected tags.
 - 10% of the MP3, FLAC and M4A files have embedded 600×600 JPEG artwork. One third of the formats
   that support ReplayGain carry track gain and peak. Some titles contain Latin-1 and CJK characters.
 - Monkey's Audio, ID3v2.2, ID3v1, mp3gain-style APEv2 on MP3, MP4 freeform ReplayGain, FLAC with a
-  leading ID3v2 tag, and UTF-16 frames are covered by unit fixtures (`TagReaderTest`), because ffmpeg
+  leading ID3v2 tag, and UTF-16 frames are covered by unit fixtures (now `AudioFileTagsLayoutTest` in
+  `core:domain`, next to encoder-written regression fixtures), because ffmpeg
   cannot write them.
 
 ### Results
@@ -435,7 +438,7 @@ Follow-ups (file as separate issues):
 Location: `tools/spikes/local-folder/`. It is included in Gradle only with
 `-Pnaviamp.spikes.localFolder=true`, nothing depends on it, and no production source set changed.
 
-- `src/commonMain`: contracts, scanner, rescan diff, tag reader (`tags/`), `Track` mapping and the
+- `src/commonMain`: contracts, scanner, rescan diff, `Track` mapping (over the shared reader) and the
   playback bridge.
 - `src/jvmMain/JvmFolderTreeAccess.kt`: the Desktop effect.
 - `src/androidMain/SafFolderTreeAccess.kt`: the Android SAF effect and `SafEnumerationProbe`

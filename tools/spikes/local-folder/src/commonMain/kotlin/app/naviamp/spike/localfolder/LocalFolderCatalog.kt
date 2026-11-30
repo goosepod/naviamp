@@ -3,11 +3,10 @@ package app.naviamp.spike.localfolder
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.AudioInfo
-import app.naviamp.domain.ReplayGain
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.PlaybackRandomAccessSource
-import app.naviamp.spike.localfolder.tags.AudioTags
+import app.naviamp.domain.audio.AudioFileTags
 
 private const val UnknownArtist = "Unknown Artist"
 
@@ -16,37 +15,35 @@ private const val UnknownArtist = "Unknown Artist"
  * availability and the #620 offline playlist snapshots can store it without a parallel model.
  * IDs are derived from the source and the file's relative path; a detected move keeps the old ID.
  */
-fun localFolderTrack(sourceId: String, file: ScannedFile, tags: AudioTags, existingTrackId: String? = null): Track {
+fun localFolderTrack(sourceId: String, file: ScannedFile, tags: AudioFileTags?, existingTrackId: String? = null): Track {
     val folder = file.relativePath.substringBeforeLast('/', "")
-    val title = tags.title ?: file.entry.name.substringBeforeLast('.')
-    val artist = tags.artists.firstOrNull() ?: tags.albumArtist ?: UnknownArtist
-    val albumArtist = tags.albumArtist ?: artist
+    val title = tags?.title ?: file.entry.name.substringBeforeLast('.')
+    val artist = tags?.artists?.firstOrNull() ?: tags?.albumArtist ?: UnknownArtist
+    val albumArtist = tags?.albumArtist ?: artist
     // Untagged files group by their folder, which is how most players present loose rips.
-    val album = tags.album ?: folder.substringAfterLast('/').ifEmpty { null }
+    val album = tags?.album ?: folder.substringAfterLast('/').ifEmpty { null }
     return Track(
         id = TrackId(existingTrackId ?: localId("t", sourceId, file.relativePath)),
         title = title,
         artistId = ArtistId(localId("ar", sourceId, artist.lowercase())),
-        artistName = tags.artists.joinToString(" / ").ifEmpty { artist },
+        artistName = tags?.artists.orEmpty().joinToString(" / ").ifEmpty { artist },
         albumId = album?.let { AlbumId(localId("al", sourceId, "${albumArtist.lowercase()}\u0000${it.lowercase()}")) },
         albumTitle = album,
-        albumReleaseYear = tags.year,
-        durationSeconds = tags.durationMillis?.let { ((it + 500) / 1000).toInt() },
-        coverArtId = if (tags.artwork != null) "lf-embedded:${localId("t", sourceId, file.relativePath)}" else null,
+        albumReleaseYear = tags?.year,
+        durationSeconds = tags?.durationMillis?.let { ((it + 500) / 1000).toInt() },
+        coverArtId = if (tags?.artwork != null) "lf-embedded:${localId("t", sourceId, file.relativePath)}" else null,
         audioInfo = AudioInfo(
-            codec = tags.codec ?: file.entry.name.substringAfterLast('.').uppercase(),
+            codec = tags?.audioInfo?.codec ?: file.entry.name.substringAfterLast('.').uppercase(),
             bitrateKbps = null,
             contentType = file.entry.mimeType,
-            bitDepth = tags.bitsPerSample,
-            samplingRateHz = tags.sampleRateHz,
+            bitDepth = tags?.audioInfo?.bitDepth,
+            samplingRateHz = tags?.audioInfo?.samplingRateHz,
         ),
-        replayGain = tags.replayGain.takeUnless { it.isEmpty }?.let {
-            ReplayGain(it.trackGainDb, it.albumGainDb, it.trackPeak, it.albumPeak)
-        },
-        genres = tags.genres,
+        replayGain = tags?.replayGain,
+        genres = tags?.genres.orEmpty(),
         musicFolderId = folder.ifEmpty { null },
-        discNumber = tags.discNumber,
-        trackNumber = tags.trackNumber,
+        discNumber = tags?.discNumber,
+        trackNumber = tags?.trackNumber,
     )
 }
 

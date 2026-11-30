@@ -1,8 +1,8 @@
 package app.naviamp.spike.localfolder
 
 import app.naviamp.domain.Track
-import app.naviamp.spike.localfolder.tags.AudioTags
-import app.naviamp.spike.localfolder.tags.readAudioTags
+import app.naviamp.domain.audio.AudioFileTags
+import app.naviamp.domain.audio.readAudioFileTags
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.lang.management.MemoryType
@@ -27,7 +27,7 @@ class LocalFolderCorpusBenchmark {
         val track: Int, val disc: Int, val year: Int, val genre: String, val artwork: Boolean, val gain: Double?,
     )
 
-    private data class Read(val file: ScannedFile, val tags: AudioTags, val nativeReads: Int, val bytes: Long)
+    private data class Read(val file: ScannedFile, val tags: AudioFileTags, val nativeReads: Int, val bytes: Long)
 
     @Test
     fun corpus() = runBlocking {
@@ -74,9 +74,9 @@ class LocalFolderCorpusBenchmark {
                         batch.map { file ->
                             val begin = System.nanoTime()
                             access.open(grant, file.entry).use { source ->
-                                val result = readAudioTags(source)
+                                val result = readAudioFileTags(source)
                                 perFileNanos.addAndGet(System.nanoTime() - begin)
-                                Read(file, result.tags, result.nativeReads, result.bytesRead)
+                                Read(file, result, result.cost.nativeReads, result.cost.bytesRead)
                             }
                         }
                     }
@@ -88,25 +88,6 @@ class LocalFolderCorpusBenchmark {
                     reads.map(Read::nativeReads).average(), reads.map(Read::bytes).average() / 1024))
             if (pass == threads) verify(reads, manifest, ::line)
         }
-
-        // Baseline: the existing Core parser behind AudioTagReader reads a fixed 2 MiB prefix per file.
-        var prefixBytes = 0L
-        var longPrefixBytes = 0L
-        var longFiles = 0
-        val coveredByFormat = mutableMapOf<String, Int>()
-        started = System.nanoTime()
-        scan.files.forEach { file ->
-            val prefix = java.nio.file.Files.newInputStream(java.nio.file.Paths.get(grant.token, file.entry.id)).use {
-                it.readNBytes(app.naviamp.domain.audio.MaximumAudioTagProbeBytes)
-            }
-            prefixBytes += prefix.size
-            if (file.entry.sizeBytes!! > 400_000) { longPrefixBytes += prefix.size; longFiles++ }
-            if (app.naviamp.domain.audio.audioTagsFromAudioBytes(prefix).isNotEmpty()) {
-                coveredByFormat.merge(manifest.getValue(file.relativePath).format, 1, Int::plus)
-            }
-        }
-        line("Existing Core AudioTagParser (2 MiB prefix), 1 thread: %.0f ms, mean %.1f KiB read per file (%.0f KiB per 180 s file), files with any tag by format: ${coveredByFormat.toSortedMap()}"
-            .format((System.nanoTime() - started) / 1e6, prefixBytes / 1024.0 / scan.files.size, longPrefixBytes / 1024.0 / maxOf(1, longFiles)))
 
         // Playback input: drain the largest files through the exact BASS FILEPROCS cursor used by every host.
         val largest = scan.files.sortedByDescending { it.entry.sizeBytes }.take(20)
@@ -131,7 +112,7 @@ class LocalFolderCorpusBenchmark {
         line("BassFileCallbacks over LocalByteSource: ${largest.size} files, %.1f MiB in %.0f ms (%.0f MiB/s), %.1f us per 64 KiB callback"
             .format(drained / 1_048_576.0, drainSeconds * 1000, drained / 1_048_576.0 / drainSeconds, drainSeconds * 1e6 / callbacksCalls))
 
-        val reads = scan.files.map { file -> access.open(grant, file.entry).use { Read(file, readAudioTags(it).tags, 0, 0) } }
+        val reads = scan.files.map { file -> access.open(grant, file.entry).use { Read(file, readAudioFileTags(it), 0, 0) } }
         val beforeTracks = settledHeap()
         val tracks: List<Track> = reads.map { localFolderTrack("source_spike", it.file, it.tags) }
         line("Catalog mapping: ${tracks.size} Track models, ${tracks.mapNotNull(Track::albumId).distinct().size} albums, ${tracks.mapNotNull(Track::artistId).distinct().size} artists, retained %.1f MiB"
@@ -155,10 +136,10 @@ class LocalFolderCorpusBenchmark {
             check("year", tags.year == expected.year)
             check("genre", tags.genres == listOf(expected.genre))
             check("artwork", (tags.artwork != null) == expected.artwork)
-            check("gain", expected.gain == null || tags.replayGain.trackGainDb?.let { abs(it - expected.gain) < 0.005 } == true)
+            check("gain", expected.gain == null || tags.replayGain?.trackGainDb?.let { abs(it - expected.gain) < 0.005 } == true)
             val seconds = if (read.file.entry.sizeBytes!! > 400_000) 180_000 else 2_000
             check("duration", tags.durationMillis?.let { abs(it - seconds) <= 120 } == true)
-            check("sampleRate", tags.sampleRateHz != null && tags.sampleRateHz > 0)
+            check("sampleRate", (tags.audioInfo?.samplingRateHz ?: 0) > 0)
         }
         val byFormat = reads.groupBy { manifest.getValue(it.file.relativePath).format }
         byFormat.toSortedMap().forEach { (format, items) ->

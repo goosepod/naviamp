@@ -4,7 +4,8 @@ import app.naviamp.app.NaviampPlaybackSessionController
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.audio.AudioMetadataSidecarService
-import app.naviamp.domain.audio.AudioTagReader
+import app.naviamp.domain.audio.AudioFileByteSourceOpener
+import app.naviamp.domain.audio.LocalAudioFileTagReader
 import app.naviamp.domain.cache.AudioWaveformStorageRepository
 import app.naviamp.domain.cache.LyricsOffsetRepository
 import app.naviamp.domain.cache.LyricsSidecarRepository
@@ -54,7 +55,7 @@ fun naviampCorePlaybackServiceCatalog(
     cacheAudio: suspend (String, MediaProvider, Track, StreamQuality) -> PlaybackLocalAudio?,
     waveformRepository: AudioWaveformStorageRepository,
     waveformAnalyzer: AudioWaveformAnalyzer,
-    audioTagReader: AudioTagReader,
+    audioFiles: AudioFileByteSourceOpener,
     lyricsRepository: LyricsSidecarRepository,
     lyricsOffsetRepository: LyricsOffsetRepository,
     sidecarStatusRepository: SidecarStatusRepository,
@@ -80,7 +81,7 @@ fun naviampCorePlaybackServiceCatalog(
         workContext = waveformWorkContext,
         cacheAudioForWaveform = cacheAudio,
     )
-    val metadataService = AudioMetadataSidecarService(audioAssets, audioTagReader)
+    val metadataService = AudioMetadataSidecarService(audioAssets, LocalAudioFileTagReader(audioFiles))
     val lyricsService = LyricsSidecarService(lyricsRepository, audioAssets, metadataService)
     val sidecarService = PlaybackSidecarService(
         waveformService = waveformService,
