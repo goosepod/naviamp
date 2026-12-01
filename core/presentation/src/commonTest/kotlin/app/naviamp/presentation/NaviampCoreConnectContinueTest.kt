@@ -83,6 +83,37 @@ class NaviampCoreConnectContinueTest {
     }
 
     @Test
+    fun continueOnARestoredQueueThatNeverPlayedMovesItPaused() = runTest {
+        val peers = peers()
+        val phone = peers.phone
+        val tv = peers.tv
+        try {
+            runCurrent()
+            // Right after launch: the saved queue is restored but has not been played.
+            phone.updateLivePlayback {
+                it.copy(currentTrack = tracks[2], queue = PlaybackQueue(tracks, 2),
+                    progress = PlaybackProgress(61.0, 240.0), playbackState = PlaybackState.Idle)
+            }
+            runCurrent()
+            phone.showCastPicker()
+            runCurrent()
+            phone.outputPicker.select(phone.tvRow())
+            runCurrent()
+            assertEquals("trusted-tv", phone.outputPickerState.value.continueTarget?.id, "A restored queue can continue")
+            phone.outputPicker.confirmContinue()
+            runCurrent()
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            assertEquals("Song 2", tv.state.value.shell.nowPlaying?.title, "The queue moves to the TV")
+            assertTrue((tv.playbackProgress.value.positionSeconds ?: 0.0) >= 61.0, "The TV holds the phone's position")
+            assertNotEquals(true, tv.state.value.shell.nowPlaying?.isPlaying, "Nothing starts playing")
+            assertFalse(phone.state.value.shell.connect.remotePlaying)
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
     fun tappingAnAvailableDeviceWhilePlayingAsksToContinue() = runTest {
         val peers = peers()
         val phone = peers.phone

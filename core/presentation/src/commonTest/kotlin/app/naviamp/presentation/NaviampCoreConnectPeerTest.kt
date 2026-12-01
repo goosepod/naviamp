@@ -324,7 +324,11 @@ class NaviampCoreConnectPeerTest {
             assertEquals(NaviampConnectStatusMessage(NaviampConnectStatusText.PeerForgotThisDevice, listOf("tv")), connect.statusMessage)
             assertNotEquals(NaviampConnectPlaybackDestinationUiStatus.Reconnecting, connect.playbackDestinationStatus)
             assertNotEquals(NaviampConnectPlaybackDestinationUiStatus.Connecting, connect.playbackDestinationStatus)
-            assertEquals(tvStatus, tv.state.value.shell.connect.statusMessage, "The refused phone changes nothing on the TV")
+            assertNull(connect.selectedPlaybackDeviceId, "Playback falls back to this device")
+            assertNull(connect.selectedPlaybackDeviceName, "No playback device is named any more")
+            assertEquals(NaviampConnectPlaybackDestinationUiStatus.Local, connect.playbackDestinationStatus)
+            assertFalse(connect.trustedDevices.single().lastUsed, "A device that forgot this one is not the last output")
+            assertEquals(tvStatus,tv.state.value.shell.connect.statusMessage, "The refused phone changes nothing on the TV")
 
             // The user may still try once, since the device may have been paired again.
             phone.actions.shell.connectActions!!.onTrustedDeviceSelected(connect.trustedDevices.single())

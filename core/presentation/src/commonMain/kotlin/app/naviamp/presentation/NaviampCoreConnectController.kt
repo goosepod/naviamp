@@ -1792,7 +1792,11 @@ class NaviampCoreConnectController(
                         pendingContinue?.takeIf { it.peerDeviceId == trust.peerDevice.deviceId }?.let { request ->
                             pendingContinue = null
                             // A late device, or a different track here, only selects the device.
-                            if (continueStillWanted(request)) handoffLocalQueue(playing = localPlaying(), continued = request)
+                            if (continueStillWanted(request)) {
+                                handoffLocalQueue(playing = localPlaying(), continued = request)
+                            } else {
+                                trace(NaviampCoreConnectTraceKind.ContinueDropped)
+                            }
                         }
                     } else {
                         pendingContinue = null
@@ -1810,7 +1814,10 @@ class NaviampCoreConnectController(
                     connectAgainDeviceIds += trust.trustedDeviceId
                     automaticReconnectRetryJob?.cancel()
                     automaticReconnectRetryJob = null
-                    playbackDestination.unavailable()
+                    // Nothing can play there any more: playback falls back to this device.
+                    pendingTrustedDeviceId = null
+                    if (services.trust.loadLastOutput() == trust.trustedDeviceId) services.trust.saveLastOutput(null)
+                    playbackDestination.selectLocal()
                     phase = NaviampConnectPairingUiPhase.Failed
                     report(NaviampConnectStatusText.PeerForgotThisDevice, trust.visibleDisplayName())
                 } else {
@@ -2715,6 +2722,7 @@ class NaviampCoreConnectController(
             connected = controllerSession != null,
         )
         if (problem != null) {
+            trace(NaviampCoreConnectTraceKind.QueueHandoffBlocked)
             report(problem)
             publish()
             return
@@ -2730,6 +2738,7 @@ class NaviampCoreConnectController(
             } else {
                 naviampCoreConnectQueueHandoff(checkNotNull(live), checkNotNull(identity), playing)
             }
+            trace(NaviampCoreConnectTraceKind.QueueHandoffSent)
             when (val sent = sendBounded(connected, handoff)) {
                 null -> return@launch
                 is app.naviamp.app.NaviampConnectCommandSendResult.Rejected ->
@@ -2739,6 +2748,13 @@ class NaviampCoreConnectController(
                 is app.naviamp.app.NaviampConnectCommandSendResult.Sent -> {
                     val completed = awaitRemoteCommand(connected, sent.requestId)
                     if (controllerSession !== connected) return@launch
+                    trace(
+                        if (completed is app.naviamp.app.NaviampConnectRequestTerminalResult.Acknowledged) {
+                            NaviampCoreConnectTraceKind.QueueHandoffAcknowledged
+                        } else {
+                            NaviampCoreConnectTraceKind.QueueHandoffNotAcknowledged
+                        },
+                    )
                     if (completed is app.naviamp.app.NaviampConnectRequestTerminalResult.Acknowledged) {
                         trustedDeviceId?.let(playbackDestination::activatePlaybackAuthority)
                         // The target now plays this queue; stop this device's own audio. A failure keeps it playing.
