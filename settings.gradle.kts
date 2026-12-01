@@ -24,6 +24,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "naviamp"
 
+include(":core:audio-tags")
+include(":core:audio-tags-fixtures")
 include(":core:domain")
 include(":core:host-api")
 include(":core:app")

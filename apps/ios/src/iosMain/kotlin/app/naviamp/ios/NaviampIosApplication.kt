@@ -22,7 +22,7 @@ import app.naviamp.presentation.AppleNetworkMeteringSource
 import app.naviamp.presentation.AppleScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreApp
 import app.naviamp.presentation.vehicleBrowseController
-import app.naviamp.storage.AppleAudioTagReader
+import app.naviamp.storage.AppleAudioFileByteSources
 import app.naviamp.storage.NativeStorageDriverFactory
 import app.naviamp.storage.NaviampStorageDatabase
 import app.naviamp.storage.StorageCredentialProtector
@@ -80,7 +80,7 @@ class NaviampIosApplication(
                 playbackEngine = engine,
                 waveformBass = IosBassAudioBackend(),
                 localFilePath = ::applePlaybackLocalFilePath,
-                audioTagReader = AppleAudioTagReader(),
+                audioFiles = AppleAudioFileByteSources,
                 externalUri = AppleCoreExternalUriPort(),
                 homeDate = AppleHomeDateSource,
                 shellCapabilities = IosCapabilityPresentation.shell(engine),
