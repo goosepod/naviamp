@@ -1,4 +1,5 @@
 package app.naviamp.presentation
+import app.naviamp.ui.NaviampDiagnosticValue
 import app.naviamp.domain.provider.isDiscoveryPreview
 import app.naviamp.domain.radio.radioDiagnostics
 import app.naviamp.domain.radio.whileOffline
@@ -367,7 +368,7 @@ class NaviampCorePlaybackController(
     fun diagnostics(): List<Pair<String, String>> =
         effects.diagnostics() + sessions.performanceDiagnostics() + listenReporting.diagnostics()
 
-    fun playbackProfileDiagnostics(): List<Pair<String, String>> {
+    fun playbackProfileDiagnostics(): app.naviamp.ui.NaviampDiagnosticsSectionUi {
         val liveQueue = playback.state.value.queue
         val global = stateStore.state.value.shell.playback.settings
         return playbackProfileDiagnosticRows(liveQueue, global)
@@ -805,17 +806,17 @@ class NaviampCorePlaybackController(
     private suspend fun saveQueue(requestedName: String?) {
         val provider = providerSource.current()
         if (provider == null) {
-            publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired, "Connect to Navidrome to save the queue.")
+            publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired)
             return
         }
         val name = requestedName?.trim().orEmpty()
         val tracks = playback.state.value.queue.tracks.filterNot { it.id.isDiscoveryPreview() }
         when {
-            name.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank, "Playlist name cannot be blank.")
-            tracks.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.QueueEmpty, "The queue is empty.")
+            name.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank)
+            tracks.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.QueueEmpty)
             else -> runCatching { provider.createPlaylist(name, tracks.map { it.id }) }
-                .onSuccess { publishPlaylistStatus(NaviampStatusMessage.QueueSaved(name), "Saved $name.") }
-                .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message ?: "Could not save queue.") }
+                .onSuccess { publishPlaylistStatus(NaviampStatusMessage.QueueSaved(name)) }
+                .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
         }
     }
 
@@ -959,8 +960,8 @@ class NaviampCorePlaybackController(
     }
 
     /** [dialogText] keeps the playlist dialog's existing in-place line; the notice is the translated outcome. */
-    private fun publishPlaylistStatus(message: NaviampStatusMessage, dialogText: String) {
-        display = display.copy(playlistActionStatus = dialogText)
+    private fun publishPlaylistStatus(message: NaviampStatusMessage, providerMessage: String? = null) {
+        display = display.copy(playlistActionStatus = app.naviamp.ui.providerMessageOr(providerMessage) { message })
         publishStatus(message)
     }
 
@@ -970,34 +971,46 @@ class NaviampCorePlaybackController(
 internal fun playbackProfileDiagnosticRows(
     queue: PlaybackQueue,
     global: PlaybackSettings,
-): List<Pair<String, String>> {
+): app.naviamp.ui.NaviampDiagnosticsSectionUi {
     val group = queue.groupAt()
     val resolvedTrack = group?.profile?.resolveAgainst(global) ?: global
     val nextIndex = queue.nextIndex(repeatTrack = false)
     val transitionGroup = nextIndex?.let { queue.groupForTransition(toIndex = it) }
     val resolvedTransition = transitionGroup?.profile?.resolveAgainst(global) ?: global
     val transitionSource = when {
-        nextIndex == null -> "No next track"
-        transitionGroup != null && !transitionGroup.profile.isInherited -> "Custom group profile"
-        transitionGroup != null -> "Group inherits global"
-        group != null -> "Global at group boundary"
-        else -> "Global player settings"
+        nextIndex == null -> NaviampDiagnosticValue.NoNextTrack
+        transitionGroup != null && !transitionGroup.profile.isInherited -> NaviampDiagnosticValue.CustomGroupProfile
+        transitionGroup != null -> NaviampDiagnosticValue.GroupInheritsGlobal
+        group != null -> NaviampDiagnosticValue.GlobalAtGroupBoundary
+        else -> NaviampDiagnosticValue.GlobalPlayerSettings
     }
-    return listOf(
-        "Custom profile active" to (group?.profile?.isInherited == false).toString(),
-        "Queue group" to (group?.label?.ifBlank { group.target.type.name } ?: "None"),
-        "Profile target" to group?.let { "${it.target.type.name}: ${it.target.id}" }.orEmpty().ifBlank { "None" },
-        "Transition override" to (group?.profile?.transitionMode?.name ?: "None"),
-        "ReplayGain override" to (group?.profile?.replayGainMode?.name ?: "None"),
-        "Resolved ReplayGain" to resolvedTrack.replayGainMode.displayName,
-        "Next transition source" to transitionSource,
-        "Next transition" to when {
-            nextIndex == null -> "None"
-            resolvedTransition.crossfadeDurationSeconds > 0 -> "Crossfade ${resolvedTransition.crossfadeDurationSeconds}s"
-            resolvedTransition.gaplessEnabled -> PlaybackTransitionMode.Gapless.name
-            else -> "Track break"
-        },
-    )
+    return app.naviamp.ui.naviampDiagnosticsSection("Playback profile") {
+        row("Custom profile active", group?.profile?.isInherited == false)
+        val groupLabel = group?.label?.ifBlank { group.target.type.name }
+        if (groupLabel == null) row("Queue group", NaviampDiagnosticValue.None) else row("Queue group", groupLabel)
+        val target = group?.let { "${it.target.type.name}: ${it.target.id}" }
+        if (target.isNullOrBlank()) row("Profile target", NaviampDiagnosticValue.None) else row("Profile target", target)
+        group?.profile?.transitionMode?.name?.let { row("Transition override", it) }
+            ?: row("Transition override", NaviampDiagnosticValue.None)
+        group?.profile?.replayGainMode?.name?.let { row("ReplayGain override", it) }
+            ?: row("ReplayGain override", NaviampDiagnosticValue.None)
+        row("Resolved ReplayGain", resolvedTrack.replayGainMode.displayName)
+        row("Next transition source", transitionSource)
+        when {
+            nextIndex == null -> row("Next transition", NaviampDiagnosticValue.None)
+            resolvedTransition.crossfadeDurationSeconds > 0 -> row(
+                "Next transition",
+                app.naviamp.ui.naviampDiagnosticCrossfade(resolvedTransition.crossfadeDurationSeconds),
+                "Crossfade ${resolvedTransition.crossfadeDurationSeconds}s",
+            )
+            resolvedTransition.gaplessEnabled -> row(
+                "Next transition",
+                app.naviamp.ui.naviampDiagnosticGapless(),
+                PlaybackTransitionMode.Gapless.name,
+            )
+            else -> row("Next transition", NaviampDiagnosticValue.TrackBreak)
+        }
+    }
 }
 
 private const val PlaybackSessionSaveIntervalMillis = 5_000L

@@ -293,7 +293,7 @@ class NaviampCoreCatalogControllerTest {
             else controller.execute(command)
             assertFalse(store.state.value.shell.library.artists.searching)
             assertFalse(store.state.value.shell.library.artists.syncStatus.isSyncing)
-            assertEquals(if (cancel) null else "Search unavailable", store.state.value.shell.library.artists.syncStatus.message)
+            assertEquals(if (cancel) null else app.naviamp.ui.NaviampLibraryStatus.LoadFailed("Search unavailable"), store.state.value.shell.library.artists.syncStatus.message)
         }
     }
 
@@ -674,7 +674,7 @@ class NaviampCoreCatalogControllerTest {
         val search = store.state.value.shell.search
         assertEquals("ambient", provider.searchQueries.single())
         assertEquals("ambient", search.results.artists.single().title)
-        assertEquals("Found 1 matches.", search.status)
+        assertEquals(app.naviamp.domain.provider.SearchStatus.Matches(1), search.status)
         assertFalse(search.searching)
     }
 
@@ -999,8 +999,8 @@ class NaviampCoreCatalogControllerTest {
         controller.execute(NaviampCoreCommand.Search.Submit)
         controller.execute(NaviampCoreCommand.Library.Refresh)
 
-        assertEquals("Connect to Navidrome to search.", store.state.value.shell.search.status)
-        assertEquals("Connect to Navidrome to search.", store.state.value.shell.library.artists.syncStatus.message)
+        assertEquals(app.naviamp.domain.provider.SearchStatus.Disconnected, store.state.value.shell.search.status)
+        assertEquals(app.naviamp.ui.NaviampLibraryStatus.Disconnected, store.state.value.shell.library.artists.syncStatus.message)
     }
 
     @Test

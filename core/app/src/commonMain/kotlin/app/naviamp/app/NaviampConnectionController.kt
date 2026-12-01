@@ -1,5 +1,6 @@
 package app.naviamp.app
 
+import app.naviamp.domain.source.NaviampConnectionStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +24,7 @@ data class NaviampConnectionRuntimeState(
     val restoringSavedSession: Boolean = false,
     val sourceId: String? = null,
     val serverVersion: String? = null,
-    val status: String? = null,
+    val status: NaviampConnectionStatus? = null,
     val retainingExistingConnection: Boolean = false,
     /**
      * An automatic recovery attempt from offline: it stays offline until it succeeds, so offline
@@ -54,7 +55,6 @@ data class NaviampConnectionAttemptPlan(
 /** Shared connection/restoration lifecycle; hosts retain provider construction and I/O. */
 class NaviampConnectionController(
     initialState: NaviampConnectionRuntimeState = NaviampConnectionRuntimeState(),
-    private val applicationStatus: NaviampApplicationStatusController? = null,
 ) {
     private val mutableState = MutableStateFlow(initialState)
     val state: StateFlow<NaviampConnectionRuntimeState> = mutableState.asStateFlow()
@@ -85,16 +85,11 @@ class NaviampConnectionController(
         mutableState.value = NaviampConnectionRuntimeState(
             phase = NaviampConnectionPhase.Connecting,
             restoringSavedSession = restoring,
-            status = "Connecting...",
+            status = NaviampConnectionStatus.Connecting,
             sourceId = previous.sourceId.takeIf { retaining },
             serverVersion = previous.serverVersion.takeIf { retaining },
             retainingExistingConnection = retaining,
             retainingOffline = automaticRecovery && retaining && previous.offline,
-        )
-        applicationStatus?.publish(
-            area = NaviampApplicationStatusArea.Connection,
-            level = NaviampApplicationStatusLevel.Information,
-            message = "Connecting...",
         )
         return NaviampConnectionAttemptPlan(
             restoreSavedSession = restoring,
@@ -104,62 +99,37 @@ class NaviampConnectionController(
         )
     }
 
-    fun connected(sourceId: String, serverVersion: String?, status: String) {
+    fun connected(sourceId: String, serverVersion: String?, status: NaviampConnectionStatus) {
         mutableState.value = NaviampConnectionRuntimeState(
             phase = NaviampConnectionPhase.Connected,
             sourceId = sourceId,
             serverVersion = serverVersion,
             status = status,
         )
-        applicationStatus?.publish(
-            area = NaviampApplicationStatusArea.Connection,
-            level = NaviampApplicationStatusLevel.Information,
-            message = status,
-        )
     }
 
-    fun offline(sourceId: String, status: String, statusIsError: Boolean = false) {
+    fun offline(sourceId: String, status: NaviampConnectionStatus, statusIsError: Boolean = false) {
         mutableState.value = NaviampConnectionRuntimeState(
             phase = NaviampConnectionPhase.Offline,
             sourceId = sourceId,
             status = status,
             statusIsError = statusIsError,
         )
-        applicationStatus?.publish(
-            area = NaviampApplicationStatusArea.Connection,
-            level = if (statusIsError) NaviampApplicationStatusLevel.Error else NaviampApplicationStatusLevel.Warning,
-            message = status,
-        )
     }
 
-    fun failed(status: String) {
+    fun failed(status: NaviampConnectionStatus) {
         mutableState.value = NaviampConnectionRuntimeState(
             phase = NaviampConnectionPhase.Failed,
             status = status,
         )
-        applicationStatus?.publish(
-            area = NaviampApplicationStatusArea.Connection,
-            level = NaviampApplicationStatusLevel.Error,
-            message = status,
-        )
     }
 
-    fun disconnected(status: String? = null) {
+    fun disconnected(status: NaviampConnectionStatus? = null) {
         mutableState.value = NaviampConnectionRuntimeState(status = status)
-        if (status == null) {
-            applicationStatus?.clear(NaviampApplicationStatusArea.Connection)
-        } else {
-            applicationStatus?.publish(
-                area = NaviampApplicationStatusArea.Connection,
-                level = NaviampApplicationStatusLevel.Information,
-                message = status,
-            )
-        }
     }
 
     /** Restores the pre-attempt state when auxiliary credential validation is canceled or fails. */
     fun restore(previous: NaviampConnectionRuntimeState) {
         mutableState.value = previous
-        applicationStatus?.clear(NaviampApplicationStatusArea.Connection)
     }
 }

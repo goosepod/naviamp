@@ -102,7 +102,7 @@ class AndroidTvPlaybackSoakInstrumentedTest {
                                 await("buffer exhausted at track $index") {
                                     core.externalPlaybackBridge().snapshot().state == NaviampExternalPlaybackState.Idle
                                 }
-                                assertEquals("BASS playback failed.", core.state.value.shell.nowPlaying?.stateLabel)
+                                assertEquals("BASS playback failed.", (core.state.value.shell.nowPlaying?.playbackState as? app.naviamp.domain.playback.PlaybackState.Error)?.message)
                                 fixture("on")
                                 withContext(Dispatchers.Main) { core.externalPlaybackBridge().play() }
                                 await("explicit retry $index") { core.externalPlaybackBridge().snapshot().state == NaviampExternalPlaybackState.Playing }
@@ -112,7 +112,7 @@ class AndroidTvPlaybackSoakInstrumentedTest {
                                 lastProgressAt = SystemClock.elapsedRealtime()
                             }
                         } else if (snapshot.state == NaviampExternalPlaybackState.Idle) {
-                            assertNotEquals("BASS playback failed.", core.state.value.shell.nowPlaying?.stateLabel)
+                            assertNotEquals("BASS playback failed.", (core.state.value.shell.nowPlaying?.playbackState as? app.naviamp.domain.playback.PlaybackState.Error)?.message)
                             // The shared Finished publication may precede the next Loading frame.
                             // Unexpected termination still fails the progress deadline above.
                             if (seen.size == count) break

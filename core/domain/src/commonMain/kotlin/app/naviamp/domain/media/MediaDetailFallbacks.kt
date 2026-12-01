@@ -19,14 +19,27 @@ const val ArtistDetailSimilarArtistsFetchLimit = 20
 const val ArtistDetailSimilarArtistsDisplayLimit = 10
 private const val LocalArtistAlbumIdMarker = ":local-album:"
 
+/** Why an artist page shows no popular tracks; [Failed] keeps the provider's own message. */
+sealed interface ArtistPopularTracksStatus {
+    data object NoSource : ArtistPopularTracksStatus
+    data object NoMatches : ArtistPopularTracksStatus
+    data class Failed(val providerMessage: String? = null) : ArtistPopularTracksStatus
+}
+
+/** Why an artist page shows no similar artists; [Failed] keeps the provider's own message. */
+sealed interface SimilarArtistsStatus {
+    data object NoneFound : SimilarArtistsStatus
+    data class Failed(val providerMessage: String? = null) : SimilarArtistsStatus
+}
+
 data class ArtistPopularTracksUpdate(
     val tracks: List<Track>,
-    val status: String?,
+    val status: ArtistPopularTracksStatus?,
 )
 
 data class SimilarArtistsUpdate(
     val artists: List<SimilarArtistMatch>,
-    val status: String?,
+    val status: SimilarArtistsStatus?,
 )
 
 fun albumDetailsFromLibraryTracks(
@@ -83,19 +96,6 @@ fun artistDetailsFromLibraryTracks(
         info = null,
     )
 }
-
-fun artistDetailLoadingStatus(fallbackName: String?): String =
-    "Loading ${fallbackName ?: "artist"}..."
-
-fun artistDetailLoadedStatus(detail: ArtistDetails): String =
-    if (detail.albums.isEmpty()) {
-        "No albums found for ${detail.artist.name}."
-    } else {
-        "Connected."
-    }
-
-fun artistDetailLoadErrorStatus(error: Throwable): String =
-    error.message ?: "Could not load artist."
 
 suspend fun loadArtistDetails(
     libraryIndexRepository: LocalLibraryIndexRepository,
@@ -182,12 +182,6 @@ fun trackArtist(track: Track): Artist? =
         )
     }
 
-fun missingPopularTracksSourceStatus(): String =
-    "Popular tracks unavailable: no connected media source."
-
-fun loadingPopularTracksStatus(): String =
-    "Loading popular tracks..."
-
 fun artistPopularTracksUpdate(
     matches: List<ArtistPopularTrackMatch>,
     displayLimit: Int = ArtistDetailPopularTracksDisplayLimit,
@@ -197,14 +191,11 @@ fun artistPopularTracksUpdate(
             .map { it.matchedTrack }
             .take(displayLimit),
         status = if (matches.isEmpty()) {
-            "No popular tracks matched songs in your library."
+            ArtistPopularTracksStatus.NoMatches
         } else {
             null
         },
     )
-
-fun popularTracksUnavailableStatus(error: Throwable): String =
-    "Popular tracks unavailable: ${error.message ?: "unknown error"}"
 
 suspend fun loadArtistPopularTracksUpdate(
     sourceId: String?,
@@ -215,7 +206,7 @@ suspend fun loadArtistPopularTracksUpdate(
 ): ArtistPopularTracksUpdate {
     val activeSourceId = sourceId ?: return ArtistPopularTracksUpdate(
         tracks = emptyList(),
-        status = missingPopularTracksSourceStatus(),
+        status = ArtistPopularTracksStatus.NoSource,
     )
     return runCatching {
         artistPopularTracksUpdate(
@@ -226,13 +217,10 @@ suspend fun loadArtistPopularTracksUpdate(
         if (error is kotlinx.coroutines.CancellationException) throw error
         ArtistPopularTracksUpdate(
             tracks = emptyList(),
-            status = popularTracksUnavailableStatus(error),
+            status = ArtistPopularTracksStatus.Failed(error.message),
         )
     }
 }
-
-fun loadingSimilarArtistsStatus(): String =
-    "Finding similar artists..."
 
 fun similarArtistsUpdate(
     artists: List<SimilarArtistMatch>,
@@ -240,11 +228,8 @@ fun similarArtistsUpdate(
 ): SimilarArtistsUpdate =
     SimilarArtistsUpdate(
         artists = artists.take(displayLimit),
-        status = if (artists.isEmpty()) "No similar artists found." else null,
+        status = if (artists.isEmpty()) SimilarArtistsStatus.NoneFound else null,
     )
-
-fun similarArtistsUnavailableStatus(error: Throwable): String =
-    "Similar artists unavailable: ${error.message ?: "unknown error"}"
 
 suspend fun loadSimilarArtistsUpdate(
     artist: Artist,
@@ -260,18 +245,9 @@ suspend fun loadSimilarArtistsUpdate(
     }.getOrElse { error ->
         SimilarArtistsUpdate(
             artists = emptyList(),
-            status = similarArtistsUnavailableStatus(error),
+            status = SimilarArtistsStatus.Failed(error.message),
         )
     }
-
-fun albumDetailLoadingStatus(fallbackTitle: String?): String =
-    "Loading ${fallbackTitle ?: "album"}..."
-
-fun albumDetailLoadedStatus(): String =
-    "Connected."
-
-fun albumDetailLoadErrorStatus(error: Throwable): String =
-    error.message ?: "Could not load album."
 
 suspend fun loadAlbumDetails(
     libraryIndexRepository: LocalLibraryIndexRepository,

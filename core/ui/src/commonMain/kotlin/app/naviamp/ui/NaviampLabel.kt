@@ -24,7 +24,16 @@ sealed interface NaviampLabel {
 
     /** Text that is already in its final form, such as a name from the library or a provider's own message. */
     data class Resolved(val text: String) : NaviampLabel
+
+    /** A typed status Core publishes; tests compare the status itself and the UI words it through [label]. */
+    interface Status : NaviampLabel {
+        val label: NaviampLabel
+    }
 }
+
+/** A provider's own message when it has one, otherwise Naviamp's [fallback]. */
+fun providerMessageOr(message: String?, fallback: () -> NaviampLabel): NaviampLabel =
+    message?.takeIf { it.isNotBlank() }?.let(NaviampLabel::Resolved) ?: fallback()
 
 fun naviampLabel(resource: StringResource, vararg arguments: Any): NaviampLabel =
     NaviampLabel.Resource(resource, arguments.toList())
@@ -38,6 +47,7 @@ fun NaviampLabel.resolve(): String = when (this) {
         if (arguments.isEmpty()) stringResource(resource) else stringResource(resource, *resolvedArguments(arguments))
     is NaviampLabel.Plural -> pluralStringResource(resource, quantity, *resolvedArguments(arguments))
     is NaviampLabel.Resolved -> text
+    is NaviampLabel.Status -> label.resolve()
 }
 
 /** Words the label outside composition, in the language Naviamp has selected. */
@@ -46,6 +56,7 @@ suspend fun NaviampLabel.load(): String = when (this) {
         if (arguments.isEmpty()) naviampString(resource) else naviampString(resource, *loadedArguments(arguments))
     is NaviampLabel.Plural -> naviampPluralString(resource, quantity, *loadedArguments(arguments))
     is NaviampLabel.Resolved -> text
+    is NaviampLabel.Status -> label.load()
 }
 
 @Composable

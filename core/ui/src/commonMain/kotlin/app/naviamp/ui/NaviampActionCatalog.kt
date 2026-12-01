@@ -267,6 +267,7 @@ fun rememberNaviampLabelText(): (NaviampLabel) -> String {
                 ?: error("Unregistered catalog label: ${label.resource.key}")
             is NaviampLabel.Plural -> error("Catalog labels have no counts: ${label.resource.key}")
             is NaviampLabel.Resolved -> label.text
+            is NaviampLabel.Status -> error("Catalog labels are not statuses")
         }
     }
 }

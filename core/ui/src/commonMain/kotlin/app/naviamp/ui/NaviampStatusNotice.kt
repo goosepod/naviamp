@@ -22,9 +22,11 @@ import org.jetbrains.compose.resources.stringResource
  * A short, translatable outcome Core reports to the user in the shared bottom notice stack.
  * Only outcomes the user needs to hear about belong here; malformed commands and progress steps do not.
  */
-sealed class NaviampStatusMessage(internal val text: StringResource) {
+sealed class NaviampStatusMessage(internal val text: StringResource) : NaviampLabel.Status {
     /** Arguments are names from the user's library, shown verbatim inside the translated sentence. */
     internal open val arguments: List<String> get() = emptyList()
+
+    override val label: NaviampLabel get() = NaviampLabel.Resource(text, arguments)
 
     data object AddedToQueue : NaviampStatusMessage(Res.string.status_added_to_queue)
     data object AddedToPlayNext : NaviampStatusMessage(Res.string.status_added_to_play_next)

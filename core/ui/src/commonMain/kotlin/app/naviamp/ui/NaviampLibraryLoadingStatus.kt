@@ -58,7 +58,7 @@ internal fun NaviampLibraryLoadingStatus(
             NaviampLibraryView.Songs -> stringResource(Res.string.library_loading_songs)
         }
         catalog.jumpFailed -> stringResource(Res.string.library_jump_failed)
-        else -> catalog.syncStatus.message
+        else -> catalog.syncStatus.message?.resolve()
     } ?: return
     val foreground = if (loading) colors.onAccent else colors.primaryText
     Column(

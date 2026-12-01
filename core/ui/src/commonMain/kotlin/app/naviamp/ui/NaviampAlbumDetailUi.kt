@@ -92,7 +92,7 @@ fun NaviampAlbumDetailContent(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
-            screen.status?.let { Text(it, color = colors.secondaryText) }
+            screen.status?.let { Text(it.resolve(), color = colors.secondaryText) }
         }
         return
     }
@@ -148,7 +148,7 @@ fun NaviampAlbumDetailContent(
             )
         },
         playbackProfile = screen.playbackProfile,
-        playbackProfileStatus = screen.playbackProfileStatus,
+        playbackProfileStatus = screen.playbackProfileStatus?.resolve(),
         onPlaybackProfileSaved = { profile ->
             actions.onAlbumAction(
                 NaviampAlbumDetailActionRequest(

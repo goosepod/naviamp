@@ -405,7 +405,7 @@ data class NaviampInternetRadioStationEditUi(
 
 data class NaviampInternetRadioScreenUi(
     val stations: List<NaviampInternetRadioStationUi> = emptyList(),
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val refreshing: Boolean = false,
 )
 
@@ -418,9 +418,9 @@ data class NaviampInternetRadioActions(
 data class NaviampAlbumDetailScreenUi(
     val selectedAlbum: SharedMediaItemUi? = null,
     val detail: SharedAlbumDetailUi? = null,
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val playbackProfile: PlaybackProfile = PlaybackProfile(),
-    val playbackProfileStatus: String? = null,
+    val playbackProfileStatus: NaviampLabel? = null,
 )
 
 sealed interface NaviampAlbumDetailCommand {
@@ -462,9 +462,9 @@ data class SharedArtistDetailUi(
     val biography: String? = null,
     val popularTracks: List<SharedTrackRowUi> = emptyList(),
     val popularTracksVisible: Boolean = true,
-    val popularTracksStatus: String? = null,
+    val popularTracksStatus: NaviampLabel? = null,
     val similarArtists: List<SharedSimilarArtistUi> = emptyList(),
-    val similarArtistsStatus: String? = null,
+    val similarArtistsStatus: NaviampLabel? = null,
     val similarArtistsExpanded: Boolean = false,
     val playlistsVisible: Boolean = true,
     val playlists: SharedArtistPlaylistsUi = SharedArtistPlaylistsUi(),
@@ -481,7 +481,7 @@ data class SharedArtistPlaylistsUi(
 data class NaviampArtistDetailScreenUi(
     val selectedArtist: SharedMediaItemUi? = null,
     val detail: SharedArtistDetailUi? = null,
-    val status: String? = null,
+    val status: NaviampLabel? = null,
 )
 
 sealed interface NaviampArtistDetailCommand {
@@ -555,7 +555,7 @@ data class NaviampPlaylistsScreenUi(
     val playlists: List<SharedMediaItemUi> = emptyList(),
     val recentPlaylistIds: List<String> = emptyList(),
     val sortMode: SharedPlaylistSortMode = SharedPlaylistSortMode.Alphabetical,
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val refreshing: Boolean = false,
     val availableLibraries: List<ConnectionFormMusicFolder> = emptyList(),
     val selectedConnectionLibraryIds: List<String> = emptyList(),
@@ -599,12 +599,12 @@ data class NaviampPlaylistDetailScreenUi(
     val trackCapabilities: PlaylistTrackCapabilities = PlaylistTrackCapabilities(),
     val selectedPlaylist: SharedMediaItemUi? = null,
     val detail: SharedPlaylistDetailUi? = null,
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val availableLibraries: List<ConnectionFormMusicFolder> = emptyList(),
     val selectedConnectionLibraryIds: List<String> = emptyList(),
     val genreCatalog: List<app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption> = emptyList(),
     val playbackProfile: PlaybackProfile = PlaybackProfile(),
-    val playbackProfileStatus: String? = null,
+    val playbackProfileStatus: NaviampLabel? = null,
 )
 
 sealed interface NaviampPlaylistDetailCommand {
@@ -775,6 +775,9 @@ data class SharedHomeStationUi(
     val id: String,
     val title: String,
     val subtitle: String,
+    /** Title and subtitle in the selected language; [title] and [subtitle] serve surfaces outside composition. */
+    val titleLabel: NaviampLabel = NaviampLabel.Resolved(title),
+    val subtitleLabel: NaviampLabel = NaviampLabel.Resolved(subtitle),
 )
 
 enum class StationRowAction {
@@ -817,7 +820,7 @@ data class SharedSearchResultsUi(
 data class NaviampSearchScreenUi(
     val query: String = "",
     val results: SharedSearchResultsUi = SharedSearchResultsUi(),
-    val status: String? = null,
+    val status: app.naviamp.domain.provider.SearchStatus? = null,
     val searching: Boolean = false,
 )
 
@@ -915,7 +918,7 @@ data class SharedArtistMixBuilderUi(
     val query: String = "",
     val selectedArtists: List<SharedMediaItemUi> = emptyList(),
     val suggestedArtists: List<SharedMediaItemUi> = emptyList(),
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val loading: Boolean = false,
 )
 
@@ -932,7 +935,7 @@ data class SharedAlbumMixBuilderUi(
     val query: String = "",
     val selectedAlbums: List<SharedMediaItemUi> = emptyList(),
     val suggestedAlbums: List<SharedMediaItemUi> = emptyList(),
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val loading: Boolean = false,
 )
 
@@ -951,7 +954,7 @@ data class SharedGenreMixBuilderUi(
     val suggestedGenres: List<SharedGenreMixItemUi> = emptyList(),
     val treeRows: List<SharedGenreMixTreeRowUi> = emptyList(),
     val unmatchedGenres: List<SharedGenreMixItemUi> = emptyList(),
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val loading: Boolean = false,
     val initialized: Boolean = false,
     val canBrowseSongs: Boolean = false,
@@ -984,7 +987,7 @@ data class SharedSonicPathBuilderUi(
     val endSuggestions: List<SharedTrackRowUi> = emptyList(),
     val pathTracks: List<SharedTrackRowUi> = emptyList(),
     val count: Int = 25,
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val loading: Boolean = false,
 ) {
     val canBuild: Boolean
@@ -1245,7 +1248,7 @@ data class SharedSonicMixBuilderUi(
     val targetLength: Int = 50,
     val bias: SharedSonicMixBiasUi = SharedSonicMixBiasUi.Balanced,
     val includeSeeds: Boolean = false,
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val loading: Boolean = false,
 ) {
     val canBuild: Boolean
@@ -1287,7 +1290,10 @@ data class SharedGenreMixItemUi(
 data class SharedGenreMixTreeRowUi(
     val ontologyId: String,
     val title: String,
-    val subtitle: String = "",
+    /** Provider genre names the group covers; shown when it is not a multi-genre group. */
+    val providerGenreNames: List<String> = emptyList(),
+    val trackCount: Int? = null,
+    val albumCount: Int? = null,
     val depth: Int,
     val expandable: Boolean,
     val expanded: Boolean,
@@ -1327,7 +1333,9 @@ data class NowPlayingUi(
     /** No track is queued; the UI shows its placeholders in place of [title] and [subtitle]. */
     val queueEmpty: Boolean = false,
     val artistCredits: List<SharedArtistCreditUi> = emptyList(),
-    val stateLabel: String,
+    /** Text a remote output reports for its state; local playback publishes [playbackState] instead. */
+    val stateLabel: String = "",
+    val playbackState: app.naviamp.domain.playback.PlaybackState? = null,
     val queueContext: NowPlayingQueueContextUi? = null,
     val remoteOutputDeviceName: String? = null,
     val castAvailable: Boolean = false,
@@ -1372,7 +1380,7 @@ data class NowPlayingUi(
     val canRate: Boolean = false,
     val lyricsAvailable: Boolean = false,
     val lyricsVisible: Boolean = false,
-    val lyricsStatus: String? = null,
+    val lyricsStatus: NaviampLabel? = null,
     val lyricsOffsetMillis: Int = 0,
     val lyricsLines: List<NaviampLyricLineUi> = emptyList(),
     val lyricsAvailableTiming: app.naviamp.domain.lyrics.LyricsTiming? = null,
@@ -1382,7 +1390,7 @@ data class NowPlayingUi(
     val streamDetailSections: List<NaviampStreamDetailSection> = emptyList(),
     val playlistChoices: List<NaviampPlaylistChoiceUi> = emptyList(),
     val useInlinePlaylistPicker: Boolean = true,
-    val playlistActionStatus: String? = null,
+    val playlistActionStatus: NaviampLabel? = null,
     val queueCurrentIndex: Int? = null,
     val queueSnapshot: app.naviamp.domain.queue.PlaybackQueue? = null,
     val queueManagementActionsOnly: Boolean = false,
@@ -1441,7 +1449,7 @@ data class NaviampConnectionCapabilitiesUi(
 )
 
 data class NaviampShellConnectionUi(
-    val status: String? = null,
+    val status: app.naviamp.domain.source.NaviampConnectionStatus? = null,
     val statusIsError: Boolean = false,
     val serverVersion: String? = null,
     val connected: Boolean = false,
@@ -1453,7 +1461,7 @@ data class NaviampShellConnectionUi(
     val isConnecting: Boolean = false,
     val form: ConnectionFormState = ConnectionFormState(),
     val availableMusicFolders: List<ConnectionFormMusicFolder> = emptyList(),
-    val musicFoldersStatus: String? = null,
+    val musicFoldersLoadFailed: Boolean = false,
     val savedConnections: List<NaviampSavedConnectionUi> = emptyList(),
     val hasSavedConnection: Boolean = false,
     val saveWithoutReconnect: Boolean = false,
@@ -1508,7 +1516,7 @@ data class NaviampConnectionSettingsActions(
 data class NaviampSettingsSyncUi(
     val directoryPath: String? = null,
     val autoExportEnabled: Boolean = false,
-    val status: String? = null,
+    val status: NaviampLabel? = null,
     val available: Boolean = false,
     /** The saved settings location can no longer be reached and must be chosen again. */
     val locationNeedsReselection: Boolean = false,
@@ -1619,7 +1627,7 @@ fun NaviampShellConnectionUi.toConnectionSettingsUi(
 fun settingsSyncUi(
     directoryPath: String?,
     autoExportEnabled: Boolean,
-    status: String?,
+    status: NaviampLabel?,
     capabilities: NaviampShellCapabilitiesUi,
 ): NaviampSettingsSyncUi =
     NaviampSettingsSyncUi(
@@ -1731,14 +1739,13 @@ enum class SharedRoute(val label: StringResource, val icon: ImageVector) {
 }
 
 data class NaviampLibrarySyncStatusUi(
-    val message: String? = null,
+    val message: NaviampLibraryStatus? = null,
     val isSyncing: Boolean = false,
     val albumIndexCount: Int? = null,
     val albumIndexFailed: Boolean = false,
 ) {
     val showRefresh: Boolean
-        get() = message?.startsWith("Library changed on server") == true ||
-            message?.startsWith("Navidrome is scanning") == true ||
+        get() = message == NaviampLibraryStatus.Scanning ||
             isSyncing
 }
 

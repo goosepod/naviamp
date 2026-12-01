@@ -14,6 +14,7 @@ import app.naviamp.ui.NaviampStatusMessage
 import app.naviamp.domain.home.loadHomeContent
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.radio.sessionSubtitle
+import app.naviamp.ui.sessionSubtitleLabel
 import app.naviamp.domain.settings.RecentRadioStream
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.homeSectionPresentation
@@ -361,6 +362,7 @@ class NaviampCoreHomeController(
                     id = recent.id,
                     title = recent.label,
                     subtitle = recent.sessionSubtitle(),
+                    subtitleLabel = recent.sessionSubtitleLabel(),
                     coverArtUrl = coverArtUrls.firstOrNull(),
                     coverArtUrls = coverArtUrls,
                 )

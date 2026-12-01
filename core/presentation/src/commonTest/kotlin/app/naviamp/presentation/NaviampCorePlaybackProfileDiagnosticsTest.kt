@@ -73,7 +73,7 @@ class NaviampCorePlaybackProfileDiagnosticsTest {
     }
 
     private fun diagnosticMap(queue: PlaybackQueue): Map<String, String> =
-        playbackProfileDiagnosticRows(queue, global).toMap()
+        playbackProfileDiagnosticRows(queue, global).rows.toMap()
 }
 
 private fun albumGroup(end: Int) = PlaybackQueueGroup(
