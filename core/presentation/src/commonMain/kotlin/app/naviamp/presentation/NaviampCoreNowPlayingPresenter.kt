@@ -14,7 +14,6 @@ import app.naviamp.domain.isInternetRadioTrack
 import app.naviamp.domain.playback.SleepTimerState
 import app.naviamp.domain.playback.PlaybackStreamMetadata
 import app.naviamp.domain.playback.PlaybackVisualizerFrame
-import app.naviamp.domain.playback.label
 import app.naviamp.domain.settings.streamQualityForNetwork
 import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
 import app.naviamp.ui.NaviampNowPlayingContentInput
@@ -27,7 +26,7 @@ data class NaviampCoreNowPlayingDisplayState(
     val visualizerVisible: Boolean = false,
     val sleepTimer: SleepTimerState? = null,
     val sleepTimerNowEpochMillis: Long = 0L,
-    val playlistActionStatus: String? = null,
+    val playlistActionStatus: app.naviamp.ui.NaviampLabel? = null,
 )
 
 /** Maps the complete live playback graph into the one authoritative shared Now Playing state. */
@@ -105,7 +104,6 @@ class NaviampCoreNowPlayingPresenter(
             }
             val album = sidecar.album?.takeIf { candidate -> candidate.id == track?.albumId }
             val nowPlaying = NaviampNowPlayingContentInput(
-                stateLabel = live.playbackState.label(),
                 playbackEngineName = effects.capabilities.engineName,
                 capabilities = capabilities,
                 nowPlayingTrack = track,

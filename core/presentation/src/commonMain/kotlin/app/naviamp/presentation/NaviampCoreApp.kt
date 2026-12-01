@@ -19,6 +19,7 @@ import app.naviamp.ui.NaviampApplicationUpdateChecker
 import app.naviamp.ui.NaviampApplicationSurface
 import app.naviamp.ui.LocalNaviampApplicationSurface
 import app.naviamp.ui.NaviampBusyDialog
+import app.naviamp.ui.resolve
 import app.naviamp.ui.NaviampCastOutputUi
 import app.naviamp.ui.defaultNaviampApplicationUpdateChecker
 import app.naviamp.ui.NaviampDiagnosticsUi
@@ -167,7 +168,7 @@ fun NaviampCoreApp(
                 }
                 app.naviamp.ui.NaviampTypographyScope(state.shell.general.interfaceSettings) {
                     state.overlays.busyMessage?.let { message ->
-                        NaviampBusyDialog(message)
+                        NaviampBusyDialog(message.resolve())
                     }
                     app.naviamp.ui.NaviampBottomNoticeStack(
                         Modifier.align(Alignment.BottomCenter),

@@ -787,7 +787,7 @@ private fun NaviampNowPlayingPanelContent(
     if (saveQueueDialogOpen) {
         SaveQueueAsPlaylistDialog(
             colors = colors,
-            status = nowPlaying.playlistActionStatus,
+            status = nowPlaying.playlistActionStatus?.resolve(),
             onDismissRequest = { saveQueueDialogOpen = false },
             onSave = { name ->
                 saveQueueDialogOpen = false
@@ -1087,7 +1087,7 @@ private fun NowPlayingDetails(
                         nowPlaying.albumTitle.isNotBlank() && displaySettings.showAlbumYear && nowPlaying.albumYear != null ->
                             "${nowPlaying.albumTitle} (${nowPlaying.albumYear})"
                         nowPlaying.albumTitle.isNotBlank() -> nowPlaying.albumTitle
-                        else -> nowPlaying.albumLine.ifBlank { nowPlaying.stateLabel }
+                        else -> nowPlaying.albumLine.ifBlank { nowPlaying.displayStateLabel() }
                     }
                     NowPlayingIdentityText(
                         text = albumText,
@@ -2614,7 +2614,7 @@ private fun LyricsPanel(
         )
         when {
             nowPlaying.lyricsStatus != null -> Text(
-                nowPlaying.lyricsStatus,
+                nowPlaying.lyricsStatus.resolve(),
                 color = colors.mutedText,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,

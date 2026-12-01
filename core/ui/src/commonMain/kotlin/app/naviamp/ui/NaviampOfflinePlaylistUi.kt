@@ -34,6 +34,10 @@ suspend fun playlistDownloadFailedMessage(name: String): String = getString(Res.
 suspend fun playlistDownloadStorageLimitMessage(name: String): String =
     getString(Res.string.playlist_download_failed_storage_limit, name)
 
+/** Some tracks were saved before the download storage limit stopped the rest. */
+suspend fun downloadStorageLimitReachedMessage(name: String, saved: Int, total: Int): String =
+    getString(Res.string.downloads_status_storage_limit_partial, name, saved, total)
+
 suspend fun playlistDownloadMobileDataMessage(name: String): String =
     getString(Res.string.playlist_download_failed_mobile_data, name)
 

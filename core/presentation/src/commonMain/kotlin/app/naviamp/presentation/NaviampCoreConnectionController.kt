@@ -8,7 +8,9 @@ import app.naviamp.domain.settings.connectionFormError
 import app.naviamp.domain.settings.defaultSelectedMusicFolderIds
 import app.naviamp.domain.settings.selectedMusicFolderSummary
 import app.naviamp.domain.settings.toggleSelectedMusicFolderId
-import app.naviamp.domain.source.connectionFailureStatus
+import app.naviamp.domain.source.ConnectionFailure
+import app.naviamp.domain.source.NaviampConnectionStatus
+import app.naviamp.domain.source.connectionFailure
 import app.naviamp.domain.source.connectionFailureAllowsOfflineRestoration
 import app.naviamp.ui.NaviampSavedConnectionUi
 import app.naviamp.ui.NaviampLibrarySourcePickerUi
@@ -164,7 +166,7 @@ class NaviampCoreConnectionController(
         inventory = NaviampCoreConnectionInventory()
         editingConnectionId = null
         originalEditingForm = null
-        connection.disconnected("Database reset.")
+        connection.disconnected(NaviampConnectionStatus.DatabaseReset)
         stateStore.updateShell { shell ->
             shell.copy(
                 connectionSettings = shell.connectionSettings.copy(
@@ -174,7 +176,7 @@ class NaviampCoreConnectionController(
                         saveWithoutReconnect = false,
                         form = ConnectionFormState(),
                         availableMusicFolders = emptyList(),
-                        musicFoldersStatus = null,
+                        musicFoldersLoadFailed = false,
                     ),
                 ),
             )
@@ -321,7 +323,7 @@ class NaviampCoreConnectionController(
             failure != null && !connectionFailureAllowsOfflineRestoration(failure) -> {
                 connection.offline(
                     sourceId = sourceId,
-                    status = connectionFailureStatus(failure, "Could not connect to the music server."),
+                    status = NaviampConnectionStatus.Failed(connectionFailure(failure)),
                     statusIsError = true,
                 )
                 publishConnection()
@@ -486,7 +488,7 @@ class NaviampCoreConnectionController(
                 connect(NaviampCoreConnectionRequest.Saved(command.connection.id), NaviampConnectionAttemptTrigger.SavedConnectionButton)
             NaviampCoreCommand.Connection.EditCurrent -> {
                 val id = inventory.currentSourceId
-                if (id == null) publishStatus("No active connection to edit.") else edit(id)
+                if (id == null) publishStatus(NaviampConnectionStatus.NoActiveConnection) else edit(id)
             }
             is NaviampCoreCommand.Connection.Edit -> edit(command.connection.id)
             is NaviampCoreCommand.Connection.Delete -> delete(command.connection)
@@ -510,7 +512,7 @@ class NaviampCoreConnectionController(
         } catch (_: Exception) {
             if (generation != certificateSelectionGeneration) return
             stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
-                connection = shell.connectionSettings.connection.copy(status = "connection_certificate_import_failed", statusIsError = true),
+                connection = shell.connectionSettings.connection.copy(status = NaviampConnectionStatus.Key("connection_certificate_import_failed"), statusIsError = true),
             )) }
             return
         }?.takeIf { it.isNotBlank() } ?: return
@@ -563,7 +565,7 @@ class NaviampCoreConnectionController(
             )?.let { error ->
                 attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Invalid, error)
                 if (!preserveExistingSession) {
-                    connection.failed(error)
+                    connection.failed(NaviampConnectionStatus.Key(error))
                     publishConnection()
                     countErrorOccurrence()
                 } else {
@@ -609,7 +611,7 @@ class NaviampCoreConnectionController(
                 connection.connected(
                     sourceId = session.sourceId,
                     serverVersion = session.serverVersion,
-                    status = "Connected to ${session.displayName}.",
+                    status = NaviampConnectionStatus.Connected(session.displayName),
                 )
                 if (!preserveEditor) stateStore.updateShell { shell ->
                     shell.copy(
@@ -634,7 +636,7 @@ class NaviampCoreConnectionController(
                         if (cause is kotlinx.coroutines.CancellationException) NaviampConnectionAttemptOutcome.Cancelled
                         else NaviampConnectionAttemptOutcome.KeptPrevious,
                         (cause as? kotlinx.coroutines.CancellationException)?.let { null }
-                            ?: connectionFailureStatus(cause, "Could not connect to the music server."))
+                            ?: connectionFailure(cause).diagnosticDetail())
                     connection.restore(previousConnection)
                     publishConnection()
                     stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
@@ -650,12 +652,12 @@ class NaviampCoreConnectionController(
                 val savedSourceId = (request as? NaviampCoreConnectionRequest.Saved)?.id
                 if (savedSourceId != null && connectionFailureAllowsOfflineRestoration(cause)) {
                     attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Offline,
-                        connectionFailureStatus(cause, "Could not connect to the music server."))
+                        connectionFailure(cause).diagnosticDetail())
                     enterOffline(savedSourceId, previousSourceId, plan.clearExistingPlayback)
                 } else {
-                    val status = connectionFailureStatus(cause, "Could not connect to the music server.")
-                    attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Failed, status)
-                    connection.failed(status)
+                    val failure = connectionFailure(cause)
+                    attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Failed, failure.diagnosticDetail())
+                    connection.failed(NaviampConnectionStatus.Failed(failure))
                     publishConnection()
                     countErrorOccurrence()
                 }
@@ -668,7 +670,7 @@ class NaviampCoreConnectionController(
         inventory = inventory.copy(currentSourceId = sourceId)
         connection.offline(
             sourceId = sourceId,
-            status = "Offline. Downloaded music remains available.",
+            status = NaviampConnectionStatus.Offline,
         )
         publishConnection()
         onOfflineRestored(sourceId)
@@ -818,17 +820,13 @@ class NaviampCoreConnectionController(
                                 form = editable.form,
                                 saveWithoutReconnect = isCompanionOnlyEdit(editable.form),
                                 availableMusicFolders = editable.availableMusicFolders,
-                                musicFoldersStatus = if (editable.musicFoldersLoadFailed) {
-                                    "Could not load music folders. You can still edit the connection."
-                                } else {
-                                    null
-                                },
+                                musicFoldersLoadFailed = editable.musicFoldersLoadFailed,
                             ),
                         ),
                     )
                 }
             }
-            .onFailure { cause -> publishStatus(cause.message ?: "Connection not found.") }
+            .onFailure { cause -> publishStatus(NaviampConnectionStatus.NotFound(cause.message)) }
     }
 
     private suspend fun delete(saved: NaviampSavedConnectionUi) {
@@ -839,14 +837,14 @@ class NaviampCoreConnectionController(
             .onSuccess { updated ->
                 inventory = updated
                 if (connection.state.value.sourceId == saved.id && updated.currentSourceId == null) {
-                    connection.disconnected("Deleted ${saved.displayName}.")
+                    connection.disconnected(NaviampConnectionStatus.Deleted(saved.displayName))
                 } else {
-                    publishStatus("Deleted ${saved.displayName}.")
+                    publishStatus(NaviampConnectionStatus.Deleted(saved.displayName))
                 }
                 publishConnection()
             }
             .onFailure { cause ->
-                publishStatus(cause.message ?: "Could not delete ${saved.displayName}.")
+                publishStatus(NaviampConnectionStatus.DeleteFailed(saved.displayName, cause.message))
                 if (wasRecovering) resumeRecoveryIfOffline()
             }
     }
@@ -865,13 +863,13 @@ class NaviampCoreConnectionController(
         val formError = connectionFormError(form, hasSavedConnectionForLogin = editId != null)
         // Local validation never touches a session that is in use; the editor reports it.
         if (formError != null && (connection.state.value.connected || editId != null)) {
-            showFormError(formError)
+            showFormError(NaviampConnectionStatus.Key(formError))
             return
         }
         if (formError == null && companion != null && companionNeedsVerification(form, editId, original)) {
             val error = companionVerificationError(companion)
             if (generation != editorGeneration) return
-            if (error != null) { showFormError(error); return }
+            if (error != null) { showFormError(NaviampConnectionStatus.Key(error)); return }
         }
         when {
             editId != null && companion != null && isCompanionOnlyEdit(form, editId, original) -> try {
@@ -879,7 +877,7 @@ class NaviampCoreConnectionController(
                 if (generation == editorGeneration) setEditing(false)
                 onCompanionChanged(editId)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { showFormError("connection_aurral_companion_save_failed") }
+            catch (_: Exception) { showFormError(NaviampConnectionStatus.Key("connection_aurral_companion_save_failed")) }
             accountSwitcher().addingAccount -> connectAccount(request)
             isSameAccountEditOfCurrentSource(form, editId, original) -> connect(
                 request,
@@ -888,8 +886,8 @@ class NaviampCoreConnectionController(
                 // Library cache, and report a failed save on the form without dropping the session.
                 preserveExistingSession = true,
                 onPreservedFailure = { cause ->
-                    showFormError(cause?.let { connectionFailureStatus(it, ConnectionSaveFailedStatus) }
-                        ?: ConnectionSaveFailedStatus)
+                    showFormError(cause?.let(::connectionFailure)?.takeUnless { it == ConnectionFailure.Unknown }?.let(NaviampConnectionStatus::Failed)
+                        ?: NaviampConnectionStatus.Key(ConnectionSaveFailedStatus))
                 },
                 onSessionConnected = { id -> onSavedSourceSelected(id, false) },
             )
@@ -938,7 +936,7 @@ class NaviampCoreConnectionController(
                 statusIsError = runtime.phase == NaviampConnectionPhase.Failed || runtime.statusIsError))) }
     }
 
-    private fun showFormError(status: String) {
+    private fun showFormError(status: NaviampConnectionStatus) {
         stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
             connection = shell.connectionSettings.connection.copy(status = status, statusIsError = true,
                 errorOccurrence = shell.connectionSettings.connection.errorOccurrence + 1L))) }
@@ -977,7 +975,7 @@ class NaviampCoreConnectionController(
                         saveWithoutReconnect = false,
                         form = ConnectionFormState(),
                         availableMusicFolders = emptyList(),
-                        musicFoldersStatus = null,
+                        musicFoldersLoadFailed = false,
                     ),
                 ),
             )
@@ -1022,7 +1020,7 @@ class NaviampCoreConnectionController(
         if (adding) updateAccounts { NaviampAccountSwitcherUi() }
     }
 
-    private fun publishStatus(status: String) {
+    private fun publishStatus(status: NaviampConnectionStatus) {
         stateStore.updateShell { shell ->
             shell.copy(
                 connectionSettings = shell.connectionSettings.copy(
@@ -1101,3 +1099,7 @@ internal fun sameServerUrl(first: String, second: String): Boolean {
     }
     return split(first) == split(second)
 }
+
+/** The attempt log's detail for a failure: the provider's own message, or the failure kind. */
+private fun ConnectionFailure.diagnosticDetail(): String =
+    (this as? ConnectionFailure.ProviderMessage)?.text ?: toString()

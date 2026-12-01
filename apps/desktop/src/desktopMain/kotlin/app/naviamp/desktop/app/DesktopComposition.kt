@@ -1,6 +1,7 @@
 package app.naviamp.desktop
 
 import app.naviamp.app.BouncyCastleNaviampConnectPakeFactory
+import app.naviamp.app.JvmAudioFileByteSources
 import app.naviamp.app.JvmNaviampCastCryptoEffect
 import app.naviamp.app.NaviampCastSecureTokenSource
 import app.naviamp.desktop.cast.DesktopNaviampCastDiscoveryEffect
@@ -203,7 +204,7 @@ internal class DesktopComposition private constructor(
                 },
                 waveformRepository = storage.audioWaveforms,
                 waveformAnalyzer = waveformAnalyzer,
-                audioTagReader = DesktopAudioTagReader(),
+                audioFiles = JvmAudioFileByteSources,
                 lyricsRepository = CachedLyricsSidecarRepository(
                     cache = LyricsSidecarCacheService(storage.lyricsSidecars, nowEpochMillis),
                     onlineProviders = naviampOnlineLyricsProviders(sharedHttpClient),

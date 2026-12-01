@@ -193,6 +193,8 @@ data class NaviampDiagnosticsUi(
 data class NaviampDiagnosticsSectionUi(
     val title: String,
     val rows: List<Pair<String, String>>,
+    /** Typed wording for row values by index; any other value is shown as written. */
+    val valueLabels: Map<Int, NaviampLabel> = emptyMap(),
 )
 
 /** [label] names a host-provided location; the shared kinds supply translated labels. */
@@ -327,8 +329,16 @@ fun NaviampSharedSettingsContent(
     connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     connectActions: NaviampConnectSettingsActions? = null,
     saveWithoutReconnect: Boolean = false,
+    categoryRequest: NaviampSettingsCategory? = null,
+    onCategoryRequestShown: () -> Unit = {},
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<NaviampSettingsCategory?>(null) }
+    LaunchedEffect(categoryRequest) {
+        if (categoryRequest != null) {
+            selectedCategory = categoryRequest
+            onCategoryRequestShown()
+        }
+    }
     // Opening an editor can remount Settings when the split player is hidden.
     // The pending form must select its owning category in that new composition too.
     LaunchedEffect(isConnectionFormOpen) {
@@ -2896,21 +2906,21 @@ fun NaviampDiagnosticsSettingsSection(
         } else {
             diagnostics.sections.forEach { section ->
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(section.title, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize, fontWeight = FontWeight.SemiBold)
-                    section.rows.forEach { (label, value) ->
+                    Text(localizedDiagnosticLabel(section.title), color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize, fontWeight = FontWeight.SemiBold)
+                    section.rows.forEachIndexed { index, (label, _) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
                             Text(
-                                localizedDiagnosticText(label),
+                                localizedDiagnosticLabel(label),
                                 color = colors.mutedText,
                                 fontSize = SettingsDetailTinyTextSize,
                                 modifier = Modifier.weight(0.42f),
                             )
                             Text(
-                                localizedDiagnosticText(value),
+                                section.localizedValue(index),
                                 color = colors.primaryText,
                                 fontSize = SettingsDetailTinyTextSize,
                                 modifier = Modifier.weight(0.58f),

@@ -84,7 +84,7 @@ class NaviampOfflinePlaylistUiTest {
                 screen = NaviampPlaylistDetailScreenUi(
                     selectedPlaylist = playlist,
                     detail = SharedPlaylistDetailUi(playlist, listOf(row("x", "Xray", unavailable = true))),
-                    status = notice,
+                    status = NaviampLabel.Resolved(notice),
                 ),
                 actions = NaviampPlaylistDetailActions({}, {}, { _, _, _ -> }, {}),
                 playlistsActions = actions,

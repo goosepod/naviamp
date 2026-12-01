@@ -1,4 +1,5 @@
 package app.naviamp.ui
+import app.naviamp.domain.provider.SearchStatus
 import app.naviamp.ui.generated.resources.*
 
 import androidx.compose.foundation.background
@@ -1332,8 +1333,8 @@ fun NaviampSearchContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
         ) {
-            screen.status?.let { status ->
-                Text(status, color = colors.secondaryText, fontSize = 12.sp)
+            screen.status?.takeUnless { it == SearchStatus.Searching }?.let { status ->
+                Text(status.label().resolve(), color = colors.secondaryText, fontSize = 12.sp)
             }
             if (screen.searching) {
                 Text(stringResource(Res.string.search_searching), color = colors.secondaryText, fontSize = 12.sp)

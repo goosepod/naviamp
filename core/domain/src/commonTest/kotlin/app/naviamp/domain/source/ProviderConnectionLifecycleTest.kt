@@ -96,27 +96,25 @@ class ProviderConnectionLifecycleTest {
     }
 
     @Test
-    fun connectionFailureStatusUsesMessageOrFallback() {
-        assertEquals("No route", connectionFailureStatus(IllegalStateException("No route")))
-        assertEquals("Could not connect.", connectionFailureStatus(IllegalStateException(), "Could not connect."))
+    fun connectionFailureKeepsAPlainProviderMessageOrReportsUnknown() {
+        assertEquals(ConnectionFailure.ProviderMessage("No route"), connectionFailure(IllegalStateException("No route")))
+        assertEquals(ConnectionFailure.Unknown, connectionFailure(IllegalStateException()))
+        assertEquals(ConnectionFailure.Timeout, connectionFailure(IllegalStateException("Request timed out")))
+        assertEquals(ConnectionFailure.UnresolvedHost, connectionFailure(IllegalStateException("Unable to resolve host")))
     }
 
     @Test
-    fun connectionFailureStatusSanitizesNativeNetworkFailures() {
+    fun connectionFailureSanitizesNativeNetworkFailures() {
         val tlsFailure = IllegalStateException(
             "Exception in http request: Error Domain=NSURLErrorDomain Code=-1200 " +
                 "UserInfo={NSErrorFailingURLKey=https://server/rest/ping.view?u=user&t=secret}",
         )
-        assertEquals(
-            "TLS certificate verification failed. Enable \"Skip TLS certificate verification\" " +
-                "under Show Advanced only if you trust this server.",
-            connectionFailureStatus(tlsFailure),
-        )
+        assertEquals(ConnectionFailure.CertificateVerification, connectionFailure(tlsFailure))
 
         val unexpectedNativeFailure = IllegalStateException(
             "Error UserInfo={NSErrorFailingURLKey=https://server/path?token=secret}",
         )
-        assertEquals("Could not connect.", connectionFailureStatus(unexpectedNativeFailure, "Could not connect."))
+        assertEquals(ConnectionFailure.Unknown, connectionFailure(unexpectedNativeFailure))
     }
 
     @Test

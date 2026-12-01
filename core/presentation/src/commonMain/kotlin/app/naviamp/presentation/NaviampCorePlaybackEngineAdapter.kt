@@ -33,8 +33,7 @@ import app.naviamp.domain.playback.SampleRateConverterPlaybackEngine
 import app.naviamp.domain.playback.SampleRateMatchingPlaybackEngine
 import app.naviamp.domain.playback.StereoDownmixPlaybackEngine
 import app.naviamp.domain.playback.VisualizerPlaybackEngine
-import app.naviamp.domain.playback.lyricsLoadingStatus
-import app.naviamp.domain.playback.lyricsUnavailableStatus
+import app.naviamp.ui.NaviampLyricsStatus
 import app.naviamp.domain.playback.emptyPlaybackAudioAssetRepository
 import app.naviamp.domain.playback.planAudioPrefetchWork
 import app.naviamp.domain.playback.planPrepareNextPlayback
@@ -422,7 +421,7 @@ class NaviampCorePlaybackEngineAdapter(
         authenticatedStreams?.clearCurrent()
         authenticatedStreams?.clearPrepared()
         engine.stop()
-        playbackState = PlaybackState.Error(failure.message ?: "Could not resolve the audio stream.")
+        playbackState = PlaybackState.Error(failure.message.orEmpty())
         observer?.onStateChanged(playbackState)
     }
 
@@ -502,7 +501,7 @@ class NaviampCorePlaybackEngineAdapter(
                             if (usesProviderTransport) randomAccess = authenticatedStreams?.randomAccessSource(url)
                         }
                     }
-                        ?: throw IllegalStateException("Connect to the music server to stream this track.")
+                        ?: throw IllegalStateException(app.naviamp.domain.playback.PlaybackStreamRequiresConnection)
                 }
             }.getOrElse { failure ->
                 reportResolutionFailure(requestGeneration, failure)
@@ -1028,7 +1027,7 @@ class NaviampCoreMutableNowPlayingSidecars : NaviampCoreNowPlayingSidecarPort {
     fun updateLyrics(
         lyrics: app.naviamp.domain.Lyrics?,
         availableTiming: LyricsTiming?,
-        status: String?,
+        status: app.naviamp.ui.NaviampLabel?,
     ) {
         state = state.copy(
             lyrics = lyrics,
@@ -1130,7 +1129,7 @@ class NaviampCoreProviderNowPlayingSidecars(
         val provider = providerSource.current()
         val service = lyricsSidecarService
         if (provider == null || service == null) {
-            if (generation == loadGeneration) delegate.updateLyrics(null, null, "Lyrics unavailable")
+            if (generation == loadGeneration) delegate.updateLyrics(null, null, NaviampLyricsStatus.Unavailable)
             return
         }
         val settings = playbackSettings()
@@ -1146,7 +1145,7 @@ class NaviampCoreProviderNowPlayingSidecars(
                         delegate.updateLyrics(
                             lyrics = null,
                             availableTiming = null,
-                            status = lyricsLoadingStatus(settings.lrclibLyricsEnabled),
+                            status = NaviampLyricsStatus.Loading(settings.lrclibLyricsEnabled),
                         )
                     }
                 }
@@ -1176,12 +1175,12 @@ class NaviampCoreProviderNowPlayingSidecars(
                 delegate.updateLyrics(
                     lyrics = lyrics,
                     availableTiming = loaded.availableTiming,
-                    status = if (lyrics == null) "Lyrics unavailable" else null,
+                    status = if (lyrics == null) NaviampLyricsStatus.Unavailable else null,
                 )
             }
         }.onFailure { error ->
             if (generation == loadGeneration) {
-                delegate.updateLyrics(null, null, lyricsUnavailableStatus(error))
+                delegate.updateLyrics(null, null, NaviampLyricsStatus.Failed(error.message))
             }
         }
     }

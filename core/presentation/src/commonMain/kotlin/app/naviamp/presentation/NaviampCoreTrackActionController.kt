@@ -11,7 +11,7 @@ class NaviampCoreTrackActionController(
     private val media: NaviampCoreMediaTransactions,
     private val isUnavailableOfflinePlaylistTrack: (String) -> Boolean = { false },
     private val notDownloadedMessage: suspend () -> String = ::offlinePlaylistTrackNotDownloadedMessage,
-    private val publishPlaylistNotice: (String) -> Unit = {},
+    private val publishPlaylistNotice: (app.naviamp.ui.NaviampLabel) -> Unit = {},
     private val openPlaylistMembership: suspend (Track) -> Unit,
 ) : NaviampCoreCommandController {
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
@@ -52,12 +52,12 @@ class NaviampCoreTrackActionController(
         val track = tracks.getOrNull(index)
         if (track == null && command is NaviampCoreCommand.Detail.PlaylistTrack &&
             isUnavailableOfflinePlaylistTrack(request.track.id)) {
-            publishPlaylistNotice(notDownloadedMessage())
+            publishPlaylistNotice(app.naviamp.ui.NaviampLabel.Resolved(notDownloadedMessage()))
             return NaviampCoreCommandResult.Completed
         }
         if (track == null) {
             // The playlist page renders its own status line; other surfaces keep the shared notice.
-            if (command is NaviampCoreCommand.Detail.PlaylistTrack) publishPlaylistNotice("Track is no longer available.")
+            if (command is NaviampCoreCommand.Detail.PlaylistTrack) publishPlaylistNotice(app.naviamp.ui.NaviampPlaylistStatus.TrackUnavailable)
             else media.publish(app.naviamp.ui.NaviampStatusMessage.TrackUnavailable)
             return NaviampCoreCommandResult.Completed
         }

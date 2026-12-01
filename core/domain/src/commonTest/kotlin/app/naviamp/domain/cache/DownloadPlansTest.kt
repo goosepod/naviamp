@@ -228,7 +228,7 @@ class DownloadPlansTest {
                 DownloadProgressStatus.Starting("Album"),
                 DownloadProgressStatus.Progress("Album", position = 1, total = 2),
                 DownloadProgressStatus.Progress("Album", position = 2, total = 2),
-                DownloadProgressStatus.Failed("Album", "network failed"),
+                DownloadProgressStatus.Failed("Album", "network failed", completed = 1, total = 2),
             ),
             statuses,
         )

@@ -171,12 +171,12 @@ class NaviampApplicationServicesTest {
         composition.runtime.handle(NaviampHostLifecycleEvent.Start)
 
         val firstConnectionPlan = composition.controllers.connection.begin(restoreSavedSession = true)
-        composition.controllers.connection.failed("Server unavailable.")
+        composition.controllers.connection.failed(app.naviamp.domain.source.NaviampConnectionStatus.Failed(app.naviamp.domain.source.ConnectionFailure.Unknown))
         val retryConnectionPlan = composition.controllers.connection.begin(restoreSavedSession = true)
         composition.controllers.connection.connected(
             sourceId = "source",
             serverVersion = "1.2.3",
-            status = "Connected.",
+            status = app.naviamp.domain.source.NaviampConnectionStatus.Connected("Home"),
         )
         val replayResult = composition.controllers.providerActions.replay(
             sourceId = "source",

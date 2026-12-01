@@ -846,7 +846,7 @@ private fun TelevisionSourcesSettings(
             )
         }
         connection.status?.let { status ->
-            item(key = "source-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_status), status, colors) }
+            item(key = "source-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_status), status.text(), colors) }
         }
     }
 }
@@ -1270,13 +1270,13 @@ private fun TelevisionDiagnosticsSettings(
             item(key = "server-version") { TelevisionSettingsInfo(stringResource(Res.string.tv_server_version), version, colors) }
         }
         connection.status?.let { status ->
-            item(key = "connection-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_connection), status, colors) }
+            item(key = "connection-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_connection), status.text(), colors) }
         }
         uiState.cache.diagnostics.sections.forEachIndexed { sectionIndex, section ->
-            items(section.rows, key = { row -> "$sectionIndex:${row.first}" }) { row ->
+            items(section.rows.indices.toList(), key = { index -> "$sectionIndex:${section.rows[index].first}" }) { index ->
                 TelevisionSettingsInfo(
-                    localizedDiagnosticText(row.first),
-                    localizedDiagnosticText(row.second),
+                    localizedDiagnosticLabel(section.rows[index].first),
+                    section.localizedValue(index),
                     colors,
                 )
             }

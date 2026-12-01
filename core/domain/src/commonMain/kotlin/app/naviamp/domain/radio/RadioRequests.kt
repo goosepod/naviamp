@@ -63,15 +63,6 @@ sealed interface TrackRadioLoadResult {
     data class Failed(val error: Throwable) : TrackRadioLoadResult
 }
 
-fun trackRadioLoadingStatus(): String = "Loading track radio..."
-
-fun trackRadioLoadStatus(result: TrackRadioLoadResult): String? =
-    when (result) {
-        is TrackRadioLoadResult.Ready -> null
-        TrackRadioLoadResult.Empty -> "Track radio did not return any tracks."
-        is TrackRadioLoadResult.Failed -> result.error.message ?: "Could not load track radio."
-    }
-
 suspend fun trackRadioLoadResult(
     seedTrack: Track,
     radioService: RadioService,

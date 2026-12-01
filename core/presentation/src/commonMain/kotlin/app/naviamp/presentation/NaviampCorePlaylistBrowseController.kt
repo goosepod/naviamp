@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.ui.NaviampLabel
+import app.naviamp.ui.NaviampPlaylistStatus
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedRepository
@@ -69,7 +71,7 @@ class NaviampCorePlaylistBrowseController(
     private var offlinePlaylistIds = emptySet<String>()
     private var offlineUnavailableTrackIds = emptySet<String>()
     // The last failed download per playlist; opening its page must show it, not a generic status.
-    private var downloadFailures = emptyMap<String, String>()
+    private var downloadFailures = emptyMap<String, NaviampLabel>()
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
         NaviampCoreCommand.Playlists.Refresh -> NaviampCoreImmediateCommandResult.Deferred
@@ -103,14 +105,14 @@ class NaviampCorePlaylistBrowseController(
         return NaviampCoreCommandResult.Completed
     }
 
-    private suspend fun refresh(finalStatus: String? = null) {
+    private suspend fun refresh(finalStatus: NaviampLabel? = null) {
         val generation = ++listGeneration
         val supplement = supplementSource.current()
         stateStore.updateShell { shell ->
             shell.copy(
                 playlists = shell.playlists.copy(
                     refreshing = true,
-                    status = "Loading playlists...",
+                    status = NaviampPlaylistStatus.LoadingPlaylists,
                     genreCatalog = supplement.genreCatalog,
                 ),
             )
@@ -119,7 +121,7 @@ class NaviampCorePlaylistBrowseController(
         if (provider == null || connectionOffline()) {
             if (publishOfflineList(generation, provider, supplement)) return
             if (provider == null) {
-                publishListFailure("Connect to Navidrome to load playlists.")
+                publishListFailure(NaviampPlaylistStatus.ListDisconnected)
                 return
             }
         }
@@ -156,7 +158,7 @@ class NaviampCorePlaylistBrowseController(
             .onFailure { cause ->
                 if (generation == listGeneration && providerSource.isCurrent(provider) &&
                     !publishOfflineList(generation, provider, supplement)) {
-                    publishListFailure(cause.message ?: "Could not load playlists.")
+                    publishListFailure(NaviampPlaylistStatus.ListLoadFailed(cause.message))
                 }
             }
     }
@@ -164,12 +166,12 @@ class NaviampCorePlaylistBrowseController(
     internal fun isPresentedOffline(playlistId: String): Boolean = playlistId in offlinePlaylistIds
 
     /** Records how the latest download of [playlistId] ended; null clears an earlier failure. */
-    internal fun recordDownloadFailure(playlistId: String, failure: String?) {
+    internal fun recordDownloadFailure(playlistId: String, failure: NaviampLabel?) {
         downloadFailures = if (failure == null) downloadFailures - playlistId else downloadFailures + (playlistId to failure)
     }
 
     /** Shows a notice on the open playlist page, whose status line is rendered and announced. */
-    internal fun publishDetailNotice(message: String) {
+    internal fun publishDetailNotice(message: NaviampLabel) {
         stateStore.updateShell { shell -> shell.copy(playlistDetail = shell.playlistDetail.copy(status = message)) }
     }
 
@@ -294,7 +296,7 @@ class NaviampCorePlaylistBrowseController(
         refresh()
     }
 
-    internal suspend fun refreshAfterMutation(status: String) {
+    internal suspend fun refreshAfterMutation(status: NaviampLabel) {
         refresh(finalStatus = status)
     }
 
@@ -405,7 +407,7 @@ class NaviampCorePlaylistBrowseController(
                 playlistDetail = shell.playlistDetail.copy(
                     selectedPlaylist = item,
                     detail = null,
-                    status = "Loading ${item.title}...",
+                    status = NaviampPlaylistStatus.Loading(item.title),
                     genreCatalog = supplementSource.current().genreCatalog,
                 ),
             )
@@ -415,7 +417,7 @@ class NaviampCorePlaylistBrowseController(
         if (provider == null || connectionOffline()) {
             if (publishOfflineDetail(generation, item, provider)) return
             if (provider == null) {
-                publishDetailFailure(item, "Connect to Navidrome to load a playlist.")
+                publishDetailFailure(item, NaviampPlaylistStatus.DetailDisconnected)
                 return
             }
         }
@@ -463,7 +465,7 @@ class NaviampCorePlaylistBrowseController(
                                     canToggleFavorite = provider.capabilities.supportsTrackFavorites,
                                 ) },
                             ),
-                            status = downloadFailures[playlist.id] ?: "Connected.",
+                            status = downloadFailures[playlist.id] ?: NaviampPlaylistStatus.Connected,
                             playbackProfile = playbackProfiles.playlistProfile(resolvedPlaylist.id),
                             playbackProfileStatus = null,
                         ),
@@ -473,7 +475,7 @@ class NaviampCorePlaylistBrowseController(
             .onFailure { cause ->
                 if (generation == detailGeneration && providerSource.isCurrent(provider) &&
                     !publishOfflineDetail(generation, item, provider)) {
-                    publishDetailFailure(item, cause.message ?: "Playlist failed to load.")
+                    publishDetailFailure(item, NaviampPlaylistStatus.DetailLoadFailed(cause.message))
                 }
             }
     }
@@ -497,13 +499,13 @@ class NaviampCorePlaylistBrowseController(
         ) }
     }
 
-    private fun publishListFailure(status: String) {
+    private fun publishListFailure(status: NaviampLabel) {
         stateStore.updateShell { shell ->
             shell.copy(playlists = shell.playlists.copy(refreshing = false, status = status))
         }
     }
 
-    private fun publishDetailFailure(item: SharedMediaItemUi, status: String) {
+    private fun publishDetailFailure(item: SharedMediaItemUi, status: NaviampLabel) {
         stateStore.updateShell { shell ->
             shell.copy(
                 playlistDetail = shell.playlistDetail.copy(

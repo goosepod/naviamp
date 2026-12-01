@@ -92,7 +92,7 @@ fun NaviampAlbumDetailContent(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
-            screen.status?.let { Text(it, color = colors.secondaryText) }
+            screen.status?.let { Text(it.resolve(), color = colors.secondaryText) }
         }
         return
     }
@@ -148,7 +148,7 @@ fun NaviampAlbumDetailContent(
             )
         },
         playbackProfile = screen.playbackProfile,
-        playbackProfileStatus = screen.playbackProfileStatus,
+        playbackProfileStatus = screen.playbackProfileStatus?.resolve(),
         onPlaybackProfileSaved = { profile ->
             actions.onAlbumAction(
                 NaviampAlbumDetailActionRequest(
@@ -170,6 +170,7 @@ fun NaviampAlbumDetailContent(
         onTrackAction = actions.onTrackAction,
         playlistChoices = playlistChoices,
         playlistActionStatus = playlistActionStatus,
+        downloadStatus = screen.downloadStatus?.resolve(),
     )
 }
 
@@ -197,6 +198,7 @@ private fun AlbumDetailContent(
     onTrackAction: (SharedTrackRowActionRequest) -> Unit,
     playlistChoices: List<NaviampPlaylistChoiceUi>,
     playlistActionStatus: String?,
+    downloadStatus: String? = null,
 ) {
     var addAlbumToPlaylistOpen by remember(detail.album.id) { mutableStateOf(false) }
     var albumImageOpen by remember(detail.album.id) { mutableStateOf(false) }
@@ -286,6 +288,9 @@ private fun AlbumDetailContent(
                     ),
                 )
                 playbackProfileStatus?.let { status ->
+                    Text(status, color = colors.secondaryText, fontSize = 11.sp)
+                }
+                downloadStatus?.let { status ->
                     Text(status, color = colors.secondaryText, fontSize = 11.sp)
                 }
             }

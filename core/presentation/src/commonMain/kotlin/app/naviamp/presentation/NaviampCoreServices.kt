@@ -23,6 +23,7 @@ import app.naviamp.ui.playlistAlreadyDownloadedMessage
 import app.naviamp.ui.playlistDownloadFailedMessage
 import app.naviamp.ui.playlistDownloadMobileDataMessage
 import app.naviamp.ui.playlistDownloadStorageLimitMessage
+import app.naviamp.ui.downloadStorageLimitReachedMessage
 
 /** Provider-backed product inputs that do not depend on an operating-system API. */
 data class NaviampCoreContentServices(
@@ -57,7 +58,7 @@ data class NaviampCoreMixServices(
 data class NaviampCorePlaylistServices(
     val history: NaviampCorePlaylistHistoryPort,
     val preview: NaviampCoreSmartPlaylistPreviewPort = NaviampCoreSmartPlaylistPreviewPort {
-        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = "Preview is unavailable.")
+        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = app.naviamp.ui.smartPlaylistPreviewUnavailableMessage())
     },
     val messages: NaviampCorePlaylistMessages = NaviampCorePlaylistMessages(),
 )
@@ -75,7 +76,24 @@ data class NaviampCorePlaylistMessages(
         }
     },
     val alreadyDownloaded: suspend (String) -> String = ::playlistAlreadyDownloadedMessage,
+    val storageLimitReached: suspend (String, Int, Int) -> String = ::downloadStorageLimitReachedMessage,
 )
+
+/**
+ * The notice a finished download of [name] leaves on the page it started from, or null when it ended
+ * without one. A save the storage limit stopped part way says how many tracks were saved.
+ */
+suspend fun NaviampCorePlaylistMessages.downloadResult(name: String, outcome: NaviampCoreDownloadOutcome): String? =
+    when (outcome) {
+        is NaviampCoreDownloadOutcome.Failed ->
+            if (outcome.reason == NaviampCoreDownloadFailure.StorageLimit && outcome.savedCount > 0) {
+                storageLimitReached(name, outcome.savedCount, outcome.totalCount)
+            } else {
+                downloadFailed(name, outcome.reason)
+            }
+        NaviampCoreDownloadOutcome.AlreadyDownloaded -> alreadyDownloaded(name)
+        NaviampCoreDownloadOutcome.Completed, NaviampCoreDownloadOutcome.Cancelled -> null
+    }
 
 /** Filesystem/network effects required by the Core-owned Downloads feature. */
 data class NaviampCoreDownloadServices(

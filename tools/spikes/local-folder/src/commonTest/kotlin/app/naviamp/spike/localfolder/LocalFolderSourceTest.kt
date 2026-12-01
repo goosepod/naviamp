@@ -1,8 +1,8 @@
 package app.naviamp.spike.localfolder
 
 import app.naviamp.domain.playback.BassFileCallbacks
-import app.naviamp.spike.localfolder.tags.AudioContainer
-import app.naviamp.spike.localfolder.tags.AudioTags
+import app.naviamp.audiotags.asAudioByteSource
+import app.naviamp.audiotags.readAudioFileTags
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,15 +94,21 @@ class LocalFolderSourceTest {
     @Test
     fun mappingFallsBackToFileAndFolderNames() {
         val scanned = ScannedFile(file("x", "07 Untitled.flac"), "Loose Rips/07 Untitled.flac")
-        val track = localFolderTrack("source_a", scanned, AudioTags(AudioContainer.Flac, codec = "FLAC", durationMillis = 61_600))
+        val track = localFolderTrack("source_a", scanned, readAudioFileTags(untaggedFlac(samples = 2_716_560).asAudioByteSource()))
         assertEquals("07 Untitled", track.title)
         assertEquals("Unknown Artist", track.artistName)
         assertEquals("Loose Rips", track.albumTitle)
         assertEquals(62, track.durationSeconds)
         assertNull(track.coverArtId)
-        val again = localFolderTrack("source_a", scanned, AudioTags(AudioContainer.Flac))
+        val again = localFolderTrack("source_a", scanned, null)
         assertEquals(track.id, again.id)
-        assertNotEquals(track.id, localFolderTrack("source_b", scanned, AudioTags(AudioContainer.Flac)).id)
+        assertNotEquals(track.id, localFolderTrack("source_b", scanned, null).id)
         assertTrue(track.id.value.startsWith("lf-t-"))
     }
+}
+
+/** A FLAC STREAMINFO block for 44.1 kHz stereo 16-bit audio with no tags. */
+private fun untaggedFlac(samples: Long): ByteArray {
+    val info = Bytes().zeros(10).u32be((44100L shl 12) or (1L shl 9) or (15L shl 4) or (samples shr 32)).u32be(samples and 0xFFFFFFFFL).zeros(16).build()
+    return Bytes().ascii("fLaC").u8(0x80).u24be(34).bytes(info).build()
 }

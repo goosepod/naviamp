@@ -244,7 +244,6 @@ class RadioRequestsTest {
         )
 
         assertEquals(listOf(similar), result.tracks)
-        assertNull(trackRadioLoadStatus(result))
     }
 
     @Test
@@ -255,10 +254,7 @@ class RadioRequestsTest {
         val failed = trackRadioLoadResult(seed) { throw error }
 
         assertEquals(TrackRadioLoadResult.Empty, empty)
-        assertEquals("Track radio did not return any tracks.", trackRadioLoadStatus(empty))
         assertEquals(error, assertIs<TrackRadioLoadResult.Failed>(failed).error)
-        assertEquals("radio unavailable", trackRadioLoadStatus(failed))
-        assertEquals("Loading track radio...", trackRadioLoadingStatus())
     }
 
     private fun track(

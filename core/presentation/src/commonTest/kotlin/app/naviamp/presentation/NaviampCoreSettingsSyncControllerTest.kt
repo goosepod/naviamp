@@ -27,6 +27,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
+                pickerTitle = { it.name },
                 controller = NaviampSettingsSyncController(
                     deviceId = "test",
                     state = { runtime },
@@ -56,7 +57,7 @@ class NaviampCoreSettingsSyncControllerTest {
 
         assertEquals(listOf("write:/sync", "write:/sync", "read:/sync"), port.operations)
         assertEquals(port.document, applied)
-        assertEquals("Settings imported.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Reconciled(app.naviamp.domain.settings.SettingsSyncOperationKind.Imported), store.state.value.settingsSync.status)
         assertEquals("/sync", store.state.value.settingsSync.directoryPath)
         assertTrue(store.state.value.settingsSync.autoExportEnabled)
         assertTrue(runtime.autoExportEnabled)
@@ -82,6 +83,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
+                pickerTitle = { it.name },
                 controller = NaviampSettingsSyncController(
                     deviceId = "test", state = { runtime }, saveState = { runtime = it }, nowEpochMillis = { 100L },
                     snapshot = { snapshot }, applyDocument = {},
@@ -101,7 +103,7 @@ class NaviampCoreSettingsSyncControllerTest {
         // The import resolves to the matching account (not simply the first saved connection) and,
         // because it holds credentials, the status no longer asks for a password.
         assertEquals("local-1", imported?.id)
-        assertEquals("Settings imported.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Reconciled(app.naviamp.domain.settings.SettingsSyncOperationKind.Imported), store.state.value.settingsSync.status)
     }
 
     @Test
@@ -112,6 +114,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
+                pickerTitle = { it.name },
                 controller = NaviampSettingsSyncController(
                     deviceId = "test",
                     state = { runtime },
@@ -126,12 +129,12 @@ class NaviampCoreSettingsSyncControllerTest {
 
         controller.execute(NaviampCoreCommand.SettingsSync.ChangeAutoExport(true))
         assertFalse(store.state.value.settingsSync.autoExportEnabled)
-        assertEquals("Auto-sync disabled.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.AutoExport(false), store.state.value.settingsSync.status)
 
         controller.execute(NaviampCoreCommand.SettingsSync.ExportFolder)
         assertEquals("/picked", store.state.value.settingsSync.directoryPath)
-        assertEquals("Settings exported to naviamp-settings.json.", store.state.value.settingsSync.status)
-        assertTrue(port.operations.contains("pick:Export Naviamp settings"))
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Exported("naviamp-settings.json", automatic = false), store.state.value.settingsSync.status)
+        assertTrue(port.operations.contains("pick:Export"))
     }
 
     @Test
@@ -142,6 +145,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
+                pickerTitle = { it.name },
                 controller = NaviampSettingsSyncController(
                     deviceId = "test",
                     state = { runtime },
@@ -160,7 +164,7 @@ class NaviampCoreSettingsSyncControllerTest {
         controller.localSettingsChanged()
 
         assertEquals(listOf("write:/sync"), port.operations)
-        assertEquals("Settings auto-exported to naviamp-settings.json.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Exported("naviamp-settings.json", automatic = true), store.state.value.settingsSync.status)
         assertEquals(101L, runtime.lastLocalUpdateEpochMillis)
     }
 
@@ -173,6 +177,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
+                pickerTitle = { it.name },
                 controller = NaviampSettingsSyncController(
                     deviceId = "test",
                     state = { runtime },
@@ -202,6 +207,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
+                pickerTitle = { it.name },
                 controller = NaviampSettingsSyncController(
                     deviceId = "test",
                     state = { runtime },
@@ -217,11 +223,11 @@ class NaviampCoreSettingsSyncControllerTest {
         controller.execute(NaviampCoreCommand.SettingsSync.ImportFile)
 
         assertEquals(
-            listOf("pick-file:Import Naviamp settings", "read-file:/backup/naviamp-settings.json"),
+            listOf("pick-file:Import", "read-file:/backup/naviamp-settings.json"),
             port.operations,
         )
         assertEquals(null, store.state.value.settingsSync.directoryPath)
-        assertEquals("Settings imported.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Reconciled(app.naviamp.domain.settings.SettingsSyncOperationKind.Imported), store.state.value.settingsSync.status)
     }
 
     @Test
@@ -234,6 +240,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
+                pickerTitle = { it.name },
                 controller = NaviampSettingsSyncController(
                     deviceId = "test",
                     state = { runtime },
@@ -249,7 +256,7 @@ class NaviampCoreSettingsSyncControllerTest {
         controller.execute(NaviampCoreCommand.SettingsSync.ImportFilePath("content://shared/settings"))
 
         assertEquals(listOf("read-file:content://shared/settings"), port.operations)
-        assertEquals("Settings imported.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Reconciled(app.naviamp.domain.settings.SettingsSyncOperationKind.Imported), store.state.value.settingsSync.status)
     }
 
     @Test
@@ -285,7 +292,7 @@ class NaviampCoreSettingsSyncControllerTest {
         assertEquals(listOf("write:grant:new"), port.operations)
         assertEquals("grant:new", port.configuration().directoryPath)
         assertEquals("grant:new", store.state.value.settingsSync.directoryPath)
-        assertEquals("Settings exported to naviamp-settings.json.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Exported("naviamp-settings.json", automatic = false), store.state.value.settingsSync.status)
     }
 
     @Test
@@ -308,7 +315,7 @@ class NaviampCoreSettingsSyncControllerTest {
         controller.execute(NaviampCoreCommand.SettingsSync.ChangeDirectory("grant:chosen"))
 
         assertFalse(store.state.value.settingsSync.locationNeedsReselection)
-        assertEquals("Settings sync folder selected.", store.state.value.settingsSync.status)
+        assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Location(configured = true), store.state.value.settingsSync.status)
     }
 }
 

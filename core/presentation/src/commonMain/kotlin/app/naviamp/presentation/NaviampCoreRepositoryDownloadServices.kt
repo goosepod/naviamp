@@ -35,6 +35,8 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
             return storageStats().copy(downloads = downloads)
         }
 
+        override suspend fun totalDownloadBytes(): Long? = downloadRepository.downloadedAudioBytes()
+
         override suspend fun availableDownloads(sourceId: String): List<NaviampCoreDownloadedTrack> =
             downloadRepository.downloadedTracks(sourceId).filter(isStoredDownloadAvailable).map(toCoreDownload)
                 .filter { it.sizeBytes > 0L }
