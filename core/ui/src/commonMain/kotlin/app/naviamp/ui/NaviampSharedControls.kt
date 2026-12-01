@@ -102,13 +102,14 @@ internal fun NaviampCompactSearchField(
                     innerTextField()
                 }
                 if (showClear) {
+                    val clearSearchLabel = stringResource(Res.string.misc2_clear_search)
                     Icon(
                         imageVector = NaviampIcons.Close,
                         contentDescription = null,
                         tint = colors.secondaryText,
                         modifier = Modifier
                             .size(18.dp)
-                            .semantics { contentDescription = "Clear search" }
+                            .semantics { contentDescription = clearSearchLabel }
                             .clickable(onClick = onClear),
                     )
                 }
@@ -436,11 +437,12 @@ fun SharedBottomNavigationBar(
                 .padding(vertical = 2.dp),
         ) {
             bottomRoutes.forEach { route ->
-                NaviampTooltip(route.label, colors) {
+                val routeLabel = stringResource(route.label)
+                NaviampTooltip(routeLabel, colors) {
                     IconButton(onClick = { onRouteSelected(route) }, modifier = Modifier.size(42.dp)) {
                         Icon(
                             route.icon,
-                            contentDescription = route.label,
+                            contentDescription = routeLabel,
                             tint = if (!queueSelected && route == selectedRoute) colors.primaryText else colors.mutedText,
                             modifier = Modifier.size(21.dp),
                         )

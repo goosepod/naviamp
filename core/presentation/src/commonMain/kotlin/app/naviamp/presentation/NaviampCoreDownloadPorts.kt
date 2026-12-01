@@ -68,7 +68,7 @@ data class NaviampCoreDownloadTransferResult(val refreshDownloads: Boolean)
 fun interface NaviampCoreDownloadTransferPort {
     suspend fun transfer(
         request: NaviampCoreDownloadTransferRequest,
-        onStatus: (String) -> Unit,
+        onStatus: (app.naviamp.domain.cache.DownloadProgressStatus) -> Unit,
         onJobUpdate: (DownloadJobUpdate) -> Unit,
     ): NaviampCoreDownloadTransferResult
 }

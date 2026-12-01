@@ -21,7 +21,11 @@ import app.naviamp.domain.cache.DownloadJobItemStatus
 import app.naviamp.domain.cache.DownloadJobStatus
 import app.naviamp.domain.home.HomeContent
 import app.naviamp.domain.home.HomeDate
+import app.naviamp.domain.navibeat.NavibeatMixStatus
 import app.naviamp.domain.navibeat.navibeatMixOrNull
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.now_playing_related_tab
+import app.naviamp.ui.generated.resources.now_playing_sonic_tab
 import app.naviamp.domain.media.RelatedTracksSource
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.RepeatMode
@@ -138,7 +142,7 @@ class MediaUiMappersTest {
         assertEquals("🟠 Evening", mix.playlist.title)
         assertEquals("timeofday", mix.kind)
         assertEquals("Evening mix", mix.description)
-        assertEquals("Still learning you", mix.statusLabel)
+        assertEquals(NavibeatMixStatus.StillLearning.label(), mix.statusLabel)
         val section = HomeContent(
             date = HomeDate(2026, 220, 20),
             navibeatMixes = listOf(playlist.navibeatMixOrNull()!!),
@@ -358,12 +362,13 @@ class MediaUiMappersTest {
         val ui = job.toDownloadJobUi()
 
         assertEquals("job-1", ui.id)
-        assertEquals("1 of 2", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Running, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertEquals(0.5f, ui.progress)
         assertTrue(ui.canCancel)
         assertFalse(ui.canRetry)
-        assertEquals("Downloading two", ui.activeItemLabel)
-        assertNull(ui.failedItemLabel)
+        assertEquals("two", ui.activeTrackTitle)
+        assertNull(ui.failedTrackTitle)
     }
 
     @Test
@@ -384,10 +389,11 @@ class MediaUiMappersTest {
 
         val ui = job.toDownloadJobUi()
 
-        assertEquals("Failed - 1 of 2 saved", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Failed, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertFalse(ui.canCancel)
         assertTrue(ui.canRetry)
-        assertEquals("two: Network unavailable", ui.failedItemLabel)
+        assertEquals("two" to "Network unavailable", ui.failedTrackTitle to ui.failureMessage)
     }
 
     @Test
@@ -598,7 +604,7 @@ class MediaUiMappersTest {
             ui.albumSections.map { it.releaseSection },
         )
         assertEquals("2026", ui.albumSections.first().albums.single().meta)
-        assertEquals("2 albums, EPs, and singles", ui.localLibraryLabel)
+        assertEquals(2, ui.albums.size)
         assertEquals("", ui.sourceContextLabel)
     }
 
@@ -845,7 +851,7 @@ class MediaUiMappersTest {
         assertEquals(true, sections.hasPrevious)
         assertEquals(true, sections.hasNext)
         assertEquals(false, sections.shuffleEnabled)
-        assertEquals("RELATED", sections.relatedLabels.tabLabel)
+        assertEquals(naviampLabel(Res.string.now_playing_related_tab), sections.relatedLabels.tabLabel)
     }
 
     @Test
@@ -869,8 +875,8 @@ class MediaUiMappersTest {
         assertEquals(true, sections.hasPrevious)
         assertEquals(true, sections.hasNext)
         assertEquals(false, sections.shuffleEnabled)
-        assertEquals("SONIC", sections.relatedLabels.tabLabel)
-        assertEquals("92% match", sections.related.single().meta)
+        assertEquals(naviampLabel(Res.string.now_playing_sonic_tab), sections.relatedLabels.tabLabel)
+        assertEquals(92, sections.related.single().matchPercent)
     }
 
     @Test
@@ -943,7 +949,7 @@ class MediaUiMappersTest {
             repeatMode = RepeatMode.Queue,
         )
 
-        assertEquals("RELATED", sections.relatedLabels.tabLabel)
+        assertEquals(naviampLabel(Res.string.now_playing_related_tab), sections.relatedLabels.tabLabel)
         assertEquals("", sections.related.single().meta)
     }
 

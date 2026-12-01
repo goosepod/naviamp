@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import app.naviamp.domain.network.KtorSharedHttpClient
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.settings.ApplicationUpdateChannel
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
@@ -74,9 +76,9 @@ fun NaviampApplicationUpdateEffect(
         NaviampPopupPresence()
         NaviampAlertDialog(
             onDismissRequest = { availableUpdate = null },
-            title = { Text("Naviamp Update Available") },
+            title = { Text(stringResource(Res.string.misc2_update_available_title)) },
             text = {
-                Text("${update.name} is available. You are currently running $currentVersion.")
+                Text(stringResource(Res.string.misc2_update_available_message, update.name, currentVersion))
             },
             confirmButton = {
                 TextButton(
@@ -85,12 +87,12 @@ fun NaviampApplicationUpdateEffect(
                         uriHandler.openUri(update.releaseUrl)
                     },
                 ) {
-                    Text("View Release")
+                    Text(stringResource(Res.string.misc2_view_release))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { availableUpdate = null }) {
-                    Text("Later")
+                    Text(stringResource(Res.string.misc2_later))
                 }
             },
         )

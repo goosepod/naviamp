@@ -55,7 +55,7 @@ fun planDownloadTracks(
 }
 
 suspend fun downloadTracksWithStatus(
-    label: String,
+    label: String?,
     tracks: List<Track>,
     hasProvider: Boolean,
     hasSource: Boolean,
@@ -63,7 +63,7 @@ suspend fun downloadTracksWithStatus(
     allowMobileDownloads: Boolean = true,
     deduplicateTracks: Boolean = true,
     includeCompletedCount: Boolean = true,
-    setStatus: (String) -> Unit,
+    setStatus: (DownloadProgressStatus) -> Unit,
     onJobUpdate: (DownloadJobUpdate) -> Unit = {},
     downloadTrack: suspend (Track) -> Unit,
 ): DownloadTracksResult {
@@ -76,35 +76,35 @@ suspend fun downloadTracksWithStatus(
         deduplicateTracks = deduplicateTracks,
     )
     plan.blockedReason?.let { reason ->
-        setStatus(downloadBlockedStatus(reason, label))
+        setStatus(DownloadProgressStatus.Blocked(reason, label))
         return DownloadTracksResult.Blocked(reason)
     }
 
-    setStatus(downloadStartingStatus(label))
+    setStatus(DownloadProgressStatus.Starting(label))
     onJobUpdate(DownloadJobUpdate.Started)
     var completed = 0
     return try {
         plan.tracks.forEachIndexed { index, track ->
             currentCoroutineContext().ensureActive()
             if (plan.tracks.size > 1) {
-                setStatus(downloadProgressStatus(label, index, plan.tracks.size))
+                setStatus(DownloadProgressStatus.Progress(label, index + 1, plan.tracks.size))
             }
             onJobUpdate(DownloadJobUpdate.TrackStarted(track.id.value))
             downloadTrack(track)
             completed += 1
             onJobUpdate(DownloadJobUpdate.TrackCompleted(track.id.value))
         }
-        setStatus(downloadCompletedStatus(label, if (includeCompletedCount) completed else null))
+        setStatus(DownloadProgressStatus.Completed(label, if (includeCompletedCount) completed else null))
         onJobUpdate(DownloadJobUpdate.Completed)
         DownloadTracksResult.Completed(completed)
     } catch (cancelled: CancellationException) {
         onJobUpdate(DownloadJobUpdate.Cancelled)
         throw cancelled
     } catch (error: Exception) {
-        setStatus(downloadErrorStatus(label, error))
+        setStatus(DownloadProgressStatus.Failed(label, error.message))
         onJobUpdate(DownloadJobUpdate.Failed(
             trackId = plan.tracks.getOrNull(completed)?.id?.value,
-            message = error.message ?: error::class.simpleName ?: "Download failed",
+            message = error.message,
         ))
         DownloadTracksResult.Failed(completed, error)
     }
@@ -116,12 +116,12 @@ suspend fun redownloadTracksWithStatus(
     hasSource: Boolean,
     isActiveNetworkMobileData: Boolean = false,
     allowMobileDownloads: Boolean = true,
-    setStatus: (String) -> Unit,
+    setStatus: (DownloadProgressStatus) -> Unit,
     onJobUpdate: (DownloadJobUpdate) -> Unit = {},
     replaceTrack: suspend (Track) -> Unit,
 ): DownloadTracksResult =
     downloadTracksWithStatus(
-        label = "downloads",
+        label = null,
         tracks = tracks,
         hasProvider = hasProvider,
         hasSource = hasSource,
@@ -151,7 +151,7 @@ class DownloadService<DownloadedFile, DownloadedTrack>(
         isActiveNetworkMobileData: Boolean = false,
         allowMobileDownloads: Boolean = true,
         includeCompletedCount: Boolean = true,
-        setStatus: (String) -> Unit,
+        setStatus: (DownloadProgressStatus) -> Unit,
         onJobUpdate: (DownloadJobUpdate) -> Unit = {},
     ): DownloadTracksResult {
         val activeSourceId = sourceId
@@ -187,7 +187,7 @@ class DownloadService<DownloadedFile, DownloadedTrack>(
         maxDownloadBytes: Long,
         isActiveNetworkMobileData: Boolean = false,
         allowMobileDownloads: Boolean = true,
-        setStatus: (String) -> Unit,
+        setStatus: (DownloadProgressStatus) -> Unit,
         onJobUpdate: (DownloadJobUpdate) -> Unit = {},
     ): DownloadTracksResult {
         val activeSourceId = sourceId
@@ -223,7 +223,7 @@ suspend fun <DownloadedFile, DownloadedTrack, Stats> DownloadService<DownloadedF
     isActiveNetworkMobileData: Boolean = false,
     allowMobileDownloads: Boolean = true,
     includeCompletedCount: Boolean = true,
-    setStatus: (String) -> Unit,
+    setStatus: (DownloadProgressStatus) -> Unit,
     onJobUpdate: (DownloadJobUpdate) -> Unit = {},
     shouldRefreshDownloads: (DownloadTracksResult) -> Boolean = ::shouldRefreshDownloadsAfter,
     loadStats: (suspend () -> Stats)? = null,
@@ -257,7 +257,7 @@ suspend fun <DownloadedFile, DownloadedTrack, Stats> DownloadService<DownloadedF
     maxDownloadBytes: Long,
     isActiveNetworkMobileData: Boolean = false,
     allowMobileDownloads: Boolean = true,
-    setStatus: (String) -> Unit,
+    setStatus: (DownloadProgressStatus) -> Unit,
     onJobUpdate: (DownloadJobUpdate) -> Unit = {},
     loadStats: (suspend () -> Stats)? = null,
 ): DownloadExecutionResult<Stats> {
@@ -280,46 +280,23 @@ suspend fun <DownloadedFile, DownloadedTrack, Stats> DownloadService<DownloadedF
     )
 }
 
-fun downloadBlockedStatus(reason: DownloadBlockReason, label: String): String =
-    when (reason) {
-        DownloadBlockReason.MissingConnection -> downloadConnectionRequiredStatus()
-        DownloadBlockReason.EmptyTracks -> emptyDownloadStatus(label)
-        DownloadBlockReason.MobileDataDisabled -> downloadMobileDataDisabledStatus()
-    }
-
-fun downloadConnectionRequiredStatus(): String =
-    "Connect to Navidrome before downloading."
-
-fun emptyDownloadStatus(label: String): String =
-    "$label did not return any tracks."
-
-fun downloadMobileDataDisabledStatus(): String =
-    "Downloads over mobile data are disabled."
-
-fun downloadStartingStatus(label: String): String =
-    "Downloading $label..."
-
-fun downloadProgressStatus(label: String, index: Int, total: Int): String =
-    "Downloading $label (${index + 1}/$total)..."
-
-fun downloadCompletedStatus(label: String, completed: Int? = null): String =
-    if (completed == null) {
-        "Downloaded $label."
-    } else {
-        "Downloaded $label ($completed tracks)."
-    }
+/**
+ * What a download run reports while it works; the UI words it in the selected language.
+ * [label] names the album, playlist or other collection being downloaded, as the library calls it;
+ * it is null when the run re-downloads the saved downloads themselves.
+ */
+sealed interface DownloadProgressStatus {
+    data class Blocked(val reason: DownloadBlockReason, val label: String?) : DownloadProgressStatus
+    data class Starting(val label: String?) : DownloadProgressStatus
+    /** [position] counts from 1. */
+    data class Progress(val label: String?, val position: Int, val total: Int) : DownloadProgressStatus
+    data class Completed(val label: String?, val completedTracks: Int?) : DownloadProgressStatus
+    /** [message] is the failure's own message, when it gave one. */
+    data class Failed(val label: String?, val message: String?) : DownloadProgressStatus
+}
 
 /** Shared so download outcomes can recognize the storage budget failure without parsing free text. */
 const val DownloadStorageLimitExceededMessage = "Download storage limit exceeded."
-
-fun downloadErrorStatus(label: String, error: Throwable): String =
-    error.message ?: "Could not download $label."
-
-fun downloadedTrackRemovedStatus(trackTitle: String): String =
-    "Removed $trackTitle."
-
-fun downloadRemoveErrorStatus(error: Throwable): String =
-    error.message ?: "Could not remove download."
 
 fun <T> downloadTracksForPlayback(downloads: List<T>, index: Int, track: (T) -> Track): List<Track>? =
     if (downloads.isEmpty() || index !in downloads.indices) {

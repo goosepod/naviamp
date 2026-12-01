@@ -28,6 +28,7 @@ import app.naviamp.domain.provider.ProviderCapabilities
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.provider.toMediaPage
 import app.naviamp.ui.NaviampCollectionDownloadPreviewError
+import app.naviamp.ui.NaviampDownloadsStatus
 import app.naviamp.ui.DownloadedTrackAction
 import app.naviamp.ui.DownloadedTrackActionRequest
 import app.naviamp.ui.NaviampConnectionSettingsUi
@@ -193,7 +194,7 @@ class NaviampCoreDownloadsControllerTest {
         assertEquals(8_000L, screen.offlineDashboard.audioCacheBytes)
         assertEquals(3L, screen.offlineDashboard.pendingProviderActionCount)
         assertTrue(screen.keepFavoritesDownloaded)
-        assertEquals("Downloads are up to date.", screen.status)
+        assertEquals(NaviampDownloadsStatus.UpToDate, screen.status)
 
         fixture.controller.execute(
             NaviampCoreCommand.Downloads.TrackAction(
@@ -240,7 +241,7 @@ class NaviampCoreDownloadsControllerTest {
 
         fixture.controller.execute(NaviampCoreCommand.Downloads.DeleteAll)
         assertTrue(fixture.store.state.value.shell.downloads.downloads.isEmpty())
-        assertEquals("Deleted 1 download.", fixture.store.state.value.shell.downloads.status)
+        assertEquals(NaviampDownloadsStatus.Deleted(1), fixture.store.state.value.shell.downloads.status)
     }
 
     @Test
@@ -253,7 +254,8 @@ class NaviampCoreDownloadsControllerTest {
 
         val failed = fixture.store.state.value.shell.downloads.jobs.single()
         assertTrue(failed.canRetry)
-        assertEquals("Failed - 0 of 2 saved", failed.statusLabel)
+        assertEquals(app.naviamp.domain.cache.DownloadJobStatus.Failed, failed.status)
+        assertEquals(0 to 2, failed.completedCount to failed.totalCount)
 
         fixture.controller.execute(NaviampCoreCommand.Downloads.RetryJob(failed.id))
         advanceUntilIdle()
@@ -286,13 +288,13 @@ class NaviampCoreDownloadsControllerTest {
         entered.await()
         fixture.store.updateShell { it.copy(
             connectionSettings = NaviampConnectionSettingsUi(currentSourceId = "other"),
-            downloads = it.downloads.copy(status = "new source"),
+            downloads = it.downloads.copy(status = NaviampDownloadsStatus.JobUnavailable),
         ) }
         fixture.controller.resetForSourceChange()
-        fixture.store.updateShell { it.copy(downloads = it.downloads.copy(status = "new source")) }
+        fixture.store.updateShell { it.copy(downloads = it.downloads.copy(status = NaviampDownloadsStatus.JobUnavailable)) }
         release.complete(Unit)
         advanceUntilIdle()
-        assertEquals("new source", fixture.store.state.value.shell.downloads.status)
+        assertEquals(NaviampDownloadsStatus.JobUnavailable, fixture.store.state.value.shell.downloads.status)
         assertTrue(fixture.store.state.value.shell.downloads.jobs.isEmpty())
         fixture.store.updateShell { it.copy(connectionSettings = NaviampConnectionSettingsUi(currentSourceId = "source")) }
         fixture.controller.refresh(reconcile = false)
@@ -323,7 +325,7 @@ class NaviampCoreDownloadsControllerTest {
         advanceUntilIdle()
 
         assertEquals(listOf("favorite"), fixture.keep.reconciledTracks.map { it.id.value })
-        assertEquals("Keeping Favorite tracks downloaded", fixture.transfer.requests.single().label)
+        assertEquals("Favorite tracks", fixture.transfer.requests.single().label)
         assertFalse(fixture.transfer.requests.single().manualRetention)
         assertTrue(fixture.store.state.value.shell.downloads.keepFavoritesDownloaded)
     }
@@ -340,7 +342,7 @@ class NaviampCoreDownloadsControllerTest {
         advanceUntilIdle()
 
         assertEquals(listOf("one", "two"), fixture.keep.reconciledTracks.map { it.id.value })
-        assertEquals("Keeping Road Trip downloaded", fixture.transfer.requests.single().label)
+        assertEquals("Road Trip", fixture.transfer.requests.single().label)
         assertFalse(fixture.transfer.requests.single().manualRetention)
         assertTrue(fixture.keep.policies("source").any { it.collectionId == "road-trip" })
     }
@@ -374,7 +376,7 @@ class NaviampCoreDownloadsControllerTest {
 
         assertEquals(listOf("existing", "added"), fixture.keep.reconciledTracks.map { it.id.value })
         assertEquals(listOf("existing", "added"), fixture.transfer.requests.single().tracks.map { it.id.value })
-        assertEquals("Keeping Playlist downloaded", fixture.transfer.requests.single().label)
+        assertEquals("Playlist", fixture.transfer.requests.single().label)
     }
 
     @Test
@@ -382,7 +384,7 @@ class NaviampCoreDownloadsControllerTest {
         val fixture = fixture(this, connected = false)
 
         fixture.controller.execute(NaviampCoreCommand.Downloads.Refresh)
-        assertEquals("Connect to Navidrome to use downloads.", fixture.store.state.value.shell.downloads.status)
+        assertEquals(NaviampDownloadsStatus.ConnectionRequired, fixture.store.state.value.shell.downloads.status)
 
         fixture.controller.execute(
             NaviampCoreCommand.Downloads.TrackAction(
@@ -398,7 +400,7 @@ class NaviampCoreDownloadsControllerTest {
                 ),
             ),
         )
-        assertEquals("Downloaded track is no longer available.", fixture.store.state.value.shell.downloads.status)
+        assertEquals(NaviampDownloadsStatus.TrackUnavailable, fixture.store.state.value.shell.downloads.status)
     }
 }
 
@@ -475,7 +477,7 @@ private class DownloadsTestTransfer(
 
     override suspend fun transfer(
         request: NaviampCoreDownloadTransferRequest,
-        onStatus: (String) -> Unit,
+        onStatus: (app.naviamp.domain.cache.DownloadProgressStatus) -> Unit,
         onJobUpdate: (DownloadJobUpdate) -> Unit,
     ): NaviampCoreDownloadTransferResult {
         requests += request
@@ -484,12 +486,12 @@ private class DownloadsTestTransfer(
         if (failNext) {
             failNext = false
             onJobUpdate(DownloadJobUpdate.Failed(request.tracks.first().id.value, "network"))
-            onStatus("network")
+            onStatus(app.naviamp.domain.cache.DownloadProgressStatus.Failed(request.label, "network"))
             return NaviampCoreDownloadTransferResult(false)
         }
         request.tracks.forEach { track -> onJobUpdate(DownloadJobUpdate.TrackCompleted(track.id.value)) }
         onJobUpdate(DownloadJobUpdate.Completed)
-        onStatus("Downloaded ${request.label}.")
+        onStatus(app.naviamp.domain.cache.DownloadProgressStatus.Completed(request.label, null))
         return NaviampCoreDownloadTransferResult(true)
     }
 }
@@ -525,8 +527,8 @@ private class DownloadsTestKeep(
         lastReconciledPolicy = policy
         return NaviampKeepDownloadedReconciliationApplication(
             tracksToDownload = tracks,
-            downloadLabel = "Keeping ${policy.name} downloaded",
-            status = null,
+            keepingCollection = policy.name,
+            upToDateCollection = null,
             refreshDownloads = false,
         )
     }

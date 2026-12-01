@@ -48,6 +48,9 @@ import app.naviamp.domain.settings.TrackSwipeAction
 import app.naviamp.domain.settings.PlaylistEditSwipeActions
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.withFrameNanos
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
 fun <T> applyPlaylistEditTrackAction(
@@ -127,6 +130,7 @@ fun StandardPlaylistEditorDialog(
     var errorMessage by remember(initialTracks) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val trackNumberWidth = trackNumberColumnWidth(tracks.size)
+    val updateFailedMessage = stringResource(Res.string.ui2_playlist_update_failed)
 
     fun apply(index: Int, action: TrackSwipeAction) {
         val updated = applyPlaylistEditTrackAction(tracks, index, action)
@@ -141,7 +145,7 @@ fun StandardPlaylistEditorDialog(
 
     NaviampAlertDialog(
         onDismissRequest = { if (!saving) onDismissRequest() },
-        title = { Text("Edit $playlistName") },
+        title = { Text(stringResource(Res.string.ui2_edit_playlist_title, playlistName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -149,7 +153,7 @@ fun StandardPlaylistEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("${tracks.size} tracks", color = colors.secondaryText, fontSize = 12.sp)
+                    Text(pluralStringResource(Res.plurals.tv_track_count, tracks.size, tracks.size), color = colors.secondaryText, fontSize = 12.sp)
                     TextButton(
                         enabled = undoTracks != null && !saving,
                         onClick = {
@@ -160,7 +164,7 @@ fun StandardPlaylistEditorDialog(
                             }
                         },
                     ) {
-                        Text("Undo")
+                        Text(stringResource(Res.string.queue_undo_action))
                     }
                 }
                 errorMessage?.let { message ->
@@ -202,19 +206,19 @@ fun StandardPlaylistEditorDialog(
                                     horizontalArrangement = Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    PlaylistEditIconButton(NaviampIcons.MoveToTop, "Move to top", index > 0) {
+                                    PlaylistEditIconButton(NaviampIcons.MoveToTop, stringResource(Res.string.playlist_item_move_top), index > 0) {
                                         apply(index, TrackSwipeAction.MoveToTop)
                                     }
-                                    PlaylistEditIconButton(NaviampIcons.ChevronUp, "Move up", index > 0) {
+                                    PlaylistEditIconButton(NaviampIcons.ChevronUp, stringResource(Res.string.home_settings_move_up), index > 0) {
                                         apply(index, TrackSwipeAction.MoveUp)
                                     }
-                                    PlaylistEditIconButton(NaviampIcons.ChevronDown, "Move down", index < tracks.lastIndex) {
+                                    PlaylistEditIconButton(NaviampIcons.ChevronDown, stringResource(Res.string.home_settings_move_down), index < tracks.lastIndex) {
                                         apply(index, TrackSwipeAction.MoveDown)
                                     }
-                                    PlaylistEditIconButton(NaviampIcons.MoveToBottom, "Move to bottom", index < tracks.lastIndex) {
+                                    PlaylistEditIconButton(NaviampIcons.MoveToBottom, stringResource(Res.string.playlist_item_move_bottom), index < tracks.lastIndex) {
                                         apply(index, TrackSwipeAction.MoveToBottom)
                                     }
-                                    PlaylistEditIconButton(NaviampIcons.Trash, "Remove", true) {
+                                    PlaylistEditIconButton(NaviampIcons.Trash, stringResource(Res.string.mix_remove), true) {
                                         apply(index, TrackSwipeAction.Remove)
                                     }
                                 }
@@ -236,19 +240,19 @@ fun StandardPlaylistEditorDialog(
                             onSave(tracks)
                             onDismissRequest()
                         } catch (error: Throwable) {
-                            errorMessage = error.message ?: "Could not update playlist."
+                            errorMessage = error.message ?: updateFailedMessage
                         } finally {
                             saving = false
                         }
                     }
                 },
             ) {
-                Text(if (saving) "Saving..." else "Save")
+                Text(stringResource(if (saving) Res.string.smart_playlist_saving else Res.string.common_save))
             }
         },
         dismissButton = {
             TextButton(enabled = !saving, onClick = onDismissRequest) {
-                Text("Cancel")
+                Text(stringResource(Res.string.common_cancel))
             }
         },
         containerColor = colors.controlSurface,
@@ -294,6 +298,7 @@ fun StandardPlaylistManagementList(
     val maximumAutoScrollPx = with(density) { PlaylistDragMaximumAutoScroll.toPx() }
     val rowStepPx = playlistManagementRowStepPx(density.density, density.fontScale)
     val trackNumberWidth = trackNumberColumnWidth(entries.size)
+    val updateFailedMessage = stringResource(Res.string.ui2_playlist_update_failed)
     val dragTargetIndex = draggingIndex?.let { fromIndex ->
         playlistDragTargetIndex(fromIndex, dragOffsetY, rowStepPx, entries.lastIndex)
     }
@@ -363,11 +368,11 @@ fun StandardPlaylistManagementList(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Playlist tracks", color = colors.primaryText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(stringResource(Res.string.ui2_playlist_tracks), color = colors.primaryText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PlaylistManagementActionButton(
                     colors = colors,
-                    label = "Undo",
+                    label = stringResource(Res.string.queue_undo_action),
                     enabled = undoEntries != null && !saving,
                     onClick = {
                         undoEntries?.let { previous ->
@@ -379,7 +384,7 @@ fun StandardPlaylistManagementList(
                 )
                 PlaylistManagementActionButton(
                     colors = colors,
-                    label = if (saving) "Saving..." else "Save changes",
+                    label = stringResource(if (saving) Res.string.smart_playlist_saving else Res.string.playlist_membership_apply),
                     enabled = entries.map { it.track.id } != savedTracks.map { it.id } && !saving,
                     onClick = {
                         saving = true
@@ -392,7 +397,7 @@ fun StandardPlaylistManagementList(
                                 savedTracks = requestedTracks
                                 undoEntries = null
                             } catch (error: Throwable) {
-                                errorMessage = error.message ?: "Could not update playlist."
+                                errorMessage = error.message ?: updateFailedMessage
                             } finally {
                                 saving = false
                             }
@@ -516,7 +521,7 @@ fun SmartPlaylistTrackList(
     val trackNumberWidth = trackNumberColumnWidth(tracks.size)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (isSmartPlaylist) Text(
-            "Generated tracks - edit the smart playlist rules to change this list",
+            stringResource(Res.string.ui2_smart_playlist_generated_tracks),
             color = colors.secondaryText,
             fontSize = 12.sp,
         )
@@ -579,7 +584,7 @@ private fun PlaylistManagementTrackRow(
         Text(track.meta, color = colors.mutedText, fontSize = 11.sp)
         Icon(
             NaviampTransportIcons.Menu,
-            contentDescription = "Drag to reorder",
+            contentDescription = stringResource(Res.string.ui2_drag_to_reorder),
             tint = if (isDragging) colors.primaryText else colors.secondaryText,
             modifier = Modifier
                 .size(28.dp)
@@ -678,15 +683,15 @@ private fun playlistEditSwipeVisual(
 ): TrackSwipeActionVisual? {
     if (action !in PlaylistEditSwipeActions) return null
     val (label, icon) = when (action) {
-        TrackSwipeAction.Remove -> "Remove" to NaviampIcons.Trash
-        TrackSwipeAction.MoveUp -> "Move up" to NaviampIcons.ChevronUp
-        TrackSwipeAction.MoveDown -> "Move down" to NaviampIcons.ChevronDown
-        TrackSwipeAction.MoveToTop -> "Move to top" to NaviampIcons.MoveToTop
-        TrackSwipeAction.MoveToBottom -> "Move to bottom" to NaviampIcons.MoveToBottom
+        TrackSwipeAction.Remove -> Res.string.mix_remove to NaviampIcons.Trash
+        TrackSwipeAction.MoveUp -> Res.string.home_settings_move_up to NaviampIcons.ChevronUp
+        TrackSwipeAction.MoveDown -> Res.string.home_settings_move_down to NaviampIcons.ChevronDown
+        TrackSwipeAction.MoveToTop -> Res.string.playlist_item_move_top to NaviampIcons.MoveToTop
+        TrackSwipeAction.MoveToBottom -> Res.string.playlist_item_move_bottom to NaviampIcons.MoveToBottom
         else -> return null
     }
     return TrackSwipeActionVisual(
-        label = label,
+        label = NaviampLabel.Resource(label),
         icon = icon,
         background = if (action == TrackSwipeAction.Remove) {
             androidx.compose.ui.graphics.Color(0xFF9B2C2C)

@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.settings.InterfaceLanguage
+import app.naviamp.ui.NaviampResourceLanguage
 import app.naviamp.ui.NaviampVehicleBrowseLabels
 import app.naviamp.ui.loadNaviampVehicleBrowseLabels
 import app.naviamp.ui.loadNaviampVehiclePlaybackLabels
@@ -55,17 +57,18 @@ class NaviampVehicleBrowseController internal constructor(
     private val product: StateFlow<NaviampCoreState>,
     private val bridge: NaviampCoreExternalPlaybackBridge,
     private val execute: suspend (NaviampCoreCommand) -> Unit,
-    private val labels: NaviampVehicleBrowseLabels,
+    private var labels: NaviampVehicleBrowseLabels,
     maximumItems: Int,
     private val readinessTimeoutMillis: Long = 30_000L,
     private val maximumTabs: Int = 3,
     private val collections: NaviampVehicleCollectionAccess = NaviampVehicleCollectionAccess { error("No collection access") },
     private val playbackControls: NaviampVehiclePlaybackController? = null,
     private val library: NaviampVehicleLibraryAccess? = null,
-    private val searchLabels: NaviampVehicleSearchLabels? = null,
+    private var searchLabels: NaviampVehicleSearchLabels? = null,
     private val downloads: NaviampVehicleDownloadsAccess? = null,
     artworkSource: NaviampVehicleArtworkSource? = null,
     private val connections: NaviampVehicleConnectionController? = null,
+    labelUpdates: Flow<NaviampVehicleLabelSet> = emptyFlow(),
 ) {
     private class Detail(
         val id: String,
@@ -112,6 +115,7 @@ class NaviampVehicleBrowseController internal constructor(
     val state: StateFlow<NaviampVehicleBrowseState> = mutableState.asStateFlow()
 
     init {
+        session.launch { labelUpdates.collect(::relabel) }
         connections?.let { owner -> session.launch { owner.state.collect { publish() } } }
         playbackControls?.let { controls ->
             session.launch { controls.state.collect { mutableState.value = mutableState.value.copy(playback = it) } }
@@ -137,19 +141,19 @@ class NaviampVehicleBrowseController internal constructor(
             if (connections?.recoveryNeeded == true) addAll(connectionEntries())
             if (bridge.snapshot().let { it.queue.isNotEmpty() && !it.isLive }) add(NaviampExternalMediaItem(Queue, labels.queue, "", playable = false))
             if (library?.available == true && searchLabels != null && limit >= 4)
-                add(NaviampExternalMediaItem(Search, searchLabels.title, "", playable = false))
+                add(NaviampExternalMediaItem(Search, searchLabels!!.title, "", playable = false))
             if (library?.available == true && maximumTabs < 4)
                 add(NaviampExternalMediaItem(Library, library.labels.library, "", playable = false))
             if (downloads?.available == true && limit >= 5 && maximumTabs < 5)
                 add(NaviampExternalMediaItem(Downloads, downloads.labels.downloads, "", playable = false))
             if (connections?.recoveryNeeded != true) addAll(connectionEntries())
-            addAll(bridge.browseChildren(NaviampExternalRecentTracksId))
-            addAll(bridge.browseChildren(NaviampExternalRecentAlbumsId))
+            addAll(bridge.browseCategory(NaviampExternalRecentTracksId))
+            addAll(bridge.browseCategory(NaviampExternalRecentAlbumsId))
         },
-        NaviampVehicleBrowseDestination.Playlists to bridge.browseChildren(NaviampExternalPlaylistsId),
-        NaviampVehicleBrowseDestination.Radio to bridge.browseChildren(NaviampExternalRadioId),
+        NaviampVehicleBrowseDestination.Playlists to bridge.browseCategory(NaviampExternalPlaylistsId),
+        NaviampVehicleBrowseDestination.Radio to bridge.browseCategory(NaviampExternalRadioId),
         NaviampVehicleBrowseDestination.Library to buildList {
-            if (library?.available == true && searchLabels != null && limit >= 4) add(NaviampExternalMediaItem(Search, searchLabels.title, "", playable = false))
+            if (library?.available == true && searchLabels != null && limit >= 4) add(NaviampExternalMediaItem(Search, searchLabels!!.title, "", playable = false))
             if (downloads?.available == true && limit >= 5) add(NaviampExternalMediaItem(Downloads, downloads.labels.downloads, "", playable = false))
             addAll(library?.categories().orEmpty().map { NaviampExternalMediaItem(it.id, it.title, it.subtitle, playable = false) })
         },
@@ -417,7 +421,7 @@ class NaviampVehicleBrowseController internal constructor(
                     selection?.cancel()
                     details.forEach(::cancelDetail)
                     details.clear()
-                    val detail = Detail("search:${++detailSerial}", libraryReference = NaviampVehicleLibraryReference(NaviampVehicleLibraryKind.Search, searchLabels.title))
+                    val detail = Detail("search:${++detailSerial}", libraryReference = NaviampVehicleLibraryReference(NaviampVehicleLibraryKind.Search, searchLabels!!.title))
                     details += detail
                     navigationRevision++
                     nowPlaying = false
@@ -870,6 +874,19 @@ class NaviampVehicleBrowseController internal constructor(
 
     fun dismissPlaybackAlert(id: Long) { playbackControls?.dismissAlert(id) }
 
+    /** A language change republishes every root tab, status and control without leaving the open pages. */
+    private fun relabel(next: NaviampVehicleLabelSet) {
+        if (closed) return
+        labels = next.browse
+        if (searchLabels != null) searchLabels = next.search
+        library?.relabel(next.library)
+        downloads?.relabel(next.library, next.downloads)
+        connections?.labels = next.connection
+        playbackControls?.relabel(next.playback)
+        revision++
+        publish()
+    }
+
     fun close() {
         if (closed) return
         closed = true
@@ -896,16 +913,44 @@ class NaviampVehicleBrowseController internal constructor(
     }
 }
 
+/** Every label a vehicle presentation shows, resolved together in one language. */
+internal data class NaviampVehicleLabelSet(
+    val browse: NaviampVehicleBrowseLabels,
+    val playback: app.naviamp.ui.NaviampVehiclePlaybackLabels,
+    val library: app.naviamp.ui.NaviampVehicleLibraryLabels,
+    val downloads: app.naviamp.ui.NaviampVehicleDownloadsLabels,
+    val connection: app.naviamp.ui.NaviampVehicleConnectionLabels,
+    val search: NaviampVehicleSearchLabels,
+)
+
+internal suspend fun loadNaviampVehicleLabelSet() = NaviampVehicleLabelSet(
+    browse = loadNaviampVehicleBrowseLabels(),
+    playback = loadNaviampVehiclePlaybackLabels(),
+    library = loadNaviampVehicleLibraryLabels(),
+    downloads = loadNaviampVehicleDownloadsLabels(),
+    connection = app.naviamp.ui.loadNaviampVehicleConnectionLabels(),
+    search = loadNaviampVehicleSearchLabels(),
+)
+
+/** Labels for each later language selection; the one already loaded at [initial] is skipped. */
+internal fun naviampVehicleLabelUpdates(
+    initial: InterfaceLanguage,
+    languages: Flow<InterfaceLanguage> = NaviampResourceLanguage.selected,
+    load: suspend () -> NaviampVehicleLabelSet = ::loadNaviampVehicleLabelSet,
+): Flow<NaviampVehicleLabelSet> = languages.dropWhile { it == initial }.distinctUntilChanged().map { load() }
+
 suspend fun NaviampCore.vehicleBrowseController(scope: CoroutineScope, maximumItems: Int, maximumTabs: Int, supportsSearch: Boolean = false): NaviampVehicleBrowseController {
     val bridge = externalPlaybackBridge()
-    val libraryLabels = loadNaviampVehicleLibraryLabels()
-    val controls = NaviampVehiclePlaybackController(scope, state, bridge, { execute(it) }, loadNaviampVehiclePlaybackLabels())
+    val language = NaviampResourceLanguage.selected.value
+    val labels = loadNaviampVehicleLabelSet()
+    val controls = NaviampVehiclePlaybackController(scope, state, bridge, { execute(it) }, labels.playback)
     return NaviampVehicleBrowseController(scope, state, bridge, { execute(it) },
-        loadNaviampVehicleBrowseLabels(), maximumItems, maximumTabs = maximumTabs, collections = vehicleCollections,
-        connections = NaviampVehicleConnectionController(scope, state, app.naviamp.ui.loadNaviampVehicleConnectionLabels(),
+        labels.browse, maximumItems, maximumTabs = maximumTabs, collections = vehicleCollections,
+        connections = NaviampVehicleConnectionController(scope, state, labels.connection,
             { id, reconnect -> (execute(NaviampCoreCommand.Connection.SelectSavedSource(id, reconnect)) as? NaviampCoreCommandResult.SavedSourceSelected)?.selected == true }),
         artworkSource = vehicleArtwork,
-        playbackControls = controls, library = vehicleLibrary(libraryLabels),
-        downloads = vehicleDownloads(libraryLabels, loadNaviampVehicleDownloadsLabels()),
-        searchLabels = if (supportsSearch) loadNaviampVehicleSearchLabels() else null)
+        playbackControls = controls, library = vehicleLibrary(labels.library),
+        downloads = vehicleDownloads(labels.library, labels.downloads),
+        searchLabels = if (supportsSearch) labels.search else null,
+        labelUpdates = naviampVehicleLabelUpdates(language))
 }

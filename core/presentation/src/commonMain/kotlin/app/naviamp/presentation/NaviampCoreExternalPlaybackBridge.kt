@@ -4,6 +4,8 @@ import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.ui.NaviampNowPlayingItemUi
 import app.naviamp.ui.NaviampAppShellUiState
 import app.naviamp.ui.NaviampExternalPlaybackAction
+import app.naviamp.ui.NaviampExternalBrowseLabels
+import app.naviamp.ui.loadNaviampExternalBrowseLabels
 import app.naviamp.ui.NowPlayingCurrentTrackTarget
 import app.naviamp.ui.NaviampMediaItemActionRequest
 import app.naviamp.ui.NaviampMediaItemCommand
@@ -414,6 +416,8 @@ class NaviampCoreExternalPlaybackBridge internal constructor(
     private val state: StateFlow<NaviampCoreState>,
     private val dispatch: (NaviampCoreCommand) -> Unit,
     private val progress: StateFlow<PlaybackProgress>? = null,
+    // Injected so shared tests run where Compose resources cannot load, such as Android host tests.
+    private val browseLabels: suspend (queueSize: Int) -> NaviampExternalBrowseLabels = ::loadNaviampExternalBrowseLabels,
 ) : NaviampExternalPlaybackControl {
     val snapshots: Flow<NaviampExternalPlaybackSnapshot> = (progress?.let { progressFlow ->
         state.combine(progressFlow) { currentState, currentProgress ->
@@ -544,30 +548,39 @@ class NaviampCoreExternalPlaybackBridge internal constructor(
         }
     }
 
-    fun browseChildren(parentId: String): List<NaviampExternalMediaItem> {
+    /** A native media browser's children; the root's section text follows the selected language. */
+    suspend fun browseChildren(parentId: String): List<NaviampExternalMediaItem> {
+        if (parentId != NaviampExternalMediaRootId) return browseCategory(parentId)
+        val playback = snapshot()
+        val catalog = playback.browseCatalog
+        val labels = browseLabels(playback.queue.size)
+        return buildList {
+            if (catalog.playlists.isNotEmpty()) {
+                add(section(NaviampExternalPlaylistsId, labels.playlists, labels.playlistsSubtitle))
+            }
+            if (catalog.recentTracks.isNotEmpty()) {
+                add(section(NaviampExternalRecentTracksId, labels.recentTracks, labels.recentTracksSubtitle))
+            }
+            if (catalog.internetRadio.isNotEmpty() || catalog.stations.isNotEmpty()) {
+                add(section(NaviampExternalRadioId, labels.radio, labels.radioSubtitle))
+            }
+            if (catalog.recentAlbums.isNotEmpty()) {
+                add(section(NaviampExternalRecentAlbumsId, labels.recentAlbums, labels.recentAlbumsSubtitle))
+            }
+            if (playback.queue.isNotEmpty()) {
+                add(section(NaviampExternalQueueId, labels.queue, labels.queueSubtitle))
+            }
+            if (playback.current != null) {
+                add(section(NaviampExternalNowPlayingId, labels.nowPlaying, labels.nowPlayingSubtitle, playable = true))
+            }
+        }
+    }
+
+    /** The items of one browse category. Categories hold provider content, not app text. */
+    internal fun browseCategory(parentId: String): List<NaviampExternalMediaItem> {
         val playback = snapshot()
         val catalog = playback.browseCatalog
         return when (parentId) {
-            NaviampExternalMediaRootId -> buildList {
-                if (catalog.playlists.isNotEmpty()) {
-                    add(section(NaviampExternalPlaylistsId, "Playlists", "Saved playlists"))
-                }
-                if (catalog.recentTracks.isNotEmpty()) {
-                    add(section(NaviampExternalRecentTracksId, "Recently Played", "Recent tracks"))
-                }
-                if (catalog.internetRadio.isNotEmpty() || catalog.stations.isNotEmpty()) {
-                    add(section(NaviampExternalRadioId, "Radio", "Stations"))
-                }
-                if (catalog.recentAlbums.isNotEmpty()) {
-                    add(section(NaviampExternalRecentAlbumsId, "Recent Albums", "Recently played albums"))
-                }
-                if (playback.queue.isNotEmpty()) {
-                    add(section(NaviampExternalQueueId, "Queue", "${playback.queue.size} tracks"))
-                }
-                if (playback.current != null) {
-                    add(section(NaviampExternalNowPlayingId, "Now Playing", "Current playback", playable = true))
-                }
-            }
             NaviampExternalQueueId -> playback.automotiveQueue()
             NaviampExternalRecentTracksId -> catalog.recentTracks.map(::externalTrack)
             NaviampExternalRecentAlbumsId -> catalog.recentAlbums.map(::externalAlbum)
@@ -586,7 +599,7 @@ class NaviampCoreExternalPlaybackBridge internal constructor(
             NaviampExternalPlaylistsId,
             NaviampExternalRadioId,
         )
-        return categories.flatMap(::browseChildren)
+        return categories.flatMap(::browseCategory)
             .filter { item -> item.playable }
             .filter { item ->
                 normalized.isEmpty() || listOf(item.title, item.subtitle, item.description)

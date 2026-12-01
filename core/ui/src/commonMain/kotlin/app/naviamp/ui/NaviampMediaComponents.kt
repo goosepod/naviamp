@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
@@ -180,7 +181,7 @@ fun TrackRow(
                     if (track.popular) {
                         Icon(
                             imageVector = NaviampIcons.Fire,
-                            contentDescription = "Popular track",
+                            contentDescription = stringResource(Res.string.ui2_popular_track),
                             tint = colors.primaryText,
                             modifier = Modifier.size(10.dp),
                         )
@@ -258,7 +259,7 @@ fun TrackRow(
             when (action.action) {
                 NaviampAction.PlayNext -> if (canAddToQueue) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.PlayNext)) },
                         action.enabled,
@@ -268,7 +269,7 @@ fun TrackRow(
                 }
                 NaviampAction.PlayNextTrack -> if (canAddToQueue) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.PlayNextTrack)) },
                         action.enabled,
@@ -288,7 +289,7 @@ fun TrackRow(
                 }
                 NaviampAction.PlayTrackRadioNext -> if (canStartRadio) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.PlayTrackRadioNext)) },
                         action.enabled,
@@ -298,7 +299,7 @@ fun TrackRow(
                 }
                 NaviampAction.AddTrackRadioToQueue -> if (canStartRadio) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.AddTrackRadioToQueue)) },
                         action.enabled,
@@ -308,7 +309,7 @@ fun TrackRow(
                 }
                 NaviampAction.DownloadTrack -> if (canDownload) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.Download)) },
                         action.enabled,
@@ -318,7 +319,7 @@ fun TrackRow(
                 }
                 NaviampAction.AddToQueue -> if (canAddToQueue) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.AddToQueue)) },
                         action.enabled,
@@ -328,7 +329,7 @@ fun TrackRow(
                 }
                 NaviampAction.AddToPlaylist -> if (canAddToPlaylist) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.AddToPlaylist)) },
                         action.enabled,
@@ -338,7 +339,7 @@ fun TrackRow(
                 }
                 NaviampAction.ToggleFavorite -> if (track.canToggleFavorite) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         if (track.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.ToggleFavorite)) },
                         action.enabled,
@@ -348,7 +349,7 @@ fun TrackRow(
                 }
                 NaviampAction.GoToAlbum -> if (track.hasAlbum) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.GoToAlbum)) },
                         action.enabled,
@@ -358,7 +359,7 @@ fun TrackRow(
                 }
                 NaviampAction.GoToArtist -> if (track.hasArtist) {
                     NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { dispatchTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.GoToArtist)) },
                         action.enabled,
@@ -367,7 +368,7 @@ fun TrackRow(
                     null
                 }
                 NaviampAction.TrackDetails -> NaviampRowMenuItem(
-                    action.label,
+                    action.label.resolve(),
                     action.icon,
                     { detailsOpen = true },
                     action.enabled,
@@ -447,16 +448,16 @@ private fun trackSwipeActionVisual(
         TrackSwipeAction.GoToArtist -> SharedTrackRowAction.GoToArtist.takeIf { track.hasArtist }
     } ?: return null
     val (label, icon) = when (action) {
-        TrackSwipeAction.PlayNext -> "Play next" to NaviampIcons.Queue
-        TrackSwipeAction.AddToQueue -> "Add to queue" to NaviampIcons.Queue
-        TrackSwipeAction.AddToPlaylist -> "Add to playlist" to NaviampIcons.Playlist
-        TrackSwipeAction.Download -> "Download" to NaviampIcons.Downloads
-        TrackSwipeAction.StartRadio -> "Start radio" to NaviampTransportIcons.Radio
+        TrackSwipeAction.PlayNext -> Res.string.tv_play_next to NaviampIcons.Queue
+        TrackSwipeAction.AddToQueue -> Res.string.playlist_item_add_queue to NaviampIcons.Queue
+        TrackSwipeAction.AddToPlaylist -> Res.string.action_add_to_playlist to NaviampIcons.Playlist
+        TrackSwipeAction.Download -> Res.string.ui2_download to NaviampIcons.Downloads
+        TrackSwipeAction.StartRadio -> Res.string.tv_start_radio to NaviampTransportIcons.Radio
         TrackSwipeAction.ToggleFavorite ->
-            (if (track.favoriteActive) "Unfavorite" else "Favorite") to
+            (if (track.favoriteActive) Res.string.playlist_item_unfavorite else Res.string.tv_favorite) to
                 (if (track.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart)
-        TrackSwipeAction.GoToAlbum -> "Go to album" to NaviampIcons.Album
-        TrackSwipeAction.GoToArtist -> "Go to artist" to NaviampIcons.Artist
+        TrackSwipeAction.GoToAlbum -> Res.string.playlist_item_go_album to NaviampIcons.Album
+        TrackSwipeAction.GoToArtist -> Res.string.playlist_item_go_artist to NaviampIcons.Artist
         TrackSwipeAction.None,
         TrackSwipeAction.Play,
         TrackSwipeAction.Remove,
@@ -467,7 +468,7 @@ private fun trackSwipeActionVisual(
         -> return null
     }
     return TrackSwipeActionVisual(
-        label = label,
+        label = NaviampLabel.Resource(label),
         icon = icon,
         background = Color(0xFF2E7D32),
         onTriggered = { onTrackAction(SharedTrackRowActionRequest(track, rowAction)) },
@@ -475,7 +476,8 @@ private fun trackSwipeActionVisual(
 }
 
 data class TrackSwipeActionVisual(
-    val label: String,
+    /** Resolved where the swipe background is drawn, so it follows the selected language. */
+    val label: NaviampLabel,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val background: Color,
     val onTriggered: () -> Unit,
@@ -527,9 +529,10 @@ fun SwipeActionContainer(
                     .background(action.background)
                     .padding(horizontal = 14.dp),
             ) {
+                val actionLabel = action.label.resolve()
                 if (offsetX < 0f) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                Icon(action.icon, contentDescription = action.label, tint = if (action.icon == NaviampTransportIcons.HeartFilled) NaviampColors.Dark.favorite else Color.White, modifier = Modifier.size(20.dp))
-                Text(action.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Icon(action.icon, contentDescription = actionLabel, tint = if (action.icon == NaviampTransportIcons.HeartFilled) NaviampColors.Dark.favorite else Color.White, modifier = Modifier.size(20.dp))
+                Text(actionLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 if (offsetX > 0f) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
         }
@@ -624,19 +627,19 @@ fun downloadedTrackSwipeActionVisual(
     onAction: (DownloadedTrackActionRequest) -> Unit,
 ): TrackSwipeActionVisual? = when (action) {
     TrackSwipeAction.Play -> TrackSwipeActionVisual(
-        label = "Play",
+        label = NaviampLabel.Resource(Res.string.transport_play),
         icon = NaviampTransportIcons.Play,
         background = Color(0xFF2E7D32),
         onTriggered = { onAction(DownloadedTrackActionRequest(download, DownloadedTrackAction.Select)) },
     )
     TrackSwipeAction.AddToPlaylist -> TrackSwipeActionVisual(
-        label = "Add to playlist",
+        label = NaviampLabel.Resource(Res.string.action_add_to_playlist),
         icon = NaviampIcons.Playlist,
         background = Color(0xFF315D9E),
         onTriggered = { onAction(DownloadedTrackActionRequest(download, DownloadedTrackAction.AddToPlaylist)) },
     )
     TrackSwipeAction.Remove -> TrackSwipeActionVisual(
-        label = "Remove download",
+        label = NaviampLabel.Resource(Res.string.action_remove_download),
         icon = NaviampIcons.Trash,
         background = Color(0xFF9B2C2C),
         onTriggered = { onAction(DownloadedTrackActionRequest(download, DownloadedTrackAction.Remove)) },
@@ -671,7 +674,7 @@ internal fun MixCard(
                 .padding(8.dp),
         ) {
             Text(
-                "${album.subtitle} Mix",
+                stringResource(Res.string.ui2_named_mix, album.subtitle),
                 color = colors.primaryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
@@ -698,7 +701,7 @@ internal fun HomeStationSection(
     if (stations.isEmpty()) return
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionHeader("STATIONS", colors)
+        SectionHeader(stringResource(Res.string.tv_home_stations).uppercase(), colors)
         stations.forEach { station ->
             StationRow(
                 title = station.title,
@@ -766,7 +769,7 @@ internal fun HomeSection(
                 if (stationStyle) {
                     StationRow(
                         title = item.title,
-                        subtitle = item.subtitle,
+                        subtitle = item.displaySubtitle(),
                         colors = colors,
                         onClick = { onItemSelected?.invoke(item) },
                     )
@@ -824,6 +827,7 @@ fun SharedMediaRow(
     modifier: Modifier = Modifier,
     mediaKind: SharedMediaItemKind,
 ) {
+    val subtitle = item.displaySubtitle()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -837,7 +841,7 @@ fun SharedMediaRow(
                 }
             }
             .semantics {
-                contentDescription = listOf(item.title, item.subtitle, item.meta)
+                contentDescription = listOf(item.title, subtitle, item.meta)
                     .filter(String::isNotBlank).joinToString(", ")
             }
             .padding(horizontal = 8.dp, vertical = verticalPadding),
@@ -869,7 +873,7 @@ fun SharedMediaRow(
                 if (item.favoriteActive) {
                     Icon(
                         imageVector = NaviampTransportIcons.HeartFilled,
-                        contentDescription = "Favorite",
+                        contentDescription = stringResource(Res.string.tv_favorite),
                         tint = colors.favorite,
                         modifier = Modifier.size(15.dp),
                     )
@@ -880,7 +884,7 @@ fun SharedMediaRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    item.subtitle,
+                    item.displaySubtitle(),
                     color = colors.secondaryText,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -900,7 +904,7 @@ fun SharedMediaRow(
         }
         val favoriteMenuItem = if (canToggleFavorite) {
             NaviampRowMenuItem(
-                label = if (item.favoriteActive) "Remove favorite" else "Favorite",
+                label = stringResource(if (item.favoriteActive) Res.string.action_remove_favorite else Res.string.tv_favorite),
                 icon = if (item.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                 onClick = { onFavoriteToggled?.invoke(item) },
             )
@@ -939,7 +943,7 @@ fun SharedMediaGridTile(
     val cornerRadius = resolvedMediaArtworkCornerRadius(mediaKind, tileSize, 8.dp)
     val favoriteMenuItem = if (item.canFavorite && onFavoriteToggled != null) {
         NaviampRowMenuItem(
-            label = if (item.favoriteActive) "Remove favorite" else "Favorite",
+            label = stringResource(if (item.favoriteActive) Res.string.action_remove_favorite else Res.string.tv_favorite),
             icon = if (item.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
             onClick = { onFavoriteToggled(item) },
         )
@@ -960,7 +964,7 @@ fun SharedMediaGridTile(
             if (item.favoriteActive) {
                 Icon(
                     imageVector = NaviampTransportIcons.HeartFilled,
-                    contentDescription = "Favorite",
+                    contentDescription = stringResource(Res.string.tv_favorite),
                     tint = colors.favorite,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -982,7 +986,7 @@ fun SharedMediaGridTile(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    item.subtitle,
+                    item.displaySubtitle(),
                     color = colors.secondaryText,
                     fontSize = 11.sp,
                     lineHeight = 13.sp,
@@ -1584,7 +1588,7 @@ fun SonicMixBuilderContent(
                             modifier = Modifier.weight(1f),
                         )
                         BuilderRemoveTrackButton(
-                            contentDescription = "Remove ${track.title} from selected seed tracks",
+                            contentDescription = stringResource(Res.string.ui2_remove_from_seed_tracks, track.title),
                             onClick = { onTrackRemoved(track) },
                         )
                     }
@@ -1681,11 +1685,11 @@ fun SonicMixBuilderContent(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onIncludeSeedsChanged(!builder.includeSeeds) },
+                .naviampToggleRow(checked = builder.includeSeeds, role = Role.Checkbox, onCheckedChange = onIncludeSeedsChanged),
         ) {
             Checkbox(
                 checked = builder.includeSeeds,
-                onCheckedChange = onIncludeSeedsChanged,
+                onCheckedChange = null,
             )
             Text(
                 stringResource(Res.string.mix_include_seeds),
@@ -1787,7 +1791,7 @@ private fun SonicPathTrackPicker(
                     modifier = Modifier.weight(1f),
                 )
                 BuilderRemoveTrackButton(
-                    contentDescription = "Remove ${track.title} from $title",
+                    contentDescription = stringResource(Res.string.ui2_remove_track_from, track.title, title),
                     onClick = onTrackCleared,
                 )
             }
@@ -1956,8 +1960,9 @@ private fun GenreMixGenreRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (genre.subtitle.isNotBlank()) {
-            Text(genre.subtitle, color = colors.secondaryText, fontSize = 12.sp)
+        val genreSubtitle = genre.displaySubtitle()
+        if (genreSubtitle.isNotBlank()) {
+            Text(genreSubtitle, color = colors.secondaryText, fontSize = 12.sp)
         }
     }
 }
@@ -2065,7 +2070,7 @@ fun NaviampInternetRadioContent(
             NaviampRowOverflowMenu(
                 colors = colors,
                 items = listOf(
-                    NaviampRowMenuItem("Refresh", NaviampIcons.Refresh, actions.onRefresh, enabled = !screen.refreshing),
+                    NaviampRowMenuItem(stringResource(Res.string.library_refresh), NaviampIcons.Refresh, actions.onRefresh, enabled = !screen.refreshing),
                 ),
             )
         },
@@ -2105,7 +2110,7 @@ fun InternetRadioContent(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            NaviampPageTitle("Internet Radio", colors)
+            NaviampPageTitle(stringResource(Res.string.tv_library_internet_radio), colors)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onSaveStation != null) {
                     Button(
@@ -2117,7 +2122,7 @@ fun InternetRadioContent(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp),
                     ) {
-                        Text("New station", fontSize = 12.sp)
+                        Text(stringResource(Res.string.tv_new_station), fontSize = 12.sp)
                     }
                 }
                 headerActions()
@@ -2129,7 +2134,7 @@ fun InternetRadioContent(
         ) {
             screen.status?.let { Text(it, color = colors.secondaryText, fontSize = 12.sp) }
             if (stations.isEmpty()) {
-                Text("Saved internet radio stations will appear here.", color = colors.secondaryText, fontSize = 12.sp)
+                Text(stringResource(Res.string.ui2_internet_radio_empty), color = colors.secondaryText, fontSize = 12.sp)
             }
             stations.sortedBy { it.item.title.lowercase() }.forEach { station ->
                 val stationItem = station.item
@@ -2146,7 +2151,7 @@ fun InternetRadioContent(
                     ).mapNotNull { action ->
                         when (action.action) {
                             NaviampAction.EditStation -> NaviampRowMenuItem(
-                                label = action.label,
+                                label = action.label.resolve(),
                                 icon = action.icon,
                                 onClick = {
                                     handleStationAction(StationRowActionRequest(stationItem, StationRowAction.Edit))
@@ -2154,7 +2159,7 @@ fun InternetRadioContent(
                                 enabled = action.enabled,
                             )
                             NaviampAction.DeleteStation -> NaviampRowMenuItem(
-                                label = action.label,
+                                label = action.label.resolve(),
                                 icon = action.icon,
                                 onClick = {
                                     handleStationAction(StationRowActionRequest(stationItem, StationRowAction.Delete))
@@ -2195,8 +2200,8 @@ fun InternetRadioContent(
         NaviampPopupPresence()
         NaviampAlertDialog(
             onDismissRequest = { stationBeingDeleted = null },
-            title = { Text("Delete station") },
-            text = { Text("Delete ${station.item.title}? This removes the server internet radio station.") },
+            title = { Text(stringResource(Res.string.tv_delete_station)) },
+            text = { Text(stringResource(Res.string.ui2_delete_station_message, station.item.title)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -2209,12 +2214,12 @@ fun InternetRadioContent(
                         )
                     },
                 ) {
-                    Text("Delete")
+                    Text(stringResource(Res.string.common_delete))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { stationBeingDeleted = null }) {
-                    Text("Cancel")
+                    Text(stringResource(Res.string.common_cancel))
                 }
             },
         )

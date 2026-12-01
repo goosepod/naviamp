@@ -154,7 +154,7 @@ private fun PlaylistsContent(
                 NaviampRowOverflowMenu(
                     colors = colors,
                     items = listOf(
-                        NaviampRowMenuItem("Refresh", NaviampIcons.Refresh, onRefresh, enabled = !refreshing),
+                        NaviampRowMenuItem(stringResource(Res.string.library_refresh), NaviampIcons.Refresh, onRefresh, enabled = !refreshing),
                     ),
                 )
             }
@@ -286,7 +286,7 @@ private fun PlaylistSortIconButton(
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = mode.label,
+            contentDescription = stringResource(mode.labelResource),
             tint = if (selected) colors.onAccent else colors.secondaryText,
             modifier = Modifier.size(22.dp),
         )
@@ -396,13 +396,13 @@ private fun PlaylistListRow(
             )).mapNotNull { action ->
                 when (action.action) {
                     NaviampAction.DownloadPlaylist -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { onAction(playlist.playlistDetailRequest(NaviampPlaylistDetailCommand.Download(null))) },
                         action.enabled,
                     )
                     NaviampAction.KeepPlaylistDownloaded -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         {
                             onAction(playlist.playlistDetailRequest(NaviampPlaylistDetailCommand.Download(KeepDownloadedActionValue)))
@@ -410,20 +410,20 @@ private fun PlaylistListRow(
                         action.enabled,
                     )
                     NaviampAction.AddToQueue -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { onAction(playlist.playlistDetailRequest(NaviampPlaylistDetailCommand.AddToQueue)) },
                         action.enabled,
                     )
                     NaviampAction.AddPlaylistToPlaylist -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         { onAddToPlaylist() },
                         action.enabled,
                     )
-                    NaviampAction.RenamePlaylist -> NaviampRowMenuItem(action.label, action.icon, onRename, action.enabled)
+                    NaviampAction.RenamePlaylist -> NaviampRowMenuItem(action.label.resolve(), action.icon, onRename, action.enabled)
                     NaviampAction.EditSmartPlaylist -> NaviampRowMenuItem(
-                        action.label,
+                        action.label.resolve(),
                         action.icon,
                         {
                             onAction(playlist.playlistRequest(NaviampPlaylistMediaCommand.EditSmartPlaylist))
@@ -431,8 +431,8 @@ private fun PlaylistListRow(
                         action.enabled,
                     )
                     NaviampAction.DuplicateSmartPlaylist ->
-                        NaviampRowMenuItem(action.label, action.icon, onDuplicateSmartPlaylist, action.enabled)
-                    NaviampAction.DeletePlaylist -> NaviampRowMenuItem(action.label, action.icon, onDelete, action.enabled)
+                        NaviampRowMenuItem(action.label.resolve(), action.icon, onDuplicateSmartPlaylist, action.enabled)
+                    NaviampAction.DeletePlaylist -> NaviampRowMenuItem(action.label.resolve(), action.icon, onDelete, action.enabled)
                     else -> null
                 }
             },
@@ -461,10 +461,10 @@ fun NaviampPlaylistDetailContent(
     if (detail == null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             IconButton(onClick = actions.onBack, modifier = Modifier.size(36.dp)) {
-                Icon(NaviampIcons.Back, contentDescription = "Back", tint = colors.primaryText)
+                Icon(NaviampIcons.Back, contentDescription = stringResource(Res.string.common_back), tint = colors.primaryText)
             }
             Text(
-                screen.selectedPlaylist?.title ?: "Playlist",
+                screen.selectedPlaylist?.title ?: stringResource(Res.string.tv_playlist),
                 color = colors.primaryText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -714,7 +714,7 @@ private fun PlaylistDetailContent(
                         add(NaviampDetailAction(stringResource(Res.string.playlists_play), NaviampTransportIcons.Play, onPlayPlaylist, offline.availableCount > 0))
                         add(NaviampDetailAction(stringResource(Res.string.playlists_shuffle), NaviampTransportIcons.Shuffle, onShufflePlaylist, offline.availableCount > 1))
                         add(NaviampDetailAction(stringResource(Res.string.playlists_add_to_queue), NaviampIcons.Queue, onAddPlaylistToQueue, offline.availableCount > 0))
-                        add(NaviampDetailAction("Playback profile", NaviampIcons.Settings, { playbackProfileOpen = true }, offline.availableCount > 0))
+                        add(NaviampDetailAction(stringResource(Res.string.misc2_playback_profile), NaviampIcons.Settings, { playbackProfileOpen = true }, offline.availableCount > 0))
                     } else buildList {
                         add(NaviampDetailAction(stringResource(Res.string.playlists_play), NaviampTransportIcons.Play, onPlayPlaylist, detail.tracks.isNotEmpty()))
                         add(NaviampDetailAction(stringResource(Res.string.playlists_shuffle), NaviampTransportIcons.Shuffle, onShufflePlaylist, detail.tracks.size > 1))
@@ -742,7 +742,7 @@ private fun PlaylistDetailContent(
                         }
                         add(NaviampDetailAction(stringResource(Res.string.playlists_add_to_queue), NaviampIcons.Queue, onAddPlaylistToQueue, detail.tracks.isNotEmpty()))
                         add(NaviampDetailAction(stringResource(Res.string.playlists_download), NaviampIcons.Downloads, onDownloadPlaylist, detail.tracks.isNotEmpty()))
-                        add(NaviampDetailAction("Playback profile", NaviampIcons.Settings, { playbackProfileOpen = true }, detail.tracks.isNotEmpty()))
+                        add(NaviampDetailAction(stringResource(Res.string.misc2_playback_profile), NaviampIcons.Settings, { playbackProfileOpen = true }, detail.tracks.isNotEmpty()))
                         if (!detail.playlist.isSmartPlaylist) {
                             add(NaviampDetailAction(stringResource(Res.string.playlists_add_to_playlist), NaviampIcons.Playlist, { addToPlaylistOpen = true }, detail.tracks.isNotEmpty()))
                             if (detail.playlist.canEditPlaylist) add(NaviampDetailAction(stringResource(Res.string.playlists_bulk_tools_title), NaviampIcons.Settings, { bulkToolsOpen = true }, detail.tracks.isNotEmpty()))
@@ -880,7 +880,7 @@ private fun PlaylistDetailContent(
     )
     if (playbackProfileOpen) {
         PlaybackProfileDialog(
-            title = "${detail.playlist.title} playback profile",
+            title = stringResource(Res.string.misc2_playlist_playback_profile_title, detail.playlist.title),
             initialProfile = playbackProfile,
             colors = colors,
             onDismissRequest = { playbackProfileOpen = false },

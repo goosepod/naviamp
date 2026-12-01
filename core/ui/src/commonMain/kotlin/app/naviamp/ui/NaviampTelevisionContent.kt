@@ -1003,7 +1003,7 @@ internal fun TelevisionSearch(
                 TelevisionMediaGridItem(
                     key = "artist:${artist.id}",
                     title = artist.title,
-                    subtitle = artist.subtitle,
+                    subtitle = artist.displaySubtitle(),
                     coverArtUrl = artist.coverArtUrl,
                     mediaKind = SharedMediaItemKind.Artist,
                     action = {
@@ -1611,7 +1611,7 @@ internal fun TelevisionNowPlaying(
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            nowPlaying.title,
+                            nowPlaying.displayTitle(),
                             color = colors.primaryText,
                             fontSize = 38.sp,
                             lineHeight = 43.sp,
@@ -1620,7 +1620,7 @@ internal fun TelevisionNowPlaying(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            nowPlaying.subtitle,
+                            nowPlaying.displaySubtitle(),
                             color = colors.secondaryText,
                             fontSize = 25.sp,
                             maxLines = 1,
@@ -2110,9 +2110,9 @@ private fun TelevisionQueueRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(item.subtitle, color = colors.secondaryText, fontSize = 13.sp, maxLines = 1)
+            Text(item.displaySubtitle(), color = colors.secondaryText, fontSize = 13.sp, maxLines = 1)
         }
-        if (item.meta.isNotBlank()) Text(item.meta, color = colors.mutedText, fontSize = 12.sp)
+        if (item.displayMeta().isNotBlank()) Text(item.displayMeta(), color = colors.mutedText, fontSize = 12.sp)
         label?.let {
             Text(it, color = colors.primaryText, fontSize = 11.sp, fontWeight = FontWeight.Black)
         }
@@ -2143,7 +2143,7 @@ private fun TelevisionQueueActionsDialog(
             ) {
                 Text(stringResource(Res.string.tv_queue_actions), color = colors.primaryText, fontSize = 27.sp, fontWeight = FontWeight.Black)
                 Text(item.title, color = colors.primaryText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text(item.subtitle, color = colors.secondaryText, fontSize = 16.sp)
+                Text(item.displaySubtitle(), color = colors.secondaryText, fontSize = 16.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
                     actions.forEachIndexed { index, (action, label) ->
                         TelevisionDialogAction(
@@ -2179,7 +2179,7 @@ internal fun TelevisionMiniPlayer(
         NaviampCoverArt(nowPlaying.coverArtUrl, colors, 36.dp, 6.dp, mediaKind = if (nowPlaying.isLive) SharedMediaItemKind.RadioStation else SharedMediaItemKind.Track)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                nowPlaying.title,
+                nowPlaying.displayTitle(),
                 color = colors.primaryText,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
@@ -2187,7 +2187,7 @@ internal fun TelevisionMiniPlayer(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                nowPlaying.subtitle,
+                nowPlaying.displaySubtitle(),
                 color = colors.secondaryText,
                 fontSize = 12.sp,
                 maxLines = 1,

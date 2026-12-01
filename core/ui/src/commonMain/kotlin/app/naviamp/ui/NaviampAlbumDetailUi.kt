@@ -60,6 +60,8 @@ import app.naviamp.domain.settings.DefaultSingleColorHex
 import app.naviamp.domain.settings.toggleSelectedMusicFolderId
 import app.naviamp.domain.settings.AlbumArtworkPreference
 import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
 import app.naviamp.ui.generated.resources.album_settings
 import app.naviamp.ui.generated.resources.album_settings_description
 import app.naviamp.ui.generated.resources.album_disc_number
@@ -82,10 +84,10 @@ fun NaviampAlbumDetailContent(
     if (detail == null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             IconButton(onClick = actions.onBack, modifier = Modifier.size(36.dp)) {
-                Icon(NaviampIcons.Back, contentDescription = "Back", tint = colors.primaryText)
+                Icon(NaviampIcons.Back, contentDescription = stringResource(Res.string.common_back), tint = colors.primaryText)
             }
             Text(
-                screen.selectedAlbum?.title ?: "Album",
+                screen.selectedAlbum?.title ?: stringResource(Res.string.tv_album),
                 color = colors.primaryText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -205,11 +207,11 @@ private fun AlbumDetailContent(
         modifier = Modifier.fillMaxSize(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            NaviampTooltip("Back", colors) {
+            NaviampTooltip(stringResource(Res.string.common_back), colors) {
                 IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
                     Icon(
                         NaviampIcons.Back,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(Res.string.common_back),
                         tint = colors.primaryText,
                         modifier = Modifier.size(18.dp),
                     )
@@ -262,20 +264,20 @@ private fun AlbumDetailContent(
                 NaviampResponsiveActionRow(
                     colors = colors,
                     actions = listOf(
-                        NaviampDetailAction("Play album", NaviampTransportIcons.Play, onPlayAlbum, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Shuffle album", NaviampTransportIcons.Shuffle, onShuffleAlbum, detail.tracks.size > 1),
-                        NaviampDetailAction("Start album radio", NaviampTransportIcons.Radio, onAlbumRadio, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Download album", NaviampIcons.Downloads, onAlbumDownload, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_play_album), NaviampTransportIcons.Play, onPlayAlbum, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_shuffle_album), NaviampTransportIcons.Shuffle, onShuffleAlbum, detail.tracks.size > 1),
+                        NaviampDetailAction(stringResource(Res.string.misc2_start_album_radio), NaviampTransportIcons.Radio, onAlbumRadio, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.action_download_album), NaviampIcons.Downloads, onAlbumDownload, detail.tracks.isNotEmpty()),
                         NaviampDetailAction(
                             stringResource(if (keptDownloaded) Res.string.download_stop_keeping_collection else Res.string.download_keep_collection),
                             NaviampIcons.Downloads, onKeepDownloaded, detail.tracks.isNotEmpty() || keptDownloaded,
                             selected = keptDownloaded,
                         ),
-                        NaviampDetailAction("Add album to queue", NaviampIcons.Queue, onAlbumAddToQueue, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Add album to playlist", NaviampIcons.Playlist, { addAlbumToPlaylistOpen = true }, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_add_album_to_queue), NaviampIcons.Queue, onAlbumAddToQueue, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_add_album_to_playlist), NaviampIcons.Playlist, { addAlbumToPlaylistOpen = true }, detail.tracks.isNotEmpty()),
                         NaviampDetailAction(stringResource(Res.string.album_settings), NaviampIcons.Settings, { playbackProfileOpen = true }, detail.tracks.isNotEmpty()),
                         NaviampDetailAction(
-                            if (detail.album.favoriteActive) "Remove album favorite" else "Favorite album",
+                            stringResource(if (detail.album.favoriteActive) Res.string.action_remove_album_favorite else Res.string.action_favorite_album),
                             if (detail.album.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                             onAlbumFavoriteToggled,
                             detail.album.canFavorite,
@@ -290,8 +292,8 @@ private fun AlbumDetailContent(
         }
         Text(
             listOfNotNull(
-                "${detail.tracks.size} tracks",
-                detail.totalDurationLabel.takeIf { it.isNotBlank() }?.let { "Total $it" },
+                pluralStringResource(Res.plurals.tv_track_count, detail.tracks.size, detail.tracks.size),
+                detail.totalDurationLabel.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.misc2_total_duration, it) },
             ).joinToString(" - "),
             color = colors.secondaryText,
             modifier = Modifier.fillMaxWidth(),

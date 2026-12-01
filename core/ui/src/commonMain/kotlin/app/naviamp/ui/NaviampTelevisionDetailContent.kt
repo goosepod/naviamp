@@ -173,7 +173,7 @@ internal fun TelevisionArtistDetail(
         item(key = televisionArtistHeroKey(detail.artist.id)) {
             TelevisionDetailHero(
                 title = detail.artist.title,
-                subtitle = detail.artist.subtitle,
+                subtitle = detail.artist.displaySubtitle(),
                 metadata = televisionReleaseCountLabel(detail.albums.size),
                 coverArtUrl = detail.artist.coverArtUrl,
                 fallbackCoverArtUrl = detail.artist.fallbackCoverArtUrl,
