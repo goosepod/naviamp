@@ -1,0 +1,9 @@
+#!/bin/sh
+# Naviamp's Linux entry point in the packaged app image (.deb, .rpm, release zip and Flatpak).
+# It selects a UTF-8 character type before starting the native jpackage launcher, which Java
+# needs to read and write file names containing non-ASCII characters.
+set -eu
+naviamp_bin=$(dirname "$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")")
+. "$naviamp_bin/../lib/naviamp-utf8-locale.sh"
+naviamp_use_utf8_locale
+exec "$naviamp_bin/Naviamp-jvm" "$@"

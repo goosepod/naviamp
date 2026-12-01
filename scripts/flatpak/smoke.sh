@@ -36,6 +36,22 @@ flatpak run --command=sh "$app" -c '
   test -x /app/lib/naviamp/bin/Naviamp
   test -d /app/lib/naviamp/lib/runtime
 ' > "$work/runtime-check.txt" 2>&1
+if [[ -n "${NAVIAMP_UTF8_PROBE_JDK:-}" ]]; then
+  # Run a JDK inside the installed sandbox under the C locale after the wrapper's locale
+  # selection, and require a non-ASCII file name to round-trip (#700).
+  mkdir -p "$work/utf8-probe"
+  cp -a "$NAVIAMP_UTF8_PROBE_JDK" "$work/utf8-probe/jdk"
+  cp "$root/scripts/linux-locale/Utf8FileNameProbe.java" "$work/utf8-probe/"
+  flatpak run --env=LC_ALL=C --env=LANG=C --filesystem="$work/utf8-probe" --command=sh "$app" -c '
+    set -eu
+    . /app/share/naviamp/naviamp-utf8-locale.sh
+    naviamp_use_utf8_locale
+    exec "$1/jdk/bin/java" -Dfile.encoding=UTF-8 "$1/Utf8FileNameProbe.java" "$1/files"
+  ' sh "$work/utf8-probe" > "$work/utf8-file-names.txt" 2>&1 || { cat "$work/utf8-file-names.txt"; exit 1; }
+  cat "$work/utf8-file-names.txt"
+  grep -qx 'sun.jnu.encoding=UTF-8' "$work/utf8-file-names.txt"
+  rm -rf "$work/utf8-probe"
+fi
 flatpak run "$app" > "$work/application.log" 2>&1 &
 app_pid=$!
 window=
