@@ -78,6 +78,43 @@ class NaviampStoredApplicationTest {
         } finally { driver.close() }
     }
 
+    @Test fun upgradeWithARecoveryDocumentAtCapacityStillOpensTheExistingLibrary() = runTest {
+        val document = TestRecoveryDocument()
+        val box = TestRecoveryBox()
+        val protector = StorageAeadCredentialProtector(box)
+        fun recovery() = StorageRecoveryState(document, protector, object : StorageRecoveryLock {
+            override fun lock() = Unit
+            override fun unlock() = Unit
+        })
+        val seeded = recovery()
+        val seedDriver = storedApplicationTestDriver()
+        try {
+            // A 2.12.0 installation: one saved server, written before the device identifier existed.
+            val seedApp = application(seedDriver, NaviampRecoverySettingsValueStore(seeded), seeded, protector, identity = TestValues())
+            seedApp.environment.services.settings.sync.controller.applySyncedDocument(SettingsSyncDocument(updatedAtEpochMillis = 42,
+                serverProfiles = listOf(SettingsSyncServerProfile("main", displayName = "Main", username = "user", primaryUrl = "https://fixture.invalid"))))
+            seedApp.close()
+        } finally { seedDriver.close() }
+        val before = assertNotNull(document.value)
+        document.full = true
+
+        // The tvOS host's device-only Keychain store, and the fallback onto the full document itself.
+        listOf(TestKeychain(), null).forEach { keychain ->
+            val state = recovery()
+            val values = NaviampRecoverySettingsValueStore(state)
+            val driver = storedApplicationTestDriver()
+            try {
+                val app = application(driver, values, state, protector,
+                    identity = keychain?.let(::NaviampDeviceIdentityValueStore) ?: values)
+                val exported = assertNotNull(app.environment.services.settings.sync.controller.exportCurrent().documentToWrite)
+                assertEquals(listOf("https://fixture.invalid"), exported.serverProfiles.map { it.primaryUrl })
+                assertEquals(before, document.value, "Opening must not need to grow a full recovery document")
+                keychain?.let { assertTrue(it.items.values.single().startsWith("test-")) }
+                app.close()
+            } finally { driver.close() }
+        }
+    }
+
     private val calls = mutableListOf<String>()
     @Test fun boundedImportCommitsCompleteSettingsAndStampOrLeavesEverythingUnchanged() = runTest {
         val driver = storedApplicationTestDriver()
@@ -148,8 +185,9 @@ class NaviampStoredApplicationTest {
 private class TestRecoveryDocument : StorageRecoveryDocumentPort {
     var value: String? = null
     var fail = false
+    var full = false
     override fun read() = StorageRecoveryDocument(value != null, value)
-    override fun projectedDomainBytes(encoded: String) = encoded.length.toLong()
+    override fun projectedDomainBytes(encoded: String) = if (full) Long.MAX_VALUE / 2 else encoded.length.toLong()
     override fun compareAndSet(expected: String?, replacement: String?): StorageRecoveryWriteResult {
         if (value != expected) return StorageRecoveryWriteResult.Conflict
         if (fail) return StorageRecoveryWriteResult.Failed
@@ -182,6 +220,12 @@ private fun directory(path: String) = StorageAudioDirectory(path, object : Audio
     override suspend fun writeAudioBytes(fileName: String, errorMessage: String, writeBytes: suspend (AudioByteWriter) -> Boolean): StoredAudioBytes = error("Unexpected audio write")
     override fun deleteAudioBytes(filePath: String) = error("Unexpected audio deletion")
 }, { false }, { error("Unexpected file deletion") }, { "file://$it" })
+
+private class TestKeychain : DeviceIdentityKeychain {
+    val items = mutableMapOf<String, String>()
+    override fun read(account: String) = items[account]
+    override fun write(account: String, value: String): Boolean { items[account] = value; return true }
+}
 
 private class TestValues : NaviampCoreSettingsValueStore {
     val entries = mutableMapOf<String, String>()

@@ -47,6 +47,16 @@ class NaviampProviderDeviceIdentityTest {
         assertFailsWith<IllegalArgumentException> { naviampProviderDeviceId(MemoryValues(), "naviamp android") }
     }
 
+    @Test
+    fun aStoreThatCannotBeWrittenStillYieldsAnIdentifierForThisLaunch() {
+        val full = object : NaviampCoreSettingsValueStore {
+            override fun read(key: String): String? = null
+            override fun write(key: String, value: String) = throw IllegalStateException("store is full")
+        }
+
+        assertEquals("naviamp-tvos-launch", naviampProviderDeviceId(full, "naviamp-tvos") { "launch" })
+    }
+
     private class MemoryValues(val entries: MutableMap<String, String> = mutableMapOf()) : NaviampCoreSettingsValueStore {
         override fun read(key: String): String? = entries[key]
         override fun write(key: String, value: String) {

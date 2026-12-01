@@ -10,8 +10,8 @@ import kotlin.uuid.Uuid
  * revoke a user's earlier tokens for that identifier when the user signs in again. A shared
  * constant per platform therefore made a phone and a TV signed into the same account sign each
  * other out. The identifier is random per installation, device-local, and never exported or
- * synced; the host supplies a value store that is excluded from device backup where the OS would
- * otherwise copy it to another device.
+ * synced; the host supplies a value store that stays on this device where the OS would otherwise
+ * copy settings to another device (backup, transfer, or a roaming profile).
  */
 @OptIn(ExperimentalUuidApi::class)
 fun naviampProviderDeviceId(
@@ -25,7 +25,8 @@ fun naviampProviderDeviceId(
         ?.let { return it }
     val opaque = newOpaqueId()
     require(opaque.isNotEmpty() && opaque.isValidProviderDeviceIdPart()) { "Invalid provider device identifier." }
-    return "$platformPrefix-$opaque".also { values.write(KeyProviderDeviceId, it) }
+    // A failed write must never block startup; the identifier then lasts for this launch only.
+    return "$platformPrefix-$opaque".also { id -> runCatching { values.write(KeyProviderDeviceId, id) } }
 }
 
 private fun String.isValidProviderDeviceIdPart(): Boolean =

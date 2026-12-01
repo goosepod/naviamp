@@ -29,7 +29,9 @@ class NaviampTvosApplication(
     document: StorageRecoveryDocumentPort,
     secretBox: StorageSecretBox,
     lock: StorageRecoveryLock,
+    deviceIdentityKeychain: DeviceIdentityKeychain,
 ) {
+    private val deviceIdentityValueStore = NaviampDeviceIdentityValueStore(deviceIdentityKeychain)
     private var driver: SqlDriver? = null
     private var playbackEngine: CoreBassPlaybackEngine? = null
     private var contentViewController: UIViewController? = null
@@ -60,6 +62,7 @@ class NaviampTvosApplication(
                 downloadLocations = emptyList(), audioCacheLocations = emptyList(),
                 selectedDownloadLocationId = null, selectedAudioCacheLocationId = null,
                 onAsyncFailure = { _, cause -> onFailure(cause) },
+                deviceIdentityValueStore = deviceIdentityValueStore,
             )
         },
         closeNative = {

@@ -1,5 +1,6 @@
 package app.naviamp.desktop.settings
 
+import app.naviamp.presentation.naviampProviderDeviceId
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.readText
@@ -7,6 +8,7 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class DesktopCoreSettingsValueStoreTest {
@@ -88,5 +90,56 @@ class DesktopCoreSettingsValueStoreTest {
             Path.of("/tmp/config/naviamp-development"),
             desktopSettingsDirectory(home, "linux", null, "/tmp/config", development = true),
         )
+    }
+
+    @Test
+    fun deviceIdentityLivesOutsideTheRoamingSettingsDirectory() {
+        val windowsHome = Path.of("C:/Users/tester")
+        val roaming = "C:/Users/tester/AppData/Roaming"
+        val local = "C:/Users/tester/AppData/Local"
+        assertEquals(
+            Path.of(local).resolve("Naviamp"),
+            desktopDeviceIdentityDirectory(windowsHome, "windows 11", local, null, development = false),
+        )
+        assertEquals(
+            windowsHome.resolve("AppData/Local/Naviamp Development"),
+            desktopDeviceIdentityDirectory(windowsHome, "windows 11", null, null, development = true),
+        )
+        assertNotEquals(
+            desktopSettingsDirectory(windowsHome, "windows 11", roaming, null, development = false),
+            desktopDeviceIdentityDirectory(windowsHome, "windows 11", local, null, development = false),
+        )
+
+        val linuxHome = Path.of("/home/tester")
+        assertEquals(
+            linuxHome.resolve(".local/state/naviamp"),
+            desktopDeviceIdentityDirectory(linuxHome, "linux", null, null, development = false),
+        )
+        assertEquals(
+            Path.of("/tmp/state/naviamp-development"),
+            desktopDeviceIdentityDirectory(linuxHome, "linux", null, "/tmp/state", development = true),
+        )
+    }
+
+    @Test
+    fun copyingRoamingSettingsToASecondPcLeavesEachWithItsOwnIdentifierAcrossRelaunches() {
+        val firstPc = Files.createTempDirectory("naviamp-first-pc")
+        val secondPc = Files.createTempDirectory("naviamp-second-pc")
+        fun launch(pc: Path) = naviampProviderDeviceId(
+            DesktopCoreSettingsValueStore(pc.resolve("Local/Naviamp/device-identity.json")),
+            "naviamp-desktop",
+        )
+        val firstId = launch(firstPc)
+        DesktopCoreSettingsValueStore(firstPc.resolve("Roaming/Naviamp/settings.json")).write("naviamp.interface", "{}")
+
+        // The roaming profile carries settings.json to the second PC; the local directory stays behind.
+        Files.createDirectories(secondPc.resolve("Roaming/Naviamp"))
+        Files.copy(firstPc.resolve("Roaming/Naviamp/settings.json"), secondPc.resolve("Roaming/Naviamp/settings.json"))
+        val secondId = launch(secondPc)
+
+        assertNotEquals(firstId, secondId)
+        assertEquals(firstId, launch(firstPc))
+        assertEquals(secondId, launch(secondPc))
+        assertFalse(firstPc.resolve("Roaming/Naviamp/settings.json").readText().contains(firstId))
     }
 }
