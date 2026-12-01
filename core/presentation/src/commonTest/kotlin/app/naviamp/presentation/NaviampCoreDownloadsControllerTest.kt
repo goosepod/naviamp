@@ -33,6 +33,7 @@ import app.naviamp.ui.DownloadedTrackAction
 import app.naviamp.ui.DownloadedTrackActionRequest
 import app.naviamp.ui.NaviampConnectionSettingsUi
 import app.naviamp.ui.NaviampPlaylistChoiceUi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -529,6 +530,22 @@ class NaviampCoreDownloadsControllerTest {
     }
 
     @Test
+    fun aStorageLimitStopRefreshesTotalsBeforeCachingArtworkForSavedTracksOnly() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.transfer.storageLimitAfter = 1
+        val artwork = CompletableDeferred<Unit>()
+        fixture.transfer.beforeArtwork = { artwork.await() }
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("a"), downloadTrack("b"), downloadTrack("c"))) {}
+        advanceUntilIdle()
+
+        assertEquals(usedBytes + savedTrackBytes, fixture.store.state.value.shell.downloads.downloadBytes)
+        assertEquals(listOf("a"), fixture.transfer.artworkTracks.map { it.id.value })
+        artwork.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
     fun keepingAPlaylistThatDoesNotFitOffersNoPartialCopyAndKeepsNothing() = runTest {
         val fixture = fixture(this, initialFavoritesPolicy = false)
         fixture.setBudget(usedBytes + assumedTrackBytes)
@@ -714,6 +731,7 @@ class NaviampCoreDownloadsControllerTest {
 
 /** What the test storage already holds, and what one test track is assumed to need at Original quality. */
 private const val usedBytes = 3_000L
+private const val savedTrackBytes = 500L
 private const val assumedTrackBytes = 180L * app.naviamp.domain.cache.UnknownOriginalBitrateKbps * 125
 
 private fun DownloadsFixture.setBudget(maxBytes: Long) = store.updateShell { shell ->
@@ -799,6 +817,13 @@ private class DownloadsTestTransfer(
     /** When set, the storage limit stops each job after this many saved tracks. */
     var storageLimitAfter: Int? = null
     var beforeTransfer: suspend () -> Unit = {}
+    var beforeArtwork: suspend () -> Unit = {}
+    val artworkTracks = mutableListOf<Track>()
+
+    override suspend fun cacheArtwork(request: NaviampCoreDownloadTransferRequest, savedTracks: List<Track>) {
+        artworkTracks += savedTracks
+        beforeArtwork()
+    }
 
     override suspend fun transfer(
         request: NaviampCoreDownloadTransferRequest,
@@ -815,7 +840,10 @@ private class DownloadsTestTransfer(
             return NaviampCoreDownloadTransferResult(false)
         }
         storageLimitAfter?.let { saved ->
-            request.tracks.take(saved).forEach { track -> onJobUpdate(DownloadJobUpdate.TrackCompleted(track.id.value)) }
+            request.tracks.take(saved).forEach { track ->
+                storage.downloads += NaviampCoreDownloadedTrack("file-${track.id.value}", track, savedTrackBytes, "MP3")
+                onJobUpdate(DownloadJobUpdate.TrackCompleted(track.id.value))
+            }
             onJobUpdate(DownloadJobUpdate.Failed(request.tracks[saved].id.value, app.naviamp.domain.cache.DownloadStorageLimitExceededMessage))
             return NaviampCoreDownloadTransferResult(saved > 0)
         }

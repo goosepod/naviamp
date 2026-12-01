@@ -465,26 +465,34 @@ class NaviampCoreDownloadsController(
         publishJobs()
         val running = scope.launch {
             try {
+                val request = NaviampCoreDownloadTransferRequest(
+                    label = label,
+                    tracks = tracks,
+                    sourceId = activeSourceId,
+                    provider = activeProvider,
+                    quality = quality,
+                    maxDownloadBytes = stateStore.state.value.shell.cache.settings.maxDownloadBytes,
+                    replaceExisting = replaceExisting,
+                    allowMobileDownloads = playbackSettings.allowMobileDownloads,
+                    isActiveNetworkMobileData = isMobile,
+                    includeCompletedCount = includeCompletedCount,
+                    manualRetention = manualRetention,
+                )
+                val savedTrackIds = mutableSetOf<String>()
                 val result = transfer.transfer(
-                    request = NaviampCoreDownloadTransferRequest(
-                        label = label,
-                        tracks = tracks,
-                        sourceId = activeSourceId,
-                        provider = activeProvider,
-                        quality = quality,
-                        maxDownloadBytes = stateStore.state.value.shell.cache.settings.maxDownloadBytes,
-                        replaceExisting = replaceExisting,
-                        allowMobileDownloads = playbackSettings.allowMobileDownloads,
-                        isActiveNetworkMobileData = isMobile,
-                        includeCompletedCount = includeCompletedCount,
-                        manualRetention = manualRetention,
-                    ),
+                    request = request,
                     onStatus = { message ->
                         if (currentSourceId() == activeSourceId) publishStatus(NaviampDownloadsStatus.Run(message))
                     },
-                    onJobUpdate = { update -> jobController.update(job.id, update) },
+                    onJobUpdate = { update ->
+                        if (update is DownloadJobUpdate.TrackCompleted) savedTrackIds += update.trackId
+                        jobController.update(job.id, update)
+                    },
                 )
                 if (result.refreshDownloads && currentSourceId() == activeSourceId) loadSnapshot(activeSourceId)
+                // Artwork comes after the refresh so the Downloads totals never wait on cover fetches.
+                val savedTracks = tracks.filter { it.id.value in savedTrackIds }.distinctBy(Track::id)
+                if (savedTracks.isNotEmpty()) transfer.cacheArtwork(request, savedTracks)
             } catch (cause: Throwable) {
                 if (cause is kotlinx.coroutines.CancellationException) throw cause
                 jobController.update(job.id, DownloadJobUpdate.Failed(null, cause.message))
