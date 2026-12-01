@@ -109,7 +109,13 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
         val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
         fun awaitCodeFlag(expected: String, stage: String) {
             val deadline = SystemClock.elapsedRealtime() + 30_000
+            var nextRefresh = SystemClock.elapsedRealtime() + 5_000
             while (SystemClock.elapsedRealtime() < deadline) {
+                // Core refreshes discovery periodically; do the same so one slow resolve is retried.
+                if (SystemClock.elapsedRealtime() >= nextRefresh) {
+                    discovery.refresh()
+                    nextRefresh = SystemClock.elapsedRealtime() + 5_000
+                }
                 val service = resolved.poll(1, TimeUnit.SECONDS) ?: continue
                 if (service.serviceName == serviceName && service.textAttributes["code"] == expected) return
             }
@@ -143,7 +149,59 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
     }
 
     @Test
+    fun aBusyNativeResolverKeepsTheServiceQueuedAndRetriesIt() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        // Android still holds an abandoned resolve: the first attempt is refused as already active.
+        val discovery = AndroidNaviampConnectDiscoveryEffect(context, resolveTimeoutMillis = 10_000, busyRetryMillis = 200,
+            nativeResolver = { service, listener ->
+                if (attempts.incrementAndGet() == 1) {
+                    listener.onResolveFailed(service, android.net.nsd.NsdManager.FAILURE_ALREADY_ACTIVE)
+                } else {
+                    listener.onServiceResolved(NsdServiceInfo().apply {
+                        serviceName = service.serviceName
+                        serviceType = service.serviceType
+                        port = 42_430
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            hostAddresses = listOf(InetAddress.getByName("192.0.2.20"))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            host = InetAddress.getByName("192.0.2.20")
+                        }
+                    })
+                }
+            })
+        val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
+        try {
+            assertEquals(NaviampConnectDiscoveryStartResult.Started, discovery.start(object : NaviampConnectDiscoveryListener {
+                override fun onServiceResolved(service: NaviampConnectResolvedService) { resolved += service }
+                override fun onServiceLost(serviceName: String) = Unit
+                override fun onDiscoveryFailed(message: String) = Unit
+            }))
+            discovery.deliverServiceFound(NsdServiceInfo().apply {
+                serviceName = "Naviamp Busy Test"
+                serviceType = "_naviamp-connect._tcp."
+            })
+            val deadline = SystemClock.elapsedRealtime() + 10_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val service = resolved.poll(1, TimeUnit.SECONDS) ?: continue
+                if (service.serviceName == "Naviamp Busy Test") {
+                    assertEquals(2, attempts.get(), "Retried once after the busy slot")
+                    return
+                }
+            }
+            fail("A service refused by a busy native resolver was dropped (attempts=${attempts.get()})")
+        } finally {
+            discovery.stop()
+        }
+    }
+
+    @Test
     fun aVanishedServiceDoesNotBlockLaterResolutions() {
+        // Only API 34+ can cancel a pending resolve. Before that Android holds it until it ends, so
+        // later services wait in the queue (covered by the busy-resolver test above); a real vanished
+        // resolve here would also hold the slot for every later test in this process.
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 34)
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val advertising = AndroidNaviampConnectAdvertisingEffect(context)
         val discovery = AndroidNaviampConnectDiscoveryEffect(context, resolveTimeoutMillis = 2_000)

@@ -1967,6 +1967,30 @@ class NaviampCoreConnectControllerTest {
     }
 
     @Test
+    fun aLaunchWithoutUiStaysUndiscoverableUntilItIsInUse() = runTest {
+        val network = ConnectTestNetwork()
+        // A playback service starts the app with no Activity, so nothing reports the foreground.
+        val tv = connectPeer("tv", "phone", network, configure = { services ->
+            playbackTargetOnly(services).copy(initiallyForeground = false)
+        })
+        try {
+            runCurrent()
+            assertNull(network.advertisement("tv"), "A trusted, idle device launched without UI does not advertise")
+
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Playing)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Playing puts it in use")
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Paused)
+            runCurrent()
+            assertNull(network.advertisement("tv"))
+
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Its UI starting puts it in use")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
     fun returningToTheForegroundRegistersTheSamePresenceAgain() = runTest {
         val network = ConnectTestNetwork()
         val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)

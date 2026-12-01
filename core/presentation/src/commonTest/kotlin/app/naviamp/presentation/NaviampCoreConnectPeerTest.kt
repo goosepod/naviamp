@@ -341,6 +341,36 @@ class NaviampCoreConnectPeerTest {
     }
 
     @Test
+    fun forgettingADeviceMidReconnectCancelsTheReconnect() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network)
+        try {
+            runCurrent()
+            // The TV stops answering, so the phone's reconnect waits in its handshake.
+            network.silenced += "tv"
+            val trusted = phone.state.value.shell.connect.trustedDevices.single()
+            phone.actions.shell.connectActions!!.onTrustedDeviceSelected(trusted)
+            runCurrent()
+            assertEquals(NaviampConnectPlaybackDestinationUiStatus.Connecting, phone.state.value.shell.connect.playbackDestinationStatus)
+
+            phone.actions.shell.connectActions!!.onForgetTrustedDevice(trusted.deviceId)
+            runCurrent()
+            assertEquals(NaviampConnectPlaybackDestinationUiStatus.Local, phone.state.value.shell.connect.playbackDestinationStatus,
+                "The reconnect is cancelled at once")
+            network.silenced -= "tv"
+            advanceTimeBy(60_000)
+            runCurrent()
+
+            val connect = phone.state.value.shell.connect
+            assertTrue(connect.trustedDevices.isEmpty(), "The forgotten device is not saved again")
+            assertNull(connect.connectedTargetName, "Nothing took control")
+            assertNull(connect.selectedPlaybackDeviceId)
+            assertNull(tv.state.value.shell.connect.connectedControllerName)
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
     fun forgettingOnThePhoneRemovesItFromTheTv() = runTest {
         val network = ConnectTestNetwork()
         val phoneSecrets = mutableMapOf<String, ByteArray>()
@@ -693,6 +723,9 @@ internal class ConnectTestNetwork {
      */
     val deferredResolution = mutableSetOf<String>()
 
+    /// Addresses resolved before a peer's own, where nothing answers (stale DHCP leases).
+    val deadAddressesFirst = mutableMapOf<String, List<String>>()
+
     /** Withdraws [id]'s advertisement while it keeps listening, as when DNS-SD stops seeing a device. */
     fun hide(id: String) {
         advertisements.remove(id)?.let { service ->
@@ -724,6 +757,7 @@ internal class ConnectTestNetwork {
             connectCount++
             connectedPorts += port
             if (port in closedPorts) throw IllegalStateException("Connection refused on port $port")
+            if (host !in listeners) throw IllegalStateException("Nothing answers at $host")
             val outgoing = Channel<ByteArray>(Channel.UNLIMITED)
             val incoming = Channel<ByteArray>(Channel.UNLIMITED)
             fun endpoint(remote: String, reads: Channel<ByteArray>, writes: Channel<ByteArray>, silent: () -> Boolean = { false },
@@ -776,7 +810,7 @@ internal class ConnectTestNetwork {
     }
     private fun resolved(id: String, service: NaviampConnectRegistrationService) = NaviampConnectResolvedService(
         serviceName = service.serviceName,
-        addresses = listOf(id), port = service.port,
+        addresses = deadAddressesFirst[id].orEmpty() + id, port = service.port,
         textAttributes = if (id !in withoutPresence) service.textAttributes else service.textAttributes.mapValues { (key, value) ->
             if (key != "caps") value else value.split(',').filter { it != "presence" }.joinToString(",")
         },

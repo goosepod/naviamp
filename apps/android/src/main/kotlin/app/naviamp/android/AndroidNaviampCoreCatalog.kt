@@ -250,6 +250,9 @@ class AndroidNaviampCoreCatalog private constructor(
                 newLinkSecret = { app.naviamp.domain.connect.naviampConnectLinkSecret(ByteArray(16).also(secureRandom::nextBytes)) },
                 nowEpochMillis = clock::nowEpochMillis,
                 pairingListenPort = if (connectDebugHost == null) app.naviamp.domain.connect.NaviampConnectDefaultListenPort else AndroidEmulatorPairingPort,
+                // Android lifecycle: the playback service can create Core before any Activity
+                // starts; MainActivity.onStart reports the foreground.
+                initiallyForeground = false,
             )
             return AndroidNaviampCoreCatalog(
                 environment = NaviampCoreEnvironment(

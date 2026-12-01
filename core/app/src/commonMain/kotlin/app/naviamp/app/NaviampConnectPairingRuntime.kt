@@ -805,20 +805,60 @@ suspend fun refuseNaviampConnectScannedOffer(
     return reject(connection, NaviampConnectErrorCode.PairingExpired)
 }
 
-/** Tells a controller this device does not trust it, so it can ask to connect again, then closes. */
+/**
+ * Tells a controller this device does not trust it, so it can ask to connect again, then closes.
+ * The refusal is signed with this device's identity over the controller's fresh nonce, so only the
+ * device the controller trusted can make it stop retrying.
+ */
 suspend fun refuseNaviampConnectUntrustedResume(
     connection: NaviampConnectTransportConnection,
     protocolVersion: Int,
+    hello: app.naviamp.domain.connect.NaviampConnectResumeHello,
+    identityEffect: NaviampConnectDeviceIdentityEffect,
 ) {
     runCatching {
+        val version = protocolVersion.coerceAtLeast(1)
+        val identity = identityEffect.loadOrCreate().asPublicIdentity()
+        val payload = naviampConnectResumeRefusalPayload(version, hello.controllerNonce, hello.device.deviceId, identity)
         connection.sendPlaintext(NaviampConnectEnvelope(
-            protocolVersion = protocolVersion.coerceAtLeast(1),
+            protocolVersion = version,
             sequence = 0,
-            message = app.naviamp.domain.connect.NaviampConnectErrorMessage(
-                NaviampConnectErrorCode.NotTrusted,
-                "This device does not trust the controller.",
+            message = app.naviamp.domain.connect.NaviampConnectResumeRefusal(
+                controllerNonce = hello.controllerNonce,
+                identity = identity,
+                signatureBase64 = identityEffect.signBase64(payload),
             ),
         ))
     }
     connection.close()
+}
+
+/** True only for a refusal the saved target identity signed over this controller's nonce. */
+internal fun NaviampConnectIdentityVerifier.verifiesResumeRefusal(
+    refusal: app.naviamp.domain.connect.NaviampConnectResumeRefusal,
+    protocolVersion: Int,
+    controllerNonce: String,
+    controllerDeviceId: String,
+    trust: app.naviamp.domain.connect.NaviampConnectTrustRecord,
+): Boolean {
+    if (refusal.controllerNonce != controllerNonce ||
+        refusal.identity.deviceId != trust.peerDevice.deviceId ||
+        refusal.identity.identityFingerprint != trust.identityFingerprint ||
+        refusal.identity.publicKeyBase64 != trust.publicKeyBase64 ||
+        fingerprint(refusal.identity.publicKeyBase64) != trust.identityFingerprint
+    ) {
+        return false
+    }
+    val signature = runCatching { Base64.decode(refusal.signatureBase64) }.getOrNull() ?: return false
+    return try {
+        verify(
+            refusal.identity.publicKeyBase64,
+            naviampConnectResumeRefusalPayload(protocolVersion, controllerNonce, controllerDeviceId, refusal.identity),
+            signature,
+        )
+    } catch (_: Exception) {
+        false
+    } finally {
+        signature.fill(0)
+    }
 }

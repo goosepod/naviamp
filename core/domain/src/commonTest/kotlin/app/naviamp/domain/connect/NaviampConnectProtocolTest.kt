@@ -420,6 +420,22 @@ class NaviampConnectProtocolTest {
     }
 
     @Test
+    fun aResumeRefusalRoundTrips() {
+        val refusal = NaviampConnectEnvelope(
+            1,
+            sequence = 0,
+            message = NaviampConnectResumeRefusal(
+                controllerNonce = "nonce",
+                identity = NaviampConnectPublicIdentity("tv", "tv-fingerprint", "tv-key"),
+                signatureBase64 = "c2lnbmF0dXJl",
+            ),
+        )
+        val encoded = NaviampConnectWireCodec.encode(refusal)
+        assertTrue(encoded.contains("\"resume_refused\""), encoded)
+        assertEquals(refusal, NaviampConnectWireCodec.decode(encoded))
+    }
+
+    @Test
     fun anOlderDecoderIgnoresPurpose() {
         // An older build lacks `purpose`, so it reads a presence resume as a control resume. This is
         // why a controller must only send a purpose to a target that advertises the capability.

@@ -1217,6 +1217,7 @@ internal class FakeCorePlaybackEffects : NaviampCorePlaybackEffectPort {
     var startOrRestoreCount = 0
     var resumeCount = 0
     var pauseCount = 0
+    var stopCount = 0
     var observer: NaviampCorePlaybackObserver? = null
     override fun attach(observer: NaviampCorePlaybackObserver) {
         this.observer = observer
@@ -1234,7 +1235,7 @@ internal class FakeCorePlaybackEffects : NaviampCorePlaybackEffectPort {
     override fun setVolume(percent: Int) {
         volumes += percent
     }
-    override fun stop() = Unit
+    override fun stop() { stopCount += 1 }
     override fun applyQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) {
         appliedQueues += queue
     }

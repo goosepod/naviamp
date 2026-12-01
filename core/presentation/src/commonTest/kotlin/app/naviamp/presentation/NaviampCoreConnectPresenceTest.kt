@@ -110,6 +110,33 @@ class NaviampCoreConnectPresenceTest {
     }
 
     @Test
+    fun anUndiscoveredPeerIsAskedAtEachSavedAddress() = runTest {
+        val network = ConnectTestNetwork()
+        // The TV's first saved address now belongs to nothing.
+        network.deadAddressesFirst["tv"] = listOf("old-lease")
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = tvConfig())
+        try {
+            runCurrent()
+            phone.connectActions.onTrustedDeviceSelected(phone.trusted("tv"))
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            network.hide("tv")
+
+            phone.connectActions.onPresenceWatchChanged("devices", true)
+            runCurrent()
+            advanceTimeBy(PresenceGrace)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence,
+                "The second saved address answers")
+            assertTrue(phone.pickerRow("tv").enabled)
+            phone.assertStaysLocal()
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
     fun aPeerWithoutAnyKnownEndpointStaysUnknownAndPickableWithoutAConnection() = runTest {
         val network = ConnectTestNetwork()
         val phone = connectPeer("phone", "tv", network)

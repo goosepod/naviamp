@@ -257,6 +257,24 @@ data class NaviampConnectPresenceStatus(
     }
 }
 
+/**
+ * A target that has no trust for a resuming controller says so (#716), signed with its durable
+ * identity over the controller's fresh nonce, so the controller can tell its saved device refused
+ * from another device that now answers at the same address.
+ */
+@Serializable
+@SerialName("resume_refused")
+data class NaviampConnectResumeRefusal(
+    val controllerNonce: String,
+    val identity: NaviampConnectPublicIdentity,
+    val signatureBase64: String,
+) : NaviampConnectMessage {
+    init {
+        require(controllerNonce.isNotBlank() && controllerNonce.length <= 120) { "A refusal echoes the controller nonce." }
+        require(signatureBase64.isNotBlank() && signatureBase64.length <= 1_024) { "A refusal requires a signature." }
+    }
+}
+
 /** Acknowledges that a target removed the controller's trust after a forget resume. */
 @Serializable
 @SerialName("forget_complete")

@@ -17,11 +17,27 @@ import app.naviamp.domain.connect.NaviampConnectServiceType
 class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal constructor(
     context: Context,
     private val resolveTimeoutMillis: Long,
+    private val busyRetryMillis: Long = ResolverBusyRetryMillis,
+    nativeResolver: NativeResolver? = null,
 ) : NaviampConnectDiscoveryEffect {
     constructor(context: Context) : this(context, ResolveTimeoutMillis)
 
+    /** The one native resolve call, replaceable so a test can make the native slot busy. */
+    internal fun interface NativeResolver {
+        fun resolve(service: NsdServiceInfo, listener: NsdManager.ResolveListener)
+    }
+
     private val nsdManager = context.applicationContext.getSystemService(NsdManager::class.java)
+    @Suppress("DEPRECATION")
+    private val resolver = nativeResolver ?: NativeResolver { service, listener -> nsdManager.resolveService(service, listener) }
     private val watchdogs = Handler(Looper.getMainLooper())
+    private val busyRetry = Runnable { synchronized(this) { busyRetryPending = false; resolveNextLocked() } }
+    private var busyRetryPending = false
+    /**
+     * Resolves this adapter abandoned that Android may still hold. Before API 34 there is no way
+     * to cancel one, and Android refuses any other resolve until it calls back.
+     */
+    private val abandonedResolutions = mutableSetOf<NativeResolution>()
     private val pendingResolutions = ArrayDeque<NsdServiceInfo>()
     /** Services the current browse found and has not lost; a refresh resolves each of them again. */
     private val foundServices = LinkedHashMap<String, NsdServiceInfo>()
@@ -66,12 +82,23 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
      * One native resolve. A legacy resolve of a service that has left the network can stay pending
      * with no callback, so a watchdog abandons it; a callback from an abandoned resolve is ignored.
      */
-    private inner class NativeResolution(val request: NativeDiscovery) : NsdManager.ResolveListener {
+    private inner class NativeResolution(val request: NativeDiscovery, val service: NsdServiceInfo) : NsdManager.ResolveListener {
         val watchdog = Runnable { abandon(this) }
 
         override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
             synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
+                if (abandonedResolutions.remove(this)) {
+                    // The abandoned resolve has ended natively: the slot is free again.
+                    resolveNextLocked()
+                    return
+                }
                 if (activeResolution !== this) return
+                if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE) {
+                    // Android still holds an earlier resolve. This service was not tried: keep it
+                    // first in line and try again shortly, instead of dropping it.
+                    releaseBusyResolution(this)
+                    return
+                }
                 if (errorCode == AndroidNsdPermissionDenied) {
                     failDiscovery(request, "Permission denied", permissionDenied = true)
                 }
@@ -81,6 +108,12 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
 
         override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
             synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
+                if (abandonedResolutions.remove(this)) {
+                    // A late answer still describes a device on the network; the slot is free again.
+                    if (discovery === request) serviceInfo.toNaviampConnectResolvedService()?.let(request.listener::onServiceResolved)
+                    resolveNextLocked()
+                    return
+                }
                 if (activeResolution !== this) return
                 finishResolution(this, serviceInfo.toNaviampConnectResolvedService())
             }
@@ -112,6 +145,8 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
         discovery = null
         pendingResolutions.clear()
         foundServices.clear()
+        watchdogs.removeCallbacks(busyRetry)
+        busyRetryPending = false
         if (request != null) runCatching { nsdManager.stopServiceDiscovery(request) }
     }
 
@@ -136,16 +171,15 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
         request.onServiceFound(serviceInfo)
     }
 
-    @Suppress("DEPRECATION")
     private fun resolveNextLocked() {
         val request = discovery ?: return
-        if (activeResolution != null) return
+        if (activeResolution != null || busyRetryPending) return
         val service = pendingResolutions.removeFirstOrNull() ?: return
-        val resolution = NativeResolution(request)
+        val resolution = NativeResolution(request, service)
         activeResolution = resolution
         watchdogs.postDelayed(resolution.watchdog, resolveTimeoutMillis)
         try {
-            nsdManager.resolveService(service, resolution)
+            resolver.resolve(service, resolution)
         } catch (_: SecurityException) {
             failDiscovery(request, "Permission denied", permissionDenied = true)
             finishResolution(resolution, null)
@@ -164,7 +198,27 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
         resolveNextLocked()
     }
 
-    /** Releases a resolve that produced no callback in time; API 34+ also cancels it natively. */
+    /** The native slot was busy: requeue the untried service first and retry after a short delay. */
+    @Synchronized
+    private fun releaseBusyResolution(resolution: NativeResolution) {
+        if (activeResolution !== resolution) return
+        activeResolution = null
+        watchdogs.removeCallbacks(resolution.watchdog)
+        if (discovery === resolution.request && pendingResolutions.none { it.serviceName == resolution.service.serviceName } &&
+            foundServices.containsKey(resolution.service.serviceName)
+        ) {
+            pendingResolutions.addFirst(resolution.service)
+        }
+        if (!busyRetryPending) {
+            busyRetryPending = true
+            watchdogs.postDelayed(busyRetry, busyRetryMillis)
+        }
+    }
+
+    /**
+     * Releases a resolve that produced no callback in time; API 34+ also cancels it natively.
+     * Before API 34 Android keeps it, so a later callback from it frees the native slot.
+     */
     @Synchronized
     private fun abandon(resolution: NativeResolution) {
         if (activeResolution !== resolution) return
@@ -174,6 +228,8 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
             } catch (_: IllegalArgumentException) {
             } catch (_: IllegalStateException) {
             }
+        } else {
+            abandonedResolutions += resolution
         }
         finishResolution(resolution, null)
     }
@@ -207,6 +263,9 @@ internal fun NsdServiceInfo.toNaviampConnectResolvedService(): NaviampConnectRes
 
 // A legacy resolve with no callback in this time is abandoned so later services can resolve.
 private const val ResolveTimeoutMillis = 10_000L
+
+// While Android still holds an earlier resolve, the next one is retried after this delay.
+private const val ResolverBusyRetryMillis = 2_000L
 
 // NsdManager.FAILURE_PERMISSION_DENIED (API 37 / T Extensions 22). Keep the native value
 // while compiling against SDK 36; this is an OS error translation, not permission policy.

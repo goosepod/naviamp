@@ -120,10 +120,11 @@ internal class NaviampCorePlaybackOutputPicker(
     private fun selectConnect(row: NaviampPlaybackOutputRowUi) {
         val controller = connect ?: return
         when {
+            // Something is loaded here and still plays here, even when this device is already
+            // connected to an idle one: nothing moves until the user confirms Continue.
+            controller.canContinueLocalQueue() -> continueTargetId.value = row.id
             row.selected && currentConnect.playbackDestinationStatus ==
                 NaviampConnectPlaybackDestinationUiStatus.Connected -> dismiss()
-            // Something plays here: nothing connects until the user confirms Continue.
-            controller.canContinueLocalQueue() -> continueTargetId.value = row.id
             else -> {
                 controller.choosePlaybackDevice(row.id)
                 dismiss()

@@ -126,6 +126,12 @@ data class NaviampCoreConnectServices(
     val monotonicMillis: () -> Long = NaviampCoreConnectMonotonicClock,
     /** False reproduces a previous release that copies only the active account (#714 compatibility). */
     val fullAccountTransfer: Boolean = true,
+    /**
+     * Whether the app is in front when Core starts. A host whose UI reports start and stop through
+     * [NaviampCoreConnectController.onAppForegroundChanged] starts false, so a launch without UI
+     * (for example a playback service) stays undiscoverable until something puts it in use.
+     */
+    val initiallyForeground: Boolean = true,
 ) {
     init {
         require(pairingLifetimeMillis > 0) { "The pairing lifetime must be positive." }
@@ -203,7 +209,7 @@ class NaviampCoreConnectController(
     /** True while the user keeps the code panel open; only then does a code exist. */
     private var codeVisible = false
     /** The host's app is in front of the user. Hosts without a background state leave it true. */
-    private var appForeground = true
+    private var appForeground = services.initiallyForeground
     /** Local playback is playing (or loading its next item), which keeps this device in use. */
     private var localPlaybackActive = false
     /** This device's addresses, read when an offer is issued, for the QR link (#715). */
@@ -257,6 +263,8 @@ class NaviampCoreConnectController(
         }
     }.toMap().toMutableMap()
     private var reconnectJob: Job? = null
+    /** The trusted device [reconnectJob] is reconnecting to, so forgetting it can cancel the attempt. */
+    private var reconnectingTrustedDeviceId: String? = null
     /**
      * Trusted device IDs that refused this device as not trusted. In memory only: a later successful
      * resume (presence or control) or a new pairing with the device removes it.
@@ -554,8 +562,9 @@ class NaviampCoreConnectController(
      * Whether this device plays now. A Continue reads it when the queue is handed over, not when it
      * was confirmed: a pause here while the device was still being found arrives paused.
      */
+    /** Playing, or buffering on the way to playing, as the Cast handoff counts it. */
     private fun localPlaying(): Boolean =
-        localPlayback?.connectLiveState()?.playbackState == app.naviamp.domain.playback.PlaybackState.Playing
+        localPlayback?.connectLiveState()?.playbackState?.let(::naviampConnectPlayIntent) == true
 
     /** The queue item playing here, so a Continue never moves a different one. */
     private fun localContinueOccurrence(): String? = localPlayback?.connectLiveState()?.queue?.let { queue ->
@@ -749,9 +758,28 @@ class NaviampCoreConnectController(
             if (controllerSession != null) stopControlling() else playbackDestination.selectLocal()
         }
         if (pendingTrustedDeviceId == trust.trustedDeviceId) pendingTrustedDeviceId = null
+        // A reconnect still in its handshake has no controller session yet: cancel it and close its
+        // socket, so a late success cannot save the forgotten trust again or take control.
+        if (reconnectingTrustedDeviceId == trust.trustedDeviceId) {
+            reconnectJob?.cancel()
+            reconnectJob = null
+            reconnectingTrustedDeviceId = null
+            activeReconnectConnection?.close()
+            activeReconnectConnection = null
+            playbackDestination.selectLocal()
+            phase = NaviampConnectPairingUiPhase.Inactive
+            status = null
+            statusMessage = null
+        }
         // A forgotten controller does not keep controlling this device.
         endTargetSessionWith(peerDeviceId)
     }
+
+    /** [trust] is still saved and not being forgotten, so a result that used it may be kept. */
+    private fun trustStillCurrent(trust: NaviampConnectTrustRecord): Boolean =
+        trust.trustedDeviceId !in forgettingDeviceIds && services.trust.load().any {
+            it.trustedDeviceId == trust.trustedDeviceId && it.identityFingerprint == trust.identityFingerprint
+        }
 
     /**
      * Deletes [trust] and its session credential after [releaseTrustedPeer], so nothing refers to
@@ -1283,7 +1311,9 @@ class NaviampCoreConnectController(
                 timeoutMillis = services.pairingHelloTimeoutMillis,
                 close = connection::close,
             ) {
-                app.naviamp.app.refuseNaviampConnectUntrustedResume(connection, initialEnvelope.protocolVersion)
+                app.naviamp.app.refuseNaviampConnectUntrustedResume(
+                    connection, initialEnvelope.protocolVersion, hello, services.identity,
+                )
             }
             connection.close()
             return TrustedResumeOutcome.Answered
@@ -1730,6 +1760,7 @@ class NaviampCoreConnectController(
         status = "Securely reconnecting to ${trust.displayName}…"
         statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.SecurelyReconnectingToDevice, listOf(trust.displayName))
         publish()
+        reconnectingTrustedDeviceId = trust.trustedDeviceId
         reconnectJob = controllerScope.launch {
             val runtime = app.naviamp.app.NaviampConnectControllerResumptionRuntime(
                 localDevice = localControllerDevice,
@@ -1765,6 +1796,14 @@ class NaviampCoreConnectController(
                 activeReconnectConnection = null
                 result = attempt
                 if (attempt is app.naviamp.app.NaviampConnectResumptionResult.Connected || attempt.refusedAsNotTrusted()) break
+            }
+            // Forgotten while the handshake ran: keep nothing from the late result.
+            if (!trustStillCurrent(trust)) {
+                (result as? app.naviamp.app.NaviampConnectResumptionResult.Connected)?.session?.close()
+                if (reconnectingTrustedDeviceId == trust.trustedDeviceId) reconnectingTrustedDeviceId = null
+                if (reconnectJob === coroutineContext[Job]) reconnectJob = null
+                publish()
+                return@launch
             }
             when (result) {
                 is app.naviamp.app.NaviampConnectResumptionResult.Connected -> {
@@ -1834,6 +1873,7 @@ class NaviampCoreConnectController(
                 }
             }
             reconnectJob = null
+            if (reconnectingTrustedDeviceId == trust.trustedDeviceId) reconnectingTrustedDeviceId = null
             publish()
             if (!manual && result is app.naviamp.app.NaviampConnectResumptionResult.Failed && !result.refusedAsNotTrusted()) {
                 scheduleAutomaticTrustedReconnect()
@@ -2757,8 +2797,13 @@ class NaviampCoreConnectController(
                     )
                     if (completed is app.naviamp.app.NaviampConnectRequestTerminalResult.Acknowledged) {
                         trustedDeviceId?.let(playbackDestination::activatePlaybackAuthority)
-                        // The target now plays this queue; stop this device's own audio. A failure keeps it playing.
-                        localPlayback?.executeConnectPlayback(NaviampConnectPause)
+                        // The target now plays this queue; stop this device's own audio. Pause is not
+                        // accepted while buffering, so a buffering stream is stopped, as for Cast.
+                        localPlayback?.let { local ->
+                            if (!local.executeConnectPlayback(NaviampConnectPause)) {
+                                local.executeConnectPlayback(app.naviamp.domain.connect.NaviampConnectStop)
+                            }
+                        }
                         status = "Queue sent to ${connected.state.value.target?.displayName ?: "the playback device"}."
                         statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.QueueSentToDevice, listOf(connected.state.value.target?.displayName))
                     } else if (!offerSignInFirst(continued,

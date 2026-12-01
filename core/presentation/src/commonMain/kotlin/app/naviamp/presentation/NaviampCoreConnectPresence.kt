@@ -40,6 +40,8 @@ internal fun naviampCoreConnectPresenceStatus(snapshot: NaviampConnectTargetSnap
 
 internal const val PresenceRefreshMillis = 15_000L
 internal const val PresenceQueryTimeoutMillis = 3_000L
+/** Saved addresses asked for an undiscovered device, each bounded by [PresenceQueryTimeoutMillis]. */
+internal const val PresenceMaxEndpointAddresses = 4
 
 /**
  * After presence starts, how long discovery has to resolve devices before an undiscovered device is
@@ -170,7 +172,8 @@ internal class NaviampCoreConnectPresenceMonitor(
             val target = discoveredTarget(trust, targets) ?: trust.lastKnownEndpoint?.let { endpoint ->
                 NaviampConnectDiscoveredTarget(
                     serviceName = trust.displayName,
-                    addresses = endpoint.addresses.take(1),
+                    // Each saved address is tried in turn, so a stale first one does not show Offline.
+                    addresses = endpoint.addresses.take(PresenceMaxEndpointAddresses),
                     advertisement = endpoint.advertisement,
                 )
             }

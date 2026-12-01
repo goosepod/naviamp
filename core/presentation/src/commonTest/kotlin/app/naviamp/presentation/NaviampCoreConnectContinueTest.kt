@@ -168,6 +168,35 @@ class NaviampCoreConnectContinueTest {
     }
 
     @Test
+    fun aConnectedIdleTvStillOffersContinueForTheLocalQueue() = runTest {
+        val peers = peers()
+        val phone = peers.phone
+        try {
+            runCurrent()
+            // Connected to the TV while nothing was loaded; the phone then loads a queue of its own.
+            phone.showCastPicker()
+            runCurrent()
+            phone.outputPicker.select(phone.tvRow())
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            phone.playIndexTwoAt61Seconds()
+            runCurrent()
+
+            phone.showCastPicker()
+            runCurrent()
+            phone.outputPicker.select(phone.tvRow())
+            runCurrent()
+            assertEquals("trusted-tv", phone.outputPickerState.value.continueTarget?.id,
+                "The selected, connected TV still offers Continue")
+            phone.outputPicker.confirmContinue()
+            runCurrent()
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertEquals("Song 2", peers.tv.state.value.shell.nowPlaying?.title)
+        } finally { phone.close(); peers.tv.close(); runCurrent() }
+    }
+
+    @Test
     fun aMissingAccountOffersSignInFirstInline() = runTest {
         val peers = peers(tvSignedIn = false)
         val phone = peers.phone
@@ -396,6 +425,27 @@ class NaviampCoreConnectContinueTest {
             assertEquals("Song 2", peers.tv.state.value.shell.nowPlaying?.title, "The queue still moves")
             assertFalse(peers.phone.state.value.shell.connect.remotePlaying, "The TV takes the play state at handoff")
             assertNotEquals(true, peers.tv.state.value.shell.nowPlaying?.isPlaying)
+        } finally { peers.phone.close(); peers.tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aContinueThatArrivesWhileBufferingKeepsPlaying() = runTest {
+        val network = ConnectTestNetwork()
+        val peers = peersOn(network)
+        try {
+            continueWhileTheTvIsAway(peers, network)
+            // The phone is buffering the same track when the TV is found.
+            peers.phone.updateLivePlayback { it.copy(playbackState = PlaybackState.Loading) }
+            runCurrent()
+            network.show("tv")
+            runCurrent()
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals("Song 2", peers.tv.state.value.shell.nowPlaying?.title)
+            assertTrue(peers.phone.state.value.shell.connect.remotePlaying, "Buffering counts as playing")
+            assertEquals(1, peers.phoneEffects.pauseCount + peers.phoneEffects.stopCount,
+                "The phone's own buffering stream stops, so it cannot start playing too")
         } finally { peers.phone.close(); peers.tv.close(); runCurrent() }
     }
 
