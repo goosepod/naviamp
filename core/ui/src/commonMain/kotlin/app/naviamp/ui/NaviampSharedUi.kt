@@ -1176,6 +1176,8 @@ fun NaviampSettingsContent(
         similarityTest = playback.similarityTest.takeIf { it.sourceId == connectionSettings.currentSourceId }
             ?: NaviampSimilarityTestUi(),
         radioDiagnostics = playback.radioDiagnostics,
+        categoryRequest = general.categoryRequest,
+        onCategoryRequestShown = maintenanceActions.onCategoryRequestShown,
         onTestSimilarity = maintenanceActions.onTestSimilarity.takeIf {
             connectionSettings.currentSourceId != null && playback.similarityDiagnosticsAvailable
         },

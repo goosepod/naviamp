@@ -1272,4 +1272,5 @@ internal val englishPlaylistMessages = NaviampCorePlaylistMessages(
         }
     },
     alreadyDownloaded = { name -> "All tracks in $name are already downloaded." },
+    storageLimitReached = { name, saved, total -> "$name: the download storage limit was reached. Saved: $saved of $total." },
 )

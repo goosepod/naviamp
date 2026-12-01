@@ -1000,7 +1000,14 @@
     <string name="download_preview_title">Keep %1$s downloaded?</string>
     <string name="download_preview_summary">%1$d albums · %2$d tracks · %3$d already saved</string>
     <string name="download_preview_estimate">Estimated new storage: %1$s</string>
-    <string name="download_preview_at_least">At least %1$s (some sizes unknown)</string>
+    <string name="download_budget_title">Not enough download space for %1$s</string>
+    <string name="download_budget_assumed">Tracks with an assumed size: %1$d</string>
+    <string name="download_budget_fitting">New tracks that fit, in order: %1$d of %2$d</string>
+    <string name="download_budget_partial_explanation">Download what fits saves tracks in order until the storage limit is reached.</string>
+    <string name="download_budget_keep_explanation">Free up space or raise the download storage limit to download this.</string>
+    <string name="download_budget_save_what_fits">Download what fits</string>
+    <string name="download_budget_free_space">Free up space</string>
+    <string name="download_budget_change_limit">Change limit</string>
     <string name="download_preview_budget">Download budget remaining: %1$s</string>
     <string name="download_preview_too_large">This collection is too large to keep downloaded.</string>
     <string name="download_preview_unsupported">This server cannot list the full collection.</string>
@@ -1530,6 +1537,7 @@
     <string name="downloads_job_running">%1$d of %2$d</string>
     <string name="downloads_job_completed">Completed - %1$s</string>
     <string name="downloads_job_failed">Failed - %1$d of %2$d saved</string>
+    <string name="downloads_job_storage_limit">Storage limit reached - %1$d of %2$d saved</string>
     <string name="downloads_job_cancelled">Cancelled - %1$d of %2$d saved</string>
     <string name="downloads_job_downloading">Downloading %1$s</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1910,6 +1918,7 @@
         <item quantity="other">Downloaded %1$s (%2$d tracks).</item>
     </plurals>
     <string name="downloads_status_storage_limit">Download storage limit exceeded.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: the download storage limit was reached. Saved: %2$d of %3$d.</string>
     <string name="downloads_collection_favorites">Favorites</string>
     <string name="downloads_collection_saved">your downloads</string>
     <string name="downloads_job_keeping">Keeping %1$s downloaded</string>

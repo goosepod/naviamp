@@ -109,7 +109,14 @@
     <string name="download_preview_title">%1$s डाउनलोड रखा जाए?</string>
     <string name="download_preview_summary">%1$d एल्बम · %2$d ट्रैक · %3$d पहले से सहेजे गए</string>
     <string name="download_preview_estimate">अनुमानित नया संग्रहण: %1$s</string>
-    <string name="download_preview_at_least">कम से कम %1$s (कुछ आकार अज्ञात हैं)</string>
+    <string name="download_budget_title">%1$s के लिए पर्याप्त डाउनलोड स्थान नहीं है</string>
+    <string name="download_budget_assumed">अनुमानित आकार वाले ट्रैक: %1$d</string>
+    <string name="download_budget_fitting">क्रम से समाने वाले नए ट्रैक: %2$d में से %1$d</string>
+    <string name="download_budget_partial_explanation">“जितना समाए उतना डाउनलोड करें” ट्रैक को क्रम से तब तक सहेजता है जब तक स्टोरेज सीमा न पहुँच जाए।</string>
+    <string name="download_budget_keep_explanation">इसे डाउनलोड करने के लिए जगह खाली करें या डाउनलोड स्टोरेज सीमा बढ़ाएँ।</string>
+    <string name="download_budget_save_what_fits">जितना समाए उतना डाउनलोड करें</string>
+    <string name="download_budget_free_space">जगह खाली करें</string>
+    <string name="download_budget_change_limit">सीमा बदलें</string>
     <string name="download_preview_budget">शेष डाउनलोड सीमा: %1$s</string>
     <string name="download_preview_too_large">यह संग्रह डाउनलोड रखे जाने के लिए बहुत बड़ा है।</string>
     <string name="download_preview_unsupported">यह सर्वर पूरा संग्रह सूचीबद्ध नहीं कर सकता।</string>
@@ -784,6 +791,7 @@
     <string name="downloads_job_running">%2$d में से %1$d</string>
     <string name="downloads_job_completed">पूरा हुआ - %1$s</string>
     <string name="downloads_job_failed">विफल - %2$d में से %1$d सहेजे गए</string>
+    <string name="downloads_job_storage_limit">स्टोरेज सीमा पूरी हुई - %2$d में से %1$d सहेजे गए</string>
     <string name="downloads_job_cancelled">रद्द किया गया - %2$d में से %1$d सहेजे गए</string>
     <string name="downloads_job_downloading">%1$s डाउनलोड हो रहा है</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1152,6 +1160,7 @@
     <string name="downloads_status_progress">%1$s डाउनलोड हो रहा है (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">%1$s डाउनलोड हो गया।</string>
     <string name="downloads_status_storage_limit">डाउनलोड स्टोरेज सीमा पार हो गई।</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: डाउनलोड स्टोरेज सीमा पूरी हो गई। सहेजे गए: %3$d में से %2$d।</string>
     <string name="downloads_collection_favorites">पसंदीदा</string>
     <string name="downloads_collection_saved">आपके डाउनलोड</string>
     <string name="downloads_job_keeping">%1$s को डाउनलोड रखा जा रहा है</string>

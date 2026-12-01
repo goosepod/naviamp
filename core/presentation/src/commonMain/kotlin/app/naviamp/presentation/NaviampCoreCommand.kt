@@ -82,6 +82,8 @@ sealed interface NaviampCoreCommand {
         data class ChangeDownloadLocation(val location: NaviampStorageLocationUi) : Settings
         data class ChangeAudioCacheLocation(val location: NaviampStorageLocationUi) : Settings
         data object OpenStats : Settings
+        data class ShowCategory(val category: app.naviamp.ui.NaviampSettingsCategory) : Settings
+        data object CategoryShown : Settings
         data object TestSimilarity : Settings
         data object DismissRadioNotice : Settings
         data object CloseStats : Settings
@@ -134,6 +136,8 @@ sealed interface NaviampCoreCommand {
         data object ConfirmCollection : Downloads
         data class StopCollection(val removeUnneededFiles: Boolean) : Downloads
         data object DismissCollection : Downloads
+        data object DownloadWhatFits : Downloads
+        data object DismissBudget : Downloads
         data class TrackAction(val request: DownloadedTrackActionRequest) : Downloads
         data class CancelJob(val id: String) : Downloads
         data class RetryJob(val id: String) : Downloads

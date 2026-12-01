@@ -109,7 +109,14 @@
     <string name="download_preview_title">Simpan %1$s sebagai unduhan?</string>
     <string name="download_preview_summary">%1$d album · %2$d lagu · %3$d sudah tersimpan</string>
     <string name="download_preview_estimate">Perkiraan ruang baru: %1$s</string>
-    <string name="download_preview_at_least">Setidaknya %1$s (beberapa ukuran tidak diketahui)</string>
+    <string name="download_budget_title">Ruang unduhan tidak cukup untuk %1$s</string>
+    <string name="download_budget_assumed">Lagu dengan ukuran perkiraan: %1$d</string>
+    <string name="download_budget_fitting">Lagu baru yang muat, berurutan: %1$d dari %2$d</string>
+    <string name="download_budget_partial_explanation">“Unduh yang muat” menyimpan lagu secara berurutan hingga batas penyimpanan tercapai.</string>
+    <string name="download_budget_keep_explanation">Kosongkan ruang atau naikkan batas penyimpanan unduhan untuk mengunduh ini.</string>
+    <string name="download_budget_save_what_fits">Unduh yang muat</string>
+    <string name="download_budget_free_space">Kosongkan ruang</string>
+    <string name="download_budget_change_limit">Ubah batas</string>
     <string name="download_preview_budget">Sisa batas unduhan: %1$s</string>
     <string name="download_preview_too_large">Koleksi ini terlalu besar untuk disimpan sebagai unduhan.</string>
     <string name="download_preview_unsupported">Server ini tidak dapat mencantumkan seluruh koleksi.</string>
@@ -781,6 +788,7 @@
     <string name="downloads_job_running">%1$d dari %2$d</string>
     <string name="downloads_job_completed">Selesai - %1$s</string>
     <string name="downloads_job_failed">Gagal - %1$d dari %2$d tersimpan</string>
+    <string name="downloads_job_storage_limit">Batas penyimpanan tercapai - %1$d dari %2$d tersimpan</string>
     <string name="downloads_job_cancelled">Dibatalkan - %1$d dari %2$d tersimpan</string>
     <string name="downloads_job_downloading">Mengunduh %1$s</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1149,6 +1157,7 @@
     <string name="downloads_status_progress">Mengunduh %1$s (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">%1$s telah diunduh.</string>
     <string name="downloads_status_storage_limit">Batas penyimpanan unduhan terlampaui.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: batas penyimpanan unduhan tercapai. Tersimpan: %2$d dari %3$d.</string>
     <string name="downloads_collection_favorites">Favorit</string>
     <string name="downloads_collection_saved">unduhan Anda</string>
     <string name="downloads_job_keeping">Menjaga %1$s tetap diunduh</string>

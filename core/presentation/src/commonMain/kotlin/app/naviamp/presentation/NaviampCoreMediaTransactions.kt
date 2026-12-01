@@ -456,7 +456,7 @@ class NaviampCoreMediaTransactions(
     }
 
     fun download(label: String, tracks: List<Track>) {
-        downloads.downloadTracks(label, tracks, includeCompletedCount = false)
+        downloads.requestDownload(label, tracks)
     }
 
     suspend fun addToPlaylist(tracks: List<Track>, choice: NaviampPlaylistChoiceUi) {

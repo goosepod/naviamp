@@ -944,7 +944,14 @@
     <string name="download_preview_title">¿Mantener %1$s descargado?</string>
     <string name="download_preview_summary">%1$d álbumes · %2$d pistas · %3$d ya guardadas</string>
     <string name="download_preview_estimate">Nuevo espacio estimado: %1$s</string>
-    <string name="download_preview_at_least">Al menos %1$s (algunos tamaños desconocidos)</string>
+    <string name="download_budget_title">No hay suficiente espacio de descarga para %1$s</string>
+    <string name="download_budget_assumed">Pistas con tamaño estimado: %1$d</string>
+    <string name="download_budget_fitting">Pistas nuevas que caben, en orden: %1$d de %2$d</string>
+    <string name="download_budget_partial_explanation">«Descargar lo que quepa» guarda las pistas en orden hasta alcanzar el límite de almacenamiento.</string>
+    <string name="download_budget_keep_explanation">Libera espacio o aumenta el límite de almacenamiento de descargas para descargar esto.</string>
+    <string name="download_budget_save_what_fits">Descargar lo que quepa</string>
+    <string name="download_budget_free_space">Liberar espacio</string>
+    <string name="download_budget_change_limit">Cambiar límite</string>
     <string name="download_preview_budget">Espacio de descarga restante: %1$s</string>
     <string name="download_preview_too_large">Esta colección es demasiado grande para mantenerla descargada.</string>
     <string name="download_preview_unsupported">Este servidor no puede mostrar la colección completa.</string>
@@ -1507,6 +1514,7 @@
     <string name="downloads_job_running">%1$d de %2$d</string>
     <string name="downloads_job_completed">Completada - %1$s</string>
     <string name="downloads_job_failed">Error - %1$d de %2$d guardadas</string>
+    <string name="downloads_job_storage_limit">Límite de almacenamiento alcanzado - %1$d de %2$d guardadas</string>
     <string name="downloads_job_cancelled">Cancelada - %1$d de %2$d guardadas</string>
     <string name="downloads_job_downloading">Descargando %1$s</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1875,6 +1883,7 @@
     <string name="downloads_status_progress">Descargando %1$s (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">Se descargó %1$s.</string>
     <string name="downloads_status_storage_limit">Se superó el límite de almacenamiento de descargas.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: se alcanzó el límite de almacenamiento de descargas. Guardadas: %2$d de %3$d.</string>
     <string name="downloads_collection_favorites">Favoritos</string>
     <string name="downloads_collection_saved">tus descargas</string>
     <string name="downloads_job_keeping">Manteniendo %1$s descargado</string>

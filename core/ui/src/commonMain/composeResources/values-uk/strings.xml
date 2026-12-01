@@ -109,7 +109,14 @@
     <string name="download_preview_title">Зберігати %1$s завантаженим?</string>
     <string name="download_preview_summary">Альбомів: %1$d · треків: %2$d · уже збережено: %3$d</string>
     <string name="download_preview_estimate">Оцінка нового обсягу: %1$s</string>
-    <string name="download_preview_at_least">Щонайменше %1$s (деякі розміри невідомі)</string>
+    <string name="download_budget_title">Недостатньо місця для завантаження: %1$s</string>
+    <string name="download_budget_assumed">Треки з оціночним розміром: %1$d</string>
+    <string name="download_budget_fitting">Нові треки, що вмістяться по черзі: %1$d з %2$d</string>
+    <string name="download_budget_partial_explanation">«Завантажити те, що вміститься» зберігає треки по черзі, доки не буде досягнуто ліміт сховища.</string>
+    <string name="download_budget_keep_explanation">Звільніть місце або збільште ліміт сховища для завантажень, щоб завантажити це.</string>
+    <string name="download_budget_save_what_fits">Завантажити те, що вміститься</string>
+    <string name="download_budget_free_space">Звільнити місце</string>
+    <string name="download_budget_change_limit">Змінити ліміт</string>
     <string name="download_preview_budget">Залишок ліміту завантажень: %1$s</string>
     <string name="download_preview_too_large">Ця колекція завелика для постійного завантаження.</string>
     <string name="download_preview_unsupported">Сервер не може показати колекцію повністю.</string>
@@ -790,6 +797,7 @@
     <string name="downloads_job_running">%1$d з %2$d</string>
     <string name="downloads_job_completed">Завершено - %1$s</string>
     <string name="downloads_job_failed">Помилка - збережено %1$d з %2$d</string>
+    <string name="downloads_job_storage_limit">Досягнуто ліміт сховища - збережено %1$d з %2$d</string>
     <string name="downloads_job_cancelled">Скасовано - збережено %1$d з %2$d</string>
     <string name="downloads_job_downloading">Завантаження: %1$s</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1158,6 +1166,7 @@
     <string name="downloads_status_progress">Завантаження: %1$s (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">Завантажено: %1$s.</string>
     <string name="downloads_status_storage_limit">Перевищено ліміт сховища завантажень.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: досягнуто ліміт сховища для завантажень. Збережено: %2$d з %3$d.</string>
     <string name="downloads_collection_favorites">Улюблене</string>
     <string name="downloads_collection_saved">ваші завантаження</string>
     <string name="downloads_job_keeping">Зберігається завантаженим: %1$s</string>

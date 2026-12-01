@@ -22,7 +22,12 @@ sealed interface NaviampCoreDownloadOutcome {
     /** Every requested track was already saved, so nothing was transferred. */
     data object AlreadyDownloaded : NaviampCoreDownloadOutcome
     data object Cancelled : NaviampCoreDownloadOutcome
-    data class Failed(val reason: NaviampCoreDownloadFailure) : NaviampCoreDownloadOutcome
+    /** [savedCount] of [totalCount] requested tracks were saved before the failure. */
+    data class Failed(
+        val reason: NaviampCoreDownloadFailure,
+        val savedCount: Int = 0,
+        val totalCount: Int = 0,
+    ) : NaviampCoreDownloadOutcome
 }
 
 enum class NaviampCoreDownloadFailure { StorageLimit, MobileDataDisabled, Other }

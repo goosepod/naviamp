@@ -156,6 +156,12 @@ class NaviampCoreSettingsController(
                 )
             }
             NaviampCoreCommand.Settings.OpenStats -> updateStatsVisibility(true)
+            is NaviampCoreCommand.Settings.ShowCategory -> stateStore.updateShell { shell ->
+                shell.copy(general = shell.general.copy(categoryRequest = settings.category))
+            }
+            NaviampCoreCommand.Settings.CategoryShown -> stateStore.updateShell { shell ->
+                shell.copy(general = shell.general.copy(categoryRequest = null))
+            }
             NaviampCoreCommand.Settings.DismissRadioNotice -> stateStore.update {
                 it.copy(overlays = it.overlays.copy(radioNotice = null))
             }

@@ -109,7 +109,14 @@
     <string name="download_preview_title">%1$s indirilmiş olarak tutulsun mu?</string>
     <string name="download_preview_summary">%1$d albüm · %2$d parça · %3$d zaten kayıtlı</string>
     <string name="download_preview_estimate">Tahmini ek depolama: %1$s</string>
-    <string name="download_preview_at_least">En az %1$s (bazı boyutlar bilinmiyor)</string>
+    <string name="download_budget_title">%1$s için yeterli indirme alanı yok</string>
+    <string name="download_budget_assumed">Boyutu tahmin edilen parçalar: %1$d</string>
+    <string name="download_budget_fitting">Sırayla sığan yeni parçalar: %2$d parçadan %1$d</string>
+    <string name="download_budget_partial_explanation">“Sığanı indir”, depolama sınırına ulaşılana kadar parçaları sırayla kaydeder.</string>
+    <string name="download_budget_keep_explanation">Bunu indirmek için yer açın veya indirme depolama sınırını artırın.</string>
+    <string name="download_budget_save_what_fits">Sığanı indir</string>
+    <string name="download_budget_free_space">Yer aç</string>
+    <string name="download_budget_change_limit">Sınırı değiştir</string>
     <string name="download_preview_budget">Kalan indirme kotası: %1$s</string>
     <string name="download_preview_too_large">Bu koleksiyon indirilmiş olarak tutulamayacak kadar büyük.</string>
     <string name="download_preview_unsupported">Bu sunucu koleksiyonun tamamını listeleyemiyor.</string>
@@ -784,6 +791,7 @@
     <string name="downloads_job_running">%1$d / %2$d</string>
     <string name="downloads_job_completed">Tamamlandı - %1$s</string>
     <string name="downloads_job_failed">Başarısız - %2$d parçadan %1$d kaydedildi</string>
+    <string name="downloads_job_storage_limit">Depolama sınırına ulaşıldı - %2$d parçadan %1$d kaydedildi</string>
     <string name="downloads_job_cancelled">İptal edildi - %2$d parçadan %1$d kaydedildi</string>
     <string name="downloads_job_downloading">%1$s indiriliyor</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1152,6 +1160,7 @@
     <string name="downloads_status_progress">%1$s indiriliyor (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">%1$s indirildi.</string>
     <string name="downloads_status_storage_limit">İndirme depolama sınırı aşıldı.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: indirme depolama sınırına ulaşıldı. Kaydedilen: %3$d parçadan %2$d.</string>
     <string name="downloads_collection_favorites">Favoriler</string>
     <string name="downloads_collection_saved">indirmeleriniz</string>
     <string name="downloads_job_keeping">%1$s indirilmiş tutuluyor</string>

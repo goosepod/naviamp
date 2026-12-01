@@ -109,7 +109,14 @@
     <string name="download_preview_title">Сохранять %1$s загруженным?</string>
     <string name="download_preview_summary">Альбомов: %1$d · треков: %2$d · уже сохранено: %3$d</string>
     <string name="download_preview_estimate">Оценка нового объема: %1$s</string>
-    <string name="download_preview_at_least">Не менее %1$s (некоторые размеры неизвестны)</string>
+    <string name="download_budget_title">Недостаточно места для загрузки: %1$s</string>
+    <string name="download_budget_assumed">Треки с оценочным размером: %1$d</string>
+    <string name="download_budget_fitting">Новые треки, которые поместятся по порядку: %1$d из %2$d</string>
+    <string name="download_budget_partial_explanation">«Загрузить то, что поместится» сохраняет треки по порядку, пока не будет достигнут лимит хранилища.</string>
+    <string name="download_budget_keep_explanation">Освободите место или увеличьте лимит хранилища для загрузок, чтобы загрузить это.</string>
+    <string name="download_budget_save_what_fits">Загрузить то, что поместится</string>
+    <string name="download_budget_free_space">Освободить место</string>
+    <string name="download_budget_change_limit">Изменить лимит</string>
     <string name="download_preview_budget">Остаток лимита загрузок: %1$s</string>
     <string name="download_preview_too_large">Эта коллекция слишком велика для постоянной загрузки.</string>
     <string name="download_preview_unsupported">Сервер не может показать коллекцию целиком.</string>
@@ -790,6 +797,7 @@
     <string name="downloads_job_running">%1$d из %2$d</string>
     <string name="downloads_job_completed">Завершено - %1$s</string>
     <string name="downloads_job_failed">Ошибка - сохранено %1$d из %2$d</string>
+    <string name="downloads_job_storage_limit">Достигнут лимит хранилища - сохранено %1$d из %2$d</string>
     <string name="downloads_job_cancelled">Отменено - сохранено %1$d из %2$d</string>
     <string name="downloads_job_downloading">Загрузка: %1$s</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1158,6 +1166,7 @@
     <string name="downloads_status_progress">Загрузка: %1$s (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">Загружено: %1$s.</string>
     <string name="downloads_status_storage_limit">Превышен лимит хранилища загрузок.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: достигнут лимит хранилища для загрузок. Сохранено: %2$d из %3$d.</string>
     <string name="downloads_collection_favorites">Избранное</string>
     <string name="downloads_collection_saved">ваши загрузки</string>
     <string name="downloads_job_keeping">Хранится загруженным: %1$s</string>

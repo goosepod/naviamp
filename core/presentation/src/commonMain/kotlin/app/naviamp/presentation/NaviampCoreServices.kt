@@ -23,6 +23,7 @@ import app.naviamp.ui.playlistAlreadyDownloadedMessage
 import app.naviamp.ui.playlistDownloadFailedMessage
 import app.naviamp.ui.playlistDownloadMobileDataMessage
 import app.naviamp.ui.playlistDownloadStorageLimitMessage
+import app.naviamp.ui.downloadStorageLimitReachedMessage
 
 /** Provider-backed product inputs that do not depend on an operating-system API. */
 data class NaviampCoreContentServices(
@@ -75,6 +76,7 @@ data class NaviampCorePlaylistMessages(
         }
     },
     val alreadyDownloaded: suspend (String) -> String = ::playlistAlreadyDownloadedMessage,
+    val storageLimitReached: suspend (String, Int, Int) -> String = ::downloadStorageLimitReachedMessage,
 )
 
 /** Filesystem/network effects required by the Core-owned Downloads feature. */

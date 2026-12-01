@@ -191,7 +191,12 @@ class NaviampCorePlaylistTransactionController(
                     publishStatus(detailStatus)
                     downloads.download(playlist, tracks, command.value) { outcome ->
                         val result = when (outcome) {
-                            is NaviampCoreDownloadOutcome.Failed -> messages.downloadFailed(playlist.name, outcome.reason)
+                            is NaviampCoreDownloadOutcome.Failed ->
+                                if (outcome.reason == NaviampCoreDownloadFailure.StorageLimit && outcome.savedCount > 0) {
+                                    messages.storageLimitReached(playlist.name, outcome.savedCount, outcome.totalCount)
+                                } else {
+                                    messages.downloadFailed(playlist.name, outcome.reason)
+                                }
                             NaviampCoreDownloadOutcome.AlreadyDownloaded -> messages.alreadyDownloaded(playlist.name)
                             NaviampCoreDownloadOutcome.Completed, NaviampCoreDownloadOutcome.Cancelled -> null
                         }

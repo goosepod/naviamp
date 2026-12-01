@@ -329,8 +329,16 @@ fun NaviampSharedSettingsContent(
     connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     connectActions: NaviampConnectSettingsActions? = null,
     saveWithoutReconnect: Boolean = false,
+    categoryRequest: NaviampSettingsCategory? = null,
+    onCategoryRequestShown: () -> Unit = {},
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<NaviampSettingsCategory?>(null) }
+    LaunchedEffect(categoryRequest) {
+        if (categoryRequest != null) {
+            selectedCategory = categoryRequest
+            onCategoryRequestShown()
+        }
+    }
     // Opening an editor can remount Settings when the split player is hidden.
     // The pending form must select its owning category in that new composition too.
     LaunchedEffect(isConnectionFormOpen) {
