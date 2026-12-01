@@ -9,6 +9,7 @@
 		A10000000000000000000002 /* NaviampRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampRootView.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000004 /* Naviamp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Naviamp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000017 /* IosKeychainDeviceIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeychainDeviceIdentity.swift; sourceTree = "<group>"; };
 		A10000000000000000000005 /* IosKeychainCredentialProtector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeychainCredentialProtector.swift; sourceTree = "<group>"; };
 		A10000000000000000000006 /* IosApplicationDirectories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosApplicationDirectories.swift; sourceTree = "<group>"; };
 		A43000000000000000000001 /* NaviampApplicationDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampApplicationDelegate.swift; sourceTree = "<group>"; };
@@ -41,6 +42,7 @@
 		A20000000000000000000009 /* bass_mpc.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = bass_mpc.xcframework; path = ../../platforms/ios/vendor/bass/bass_mpc.xcframework; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000011 /* NaviampApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* NaviampApp.swift */; };
 		A10000000000000000000012 /* NaviampRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* NaviampRootView.swift */; };
+		B10000000000000000000018 /* IosKeychainDeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* IosKeychainDeviceIdentity.swift */; };
 		A10000000000000000000013 /* IosKeychainCredentialProtector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* IosKeychainCredentialProtector.swift */; };
 		A10000000000000000000014 /* IosApplicationDirectories.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* IosApplicationDirectories.swift */; };
 		B10000000000000000000003 /* IosKeychainCredentialProtectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* IosKeychainCredentialProtectorTests.swift */; };
@@ -95,6 +97,7 @@
 				A10000000000000000000002 /* NaviampRootView.swift */,
 				A10000000000000000000003 /* Info.plist */,
 				A10000000000000000000005 /* IosKeychainCredentialProtector.swift */,
+				B10000000000000000000017 /* IosKeychainDeviceIdentity.swift */,
 				A10000000000000000000006 /* IosApplicationDirectories.swift */,
 				A43000000000000000000001 /* NaviampApplicationDelegate.swift */,
 				A43000000000000000000002 /* NaviampCarPlaySceneDelegate.swift */,
@@ -142,6 +145,7 @@
 				A43000000000000000000012 /* NaviampCarPlaySceneDelegate.swift in Sources */,
 				A43000000000000000000013 /* NaviampCarPlayTemplateNavigation.swift in Sources */,
 				A10000000000000000000013 /* IosKeychainCredentialProtector.swift in Sources */,
+				B10000000000000000000018 /* IosKeychainDeviceIdentity.swift in Sources */,
 				A10000000000000000000014 /* IosApplicationDirectories.swift in Sources */,
 				B10000000000000000000015 /* IosKeychainVault.swift in Sources */,
 			);
