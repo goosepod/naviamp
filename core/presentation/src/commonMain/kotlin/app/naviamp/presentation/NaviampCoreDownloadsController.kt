@@ -14,6 +14,7 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.cache.DownloadJobUpdate
 import app.naviamp.domain.cache.DownloadJobStatus
 import app.naviamp.domain.cache.DownloadJobItemStatus
+import app.naviamp.domain.cache.DownloadBudgetEstimate
 import app.naviamp.domain.cache.estimateDownloadBudget
 import app.naviamp.ui.NaviampDownloadBudgetPromptUi
 import app.naviamp.domain.cache.PersistedDownloadJob
@@ -178,7 +179,10 @@ class NaviampCoreDownloadsController(
         }
         val preview = when (planned) {
             is CollectionDownloadPlanningResult.Ready -> planned.plan.let { plan ->
-                if (plan.tracks.isNotEmpty() && !plan.exceedsBudget) {
+                // The same reservations as other downloads: every source's saved music and running jobs.
+                val budget = estimateAgainstBudget(sourceId, plan.tracks) ?: plan.budget
+                if (currentSourceId() != sourceId) return
+                if (plan.tracks.isNotEmpty() && budget.fits) {
                     pendingCollection = PendingCollectionDownload(policy, plan.tracks)
                 }
                 NaviampCollectionDownloadPreviewUi(
@@ -188,12 +192,12 @@ class NaviampCoreDownloadsController(
                     albumCount = plan.albumCount,
                     trackCount = plan.tracks.size,
                     alreadyDownloadedCount = plan.alreadyDownloadedCount,
-                    estimatedNewBytes = plan.budget.estimatedBytes,
-                    assumedTrackCount = plan.budget.assumedTrackCount,
-                    remainingBudgetBytes = plan.budget.remainingBudgetBytes,
+                    estimatedNewBytes = budget.estimatedBytes,
+                    assumedTrackCount = budget.assumedTrackCount,
+                    remainingBudgetBytes = budget.remainingBudgetBytes,
                     error = when {
                         plan.tracks.isEmpty() -> NaviampCollectionDownloadPreviewError.Empty
-                        plan.exceedsBudget -> NaviampCollectionDownloadPreviewError.StorageLimit
+                        !budget.fits -> NaviampCollectionDownloadPreviewError.StorageLimit
                         else -> null
                     },
                 )
@@ -273,30 +277,50 @@ class NaviampCoreDownloadsController(
     )
 
     /**
-     * The prompt to show before downloading [tracks], or null when they are expected to fit.
-     * Music other jobs are still saving counts as used. An estimate that cannot be made never blocks.
+     * How [tracks] from [sourceId] compare with the download budget, or null when no estimate can be made.
+     *
+     * Capacity matches the writer's storage limit: saved downloads from every source count, and so does
+     * music running jobs are still saving, each priced at its own job's quality. Only tracks from
+     * [sourceId] that are saved or being saved cost nothing again.
      */
-    private suspend fun budgetPromptFor(
-        subject: NaviampDownloadsCollection,
-        tracks: List<Track>,
-        allowPartial: Boolean,
-    ): NaviampDownloadBudgetPromptUi? {
-        val sourceId = currentSourceId() ?: return null
+    private suspend fun estimateAgainstBudget(sourceId: String, tracks: List<Track>): DownloadBudgetEstimate? {
         val provider = providerSource.current() ?: return null
         val shell = stateStore.state.value.shell
         val quality = provider.capabilities.effectiveDownloadQuality(shell.playback.settings.downloadStreamQuality())
         val saved = runCatching { storage.snapshot(sourceId).downloads }.getOrElse { return null }
-        val savedIds = saved.mapTo(mutableSetOf()) { it.track.id }
-        val inFlight = jobs.filter { it.canCancel && jobSources[it.id] == sourceId }
-            .flatMap { job -> job.items.filter { it.status != DownloadJobItemStatus.Completed }.map { it.track } }
-        val inFlightBytes = estimateDownloadBudget(inFlight, quality, savedIds, 0L, Long.MAX_VALUE).estimatedBytes
-        val estimate = estimateDownloadBudget(
+        val usedBytes = runCatching { storage.totalDownloadBytes() }.getOrNull()
+            ?: saved.sumOf(NaviampCoreDownloadedTrack::sizeBytes)
+        val reservedIds = saved.mapTo(mutableSetOf()) { it.track.id }
+        var inFlightBytes = 0L
+        jobs.filter { it.canCancel }.forEach { job ->
+            val persisted = persistedJobs[job.id]
+            val sameSource = (jobSources[job.id] ?: persisted?.sourceId) == sourceId
+            val jobQuality = persisted?.qualityKey?.toStoredAudioQuality() ?: quality
+            val outstanding = job.items.filter { it.status != DownloadJobItemStatus.Completed }.map { it.track }
+            inFlightBytes += estimateDownloadBudget(outstanding, jobQuality,
+                if (sameSource) reservedIds.toSet() else emptySet(), 0L, Long.MAX_VALUE).estimatedBytes
+            if (sameSource) outstanding.mapTo(reservedIds, Track::id)
+        }
+        return estimateDownloadBudget(
             tracks = tracks,
             quality = quality,
-            downloadedTrackIds = savedIds + inFlight.map(Track::id),
-            currentDownloadBytes = saved.sumOf(NaviampCoreDownloadedTrack::sizeBytes) + inFlightBytes,
+            downloadedTrackIds = reservedIds,
+            currentDownloadBytes = usedBytes + inFlightBytes,
             maxDownloadBytes = shell.cache.settings.maxDownloadBytes,
         )
+    }
+
+    /**
+     * The prompt to show before downloading [tracks] from [sourceId], or null when they are expected
+     * to fit. An estimate that cannot be made never blocks.
+     */
+    private suspend fun budgetPromptFor(
+        sourceId: String,
+        subject: NaviampDownloadsCollection,
+        tracks: List<Track>,
+        allowPartial: Boolean,
+    ): NaviampDownloadBudgetPromptUi? {
+        val estimate = estimateAgainstBudget(sourceId, tracks) ?: return null
         if (estimate.fits) return null
         return NaviampDownloadBudgetPromptUi(
             subject = subject,
@@ -306,6 +330,7 @@ class NaviampCoreDownloadsController(
             remainingBudgetBytes = estimate.remainingBudgetBytes,
             fittingTrackCount = estimate.fittingTrackCount,
             allowPartial = allowPartial,
+            offersSaveWhatFits = allowPartial && estimate.worthSavingWhatFits,
         )
     }
 
@@ -369,14 +394,18 @@ class NaviampCoreDownloadsController(
         tracks: List<Track>,
         onFinished: (NaviampCoreDownloadOutcome) -> Unit = {},
     ) {
+        val start = { downloadTracks(label, tracks, includeCompletedCount = false, onFinished = onFinished) }
+        // The tracks belong to the server active now; a later switch must not save them from another one.
+        val sourceId = currentSourceId() ?: return run { start() }
         scope.launch {
-            val start = { downloadTracks(label, tracks, includeCompletedCount = false, onFinished = onFinished) }
-            val sourceId = currentSourceId()
-            val prompt = budgetPromptFor(NaviampDownloadsCollection.Named(label), tracks, allowPartial = true)
-            if (prompt == null || sourceId == null) start()
-            else showBudgetPrompt(prompt, PendingBudgetDownload(sourceId, { start() }) {
-                onFinished(NaviampCoreDownloadOutcome.Cancelled)
-            })
+            val prompt = budgetPromptFor(sourceId, NaviampDownloadsCollection.Named(label), tracks, allowPartial = true)
+            when {
+                currentSourceId() != sourceId -> onFinished(NaviampCoreDownloadOutcome.Cancelled)
+                prompt == null -> start()
+                else -> showBudgetPrompt(prompt, PendingBudgetDownload(sourceId, { start() }) {
+                    onFinished(NaviampCoreDownloadOutcome.Cancelled)
+                })
+            }
         }
     }
 
@@ -504,8 +533,10 @@ class NaviampCoreDownloadsController(
             // Starting a job would finish at once and clear the status, leaving no feedback at all.
             if (allAlreadyDownloaded(tracks)) return startPlaylistDownload(playlist, tracks, alreadyDownloaded = true, finished)
             val sourceId = currentSourceId()
-            val prompt = budgetPromptFor(subject, tracks, allowPartial = true)
-            if (prompt == null || sourceId == null) return startPlaylistDownload(playlist, tracks, alreadyDownloaded = false, finished)
+                ?: return startPlaylistDownload(playlist, tracks, alreadyDownloaded = false, finished)
+            val prompt = budgetPromptFor(sourceId, subject, tracks, allowPartial = true)
+            if (currentSourceId() != sourceId) return finished(NaviampCoreDownloadOutcome.Cancelled)
+            if (prompt == null) return startPlaylistDownload(playlist, tracks, alreadyDownloaded = false, finished)
             showBudgetPrompt(prompt, PendingBudgetDownload(sourceId, {
                 startPlaylistDownload(playlist, tracks, alreadyDownloaded = false, finished)
             }) { finished(NaviampCoreDownloadOutcome.Cancelled) })
@@ -515,7 +546,9 @@ class NaviampCoreDownloadsController(
         val policy = naviampKeepDownloadedPlaylistPolicy(sourceId, playlist)
         val alreadyKept = keepDownloaded.policies(sourceId).any { it.kind == policy.kind && it.collectionId == policy.collectionId }
         if (!alreadyKept) {
-            budgetPromptFor(subject, tracks, allowPartial = false)?.let { prompt ->
+            val prompt = budgetPromptFor(sourceId, subject, tracks, allowPartial = false)
+            if (currentSourceId() != sourceId) return finished(NaviampCoreDownloadOutcome.Cancelled)
+            if (prompt != null) {
                 showBudgetPrompt(prompt, PendingBudgetDownload(sourceId, {}) { finished(NaviampCoreDownloadOutcome.Cancelled) })
                 return
             }
@@ -682,9 +715,9 @@ class NaviampCoreDownloadsController(
         val tracks = runCatching { provider.favoriteTracks() }.getOrElse { cause ->
             return publishStatus(NaviampDownloadsStatus.KeepFailed(NaviampDownloadsCollection.Favorites, cause.message))
         }
-        budgetPromptFor(NaviampDownloadsCollection.Favorites, tracks, allowPartial = false)?.let { prompt ->
-            return showBudgetPrompt(prompt, PendingBudgetDownload(sourceId, {}) {})
-        }
+        val prompt = budgetPromptFor(sourceId, NaviampDownloadsCollection.Favorites, tracks, allowPartial = false)
+        if (currentSourceId() != sourceId) return
+        if (prompt != null) return showBudgetPrompt(prompt, PendingBudgetDownload(sourceId, {}) {})
         if (keepDownloaded.toggle(policy) == NaviampKeepDownloadedToggleResult.Enable) reconcilePolicy(policy, tracks)
     }
 

@@ -105,7 +105,7 @@ internal fun NaviampCollectionDownloadDialogs(
     }
     downloads.budgetPrompt?.let { prompt ->
         NaviampPopupPresence()
-        val offersPartial = prompt.allowPartial && prompt.fittingTrackCount > 0
+        val offersPartial = prompt.offersSaveWhatFits
         NaviampAlertDialog(
             onDismissRequest = actions.onDismissBudget,
             containerColor = colors.controlSurface,

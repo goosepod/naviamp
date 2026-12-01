@@ -182,6 +182,7 @@ class NaviampCoreMediaTransactions(
     private val onFavoriteArtistActivityChanged: () -> Unit = {},
     private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
     private val queueUndo: NaviampCoreQueueUndoController? = null,
+    private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
 ) : NaviampCoreTrackRadioTransactions {
     private val trackRadioBuild = Mutex()
     fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) {
@@ -457,6 +458,12 @@ class NaviampCoreMediaTransactions(
 
     fun download(label: String, tracks: List<Track>) {
         downloads.requestDownload(label, tracks)
+    }
+
+    /** Downloads [album] from its page; how it ends is reported back to that album's page. */
+    fun downloadAlbum(album: Album, tracks: List<Track>) {
+        mediaDetails.showAlbumDownloadResult(album.id.value, null)
+        downloads.requestDownload(album.title, tracks) { outcome -> onAlbumDownloadFinished(album, outcome) }
     }
 
     suspend fun addToPlaylist(tracks: List<Track>, choice: NaviampPlaylistChoiceUi) {

@@ -48,6 +48,8 @@ interface NaviampCoreDownloadStoragePort {
     suspend fun snapshot(sourceId: String): NaviampCoreDownloadStorageSnapshot
     /** Read-only completed downloads whose native files are currently available; null if unverifiable. */
     suspend fun availableDownloads(sourceId: String): List<NaviampCoreDownloadedTrack>? = null
+    /** Bytes saved downloads use across every source, as the storage limit counts them; null if unknown. */
+    suspend fun totalDownloadBytes(): Long? = null
     suspend fun pruneMissing(sourceId: String): Int
     suspend fun remove(sourceId: String, track: Track)
     suspend fun deleteAll(sourceId: String): Int

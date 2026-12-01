@@ -17,7 +17,7 @@ const val UnknownTrackDurationSeconds = 240
  * [assumedTrackCount]: it borrows the average of the request's known values, or the CD-quality and
  * four-minute defaults when none are known, so a request is never treated as free.
  * [fittingTrackCount] counts new tracks, in request order, whose running estimate stays within
- * [remainingBudgetBytes].
+ * [remainingBudgetBytes]. [firstNewTrackSizeAssumed] is true when the first new track's size is a guess.
  */
 data class DownloadBudgetEstimate(
     val newTrackCount: Int,
@@ -26,8 +26,16 @@ data class DownloadBudgetEstimate(
     val estimatedBytes: Long,
     val remainingBudgetBytes: Long,
     val fittingTrackCount: Int,
+    val firstNewTrackSizeAssumed: Boolean = false,
 ) {
     val fits: Boolean get() = estimatedBytes <= remainingBudgetBytes
+
+    /**
+     * Whether saving in order is worth trying: some tracks are expected to fit, or space remains and
+     * the first track's size is only a guess, so the storage limit can decide with the real file.
+     */
+    val worthSavingWhatFits: Boolean
+        get() = fittingTrackCount > 0 || (remainingBudgetBytes > 0 && firstNewTrackSizeAssumed)
 }
 
 /**
@@ -67,6 +75,9 @@ fun estimateDownloadBudget(
         estimatedBytes = running,
         remainingBudgetBytes = remaining,
         fittingTrackCount = fitting,
+        firstNewTrackSizeAssumed = newTracks.firstOrNull()?.let { track ->
+            track.requestedBitrateKbps(quality) == null || track.knownDurationSeconds() == null
+        } ?: false,
     )
 }
 

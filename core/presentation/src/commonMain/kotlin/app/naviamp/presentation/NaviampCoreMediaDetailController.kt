@@ -109,6 +109,7 @@ class NaviampCoreMediaDetailController(
         NaviampCorePlaybackProfileController(stateStore),
 ) : NaviampCoreCommandController, NaviampCoreArtistNavigator {
     private var albumGeneration = 0L
+    private var albumDownloadResults = emptyMap<String, app.naviamp.ui.NaviampLabel>()
     private var artistGeneration = 0L
     private var artistPlaylistsJob: Job? = null
     private var artistPlaylistsGeneration = 0L
@@ -187,7 +188,20 @@ class NaviampCoreMediaDetailController(
         }
     }
 
+    /**
+     * Records how the last download started from album [albumId]'s page ended; null clears it. The
+     * notice stays with that album, so it shows whether the album is open now or opened later.
+     */
+    fun showAlbumDownloadResult(albumId: String, status: app.naviamp.ui.NaviampLabel?) {
+        albumDownloadResults = if (status == null) albumDownloadResults - albumId else albumDownloadResults + (albumId to status)
+        stateStore.updateShell { shell ->
+            if (shell.albumDetail.selectedAlbum?.id != albumId) shell
+            else shell.copy(albumDetail = shell.albumDetail.copy(downloadStatus = status))
+        }
+    }
+
     fun resetForSourceChange() {
+        albumDownloadResults = emptyMap()
         cancelArtistPlaylists()
         cancelArtistTopTracks()
         albumGeneration++
@@ -414,6 +428,7 @@ class NaviampCoreMediaDetailController(
                     selectedAlbum = item,
                     detail = null,
                     status = NaviampMediaDetailStatus.Loading(item.title),
+                    downloadStatus = albumDownloadResults[item.id],
                 ),
                 playlistDetail = NaviampPlaylistDetailScreenUi(),
             )

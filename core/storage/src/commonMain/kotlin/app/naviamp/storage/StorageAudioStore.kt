@@ -349,6 +349,8 @@ class StorageAudioStore(
         if (deleted) queries.deletePendingAudioFile(path)
     }
 
+    override fun downloadedAudioBytes(): Long = queries.downloadedAudioSize().executeAsOne()
+
     override fun downloadedTracks(sourceId: String): List<StorageDownloadedTrack> =
         queries.selectDownloadedAudio(sourceId).executeAsList().map { row ->
             StorageDownloadedTrack(

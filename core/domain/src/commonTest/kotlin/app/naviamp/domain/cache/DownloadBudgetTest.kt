@@ -118,6 +118,26 @@ class DownloadBudgetTest {
         assertTrue(estimate.fits)
     }
 
+    @Test
+    fun anAssumedFirstTrackIsWorthTryingWhileSpaceRemains() {
+        val unknown = estimateDownloadBudget(listOf(track("a", seconds = null)), StreamQuality.Original, emptySet(), 0, 1_000)
+
+        assertTrue(unknown.firstNewTrackSizeAssumed)
+        assertEquals(0, unknown.fittingTrackCount)
+        assertTrue(unknown.worthSavingWhatFits)
+        val full = estimateDownloadBudget(listOf(track("a", seconds = null)), StreamQuality.Original, emptySet(), 1_000, 1_000)
+        assertFalse(full.worthSavingWhatFits)
+    }
+
+    @Test
+    fun aKnownFirstTrackThatDoesNotFitIsNotWorthTrying() {
+        val estimate = estimateDownloadBudget(listOf(track("a", seconds = 600, bitrate = 1_000)), StreamQuality.Original,
+            emptySet(), 0, 1_000)
+
+        assertFalse(estimate.firstNewTrackSizeAssumed)
+        assertFalse(estimate.worthSavingWhatFits)
+    }
+
     private fun track(id: String, seconds: Int?, bitrate: Int? = null) = Track(
         id = TrackId(id), title = id, artistName = "Artist", albumTitle = "Album",
         durationSeconds = seconds, coverArtId = null,

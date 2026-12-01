@@ -363,6 +363,8 @@ data class NaviampDownloadsScreenUi(
  * [estimatedBytes] includes [assumedTrackCount] tracks whose size had to be assumed.
  * [fittingTrackCount] of [newTrackCount] new tracks are expected to fit, in order.
  * [allowPartial] offers to save what fits; collections kept downloaded never save part of themselves.
+ * [offersSaveWhatFits] shows that choice: some tracks are expected to fit, or space remains and the
+ * first track's size is only assumed, so the storage limit decides with the real file.
  */
 data class NaviampDownloadBudgetPromptUi(
     val subject: NaviampDownloadsCollection,
@@ -372,6 +374,7 @@ data class NaviampDownloadBudgetPromptUi(
     val remainingBudgetBytes: Long,
     val fittingTrackCount: Int,
     val allowPartial: Boolean,
+    val offersSaveWhatFits: Boolean = allowPartial && fittingTrackCount > 0,
 )
 
 enum class NaviampCollectionDownloadKind { Album, Artist }
@@ -444,6 +447,8 @@ data class NaviampAlbumDetailScreenUi(
     val status: NaviampLabel? = null,
     val playbackProfile: PlaybackProfile = PlaybackProfile(),
     val playbackProfileStatus: NaviampLabel? = null,
+    /** How this album's last download from its page ended when it needs saying, such as a partial save. */
+    val downloadStatus: NaviampLabel? = null,
 )
 
 sealed interface NaviampAlbumDetailCommand {
