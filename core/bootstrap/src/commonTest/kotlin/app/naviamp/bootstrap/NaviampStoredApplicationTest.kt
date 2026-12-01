@@ -1,7 +1,7 @@
 package app.naviamp.bootstrap
 
 import app.cash.sqldelight.db.SqlDriver
-import app.naviamp.domain.audio.AudioTagReader
+import app.naviamp.audiotags.AudioFileByteSourceOpener
 import app.naviamp.domain.bass.BassAudioBackend
 import app.naviamp.domain.bass.BassStreamHandle
 import app.naviamp.domain.cache.AudioByteStore
@@ -133,7 +133,7 @@ class NaviampStoredApplicationTest {
             settingsValueStore = values, settingsSyncPort = NoDocumentEffects, certificateFiles = null,
             databaseLabel = "test", audioCacheDirectory = directory("/cache"), downloadDirectory = directory("/downloads"),
             playbackEngine = UnavailableNaviampPlaybackEngine, waveformBass = NoBassEffects,
-            localFilePath = { null }, audioTagReader = AudioTagReader { emptyList() },
+            localFilePath = { null }, audioFiles = AudioFileByteSourceOpener { null },
             externalUri = NaviampCoreExternalUriPort {}, homeDate = NaviampCoreHomeDateSource { HomeDate(2026, 319) },
             shellCapabilities = NaviampShellCapabilitiesUi(gapless = false, crossfade = false),
             actionAvailability = NaviampCoreActionAvailability(), providerDeviceId = "test", providerDeviceName = "Test",

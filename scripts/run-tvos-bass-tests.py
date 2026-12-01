@@ -57,10 +57,10 @@ def main():
                     "platforms/tvos/src/tvosMain/kotlin/app/naviamp/tvos/playback/TvosBassPlayback.kt",
                     "platforms/tvos/src/tvosTest/kotlin/app/naviamp/tvos/playback/TvosBassIntegrationTest.kt",
                     "platforms/tvos/src/tvosTest/kotlin/app/naviamp/tvos/playback/TvosCodecFixtures.kt"]
-    modules = ["core/domain", "platforms/tvos"]
+    modules = ["core/domain", "core/audio-tags", "platforms/tvos"]
     if args.shared_foundation:
         modules += ["core/app", "core/storage", "providers/navidrome", "providers/jellyfin"]
-        source_paths += [module + "/build.gradle.kts" for module in modules[2:]]
+        source_paths += [module + "/build.gradle.kts" for module in modules[3:]]
         source_paths += ["providers/navidrome/src/appleMain/kotlin/app/naviamp/provider/navidrome/" + name
                          for name in ("NavidromeApplePlatform.kt", "NavidromeAppleTlsMaterial.kt")]
         source_paths += ["core/storage/src/" + path for path in (
@@ -138,6 +138,8 @@ def main():
                 names = {case.attrib["name"].removesuffix("[tvosSimulatorArm64]") for case in cases}
                 if names != REQUIRED_NATIVE_CASES or len(cases) != len(REQUIRED_NATIVE_CASES):
                     raise RuntimeError(f"Native test inventory mismatch: {names}")
+            elif module == "core/audio-tags" and len(cases) < 29:
+                raise RuntimeError("Audio tag reader test inventory unexpectedly small")
             elif module == "core/domain" and len(cases) < 1_100:
                 raise RuntimeError("Core test inventory unexpectedly small")
             elif not cases:

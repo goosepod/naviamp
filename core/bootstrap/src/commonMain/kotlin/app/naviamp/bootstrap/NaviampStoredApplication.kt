@@ -42,7 +42,7 @@ import app.naviamp.storage.StorageObjectByteStore
 import app.naviamp.ui.NaviampStorageLocationUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import app.naviamp.domain.audio.AudioTagReader
+import app.naviamp.audiotags.AudioFileByteSourceOpener
 import app.naviamp.domain.bass.BassAudioBackend
 import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.network.SharedHttpClient
@@ -73,7 +73,7 @@ class NaviampStoredApplication(
     private val playbackEngine: PlaybackEngine,
     waveformBass: BassAudioBackend,
     localFilePath: (String) -> String?,
-    audioTagReader: AudioTagReader,
+    audioFiles: AudioFileByteSourceOpener,
     externalUri: NaviampCoreExternalUriPort,
     homeDate: NaviampCoreHomeDateSource,
     shellCapabilities: NaviampShellCapabilitiesUi,
@@ -198,7 +198,7 @@ class NaviampStoredApplication(
             verifyNetworkCertificates = verifyProviderNetworkCertificates,
             localFilePath = localFilePath,
         ),
-        audioTagReader = audioTagReader,
+        audioFiles = audioFiles,
         lyricsRepository = CachedLyricsSidecarRepository(
             cache = LyricsSidecarCacheService(repositories.lyricsSidecars, ::naviampNowEpochMillis),
             onlineProviders = naviampOnlineLyricsProviders(httpClient),
