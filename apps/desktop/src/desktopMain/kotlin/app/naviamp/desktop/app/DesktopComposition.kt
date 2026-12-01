@@ -24,6 +24,7 @@ import app.naviamp.desktop.playback.bass.loadDesktopBassAudioBackend
 import app.naviamp.desktop.settings.DesktopCoreSettingsSyncPort
 import app.naviamp.desktop.settings.DesktopCoreSettingsValueStore
 import app.naviamp.desktop.settings.defaultDesktopDataDirectory
+import app.naviamp.desktop.settings.defaultDesktopDeviceIdentityPath
 import app.naviamp.domain.cache.CachedLyricsSidecarRepository
 import app.naviamp.domain.cache.LyricsSidecarCacheService
 import app.naviamp.domain.cache.SidecarStatusService
@@ -43,6 +44,7 @@ import app.naviamp.presentation.migrateLegacyNaviampPlaybackSession
 import app.naviamp.presentation.naviampCorePlaybackServiceCatalog
 import app.naviamp.presentation.naviampCoreSettingsValueCatalog
 import app.naviamp.presentation.naviampCoreProviderIdentitySettingsMigrationRepository
+import app.naviamp.presentation.naviampProviderDeviceId
 import app.naviamp.presentation.naviampCoreStoredServiceCatalog
 import app.naviamp.presentation.repositoryNaviampCoreDownloadServices
 import app.naviamp.presentation.toShellCapabilitiesUi
@@ -143,6 +145,10 @@ internal class DesktopComposition private constructor(
                 storage = storage.mediaSources,
                 cacheMaintenanceRepository = storage.maintenance,
                 identitySettingsMigrations = naviampCoreProviderIdentitySettingsMigrationRepository(settingsValues),
+                jellyfinDeviceId = naviampProviderDeviceId(
+                    DesktopCoreSettingsValueStore(defaultDesktopDeviceIdentityPath()),
+                    "naviamp-desktop",
+                ),
                 nowEpochMillis = nowEpochMillis,
             )
             val sharedHttpClient = KtorSharedHttpClient()

@@ -6,7 +6,8 @@ import UIKit
 final class NaviampApplicationDelegate: NSObject, UIApplicationDelegate {
     static let runtime = NaviampIosApplicationOwner(
         applicationSupportDirectory: IosApplicationDirectories.supportDirectory(),
-        credentialProtector: IosKeychainCredentialProtector()
+        credentialProtector: IosKeychainCredentialProtector(),
+        deviceIdentityKeychain: IosKeychainDeviceIdentity()
     )
 
     func applicationWillTerminate(_ application: UIApplication) {

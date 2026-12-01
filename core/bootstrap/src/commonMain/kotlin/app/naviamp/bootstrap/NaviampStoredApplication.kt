@@ -3,6 +3,7 @@ package app.naviamp.bootstrap
 import app.naviamp.presentation.NaviampCoreEnvironment
 import app.naviamp.presentation.createNaviampCore
 import app.naviamp.presentation.naviampCoreSettingsValueCatalog
+import app.naviamp.presentation.naviampProviderDeviceId
 import app.naviamp.presentation.naviampCoreProviderIdentitySettingsMigrationRepository
 import app.naviamp.presentation.naviampCorePlaybackServiceCatalog
 import app.naviamp.presentation.naviampCoreStoredServiceCatalog
@@ -77,7 +78,7 @@ class NaviampStoredApplication(
     homeDate: NaviampCoreHomeDateSource,
     shellCapabilities: NaviampShellCapabilitiesUi,
     actionAvailability: NaviampCoreActionAvailability,
-    providerDeviceId: String,
+    providerDeviceIdPrefix: String,
     providerDeviceName: String,
     settingsSyncDeviceId: String,
     downloadLocations: List<NaviampStorageLocationUi>,
@@ -87,11 +88,17 @@ class NaviampStoredApplication(
     private val httpClient: SharedHttpClient = KtorSharedHttpClient(),
     recoveryState: StorageRecoveryState? = null,
     onAsyncFailure: ((app.naviamp.presentation.NaviampCoreCommand, Throwable) -> Unit)? = null,
+    /**
+     * Holds the installation's provider device identifier. Hosts whose settings store is copied
+     * to another device by OS backup or transfer must supply a store that stays on this device.
+     */
+    deviceIdentityValueStore: NaviampCoreSettingsValueStore = settingsValueStore,
 ) {
     init {
         require(recoveryState == null || (settingsValueStore as? NaviampRecoverySettingsValueStore)?.recovery === recoveryState)
     }
     private val settings = naviampCoreSettingsValueCatalog(settingsValueStore)
+    private val providerDeviceId = naviampProviderDeviceId(deviceIdentityValueStore, providerDeviceIdPrefix)
     private var cacheSettings = settings.storedSettings.loadCache()
     private val repositories = StorageCoreRepositoryCatalog(
         database = database,

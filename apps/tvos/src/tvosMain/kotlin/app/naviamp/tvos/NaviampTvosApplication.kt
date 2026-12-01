@@ -29,7 +29,9 @@ class NaviampTvosApplication(
     document: StorageRecoveryDocumentPort,
     secretBox: StorageSecretBox,
     lock: StorageRecoveryLock,
+    deviceIdentityKeychain: DeviceIdentityKeychain,
 ) {
+    private val deviceIdentityValueStore = NaviampDeviceIdentityValueStore(deviceIdentityKeychain)
     private var driver: SqlDriver? = null
     private var playbackEngine: CoreBassPlaybackEngine? = null
     private var contentViewController: UIViewController? = null
@@ -56,10 +58,11 @@ class NaviampTvosApplication(
                 audioTagReader = AppleAudioTagReader(), externalUri = AppleCoreExternalUriPort(), homeDate = AppleHomeDateSource,
                 shellCapabilities = capabilities.toShellCapabilitiesUi(engine, sonicSimilarityAvailable = false),
                 actionAvailability = capabilities.toCoreActionAvailability(),
-                providerDeviceId = "naviamp-tvos", providerDeviceName = "tvOS", settingsSyncDeviceId = "tvos",
+                providerDeviceIdPrefix = "naviamp-tvos", providerDeviceName = "tvOS", settingsSyncDeviceId = "tvos",
                 downloadLocations = emptyList(), audioCacheLocations = emptyList(),
                 selectedDownloadLocationId = null, selectedAudioCacheLocationId = null,
                 onAsyncFailure = { _, cause -> onFailure(cause) },
+                deviceIdentityValueStore = deviceIdentityValueStore,
             )
         },
         closeNative = {
