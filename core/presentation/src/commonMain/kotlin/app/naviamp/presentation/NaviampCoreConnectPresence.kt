@@ -40,7 +40,11 @@ internal fun naviampCoreConnectPresenceStatus(snapshot: NaviampConnectTargetSnap
 
 internal const val PresenceRefreshMillis = 15_000L
 internal const val PresenceQueryTimeoutMillis = 3_000L
-/** Saved addresses asked for an undiscovered device, each bounded by [PresenceQueryTimeoutMillis]. */
+/**
+ * Saved addresses asked per query of an undiscovered device, each bounded by [PresenceQueryTimeoutMillis].
+ * A device with more saved addresses is asked at the next ones on each refresh, and is shown offline
+ * only after every saved address has failed since it last answered.
+ */
 internal const val PresenceMaxEndpointAddresses = 4
 
 /**
@@ -94,6 +98,11 @@ internal class NaviampCoreConnectPresenceMonitor(
     /** Last result per trusted device ID, with whether the device was discovered when it was queried. */
     private val results = mutableMapOf<String, Pair<NaviampCoreConnectPresenceQueryResult, Boolean>>()
 
+    /** Where the next query of each undiscovered device starts in its saved addresses, and how many failed. */
+    private val endpointProbes = mutableMapOf<String, EndpointProbe>()
+
+    private data class EndpointProbe(val offset: Int = 0, val failed: Int = 0)
+
     val watching: Boolean get() = owners.isNotEmpty()
 
     fun watch(owner: String, visible: Boolean) {
@@ -105,6 +114,7 @@ internal class NaviampCoreConnectPresenceMonitor(
             job?.cancel()
             job = null
             results.clear()
+            endpointProbes.clear()
             onStopped()
             onChanged()
         }
@@ -172,8 +182,8 @@ internal class NaviampCoreConnectPresenceMonitor(
             val target = discoveredTarget(trust, targets) ?: trust.lastKnownEndpoint?.let { endpoint ->
                 NaviampConnectDiscoveredTarget(
                     serviceName = trust.displayName,
-                    // Each saved address is tried in turn, so a stale first one does not show Offline.
-                    addresses = endpoint.addresses.take(PresenceMaxEndpointAddresses),
+                    // Each refresh asks the next saved addresses, so every route is tried in turn.
+                    addresses = endpointWindow(trust.trustedDeviceId, endpoint.addresses),
                     advertisement = endpoint.advertisement,
                 )
             }
@@ -226,9 +236,38 @@ internal class NaviampCoreConnectPresenceMonitor(
                 else -> Unit
             }
             results[trust.trustedDeviceId] = result to discovered
+            if (!discovered) recordEndpointProbe(trust, target.addresses.size, result)
             changed = true
         }
         if (changed) onChanged()
+    }
+
+    /** The next saved addresses to ask, starting where the last failed query of this device stopped. */
+    private fun endpointWindow(trustedDeviceId: String, addresses: List<String>): List<String> {
+        if (addresses.size <= PresenceMaxEndpointAddresses) return addresses
+        val offset = (endpointProbes[trustedDeviceId]?.offset ?: 0) % addresses.size
+        return List(PresenceMaxEndpointAddresses) { addresses[(offset + it) % addresses.size] }
+    }
+
+    /** A failure moves on to the following addresses; any answer starts the count of failures again. */
+    private fun recordEndpointProbe(
+        trust: NaviampConnectTrustRecord,
+        asked: Int,
+        result: NaviampCoreConnectPresenceQueryResult,
+    ) {
+        val saved = trust.lastKnownEndpoint?.addresses?.size ?: return
+        val probe = endpointProbes[trust.trustedDeviceId] ?: EndpointProbe()
+        endpointProbes[trust.trustedDeviceId] = if (result == NaviampCoreConnectPresenceQueryResult.Unreachable) {
+            EndpointProbe(offset = (probe.offset + asked) % saved, failed = (probe.failed + asked).coerceAtMost(saved))
+        } else {
+            probe.copy(failed = 0)
+        }
+    }
+
+    /** True while some saved address of an undiscovered device has not failed since it last answered. */
+    private fun untriedAddressesRemain(trust: NaviampConnectTrustRecord): Boolean {
+        val saved = trust.lastKnownEndpoint?.addresses?.size ?: return false
+        return (endpointProbes[trust.trustedDeviceId]?.failed ?: 0) < saved
     }
 
     /** The presence shown for [trust]; [controlledSnapshot] is the session snapshot when it is controlled. */
@@ -250,7 +289,7 @@ internal class NaviampCoreConnectPresenceMonitor(
             result is NaviampCoreConnectPresenceQueryResult.Answered -> result.status.toUi()
             result == NaviampCoreConnectPresenceQueryResult.NoCredential -> NaviampConnectPeerPresenceUi.ConnectAgain to null
             discoveredTarget(trust) != null -> NaviampConnectPeerPresenceUi.Available to null
-            result != null -> NaviampConnectPeerPresenceUi.Offline to null
+            result != null && !untriedAddressesRemain(trust) -> NaviampConnectPeerPresenceUi.Offline to null
             else -> NaviampConnectPeerPresenceUi.Unknown to null
         }
     }

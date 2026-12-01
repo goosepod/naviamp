@@ -137,6 +137,39 @@ class NaviampCoreConnectPresenceTest {
     }
 
     @Test
+    fun aPeerReachableOnlyAtItsFifthSavedAddressIsFoundOnALaterRefresh() = runTest {
+        val network = ConnectTestNetwork()
+        // Four stale leases come before the address the TV still answers at.
+        network.deadAddressesFirst["tv"] = listOf("lease-1", "lease-2", "lease-3", "lease-4")
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = tvConfig())
+        try {
+            runCurrent()
+            phone.connectActions.onTrustedDeviceSelected(phone.trusted("tv"))
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            network.hide("tv")
+
+            phone.connectActions.onPresenceWatchChanged("devices", true)
+            runCurrent()
+            advanceTimeBy(PresenceGrace)
+            runCurrent()
+            // The first four saved addresses failed, but one has not been asked yet.
+            assertEquals(NaviampConnectPeerPresenceUi.Unknown, phone.trusted("tv").presence)
+            assertTrue(phone.pickerRow("tv").enabled, "A device with an untried address stays selectable")
+
+            advanceTimeBy(PresenceRefresh)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence,
+                "The next refresh asks the fifth address")
+            assertTrue(phone.pickerRow("tv").enabled)
+            phone.assertStaysLocal()
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
     fun aPeerWithoutAnyKnownEndpointStaysUnknownAndPickableWithoutAConnection() = runTest {
         val network = ConnectTestNetwork()
         val phone = connectPeer("phone", "tv", network)

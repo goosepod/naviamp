@@ -819,7 +819,7 @@ suspend fun refuseNaviampConnectUntrustedResume(
     runCatching {
         val version = protocolVersion.coerceAtLeast(1)
         val identity = identityEffect.loadOrCreate().asPublicIdentity()
-        val payload = naviampConnectResumeRefusalPayload(version, hello.controllerNonce, hello.device.deviceId, identity)
+        val payload = naviampConnectResumeRefusalPayload(version, hello.controllerNonce, hello.identity, identity)
         connection.sendPlaintext(NaviampConnectEnvelope(
             protocolVersion = version,
             sequence = 0,
@@ -833,12 +833,15 @@ suspend fun refuseNaviampConnectUntrustedResume(
     connection.close()
 }
 
-/** True only for a refusal the saved target identity signed over this controller's nonce. */
+/**
+ * True only for a refusal the saved target identity signed over this controller's nonce and its full
+ * identity: the device ID, fingerprint and key this controller sent in its resume hello.
+ */
 internal fun NaviampConnectIdentityVerifier.verifiesResumeRefusal(
     refusal: app.naviamp.domain.connect.NaviampConnectResumeRefusal,
     protocolVersion: Int,
     controllerNonce: String,
-    controllerDeviceId: String,
+    controllerIdentity: NaviampConnectPublicIdentity,
     trust: app.naviamp.domain.connect.NaviampConnectTrustRecord,
 ): Boolean {
     if (refusal.controllerNonce != controllerNonce ||
@@ -853,7 +856,7 @@ internal fun NaviampConnectIdentityVerifier.verifiesResumeRefusal(
     return try {
         verify(
             refusal.identity.publicKeyBase64,
-            naviampConnectResumeRefusalPayload(protocolVersion, controllerNonce, controllerDeviceId, refusal.identity),
+            naviampConnectResumeRefusalPayload(protocolVersion, controllerNonce, controllerIdentity, refusal.identity),
             signature,
         )
     } catch (_: Exception) {

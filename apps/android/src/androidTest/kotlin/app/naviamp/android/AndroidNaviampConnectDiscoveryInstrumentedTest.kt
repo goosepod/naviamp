@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.fail
 import org.junit.runner.RunWith
 
@@ -197,6 +198,104 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
     }
 
     @Test
+    fun aLateResolveOfALostServiceIsNotPublished() {
+        val held = java.util.concurrent.LinkedBlockingQueue<Pair<NsdServiceInfo, android.net.nsd.NsdManager.ResolveListener>>()
+        val discovery = heldResolverDiscovery(held)
+        val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
+        try {
+            startCollecting(discovery, resolved)
+            // The resolve times out with no callback, and the device leaves the network.
+            discovery.deliverServiceFound(lateTestService("$LateTestServicePrefix Lost"))
+            val (lost, lostListener) = assertNotNull(held.poll(5, TimeUnit.SECONDS))
+            SystemClock.sleep(LateTestTimeoutMillis * 3)
+            discovery.deliverServiceLost(lateTestService("$LateTestServicePrefix Lost"))
+            // Android finally answers the abandoned resolve.
+            lostListener.onServiceResolved(resolvedTestService(lost, "192.0.2.30"))
+            // The native slot is free again: a later service still resolves.
+            discovery.deliverServiceFound(lateTestService("$LateTestServicePrefix Later"))
+            val (later, laterListener) = assertNotNull(held.poll(5, TimeUnit.SECONDS))
+            laterListener.onServiceResolved(resolvedTestService(later, "192.0.2.31"))
+            val first = assertNotNull(resolved.poll(5, TimeUnit.SECONDS))
+            assertEquals("$LateTestServicePrefix Later", first.serviceName, "The lost service came back")
+            assertNull(resolved.poll(500, TimeUnit.MILLISECONDS))
+        } finally {
+            discovery.stop()
+        }
+    }
+
+    @Test
+    fun aLateResolveFromAnEarlierDiscoveryOfTheSameNameIsNotPublished() {
+        val held = java.util.concurrent.LinkedBlockingQueue<Pair<NsdServiceInfo, android.net.nsd.NsdManager.ResolveListener>>()
+        val discovery = heldResolverDiscovery(held)
+        val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
+        try {
+            startCollecting(discovery, resolved)
+            discovery.deliverServiceFound(lateTestService("$LateTestServicePrefix Returning"))
+            val (old, oldListener) = assertNotNull(held.poll(5, TimeUnit.SECONDS))
+            SystemClock.sleep(LateTestTimeoutMillis * 3)
+            // Lost, then found again under the same name at a new address.
+            discovery.deliverServiceLost(lateTestService("$LateTestServicePrefix Returning"))
+            discovery.deliverServiceFound(lateTestService("$LateTestServicePrefix Returning"))
+            val (current, currentListener) = assertNotNull(held.poll(5, TimeUnit.SECONDS))
+            currentListener.onServiceResolved(resolvedTestService(current, "192.0.2.41"))
+            // The resolve from the earlier discovery answers late with the old address.
+            oldListener.onServiceResolved(resolvedTestService(old, "192.0.2.40"))
+            val first = assertNotNull(resolved.poll(5, TimeUnit.SECONDS))
+            assertEquals(listOf("192.0.2.41"), first.addresses)
+            assertNull(resolved.poll(500, TimeUnit.MILLISECONDS), "The earlier discovery's answer was published")
+        } finally {
+            discovery.stop()
+        }
+    }
+
+    /**
+     * A discovery whose native resolves of this test's services never answer on their own; the test
+     * answers each one. Real devices the browse finds on the network fail at once, so they cannot
+     * take the test's place in the queue.
+     */
+    private fun heldResolverDiscovery(
+        held: java.util.concurrent.BlockingQueue<Pair<NsdServiceInfo, android.net.nsd.NsdManager.ResolveListener>>,
+    ) = AndroidNaviampConnectDiscoveryEffect(
+        ApplicationProvider.getApplicationContext(),
+        resolveTimeoutMillis = LateTestTimeoutMillis,
+        nativeResolver = { service, listener ->
+            if (service.serviceName.startsWith(LateTestServicePrefix)) {
+                held += service to listener
+            } else {
+                listener.onResolveFailed(service, android.net.nsd.NsdManager.FAILURE_INTERNAL_ERROR)
+            }
+        },
+    )
+
+    private fun startCollecting(
+        discovery: AndroidNaviampConnectDiscoveryEffect,
+        resolved: java.util.concurrent.BlockingQueue<NaviampConnectResolvedService>,
+    ) {
+        assertEquals(NaviampConnectDiscoveryStartResult.Started, discovery.start(object : NaviampConnectDiscoveryListener {
+            override fun onServiceResolved(service: NaviampConnectResolvedService) { resolved += service }
+            override fun onServiceLost(serviceName: String) = Unit
+            override fun onDiscoveryFailed(message: String) = Unit
+        }))
+    }
+
+    private fun lateTestService(name: String) = NsdServiceInfo().apply {
+        serviceName = name
+        serviceType = "_naviamp-connect._tcp."
+    }
+
+    private fun resolvedTestService(service: NsdServiceInfo, address: String) = NsdServiceInfo().apply {
+        serviceName = service.serviceName
+        serviceType = service.serviceType
+        port = 42_430
+        if (Build.VERSION.SDK_INT >= 34) {
+            hostAddresses = listOf(InetAddress.getByName(address))
+        } else {
+            @Suppress("DEPRECATION")
+            host = InetAddress.getByName(address)
+        }
+    }
+
+    @Test
     fun aVanishedServiceDoesNotBlockLaterResolutions() {
         // Only API 34+ can cancel a pending resolve. Before that Android holds it until it ends, so
         // later services wait in the queue (covered by the busy-resolver test above); a real vanished
@@ -327,3 +426,7 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
         )
     }
 }
+
+// Short enough that a held resolve is abandoned quickly in the late-answer tests.
+private const val LateTestTimeoutMillis = 200L
+private const val LateTestServicePrefix = "Naviamp Late Answer Test"

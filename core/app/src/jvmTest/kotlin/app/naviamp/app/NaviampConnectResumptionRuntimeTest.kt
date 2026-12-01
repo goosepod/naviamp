@@ -93,6 +93,15 @@ class NaviampConnectResumptionRuntimeTest {
     }
 
     @Test
+    fun aRefusalAboutAnotherKeyForThisDeviceIdIsNotDefinitive(): Unit = runBlocking {
+        // The TV genuinely refuses, but the controller it looked up and refused had this phone's device ID
+        // with a different key. That says nothing about this phone's own trust, so it keeps retrying.
+        val target = TestIdentityEffect()
+        assertEquals(NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.TargetUnavailable),
+            refusedBy(savedTarget = target, refusingIdentity = target, signedControllerKey = TestIdentityEffect()))
+    }
+
+    @Test
     fun aReplayedOrForgedRefusalIsNotDefinitive(): Unit = runBlocking {
         val target = TestIdentityEffect()
         // A refusal the TV once signed for another nonce, replayed to this attempt.
@@ -110,6 +119,7 @@ class NaviampConnectResumptionRuntimeTest {
         savedTarget: TestIdentityEffect,
         refusingIdentity: TestIdentityEffect,
         signedNonce: String? = null,
+        signedControllerKey: TestIdentityEffect? = null,
         rewrite: (NaviampConnectResumeRefusal) -> NaviampConnectResumeRefusal = { it },
     ): NaviampConnectResumptionResult {
         val controllerIdentity = TestIdentityEffect()
@@ -131,7 +141,15 @@ class NaviampConnectResumptionRuntimeTest {
                 val connection = listener.accept()
                 val envelope = connection.receivePlaintext()
                 val hello = envelope.message as NaviampConnectResumeHello
-                val signed = hello.copy(controllerNonce = signedNonce ?: hello.controllerNonce)
+                val signed = hello.copy(
+                    controllerNonce = signedNonce ?: hello.controllerNonce,
+                    identity = signedControllerKey?.let {
+                        hello.identity.copy(
+                            identityFingerprint = it.identity.identityFingerprint,
+                            publicKeyBase64 = it.identity.publicKeyBase64,
+                        )
+                    } ?: hello.identity,
+                )
                 val capture = CapturingConnection(connection)
                 refuseNaviampConnectUntrustedResume(capture, envelope.protocolVersion, signed, refusingIdentity)
                 val refusal = capture.sent.message as NaviampConnectResumeRefusal

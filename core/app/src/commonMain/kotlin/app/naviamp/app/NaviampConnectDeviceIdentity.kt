@@ -35,12 +35,13 @@ interface NaviampConnectIdentityVerifier {
 
 /**
  * What a target signs when it refuses a resume it has no trust for: the controller's fresh nonce,
- * the controller it refuses, and its own identity, so a refusal cannot be replayed or reattributed.
+ * the full controller identity it looked up and refused, and its own identity, so a refusal cannot
+ * be replayed or reattributed to another controller key with the same device ID.
  */
 fun naviampConnectResumeRefusalPayload(
     protocolVersion: Int,
     controllerNonce: String,
-    controllerDeviceId: String,
+    controller: NaviampConnectPublicIdentity,
     target: NaviampConnectPublicIdentity,
 ): ByteArray {
     require(protocolVersion > 0) { "The refusal protocol version must be positive." }
@@ -49,7 +50,9 @@ fun naviampConnectResumeRefusalPayload(
         append("Naviamp Connect resume refusal v1|")
         append(protocolVersion)
         appendLengthPrefixed(controllerNonce)
-        appendLengthPrefixed(controllerDeviceId)
+        appendLengthPrefixed(controller.deviceId)
+        appendLengthPrefixed(controller.identityFingerprint)
+        appendLengthPrefixed(controller.publicKeyBase64)
         appendLengthPrefixed(target.deviceId)
         appendLengthPrefixed(target.identityFingerprint)
         appendLengthPrefixed(target.publicKeyBase64)

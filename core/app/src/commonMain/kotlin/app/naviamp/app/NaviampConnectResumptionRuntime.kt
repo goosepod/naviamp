@@ -77,7 +77,7 @@ class NaviampConnectControllerResumptionRuntime(
                     refusal = refusal,
                     protocolVersion = offerEnvelope.protocolVersion,
                     controllerNonce = controllerNonce,
-                    controllerDeviceId = localDevice.deviceId,
+                    controllerIdentity = localIdentity,
                     trust = trust,
                 )
                 return failed(connection,

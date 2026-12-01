@@ -41,6 +41,12 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
     private val pendingResolutions = ArrayDeque<NsdServiceInfo>()
     /** Services the current browse found and has not lost; a refresh resolves each of them again. */
     private val foundServices = LinkedHashMap<String, NsdServiceInfo>()
+    /**
+     * The current discovery of each found service. Each found or lost report starts a new one, so a
+     * late resolve of a lost service, or of an earlier discovery of the same name, is never published.
+     */
+    private val serviceGenerations = HashMap<String, Long>()
+    private var nextServiceGeneration = 0L
     private var discovery: NativeDiscovery? = null
     // Legacy NsdManager.resolveService permits only one in-flight resolution. Keep that native
     // lifetime across browse restarts; its callback, or its watchdog, releases the slot.
@@ -54,6 +60,7 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
             synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
                 if (discovery !== this || serviceInfo.serviceType.trimEnd('.') != NaviampConnectServiceType) return
                 foundServices[serviceInfo.serviceName] = serviceInfo
+                serviceGenerations[serviceInfo.serviceName] = ++nextServiceGeneration
                 pendingResolutions.addLast(serviceInfo)
                 resolveNextLocked()
             }
@@ -63,6 +70,7 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
             synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
                 if (discovery !== this) return
                 foundServices.remove(serviceInfo.serviceName)
+                serviceGenerations.remove(serviceInfo.serviceName)
                 pendingResolutions.removeAll { it.serviceName == serviceInfo.serviceName }
                 listener.onServiceLost(serviceInfo.serviceName)
             }
@@ -82,7 +90,11 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
      * One native resolve. A legacy resolve of a service that has left the network can stay pending
      * with no callback, so a watchdog abandons it; a callback from an abandoned resolve is ignored.
      */
-    private inner class NativeResolution(val request: NativeDiscovery, val service: NsdServiceInfo) : NsdManager.ResolveListener {
+    private inner class NativeResolution(
+        val request: NativeDiscovery,
+        val service: NsdServiceInfo,
+        val generation: Long?,
+    ) : NsdManager.ResolveListener {
         val watchdog = Runnable { abandon(this) }
 
         override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
@@ -109,8 +121,9 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
         override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
             synchronized(this@AndroidNaviampConnectDiscoveryEffect) {
                 if (abandonedResolutions.remove(this)) {
-                    // A late answer still describes a device on the network; the slot is free again.
-                    if (discovery === request) serviceInfo.toNaviampConnectResolvedService()?.let(request.listener::onServiceResolved)
+                    // The slot is free again. A late answer counts only while the same discovery of
+                    // the service is current: not after it was lost, or lost and found again.
+                    if (isCurrent(this)) serviceInfo.toNaviampConnectResolvedService()?.let(request.listener::onServiceResolved)
                     resolveNextLocked()
                     return
                 }
@@ -145,6 +158,7 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
         discovery = null
         pendingResolutions.clear()
         foundServices.clear()
+        serviceGenerations.clear()
         watchdogs.removeCallbacks(busyRetry)
         busyRetryPending = false
         if (request != null) runCatching { nsdManager.stopServiceDiscovery(request) }
@@ -171,11 +185,24 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
         request.onServiceFound(serviceInfo)
     }
 
+    /** Feeds a native lost-service callback to the current browse, as NsdManager would. */
+    @VisibleForTesting
+    internal fun deliverServiceLost(serviceInfo: NsdServiceInfo) {
+        val request = synchronized(this) { discovery } ?: return
+        request.onServiceLost(serviceInfo)
+    }
+
+    /** The resolve belongs to the current browse and the current discovery of its service. */
+    private fun isCurrent(resolution: NativeResolution): Boolean =
+        discovery === resolution.request &&
+            resolution.generation != null &&
+            serviceGenerations[resolution.service.serviceName] == resolution.generation
+
     private fun resolveNextLocked() {
         val request = discovery ?: return
         if (activeResolution != null || busyRetryPending) return
         val service = pendingResolutions.removeFirstOrNull() ?: return
-        val resolution = NativeResolution(request, service)
+        val resolution = NativeResolution(request, service, serviceGenerations[service.serviceName])
         activeResolution = resolution
         watchdogs.postDelayed(resolution.watchdog, resolveTimeoutMillis)
         try {
@@ -193,8 +220,7 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
         if (activeResolution !== resolution) return
         activeResolution = null
         watchdogs.removeCallbacks(resolution.watchdog)
-        val request = resolution.request
-        if (discovery === request && service != null) request.listener.onServiceResolved(service)
+        if (service != null && isCurrent(resolution)) resolution.request.listener.onServiceResolved(service)
         resolveNextLocked()
     }
 
@@ -217,20 +243,21 @@ class AndroidNaviampConnectDiscoveryEffect @VisibleForTesting internal construct
 
     /**
      * Releases a resolve that produced no callback in time; API 34+ also cancels it natively.
-     * Before API 34 Android keeps it, so a later callback from it frees the native slot.
+     * When Android keeps it (before API 34, or when it refuses the cancel), a later callback from it
+     * frees the native slot.
      */
     @Synchronized
     private fun abandon(resolution: NativeResolution) {
         if (activeResolution !== resolution) return
-        if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                nsdManager.stopServiceResolution(resolution)
-            } catch (_: IllegalArgumentException) {
-            } catch (_: IllegalStateException) {
-            }
-        } else {
-            abandonedResolutions += resolution
+        val cancelled = Build.VERSION.SDK_INT >= 34 && try {
+            nsdManager.stopServiceResolution(resolution)
+            true
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
         }
+        if (!cancelled) abandonedResolutions += resolution
         finishResolution(resolution, null)
     }
 

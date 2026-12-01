@@ -101,14 +101,16 @@ November 2026 presence update (#716):
   with `forget_complete` after the target has removed its trust for the controller and released that
   controller's sessions. A `resume_refused` reply is sent only when the target has no trust record for the controller. It
   carries the target's public identity and its signature over the controller's fresh nonce, the
-  controller's device ID and that identity. An unreadable credential still closes the connection silently.
+  controller's full identity (device ID, fingerprint and public key, as sent in its resume hello) and
+  that identity. An unreadable credential still closes the connection silently.
 - **Capability gate.** Targets advertise the `presence` capability token. Controllers send the new
   purposes only to a target that advertises it, and targets only send the new messages in reply to those
   purposes, so older builds never receive them. Protocol version stays 1.
 - **Presence monitor.** While the playback picker, Devices settings, or the Connect screen is visible, a
   controlling device runs discovery and queries each trusted device, refreshing every 15 seconds. A
   query times out after 3 seconds, and a device must be missing from discovery for a 2 second grace
-  period before it is asked at its last known endpoint, trying up to four saved addresses in turn. It shows Offline only when that query failed;
+  period before it is asked at its last known endpoint, asking up to four saved addresses per query and moving on to the next ones at each refresh. It shows
+  Offline only after every saved address has failed since the device last answered;
   a device that cannot be asked at all (an older build, or one never seen to advertise `presence`)
   shows no status and can still be chosen. Statuses are Available, Playing, Paused, Offline, and
   Connect again. The monitor never opens a control session.
@@ -133,9 +135,11 @@ November 2026 presence update (#716):
   the background. On Android, Activity start and stop drive the foreground state, and a launch without an Activity (the
   playback service) starts in the background. Android and Desktop
   discovery `refresh()` re-resolves services that were already found, so a device that starts showing a
-  code appears without reopening the screen.
+  code appears without reopening the screen. On Android a resolve that answers after its service was lost,
+  or after the service was lost and found again under the same name, frees the native slot but is not published.
 - **Verified refusals.** The controller accepts `resume_refused` only when the identity matches the
-  saved trust and the signature verifies over its own nonce. A refusal from another device now at the
+  saved trust and the signature verifies over its own nonce and its own full identity. A refusal
+  about another controller key with the same device ID, a refusal from another device now at the
   same address, a replayed refusal, or one signed by another key counts as an unreachable address: the
   remaining addresses are tried and automatic retries continue. A verified refusal never deletes trust;
   the user can still reconnect manually.
