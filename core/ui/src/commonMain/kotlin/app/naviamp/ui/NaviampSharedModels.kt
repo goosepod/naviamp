@@ -355,6 +355,26 @@ data class NaviampDownloadsScreenUi(
     val keptArtistIds: Set<String> = emptySet(),
     val collectionPreview: NaviampCollectionDownloadPreviewUi? = null,
     val collectionRemoval: NaviampCollectionDownloadRemovalUi? = null,
+    val budgetPrompt: NaviampDownloadBudgetPromptUi? = null,
+)
+
+/**
+ * Shown before a download whose estimate does not fit the space left in the download budget.
+ * [estimatedBytes] includes [assumedTrackCount] tracks whose size had to be assumed.
+ * [fittingTrackCount] of [newTrackCount] new tracks are expected to fit, in order.
+ * [allowPartial] offers to save what fits; collections kept downloaded never save part of themselves.
+ * [offersSaveWhatFits] shows that choice: some tracks are expected to fit, or space remains and the
+ * first track's size is only assumed, so the storage limit decides with the real file.
+ */
+data class NaviampDownloadBudgetPromptUi(
+    val subject: NaviampDownloadsCollection,
+    val newTrackCount: Int,
+    val estimatedBytes: Long,
+    val assumedTrackCount: Int,
+    val remainingBudgetBytes: Long,
+    val fittingTrackCount: Int,
+    val allowPartial: Boolean,
+    val offersSaveWhatFits: Boolean = allowPartial && fittingTrackCount > 0,
 )
 
 enum class NaviampCollectionDownloadKind { Album, Artist }
@@ -370,9 +390,9 @@ data class NaviampCollectionDownloadPreviewUi(
     val albumCount: Int = 0,
     val trackCount: Int = 0,
     val alreadyDownloadedCount: Int = 0,
-    val estimatedNewBytes: Long? = null,
-    val knownNewBytes: Long = 0L,
-    val unknownSizeCount: Int = 0,
+    val estimatedNewBytes: Long = 0L,
+    /** Tracks whose size [estimatedNewBytes] had to assume. */
+    val assumedTrackCount: Int = 0,
     val remainingBudgetBytes: Long = 0L,
     val error: NaviampCollectionDownloadPreviewError? = null,
 )
@@ -388,6 +408,12 @@ data class NaviampDownloadsActions(
     val onArtistScopeChanged: (app.naviamp.domain.cache.ArtistAlbumScope) -> Unit = {},
     val onStopCollection: (Boolean) -> Unit = {},
     val onDismissCollection: () -> Unit = {},
+    val onDownloadWhatFits: () -> Unit = {},
+    val onDismissBudget: () -> Unit = {},
+    /** Leaves the prompt for Downloads, where saved music can be removed to free space. */
+    val onFreeDownloadSpace: () -> Unit = {},
+    /** Leaves the prompt for the download storage limit setting. */
+    val onChangeDownloadLimit: () -> Unit = {},
 )
 
 data class NaviampInternetRadioStationUi(
@@ -421,6 +447,8 @@ data class NaviampAlbumDetailScreenUi(
     val status: NaviampLabel? = null,
     val playbackProfile: PlaybackProfile = PlaybackProfile(),
     val playbackProfileStatus: NaviampLabel? = null,
+    /** How this album's last download from its page ended when it needs saying, such as a partial save. */
+    val downloadStatus: NaviampLabel? = null,
 )
 
 sealed interface NaviampAlbumDetailCommand {
@@ -1550,12 +1578,15 @@ data class NaviampSettingsMaintenanceActions(
     val onRefreshLibrary: () -> Unit,
     val onResetDatabase: () -> Unit,
     val onTestSimilarity: () -> Unit = {},
+    val onCategoryRequestShown: () -> Unit = {},
 )
 
 data class NaviampGeneralSettingsUi(
     val interfaceSettings: InterfaceSettings = InterfaceSettings(),
     val about: NaviampAboutUi = NaviampAboutUi(),
     val globalShortcutStatuses: Map<GlobalShortcutAction, GlobalShortcutRegistrationUi> = emptyMap(),
+    /** A Settings category another screen asked to open; Settings reports it shown so it opens once. */
+    val categoryRequest: NaviampSettingsCategory? = null,
 )
 
 enum class GlobalShortcutRegistrationState { Registered, Conflict, Unavailable }

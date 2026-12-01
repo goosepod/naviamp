@@ -102,6 +102,41 @@ class NaviampCorePlaylistDownloadStatusTest {
         core.close()
     }
 
+    @Test fun decliningAPlaylistThatDoesNotFitClearsTheStartingStatus() = runTest {
+        val core = core(transfer = NaviampCoreDownloadTransferPort { _, _, _ -> error("Started") })
+        core.stateStore.updateShell { it.copy(cache = it.cache.copy(settings = it.cache.settings.copy(maxDownloadBytes = 0))) }
+        core.download()
+        advanceUntilIdle()
+        assertEquals(true, core.state.value.shell.downloads.budgetPrompt?.allowPartial)
+
+        core.execute(NaviampCoreCommand.Downloads.DismissBudget)
+        advanceUntilIdle()
+        assertNull(core.state.value.shell.downloads.budgetPrompt)
+        assertNull(core.state.value.shell.playlists.status)
+        assertNull(core.state.value.shell.playlistDetail.status)
+        core.close()
+    }
+
+    @Test fun aPartialSaveStoppedByTheStorageLimitSaysHowManyTracksWereSaved() = runTest {
+        val fake = FakeCoreMediaProvider()
+        val tracks = (1..3).map { fake.track.copy(id = app.naviamp.domain.TrackId("track-$it")) }
+        val provider = object : MediaProvider by fake {
+            override suspend fun playlistTracks(playlistId: String) = tracks
+        }
+        val core = core(provider = provider, transfer = NaviampCoreDownloadTransferPort { request, _, update ->
+            update(DownloadJobUpdate.Started)
+            update(DownloadJobUpdate.TrackCompleted(request.tracks[0].id.value))
+            update(DownloadJobUpdate.Failed(request.tracks[1].id.value, DownloadStorageLimitExceededMessage))
+            NaviampCoreDownloadTransferResult(refreshDownloads = true)
+        })
+        core.download()
+        advanceUntilIdle()
+        val expected = app.naviamp.ui.NaviampLabel.Resolved("Core Playlist: the download storage limit was reached. Saved: 1 of 3.")
+        assertEquals(expected, core.state.value.shell.playlists.status)
+        assertEquals(expected, core.state.value.shell.playlistDetail.status)
+        core.close()
+    }
+
     @Test fun failureStaysOnThePlaylistPageWhenItIsOpenedLater() = runTest {
         val core = core(transfer = NaviampCoreDownloadTransferPort { request, _, update ->
             update(DownloadJobUpdate.Failed(request.tracks.first().id.value, DownloadStorageLimitExceededMessage))

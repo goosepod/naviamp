@@ -230,6 +230,9 @@ interface DownloadRepository<DownloadedFile, DownloadedTrack> {
 
     fun downloadedTracks(sourceId: String): List<DownloadedTrack>
 
+    /** Bytes saved downloads use across every source, as the download storage limit counts them; null if unknown. */
+    fun downloadedAudioBytes(): Long? = null
+
     fun removeDownloadedAudio(
         sourceId: String,
         trackId: TrackId,

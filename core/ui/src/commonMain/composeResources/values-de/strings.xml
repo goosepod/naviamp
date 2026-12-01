@@ -878,7 +878,14 @@
     <string name="download_preview_title">%1$s heruntergeladen behalten?</string>
     <string name="download_preview_summary">%1$d Alben · %2$d Titel · %3$d bereits gespeichert</string>
     <string name="download_preview_estimate">Geschätzter neuer Speicherbedarf: %1$s</string>
-    <string name="download_preview_at_least">Mindestens %1$s (einige Größen unbekannt)</string>
+    <string name="download_budget_title">Nicht genug Downloadspeicher für %1$s</string>
+    <string name="download_budget_assumed">Titel mit angenommener Größe: %1$d</string>
+    <string name="download_budget_fitting">Neue Titel, die der Reihe nach passen: %1$d von %2$d</string>
+    <string name="download_budget_partial_explanation">„Passendes herunterladen“ speichert Titel der Reihe nach, bis das Speicherlimit erreicht ist.</string>
+    <string name="download_budget_keep_explanation">Gib Speicher frei oder erhöhe das Speicherlimit für Downloads, um dies herunterzuladen.</string>
+    <string name="download_budget_save_what_fits">Passendes herunterladen</string>
+    <string name="download_budget_free_space">Speicher freigeben</string>
+    <string name="download_budget_change_limit">Limit ändern</string>
     <string name="download_preview_budget">Verbleibendes Downloadbudget: %1$s</string>
     <string name="download_preview_too_large">Diese Sammlung ist zu groß, um sie heruntergeladen zu behalten.</string>
     <string name="download_preview_unsupported">Dieser Server kann die Sammlung nicht vollständig auflisten.</string>
@@ -1500,6 +1507,7 @@
     <string name="downloads_job_running">%1$d von %2$d</string>
     <string name="downloads_job_completed">Abgeschlossen - %1$s</string>
     <string name="downloads_job_failed">Fehlgeschlagen - %1$d von %2$d gespeichert</string>
+    <string name="downloads_job_storage_limit">Speicherlimit erreicht - %1$d von %2$d gespeichert</string>
     <string name="downloads_job_cancelled">Abgebrochen - %1$d von %2$d gespeichert</string>
     <string name="downloads_job_downloading">%1$s wird heruntergeladen</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1868,6 +1876,7 @@
     <string name="downloads_status_progress">%1$s wird heruntergeladen (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">%1$s heruntergeladen.</string>
     <string name="downloads_status_storage_limit">Download-Speicherlimit überschritten.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: Das Speicherlimit für Downloads ist erreicht. Gespeichert: %2$d von %3$d.</string>
     <string name="downloads_collection_favorites">Favoriten</string>
     <string name="downloads_collection_saved">Ihre Downloads</string>
     <string name="downloads_job_keeping">%1$s heruntergeladen halten</string>

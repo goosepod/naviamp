@@ -93,7 +93,7 @@ class NaviampCoreCollectionActionController(
         when (command) {
             NaviampArtistAlbumCommand.Select -> Unit
             NaviampArtistAlbumCommand.StartRadio -> transactions.startAlbumRadio(album)
-            NaviampArtistAlbumCommand.Download -> albumTracks(album).also { transactions.download(album.title, it) }
+            NaviampArtistAlbumCommand.Download -> albumTracks(album).also { transactions.downloadAlbum(album, it) }
             NaviampArtistAlbumCommand.AddToQueue -> transactions.addAlbumToQueue(album, albumTracks(album))
             is NaviampArtistAlbumCommand.AddToPlaylist -> transactions.addToPlaylist(albumTracks(album), command.choice)
             is NaviampArtistAlbumCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(albumTracks(album), command.name)
@@ -118,7 +118,7 @@ class NaviampCoreCollectionActionController(
         when (command) {
             is NaviampAlbumDetailCommand.Play -> transactions.playAlbum(album, albumTracks(album), command.shuffle)
             NaviampAlbumDetailCommand.StartRadio -> transactions.startAlbumRadio(album)
-            NaviampAlbumDetailCommand.Download -> albumTracks(album).also { transactions.download(album.title, it) }
+            NaviampAlbumDetailCommand.Download -> albumTracks(album).also { transactions.downloadAlbum(album, it) }
             NaviampAlbumDetailCommand.AddToQueue -> transactions.addAlbumToQueue(album, albumTracks(album))
             is NaviampAlbumDetailCommand.AddToPlaylist -> transactions.addToPlaylist(albumTracks(album), command.choice)
             is NaviampAlbumDetailCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(albumTracks(album), command.name)

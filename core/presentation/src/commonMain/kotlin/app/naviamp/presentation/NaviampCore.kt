@@ -601,6 +601,12 @@ class NaviampCore private constructor(
                 onFavoriteArtistActivityChanged = { scope.launch { home.refreshAfterConnection() } },
                 onAlbumUpdated = { provider, album -> services.content.albumIndex?.updateAlbum(provider, album) },
                 queueUndo = queueUndo,
+                onAlbumDownloadFinished = { album, outcome ->
+                    scope.launch {
+                        val result = services.playlists.messages.downloadResult(album.title, outcome)
+                        mediaDetails.showAlbumDownloadResult(album.id.value, result?.let(app.naviamp.ui.NaviampLabel::Resolved))
+                    }
+                },
             )
             val playlistMembership = NaviampCorePlaylistMembershipCoordinator(
                 providerSource = providerSource,

@@ -192,7 +192,7 @@ class NaviampCoreNowPlayingMediaController(
             NowPlayingCurrentTrackAction.AddToPlaylist -> request.playlistChoice?.id?.let { addToPlaylist(track, it) }
                 ?: membership.open(track)
             NowPlayingCurrentTrackAction.CreatePlaylistAndAdd -> createPlaylist(track, request.playlistName)
-            NowPlayingCurrentTrackAction.Download -> downloads.downloadTracks(track.title, listOf(track), includeCompletedCount = false)
+            NowPlayingCurrentTrackAction.Download -> downloads.requestDownload(track.title, listOf(track))
             NowPlayingCurrentTrackAction.GoToAlbum -> openAlbum(track)
             NowPlayingCurrentTrackAction.GoToArtist -> openArtist(track, request.artistId, request.artistName)
             NowPlayingCurrentTrackAction.ToggleFavorite -> return NaviampCoreCommandResult.PlaybackActionApplied(toggleFavorite(track))
@@ -262,7 +262,7 @@ class NaviampCoreNowPlayingMediaController(
             } ?: staleTrack()
             NowPlayingItemAction.CreatePlaylistAndAdd -> track?.let { createPlaylist(it, resolved.playlistName) } ?: staleTrack()
             NowPlayingItemAction.Download -> track?.let {
-                downloads.downloadTracks(it.title, listOf(it), includeCompletedCount = false)
+                downloads.requestDownload(it.title, listOf(it))
             } ?: staleTrack()
             NowPlayingItemAction.GoToAlbum -> track?.let { openAlbum(it) } ?: staleTrack()
             NowPlayingItemAction.GoToArtist -> track?.let { openArtist(it, null, null) } ?: staleTrack()

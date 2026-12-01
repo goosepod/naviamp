@@ -13,7 +13,11 @@ internal fun downloadJobStatusText(job: NaviampDownloadJobUi): String = when (jo
     DownloadJobStatus.Running -> stringResource(Res.string.downloads_job_running, job.completedCount, job.totalCount)
     DownloadJobStatus.Completed -> stringResource(Res.string.downloads_job_completed,
         pluralStringResource(Res.plurals.tv_track_count, job.totalCount, job.totalCount))
-    DownloadJobStatus.Failed -> stringResource(Res.string.downloads_job_failed, job.completedCount, job.totalCount)
+    DownloadJobStatus.Failed -> if (job.failureMessage == app.naviamp.domain.cache.DownloadStorageLimitExceededMessage) {
+        stringResource(Res.string.downloads_job_storage_limit, job.completedCount, job.totalCount)
+    } else {
+        stringResource(Res.string.downloads_job_failed, job.completedCount, job.totalCount)
+    }
     DownloadJobStatus.Cancelled -> stringResource(Res.string.downloads_job_cancelled, job.completedCount, job.totalCount)
 }
 /** Why a track in a download job failed: Naviamp's own storage limit in the selected language, or the provider's message. */

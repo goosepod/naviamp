@@ -109,7 +109,14 @@
     <string name="download_preview_title">保持下载 %1$s？</string>
     <string name="download_preview_summary">%1$d 张专辑 · %2$d 首曲目 · %3$d 首已保存</string>
     <string name="download_preview_estimate">预计新增存储空间：%1$s</string>
-    <string name="download_preview_at_least">至少 %1$s（部分大小未知）</string>
+    <string name="download_budget_title">%1$s 的下载空间不足</string>
+    <string name="download_budget_assumed">估算大小的曲目：%1$d</string>
+    <string name="download_budget_fitting">按顺序可容纳的新曲目：%1$d / %2$d</string>
+    <string name="download_budget_partial_explanation">“下载可容纳的部分”会按顺序保存曲目，直到达到存储上限。</string>
+    <string name="download_budget_keep_explanation">请释放空间或提高下载存储上限后再下载。</string>
+    <string name="download_budget_save_what_fits">下载可容纳的部分</string>
+    <string name="download_budget_free_space">释放空间</string>
+    <string name="download_budget_change_limit">更改上限</string>
     <string name="download_preview_budget">剩余下载配额：%1$s</string>
     <string name="download_preview_too_large">此合集过大，无法保持下载。</string>
     <string name="download_preview_unsupported">此服务器无法列出完整合集。</string>
@@ -781,6 +788,7 @@
     <string name="downloads_job_running">%1$d / %2$d</string>
     <string name="downloads_job_completed">已完成 - %1$s</string>
     <string name="downloads_job_failed">失败 - 已保存 %1$d / %2$d</string>
+    <string name="downloads_job_storage_limit">已达到存储上限 - 已保存 %1$d / %2$d</string>
     <string name="downloads_job_cancelled">已取消 - 已保存 %1$d / %2$d</string>
     <string name="downloads_job_downloading">正在下载 %1$s</string>
     <string name="downloads_job_item_failed">%1$s：%2$s</string>
@@ -1149,6 +1157,7 @@
     <string name="downloads_status_progress">正在下载 %1$s (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">已下载 %1$s。</string>
     <string name="downloads_status_storage_limit">已超出下载存储上限。</string>
+    <string name="downloads_status_storage_limit_partial">%1$s：已达到下载存储上限。已保存：%2$d / %3$d。</string>
     <string name="downloads_collection_favorites">收藏</string>
     <string name="downloads_collection_saved">你的下载</string>
     <string name="downloads_job_keeping">正在保持 %1$s 已下载</string>

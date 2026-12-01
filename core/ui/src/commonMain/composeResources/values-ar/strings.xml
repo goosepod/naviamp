@@ -109,7 +109,14 @@
     <string name="download_preview_title">هل تريد الاحتفاظ بتنزيل %1$s؟</string>
     <string name="download_preview_summary">%1$d ألبومات · %2$d مقاطع · %3$d محفوظة بالفعل</string>
     <string name="download_preview_estimate">المساحة الجديدة المقدرة: %1$s</string>
-    <string name="download_preview_at_least">على الأقل %1$s (بعض الأحجام غير معروفة)</string>
+    <string name="download_budget_title">لا توجد مساحة تنزيل كافية لـ %1$s</string>
+    <string name="download_budget_assumed">مقاطع بحجم مقدَّر: %1$d</string>
+    <string name="download_budget_fitting">المقاطع الجديدة التي تتسع بالترتيب: %1$d من %2$d</string>
+    <string name="download_budget_partial_explanation">يحفظ «تنزيل ما يتسع» المقاطع بالترتيب حتى بلوغ حد المساحة.</string>
+    <string name="download_budget_keep_explanation">حرّر مساحة أو ارفع حد مساحة التنزيلات لتنزيل هذا.</string>
+    <string name="download_budget_save_what_fits">تنزيل ما يتسع</string>
+    <string name="download_budget_free_space">تحرير مساحة</string>
+    <string name="download_budget_change_limit">تغيير الحد</string>
     <string name="download_preview_budget">المتبقي من حد التنزيل: %1$s</string>
     <string name="download_preview_too_large">هذه المجموعة كبيرة جدًا للاحتفاظ بها محملة.</string>
     <string name="download_preview_unsupported">لا يستطيع هذا الخادم عرض المجموعة كاملة.</string>
@@ -796,6 +803,7 @@
     <string name="downloads_job_running">%1$d من %2$d</string>
     <string name="downloads_job_completed">اكتمل - %1$s</string>
     <string name="downloads_job_failed">فشل - حُفظ %1$d من %2$d</string>
+    <string name="downloads_job_storage_limit">تم بلوغ حد المساحة - حُفظ %1$d من %2$d</string>
     <string name="downloads_job_cancelled">أُلغي - حُفظ %1$d من %2$d</string>
     <string name="downloads_job_downloading">جارٍ تنزيل %1$s</string>
     <string name="downloads_job_item_failed">%1$s: %2$s</string>
@@ -1164,6 +1172,7 @@
     <string name="downloads_status_progress">جارٍ تنزيل %1$s (%2$d/%3$d)...</string>
     <string name="downloads_status_completed">اكتمل تنزيل %1$s.</string>
     <string name="downloads_status_storage_limit">تم تجاوز حد مساحة تخزين التنزيلات.</string>
+    <string name="downloads_status_storage_limit_partial">%1$s: تم بلوغ حد مساحة التنزيلات. المحفوظ: %2$d من %3$d.</string>
     <string name="downloads_collection_favorites">المفضلة</string>
     <string name="downloads_collection_saved">تنزيلاتك</string>
     <string name="downloads_job_keeping">إبقاء %1$s منزّلة</string>

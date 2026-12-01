@@ -190,11 +190,7 @@ class NaviampCorePlaylistTransactionController(
                     publishListStatus(listStatus)
                     publishStatus(detailStatus)
                     downloads.download(playlist, tracks, command.value) { outcome ->
-                        val result = when (outcome) {
-                            is NaviampCoreDownloadOutcome.Failed -> messages.downloadFailed(playlist.name, outcome.reason)
-                            NaviampCoreDownloadOutcome.AlreadyDownloaded -> messages.alreadyDownloaded(playlist.name)
-                            NaviampCoreDownloadOutcome.Completed, NaviampCoreDownloadOutcome.Cancelled -> null
-                        }
+                        val result = messages.downloadResult(playlist.name, outcome)
                         browseController.recordDownloadFailure(playlist.id, result?.let(NaviampLabel::Resolved))
                         replaceStatusesIfUnchanged(listStatus, detailStatus, result?.let(NaviampLabel::Resolved))
                     }
