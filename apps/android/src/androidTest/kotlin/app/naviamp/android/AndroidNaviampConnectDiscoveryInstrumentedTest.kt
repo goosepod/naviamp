@@ -108,7 +108,9 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
         val discovery = AndroidNaviampConnectDiscoveryEffect(context)
         val serviceName = "Naviamp Refresh Test"
         val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
-        fun awaitCodeFlag(expected: String, stage: String) {
+        // Every browse event, so a failure says what Android reported instead of only what was missing.
+        val events = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        fun awaitCodeFlag(registeredName: String, expected: String, stage: String) {
             val deadline = SystemClock.elapsedRealtime() + 30_000
             var nextRefresh = SystemClock.elapsedRealtime() + 5_000
             while (SystemClock.elapsedRealtime() < deadline) {
@@ -118,31 +120,36 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
                     nextRefresh = SystemClock.elapsedRealtime() + 5_000
                 }
                 val service = resolved.poll(1, TimeUnit.SECONDS) ?: continue
-                if (service.serviceName == serviceName && service.textAttributes["code"] == expected) return
+                if (service.serviceName == registeredName && service.textAttributes["code"] == expected) return
             }
-            fail("$stage did not resolve $serviceName with code=$expected")
+            fail("$stage did not resolve $registeredName with code=$expected; sdk=${Build.VERSION.SDK_INT}, events=$events")
         }
         try {
             val shown = RegistrationOutcome()
             assertEquals(NaviampConnectAdvertisingStartResult.Started,
                 advertising.start(registrationService(serviceName, pairable = false), shown))
-            shown.awaitSuccess("initial registration")
+            val shownName = shown.awaitSuccess("initial registration")
             assertEquals(NaviampConnectDiscoveryStartResult.Started, discovery.start(object : NaviampConnectDiscoveryListener {
-                override fun onServiceResolved(service: NaviampConnectResolvedService) { resolved += service }
-                override fun onServiceLost(serviceName: String) = Unit
-                override fun onDiscoveryFailed(message: String) = Unit
+                override fun onServiceResolved(service: NaviampConnectResolvedService) {
+                    events += "resolved ${service.serviceName} code=${service.textAttributes["code"]}"
+                    resolved += service
+                }
+                override fun onServiceLost(serviceName: String) { events += "lost $serviceName" }
+                override fun onDiscoveryFailed(message: String) { events += "failed $message" }
             }))
-            awaitCodeFlag("0", "initial resolution")
+            awaitCodeFlag(shownName, "0", "initial resolution")
 
-            // The same service now shows a code: only its TXT record changes.
+            // The same service now shows a code: only its TXT record changes. Android may register
+            // it under a new name while the previous registration is still leaving the network.
             advertising.stop()
             val changed = RegistrationOutcome()
             assertEquals(NaviampConnectAdvertisingStartResult.Started,
                 advertising.start(registrationService(serviceName, pairable = true), changed))
-            changed.awaitSuccess("changed registration")
+            val changedName = changed.awaitSuccess("changed registration")
+            events += "registered $changedName"
             resolved.clear()
             discovery.refresh()
-            awaitCodeFlag("1", "refresh")
+            awaitCodeFlag(changedName, "1", "refresh")
         } finally {
             discovery.stop()
             advertising.stop()
@@ -383,12 +390,13 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
             completed.countDown()
         }
 
-        fun awaitSuccess(stage: String) {
+        /** Waits for the registration and returns the name Android registered, which may be renamed. */
+        fun awaitSuccess(stage: String): String {
             if (!completed.await(30, TimeUnit.SECONDS)) {
                 fail("$stage timed out waiting for Android DNS-SD registration: ${diagnostics()}")
             }
             failure?.let { fail("$stage failed: ${diagnostics()}") }
-            if (serviceName == null) fail("$stage returned no registered service name: ${diagnostics()}")
+            return serviceName ?: fail("$stage returned no registered service name: ${diagnostics()}")
         }
 
         @Suppress("DEPRECATION")
