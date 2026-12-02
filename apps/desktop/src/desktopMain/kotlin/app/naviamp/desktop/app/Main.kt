@@ -46,7 +46,9 @@ fun main() {
     app.naviamp.ui.configureNaviampDesktopRasterLayers()
     configureDesktopHostAppearance()
     configureDesktopApplicationIcon()
-    application {
+    // exitProcessOnExit = false: Compose returns here instead of calling exitProcess(0) itself, so the
+    // clean exit is recorded first; the process then exits exactly as Compose would have.
+    application(exitProcessOnExit = false) {
         val scope = rememberCoroutineScope()
         val lifecycle = remember(scope) { app.naviamp.presentation.NaviampCoreLifecycleController(scope) }
         val composition = remember { DesktopComposition.create(scope) }
@@ -103,6 +105,7 @@ fun main() {
     }
     // Native boundary: the window loop returned normally, so the JVM is exiting cleanly.
     app.naviamp.domain.diagnostics.NaviampLog.recordCleanExit()
+    kotlin.system.exitProcess(0)
 }
 
 private fun DesktopWindowGeometry.windowPosition(): WindowPosition =

@@ -34,6 +34,10 @@ class IosReportSharePort(private val presenter: () -> UIViewController?) : Navia
         }
         if (!data.writeToURL(url, atomically = true)) return
         val sheet = UIActivityViewController(activityItems = listOf(url), applicationActivities = null)
+        // Remove this temporary copy when the sheet finishes, whether the user shared or cancelled.
+        sheet.completionWithItemsHandler = { _, _, _, _ ->
+            platform.Foundation.NSFileManager.defaultManager.removeItemAtURL(url, null)
+        }
         sheet.popoverPresentationController?.sourceView = host.view
         host.presentViewController(sheet, animated = true, completion = null)
     }
