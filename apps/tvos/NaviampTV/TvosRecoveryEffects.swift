@@ -120,3 +120,46 @@ extension Data {
         return result
     }
 }
+
+/// Non-synchronizing, device-only Keychain items for identity values. They stay out of the
+/// size-limited recovery record, so creating one can never block startup.
+final class TvosKeychainDeviceIdentity: NSObject, DeviceIdentityKeychain {
+    private let service: String
+
+    init(namespace: String = Bundle.main.bundleIdentifier!) {
+        service = namespace + ".device-identity"
+        super.init()
+    }
+
+    func read(account: String) -> String? {
+        var lookup = query(account)
+        lookup[kSecReturnData as String] = true
+        lookup[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(lookup as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func write(account: String, value: String) -> Bool {
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(query(account) as CFDictionary, attributes as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        return SecItemAdd(query(account).merging(attributes) { $1 } as CFDictionary, nil) == errSecSuccess
+    }
+
+    func remove(account: String) {
+        SecItemDelete(query(account) as CFDictionary)
+    }
+
+    private func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account,
+         kSecAttrSynchronizable as String: false]
+    }
+}

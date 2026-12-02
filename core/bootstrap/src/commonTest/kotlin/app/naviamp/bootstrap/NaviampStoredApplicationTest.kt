@@ -85,6 +85,64 @@ class NaviampStoredApplicationTest {
         } finally { driver.close() }
     }
 
+    @Test fun deviceIdentityStaysInTheDeviceLocalStoreSoARestoredDeviceGetsItsOwnIdentifier() = runTest {
+        val driver = storedApplicationTestDriver()
+        val settings = TestValues()
+        val original = TestValues()
+        try {
+            application(driver, settings, identity = original).close()
+            val originalId = assertNotNull(original.entries.values.singleOrNull { it.startsWith("test-") })
+            assertTrue(settings.entries.values.none { it.startsWith("test-") }, "identifier leaked into backed-up settings")
+
+            // A backup restored onto a second device copies settings but not the device-local store.
+            val restoredSettings = TestValues().apply { entries += settings.entries }
+            val restored = TestValues()
+            application(driver, restoredSettings, identity = restored).close()
+            val restoredId = assertNotNull(restored.entries.values.singleOrNull { it.startsWith("test-") })
+            assertNotEquals(originalId, restoredId)
+
+            application(driver, settings, identity = original).close()
+            assertEquals(originalId, original.entries.values.single { it.startsWith("test-") })
+        } finally { driver.close() }
+    }
+
+    @Test fun upgradeWithARecoveryDocumentAtCapacityStillOpensTheExistingLibrary() = runTest {
+        val document = TestRecoveryDocument()
+        val box = TestRecoveryBox()
+        val protector = StorageAeadCredentialProtector(box)
+        fun recovery() = StorageRecoveryState(document, protector, object : StorageRecoveryLock {
+            override fun lock() = Unit
+            override fun unlock() = Unit
+        })
+        val seeded = recovery()
+        val seedDriver = storedApplicationTestDriver()
+        try {
+            // A 2.12.0 installation: one saved server, written before the device identifier existed.
+            val seedApp = application(seedDriver, NaviampRecoverySettingsValueStore(seeded), seeded, protector, identity = TestValues())
+            seedApp.environment.services.settings.sync.controller.applySyncedDocument(SettingsSyncDocument(updatedAtEpochMillis = 42,
+                serverProfiles = listOf(SettingsSyncServerProfile("main", displayName = "Main", username = "user", primaryUrl = "https://fixture.invalid"))))
+            seedApp.close()
+        } finally { seedDriver.close() }
+        val before = assertNotNull(document.value)
+        document.full = true
+
+        // The tvOS host's device-only Keychain store, and the fallback onto the full document itself.
+        listOf(TestKeychain(), null).forEach { keychain ->
+            val state = recovery()
+            val values = NaviampRecoverySettingsValueStore(state)
+            val driver = storedApplicationTestDriver()
+            try {
+                val app = application(driver, values, state, protector,
+                    identity = keychain?.let(::NaviampDeviceIdentityValueStore) ?: values)
+                val exported = assertNotNull(app.environment.services.settings.sync.controller.exportCurrent().documentToWrite)
+                assertEquals(listOf("https://fixture.invalid"), exported.serverProfiles.map { it.primaryUrl })
+                assertEquals(before, document.value, "Opening must not need to grow a full recovery document")
+                keychain?.let { assertTrue(it.items.values.single().startsWith("test-")) }
+                app.close()
+            } finally { driver.close() }
+        }
+    }
+
     private val calls = mutableListOf<String>()
     @Test fun boundedImportCommitsCompleteSettingsAndStampOrLeavesEverythingUnchanged() = runTest {
         val driver = storedApplicationTestDriver()
@@ -126,7 +184,8 @@ class NaviampStoredApplicationTest {
     }
 
     private fun kotlinx.coroutines.CoroutineScope.application(driver: SqlDriver, values: NaviampCoreSettingsValueStore,
-        recovery: StorageRecoveryState? = null, protector: StorageCredentialProtector = PassthroughStorageCredentialProtector) =
+        recovery: StorageRecoveryState? = null, protector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
+        identity: NaviampCoreSettingsValueStore = values) =
         NaviampStoredApplication(
             scope = this, database = NaviampStorageDatabase(driver),
             credentialProtector = protector, recoveryState = recovery,
@@ -136,9 +195,9 @@ class NaviampStoredApplicationTest {
             localFilePath = { null }, audioFiles = AudioFileByteSourceOpener { null },
             externalUri = NaviampCoreExternalUriPort {}, homeDate = NaviampCoreHomeDateSource { HomeDate(2026, 319) },
             shellCapabilities = NaviampShellCapabilitiesUi(gapless = false, crossfade = false),
-            actionAvailability = NaviampCoreActionAvailability(), providerDeviceId = "test", providerDeviceName = "Test",
+            actionAvailability = NaviampCoreActionAvailability(), providerDeviceIdPrefix = "test", providerDeviceName = "Test",
             settingsSyncDeviceId = "test", downloadLocations = emptyList(), audioCacheLocations = emptyList(),
-            selectedDownloadLocationId = null, selectedAudioCacheLocationId = null,
+            selectedDownloadLocationId = null, selectedAudioCacheLocationId = null, deviceIdentityValueStore = identity,
             httpClient = object : SharedHttpClient {
                 override suspend fun get(url: String, headers: Map<String, String>): String? = error("Unexpected text request")
                 override suspend fun getBytes(url: String, headers: Map<String, String>): ByteArray? {
@@ -154,8 +213,9 @@ class NaviampStoredApplicationTest {
 private class TestRecoveryDocument : StorageRecoveryDocumentPort {
     var value: String? = null
     var fail = false
+    var full = false
     override fun read() = StorageRecoveryDocument(value != null, value)
-    override fun projectedDomainBytes(encoded: String) = encoded.length.toLong()
+    override fun projectedDomainBytes(encoded: String) = if (full) Long.MAX_VALUE / 2 else encoded.length.toLong()
     override fun compareAndSet(expected: String?, replacement: String?): StorageRecoveryWriteResult {
         if (value != expected) return StorageRecoveryWriteResult.Conflict
         if (fail) return StorageRecoveryWriteResult.Failed
@@ -190,8 +250,14 @@ private fun directory(path: String) = StorageAudioDirectory(path, object : Audio
     override fun deleteAudioBytes(filePath: String) = error("Unexpected audio deletion")
 }, { false }, { error("Unexpected file deletion") }, { "file://$it" })
 
+private class TestKeychain : DeviceIdentityKeychain {
+    val items = mutableMapOf<String, String>()
+    override fun read(account: String) = items[account]
+    override fun write(account: String, value: String): Boolean { items[account] = value; return true }
+}
+
 private class TestValues : NaviampCoreSettingsValueStore {
-    private val entries = mutableMapOf<String, String>()
+    val entries = mutableMapOf<String, String>()
     override fun read(key: String) = entries[key]
     override fun write(key: String, value: String) { entries[key] = value }
 }
