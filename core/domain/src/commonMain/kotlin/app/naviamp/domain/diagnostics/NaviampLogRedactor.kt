@@ -21,6 +21,16 @@ class NaviampLogRedactor {
             .map { Regex(it, RegexOption.IGNORE_CASE) }
     }
 
+    /** Replaces the known values with exactly [values] (for example the current saved connections). */
+    fun replaceKnownValues(values: Collection<String>) {
+        knownValues = values
+            .map(String::trim)
+            .filter { it.length >= MinimumKnownValueLength }
+            .distinct()
+            .sortedByDescending(String::length)
+            .map { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+    }
+
     fun clearKnownValues() {
         knownValues = emptyList()
     }

@@ -32,6 +32,14 @@ class NaviampLogRedactorTest {
     }
 
     @Test
+    fun replacingKnownValuesDropsEarlierOnes() {
+        val redactor = NaviampLogRedactor()
+        redactor.replaceKnownValues(listOf("navi"))
+        redactor.replaceKnownValues(listOf("navidrome.goosepod.lan"))
+        assertEquals("Naviamp <known>", redactor.filter("Naviamp navidrome.goosepod.lan"))
+    }
+
+    @Test
     fun clearKnownValuesStopsRedactingThem() {
         val redactor = NaviampLogRedactor()
         redactor.registerKnownValues(listOf("ursasmar"))

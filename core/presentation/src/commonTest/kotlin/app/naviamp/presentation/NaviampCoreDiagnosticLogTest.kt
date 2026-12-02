@@ -211,6 +211,41 @@ class NaviampCoreDiagnosticLogTest {
     }
 
     @Test
+    fun partialConnectionFormInputNeverBecomesAKnownValue() = runTest {
+        val stateStore = NaviampCoreStateStore()
+        subject(stateStore = stateStore).start()
+        listOf("n", "na", "nav", "navi", "navid", "navidrome.home.lan").forEach { typed ->
+            stateStore.updateShell { shell ->
+                val connection = shell.connectionSettings.connection
+                shell.copy(connectionSettings = shell.connectionSettings.copy(
+                    connection = connection.copy(form = connection.form.copy(serverUrl = "https://$typed", username = typed)),
+                ))
+            }
+            runCurrent()
+        }
+        assertEquals("Naviamp Navidrome", NaviampLog.redactor.filter("Naviamp Navidrome"))
+        assertTrue(NaviampLog.header().startsWith("Naviamp 2.12.2"), NaviampLog.header())
+    }
+
+    @Test
+    fun removedConnectionsStopBeingRedactedButCurrentOnesStay() = runTest {
+        val stateStore = NaviampCoreStateStore()
+        subject(stateStore = stateStore).start()
+        fun saved(vararg hosts: String) = stateStore.updateShell { shell ->
+            val connection = shell.connectionSettings.connection
+            shell.copy(connectionSettings = shell.connectionSettings.copy(connection = connection.copy(
+                savedConnections = hosts.map { NaviampSavedConnectionUi(it, it, "https://$it", "user-$it") },
+            )))
+        }
+        saved("old.example.lan", "new.example.lan")
+        runCurrent()
+        saved("new.example.lan")
+        runCurrent()
+        val filtered = NaviampLog.redactor.filter("old.example.lan new.example.lan")
+        assertEquals("old.example.lan <known>", filtered)
+    }
+
+    @Test
     fun systemBackClosesDebugReportFirst() {
         val state = NaviampCoreState().let {
             it.copy(overlays = it.overlays.copy(statsForNerdsVisible = true, debugReport = app.naviamp.ui.NaviampDebugReportUi(1, "x", false)))

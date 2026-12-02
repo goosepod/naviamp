@@ -167,9 +167,10 @@ class NaviampCoreDiagnosticLog(
         val shell = state.shell
         val connection = shell.connectionSettings.connection
         val provider = runCatching { providerInfo() }.getOrNull()
+        // Only saved connections: form fields change on every keystroke, and their partial values
+        // ("nav", "navi"...) would otherwise redact ordinary words.
         val known = buildSet {
-            (connection.savedConnections.flatMap { listOf(it.serverUrl, it.username) } +
-                listOf(connection.form.serverUrl, connection.form.username))
+            connection.savedConnections.flatMap { listOf(it.serverUrl, it.username) }
                 .filter(String::isNotBlank)
                 .forEach { value ->
                     add(value)
@@ -198,7 +199,7 @@ class NaviampCoreDiagnosticLog(
             lastRoute = observed.route
             NaviampLog.info("nav.route", "route" to NaviampLogField.Route(observed.route))
         }
-        NaviampLog.redactor.registerKnownValues(observed.known)
+        NaviampLog.redactor.replaceKnownValues(observed.known)
         NaviampLog.updateContext {
             it.copy(
                 debugLoggingEnabled = observed.debug,
