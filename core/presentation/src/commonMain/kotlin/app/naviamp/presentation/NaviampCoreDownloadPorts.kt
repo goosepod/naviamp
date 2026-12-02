@@ -78,6 +78,9 @@ fun interface NaviampCoreDownloadTransferPort {
         onStatus: (app.naviamp.domain.cache.DownloadProgressStatus) -> Unit,
         onJobUpdate: (DownloadJobUpdate) -> Unit,
     ): NaviampCoreDownloadTransferResult
+
+    /** Keeps cover art for [savedTracks] available offline. Core calls it after refreshing the Downloads totals. */
+    suspend fun cacheArtwork(request: NaviampCoreDownloadTransferRequest, savedTracks: List<Track>) = Unit
 }
 
 /** Persistence/repository boundary for the common keep-downloaded policy selected by Core. */
