@@ -192,6 +192,10 @@ class AndroidNaviampCoreCatalog private constructor(
                     updateAudioCacheLimit = storage::updateAudioCacheLimit,
                 ),
                 externalUri = AndroidCoreExternalUriPort(appContext),
+                debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(
+                    share = AndroidReportSharePort(appContext),
+                    exitRecords = { readAndroidExitRecords(appContext) },
+                ),
                 homeDate = NaviampCoreHomeDateSource {
                     LocalDateTime.now().let { dateTime ->
                         HomeDate(dateTime.year, dateTime.dayOfYear, dateTime.hour)

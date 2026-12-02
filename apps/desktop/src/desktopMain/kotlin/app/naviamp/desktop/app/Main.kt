@@ -29,6 +29,20 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 fun main() {
+    // Native boundary: main() is the JVM process entry; install the log and fatal hook before anything else.
+    app.naviamp.domain.diagnostics.NaviampLog.install(
+        store = app.naviamp.app.diagnostics.JvmNaviampLogFileStore(
+            app.naviamp.desktop.settings.defaultDesktopDeviceIdentityPath().parent.resolve("logs").toFile(),
+        ),
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+        platform = app.naviamp.domain.diagnostics.NaviampReportContext(
+            appVersion = app.naviamp.domain.network.NaviampAppVersion,
+            appBuild = app.naviamp.domain.network.NaviampAppBuildNumber,
+            os = "${System.getProperty("os.name")} ${System.getProperty("os.version")}",
+            abi = System.getProperty("os.arch"),
+        ),
+    )
+    app.naviamp.app.diagnostics.installNaviampJvmFatalHook { ProcessHandle.current().pid().toInt() }
     app.naviamp.ui.configureNaviampDesktopRasterLayers()
     configureDesktopHostAppearance()
     configureDesktopApplicationIcon()
