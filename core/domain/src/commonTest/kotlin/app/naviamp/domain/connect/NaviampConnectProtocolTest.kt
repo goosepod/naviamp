@@ -572,6 +572,42 @@ class NaviampConnectProtocolTest {
         }
     }
 
+    @Test
+    fun olderDecoderIgnoresShuffledFlag() {
+        val group = NaviampConnectQueueGroup(
+            groupId = "group-1",
+            startIndex = 0,
+            endIndexExclusive = 2,
+            targetType = app.naviamp.domain.playback.PlaybackProfileTargetType.Album,
+            targetId = "album-1",
+            shuffled = true,
+        )
+        val lenient = kotlinx.serialization.json.Json {
+            encodeDefaults = true
+            explicitNulls = false
+            ignoreUnknownKeys = true
+        }
+        val encoded = lenient.encodeToString(NaviampConnectQueueGroup.serializer(), group)
+        assertTrue("\"shuffled\":true" in encoded)
+
+        val older = lenient.decodeFromString(OlderConnectQueueGroup.serializer(), encoded)
+        assertEquals("group-1", older.groupId)
+        assertEquals(false, lenient.decodeFromString(NaviampConnectQueueGroup.serializer(),
+            encoded.replace(",\"shuffled\":true", "")).shuffled)
+    }
+
+    /** The wire shape of a queue group before the shuffled flag existed. */
+    @kotlinx.serialization.Serializable
+    private data class OlderConnectQueueGroup(
+        val groupId: String,
+        val label: String? = null,
+        val startIndex: Int,
+        val endIndexExclusive: Int,
+        val targetType: app.naviamp.domain.playback.PlaybackProfileTargetType,
+        val targetId: String,
+        val playbackProfile: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
+    )
+
     private fun snapshot(revision: Long) = NaviampConnectTargetSnapshot(
         revision = revision,
         target = targetDevice(),

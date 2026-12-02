@@ -97,7 +97,7 @@
     <string name="album_artwork_track">Capa da faixa</string>
     <string name="album_artwork_album">Capa do álbum</string>
     <string name="album_settings">Configurações do álbum</string>
-    <string name="album_settings_description">Escolha quais configurações este álbum substitui. Os valores herdados seguem as configurações globais.</string>
+    <string name="album_settings_description">Escolha quais configurações este álbum substitui. Os valores herdados seguem os padrões de reprodução de álbum e, depois, as configurações globais.</string>
     <string name="download_scope_favorite_albums">Apenas álbuns favoritos</string>
     <string name="download_scope_all_albums">Todos os álbuns deste artista</string>
     <string name="download_stop_title">Parar de manter %1$s baixado?</string>
@@ -1728,6 +1728,14 @@
     <string name="ui2_transition_pause">Pausa</string>
     <string name="ui2_crossfade_duration">Duração do crossfade</string>
     <string name="ui2_use_global_settings">Usar configurações globais</string>
+    <string name="settings_album_playback_title">Reprodução de álbum</string>
+    <string name="settings_album_playback_subtitle">Aplica-se ao reproduzir um álbum. As configurações próprias de um álbum têm prioridade.</string>
+    <string name="settings_album_playback_use_global">Usar configuração global</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">Padrão do álbum (%1$s)</string>
+    <string name="ui2_album_default_global">configuração global</string>
+    <string name="ui2_use_album_defaults">Usar padrões de álbum</string>
     <string name="settings2_open_stats_for_nerds">Abrir estatísticas para nerds</string>
     <string name="settings2_home_sections_count">Seções: %1$d</string>
     <string name="settings2_show_hover_tooltips">Mostrar dicas ao passar o cursor</string>
@@ -2189,6 +2197,7 @@
     <string name="diagnostics_no_next_track">Nenhuma próxima faixa</string>
     <string name="diagnostics_custom_group_profile">Perfil de grupo personalizado</string>
     <string name="diagnostics_group_inherits_global">Grupo herda o global</string>
+    <string name="diagnostics_album_playback_default">Padrão de reprodução de álbum</string>
     <string name="diagnostics_global_at_group_boundary">Global no limite do grupo</string>
     <string name="diagnostics_global_player_settings">Configurações globais do player</string>
     <string name="diagnostics_track_break">Pausa entre faixas</string>

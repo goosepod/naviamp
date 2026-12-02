@@ -72,6 +72,21 @@ class NaviampCorePlaybackProfileDiagnosticsTest {
         assertEquals("Crossfade 8s", rows["Next transition"])
     }
 
+    @Test
+    fun diagnosticsReportAlbumDefaultSource() {
+        val rows = playbackProfileDiagnosticRows(
+            PlaybackQueue(
+                tracks = listOf(track("one"), track("two")),
+                currentIndex = 0,
+                groups = listOf(albumGroup(end = 2).copy(profile = PlaybackProfile())),
+            ),
+            global.copy(albumDefaults = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless)),
+        ).rows.toMap()
+
+        assertEquals("Album playback default", rows["Next transition source"])
+        assertEquals("Gapless", rows["Next transition"])
+    }
+
     private fun diagnosticMap(queue: PlaybackQueue): Map<String, String> =
         playbackProfileDiagnosticRows(queue, global).rows.toMap()
 }

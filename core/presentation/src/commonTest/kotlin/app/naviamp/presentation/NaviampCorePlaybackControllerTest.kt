@@ -359,6 +359,39 @@ class NaviampCorePlaybackControllerTest {
     }
 
     @Test
+    fun handoffRebuildKeepsShuffledFlag() = runTest {
+        val fixture = playbackFixture(this)
+        assertTrue(fixture.controller.handoffConnectQueue(
+            NaviampConnectHandoffQueue(
+                sourceIdentity = NaviampConnectSourceIdentity("navidrome", "https://music.test", "listener"),
+                queue = NaviampConnectQueueSnapshot(
+                    occurrences = listOf(
+                        NaviampConnectQueueOccurrence("0:one", "one", "One", "Artist"),
+                        NaviampConnectQueueOccurrence("1:two", "two", "Two", "Artist"),
+                    ),
+                    currentIndex = 0,
+                    groups = listOf(
+                        NaviampConnectQueueGroup(
+                            groupId = "Album:album",
+                            startIndex = 0,
+                            endIndexExclusive = 2,
+                            targetType = PlaybackProfileTargetType.Album,
+                            targetId = "album",
+                            shuffled = true,
+                        ),
+                    ),
+                ),
+                positionMillis = 0,
+                repeatMode = NaviampConnectRepeatMode.Off,
+                shuffled = true,
+                playing = false,
+            ),
+        ))
+
+        assertTrue(fixture.live.state.value.queue.groups.single().shuffled)
+    }
+
+    @Test
     fun playingConnectQueueHandoffStartsTheRestoredStreamImmediately() = runTest {
         val fixture = playbackFixture(this)
 

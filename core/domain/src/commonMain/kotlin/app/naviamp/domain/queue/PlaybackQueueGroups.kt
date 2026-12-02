@@ -12,6 +12,8 @@ data class PlaybackQueueGroup(
     val startIndex: Int,
     val endIndexExclusive: Int,
     val profile: PlaybackProfile = PlaybackProfile(),
+    /** The group's tracks no longer play in their original order, so transitions do not apply. */
+    val shuffled: Boolean = false,
 ) {
     fun normalized(trackCount: Int): PlaybackQueueGroup? {
         val normalizedId = id.trim().takeIf(String::isNotEmpty) ?: return null

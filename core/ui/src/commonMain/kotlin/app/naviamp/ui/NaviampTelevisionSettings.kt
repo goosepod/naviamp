@@ -928,6 +928,26 @@ internal fun TelevisionPlaybackSettings(
                 )
             }
         }
+        item(key = "album-playback") {
+            var albumPlaybackOpen by remember { mutableStateOf(false) }
+            TelevisionSettingsRow(
+                stringResource(Res.string.settings_album_playback_title),
+                stringResource(Res.string.settings_album_playback_subtitle),
+                albumPlaybackDefaultsSummary(settings.albumDefaults),
+                NaviampIcons.Experience,
+                disclosure = true,
+                colors = colors,
+                onClick = { albumPlaybackOpen = true },
+            )
+            if (albumPlaybackOpen) {
+                AlbumPlaybackDefaultsDialog(
+                    colors = colors,
+                    playbackSettings = settings,
+                    onPlaybackSettingsChanged = actions.onPlaybackSettingsChanged,
+                    onDismissRequest = { albumPlaybackOpen = false },
+                )
+            }
+        }
         item(key = "sleep-timer-fade") {
             TelevisionSettingsRow(
                 stringResource(Res.string.settings_sleep_timer_fade_title),

@@ -97,7 +97,7 @@
     <string name="album_artwork_track">曲目封面</string>
     <string name="album_artwork_album">专辑封面</string>
     <string name="album_settings">专辑设置</string>
-    <string name="album_settings_description">选择此专辑要覆盖的设置。继承的值遵循全局设置。</string>
+    <string name="album_settings_description">选择此专辑要覆盖的设置。继承的值先遵循专辑播放默认设置，再遵循全局设置。</string>
     <string name="download_scope_favorite_albums">仅收藏的专辑</string>
     <string name="download_scope_all_albums">该艺人的所有专辑</string>
     <string name="download_stop_title">停止保留 %1$s 的下载？</string>
@@ -1000,6 +1000,14 @@
     <string name="ui2_transition_pause">暂停</string>
     <string name="ui2_crossfade_duration">交叉淡化时长</string>
     <string name="ui2_use_global_settings">使用全局设置</string>
+    <string name="settings_album_playback_title">专辑播放</string>
+    <string name="settings_album_playback_subtitle">播放专辑时适用。专辑自身的设置优先。</string>
+    <string name="settings_album_playback_use_global">使用全局设置</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain：%1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">专辑默认（%1$s）</string>
+    <string name="ui2_album_default_global">全局设置</string>
+    <string name="ui2_use_album_defaults">使用专辑默认设置</string>
     <string name="settings2_open_stats_for_nerds">打开详细统计信息</string>
     <string name="settings2_home_sections_count">分区：%1$d</string>
     <string name="settings2_show_hover_tooltips">悬停时显示提示</string>
@@ -1475,6 +1483,7 @@
     <string name="diagnostics_no_next_track">无下一曲目</string>
     <string name="diagnostics_custom_group_profile">自定义分组配置</string>
     <string name="diagnostics_group_inherits_global">分组继承全局设置</string>
+    <string name="diagnostics_album_playback_default">专辑播放默认设置</string>
     <string name="diagnostics_global_at_group_boundary">分组边界使用全局设置</string>
     <string name="diagnostics_global_player_settings">全局播放器设置</string>
     <string name="diagnostics_track_break">曲目分界</string>

@@ -371,7 +371,7 @@ class NaviampCoreQueueUndoTest {
         playNextCount = 1,
         groups = listOf(group),
     )
-    private val originalSnapshot = listOf("x", "c", "b", "d").map(::track)
+    private val originalSnapshot = app.naviamp.domain.queue.UpcomingShuffleSnapshot(listOf("x", "c", "b", "d").map(::track))
     private lateinit var effects: UndoPlaybackEffects
     private lateinit var scope: TestScope
     private val cores = mutableListOf<NaviampCore>()

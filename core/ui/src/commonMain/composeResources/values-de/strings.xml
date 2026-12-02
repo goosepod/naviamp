@@ -866,7 +866,7 @@
         <item quantity="other">%1$d Elemente</item>
     </plurals>
     <string name="album_settings">Albumeinstellungen</string>
-    <string name="album_settings_description">Wähle, welche Einstellungen dieses Album überschreibt. Übernommene Werte folgen den globalen Einstellungen.</string>
+    <string name="album_settings_description">Wähle, welche Einstellungen dieses Album überschreibt. Übernommene Werte folgen den Standards für Albumwiedergabe, danach den globalen Einstellungen.</string>
     <string name="download_scope_favorite_albums">Nur Lieblingsalben</string>
     <string name="download_scope_all_albums">Alle Alben dieses Interpreten</string>
     <string name="download_stop_title">%1$s nicht mehr heruntergeladen halten?</string>
@@ -1719,6 +1719,14 @@
     <string name="ui2_transition_pause">Pause</string>
     <string name="ui2_crossfade_duration">Überblendungsdauer</string>
     <string name="ui2_use_global_settings">Globale Einstellungen verwenden</string>
+    <string name="settings_album_playback_title">Albumwiedergabe</string>
+    <string name="settings_album_playback_subtitle">Gilt, wenn du ein Album abspielst. Die eigenen Einstellungen eines Albums haben Vorrang.</string>
+    <string name="settings_album_playback_use_global">Globale Einstellung verwenden</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">Albumstandard (%1$s)</string>
+    <string name="ui2_album_default_global">globale Einstellung</string>
+    <string name="ui2_use_album_defaults">Albumstandards verwenden</string>
     <string name="settings2_open_stats_for_nerds">Statistiken für Nerds öffnen</string>
     <string name="settings2_home_sections_count">Bereiche: %1$d</string>
     <string name="settings2_show_hover_tooltips">Tooltips beim Überfahren anzeigen</string>
@@ -2180,6 +2188,7 @@
     <string name="diagnostics_no_next_track">Kein nächster Titel</string>
     <string name="diagnostics_custom_group_profile">Benutzerdefiniertes Gruppenprofil</string>
     <string name="diagnostics_group_inherits_global">Gruppe übernimmt globale Einstellungen</string>
+    <string name="diagnostics_album_playback_default">Standard für Albumwiedergabe</string>
     <string name="diagnostics_global_at_group_boundary">Global an Gruppengrenze</string>
     <string name="diagnostics_global_player_settings">Globale Player-Einstellungen</string>
     <string name="diagnostics_track_break">Titelwechsel</string>

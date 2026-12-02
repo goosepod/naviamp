@@ -67,7 +67,7 @@ import app.naviamp.domain.settings.effectiveLyricsTimingPreference
 import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
 import app.naviamp.domain.settings.allowMismatchedCachedAudioForNetwork
 import app.naviamp.domain.settings.streamQualityForNetwork
-import app.naviamp.domain.playback.resolveAgainst
+import app.naviamp.domain.playback.resolvePlaybackProfile
 import app.naviamp.domain.audio.AudioMetadataSidecarService
 import app.naviamp.domain.lyrics.LyricsOffsetController
 import app.naviamp.domain.lyrics.LyricsSidecarService
@@ -858,17 +858,13 @@ class NaviampCorePlaybackEngineAdapter(
             !request.trackId.isDiscoveryPreview())
 
     private fun effectivePlaybackSettingsForTrack(index: Int, global: PlaybackSettings = settings()): PlaybackSettings {
-        return queue.groupAt(index)?.profile?.resolveAgainst(global)
-            ?.effectiveForEngine(engine)
-            ?: global.effectiveForEngine(engine)
+        return resolvePlaybackProfile(queue.groupAt(index), global).settings.effectiveForEngine(engine)
     }
 
     private fun effectivePlaybackSettingsForTransition(global: PlaybackSettings = settings()): PlaybackSettings {
         val nextIndex = queue.nextIndex(repeatMode, repeatTrack = true)
         val group = nextIndex?.let { queue.groupForTransition(toIndex = it) }
-        return group?.profile?.resolveAgainst(global)
-            ?.effectiveForEngine(engine)
-            ?: global.effectiveForEngine(engine)
+        return resolvePlaybackProfile(group, global).settings.effectiveForEngine(engine)
     }
 
     override fun resolve(global: PlaybackSettings) = NaviampCoreActiveEngineSettings(
@@ -941,7 +937,8 @@ class NaviampCorePlaybackEngineSettings(
     override fun apply(settings: PlaybackSettings, redownload: Boolean): PlaybackSettings {
         val normalized = settings.normalized()
         val effective = normalized.effectiveForEngine(engine)
-        val transitionChanged = current.effectiveForEngine(engine).transitionSettings() != effective.transitionSettings()
+        val transitionChanged = current.effectiveForEngine(engine).transitionSettings() != effective.transitionSettings() ||
+            current.albumDefaults != normalized.albumDefaults
         persist(normalized)
         current = normalized
         if (transitionChanged) {

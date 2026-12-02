@@ -97,7 +97,7 @@
     <string name="album_artwork_track">غلاف المقطع</string>
     <string name="album_artwork_album">غلاف الألبوم</string>
     <string name="album_settings">إعدادات الألبوم</string>
-    <string name="album_settings_description">اختر الإعدادات التي يتجاوزها هذا الألبوم. تتبع القيم الموروثة الإعدادات العامة.</string>
+    <string name="album_settings_description">اختر الإعدادات التي يتجاوزها هذا الألبوم. تتبع القيم الموروثة الإعدادات الافتراضية لتشغيل الألبوم، ثم الإعدادات العامة.</string>
     <string name="download_scope_favorite_albums">الألبومات المفضلة فقط</string>
     <string name="download_scope_all_albums">كل ألبومات هذا الفنان</string>
     <string name="download_stop_title">إيقاف الاحتفاظ بتنزيل %1$s؟</string>
@@ -1015,6 +1015,14 @@
     <string name="ui2_transition_pause">إيقاف مؤقت</string>
     <string name="ui2_crossfade_duration">مدة التلاشي المتداخل</string>
     <string name="ui2_use_global_settings">استخدام الإعدادات العامة</string>
+    <string name="settings_album_playback_title">تشغيل الألبوم</string>
+    <string name="settings_album_playback_subtitle">تُطبَّق عند تشغيل ألبوم. إعدادات الألبوم الخاصة تتقدّم على هذه الإعدادات.</string>
+    <string name="settings_album_playback_use_global">استخدام الإعداد العام</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">افتراضي الألبوم (%1$s)</string>
+    <string name="ui2_album_default_global">الإعداد العام</string>
+    <string name="ui2_use_album_defaults">استخدام افتراضيات الألبوم</string>
     <string name="settings2_open_stats_for_nerds">فتح إحصاءات للمحترفين</string>
     <string name="settings2_home_sections_count">الأقسام: %1$d</string>
     <string name="settings2_show_hover_tooltips">إظهار التلميحات عند التمرير</string>
@@ -1540,6 +1548,7 @@
     <string name="diagnostics_no_next_track">لا يوجد مقطع تالٍ</string>
     <string name="diagnostics_custom_group_profile">ملف تعريف مخصص للمجموعة</string>
     <string name="diagnostics_group_inherits_global">المجموعة ترث الإعدادات العامة</string>
+    <string name="diagnostics_album_playback_default">الإعداد الافتراضي لتشغيل الألبوم</string>
     <string name="diagnostics_global_at_group_boundary">الإعدادات العامة عند حد المجموعة</string>
     <string name="diagnostics_global_player_settings">إعدادات المشغّل العامة</string>
     <string name="diagnostics_track_break">الفاصل بين المقاطع</string>

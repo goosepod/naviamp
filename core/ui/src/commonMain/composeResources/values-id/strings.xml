@@ -97,7 +97,7 @@
     <string name="album_artwork_track">Sampul lagu</string>
     <string name="album_artwork_album">Sampul album</string>
     <string name="album_settings">Pengaturan album</string>
-    <string name="album_settings_description">Pilih pengaturan yang diganti untuk album ini. Nilai yang diwarisi mengikuti pengaturan global.</string>
+    <string name="album_settings_description">Pilih pengaturan yang diganti untuk album ini. Nilai yang diwarisi mengikuti default pemutaran album, lalu pengaturan global.</string>
     <string name="download_scope_favorite_albums">Hanya album favorit</string>
     <string name="download_scope_all_albums">Semua album artis ini</string>
     <string name="download_stop_title">Berhenti menyimpan unduhan %1$s?</string>
@@ -1000,6 +1000,14 @@
     <string name="ui2_transition_pause">Jeda</string>
     <string name="ui2_crossfade_duration">Durasi crossfade</string>
     <string name="ui2_use_global_settings">Gunakan pengaturan global</string>
+    <string name="settings_album_playback_title">Pemutaran album</string>
+    <string name="settings_album_playback_subtitle">Berlaku saat Anda memutar album. Pengaturan album itu sendiri lebih diutamakan.</string>
+    <string name="settings_album_playback_use_global">Gunakan pengaturan global</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">Default album (%1$s)</string>
+    <string name="ui2_album_default_global">pengaturan global</string>
+    <string name="ui2_use_album_defaults">Gunakan default album</string>
     <string name="settings2_open_stats_for_nerds">Buka Statistik untuk Nerd</string>
     <string name="settings2_home_sections_count">Bagian: %1$d</string>
     <string name="settings2_show_hover_tooltips">Tampilkan tooltip saat diarahkan</string>
@@ -1475,6 +1483,7 @@
     <string name="diagnostics_no_next_track">Tidak ada lagu berikutnya</string>
     <string name="diagnostics_custom_group_profile">Profil grup kustom</string>
     <string name="diagnostics_group_inherits_global">Grup mewarisi global</string>
+    <string name="diagnostics_album_playback_default">Default pemutaran album</string>
     <string name="diagnostics_global_at_group_boundary">Global di batas grup</string>
     <string name="diagnostics_global_player_settings">Pengaturan pemutar global</string>
     <string name="diagnostics_track_break">Batas lagu</string>

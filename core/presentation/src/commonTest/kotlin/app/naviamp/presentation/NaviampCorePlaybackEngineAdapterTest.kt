@@ -1710,6 +1710,91 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun albumDefaultGaplessAppliesInsideAlbumGroup() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine().apply { emittedProgress = PlaybackProgress(173.0, 180.0) }
+        val settings = NaviampCorePlaybackEngineSettings(
+            engine,
+            PlaybackSettings(
+                gaplessEnabled = false,
+                crossfadeDurationSeconds = 6,
+                albumDefaults = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless),
+            ),
+        )
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        val after = provider.track.copy(id = TrackId("after"), title = "After")
+        val queue = PlaybackQueue(
+            tracks = listOf(provider.track, second, after),
+            currentIndex = 0,
+            groups = listOf(PlaybackQueueGroup(
+                id = "album",
+                target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"),
+                label = "Album",
+                startIndex = 0,
+                endIndexExclusive = 2,
+            )),
+        )
+        adapter.playQueueSelection(queue, 0)
+        advanceUntilIdle()
+        assertEquals(0, engine.crossfadeSeconds, "The album default keeps the in-album transition gapless")
+
+        adapter.playQueueSelection(queue.copy(currentIndex = 1), 1)
+        advanceUntilIdle()
+        assertEquals(6, engine.crossfadeSeconds, "Leaving the album uses the global crossfade")
+    }
+
+    @Test
+    fun albumDefaultsChangeInvalidatesPreparedTransition() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine().apply { emittedProgress = PlaybackProgress(173.0, 180.0) }
+        val settings = NaviampCorePlaybackEngineSettings(engine, PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8))
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        adapter.playQueueSelection(
+            PlaybackQueue(
+                tracks = listOf(provider.track, second),
+                currentIndex = 0,
+                groups = listOf(PlaybackQueueGroup(
+                    id = "album",
+                    target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"),
+                    label = "Album",
+                    startIndex = 0,
+                    endIndexExclusive = 2,
+                )),
+            ),
+            0,
+        )
+        advanceUntilIdle()
+        assertEquals("second", engine.preparedRequest?.mediaId, "prepared before change")
+        assertEquals(8, engine.crossfadeSeconds)
+
+        settings.apply(
+            settings.current().copy(albumDefaults = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless)),
+            redownload = false,
+        )
+        advanceUntilIdle()
+        assertEquals(null, engine.preparedRequest, "The stream prepared for the old transition is discarded")
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        assertEquals("second", engine.preparedRequest?.mediaId, "prepared again after change")
+        assertEquals(0, engine.crossfadeSeconds)
+    }
+
+    @Test
     fun changingTransitionSettingsImmediatelyInvalidatesPreparedNext() {
         val engine = RecordingPlaybackEngine()
         val settings = NaviampCorePlaybackEngineSettings(

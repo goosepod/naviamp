@@ -144,7 +144,7 @@ class PlaybackQueueMutationManager(
 
     fun toggleUpcomingShuffle(
         currentQueue: PlaybackQueue,
-        shuffledSnapshot: List<Track>?,
+        shuffledSnapshot: app.naviamp.domain.queue.UpcomingShuffleSnapshot?,
     ): PlaybackShuffleUpdate {
         val toggle = currentQueue.toggleUpcomingShuffle(shuffledSnapshot, upcomingShuffle)
             ?: return PlaybackShuffleUpdate(

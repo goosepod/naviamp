@@ -998,7 +998,7 @@
     <string name="album_artwork_track">Track cover</string>
     <string name="album_artwork_album">Album cover</string>
     <string name="album_settings">Album Settings</string>
-    <string name="album_settings_description">Choose which settings this album overrides. Inherited values follow your global settings.</string>
+    <string name="album_settings_description">Choose which settings this album overrides. Inherited values follow your album playback defaults, then your global settings.</string>
     <string name="download_scope_favorite_albums">Favorite albums only</string>
     <string name="download_scope_all_albums">All albums by this artist</string>
     <string name="download_stop_title">Stop keeping %1$s downloaded?</string>
@@ -1749,6 +1749,14 @@
     <string name="ui2_transition_pause">Pause</string>
     <string name="ui2_crossfade_duration">Crossfade duration</string>
     <string name="ui2_use_global_settings">Use global settings</string>
+    <string name="settings_album_playback_title">Album playback</string>
+    <string name="settings_album_playback_subtitle">Applies when you play an album. An album’s own settings override these.</string>
+    <string name="settings_album_playback_use_global">Use global setting</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">Album default (%1$s)</string>
+    <string name="ui2_album_default_global">global setting</string>
+    <string name="ui2_use_album_defaults">Use album defaults</string>
     <string name="settings2_open_stats_for_nerds">Open Stats for Nerds</string>
     <string name="settings2_home_sections_count">Sections: %1$d</string>
     <string name="settings2_show_hover_tooltips">Show hover tooltips</string>
@@ -2210,6 +2218,7 @@
     <string name="diagnostics_no_next_track">No next track</string>
     <string name="diagnostics_custom_group_profile">Custom group profile</string>
     <string name="diagnostics_group_inherits_global">Group inherits global</string>
+    <string name="diagnostics_album_playback_default">Album playback default</string>
     <string name="diagnostics_global_at_group_boundary">Global at group boundary</string>
     <string name="diagnostics_global_player_settings">Global player settings</string>
     <string name="diagnostics_track_break">Track break</string>

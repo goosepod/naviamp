@@ -317,7 +317,33 @@ class PlaybackQueueGroupsTest {
 
         assertTrue(queue.removeAt(2).groups.isEmpty())
         assertTrue(queue.moveToNext(2).groups.isEmpty())
-        assertTrue(queue.shuffleUpcoming()!!.first.groups.isEmpty())
+    }
+
+    @Test
+    fun playNextDuringShuffledAlbumPlaysRightAfterTheCurrentTrack() {
+        val queue = PlaybackQueue(
+            tracks = listOf(track("one"), track("two"), track("three"), track("four")),
+            currentIndex = 0,
+            groups = listOf(albumGroup(start = 0, end = 4).copy(shuffled = true)),
+        )
+
+        val updated = queue.playNextTracks(listOf(track("next")))
+
+        assertEquals("next", updated.tracks[1].id.value)
+    }
+
+    @Test
+    fun shufflingKeepsGroupsMarkedShuffled() {
+        val queue = PlaybackQueue(
+            tracks = listOf(track("one"), track("two"), track("three")),
+            currentIndex = 0,
+            groups = listOf(albumGroup(start = 0, end = 3)),
+        )
+
+        val shuffled = queue.shuffleUpcoming()!!.first
+        assertTrue(shuffled.groups.isNotEmpty())
+        assertTrue(shuffled.groupAt(1)!!.shuffled)
+        assertTrue(shuffled.groupAt(2)!!.shuffled)
     }
 
     @Test

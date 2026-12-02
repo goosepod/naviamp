@@ -69,6 +69,7 @@ enum class NaviampDiagnosticValue(val raw: String) {
     NoNextTrack("No next track"),
     CustomGroupProfile("Custom group profile"),
     GroupInheritsGlobal("Group inherits global"),
+    AlbumPlaybackDefault("Album playback default"),
     GlobalAtGroupBoundary("Global at group boundary"),
     GlobalPlayerSettings("Global player settings"),
     TrackBreak("Track break"),
@@ -93,6 +94,7 @@ enum class NaviampDiagnosticValue(val raw: String) {
             NoNextTrack -> Res.string.diagnostics_no_next_track
             CustomGroupProfile -> Res.string.diagnostics_custom_group_profile
             GroupInheritsGlobal -> Res.string.diagnostics_group_inherits_global
+            AlbumPlaybackDefault -> Res.string.diagnostics_album_playback_default
             GlobalAtGroupBoundary -> Res.string.diagnostics_global_at_group_boundary
             GlobalPlayerSettings -> Res.string.diagnostics_global_player_settings
             TrackBreak -> Res.string.diagnostics_track_break

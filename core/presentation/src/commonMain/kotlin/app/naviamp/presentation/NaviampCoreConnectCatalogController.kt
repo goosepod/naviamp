@@ -98,6 +98,15 @@ class NaviampCoreConnectCatalogController(
     suspend fun queue(command: NaviampConnectQueueMedia): Boolean {
         val provider = providerSource.current() ?: return false
         return runCatching {
+            if (command.placement == NaviampConnectQueuePlacement.PlayNext &&
+                command.mediaType == NaviampConnectMediaType.Album
+            ) {
+                val details = provider.album(AlbumId(command.mediaId))
+                if (details.tracks.isEmpty()) return false
+                media.playAlbumNext(details.album, details.tracks,
+                    profile = command.playbackProfile?.toPlaybackProfile())
+                return true
+            }
             if (command.placement == NaviampConnectQueuePlacement.AddToQueue) {
                 when (command.mediaType) {
                     NaviampConnectMediaType.Album -> {

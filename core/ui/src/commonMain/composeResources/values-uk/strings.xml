@@ -97,7 +97,7 @@
     <string name="album_artwork_track">Обкладинка треку</string>
     <string name="album_artwork_album">Обкладинка альбому</string>
     <string name="album_settings">Налаштування альбому</string>
-    <string name="album_settings_description">Виберіть налаштування, які цей альбом перевизначає. Успадковані значення відповідають загальним налаштуванням.</string>
+    <string name="album_settings_description">Виберіть налаштування, які цей альбом перевизначає. Успадковані значення відповідають типовому відтворенню альбомів, а потім загальним налаштуванням.</string>
     <string name="download_scope_favorite_albums">Лише улюблені альбоми</string>
     <string name="download_scope_all_albums">Усі альбоми цього виконавця</string>
     <string name="download_stop_title">Припинити зберігати завантажене %1$s?</string>
@@ -1009,6 +1009,14 @@
     <string name="ui2_transition_pause">Пауза</string>
     <string name="ui2_crossfade_duration">Тривалість кросфейду</string>
     <string name="ui2_use_global_settings">Використовувати глобальні налаштування</string>
+    <string name="settings_album_playback_title">Відтворення альбомів</string>
+    <string name="settings_album_playback_subtitle">Застосовується під час відтворення альбому. Власні налаштування альбому мають пріоритет.</string>
+    <string name="settings_album_playback_use_global">Використовувати глобальне налаштування</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain: %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">Типове для альбому (%1$s)</string>
+    <string name="ui2_album_default_global">глобальне налаштування</string>
+    <string name="ui2_use_album_defaults">Використовувати типові для альбомів</string>
     <string name="settings2_open_stats_for_nerds">Відкрити статистику для гіків</string>
     <string name="settings2_home_sections_count">Розділи: %1$d</string>
     <string name="settings2_show_hover_tooltips">Показувати підказки під час наведення</string>
@@ -1514,6 +1522,7 @@
     <string name="diagnostics_no_next_track">Немає наступного треку</string>
     <string name="diagnostics_custom_group_profile">Власний профіль групи</string>
     <string name="diagnostics_group_inherits_global">Група успадковує глобальні</string>
+    <string name="diagnostics_album_playback_default">Типове відтворення альбомів</string>
     <string name="diagnostics_global_at_group_boundary">Глобальні на межі групи</string>
     <string name="diagnostics_global_player_settings">Глобальні налаштування плеєра</string>
     <string name="diagnostics_track_break">Розрив між треками</string>

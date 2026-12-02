@@ -91,7 +91,8 @@ class NaviampCoreQueuePlaybackController(
                 label = groupLabel,
                 startIndex = 0,
                 endIndexExclusive = selected.size,
-                profile = if (shuffle) PlaybackProfile() else profile ?: PlaybackProfile(),
+                profile = profile ?: PlaybackProfile(),
+                shuffled = shuffle,
             )
         } else {
             null
@@ -132,10 +133,11 @@ class NaviampCoreQueuePlaybackController(
         tracks: List<Track>,
         groupTarget: PlaybackProfileTarget,
         groupLabel: String,
+        groupProfile: PlaybackProfile? = null,
     ) = queue.playNextTracks(
         tracksToAdd = tracks,
         label = "tracks",
-        group = savedProfileGroup(groupTarget, groupLabel),
+        group = savedProfileGroup(groupTarget, groupLabel, groupProfile),
     )
 
     private fun savedProfileGroup(
@@ -243,6 +245,16 @@ class NaviampCoreMediaTransactions(
 
     fun addAlbumToQueue(album: Album, tracks: List<Track>, profile: PlaybackProfile? = null) = apply(
         queuePlayback.addToQueue(
+            tracks = tracks,
+            groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, album.id.value),
+            groupLabel = album.title,
+            groupProfile = profile,
+        ),
+    )
+
+    /** Plays a whole album next as one album group, so its profile and album defaults apply. */
+    fun playAlbumNext(album: Album, tracks: List<Track>, profile: PlaybackProfile? = null) = apply(
+        queuePlayback.playNext(
             tracks = tracks,
             groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, album.id.value),
             groupLabel = album.title,

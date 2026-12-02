@@ -97,7 +97,7 @@
     <string name="album_artwork_track">Pochette du titre</string>
     <string name="album_artwork_album">Pochette de l’album</string>
     <string name="album_settings">Paramètres de l’album</string>
-    <string name="album_settings_description">Choisissez les réglages que cet album remplace. Les valeurs héritées suivent les réglages globaux.</string>
+    <string name="album_settings_description">Choisissez les réglages que cet album remplace. Les valeurs héritées suivent les réglages de lecture d’album par défaut, puis les réglages globaux.</string>
     <string name="download_scope_favorite_albums">Albums favoris uniquement</string>
     <string name="download_scope_all_albums">Tous les albums de cet artiste</string>
     <string name="download_stop_title">Ne plus conserver %1$s téléchargé ?</string>
@@ -1005,6 +1005,14 @@
     <string name="ui2_transition_pause">Pause</string>
     <string name="ui2_crossfade_duration">Durée du fondu enchaîné</string>
     <string name="ui2_use_global_settings">Utiliser les réglages globaux</string>
+    <string name="settings_album_playback_title">Lecture d’album</string>
+    <string name="settings_album_playback_subtitle">S’applique quand vous lisez un album. Les réglages propres à un album ont la priorité.</string>
+    <string name="settings_album_playback_use_global">Utiliser le réglage global</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">Par défaut de l’album (%1$s)</string>
+    <string name="ui2_album_default_global">réglage global</string>
+    <string name="ui2_use_album_defaults">Utiliser les réglages d’album par défaut</string>
     <string name="settings2_open_stats_for_nerds">Ouvrir les stats pour geeks</string>
     <string name="settings2_home_sections_count">Sections : %1$d</string>
     <string name="settings2_show_hover_tooltips">Afficher les info-bulles au survol</string>
@@ -1490,6 +1498,7 @@
     <string name="diagnostics_no_next_track">Aucun titre suivant</string>
     <string name="diagnostics_custom_group_profile">Profil de groupe personnalisé</string>
     <string name="diagnostics_group_inherits_global">Le groupe hérite des réglages globaux</string>
+    <string name="diagnostics_album_playback_default">Lecture d’album par défaut</string>
     <string name="diagnostics_global_at_group_boundary">Global à la limite du groupe</string>
     <string name="diagnostics_global_player_settings">Réglages globaux du lecteur</string>
     <string name="diagnostics_track_break">Changement de titre</string>

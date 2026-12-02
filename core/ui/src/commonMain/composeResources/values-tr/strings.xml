@@ -97,7 +97,7 @@
     <string name="album_artwork_track">Parça kapağı</string>
     <string name="album_artwork_album">Albüm kapağı</string>
     <string name="album_settings">Albüm ayarları</string>
-    <string name="album_settings_description">Bu albümün hangi ayarları geçersiz kılacağını seçin. Devralınan değerler genel ayarları izler.</string>
+    <string name="album_settings_description">Bu albümün hangi ayarları geçersiz kılacağını seçin. Devralınan değerler önce albüm çalma varsayılanlarını, sonra genel ayarları izler.</string>
     <string name="download_scope_favorite_albums">Yalnızca favori albümler</string>
     <string name="download_scope_all_albums">Bu sanatçının tüm albümleri</string>
     <string name="download_stop_title">%1$s indirmesini tutmayı bırak?</string>
@@ -1003,6 +1003,14 @@
     <string name="ui2_transition_pause">Duraklatma</string>
     <string name="ui2_crossfade_duration">Çapraz geçiş süresi</string>
     <string name="ui2_use_global_settings">Genel ayarları kullan</string>
+    <string name="settings_album_playback_title">Albüm çalma</string>
+    <string name="settings_album_playback_subtitle">Bir albüm çaldığınızda uygulanır. Albümün kendi ayarları bunların önüne geçer.</string>
+    <string name="settings_album_playback_use_global">Genel ayarı kullan</string>
+    <string name="settings_album_playback_replaygain_summary">ReplayGain %1$s</string>
+    <string name="settings_album_playback_combined_summary">%1$s · %2$s</string>
+    <string name="ui2_album_default_value">Albüm varsayılanı (%1$s)</string>
+    <string name="ui2_album_default_global">genel ayar</string>
+    <string name="ui2_use_album_defaults">Albüm varsayılanlarını kullan</string>
     <string name="settings2_open_stats_for_nerds">Meraklısı için istatistikleri aç</string>
     <string name="settings2_home_sections_count">Bölümler: %1$d</string>
     <string name="settings2_show_hover_tooltips">Üzerine gelince ipuçlarını göster</string>
@@ -1488,6 +1496,7 @@
     <string name="diagnostics_no_next_track">Sonraki parça yok</string>
     <string name="diagnostics_custom_group_profile">Özel grup profili</string>
     <string name="diagnostics_group_inherits_global">Grup genel ayarları devralıyor</string>
+    <string name="diagnostics_album_playback_default">Albüm çalma varsayılanı</string>
     <string name="diagnostics_global_at_group_boundary">Grup sınırında genel</string>
     <string name="diagnostics_global_player_settings">Genel oynatıcı ayarları</string>
     <string name="diagnostics_track_break">Parça arası</string>

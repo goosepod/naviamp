@@ -187,7 +187,16 @@ private fun NaviampLivePlaybackState.toNaviampConnectQueueSnapshot(): NaviampCon
                 endIndexExclusive = group.endIndexExclusive,
                 targetType = group.target.type,
                 targetId = group.target.id,
-                playbackProfile = group.profile,
+                // Older targets ignore the shuffled flag, so they must not receive a transition for it.
+                playbackProfile = if (group.shuffled) {
+                    group.profile.copy(
+                        transitionMode = app.naviamp.domain.playback.PlaybackTransitionMode.Inherit,
+                        crossfadeDurationSeconds = null,
+                    )
+                } else {
+                    group.profile
+                },
+                shuffled = group.shuffled,
             )
         },
     )

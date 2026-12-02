@@ -692,6 +692,7 @@ internal fun ConnectedContent(
         albumDetail.selectedAlbum != null -> NaviampAlbumDetailContent(
             colors = colors,
             screen = albumDetail,
+            albumPlaybackDefaults = playback.settings.albumDefaults,
             actions = albumDetailActions,
             albumArtworkPreference = general.interfaceSettings.albumArtworkPreference(
                 connectionSettings.currentSourceId,

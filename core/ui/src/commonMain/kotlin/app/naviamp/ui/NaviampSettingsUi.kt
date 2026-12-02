@@ -4444,6 +4444,7 @@ private fun GaplessCrossfadeSettings(
 ) {
     var crossfadeOpen by remember { mutableStateOf(false) }
     var sleepTimerFadeOpen by remember { mutableStateOf(false) }
+    var albumPlaybackOpen by remember { mutableStateOf(false) }
     var pendingCrossfadeDurationForStrict by remember { mutableStateOf<Int?>(null) }
     if (sleepTimerFadeOpen) {
         SettingsSubsectionHeader(
@@ -4563,6 +4564,22 @@ private fun GaplessCrossfadeSettings(
         enabled = supportsCrossfade,
     ) {
         crossfadeOpen = true
+    }
+    SettingsRow(
+        title = stringResource(Res.string.settings_album_playback_title),
+        subtitle = stringResource(Res.string.settings_album_playback_subtitle),
+        colors = colors,
+        value = albumPlaybackDefaultsSummary(playbackSettings.albumDefaults),
+    ) {
+        albumPlaybackOpen = true
+    }
+    if (albumPlaybackOpen) {
+        AlbumPlaybackDefaultsDialog(
+            colors = colors,
+            playbackSettings = playbackSettings,
+            onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+            onDismissRequest = { albumPlaybackOpen = false },
+        )
     }
     SettingsRow(
         title = stringResource(Res.string.settings_sleep_timer_fade_title),
