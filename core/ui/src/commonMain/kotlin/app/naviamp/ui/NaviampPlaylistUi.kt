@@ -1070,7 +1070,14 @@ private fun PlaylistBulkToolsDialog(
 }
 
 @Composable
-fun MultiCoverArt(colors: NaviampColors, covers: List<String>, size: Dp, cornerRadius: Dp = 4.dp, mediaKind: SharedMediaItemKind) {
+fun MultiCoverArt(
+    colors: NaviampColors,
+    covers: List<String>,
+    size: Dp,
+    cornerRadius: Dp = 4.dp,
+    mediaKind: SharedMediaItemKind,
+    diagnosticLabel: String? = null,
+) {
     val resolvedRadius = resolvedMediaArtworkCornerRadius(mediaKind, size, cornerRadius)
     val visibleCovers = covers.distinct().take(4)
     Box(
@@ -1080,7 +1087,7 @@ fun MultiCoverArt(colors: NaviampColors, covers: List<String>, size: Dp, cornerR
     ) {
         when (visibleCovers.size) {
             0 -> NaviampCoverArt(null, colors, size, resolvedRadius, mediaKind = mediaKind)
-            1 -> NaviampCoverArt(visibleCovers[0], colors, size, resolvedRadius, mediaKind = mediaKind)
+            1 -> NaviampCoverArt(visibleCovers[0], colors, size, resolvedRadius, mediaKind = mediaKind, diagnosticLabel = diagnosticLabel)
             else -> {
                 val cell = size / 2
                 Column {
