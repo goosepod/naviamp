@@ -48,6 +48,22 @@ class NaviampIosApplication(
     credentialProtector: StorageCredentialProtector,
     deviceIdentityKeychain: IosDeviceIdentityKeychain,
 ) {
+    init {
+        // Native boundary: the first Kotlin code the iOS host runs, so the log and the Kotlin/Native
+        // exception hook are installed before any storage, playback or Core work starts.
+        app.naviamp.domain.diagnostics.NaviampLog.install(
+            store = app.naviamp.app.diagnostics.IosNaviampLogFileStore("$applicationSupportDirectory/logs"),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            platform = app.naviamp.domain.diagnostics.NaviampReportContext(
+                appVersion = app.naviamp.domain.network.NaviampAppVersion,
+                appBuild = app.naviamp.domain.network.NaviampAppBuildNumber,
+                os = "${platform.UIKit.UIDevice.currentDevice.systemName} ${platform.UIKit.UIDevice.currentDevice.systemVersion}",
+                device = platform.UIKit.UIDevice.currentDevice.model,
+            ),
+        )
+        app.naviamp.app.diagnostics.installNaviampIosFatalHook()
+    }
+
     private val deviceIdentityValueStore = IosDeviceIdentityValueStore(deviceIdentityKeychain)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val databaseLocation = StorageDatabaseLocation(applicationSupportDirectory)
@@ -81,6 +97,12 @@ class NaviampIosApplication(
                 localFilePath = ::applePlaybackLocalFilePath,
                 audioTagReader = AppleAudioTagReader(),
                 externalUri = AppleCoreExternalUriPort(),
+                debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(
+                    share = IosReportSharePort {
+                        contentViewControllers.mapNotNull { it.get() }
+                            .lastOrNull { it.viewIfLoaded?.window?.isKeyWindow() == true }
+                    },
+                ),
                 homeDate = AppleHomeDateSource,
                 shellCapabilities = IosCapabilityPresentation.shell(engine),
                 actionAvailability = IosCapabilityPresentation.actionAvailability,
