@@ -209,14 +209,11 @@ fun NaviampCoreApp(
                             )
                         }
                     }
-                    core.castPickerState?.let { pickerState ->
-                        val picker by pickerState.collectAsState()
-                        if (picker.visible) app.naviamp.ui.NaviampCastPickerDialog(
-                            picker, core::selectCastTarget, core::selectLocalPlayback,
-                            core::retryCastDiscovery, core::dismissCastPicker,
-                            interfaceSettings = state.shell.general.interfaceSettings,
-                        )
-                    }
+                    val outputPicker by core.outputPickerState.collectAsState()
+                    if (outputPicker.visible) app.naviamp.ui.NaviampPlaybackOutputPickerDialog(
+                        outputPicker, core.outputPicker.actions,
+                        interfaceSettings = state.shell.general.interfaceSettings,
+                    )
                     if (state.overlays.statsForNerdsVisible) {
                         NaviampCoreDiagnosticsPresentation(core, statsForNerdsPresenter)
                     }

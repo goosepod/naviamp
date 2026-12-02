@@ -31,6 +31,7 @@ enum class NaviampConnectStatusText(val resource: StringResource) {
     KnownDeviceCouldNotReconnect(Res.string.connect_status_known_device_could_not_reconnect),
     ConnectionAttemptDeclined(Res.string.connect_status_connection_attempt_declined),
     ConnectAgainWithANewCode(Res.string.connect_status_connect_again_with_a_new_code),
+    PeerForgotThisDevice(Res.string.connect_status_peer_forgot_this_device),
     RequestFailed(Res.string.connect_status_request_failed),
     IncompleteConnectionRequestClosed(Res.string.connect_status_incomplete_request_closed),
     IncompleteConnectionRequestTimedOut(Res.string.connect_status_incomplete_request_timed_out),

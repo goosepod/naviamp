@@ -563,6 +563,7 @@ internal fun NaviampConnectSettingsSection(
             stringResource(Res.string.tv_naviamp_connect_is_unavailable_on_this_device))
         return
     }
+    NaviampConnectDevicesPresenceWatch(actions)
     // Only one panel is open at a time; each panel's composition owns its offer or discovery.
     var openPanel by rememberSaveable { mutableStateOf<String?>(null) }
     Column(
@@ -615,6 +616,29 @@ internal fun NaviampConnectSettingsSection(
 private const val ShowCodePanel = "show-code"
 private const val EnterCodePanel = "enter-code"
 
+/** The Devices section watches its trusted devices' presence while it is on screen. */
+@Composable
+internal fun NaviampConnectDevicesPresenceWatch(actions: NaviampConnectSettingsActions) {
+    val watch by rememberUpdatedState(actions.onPresenceWatchChanged)
+    NaviampWhileVisibleEffect(onVisible = { watch("devices", true) }, onHidden = { watch("devices", false) })
+}
+
+/** What a trusted device's row says about its presence; null when it is not known. */
+@Composable
+internal fun NaviampConnectTrustedDeviceUi.presenceText(): String? = naviampConnectPresenceText(presence, nowPlayingTitle)
+
+/** What a device's presence says, wherever the device is listed; null when it is not known. */
+@Composable
+internal fun naviampConnectPresenceText(presence: NaviampConnectPeerPresenceUi, nowPlayingTitle: String?): String? = when (presence) {
+    NaviampConnectPeerPresenceUi.Unknown -> null
+    NaviampConnectPeerPresenceUi.Available -> stringResource(Res.string.connect_presence_available)
+    NaviampConnectPeerPresenceUi.Playing -> nowPlayingTitle?.let { stringResource(Res.string.connect_presence_playing, it) }
+        ?: stringResource(Res.string.connect_presence_available)
+    NaviampConnectPeerPresenceUi.Paused -> stringResource(Res.string.connect_presence_paused)
+    NaviampConnectPeerPresenceUi.Offline -> stringResource(Res.string.connect_presence_offline)
+    NaviampConnectPeerPresenceUi.ConnectAgain -> stringResource(Res.string.connect_presence_connect_again)
+}
+
 @Composable
 private fun NaviampConnectTrustedDeviceRow(
     device: NaviampConnectTrustedDeviceUi,
@@ -630,6 +654,11 @@ private fun NaviampConnectTrustedDeviceRow(
                 Text(device.displayName, color = colors.primaryText, fontWeight = FontWeight.Bold)
                 Text(stringResource(if (device.playbackTarget) Res.string.connect_device_plays_music
                     else Res.string.connect_device_remote), color = colors.secondaryText, fontSize = 12.sp)
+                device.presenceText()?.let { presence ->
+                    Text(presence, color = colors.secondaryText, fontSize = 12.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("connect-presence-${device.deviceId}"))
+                }
             }
         }
         if (!expanded) return@Column

@@ -109,6 +109,36 @@ class NaviampConnectDevicesSettingsTest {
         assertEquals("trusted:trusted-tv", calls.last())
     }
 
+    @Test fun deviceRowsShowPresence() = runComposeUiTest {
+        val calls = mutableListOf<String>()
+        val shown = mutableStateOf(true)
+        fun row(id: String, presence: NaviampConnectPeerPresenceUi, title: String? = null) =
+            NaviampConnectTrustedDeviceUi(id, id, playbackTarget = true, presence = presence, nowPlayingTitle = title)
+        setContent {
+            if (shown.value) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                NaviampConnectSettingsSection(NaviampColors.Dark, device().copy(trustedDevices = listOf(
+                    row("playing", NaviampConnectPeerPresenceUi.Playing, "Song"),
+                    row("untitled", NaviampConnectPeerPresenceUi.Playing),
+                    row("paused", NaviampConnectPeerPresenceUi.Paused, "Song"),
+                    row("idle", NaviampConnectPeerPresenceUi.Available),
+                    row("offline", NaviampConnectPeerPresenceUi.Offline),
+                    row("forgotten", NaviampConnectPeerPresenceUi.ConnectAgain),
+                    row("unknown", NaviampConnectPeerPresenceUi.Unknown),
+                )), actions(calls))
+            }
+        }
+        waitForIdle()
+        mapOf("playing" to "Playing Song", "untitled" to "Available", "paused" to "Paused", "idle" to "Available",
+            "offline" to "Offline", "forgotten" to "Connect again").forEach { (id, text) ->
+            onNodeWithTag("connect-presence-$id", useUnmergedTree = true).performScrollTo().assertTextEquals(text)
+        }
+        onNodeWithTag("connect-presence-unknown", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(listOf("watch:devices:true"), calls.filter { it.startsWith("watch:") })
+        runOnIdle { shown.value = false }
+        waitForIdle()
+        assertEquals(listOf("watch:devices:true", "watch:devices:false"), calls.filter { it.startsWith("watch:") })
+    }
+
     @Test fun permissionProblemShowsRecoveryInsteadOfEmptyNearby() = runComposeUiTest {
         setContent {
             NaviampConnectEnterCodePanel(device().copy(recovery = NaviampConnectRecoveryUi(
@@ -137,10 +167,10 @@ class NaviampConnectDevicesSettingsTest {
         onNodeWithText("Stop controlling Living Room").performScrollTo().assertExists()
         onNodeWithText("Let another device connect").performScrollTo().performClick()
         waitForIdle()
-        assertEquals(listOf("start"), calls)
+        assertEquals(listOf("start"), calls.filterNot { it.startsWith("watch:") })
         onNodeWithText("Connect a device").performScrollTo().performClick()
         waitForIdle()
-        assertEquals(listOf("start", "stop", "visible:true"), calls)
+        assertEquals(listOf("start", "stop", "visible:true"), calls.filterNot { it.startsWith("watch:") })
     }
 
     private fun device() = NaviampConnectSettingsUi(available = true, role = NaviampConnectUiRole.ControllerAndTarget,
@@ -156,5 +186,6 @@ class NaviampConnectDevicesSettingsTest {
         onDismissSourceMismatchRecovery = {},
         remoteNowPlayingActions = NaviampNowPlayingActions({}, {}, {}, {}, {}, {}, {}),
         onConnectScreenVisibilityChanged = { calls += "visible:$it" },
+        onPresenceWatchChanged = { owner, visible -> calls += "watch:$owner:$visible" },
     )
 }

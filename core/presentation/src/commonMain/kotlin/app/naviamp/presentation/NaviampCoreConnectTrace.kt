@@ -7,6 +7,7 @@ enum class NaviampCoreConnectTraceKind {
     SetupValidationFailed, SetupRejected, SetupResultReceived, SetupResultTimedOut,
     SetupHeartbeatReceived, SetupHeartbeatConfirmed,
     HeartbeatOrWriteTimedOut, TargetReceiveEnded, ControllerReceiveEnded, SessionClosed,
+    ContinueDropped, QueueHandoffBlocked, QueueHandoffSent, QueueHandoffAcknowledged, QueueHandoffNotAcknowledged,
 }
 
 data class NaviampCoreConnectTraceEvent(

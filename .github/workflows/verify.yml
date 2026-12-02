@@ -434,13 +434,16 @@ jobs:
         run: |
           adb install -r apps/android/build/outputs/apk/debug/android-debug.apk
           adb install -r apps/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
+          # Every test in the suite must run and pass; an empty, partial or failing run never prints this.
+          expected_tests="$(grep -cE '^\s*@Test\b' apps/android/src/androidTest/kotlin/app/naviamp/android/AndroidNaviampConnectDiscoveryInstrumentedTest.kt)"
+          test "$expected_tests" -gt 0
           for attempt in 1 2 3; do
             echo "DNS-SD repeat $attempt of 3"
             adb shell am instrument -w \
               -e class app.naviamp.android.AndroidNaviampConnectDiscoveryInstrumentedTest \
               app.naviamp.android.v2test.test/androidx.test.runner.AndroidJUnitRunner \
               | tee "/tmp/naviamp-dnssd-repeat-$attempt.txt"
-            grep -q '^OK (5 tests)' "/tmp/naviamp-dnssd-repeat-$attempt.txt"
+            grep -q "^OK ($expected_tests tests)" "/tmp/naviamp-dnssd-repeat-$attempt.txt"
           done
 
       - name: Stop disposable mobile mTLS fixture

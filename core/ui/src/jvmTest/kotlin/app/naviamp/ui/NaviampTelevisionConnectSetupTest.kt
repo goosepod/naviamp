@@ -41,6 +41,50 @@ class NaviampTelevisionConnectSetupTest {
         assertEquals(listOf("start", "stop"), calls, "Leaving the page ends the offer")
     }
 
+    @Test fun televisionDeviceRowsOfferRenameAndForget() = runComposeUiTest {
+        val calls = mutableListOf<String>()
+        setContent {
+            TelevisionControllersSettings(target().copy(trustedDevices = listOf(
+                NaviampConnectTrustedDeviceUi("trusted-phone", "Pixel"),
+                NaviampConnectTrustedDeviceUi("trusted-mac", "Mac", playbackTarget = true),
+            )), actions(calls).copy(
+                onTrustedDeviceAliasChanged = { id, alias -> calls += "alias:$id:$alias" },
+                onForgetTrustedDevice = { calls += "forget:$it" },
+                onTrustedDeviceSelected = { calls += "reconnect:${it.deviceId}" },
+                onPresenceWatchChanged = { owner, visible -> calls += "watch:$owner:$visible" },
+            ), NaviampColors.Dark, FocusRequester())
+        }
+        waitForIdle()
+        assertEquals(listOf("watch:devices:true"), calls)
+        // The same device descriptions as the phone's rows, never "paired".
+        onNodeWithText("Remote").assertExists()
+        onNodeWithText("Plays music").assertExists()
+        onAllNodesWithText("Paired", substring = true, ignoreCase = true).assertCountEquals(0)
+
+        // A device that cannot be reconnected from here can still be renamed.
+        onNodeWithText("Pixel").performClick()
+        waitForIdle()
+        onNodeWithTag("tv-trusted-alias").performTextClearance()
+        onNodeWithTag("tv-trusted-alias").performTextInput("Kitchen phone")
+        onNodeWithTag("tv-trusted-save").performClick()
+        waitForIdle()
+        assertEquals("alias:trusted-phone:Kitchen phone", calls.last())
+        onNodeWithTag("tv-trusted-alias").assertDoesNotExist()
+
+        onNodeWithText("Pixel").performClick()
+        waitForIdle()
+        onNodeWithTag("tv-trusted-forget").performClick()
+        waitForIdle()
+        assertEquals("forget:trusted-phone", calls.last())
+
+        // A TV never controls another device: even one that plays music offers no reconnect.
+        onNodeWithText("Mac").performClick()
+        waitForIdle()
+        onNodeWithTag("tv-trusted-alias").assertExists()
+        onNodeWithText("Reconnect").assertDoesNotExist()
+        kotlin.test.assertTrue(calls.none { it.startsWith("reconnect:") })
+    }
+
     @Test fun setupIntroPutsTheDirectOptionBelowTheCode() = runComposeUiTest {
         setContent {
             androidx.compose.foundation.layout.Column {

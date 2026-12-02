@@ -1234,6 +1234,16 @@
     <string name="connect_your_devices">Seus dispositivos</string>
     <string name="connect_device_rename_label">Nome neste dispositivo</string>
     <string name="connect_forget">Esquecer</string>
+    <string name="connect_presence_available">Disponível</string>
+    <string name="connect_presence_playing">Tocando %1$s</string>
+    <string name="connect_presence_paused">Pausado</string>
+    <string name="connect_presence_offline">Offline</string>
+    <string name="connect_presence_connect_again">Conectar novamente</string>
+    <string name="output_picker_title">Tocar em</string>
+    <string name="output_last_used">Usado por último</string>
+    <string name="output_continue_on">Continuar em %1$s</string>
+    <string name="output_sign_in_first">Entre em %1$s primeiro</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s não tem mais este dispositivo. Conecte novamente com um novo código.</string>
     <string name="connect_device_plays_music">Reproduz músicas</string>
     <string name="connect_device_remote">Controle remoto</string>
     <string name="connect_post_title">%1$s está conectado</string>

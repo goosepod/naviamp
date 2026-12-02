@@ -678,6 +678,16 @@
     <string name="connect_your_devices">你的设备</string>
     <string name="connect_device_rename_label">在此设备上的名称</string>
     <string name="connect_forget">忘记</string>
+    <string name="connect_presence_available">可用</string>
+    <string name="connect_presence_playing">正在播放 %1$s</string>
+    <string name="connect_presence_paused">已暂停</string>
+    <string name="connect_presence_offline">离线</string>
+    <string name="connect_presence_connect_again">重新连接</string>
+    <string name="output_picker_title">播放到</string>
+    <string name="output_last_used">上次使用</string>
+    <string name="output_continue_on">在%1$s上继续</string>
+    <string name="output_sign_in_first">请先登录%1$s</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s 已不再保存此设备。请使用新代码重新连接。</string>
     <string name="connect_device_plays_music">播放音乐</string>
     <string name="connect_device_remote">遥控器</string>
     <string name="connect_post_title">%1$s 已连接</string>

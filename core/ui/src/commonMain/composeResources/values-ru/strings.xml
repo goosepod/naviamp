@@ -687,6 +687,16 @@
     <string name="connect_your_devices">Ваши устройства</string>
     <string name="connect_device_rename_label">Имя на этом устройстве</string>
     <string name="connect_forget">Забыть</string>
+    <string name="connect_presence_available">Доступно</string>
+    <string name="connect_presence_playing">Играет %1$s</string>
+    <string name="connect_presence_paused">Пауза</string>
+    <string name="connect_presence_offline">Не в сети</string>
+    <string name="connect_presence_connect_again">Подключить снова</string>
+    <string name="output_picker_title">Воспроизвести на</string>
+    <string name="output_last_used">Использовалось последним</string>
+    <string name="output_continue_on">Продолжить на %1$s</string>
+    <string name="output_sign_in_first">Сначала войдите на %1$s</string>
+    <string name="connect_status_peer_forgot_this_device">На %1$s больше нет этого устройства. Подключитесь снова с новым кодом.</string>
     <string name="connect_device_plays_music">Воспроизводит музыку</string>
     <string name="connect_device_remote">Пульт</string>
     <string name="connect_post_title">%1$s подключено</string>

@@ -842,6 +842,16 @@
     <string name="connect_your_devices">Your devices</string>
     <string name="connect_device_rename_label">Name on this device</string>
     <string name="connect_forget">Forget</string>
+    <string name="connect_presence_available">Available</string>
+    <string name="connect_presence_playing">Playing %1$s</string>
+    <string name="connect_presence_paused">Paused</string>
+    <string name="connect_presence_offline">Offline</string>
+    <string name="connect_presence_connect_again">Connect again</string>
+    <string name="output_picker_title">Play on</string>
+    <string name="output_last_used">Last used</string>
+    <string name="output_continue_on">Continue on %1$s</string>
+    <string name="output_sign_in_first">Sign in %1$s first</string>
+    <string name="connect_status_peer_forgot_this_device">%1$s no longer has this device. Connect again with a new code.</string>
     <string name="connect_device_plays_music">Plays music</string>
     <string name="connect_device_remote">Remote</string>
     <string name="connect_post_title">%1$s is connected</string>

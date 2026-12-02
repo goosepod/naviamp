@@ -687,6 +687,16 @@
     <string name="connect_your_devices">Ваші пристрої</string>
     <string name="connect_device_rename_label">Назва на цьому пристрої</string>
     <string name="connect_forget">Забути</string>
+    <string name="connect_presence_available">Доступно</string>
+    <string name="connect_presence_playing">Грає %1$s</string>
+    <string name="connect_presence_paused">Пауза</string>
+    <string name="connect_presence_offline">Не в мережі</string>
+    <string name="connect_presence_connect_again">Підключити знову</string>
+    <string name="output_picker_title">Відтворити на</string>
+    <string name="output_last_used">Використано останнім</string>
+    <string name="output_continue_on">Продовжити на %1$s</string>
+    <string name="output_sign_in_first">Спершу увійдіть на %1$s</string>
+    <string name="connect_status_peer_forgot_this_device">На %1$s більше немає цього пристрою. Підключіться знову з новим кодом.</string>
     <string name="connect_device_plays_music">Відтворює музику</string>
     <string name="connect_device_remote">Пульт</string>
     <string name="connect_post_title">%1$s підключено</string>

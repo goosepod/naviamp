@@ -17,7 +17,10 @@ interface NaviampConnectTransportConnection {
     fun close()
 }
 
-/** A bound listener. Passing port zero to the factory requests an ephemeral port. */
+/**
+ * A bound listener. Passing port zero to the factory requests an ephemeral port; a target first
+ * asks for the fixed default port and falls back to zero when that port cannot be bound.
+ */
 interface NaviampConnectTransportListener {
     val port: Int
 

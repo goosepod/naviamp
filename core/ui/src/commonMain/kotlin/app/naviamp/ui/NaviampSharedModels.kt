@@ -1368,6 +1368,8 @@ data class NowPlayingUi(
     val remoteOutputDeviceName: String? = null,
     val castAvailable: Boolean = false,
     val castSelected: Boolean = false,
+    /** The "Play on" picker lists trusted Connect devices, so the cast button shows even without Cast. */
+    val connectOutputsAvailable: Boolean = false,
     val playbackOutputs: List<NaviampPlaybackOutputUi> = emptyList(),
     val coverArtUrl: String? = null,
     val trackCoverArtUrl: String? = coverArtUrl,
