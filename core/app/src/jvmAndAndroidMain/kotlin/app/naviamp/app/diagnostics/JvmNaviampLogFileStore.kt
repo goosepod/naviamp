@@ -47,7 +47,7 @@ class JvmNaviampLogFileStore(private val directory: File) : NaviampLogFileStore 
 
     override fun replaceAtomically(name: String, text: String) {
         val target = file(name)
-        val temporary = File(directory, "$name.tmp")
+        val temporary = File(directory, app.naviamp.domain.diagnostics.NaviampLogFiles.tempFor(name))
         temporary.writeBytes(text.encodeToByteArray())
         try {
             Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

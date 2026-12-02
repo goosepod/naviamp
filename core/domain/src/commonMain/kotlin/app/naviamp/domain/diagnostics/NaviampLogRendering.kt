@@ -52,7 +52,7 @@ fun renderNaviampThrowable(
         if (frames.size > written) {
             builder.append("\t... ").append(frames.size - written).append(" more frames\n")
         }
-        current = current.cause
+        current = runCatching { current.cause }.getOrNull()
     }
     return truncateUtf8(builder.toString().trimEnd('\n'), maxBytes)
 }

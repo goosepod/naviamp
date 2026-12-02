@@ -42,6 +42,8 @@ class NaviampCoreDiagnosticLogTest {
 
     private class RecordingShare : NaviampCoreReportSharePort {
         val shared = mutableListOf<Pair<String, String>>()
+        var cleared = 0
+        override fun clearSharedCopies() { cleared++ }
         override fun share(fileName: String, text: String) { shared += fileName to text }
     }
 
@@ -193,6 +195,7 @@ class NaviampCoreDiagnosticLogTest {
         log.dispatch(NaviampCoreCommand.Diagnostics.ShareReport(old.snapshotId))
         assertTrue(share.shared.isEmpty())
         assertNull(store.files[NaviampLogFiles.Crash])
+        assertEquals(1, share.cleared)
         assertNull(stateStore.state.value.shell.debugLog.lastIncidentEpochMillis)
         log.execute(NaviampCoreCommand.Diagnostics.OpenReport)
         val reopened = assertNotNull(stateStore.state.value.overlays.debugReport)

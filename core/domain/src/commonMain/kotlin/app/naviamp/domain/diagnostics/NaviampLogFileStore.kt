@@ -24,8 +24,12 @@ object NaviampLogFiles {
     const val Current = "naviamp.log"
     const val Previous = "naviamp.1.log"
     const val Crash = "last-crash.txt"
-    const val CrashTemp = "last-crash.tmp"
     const val Incident = "incident.json"
 
-    val All = listOf(Current, Previous, Crash, CrashTemp, Incident)
+    /** The temporary sibling a store writes before atomically replacing [name]. */
+    fun tempFor(name: String): String = "$name.tmp"
+
+    val CrashTemp: String = tempFor(Crash)
+
+    val All = listOf(Current, Previous, Crash, CrashTemp, Incident, tempFor(Incident))
 }

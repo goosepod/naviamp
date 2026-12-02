@@ -21,6 +21,9 @@ object NaviampLog {
 
     private val buffer = NaviampLogBuffer()
 
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private val fatalCaptured = kotlin.concurrent.atomics.AtomicBoolean(false)
+
     @Volatile
     private var store: NaviampLogFileStore? = null
 
@@ -88,10 +91,12 @@ object NaviampLog {
      * Records [throwable] as the last crash. Called from fatal-exception hooks: it never throws,
      * never waits on the writer, and writes through [NaviampLogFileStore.replaceAtomically].
      */
-    @OptIn(ExperimentalUuidApi::class)
+    @OptIn(ExperimentalUuidApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
     fun captureFatal(throwable: Throwable, pid: Int, epochMillis: Long) {
         try {
             val target = store ?: return
+            // Concurrent fatal exceptions on different threads: the first one owns the report.
+            if (!fatalCaptured.compareAndSet(false, true)) return
             val report = buildNaviampCrashReport(
                 header = crashHeader,
                 throwable = throwable,
@@ -109,7 +114,9 @@ object NaviampLog {
     @OptIn(ExperimentalTime::class)
     fun nowEpochMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
     fun resetForTest() {
+        fatalCaptured.store(false)
         store = null
         writer = null
         debugEnabled = false

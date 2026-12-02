@@ -99,3 +99,31 @@ class NaviampCrashCaptureTest {
         assertFalse(report.contains("line 1 "))
     }
 }
+
+class NaviampCrashCaptureRobustnessTest {
+    @kotlin.test.AfterTest
+    fun cleanUp() = NaviampLog.resetForTest()
+
+    @Test
+    fun onlyTheFirstFatalExceptionInAProcessIsWritten() = kotlinx.coroutines.test.runTest {
+        NaviampLog.resetForTest()
+        val store = FakeNaviampLogFileStore()
+        NaviampLog.install(store, backgroundScope, NaviampReportContext(appVersion = "1", appBuild = "1"))
+        NaviampLog.captureFatal(IllegalStateException(), pid = 1, epochMillis = 0)
+        NaviampLog.captureFatal(IllegalArgumentException(), pid = 1, epochMillis = 1)
+        assertEquals(1, store.calls.count { it == "replace:${NaviampLogFiles.Crash}" })
+        assertTrue(store.files.getValue(NaviampLogFiles.Crash).lineSequence().first().contains("IllegalStateException"))
+    }
+
+    @Test
+    fun aThrowingCauseGetterStillProducesAReport() = kotlinx.coroutines.test.runTest {
+        NaviampLog.resetForTest()
+        val store = FakeNaviampLogFileStore()
+        NaviampLog.install(store, backgroundScope, NaviampReportContext(appVersion = "1", appBuild = "1"))
+        val hostile = object : IllegalStateException() {
+            override val cause: Throwable get() = throw IllegalArgumentException("boom")
+        }
+        NaviampLog.captureFatal(hostile, pid = 1, epochMillis = 0)
+        assertTrue(store.files.containsKey(NaviampLogFiles.Crash))
+    }
+}

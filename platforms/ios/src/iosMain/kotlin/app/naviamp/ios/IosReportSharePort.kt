@@ -17,6 +17,14 @@ import platform.UIKit.popoverPresentationController
 
 /** Native boundary: writes the report to a temporary file and presents the iOS share sheet. */
 class IosReportSharePort(private val presenter: () -> UIViewController?) : NaviampCoreReportSharePort {
+    override fun clearSharedCopies() {
+        val manager = platform.Foundation.NSFileManager.defaultManager
+        val directory = NSTemporaryDirectory()
+        manager.contentsOfDirectoryAtPath(directory, null)?.filterIsInstance<String>()
+            ?.filter { it.startsWith("naviamp-report-") }
+            ?.forEach { manager.removeItemAtPath(directory + it, null) }
+    }
+
     override fun share(fileName: String, text: String) {
         val host = presenter() ?: return
         val url = NSURL.fileURLWithPath(NSTemporaryDirectory() + fileName)

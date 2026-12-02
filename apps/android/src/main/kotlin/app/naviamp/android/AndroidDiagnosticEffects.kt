@@ -54,6 +54,10 @@ private fun Int.toNaviampExitImportance(): NaviampExitImportance = when {
 class AndroidReportSharePort(context: Context) : NaviampCoreReportSharePort {
     private val appContext = context.applicationContext
 
+    override fun clearSharedCopies() {
+        File(appContext.cacheDir, "reports").listFiles()?.forEach(File::delete)
+    }
+
     override fun share(fileName: String, text: String) {
         val directory = File(appContext.cacheDir, "reports").apply { mkdirs() }
         directory.listFiles()?.forEach(File::delete)

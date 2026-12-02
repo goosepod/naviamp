@@ -116,7 +116,7 @@ class NaviampLogWriterTest {
     @Test
     fun clearDeletesEveryLogFile() = runTest {
         val store = FakeNaviampLogFileStore()
-        listOf(NaviampLogFiles.Current, NaviampLogFiles.Previous, NaviampLogFiles.Crash, NaviampLogFiles.CrashTemp, NaviampLogFiles.Incident)
+        listOf(NaviampLogFiles.Current, NaviampLogFiles.Previous, NaviampLogFiles.Crash, "last-crash.txt.tmp", NaviampLogFiles.Incident, "incident.json.tmp")
             .forEach { store.files[it] = "x" }
         NaviampLogWriter(store, NaviampLogBuffer(), backgroundScope).clear()
         assertTrue(store.files.isEmpty(), store.files.keys.toString())

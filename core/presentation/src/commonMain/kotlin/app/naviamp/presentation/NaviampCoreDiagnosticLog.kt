@@ -23,6 +23,9 @@ import kotlin.time.Instant
 fun interface NaviampCoreReportSharePort {
     fun share(fileName: String, text: String)
 
+    /** Removes any copies a previous [share] left on the device (called by Clear). */
+    fun clearSharedCopies() {}
+
     companion object {
         val Unavailable = NaviampCoreReportSharePort { _, _ -> }
     }
@@ -128,6 +131,7 @@ class NaviampCoreDiagnosticLog(
 
     private suspend fun clear() {
         NaviampLog.writer?.clear()
+        runCatching { services.share.clearSharedCopies() }
         val cleared = now()
         incidents = NaviampIncidentState(featureFirstSeenMillis = cleared, newestSeenExitMillis = cleared)
         repository?.save(incidents)
