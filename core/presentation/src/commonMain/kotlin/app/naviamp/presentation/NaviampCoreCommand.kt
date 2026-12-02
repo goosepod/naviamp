@@ -91,6 +91,16 @@ sealed interface NaviampCoreCommand {
         data object ResetDatabase : Settings
     }
 
+    /** Local debug log, crash notice and shareable report. */
+    sealed interface Diagnostics : NaviampCoreCommand {
+        data object OpenReport : Diagnostics
+        data object CloseReport : Diagnostics
+        data class ShareReport(val snapshotId: Long) : Diagnostics
+        data object ClearLog : Diagnostics
+        data object OpenCrashNotice : Diagnostics
+        data object DismissCrashNotice : Diagnostics
+    }
+
     sealed interface SettingsSync : NaviampCoreCommand {
         data class ChangeDirectory(val path: String?) : SettingsSync
         data class SelectImportDirectory(val path: String) : SettingsSync

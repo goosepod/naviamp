@@ -44,6 +44,9 @@ object NaviampLog {
 
     val reportContext: NaviampReportContext get() = context
 
+    /** The installed log directory, or null before [install]. */
+    val fileStore: NaviampLogFileStore? get() = store
+
     fun updateContext(transform: (NaviampReportContext) -> NaviampReportContext) {
         runCatching {
             val next = transform(context)
