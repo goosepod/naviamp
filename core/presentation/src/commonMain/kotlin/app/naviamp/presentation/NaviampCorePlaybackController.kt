@@ -16,7 +16,6 @@ import app.naviamp.app.NaviampPlaybackRepeatCommandController
 import app.naviamp.app.NaviampPlaybackSeekRequest
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackTransitionMode
-import app.naviamp.domain.playback.resolveAgainst
 import app.naviamp.domain.playback.PlaybackQueueFinishedCommand
 import app.naviamp.domain.playback.PlaybackSource
 import app.naviamp.domain.playback.SleepTimerRequest
@@ -297,6 +296,7 @@ class NaviampCorePlaybackController(
                     startIndex = group.startIndex,
                     endIndexExclusive = group.endIndexExclusive,
                     profile = group.playbackProfile,
+                    shuffled = group.shuffled,
                 )
             },
         )
@@ -323,7 +323,8 @@ class NaviampCorePlaybackController(
                 ),
                 playbackState = if (command.playing) PlaybackState.Playing else PlaybackState.Paused,
                 repeatMode = repeatMode,
-                shuffledUpNextSnapshot = handedOffQueue.upNext().takeIf { command.shuffled },
+                // The controller's original order is not sent, so turning shuffle off keeps this order.
+                shuffledUpNextSnapshot = handedOffQueue.upcomingShuffleSnapshot().takeIf { command.shuffled },
             ),
         )
         effects.restoreQueue(handedOffQueue, positionSeconds)
@@ -973,14 +974,27 @@ internal fun playbackProfileDiagnosticRows(
     global: PlaybackSettings,
 ): app.naviamp.ui.NaviampDiagnosticsSectionUi {
     val group = queue.groupAt()
-    val resolvedTrack = group?.profile?.resolveAgainst(global) ?: global
+    val trackProfile = app.naviamp.domain.playback.resolvePlaybackProfile(group, global)
+    val resolvedTrack = trackProfile.settings
+    val replayGainSource = when {
+        group == null -> NaviampDiagnosticValue.GlobalPlayerSettings
+        else -> when (trackProfile.replayGainSource) {
+            app.naviamp.domain.playback.PlaybackProfileLayer.Group -> NaviampDiagnosticValue.CustomGroupProfile
+            app.naviamp.domain.playback.PlaybackProfileLayer.AlbumDefaults -> NaviampDiagnosticValue.AlbumPlaybackDefault
+            app.naviamp.domain.playback.PlaybackProfileLayer.Global -> NaviampDiagnosticValue.GroupInheritsGlobal
+        }
+    }
     val nextIndex = queue.nextIndex(repeatTrack = false)
     val transitionGroup = nextIndex?.let { queue.groupForTransition(toIndex = it) }
-    val resolvedTransition = transitionGroup?.profile?.resolveAgainst(global) ?: global
+    val transition = app.naviamp.domain.playback.resolvePlaybackProfile(transitionGroup, global)
+    val resolvedTransition = transition.settings
     val transitionSource = when {
         nextIndex == null -> NaviampDiagnosticValue.NoNextTrack
-        transitionGroup != null && !transitionGroup.profile.isInherited -> NaviampDiagnosticValue.CustomGroupProfile
-        transitionGroup != null -> NaviampDiagnosticValue.GroupInheritsGlobal
+        transitionGroup != null -> when (transition.transitionSource) {
+            app.naviamp.domain.playback.PlaybackProfileLayer.Group -> NaviampDiagnosticValue.CustomGroupProfile
+            app.naviamp.domain.playback.PlaybackProfileLayer.AlbumDefaults -> NaviampDiagnosticValue.AlbumPlaybackDefault
+            app.naviamp.domain.playback.PlaybackProfileLayer.Global -> NaviampDiagnosticValue.GroupInheritsGlobal
+        }
         group != null -> NaviampDiagnosticValue.GlobalAtGroupBoundary
         else -> NaviampDiagnosticValue.GlobalPlayerSettings
     }
@@ -995,6 +1009,8 @@ internal fun playbackProfileDiagnosticRows(
         group?.profile?.replayGainMode?.name?.let { row("ReplayGain override", it) }
             ?: row("ReplayGain override", NaviampDiagnosticValue.None)
         row("Resolved ReplayGain", resolvedTrack.replayGainMode.displayName)
+        row("ReplayGain source", replayGainSource)
+        row("Shuffled group", group?.shuffled == true)
         row("Next transition source", transitionSource)
         when {
             nextIndex == null -> row("Next transition", NaviampDiagnosticValue.None)

@@ -17,6 +17,20 @@ data class PlaybackQueue(
     val current: Track?
         get() = tracks.getOrNull(currentIndex)
 
+    /**
+     * Groups sorted by start with invalid and overlapping ones dropped. Computed once per queue
+     * value, because playback progress looks groups up several times a second.
+     */
+    internal val sortedGroups: List<PlaybackQueueGroup> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val accepted = ArrayList<PlaybackQueueGroup>(groups.size)
+        groups.mapNotNull { it.normalized(tracks.size) }
+            .sortedBy(PlaybackQueueGroup::startIndex)
+            .forEach { group ->
+                if (accepted.lastOrNull()?.let { it.endIndexExclusive > group.startIndex } != true) accepted += group
+            }
+        accepted
+    }
+
     fun backTo(): List<Track> =
         if (currentIndex in tracks.indices) {
             tracks.take(currentIndex).asReversed()
@@ -240,7 +254,8 @@ data class PlaybackQueue(
 
     private fun playNextInsertionIndex(): Int {
         val priorityEnd = currentIndex + 1 + effectivePlayNextCount
-        val currentGroup = groupAt() ?: return priorityEnd
+        // A shuffled group no longer plays in order, so Play next does not wait for it to finish.
+        val currentGroup = groupAt()?.takeUnless(PlaybackQueueGroup::shuffled) ?: return priorityEnd
         val lineageId = currentGroup.id
             .substringBefore(":after:")
             .substringBefore(":reordered:")
@@ -294,19 +309,53 @@ data class PlaybackQueue(
         )
     }
 
-    fun shuffleUpcoming(shuffle: UpcomingShufflePolicy = UpcomingShufflePolicy()): Pair<PlaybackQueue, List<Track>>? {
+    /**
+     * Shuffles the context tracks after the current track and Play next prefix. Queue groups follow
+     * their tracks as runs and are marked shuffled, so transitions stop while ReplayGain context
+     * stays. The snapshot keeps the original order and groups so turning shuffle off restores both.
+     */
+    fun shuffleUpcoming(
+        shuffle: UpcomingShufflePolicy = UpcomingShufflePolicy(),
+    ): Pair<PlaybackQueue, UpcomingShuffleSnapshot>? {
         val priorityTracks = playNext()
         val originalUpcoming = contextUpNext()
         if (originalUpcoming.size < 2 || currentIndex !in tracks.indices) return null
+        val tailStart = currentIndex + 1 + priorityTracks.size
+        val order = shuffle.selectIndexOrder(originalUpcoming)
+        val originalIndexes = (0 until tailStart).toList() + order.map { tailStart + it }
+        val currentGroups = normalizedGroups()
+        // Only the shuffled tail loses its order: a group that also covers the current track or
+        // Play next prefix keeps that part unshuffled under its own id.
+        val shuffledGroups = currentGroups.afterReordering(originalIndexes, tracks.size)
+            .flatMap { group ->
+                when {
+                    group.endIndexExclusive <= tailStart -> listOf(group)
+                    group.startIndex >= tailStart -> listOf(group.copy(shuffled = true))
+                    else -> listOf(
+                        group.copy(endIndexExclusive = tailStart),
+                        group.copy(id = "${group.id}:shuffled:$tailStart", startIndex = tailStart, shuffled = true),
+                    )
+                }
+            }
         return copy(
-            tracks = tracks.take(currentIndex + 1) + priorityTracks + shuffle.selectOrder(originalUpcoming),
+            tracks = tracks.take(tailStart) + order.map(originalUpcoming::get),
             playNextCount = priorityTracks.size,
-            groups = emptyList(),
-        ) to originalUpcoming
+            groups = shuffledGroups,
+        ) to upcomingShuffleSnapshot().copy(shuffledOrder = order)
+    }
+
+    /** The context tracks after the current track and Play next prefix, with their groups rebased. */
+    fun upcomingShuffleSnapshot(): UpcomingShuffleSnapshot {
+        val context = contextUpNext()
+        val tailStart = tracks.size - context.size
+        return UpcomingShuffleSnapshot(
+            tracks = context,
+            groups = normalizedGroups().afterDroppingPrefix(tailStart, context.size),
+        )
     }
 
     fun toggleUpcomingShuffle(
-        shuffledSnapshot: List<Track>?,
+        shuffledSnapshot: UpcomingShuffleSnapshot?,
         shuffle: UpcomingShufflePolicy = UpcomingShufflePolicy(),
     ): UpcomingShuffleToggle? =
         if (shuffledSnapshot == null) {
@@ -316,13 +365,42 @@ data class PlaybackQueue(
             UpcomingShuffleToggle(queue = restoreUpcoming(shuffledSnapshot), shuffledSnapshot = null)
         }
 
-    fun restoreUpcoming(tracks: List<Track>): PlaybackQueue {
+    /**
+     * Puts the snapshot's tracks and groups back after the current track and Play next prefix.
+     * Only occurrences still waiting in the shuffled tail come back, so tracks already played or
+     * removed while shuffled are not queued again. The remaining tail is matched against the
+     * shuffled order from its end, so a repeated track restores the occurrence that did not play.
+     */
+    fun restoreUpcoming(snapshot: UpcomingShuffleSnapshot): PlaybackQueue {
         if (currentIndex !in this.tracks.indices) return this
         val priorityTracks = playNext()
+        val head = this.tracks.take(currentIndex + 1) + priorityTracks
+        val keptIndexes = snapshot.remainingIndexes(contextUpNext())
+        val restoredTracks = keptIndexes.map(snapshot.tracks::get)
+        val keptGroups = snapshot.groups.afterReordering(keptIndexes, restoredTracks.size)
+        val headGroups = normalizedGroups().normalized(head.size).toMutableList()
+        val restoredGroups = mutableListOf<PlaybackQueueGroup>()
+        keptGroups.forEach { snapshotGroup ->
+            val group = snapshotGroup.copy(
+                startIndex = snapshotGroup.startIndex + head.size,
+                endIndexExclusive = snapshotGroup.endIndexExclusive + head.size,
+            )
+            val sameGroupIndex = headGroups.indexOfFirst { it.id == group.id }
+            val sameGroup = headGroups.getOrNull(sameGroupIndex)
+            when {
+                // The group's earlier part still ends where the restored tracks begin: join them.
+                sameGroup != null && sameGroup.endIndexExclusive == group.startIndex &&
+                    sameGroup.shuffled == group.shuffled && sameGroup.target == group.target ->
+                    headGroups[sameGroupIndex] = sameGroup.copy(endIndexExclusive = group.endIndexExclusive)
+                sameGroup != null -> restoredGroups += group.copy(id = "${group.id}:restored:${head.size}")
+                else -> restoredGroups += group
+            }
+        }
+        val resultTracks = head + restoredTracks
         return copy(
-            tracks = this.tracks.take(currentIndex + 1) + priorityTracks + tracks,
+            tracks = resultTracks,
             playNextCount = priorityTracks.size,
-            groups = emptyList(),
+            groups = (headGroups + restoredGroups).normalized(resultTracks.size),
         )
     }
 
@@ -471,5 +549,35 @@ fun resolveTrackOccurrenceIndex(
 
 data class UpcomingShuffleToggle(
     val queue: PlaybackQueue,
-    val shuffledSnapshot: List<Track>?,
+    val shuffledSnapshot: UpcomingShuffleSnapshot?,
 )
+
+/**
+ * The upcoming context tracks before a shuffle, with their queue groups indexed from 0.
+ * [shuffledOrder] lists, for each position of the shuffled tail, the original index it came from.
+ */
+data class UpcomingShuffleSnapshot(
+    val tracks: List<Track>,
+    val groups: List<PlaybackQueueGroup> = emptyList(),
+    val shuffledOrder: List<Int> = tracks.indices.toList(),
+) {
+    /**
+     * Original indexes of the occurrences still in [remainingTail], in original order. Playback
+     * consumes the shuffled tail from its front, so each remaining track is matched to the latest
+     * unmatched shuffled position with the same id, walking back from the end.
+     */
+    internal fun remainingIndexes(remainingTail: List<Track>): List<Int> {
+        val order = shuffledOrder.filter { it in tracks.indices }
+        val kept = BooleanArray(tracks.size)
+        var cursor = order.size
+        remainingTail.asReversed().forEach { track ->
+            var position = cursor - 1
+            while (position >= 0 && tracks[order[position]].id != track.id) position--
+            if (position >= 0) {
+                kept[order[position]] = true
+                cursor = position
+            }
+        }
+        return tracks.indices.filter { kept[it] }
+    }
+}

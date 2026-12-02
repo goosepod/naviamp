@@ -69,6 +69,7 @@ enum class NaviampDiagnosticValue(val raw: String) {
     NoNextTrack("No next track"),
     CustomGroupProfile("Custom group profile"),
     GroupInheritsGlobal("Group inherits global"),
+    AlbumPlaybackDefault("Album playback default"),
     GlobalAtGroupBoundary("Global at group boundary"),
     GlobalPlayerSettings("Global player settings"),
     TrackBreak("Track break"),
@@ -93,6 +94,7 @@ enum class NaviampDiagnosticValue(val raw: String) {
             NoNextTrack -> Res.string.diagnostics_no_next_track
             CustomGroupProfile -> Res.string.diagnostics_custom_group_profile
             GroupInheritsGlobal -> Res.string.diagnostics_group_inherits_global
+            AlbumPlaybackDefault -> Res.string.diagnostics_album_playback_default
             GlobalAtGroupBoundary -> Res.string.diagnostics_global_at_group_boundary
             GlobalPlayerSettings -> Res.string.diagnostics_global_player_settings
             TrackBreak -> Res.string.diagnostics_track_break
@@ -242,6 +244,8 @@ private val CoreDiagnosticLabels: Map<String, StringResource> by lazy {
         "Transition override" to Res.string.diagnostics_transition_override,
         "ReplayGain override" to Res.string.diagnostics_replay_gain_override,
         "Resolved ReplayGain" to Res.string.diagnostics_resolved_replay_gain,
+        "ReplayGain source" to Res.string.diagnostics_replay_gain_source,
+        "Shuffled group" to Res.string.diagnostics_shuffled_group,
         "Next transition source" to Res.string.diagnostics_next_transition_source,
         "Next transition" to Res.string.diagnostics_next_transition,
         "Session load total" to Res.string.diagnostics_session_load_total,

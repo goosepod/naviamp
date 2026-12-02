@@ -69,6 +69,7 @@ fun ColumnScope.NaviampProductRouteContent(
                 NaviampRoute.AlbumDetail -> NaviampAlbumDetailContent(
                     colors = colors,
                     screen = shellState.albumDetail,
+                    albumPlaybackDefaults = shellState.playback.settings.albumDefaults,
                     keptDownloaded = shellState.albumDetail.detail?.album?.id in shellState.downloads.keptAlbumIds,
                     actions = shellActions.albumDetailActions,
                     albumArtworkPreference = shellState.general.interfaceSettings.albumArtworkPreference(

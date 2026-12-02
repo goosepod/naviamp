@@ -1521,6 +1521,20 @@ class NaviampCoreConnectTrackSelectionTargetTest {
     }
 
     @Test
+    fun connectPlayNextAlbumCreatesAlbumGroup() = runTest {
+        val gapless = PlaybackProfile(PlaybackTransitionMode.Gapless)
+        val remote = targetFixture(this, EmptyPlaybackProfileRepository)
+        assertTrue(remote.catalog.queue(app.naviamp.domain.connect.NaviampConnectQueueMedia(
+            NaviampConnectMediaType.Album, "album",
+            app.naviamp.domain.connect.NaviampConnectQueuePlacement.PlayNext, identity, playbackProfile = wire(gapless))))
+        advanceUntilIdle()
+
+        val group = remote.fixture.live.state.value.queue.groups.last()
+        assertEquals(PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"), group.target)
+        assertEquals(gapless, group.profile)
+    }
+
+    @Test
     fun localTrackSelectionInsideAPlaylistAppliesThePlaylistGroupLikeItsPlayButton() = runTest {
         val gapless = PlaybackProfile(PlaybackTransitionMode.Gapless)
         val saved = object : PlaybackProfileRepository by EmptyPlaybackProfileRepository {

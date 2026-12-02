@@ -98,7 +98,7 @@ class PlaybackQueueManager(
 
     fun toggleUpcomingShuffle(
         currentQueue: PlaybackQueue,
-        shuffledSnapshot: List<Track>?,
+        shuffledSnapshot: app.naviamp.domain.queue.UpcomingShuffleSnapshot?,
     ): PlaybackShuffleUpdate =
         mutation.toggleUpcomingShuffle(currentQueue, shuffledSnapshot)
 

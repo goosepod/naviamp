@@ -840,6 +840,8 @@ data class NaviampConnectQueueGroup(
     val targetType: PlaybackProfileTargetType,
     val targetId: String,
     val playbackProfile: PlaybackProfile = PlaybackProfile(),
+    /** The group's tracks are shuffled, so only its ReplayGain applies. Older targets ignore it. */
+    val shuffled: Boolean = false,
 ) {
     init {
         require(groupId.isNotBlank()) { "A queue group ID is required." }

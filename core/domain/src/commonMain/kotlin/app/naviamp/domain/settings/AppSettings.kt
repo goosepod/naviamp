@@ -535,10 +535,13 @@ data class PlaybackSettings(
     val allowMobileDownloads: Boolean = false,
     /** Minutes over which a duration sleep timer fades out; 0 stops without fading. */
     val sleepTimerFadeMinutes: Int = 0,
+    /** Album playback defaults, between global settings and individual album profiles. */
+    val albumDefaults: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
 )
 
 fun PlaybackSettings.normalized(): PlaybackSettings =
     copy(
+        albumDefaults = albumDefaults.normalized(),
         sleepTimerFadeMinutes = app.naviamp.domain.playback.normalizedSleepTimerFadeMinutes(sleepTimerFadeMinutes),
         replayGainPreampDb = replayGainPreampDb.coerceIn(MinReplayGainPreampDb, MaxReplayGainPreampDb),
         crossfadeDurationSeconds = crossfadeDurationSeconds.coerceIn(0, 12),

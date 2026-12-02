@@ -188,7 +188,7 @@ class PlaybackQueueControllerTest {
 
         val shuffled = assertNotNull(controller.toggleUpcomingShuffle(null))
         assertEquals(null, controller.preparedNextIndex)
-        assertEquals(tracks.drop(1), shuffled.shuffledSnapshot)
+        assertEquals(tracks.drop(1), shuffled.shuffledSnapshot?.tracks)
     }
 
     @Test

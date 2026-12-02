@@ -257,7 +257,7 @@ class NaviampPlaybackQueueCoordinatorTest {
         assertTrue(reshuffled.queue.upNext() != upcoming)
         assertTrue(reshuffled.queue.upNext() != shuffled.queue.upNext())
         assertEquals(first, playback.state.value.queue.current)
-        assertEquals(upcoming, playback.state.value.shuffledUpNextSnapshot)
+        assertEquals(upcoming, playback.state.value.shuffledUpNextSnapshot?.tracks)
         coordinator.toggleUpcomingShuffle()
         assertEquals(initialQueue, playback.state.value.queue)
     }

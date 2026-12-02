@@ -44,7 +44,7 @@ class NaviampCoreConnectTargetSnapshotFactoryTest {
                 progress = PlaybackProgress(12.345, 61.0),
                 playbackState = PlaybackState.Playing,
                 repeatMode = RepeatMode.Track,
-                shuffledUpNextSnapshot = emptyList(),
+                shuffledUpNextSnapshot = app.naviamp.domain.queue.UpcomingShuffleSnapshot(emptyList()),
             ),
             volumePercent = 125,
         )
@@ -209,7 +209,7 @@ class NaviampCoreConnectTargetSnapshotFactoryTest {
                 progress = PlaybackProgress(12.345, 61.0),
                 playbackState = PlaybackState.Playing,
                 repeatMode = RepeatMode.Queue,
-                shuffledUpNextSnapshot = emptyList(),
+                shuffledUpNextSnapshot = app.naviamp.domain.queue.UpcomingShuffleSnapshot(emptyList()),
             ),
             sourceIdentity = identity,
         )
@@ -229,6 +229,38 @@ class NaviampCoreConnectTargetSnapshotFactoryTest {
             false,
             handoff.copy(playing = false).revealsNowPlayingAfter(NaviampConnectPlaybackState.Paused),
         )
+    }
+
+    @Test
+    fun shuffledGroupSendsTransitionCleared() {
+        val first = track("first", "First")
+        val second = track("second", "Second")
+        val group = app.naviamp.domain.queue.PlaybackQueueGroup(
+            id = "Album:album",
+            target = app.naviamp.domain.playback.PlaybackProfileTarget(
+                app.naviamp.domain.playback.PlaybackProfileTargetType.Album, "album"),
+            label = "Album",
+            startIndex = 0,
+            endIndexExclusive = 2,
+            profile = app.naviamp.domain.playback.PlaybackProfile(
+                transitionMode = app.naviamp.domain.playback.PlaybackTransitionMode.Gapless,
+                replayGainMode = app.naviamp.domain.playback.PlaybackReplayGainMode.Album,
+            ),
+            shuffled = true,
+        )
+
+        val handoff = naviampCoreConnectQueueHandoff(
+            live = NaviampLivePlaybackState(
+                currentTrack = first,
+                queue = PlaybackQueue(listOf(first, second), currentIndex = 0, groups = listOf(group)),
+            ),
+            sourceIdentity = NaviampConnectSourceIdentity("navidrome", "https://music.example.test", "listener"),
+        )
+
+        val wire = handoff.queue.groups.single()
+        assertEquals(true, wire.shuffled)
+        assertEquals(app.naviamp.domain.playback.PlaybackTransitionMode.Inherit, wire.playbackProfile.transitionMode)
+        assertEquals(app.naviamp.domain.playback.PlaybackReplayGainMode.Album, wire.playbackProfile.replayGainMode)
     }
 
     @Test

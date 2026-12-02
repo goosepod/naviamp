@@ -141,6 +141,20 @@ class SettingsSyncMappingTest {
     }
 
     @Test
+    fun albumDefaultsRoundTrip() {
+        val defaults = app.naviamp.domain.playback.PlaybackProfile(
+            transitionMode = app.naviamp.domain.playback.PlaybackTransitionMode.Crossfade,
+            crossfadeDurationSeconds = 8,
+            replayGainMode = app.naviamp.domain.playback.PlaybackReplayGainMode.Album,
+        )
+        val document = buildSettingsSyncDocument(
+            SettingsSyncLocalSnapshot(playback = PlaybackSettings(albumDefaults = defaults)), 1L, "test")
+        val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+            RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository()).playbackSettings
+        assertEquals(defaults, applied.albumDefaults)
+    }
+
+    @Test
     fun sleepTimerFadeRoundTripsWithOlderDefaultsAndImportedNormalization() {
         for (minutes in listOf(0, 1, 3, 5, 10)) {
             val document = buildSettingsSyncDocument(

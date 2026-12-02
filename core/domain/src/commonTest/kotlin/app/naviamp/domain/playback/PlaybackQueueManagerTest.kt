@@ -339,7 +339,7 @@ class PlaybackQueueManagerTest {
         val shuffled = manager.toggleUpcomingShuffle(queue, shuffledSnapshot = null)
 
         assertEquals(true, shuffled.changed)
-        assertEquals(listOf(two, three), shuffled.shuffledSnapshot)
+        assertEquals(listOf(two, three), shuffled.shuffledSnapshot?.tracks)
         assertEquals(one, shuffled.queue.tracks.first())
 
         assertEquals(
@@ -369,7 +369,7 @@ class PlaybackQueueManagerTest {
         repeat(6) {
             val enabled = manager.toggleUpcomingShuffle(original, shuffledSnapshot = null)
             assertEquals(true, enabled.changed)
-            assertEquals(upcoming, enabled.shuffledSnapshot)
+            assertEquals(upcoming, enabled.shuffledSnapshot?.tracks)
             assertEquals(listOf(history, current, priority), enabled.queue.tracks.take(3))
             assertEquals(1, enabled.queue.currentIndex)
             assertEquals(1, enabled.queue.playNextCount)

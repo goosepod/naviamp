@@ -79,6 +79,7 @@ fun NaviampAlbumDetailContent(
     playlistChoices: List<NaviampPlaylistChoiceUi> = emptyList(),
     playlistActionStatus: String? = null,
     albumArtworkPreference: AlbumArtworkPreference = AlbumArtworkPreference.Inherit,
+    albumPlaybackDefaults: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
 ) {
     val detail = screen.detail
     if (detail == null) {
@@ -99,6 +100,7 @@ fun NaviampAlbumDetailContent(
     AlbumDetailContent(
         colors = colors,
         detail = detail,
+        albumPlaybackDefaults = albumPlaybackDefaults,
         onBack = actions.onBack,
         onPlayAlbum = {
             actions.onAlbumAction(
@@ -199,6 +201,7 @@ private fun AlbumDetailContent(
     playlistChoices: List<NaviampPlaylistChoiceUi>,
     playlistActionStatus: String?,
     downloadStatus: String? = null,
+    albumPlaybackDefaults: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
 ) {
     var addAlbumToPlaylistOpen by remember(detail.album.id) { mutableStateOf(false) }
     var albumImageOpen by remember(detail.album.id) { mutableStateOf(false) }
@@ -403,6 +406,7 @@ private fun AlbumDetailContent(
             onDismissRequest = { playbackProfileOpen = false },
             onSave = onPlaybackProfileSaved,
             onSaveArtworkPreference = onArtworkPreferenceSaved,
+            inheritedFrom = PlaybackProfileInheritance.AlbumDefaults(albumPlaybackDefaults),
         )
     }
 }
