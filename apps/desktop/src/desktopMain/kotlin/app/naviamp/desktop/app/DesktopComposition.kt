@@ -289,6 +289,10 @@ internal class DesktopComposition private constructor(
                     updateAudioCacheLimit = storage::updateAudioCacheLimit,
                 ),
                 externalUri = DesktopExternalUriPort(),
+                debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(
+                    share = app.naviamp.desktop.platform.DesktopReportSavePort(),
+                    saveInsteadOfShare = true,
+                ),
                 homeDate = NaviampCoreHomeDateSource {
                     LocalDateTime.now().let { dateTime ->
                         HomeDate(dateTime.year, dateTime.dayOfYear, dateTime.hour)

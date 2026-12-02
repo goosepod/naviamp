@@ -1225,6 +1225,7 @@ data class NaviampAppShellUiState(
     val nowPlaying: NowPlayingUi? = null,
     val connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     val playlistMembership: NaviampTrackPlaylistMembershipUi? = null,
+    val debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
 )
 
 data class NaviampAppShellActions(
@@ -1581,6 +1582,8 @@ data class NaviampSettingsMaintenanceActions(
     val onResetDatabase: () -> Unit,
     val onTestSimilarity: () -> Unit = {},
     val onCategoryRequestShown: () -> Unit = {},
+    val onOpenDebugReport: () -> Unit = {},
+    val onClearDebugLog: () -> Unit = {},
 )
 
 data class NaviampGeneralSettingsUi(

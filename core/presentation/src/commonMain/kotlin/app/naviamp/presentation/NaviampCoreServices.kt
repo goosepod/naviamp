@@ -129,6 +129,7 @@ data class NaviampCoreSettingsServices(
     val cacheSettings: NaviampCoreCacheSettingsPort,
     val maintenance: NaviampCoreMaintenancePort,
     val sync: NaviampCoreSettingsSyncServices,
+    val diagnostics: NaviampCoreDiagnosticLogServices = NaviampCoreDiagnosticLogServices(),
 )
 
 /** Live-radio playback and recent-station persistence effects. */

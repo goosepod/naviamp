@@ -947,3 +947,19 @@ tasks.register<JavaExec>("desktopFullscreenProbe") {
         jvmArgs(macOsFullscreenJvmArgs)
     }
 }
+
+// Crash-acceptance hook: only compiled in when explicitly requested; normal builds never contain it.
+if (providers.gradleProperty("naviamp.crashTestHook").orNull == "true") {
+    kotlin.sourceSets.getByName("desktopMain").kotlin.srcDir("src/crashTest/kotlin")
+    // A throwaway home keeps crash tests away from real data; -Pnaviamp.crashTest=throw fires the trigger.
+    val crashTestHome = providers.gradleProperty("naviamp.crashTestHome").orNull
+    val crashTestMode = providers.gradleProperty("naviamp.crashTest").orNull
+    tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+        jvmArgumentProviders.add(CommandLineArgumentProvider {
+            listOfNotNull(
+                crashTestHome?.let { "-Duser.home=$it" },
+                crashTestMode?.let { "-Dnaviamp.crashTest=$it" },
+            )
+        })
+    }
+}

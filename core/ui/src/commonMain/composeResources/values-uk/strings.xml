@@ -1571,4 +1571,20 @@
     <string name="lyrics_status_grabbing">Пошук тексту пісні...</string>
     <string name="lyrics_status_loading">Завантаження тексту пісні...</string>
     <string name="settings_sync_choose_location_again">Naviamp більше не може відкрити місце синхронізації налаштувань. Виберіть його знову.</string>
+    <string name="debug_log_title">Журнал налагодження</string>
+    <string name="debug_log_enabled_hint">Записує більше подробиць для усунення несправностей. Збої записуються завжди.</string>
+    <string name="debug_log_summary_none">Збоїв не зафіксовано.</string>
+    <string name="debug_log_summary_last">Останнє неочікуване закриття: %1$s</string>
+    <string name="debug_log_preview">Переглянути звіт</string>
+    <string name="debug_log_clear">Очистити журнал</string>
+    <string name="debug_log_clear_confirm">Видалити з цього пристрою журнал налагодження та останній звіт про збій?</string>
+    <string name="debug_report_title">Звіт налагодження</string>
+    <string name="debug_report_copy">Копіювати</string>
+    <string name="debug_report_share">Поділитися</string>
+    <string name="debug_report_save">Зберегти</string>
+    <string name="debug_report_copied">Звіт скопійовано</string>
+    <string name="debug_report_privacy_note">Перевірте перед надсиланням. Адреси серверів, імена користувачів і паролі ніколи не включаються; назви музики включаються.</string>
+    <string name="crash_notice_unexpected">Naviamp неочікувано закрився.</string>
+    <string name="crash_notice_memory">Android закрив Naviamp під час використання, ймовірно, щоб звільнити пам’ять.</string>
+    <string name="crash_notice_view_report">Переглянути звіт</string>
 </resources>

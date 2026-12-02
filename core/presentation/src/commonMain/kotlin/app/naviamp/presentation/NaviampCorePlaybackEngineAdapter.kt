@@ -566,7 +566,16 @@ class NaviampCorePlaybackEngineAdapter(
                         // been delivered, a late Playing/Loading callback must not cancel Core's
                         // pending Autoplay or cause the same queue item to finish twice.
                         if (state == PlaybackState.Finished && !executionFinished.compareAndSet(false, true)) return@play
-                        if (state is PlaybackState.Error) authenticatedStreams?.clearCurrent()
+                        if (state is PlaybackState.Error) {
+                            authenticatedStreams?.clearCurrent()
+                            app.naviamp.domain.diagnostics.NaviampLog.error(
+                                "playback.error",
+                                "reason" to app.naviamp.domain.diagnostics.NaviampLogField.TypeName(state.reason?.name ?: "Unknown"),
+                                "code" to app.naviamp.domain.diagnostics.NaviampLogField.Code(
+                                    app.naviamp.domain.diagnostics.NaviampDiagnosticCode.PlaybackError,
+                                ),
+                            )
+                        }
                         if (
                             state is PlaybackState.Error &&
                             state.reason == PlaybackFailureReason.UnsupportedFormat &&

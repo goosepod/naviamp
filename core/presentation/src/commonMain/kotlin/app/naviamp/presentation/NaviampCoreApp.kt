@@ -139,7 +139,8 @@ fun NaviampCoreApp(
                 app.naviamp.ui.NaviampWindowEnvironment(
                     controller = windowController,
                     platform = state.shell.capabilities.desktopShortcutPlatform,
-                    overlayVisible = state.overlays.busyMessage != null || state.overlays.statsForNerdsVisible,
+                    overlayVisible = state.overlays.busyMessage != null || state.overlays.statsForNerdsVisible ||
+                        state.overlays.debugReport != null,
                 ) {
                     when (applicationSurface) {
                         NaviampApplicationSurface.Standard -> NaviampSharedAppShell(
@@ -179,6 +180,15 @@ fun NaviampCoreApp(
                         },
                         avoidAboveInRoot = noticeAnchor.controlsTop.takeIf { state.shell.shellChrome.nowPlayingOpen },
                     ) {
+                        state.overlays.crashNotice?.let { notice ->
+                            app.naviamp.ui.NaviampCrashNotice(
+                                app.naviamp.ui.NaviampColors.Dark, notice,
+                                app.naviamp.ui.NaviampCrashNoticeActions(
+                                    onOpen = { core.dispatch(NaviampCoreCommand.Diagnostics.OpenCrashNotice) },
+                                    onDismiss = { core.dispatch(NaviampCoreCommand.Diagnostics.DismissCrashNotice) },
+                                ),
+                            )
+                        }
                         // Offline discovery can report its source while the radio build reports its own outcome.
                         state.overlays.somethingNewNotice?.let { notice ->
                             app.naviamp.ui.NaviampSomethingNewNoticeBar(
@@ -216,6 +226,15 @@ fun NaviampCoreApp(
                     )
                     if (state.overlays.statsForNerdsVisible) {
                         NaviampCoreDiagnosticsPresentation(core, statsForNerdsPresenter)
+                    }
+                    state.overlays.debugReport?.let { report ->
+                        app.naviamp.ui.NaviampDebugReportContent(
+                            app.naviamp.ui.NaviampColors.Dark, report,
+                            app.naviamp.ui.NaviampDebugReportActions(
+                                onClose = { core.dispatch(NaviampCoreCommand.Diagnostics.CloseReport) },
+                                onShare = { id -> core.dispatch(NaviampCoreCommand.Diagnostics.ShareReport(id)) },
+                            ),
+                        )
                     }
                 }
               }

@@ -2625,6 +2625,7 @@ fun recordNavidromeApiCall(
     success: Boolean,
     errorMessage: String?,
 ) {
+    app.naviamp.domain.diagnostics.NaviampLog.log(navidromeCallEvent(url, method, success, durationMillis))
     NavidromeApiCallHistory.record(
         NavidromeApiCall(
             method = method,
