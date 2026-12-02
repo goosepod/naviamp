@@ -67,8 +67,12 @@ class NaviampLogRedactor {
             Regex("(?<![0-9A-Fa-f])(?:$Hex{2}[:-]){5}$Hex{2}(?![0-9A-Fa-f])") to "<mac>",
             Regex(Ipv6) to "<ip>",
             Regex(Ipv4) to "<ip>",
+            // Authorization values: the scheme and its credential go together (Basic/Bearer/Digest/...).
+            Regex("(?i)\\bAuthorization\\s*[=:]\\s*\"?(?:[A-Za-z][A-Za-z0-9-]*\\s+)?[^\",\\s]+\"?") to "<token>",
+            // A bare Basic credential: base64-shaped (has a digit, + / or =) so titles like "Basic Instinct" stay.
+            Regex("(?i)\\bBasic\\s+(?=[A-Za-z0-9+/=]*[0-9+/=])[A-Za-z0-9+/]{12,}={0,2}") to "<token>",
             Regex("(?i)\\bBearer\\s+\\S+") to "<token>",
-            Regex("(?i)\\b(?:Token|ApiKey|api_key|X-Emby-Token|X-Plex-Token|Authorization)\\s*[=:]\\s*\"?[^\",\\s]+\"?") to
+            Regex("(?i)\\b(?:Token|ApiKey|api_key|X-Emby-Token|X-Plex-Token)\\s*[=:]\\s*\"?[^\",\\s]+\"?") to
                 "<token>",
             Regex("[A-Za-z]:\\\\Users\\\\[^\\\\\\s]+") to "<home>",
             Regex("/(?:home|Users)/[^/\\s]+") to "<home>",

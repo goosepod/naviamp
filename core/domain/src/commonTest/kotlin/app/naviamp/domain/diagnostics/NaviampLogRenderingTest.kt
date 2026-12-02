@@ -126,3 +126,41 @@ class NaviampLogRenderingTest {
         assertEquals(line, line.encodeToByteArray().decodeToString())
     }
 }
+
+class NaviampCredentialRenderingTest {
+    private fun renderTitle(title: String) = renderNaviampLogLine(
+        NaviampDiagnosticEvent("x", NaviampLogLevel.Warn, listOf("title" to NaviampLogField.MusicText(title))),
+        epochMillis = 0,
+        redactor = NaviampLogRedactor(),
+    )
+
+    @Test
+    fun basicAuthorizationCredentialIsRemovedWithItsScheme() {
+        val line = renderTitle("Live Authorization: Basic dXNlcjpwYXNzd29yZA== tape")
+        assertFalse(line.contains("dXNlcjpwYXNzd29yZA"), line)
+        assertTrue(line.contains("Live <token> tape"), line)
+    }
+
+    @Test
+    fun otherAuthorizationSchemesAreRemovedWholeToo() {
+        listOf("Authorization=Bearer abc.def.ghi", "authorization: Digest username123", "Authorization: MediaBrowser Token=secret99")
+            .forEach { header ->
+                val line = renderTitle("x $header y")
+                listOf("abc.def.ghi", "username123", "secret99").forEach { assertFalse(line.contains(it), line) }
+            }
+    }
+
+    @Test
+    fun aBareBasicCredentialIsRemoved() {
+        assertFalse(renderTitle("Basic dXNlcjpwYXNzd29yZA==").contains("dXNlcjpwYXNzd29yZA"))
+    }
+}
+
+class NaviampCredentialFalsePositiveTest {
+    @Test
+    fun musicTitlesThatStartWithASchemeWordAreKept() {
+        val redactor = NaviampLogRedactor()
+        listOf("Basic Instinct", "Basic Channel – Phylyps Trak", "Negotiate Love", "Digest Mixtape Vol 2")
+            .forEach { title -> assertEquals(title, redactor.filter(title)) }
+    }
+}

@@ -108,6 +108,7 @@ object NaviampLog {
                 id = Uuid.random().toString(),
                 pid = pid,
                 epochMillis = epochMillis,
+                redactor = redactor,
             )
             target.replaceAtomically(NaviampLogFiles.Crash, report)
             capturedThisProcess.store(true)

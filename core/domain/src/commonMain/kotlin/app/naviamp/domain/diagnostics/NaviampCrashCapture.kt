@@ -50,10 +50,11 @@ fun buildNaviampCrashReport(
     pid: Int,
     epochMillis: Long,
     maxBytes: Int = 262_144,
+    redactor: NaviampLogRedactor? = null,
 ): String {
     val firstLine = NaviampCrashFirstLinePrefix + "id=$id pid=$pid at=${Instant.fromEpochMilliseconds(epochMillis)} " +
         "type=${naviampTypeName(throwable)}"
-    val crash = renderNaviampThrowable(throwable, maxBytes = 65_536, maxCauses = 16, maxFramesPerCause = 64)
+    val crash = renderNaviampThrowable(throwable, maxBytes = 65_536, maxCauses = 16, maxFramesPerCause = 64, redactor = redactor)
     val head = "$firstLine\n$header\n--- crash ---\n$crash\n--- recent log ---\n"
     val remaining = maxBytes - head.encodeToByteArray().size
     return head + newestUtf8(ringTail, remaining.coerceAtLeast(0))

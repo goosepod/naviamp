@@ -24,7 +24,7 @@ fun readAndroidExitRecords(context: Context): List<NaviampExitRecord> {
         .map { info ->
             NaviampExitRecord(
                 reason = info.reason.toNaviampExitReason(),
-                importance = info.importance.toNaviampExitImportance(),
+                importance = androidExitImportance(info.importance),
                 status = info.status,
                 pid = info.pid,
                 epochMillis = info.timestamp,
@@ -44,9 +44,10 @@ private fun Int.toNaviampExitReason(): NaviampExitReason = when (this) {
     else -> NaviampExitReason.Unknown
 }
 
-private fun Int.toNaviampExitImportance(): NaviampExitImportance = when {
-    this <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> NaviampExitImportance.Foreground
-    this <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> NaviampExitImportance.Visible
+/** Only an on-screen app is user-facing; a playback-only foreground service (125) is background. */
+internal fun androidExitImportance(importance: Int): NaviampExitImportance = when (importance) {
+    ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> NaviampExitImportance.Foreground
+    ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> NaviampExitImportance.Visible
     else -> NaviampExitImportance.Background
 }
 
