@@ -131,6 +131,44 @@ class NaviampCoreConnectionControllerTest {
         assertFalse(plan.clearProviderData)
     }
 
+    @Test fun leavingTheEditorDuringAReconnectItDidNotStartClosesIt() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val gate = CompletableDeferred<Unit>().also { fixture.port.connectGate = it }
+        val reconnect = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi())) }
+        runCurrent()
+
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Home)
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+        gate.complete(Unit)
+        reconnect.join()
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertFalse(connection.editingConnection, "The editor must not reappear over Home")
+    }
+
+    @Test fun validatingASetupPasswordKeepsAnOpenEditorAndThePage() = kotlinx.coroutines.test.runTest {
+        var homeRequests = 0
+        val fixture = fixture(onUserConnected = { homeRequests++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        homeRequests = 0
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Unsaved")))
+
+        assertTrue(fixture.controller.updateProvisioningCredential("source-1", "replacement"))
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertTrue(connection.editingConnection)
+        assertEquals("Unsaved", connection.form.displayName)
+        assertEquals(0, homeRequests)
+    }
+
     @Test fun savingTheEditorStillClosesItAndGoesHome() = kotlinx.coroutines.test.runTest {
         var homeRequests = 0
         val fixture = fixture(onUserConnected = { homeRequests++ })

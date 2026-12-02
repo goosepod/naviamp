@@ -105,6 +105,8 @@ class NaviampCoreConnectionController(
     private var certificateSelectionGeneration = 0L
     /** Changes whenever the editor opens, closes or changes, so a slow save can tell it is stale. */
     private var editorGeneration = 0L
+    /** Reconnects of the current source running under an open editor that did not start them (#727). */
+    private var editorGuardedReconnects = 0
     /** The route the open editor belongs to; null while no editor is open. */
     private var editorRoute: app.naviamp.ui.SharedRoute? = null
 
@@ -550,10 +552,16 @@ class NaviampCoreConnectionController(
     ): Boolean {
         if (reconnectsCurrentSourceUnderEditor(request, trigger)) {
             // #727: a reconnect of the current source that the open editor did not ask for keeps the
-            // session, the editor with its unsaved edits, and the page the user is on.
-            return runConnect(request, trigger, preserveExistingSession = true, userInitiated = false,
-                forceSourceRefresh, onPreservedFailure, commitIf, preserveEditor = true,
-                onSessionConnected = onReconnected, automatic)
+            // session, the editor with its unsaved edits, and the page the user is on. Leaving the
+            // page still closes the editor while it runs (see [routeSelected]).
+            editorGuardedReconnects++
+            return try {
+                runConnect(request, trigger, preserveExistingSession = true, userInitiated = false,
+                    forceSourceRefresh, onPreservedFailure, commitIf, preserveEditor = true,
+                    onSessionConnected = if (preserveExistingSession) onSessionConnected else onReconnected, automatic)
+            } finally {
+                editorGuardedReconnects--
+            }
         }
         return runConnect(request, trigger, preserveExistingSession, userInitiated, forceSourceRefresh,
             onPreservedFailure, commitIf, preserveEditor, onSessionConnected, automatic)
@@ -566,7 +574,10 @@ class NaviampCoreConnectionController(
     ): Boolean {
         if (trigger == NaviampConnectionAttemptTrigger.EditorSave || trigger == NaviampConnectionAttemptTrigger.SettingsImport) return false
         if (!stateStore.state.value.shell.connectionSettings.connection.editingConnection) return false
-        val id = (request as? NaviampCoreConnectionRequest.Saved)?.id ?: return false
+        val id = when (request) {
+            is NaviampCoreConnectionRequest.Saved -> request.id
+            is NaviampCoreConnectionRequest.Form -> request.savedConnectionId
+        } ?: return false
         return id == inventory.currentSourceId && connection.state.value.connected
     }
 
@@ -1044,7 +1055,8 @@ class NaviampCoreConnectionController(
      */
     fun routeSelected(route: app.naviamp.ui.SharedRoute) {
         val owner = editorRoute ?: return
-        if (route == owner || foregroundConnecting() ||
+        // A save or switch the user started finishes first; a reconnect the editor did not start does not hold it open.
+        if (route == owner || (foregroundConnecting() && editorGuardedReconnects == 0) ||
             !stateStore.state.value.shell.connectionSettings.connection.editingConnection) return
         certificateSelectionGeneration++
         val adding = accountSwitcher().addingAccount
