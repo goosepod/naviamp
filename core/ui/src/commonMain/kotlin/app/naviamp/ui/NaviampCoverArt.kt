@@ -263,7 +263,10 @@ private object NaviampCoverArtCache {
                             platformCoverArtBytes(url)
                                 ?.takeIf { it.isNotEmpty() }
                                 ?.let { bytes ->
-                                    val image = decodePlatformCoverArt(bytes, targetSidePx) ?: return@let null
+                                    val image = decodePlatformCoverArt(bytes, targetSidePx) ?: run {
+                                        logArtworkDecodeFailure(targetSidePx, null)
+                                        return@let null
+                                    }
                                     // Palette input has a fixed resolution, independent of which
                                     // thumbnail or player cover won the loading race.
                                     val samples = mutex.withLock { palettes[url] } ?:
@@ -273,7 +276,8 @@ private object NaviampCoverArtCache {
                                 }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (_: Exception) {
+                        } catch (failure: Exception) {
+                            logArtworkDecodeFailure(targetSidePx, failure)
                             null
                         }
                     } ?: return@withPermit null
@@ -321,3 +325,15 @@ private const val PaletteCoverArtSidePx = 128
 
 internal fun naviampCoverArtDecodeSidePx(requestedPixels: Float): Int =
     ceil(requestedPixels).toInt().coerceIn(MinCoverArtSidePx, MaxCoverArtSidePx)
+
+/** The cover's music ID is in the preceding provider call event; the URL is never logged. */
+private fun logArtworkDecodeFailure(targetSidePx: Int, failure: Throwable?) {
+    app.naviamp.domain.diagnostics.NaviampLog.warn(
+        "artwork.decode.failed",
+        "px" to app.naviamp.domain.diagnostics.NaviampLogField.Count(targetSidePx.toLong()),
+        "code" to app.naviamp.domain.diagnostics.NaviampLogField.Code(
+            app.naviamp.domain.diagnostics.NaviampDiagnosticCode.ArtworkDecodeFailed,
+        ),
+        throwable = failure,
+    )
+}

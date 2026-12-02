@@ -190,8 +190,14 @@ class NaviampCoreDiagnosticLog(
         )
     }
 
+    private var lastRoute: String? = null
+
     private fun apply(observed: Observed) {
         NaviampLog.debugEnabled = observed.debug
+        if (observed.route != lastRoute) {
+            lastRoute = observed.route
+            NaviampLog.info("nav.route", "route" to NaviampLogField.Route(observed.route))
+        }
         NaviampLog.redactor.registerKnownValues(observed.known)
         NaviampLog.updateContext {
             it.copy(

@@ -990,7 +990,7 @@ class NaviampCoreCatalogControllerTest {
     }
 }
 
-private class CatalogTestProvider(
+internal class CatalogTestProvider(
     private val firstSearchGate: CompletableDeferred<Unit>? = null,
     private val emptyContinuingPage: Boolean = false,
     private val albumPageGate: CompletableDeferred<Unit>? = null,
