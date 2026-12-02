@@ -1670,6 +1670,24 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun provisioningPasswordValidationDoesNotRestoreTheSavedPlaybackSession() = kotlinx.coroutines.test.runTest {
+        var playbackRestores = 0
+        var backgroundRefreshes = 0
+        var homeRequests = 0
+        val fixture = fixture(onConnected = { playbackRestores++ }, onReconnected = { backgroundRefreshes++ },
+            onUserConnected = { homeRequests++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        playbackRestores = 0
+        homeRequests = 0
+
+        assertTrue(fixture.controller.updateProvisioningCredential("source-1", "replacement"))
+
+        assertEquals(0, playbackRestores, "Validation keeps the live queue and playback")
+        assertEquals(1, backgroundRefreshes)
+        assertEquals(0, homeRequests, "Validation leaves the user on their page")
+    }
+
+    @Test
     fun invalidOrCancelledProvisioningPasswordRestoresConnectionState() = kotlinx.coroutines.test.runTest {
         for (failure in listOf(IllegalArgumentException("invalid password"), kotlinx.coroutines.CancellationException())) {
             val fixture = fixture(connectFailure = failure)

@@ -344,6 +344,10 @@ class NaviampCoreConnectionController(
             NaviampCoreConnectionRequest.Form(editable.form.copy(password = password), sourceId),
             NaviampConnectionAttemptTrigger.ProvisioningCredential,
             preserveExistingSession = true,
+            // TV setup continues after validation: refresh in the background, keep the live queue
+            // and playback, and leave the user on the setup page.
+            userInitiated = false,
+            onSessionConnected = onReconnected,
         )
     }
 
