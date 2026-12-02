@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.naviamp.ui.NaviampBottomNoticeStack
 import app.naviamp.ui.NaviampColors
@@ -38,7 +39,7 @@ internal fun NaviampCoreBottomNotices(
         // Offline discovery can report its source while the radio build reports its own outcome.
         overlays.somethingNewNotice?.let { notice ->
             NaviampSomethingNewNoticeBar(
-                NaviampColors.Dark, notice,
+                NaviampColors.Dark, notice, modifier = Modifier.testTag("something-new-notice"),
                 onDismiss = { dispatch(NaviampCoreCommand.Home.DismissSomethingNewNotice) },
                 onLifetime = { action, timeout -> dispatch(NaviampCoreCommand.Home.NoticeLifetime(
                     NaviampTimedNoticeRequest(NaviampTimedNotice.SomethingNew, action, timeout))) },
@@ -46,7 +47,7 @@ internal fun NaviampCoreBottomNotices(
         }
         overlays.radioNotice?.let { notice ->
             NaviampRadioNotice(
-                NaviampColors.Dark, notice,
+                NaviampColors.Dark, notice, modifier = Modifier.testTag("radio-notice"),
                 onDismiss = { dispatch(NaviampCoreCommand.Settings.DismissRadioNotice) },
                 onLifetime = { action, timeout -> dispatch(NaviampCoreCommand.Home.NoticeLifetime(
                     NaviampTimedNoticeRequest(NaviampTimedNotice.Radio, action, timeout))) },

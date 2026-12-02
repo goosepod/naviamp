@@ -6,19 +6,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.toSize
 import app.naviamp.domain.radio.RadioBuildDiagnostics
 import app.naviamp.domain.radio.RadioBuildOutcome
 import app.naviamp.ui.NaviampNowPlayingNoticeClearance
+import app.naviamp.ui.NaviampQueueUndoAction
 import app.naviamp.ui.NaviampQueueUndoKind
 import app.naviamp.ui.NaviampQueueUndoUi
 import app.naviamp.ui.NaviampSomethingNewNotice
@@ -41,11 +49,13 @@ class NaviampCoreBottomNoticesTest {
         status = NaviampStatusNotice(2, NaviampStatusMessage.RadioFailed),
     )
 
+    private val noticeTags = listOf("something-new-notice", "radio-notice", "queue-undo-notice", "status-notice")
+
     // Android three-button navigation is 48 dp tall; landscape puts bars on the sides as well.
     private val navigationBar = WindowInsets(left = 16, right = 24, bottom = 48)
 
     @Test
-    fun everyNoticeAndItsButtonsStayClearOfTheNavigationBar() {
+    fun everyNoticeAndItsButtonsStayFullyVisibleAboveTheNavigationBar() {
         listOf(412 to 800, 800 to 412, 1280 to 800).forEach { (width, height) ->
             listOf(false, true).forEach { nowPlayingOpen ->
                 listOf(1f, 1.5f).forEach { fontScale ->
@@ -68,21 +78,13 @@ class NaviampCoreBottomNoticesTest {
                         waitForIdle()
                         val case = "${width}x$height open=$nowPlayingOpen font=$fontScale"
                         val window = onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
-                        val bottomLimit = window.bottom - 48f -
-                            if (nowPlayingOpen) NaviampNowPlayingNoticeClearance.value else 0f
+                        val clearance = if (nowPlayingOpen) NaviampNowPlayingNoticeClearance.value else 0f
+                        val safe = Rect(window.left + 16f, window.top, window.right - 24f, window.bottom - 48f - clearance)
+                        val bodies = noticeTags.map { onNodeWithTag(it).fetchSemanticsNode() }
                         val buttons = onAllNodes(hasClickAction()).fetchSemanticsNodes()
                         // Close on three notices, plus Undo and Dismiss on the queue notice.
                         assertEquals(5, buttons.size, "$case buttons")
-                        buttons.forEach { node ->
-                            val bounds = node.boundsInRoot
-                            val name = node.config.getOrNull(SemanticsProperties.Text)?.joinToString()
-                                ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
-                                ?: bounds.toString()
-                            assertTrue(bounds.bottom <= bottomLimit + 0.5f, "$case: $name $bounds is under the navigation bar")
-                            assertTrue(bounds.left >= window.left + 16f - 0.5f, "$case: $name $bounds is under the left bar")
-                            assertTrue(bounds.right <= window.right - 24f + 0.5f, "$case: $name $bounds is under the right bar")
-                            assertTrue(bounds.top >= window.top, "$case: $name $bounds is pushed off the top")
-                        }
+                        (bodies + buttons).forEach { node -> assertFullyVisible(node, safe, case) }
                     }
                 }
             }
@@ -90,7 +92,7 @@ class NaviampCoreBottomNoticesTest {
     }
 
     @Test
-    fun everyNoticeCanBeDismissedAboveTheNavigationBar() = runDesktopComposeUiTest(412, 800) {
+    fun everyNoticeButtonDispatchesItsOwnCommand() = runDesktopComposeUiTest(412, 800) {
         val commands = mutableListOf<NaviampCoreCommand>()
         setContent {
             Box(Modifier.fillMaxSize()) {
@@ -105,14 +107,37 @@ class NaviampCoreBottomNoticesTest {
             }
         }
         waitForIdle()
-        onAllNodes(hasClickAction()).fetchSemanticsNodes().indices.forEach { index ->
-            onAllNodes(hasClickAction())[index].performClick()
+        fun clickAndExpect(button: SemanticsMatcher, expected: (NaviampCoreCommand) -> Boolean, name: String) {
+            runOnIdle { commands.clear() }
+            onNode(button).performClick()
+            runOnIdle { assertTrue(commands.any(expected), "$name dispatched $commands") }
         }
-        runOnIdle {
-            assertTrue(NaviampCoreCommand.Home.DismissSomethingNewNotice in commands, "$commands")
-            assertTrue(NaviampCoreCommand.Settings.DismissRadioNotice in commands, "$commands")
-            assertTrue(NaviampCoreCommand.Home.DismissStatusNotice(2) in commands, "$commands")
-            assertTrue(commands.any { it is NaviampCoreCommand.NowPlaying.QueueUndo }, "$commands")
+        fun closeIn(tag: String) = hasClickAction() and hasAnyAncestor(hasTestTag(tag))
+        fun queueAction(action: NaviampQueueUndoAction): (NaviampCoreCommand) -> Boolean = {
+            it is NaviampCoreCommand.NowPlaying.QueueUndo && it.request.id == 1L && it.request.action == action
         }
+
+        clickAndExpect(hasTestTag("queue-undo-action"), queueAction(NaviampQueueUndoAction.Undo), "Undo")
+        clickAndExpect(hasTestTag("queue-undo-dismiss"), queueAction(NaviampQueueUndoAction.Dismiss), "queue Close")
+        clickAndExpect(closeIn("something-new-notice"), { it == NaviampCoreCommand.Home.DismissSomethingNewNotice }, "Something New Close")
+        clickAndExpect(closeIn("radio-notice"), { it == NaviampCoreCommand.Settings.DismissRadioNotice }, "radio Close")
+        clickAndExpect(hasTestTag("status-notice-dismiss"), { it == NaviampCoreCommand.Home.DismissStatusNotice(2) }, "status Close")
+    }
+
+    /** Uses unclipped layout bounds: `boundsInRoot` is clipped, so it hides a node cut off by the window. */
+    private fun assertFullyVisible(node: SemanticsNode, safe: Rect, case: String) {
+        val coordinates = node.layoutInfo.coordinates
+        val full = Rect(coordinates.positionInRoot(), coordinates.size.toSize())
+        val name = node.config.getOrNull(SemanticsProperties.TestTag)
+            ?: node.config.getOrNull(SemanticsProperties.Text)?.joinToString()
+            ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+            ?: full.toString()
+        val tolerance = 0.5f
+        assertTrue(full.bottom <= safe.bottom + tolerance, "$case: $name $full is under the navigation bar")
+        assertTrue(full.left >= safe.left - tolerance, "$case: $name $full is under the left bar")
+        assertTrue(full.right <= safe.right + tolerance, "$case: $name $full is under the right bar")
+        assertTrue(full.top >= safe.top - tolerance, "$case: $name $full is pushed off the top")
+        val shown = node.boundsInRoot
+        assertTrue(shown.width >= full.width - tolerance && shown.height >= full.height - tolerance, "$case: $name $full is clipped to $shown")
     }
 }
