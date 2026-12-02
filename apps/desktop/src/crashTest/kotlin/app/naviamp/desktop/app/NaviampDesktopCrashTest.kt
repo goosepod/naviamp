@@ -8,6 +8,7 @@ package app.naviamp.desktop.app
 object NaviampDesktopCrashTest {
     @JvmStatic
     fun arm() {
+        if (System.getProperty("naviamp.crashTest") != "throw") return
         Thread({
             Thread.sleep(8_000)
             throw IllegalStateException("Desktop crash test")
