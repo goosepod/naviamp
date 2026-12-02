@@ -546,6 +546,24 @@ class NaviampCoreDownloadsControllerTest {
     }
 
     @Test
+    fun savedTracksStillGetArtworkWhenTheTotalsRefreshFails() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.transfer.storageLimitAfter = 1
+        fixture.storage.beforeSnapshot = {
+            if (fixture.storage.downloads.any { it.track.id.value == "a" }) error("Storage unavailable")
+        }
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("a"), downloadTrack("b"), downloadTrack("c"))) {}
+        advanceUntilIdle()
+
+        assertEquals(listOf("a"), fixture.transfer.artworkTracks.map { it.id.value })
+        assertEquals(
+            NaviampDownloadsStatus.DownloadFailed("Album", "Storage unavailable"),
+            fixture.store.state.value.shell.downloads.status,
+        )
+    }
+
+    @Test
     fun keepingAPlaylistThatDoesNotFitOffersNoPartialCopyAndKeepsNothing() = runTest {
         val fixture = fixture(this, initialFavoritesPolicy = false)
         fixture.setBudget(usedBytes + assumedTrackBytes)

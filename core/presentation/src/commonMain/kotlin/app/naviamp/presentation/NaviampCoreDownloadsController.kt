@@ -489,10 +489,20 @@ class NaviampCoreDownloadsController(
                         jobController.update(job.id, update)
                     },
                 )
-                if (result.refreshDownloads && currentSourceId() == activeSourceId) loadSnapshot(activeSourceId)
+                // A failed refresh is reported after artwork is cached; a retry only fetches unfinished tracks.
+                var refreshFailure: Throwable? = null
+                if (result.refreshDownloads && currentSourceId() == activeSourceId) {
+                    try {
+                        loadSnapshot(activeSourceId)
+                    } catch (cause: Throwable) {
+                        if (cause is kotlinx.coroutines.CancellationException) throw cause
+                        refreshFailure = cause
+                    }
+                }
                 // Artwork comes after the refresh so the Downloads totals never wait on cover fetches.
                 val savedTracks = tracks.filter { it.id.value in savedTrackIds }.distinctBy(Track::id)
                 if (savedTracks.isNotEmpty()) transfer.cacheArtwork(request, savedTracks)
+                refreshFailure?.let { throw it }
             } catch (cause: Throwable) {
                 if (cause is kotlinx.coroutines.CancellationException) throw cause
                 jobController.update(job.id, DownloadJobUpdate.Failed(null, cause.message))
