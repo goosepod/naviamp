@@ -52,4 +52,26 @@ final class TvosRecoveryEffectsTests: XCTestCase {
         XCTAssertTrue(port.remove())
         XCTAssertEqual(defaults.string(forKey: "unrelated")?.count, 20_000)
     }
+
+    func testDeviceIdentityPersistsIsReplacedInPlaceAndStaysOnThisDevice() throws {
+        let namespace = "app.naviamp.730.tests." + UUID().uuidString
+        let account = "naviamp.device.providerDeviceId"
+        let keychain = TvosKeychainDeviceIdentity(namespace: namespace)
+        defer { keychain.remove(account: account) }
+
+        XCTAssertNil(keychain.read(account: account))
+        XCTAssertTrue(keychain.write(account: account, value: "naviamp-tvos-first"))
+        XCTAssertEqual(TvosKeychainDeviceIdentity(namespace: namespace).read(account: account), "naviamp-tvos-first")
+        XCTAssertTrue(keychain.write(account: account, value: "naviamp-tvos-second"))
+        XCTAssertEqual(TvosKeychainDeviceIdentity(namespace: namespace).read(account: account), "naviamp-tvos-second")
+
+        var items: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching([kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: namespace + ".device-identity",
+            kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll] as CFDictionary, &items), errSecSuccess)
+        let attributes = try XCTUnwrap(items as? [[String: Any]])
+        XCTAssertEqual(attributes.count, 1, "Replacing the identifier must not add a second item")
+        XCTAssertEqual(attributes[0][kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        XCTAssertNotEqual(attributes[0][kSecAttrSynchronizable as String] as? Bool, true)
+    }
 }

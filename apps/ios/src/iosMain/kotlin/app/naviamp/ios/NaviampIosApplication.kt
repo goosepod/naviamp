@@ -47,7 +47,9 @@ import kotlin.native.ref.WeakReference
 class NaviampIosApplication(
     applicationSupportDirectory: String,
     credentialProtector: StorageCredentialProtector,
+    deviceIdentityKeychain: IosDeviceIdentityKeychain,
 ) {
+    private val deviceIdentityValueStore = IosDeviceIdentityValueStore(deviceIdentityKeychain)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val databaseLocation = StorageDatabaseLocation(applicationSupportDirectory)
     private val settingsValueStore = IosCoreSettingsValueStore()
@@ -85,7 +87,7 @@ class NaviampIosApplication(
                 homeDate = AppleHomeDateSource,
                 shellCapabilities = IosCapabilityPresentation.shell(engine),
                 actionAvailability = IosCapabilityPresentation.actionAvailability,
-                providerDeviceId = "naviamp-ios",
+                providerDeviceIdPrefix = "naviamp-ios",
                 providerDeviceName = "iOS",
                 settingsSyncDeviceId = "ios",
                 downloadLocations = listOf(appStorageLocation(downloadDirectory)),
@@ -94,6 +96,7 @@ class NaviampIosApplication(
                 selectedAudioCacheLocationId = AppStorageLocationId,
                 networkMetering = metering,
                 onAsyncFailure = { _, cause -> onFailure(cause) },
+                deviceIdentityValueStore = deviceIdentityValueStore,
             ).also { it.core.startRuntimeServices() }
         },
         closeNative = {
