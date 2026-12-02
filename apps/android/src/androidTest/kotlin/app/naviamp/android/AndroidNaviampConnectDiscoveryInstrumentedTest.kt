@@ -157,13 +157,43 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
     }
 
     @Test
+    fun refreshResolvesAFoundServiceAgainWithoutAnotherFoundReport() {
+        val held = java.util.concurrent.LinkedBlockingQueue<Pair<NsdServiceInfo, android.net.nsd.NsdManager.ResolveListener>>()
+        val discovery = heldResolverDiscovery(held)
+        val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
+        val serviceName = "$LateTestServicePrefix Refresh"
+        fun answer(code: String): NaviampConnectResolvedService {
+            val (service, listener) = assertNotNull(held.poll(5, TimeUnit.SECONDS), "No resolve was requested for code=$code")
+            listener.onServiceResolved(resolvedTestService(service, "192.0.2.40").apply { setAttribute("code", code) })
+            return assertNotNull(resolved.poll(5, TimeUnit.SECONDS), "code=$code was not published")
+        }
+        try {
+            startCollecting(discovery, resolved)
+            // NsdManager reports the service once; a TXT change produces no second found report.
+            discovery.deliverServiceFound(lateTestService(serviceName))
+            assertEquals("0", answer("0").textAttributes["code"])
+
+            discovery.refresh()
+            val refreshed = answer("1")
+            assertEquals(serviceName, refreshed.serviceName)
+            assertEquals("1", refreshed.textAttributes["code"])
+            assertNull(held.poll(500, TimeUnit.MILLISECONDS), "One refresh resolved the service more than once")
+        } finally {
+            discovery.stop()
+        }
+    }
+
+    @Test
     fun aBusyNativeResolverKeepsTheServiceQueuedAndRetriesIt() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val attempts = java.util.concurrent.atomic.AtomicInteger()
         // Android still holds an abandoned resolve: the first attempt is refused as already active.
+        // Real devices the browse finds on the network fail at once and are not counted.
         val discovery = AndroidNaviampConnectDiscoveryEffect(context, resolveTimeoutMillis = 10_000, busyRetryMillis = 200,
             nativeResolver = { service, listener ->
-                if (attempts.incrementAndGet() == 1) {
+                if (service.serviceName != "Naviamp Busy Test") {
+                    listener.onResolveFailed(service, android.net.nsd.NsdManager.FAILURE_INTERNAL_ERROR)
+                } else if (attempts.incrementAndGet() == 1) {
                     listener.onResolveFailed(service, android.net.nsd.NsdManager.FAILURE_ALREADY_ACTIVE)
                 } else {
                     listener.onServiceResolved(NsdServiceInfo().apply {
