@@ -80,23 +80,32 @@ class NaviampCoreDiagnosticLog(
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult {
         if (command !is NaviampCoreCommand.Diagnostics) return NaviampCoreImmediateCommandResult.Unhandled
         when (command) {
-            NaviampCoreCommand.Diagnostics.OpenReport -> openReport()
             NaviampCoreCommand.Diagnostics.CloseReport ->
                 stateStore.update { it.copy(overlays = it.overlays.copy(debugReport = null)) }
             is NaviampCoreCommand.Diagnostics.ShareReport -> share(command.snapshotId)
-            NaviampCoreCommand.Diagnostics.OpenCrashNotice -> {
-                acknowledge()
-                openReport()
-            }
             NaviampCoreCommand.Diagnostics.DismissCrashNotice -> acknowledge()
+            // Opening flushes pending lines first so the snapshot includes the newest events.
+            NaviampCoreCommand.Diagnostics.OpenReport,
+            NaviampCoreCommand.Diagnostics.OpenCrashNotice,
             NaviampCoreCommand.Diagnostics.ClearLog -> return NaviampCoreImmediateCommandResult.Deferred
         }
         return NaviampCoreImmediateCommandResult.Handled()
     }
 
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? {
-        if (command != NaviampCoreCommand.Diagnostics.ClearLog) return null
-        clear()
+        when (command) {
+            NaviampCoreCommand.Diagnostics.ClearLog -> clear()
+            NaviampCoreCommand.Diagnostics.OpenReport -> {
+                NaviampLog.writer?.flushNow()
+                openReport()
+            }
+            NaviampCoreCommand.Diagnostics.OpenCrashNotice -> {
+                acknowledge()
+                NaviampLog.writer?.flushNow()
+                openReport()
+            }
+            else -> return null
+        }
         return NaviampCoreCommandResult.Completed
     }
 

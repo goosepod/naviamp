@@ -2,6 +2,7 @@ package app.naviamp.domain.diagnostics
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -21,17 +22,24 @@ class NaviampLogWriter(
 ) {
     private val mutex = Mutex()
 
+    // A conflated signal and one long-lived loop: a request made while a flush is running is never lost.
+    private val flushRequests = Channel<Unit>(Channel.CONFLATED)
+
     @Volatile
-    private var scheduled: Job? = null
+    private var loop: Job? = null
 
     /** Test seam: runs after a batch's generation check and before its append. */
     internal var beforeAppendForTest: (suspend () -> Unit)? = null
 
     fun requestFlush() {
-        if (scheduled?.isActive == true) return
-        scheduled = scope.launch {
-            if (batchDelayMs > 0) delay(batchDelayMs)
-            flushNow()
+        flushRequests.trySend(Unit)
+        if (loop == null) {
+            loop = scope.launch {
+                for (request in flushRequests) {
+                    if (batchDelayMs > 0) delay(batchDelayMs)
+                    flushNow()
+                }
+            }
         }
     }
 

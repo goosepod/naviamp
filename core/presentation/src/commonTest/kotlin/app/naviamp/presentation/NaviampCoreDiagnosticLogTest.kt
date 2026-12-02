@@ -119,7 +119,7 @@ class NaviampCoreDiagnosticLogTest {
         val log = subject(store = store, stateStore = stateStore)
         store.files[NaviampLogFiles.Crash] = "$crashLine\nheader\n"
         log.start()
-        log.dispatch(NaviampCoreCommand.Diagnostics.OpenCrashNotice)
+        log.execute(NaviampCoreCommand.Diagnostics.OpenCrashNotice)
         assertNull(stateStore.state.value.overlays.crashNotice)
         assertNotNull(stateStore.state.value.overlays.debugReport)
         assertEquals("albums", NaviampIncidentRepository(store).load().acknowledgedId)
@@ -145,7 +145,7 @@ class NaviampCoreDiagnosticLogTest {
         store.files[NaviampLogFiles.Crash] = "$crashLine\nNaviamp 2.12.2 (build 67)\n--- crash ---\njava.lang.IllegalStateException\n"
         store.files[NaviampLogFiles.Current] = "x".repeat(400_000) + "\nnewest line\n"
         log.start()
-        log.dispatch(NaviampCoreCommand.Diagnostics.OpenReport)
+        log.execute(NaviampCoreCommand.Diagnostics.OpenReport)
         val report = assertNotNull(stateStore.state.value.overlays.debugReport)
         NaviampLog.error("after.snapshot")
         log.dispatch(NaviampCoreCommand.Diagnostics.ShareReport(report.snapshotId))
@@ -161,6 +161,24 @@ class NaviampCoreDiagnosticLogTest {
     }
 
     @Test
+    fun anErrorLoggedJustBeforeOpeningIsInTheReport() = runTest {
+        val stateStore = NaviampCoreStateStore()
+        val log = subject(stateStore = stateStore)
+        log.start()
+        NaviampLog.error("albums.just.failed")
+        log.execute(NaviampCoreCommand.Diagnostics.OpenReport)
+        val report = assertNotNull(stateStore.state.value.overlays.debugReport)
+        assertTrue(report.text.contains("albums.just.failed"), report.text)
+    }
+
+    @Test
+    fun openingTheReportIsDeferredSoItCanFlushFirst() = runTest {
+        val log = subject()
+        assertEquals(NaviampCoreImmediateCommandResult.Deferred, log.dispatch(NaviampCoreCommand.Diagnostics.OpenReport))
+        assertEquals(NaviampCoreImmediateCommandResult.Deferred, log.dispatch(NaviampCoreCommand.Diagnostics.OpenCrashNotice))
+    }
+
+    @Test
     fun clearInvalidatesOpenSnapshotAndRemovesEverything() = runTest {
         val store = MemoryStore()
         val share = RecordingShare()
@@ -168,7 +186,7 @@ class NaviampCoreDiagnosticLogTest {
         val log = subject(store = store, share = share, stateStore = stateStore)
         store.files[NaviampLogFiles.Crash] = "$crashLine\nheader\n"
         log.start()
-        log.dispatch(NaviampCoreCommand.Diagnostics.OpenReport)
+        log.execute(NaviampCoreCommand.Diagnostics.OpenReport)
         val old = assertNotNull(stateStore.state.value.overlays.debugReport)
         log.execute(NaviampCoreCommand.Diagnostics.ClearLog)
         assertNull(stateStore.state.value.overlays.debugReport)
@@ -176,7 +194,7 @@ class NaviampCoreDiagnosticLogTest {
         assertTrue(share.shared.isEmpty())
         assertNull(store.files[NaviampLogFiles.Crash])
         assertNull(stateStore.state.value.shell.debugLog.lastIncidentEpochMillis)
-        log.dispatch(NaviampCoreCommand.Diagnostics.OpenReport)
+        log.execute(NaviampCoreCommand.Diagnostics.OpenReport)
         val reopened = assertNotNull(stateStore.state.value.overlays.debugReport)
         assertFalse(reopened.text.contains("--- crash ---"), reopened.text)
     }

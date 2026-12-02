@@ -52,6 +52,27 @@ class NaviampLogWriterTest {
     }
 
     @Test
+    fun lineAddedWhileAFlushIsInFlightIsStillWritten() = runTest(StandardTestDispatcher()) {
+        val store = FakeNaviampLogFileStore()
+        val buffer = NaviampLogBuffer()
+        val writer = NaviampLogWriter(store, buffer, backgroundScope, batchDelayMs = 100)
+        val gate = CompletableDeferred<Unit>()
+        writer.beforeAppendForTest = { gate.await() }
+        buffer.add("first", NaviampLogLevel.Error)
+        writer.requestFlush()
+        advanceTimeBy(101)
+        runCurrent()
+        // The first flush is paused after draining; a new line arrives and asks for a flush.
+        buffer.add("second", NaviampLogLevel.Error)
+        writer.requestFlush()
+        writer.beforeAppendForTest = null
+        gate.complete(Unit)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals("first\nsecond\n", store.files[NaviampLogFiles.Current])
+    }
+
+    @Test
     fun clearWaitsForInFlightWriteAndRemovesIt() = runTest(StandardTestDispatcher()) {
         val store = FakeNaviampLogFileStore()
         val buffer = NaviampLogBuffer()
