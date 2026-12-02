@@ -129,4 +129,10 @@ class NaviampCoreConnectProvisioningTest {
         assertEquals(77, mergedPlayback.volumePercent)
         assertEquals(false, mergedPlayback.allowMobileDownloads)
     }
+
+    @Test
+    fun connectProvisioningKeepsTheTargetsDebugLogging() {
+        assertEquals(true, PlaybackSettings(debugLoggingEnabled = true).withConnectPortableValues(PlaybackSettings(debugLoggingEnabled = false)).debugLoggingEnabled)
+        assertEquals(false, PlaybackSettings(debugLoggingEnabled = false).withConnectPortableValues(PlaybackSettings(debugLoggingEnabled = true)).debugLoggingEnabled)
+    }
 }
