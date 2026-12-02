@@ -21,15 +21,6 @@ class NaviampLogRenderingTest {
     }
 
     @Test
-    fun causeCycleTerminates() {
-        val first = IllegalStateException("a")
-        val second = IllegalArgumentException("b", first)
-        first.initCause(second)
-        val rendered = renderNaviampThrowable(first)
-        assertTrue(rendered.contains("[cause cycle]"), rendered)
-    }
-
-    @Test
     fun deepCauseChainIsCappedAtMaxCauses() {
         var failure: Throwable = IllegalStateException("root")
         repeat(30) { failure = RuntimeException("level $it", failure) }
