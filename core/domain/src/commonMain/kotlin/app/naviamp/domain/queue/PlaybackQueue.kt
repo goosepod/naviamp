@@ -341,7 +341,7 @@ data class PlaybackQueue(
             tracks = tracks.take(tailStart) + order.map(originalUpcoming::get),
             playNextCount = priorityTracks.size,
             groups = shuffledGroups,
-        ) to upcomingShuffleSnapshot()
+        ) to upcomingShuffleSnapshot().copy(shuffledOrder = order)
     }
 
     /** The context tracks after the current track and Play next prefix, with their groups rebased. */
@@ -368,18 +368,14 @@ data class PlaybackQueue(
     /**
      * Puts the snapshot's tracks and groups back after the current track and Play next prefix.
      * Only occurrences still waiting in the shuffled tail come back, so tracks already played or
-     * removed while shuffled are not queued again.
+     * removed while shuffled are not queued again. The remaining tail is matched against the
+     * shuffled order from its end, so a repeated track restores the occurrence that did not play.
      */
     fun restoreUpcoming(snapshot: UpcomingShuffleSnapshot): PlaybackQueue {
         if (currentIndex !in this.tracks.indices) return this
         val priorityTracks = playNext()
         val head = this.tracks.take(currentIndex + 1) + priorityTracks
-        val remainingCounts = contextUpNext().groupingBy(Track::id).eachCount().toMutableMap()
-        val keptIndexes = snapshot.tracks.indices.filter { index ->
-            val id = snapshot.tracks[index].id
-            val remaining = remainingCounts[id] ?: 0
-            (remaining > 0).also { kept -> if (kept) remainingCounts[id] = remaining - 1 }
-        }
+        val keptIndexes = snapshot.remainingIndexes(contextUpNext())
         val restoredTracks = keptIndexes.map(snapshot.tracks::get)
         val keptGroups = snapshot.groups.afterReordering(keptIndexes, restoredTracks.size)
         val headGroups = normalizedGroups().normalized(head.size).toMutableList()
@@ -556,8 +552,32 @@ data class UpcomingShuffleToggle(
     val shuffledSnapshot: UpcomingShuffleSnapshot?,
 )
 
-/** The upcoming context tracks before a shuffle, with their queue groups indexed from 0. */
+/**
+ * The upcoming context tracks before a shuffle, with their queue groups indexed from 0.
+ * [shuffledOrder] lists, for each position of the shuffled tail, the original index it came from.
+ */
 data class UpcomingShuffleSnapshot(
     val tracks: List<Track>,
     val groups: List<PlaybackQueueGroup> = emptyList(),
-)
+    val shuffledOrder: List<Int> = tracks.indices.toList(),
+) {
+    /**
+     * Original indexes of the occurrences still in [remainingTail], in original order. Playback
+     * consumes the shuffled tail from its front, so each remaining track is matched to the latest
+     * unmatched shuffled position with the same id, walking back from the end.
+     */
+    internal fun remainingIndexes(remainingTail: List<Track>): List<Int> {
+        val order = shuffledOrder.filter { it in tracks.indices }
+        val kept = BooleanArray(tracks.size)
+        var cursor = order.size
+        remainingTail.asReversed().forEach { track ->
+            var position = cursor - 1
+            while (position >= 0 && tracks[order[position]].id != track.id) position--
+            if (position >= 0) {
+                kept[order[position]] = true
+                cursor = position
+            }
+        }
+        return tracks.indices.filter { kept[it] }
+    }
+}

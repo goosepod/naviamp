@@ -261,7 +261,7 @@ class PlaybackQueueTest {
         val queue = PlaybackQueue(
             tracks = listOf(track("1"), track("2"), track("4"), track("3")),
             currentIndex = 1,
-        ).restoreUpcoming(UpcomingShuffleSnapshot(listOf(track("3"), track("4"))))
+        ).restoreUpcoming(UpcomingShuffleSnapshot(listOf(track("3"), track("4")), shuffledOrder = listOf(1, 0)))
 
         assertEquals(track("2"), queue.tracks[queue.currentIndex])
         assertEquals(listOf(track("1")), queue.backTo())
@@ -390,14 +390,43 @@ class PlaybackQueueTest {
 
             val restoredTail = restored.contextUpNext()
             assertEquals(remaining.groupingBy(Track::id).eachCount(), restoredTail.groupingBy(Track::id).eachCount())
-            assertEquals(restoredTail, original.filter(restoredTail::contains).let { candidates ->
-                // The restored tail is a subsequence of the original order.
-                val counts = restoredTail.groupingBy(Track::id).eachCount().toMutableMap()
-                candidates.filter { track ->
-                    val left = counts[track.id] ?: 0
-                    (left > 0).also { if (it) counts[track.id] = left - 1 }
-                }
-            })
+            // The restored tail keeps the original relative order.
+            var cursor = 0
+            restoredTail.forEach { track ->
+                while (cursor < original.size && original[cursor].id != track.id) cursor++
+                assertTrue(cursor < original.size, "seed $seed: $restoredTail is not in original order")
+                cursor++
+            }
+        }
+    }
+
+    @Test
+    fun restoreAfterAdvancingKeepsTheUnplayedOccurrenceOfARepeatedTrack() {
+        // "x" is on the album and again in the playlist; each occurrence has its own group.
+        val album = shuffleGroup("album", PlaybackProfileTargetType.Album, start = 1, end = 3)
+        val playlist = shuffleGroup("playlist", PlaybackProfileTargetType.Playlist, start = 3, end = 5)
+        val queue = PlaybackQueue(
+            tracks = listOf("now", "x", "y", "z", "x").map(::track),
+            currentIndex = 0,
+            groups = listOf(album, playlist),
+        )
+
+        repeat(40) { seed ->
+            val shuffled = assertNotNull(
+                queue.toggleUpcomingShuffle(null, UpcomingShufflePolicy(kotlin.random.Random(seed))),
+            )
+            val advanced = shuffled.queue.next().next()
+            val remaining = (advanced.currentIndex + 1 until advanced.tracks.size)
+                .map { advanced.tracks[it].id to advanced.groupAt(it)?.target }
+            val restored = assertNotNull(advanced.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+            val restoredTail = (restored.currentIndex + 1 until restored.tracks.size)
+                .map { restored.tracks[it].id to restored.groupAt(it)?.target }
+
+            assertEquals(
+                remaining.groupingBy { it }.eachCount(),
+                restoredTail.groupingBy { it }.eachCount(),
+                "seed $seed: each remaining occurrence keeps its own group",
+            )
         }
     }
 
