@@ -532,4 +532,20 @@
     <string name="storage_location_app">Stockage de l’app</string>
     <string name="storage_location_custom">Personnalisé</string>
     <string name="connect_recovery_secure_storage">Naviamp n&apos;a pas pu ouvrir le stockage sécurisé des identifiants de cet appareil. Déverrouillez le trousseau du système, puis réessayez.</string>
+    <string name="debug_log_title">Journal de débogage</string>
+    <string name="debug_log_enabled_hint">Enregistre plus de détails pour le dépannage. Les plantages sont toujours enregistrés.</string>
+    <string name="debug_log_summary_none">Aucun plantage enregistré.</string>
+    <string name="debug_log_summary_last">Dernière fermeture inattendue : %1$s</string>
+    <string name="debug_log_preview">Aperçu du rapport</string>
+    <string name="debug_log_clear">Effacer le journal</string>
+    <string name="debug_log_clear_confirm">Supprimer de cet appareil le journal de débogage et le dernier rapport de plantage ?</string>
+    <string name="debug_report_title">Rapport de débogage</string>
+    <string name="debug_report_copy">Copier</string>
+    <string name="debug_report_share">Partager</string>
+    <string name="debug_report_save">Enregistrer</string>
+    <string name="debug_report_copied">Rapport copié</string>
+    <string name="debug_report_privacy_note">Vérifiez avant l’envoi. Les adresses de serveur, noms d’utilisateur et mots de passe ne sont jamais inclus ; les titres musicaux le sont.</string>
+    <string name="crash_notice_unexpected">Naviamp s’est fermé de manière inattendue.</string>
+    <string name="crash_notice_memory">Android a fermé Naviamp pendant son utilisation, probablement pour libérer de la mémoire.</string>
+    <string name="crash_notice_view_report">Voir le rapport</string>
 </resources>

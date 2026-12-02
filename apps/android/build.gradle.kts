@@ -289,3 +289,13 @@ tasks.register("stageReleaseApk") {
     description = "Compatibility alias for stageReleaseArtifacts (Android APK and App Bundle)."
     dependsOn("stageReleaseArtifacts")
 }
+
+// Crash-acceptance hook: only compiled in when explicitly requested; normal builds never contain it.
+if (providers.gradleProperty("naviamp.crashTestHook").orNull == "true") {
+    listOf("release", "benchmark").forEach { buildType ->
+        android.sourceSets.getByName(buildType) {
+            kotlin.directories += "src/crashTest/kotlin"
+            manifest.srcFile("src/crashTest/AndroidManifest.xml")
+        }
+    }
+}

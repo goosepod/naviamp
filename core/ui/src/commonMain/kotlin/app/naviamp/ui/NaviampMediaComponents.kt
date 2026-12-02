@@ -851,6 +851,7 @@ fun SharedMediaRow(
             size = coverArtSize,
             cornerRadius = resolvedMediaArtworkCornerRadius(mediaKind, coverArtSize, coverArtCornerRadius),
             mediaKind = mediaKind,
+            diagnosticLabel = item.title,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
@@ -956,7 +957,7 @@ fun SharedMediaGridTile(
                 .clickable(onClick = onClick)
                 .semantics { contentDescription = item.title },
         ) {
-            MultiCoverArt(colors, listOfNotNull(item.coverArtUrl).ifEmpty { item.coverArtUrls }, tileSize, cornerRadius, mediaKind = mediaKind)
+            MultiCoverArt(colors, listOfNotNull(item.coverArtUrl).ifEmpty { item.coverArtUrls }, tileSize, cornerRadius, mediaKind = mediaKind, diagnosticLabel = item.title)
             if (item.favoriteActive) {
                 Icon(
                     imageVector = NaviampTransportIcons.HeartFilled,

@@ -1285,4 +1285,20 @@
     <string name="tv_search_system_keyboard">Teclado del sistema</string>
     <string name="storage_location_app">Almacenamiento de la app</string>
     <string name="storage_location_custom">Personalizado</string>
+    <string name="debug_log_title">Registro de depuración</string>
+    <string name="debug_log_enabled_hint">Registra más detalles para solucionar problemas. Los cierres inesperados siempre se registran.</string>
+    <string name="debug_log_summary_none">No hay cierres inesperados registrados.</string>
+    <string name="debug_log_summary_last">Último cierre inesperado: %1$s</string>
+    <string name="debug_log_preview">Ver informe</string>
+    <string name="debug_log_clear">Borrar registro</string>
+    <string name="debug_log_clear_confirm">¿Eliminar de este dispositivo el registro de depuración y el último informe de cierre?</string>
+    <string name="debug_report_title">Informe de depuración</string>
+    <string name="debug_report_copy">Copiar</string>
+    <string name="debug_report_share">Compartir</string>
+    <string name="debug_report_save">Guardar</string>
+    <string name="debug_report_copied">Informe copiado</string>
+    <string name="debug_report_privacy_note">Revísalo antes de enviarlo. Nunca incluye direcciones de servidor, nombres de usuario ni contraseñas; sí incluye títulos de música.</string>
+    <string name="crash_notice_unexpected">Naviamp se cerró inesperadamente.</string>
+    <string name="crash_notice_memory">Android cerró Naviamp mientras se usaba, probablemente para liberar memoria.</string>
+    <string name="crash_notice_view_report">Ver informe</string>
 </resources>

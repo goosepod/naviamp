@@ -532,4 +532,20 @@
     <string name="storage_location_app">App-opslag</string>
     <string name="storage_location_custom">Aangepast</string>
     <string name="connect_recovery_secure_storage">Naviamp kon de beveiligde opslag voor inloggegevens van dit apparaat niet openen. Ontgrendel de sleutelbos van het systeem en probeer het opnieuw.</string>
+    <string name="debug_log_title">Foutopsporingslogboek</string>
+    <string name="debug_log_enabled_hint">Legt meer details vast voor probleemoplossing. Crashes worden altijd vastgelegd.</string>
+    <string name="debug_log_summary_none">Geen crashes vastgelegd.</string>
+    <string name="debug_log_summary_last">Laatst onverwacht gesloten: %1$s</string>
+    <string name="debug_log_preview">Rapport bekijken</string>
+    <string name="debug_log_clear">Logboek wissen</string>
+    <string name="debug_log_clear_confirm">Het foutopsporingslogboek en het laatste crashrapport van dit apparaat verwijderen?</string>
+    <string name="debug_report_title">Foutopsporingsrapport</string>
+    <string name="debug_report_copy">Kopiëren</string>
+    <string name="debug_report_share">Delen</string>
+    <string name="debug_report_save">Opslaan</string>
+    <string name="debug_report_copied">Rapport gekopieerd</string>
+    <string name="debug_report_privacy_note">Controleer voor het versturen. Serveradressen, gebruikersnamen en wachtwoorden worden nooit opgenomen; muziektitels wel.</string>
+    <string name="crash_notice_unexpected">Naviamp is onverwacht gesloten.</string>
+    <string name="crash_notice_memory">Android heeft Naviamp tijdens gebruik gesloten, waarschijnlijk om geheugen vrij te maken.</string>
+    <string name="crash_notice_view_report">Rapport bekijken</string>
 </resources>

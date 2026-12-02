@@ -5,24 +5,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class NaviampChangelogTest {
-    @Test fun release2121KeepsJellyfinDevicesSignedInRestoresTranscodedPlaybackAndThanksTheReporter() {
+    @Test fun release2122AddsShareableCrashReportsAndKeepsThemPrivate() {
         val about = NaviampAboutUi()
-        assertEquals("v2.12.1", about.version)
-        assertEquals("66", about.buildNumber)
-        assertEquals(listOf("Bug fixes", "Upgrade notes", "Known issues", "Thanks"),
-            about.changelog.map { it.title })
+        assertEquals("v2.12.2", about.version)
+        assertEquals("67", about.buildNumber)
+        assertEquals(listOf("Improvements", "Upgrade notes", "Known issues"), about.changelog.map { it.title })
         val sections = about.changelog.associate { it.title to it.entries }
-        val fixes = sections.getValue("Bug fixes")
-        assertEquals(2, fixes.size)
-        assertTrue(fixes[0].contains("second device") && fixes[0].contains("no longer signs out the first"))
-        assertTrue(fixes[1].contains("Jellyfin 12") && fixes[1].contains("transcoded") && fixes[1].contains("Invalid token"))
+        val improvements = sections.getValue("Improvements")
+        assertEquals(3, improvements.size)
+        assertTrue(improvements[0].contains("closes unexpectedly") && improvements[0].contains("crash report"))
+        assertTrue(improvements[1].contains("Settings → Debugging") && improvements[1].contains("Share"))
+        assertTrue(improvements[2].contains("Debug logging") && improvements[2].contains("server addresses"))
         val upgrade = sections.getValue("Upgrade notes")
-        assertTrue(upgrade[0].contains("still signed in keep working"))
-        assertTrue(upgrade[1].contains("enter your password") && upgrade[1].contains("do not need to add the connection again"))
-        assertTrue(sections.getValue("Known issues").first().contains("physical CarPlay or Apple TV hardware"))
-        val thanks = sections.getValue("Thanks").single()
-        assertTrue(thanks.startsWith("tobycell12-beep") && thanks.contains("first-time contributor"))
+        assertTrue(upgrade.any { it.contains("nothing is sent automatically") })
+        val known = sections.getValue("Known issues")
+        assertTrue(known.first().contains("Library → Albums") && known.first().contains("crash report"))
+        assertTrue(known.any { it.contains("physical CarPlay or Apple TV hardware") })
         val entries = about.changelog.flatMap { it.entries }
-        assertTrue(entries.none { it.contains("http") || it.contains("@") || it.contains("#") || it.contains("Aurral 3.x") })
+        assertTrue(entries.none { it.contains("http") || it.contains("@") || it.contains("#") })
     }
 }

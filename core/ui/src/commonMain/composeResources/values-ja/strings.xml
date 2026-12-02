@@ -532,4 +532,20 @@
     <string name="storage_location_app">アプリのストレージ</string>
     <string name="storage_location_custom">カスタム</string>
     <string name="connect_recovery_secure_storage">Naviamp はこのデバイスの安全な資格情報ストレージを開けませんでした。システムのキーリングのロックを解除してから、もう一度お試しください。</string>
+    <string name="debug_log_title">デバッグログ</string>
+    <string name="debug_log_enabled_hint">トラブルシューティング用に詳細を記録します。クラッシュは常に記録されます。</string>
+    <string name="debug_log_summary_none">記録されたクラッシュはありません。</string>
+    <string name="debug_log_summary_last">最後の予期しない終了: %1$s</string>
+    <string name="debug_log_preview">レポートをプレビュー</string>
+    <string name="debug_log_clear">ログを消去</string>
+    <string name="debug_log_clear_confirm">このデバイスからデバッグログと最後のクラッシュレポートを削除しますか？</string>
+    <string name="debug_report_title">デバッグレポート</string>
+    <string name="debug_report_copy">コピー</string>
+    <string name="debug_report_share">共有</string>
+    <string name="debug_report_save">保存</string>
+    <string name="debug_report_copied">レポートをコピーしました</string>
+    <string name="debug_report_privacy_note">送信前に確認してください。サーバーのアドレス、ユーザー名、パスワードは含まれません。曲名などは含まれます。</string>
+    <string name="crash_notice_unexpected">Naviamp が予期せず終了しました。</string>
+    <string name="crash_notice_memory">使用中に Android が Naviamp を終了しました。メモリを確保するためと思われます。</string>
+    <string name="crash_notice_view_report">レポートを表示</string>
 </resources>

@@ -1310,4 +1310,20 @@
     <string name="tv_search_system_keyboard">System keyboard</string>
     <string name="storage_location_app">App storage</string>
     <string name="storage_location_custom">Custom</string>
+    <string name="debug_log_title">Debug log</string>
+    <string name="debug_log_enabled_hint">Records more detail for troubleshooting. Crashes are always recorded.</string>
+    <string name="debug_log_summary_none">No crashes recorded.</string>
+    <string name="debug_log_summary_last">Last unexpected close: %1$s</string>
+    <string name="debug_log_preview">Preview report</string>
+    <string name="debug_log_clear">Clear log</string>
+    <string name="debug_log_clear_confirm">Delete the debug log and the last crash report from this device?</string>
+    <string name="debug_report_title">Debug report</string>
+    <string name="debug_report_copy">Copy</string>
+    <string name="debug_report_share">Share</string>
+    <string name="debug_report_save">Save</string>
+    <string name="debug_report_copied">Report copied</string>
+    <string name="debug_report_privacy_note">Review before sending. Server addresses, usernames and passwords are never included; music titles are.</string>
+    <string name="crash_notice_unexpected">Naviamp closed unexpectedly.</string>
+    <string name="crash_notice_memory">Android closed Naviamp while it was in use, likely to free memory.</string>
+    <string name="crash_notice_view_report">View report</string>
 </resources>

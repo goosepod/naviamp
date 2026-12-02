@@ -141,6 +141,8 @@ fun createNaviampCoreActions(
             onClearLibrary = { send(NaviampCoreCommand.Settings.ClearLibrary) },
             onRefreshLibrary = { send(NaviampCoreCommand.Settings.RefreshLibrary) },
             onResetDatabase = { send(NaviampCoreCommand.Settings.ResetDatabase) },
+            onOpenDebugReport = { send(NaviampCoreCommand.Diagnostics.OpenReport) },
+            onClearDebugLog = { send(NaviampCoreCommand.Diagnostics.ClearLog) },
         ),
         searchActions = NaviampSearchActions(
             onQueryChanged = { send(NaviampCoreCommand.Search.ChangeQuery(it)) },

@@ -532,4 +532,20 @@
     <string name="storage_location_app">应用存储</string>
     <string name="storage_location_custom">自定义</string>
     <string name="connect_recovery_secure_storage">Naviamp 无法打开此设备的安全凭据存储。请解锁系统密钥环，然后重试。</string>
+    <string name="debug_log_title">调试日志</string>
+    <string name="debug_log_enabled_hint">记录更多细节以便排查问题。崩溃始终会被记录。</string>
+    <string name="debug_log_summary_none">未记录到崩溃。</string>
+    <string name="debug_log_summary_last">上次意外关闭：%1$s</string>
+    <string name="debug_log_preview">预览报告</string>
+    <string name="debug_log_clear">清除日志</string>
+    <string name="debug_log_clear_confirm">要从此设备删除调试日志和上次崩溃报告吗？</string>
+    <string name="debug_report_title">调试报告</string>
+    <string name="debug_report_copy">复制</string>
+    <string name="debug_report_share">分享</string>
+    <string name="debug_report_save">保存</string>
+    <string name="debug_report_copied">报告已复制</string>
+    <string name="debug_report_privacy_note">发送前请检查。报告从不包含服务器地址、用户名和密码；会包含音乐名称。</string>
+    <string name="crash_notice_unexpected">Naviamp 意外关闭。</string>
+    <string name="crash_notice_memory">Android 在使用期间关闭了 Naviamp，可能是为了释放内存。</string>
+    <string name="crash_notice_view_report">查看报告</string>
 </resources>

@@ -54,6 +54,22 @@ class SettingsSyncMappingTest {
         assertEquals(34, older.volumePercent, "Older exports never override this device's volume")
     }
 
+    @Test fun importLeavesLocalDebugLoggingOffWhenTheSenderHasItOn() {
+        val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(playback = PlaybackSettings(debugLoggingEnabled = true)), 1L, "sender")
+        val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+            RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository(),
+            localPlayback = PlaybackSettings(debugLoggingEnabled = false)).playbackSettings
+        assertFalse(applied.debugLoggingEnabled)
+    }
+
+    @Test fun importLeavesLocalDebugLoggingOnWhenTheSenderHasItOff() {
+        val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(playback = PlaybackSettings(debugLoggingEnabled = false)), 1L, "sender")
+        val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+            RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository(),
+            localPlayback = PlaybackSettings(debugLoggingEnabled = true)).playbackSettings
+        assertTrue(applied.debugLoggingEnabled)
+    }
+
     @Test fun artworkFillAndCornersAreIndependentPortablePreferences() {
         for (square in listOf(false, true)) for (fill in listOf(false, true)) {
             val settings = InterfaceSettings(squareAlbumArtwork = square,
