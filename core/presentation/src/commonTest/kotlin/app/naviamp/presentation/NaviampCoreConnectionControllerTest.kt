@@ -152,15 +152,22 @@ class NaviampCoreConnectionControllerTest {
 
     @Test fun validatingASetupPasswordKeepsAnOpenEditorAndThePage() = kotlinx.coroutines.test.runTest {
         var homeRequests = 0
-        val fixture = fixture(onUserConnected = { homeRequests++ })
+        var playbackRestores = 0
+        var backgroundRefreshes = 0
+        val fixture = fixture(onUserConnected = { homeRequests++ }, onConnected = { playbackRestores++ },
+            onReconnected = { backgroundRefreshes++ })
         fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
         homeRequests = 0
+        playbackRestores = 0
         fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
         fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
         val form = fixture.store.state.value.shell.connectionSettings.connection.form
         fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Unsaved")))
 
         assertTrue(fixture.controller.updateProvisioningCredential("source-1", "replacement"))
+
+        assertEquals(0, playbackRestores, "Validation must not restore the saved playback session over the live queue")
+        assertEquals(1, backgroundRefreshes)
 
         val connection = fixture.store.state.value.shell.connectionSettings.connection
         assertTrue(connection.connected)

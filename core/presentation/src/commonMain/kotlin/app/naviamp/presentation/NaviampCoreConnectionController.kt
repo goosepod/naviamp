@@ -558,7 +558,8 @@ class NaviampCoreConnectionController(
             return try {
                 runConnect(request, trigger, preserveExistingSession = true, userInitiated = false,
                     forceSourceRefresh, onPreservedFailure, commitIf, preserveEditor = true,
-                    onSessionConnected = if (preserveExistingSession) onSessionConnected else onReconnected, automatic)
+                    // Refresh like a background reconnect; never restore the saved playback session over the live queue.
+                    onSessionConnected = onReconnected, automatic)
             } finally {
                 editorGuardedReconnects--
             }
