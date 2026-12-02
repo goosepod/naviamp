@@ -22,7 +22,10 @@ object NaviampLog {
     private val buffer = NaviampLogBuffer()
 
     @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-    private val fatalCaptured = kotlin.concurrent.atomics.AtomicBoolean(false)
+    private val captureInProgress = kotlin.concurrent.atomics.AtomicBoolean(false)
+
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private val capturedThisProcess = kotlin.concurrent.atomics.AtomicBoolean(false)
 
     @Volatile
     private var store: NaviampLogFileStore? = null
@@ -93,10 +96,11 @@ object NaviampLog {
      */
     @OptIn(ExperimentalUuidApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
     fun captureFatal(throwable: Throwable, pid: Int, epochMillis: Long) {
+        // Overlapping fatal exceptions on different threads: only one writes at a time; a later,
+        // non-overlapping one replaces the report (it is the one that ended the process).
+        if (!captureInProgress.compareAndSet(false, true)) return
         try {
             val target = store ?: return
-            // Concurrent fatal exceptions on different threads: the first one owns the report.
-            if (!fatalCaptured.compareAndSet(false, true)) return
             val report = buildNaviampCrashReport(
                 header = crashHeader,
                 throwable = throwable,
@@ -106,9 +110,25 @@ object NaviampLog {
                 epochMillis = epochMillis,
             )
             target.replaceAtomically(NaviampLogFiles.Crash, report)
+            capturedThisProcess.store(true)
         } catch (_: Throwable) {
             // Capture is best effort; the platform hook always hands the crash on afterwards.
+        } finally {
+            captureInProgress.store(false)
         }
+        // Keep the exception in the ordinary log too, in case the process survives it.
+        log(NaviampDiagnosticEvent("app.uncaught", NaviampLogLevel.Error, throwable = throwable))
+    }
+
+    /**
+     * The host ended normally. A crash file captured in this process came from an exception the
+     * process survived (for example on a Desktop UI thread), so it is not an unexpected close; it
+     * stays in the ordinary log. A crash file from an earlier process is left alone.
+     */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    fun recordCleanExit() {
+        if (!capturedThisProcess.load()) return
+        runCatching { store?.delete(NaviampLogFiles.Crash) }
     }
 
     @OptIn(ExperimentalTime::class)
@@ -116,7 +136,8 @@ object NaviampLog {
 
     @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
     fun resetForTest() {
-        fatalCaptured.store(false)
+        captureInProgress.store(false)
+        capturedThisProcess.store(false)
         store = null
         writer = null
         debugEnabled = false

@@ -101,6 +101,8 @@ fun main() {
             }
         }
     }
+    // Native boundary: the window loop returned normally, so the JVM is exiting cleanly.
+    app.naviamp.domain.diagnostics.NaviampLog.recordCleanExit()
 }
 
 private fun DesktopWindowGeometry.windowPosition(): WindowPosition =

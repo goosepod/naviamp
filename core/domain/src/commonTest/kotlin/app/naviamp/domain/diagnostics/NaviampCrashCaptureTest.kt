@@ -105,14 +105,52 @@ class NaviampCrashCaptureRobustnessTest {
     fun cleanUp() = NaviampLog.resetForTest()
 
     @Test
-    fun onlyTheFirstFatalExceptionInAProcessIsWritten() = kotlinx.coroutines.test.runTest {
+    fun aCaptureThatOverlapsAnotherIsSkipped() = kotlinx.coroutines.test.runTest {
+        NaviampLog.resetForTest()
+        var nested = true
+        val store = object : NaviampLogFileStore by FakeNaviampLogFileStore() {
+            var replaces = 0
+            override fun replaceAtomically(name: String, text: String) {
+                replaces++
+                // A second thread's fatal exception arriving while the first is being written.
+                if (nested) { nested = false; NaviampLog.captureFatal(IllegalArgumentException(), pid = 1, epochMillis = 1) }
+            }
+        }
+        NaviampLog.install(store, backgroundScope, NaviampReportContext(appVersion = "1", appBuild = "1"))
+        NaviampLog.captureFatal(IllegalStateException(), pid = 1, epochMillis = 0)
+        assertEquals(1, store.replaces)
+    }
+
+    @Test
+    fun aLaterFatalExceptionReplacesAnEarlierOne() = kotlinx.coroutines.test.runTest {
         NaviampLog.resetForTest()
         val store = FakeNaviampLogFileStore()
         NaviampLog.install(store, backgroundScope, NaviampReportContext(appVersion = "1", appBuild = "1"))
         NaviampLog.captureFatal(IllegalStateException(), pid = 1, epochMillis = 0)
         NaviampLog.captureFatal(IllegalArgumentException(), pid = 1, epochMillis = 1)
-        assertEquals(1, store.calls.count { it == "replace:${NaviampLogFiles.Crash}" })
-        assertTrue(store.files.getValue(NaviampLogFiles.Crash).lineSequence().first().contains("IllegalStateException"))
+        assertTrue(store.files.getValue(NaviampLogFiles.Crash).lineSequence().first().contains("IllegalArgumentException"))
+    }
+
+    @Test
+    fun cleanExitRemovesACrashCapturedInThisProcessButKeepsItInTheLog() = kotlinx.coroutines.test.runTest {
+        NaviampLog.resetForTest()
+        val store = FakeNaviampLogFileStore()
+        NaviampLog.install(store, backgroundScope, NaviampReportContext(appVersion = "1", appBuild = "1"))
+        NaviampLog.captureFatal(IllegalStateException(), pid = 1, epochMillis = 0)
+        NaviampLog.recordCleanExit()
+        assertTrue(NaviampLogFiles.Crash !in store.files)
+        assertTrue(NaviampLog.ringText().contains("app.uncaught"), NaviampLog.ringText())
+        assertTrue(NaviampLog.ringText().contains("IllegalStateException"))
+    }
+
+    @Test
+    fun cleanExitKeepsACrashFileFromAnEarlierProcess() = kotlinx.coroutines.test.runTest {
+        NaviampLog.resetForTest()
+        val store = FakeNaviampLogFileStore()
+        store.files[NaviampLogFiles.Crash] = "NAVIAMP-CRASH id=old pid=1 at=2027-01-15T08:00:00Z type=x\n"
+        NaviampLog.install(store, backgroundScope, NaviampReportContext(appVersion = "1", appBuild = "1"))
+        NaviampLog.recordCleanExit()
+        assertTrue(NaviampLogFiles.Crash in store.files)
     }
 
     @Test
