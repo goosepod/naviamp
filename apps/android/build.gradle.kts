@@ -294,7 +294,7 @@ tasks.register("stageReleaseApk") {
 if (providers.gradleProperty("naviamp.crashTestHook").orNull == "true") {
     listOf("release", "benchmark").forEach { buildType ->
         android.sourceSets.getByName(buildType) {
-            java.srcDir("src/crashTest/kotlin")
+            kotlin.directories += "src/crashTest/kotlin"
             manifest.srcFile("src/crashTest/AndroidManifest.xml")
         }
     }
