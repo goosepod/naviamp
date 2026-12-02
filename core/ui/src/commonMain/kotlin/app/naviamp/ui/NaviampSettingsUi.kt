@@ -308,6 +308,9 @@ fun NaviampSharedSettingsContent(
     downloadBytes: Long = 0L,
     showQueueBehavior: Boolean = true,
     showDebugLogging: Boolean = true,
+    debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
+    onOpenDebugReport: (() -> Unit)? = null,
+    onClearDebugLog: (() -> Unit)? = null,
     showSoftwareVolumePreference: Boolean = true,
     showTooltipPreference: Boolean = false,
     desktopShortcutPlatform: DesktopShortcutPlatform? = null,
@@ -489,6 +492,10 @@ fun NaviampSharedSettingsContent(
                             playbackSettings = playbackSettings,
                             onPlaybackSettingsChanged = onPlaybackSettingsChanged,
                         )
+                        NaviampDebugLoggingHint(colors)
+                    }
+                    if (onOpenDebugReport != null && onClearDebugLog != null) {
+                        NaviampDebugLogSettingsSection(colors, debugLog, onOpenDebugReport, onClearDebugLog)
                     }
                     NaviampDiagnosticsSettingsSection(
                         colors = colors,

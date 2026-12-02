@@ -532,4 +532,20 @@
     <string name="storage_location_app">Penyimpanan aplikasi</string>
     <string name="storage_location_custom">Kustom</string>
     <string name="connect_recovery_secure_storage">Naviamp tidak dapat membuka penyimpanan kredensial aman perangkat ini. Buka kunci keyring sistem, lalu coba lagi.</string>
+    <string name="debug_log_title">Log debug</string>
+    <string name="debug_log_enabled_hint">Mencatat lebih banyak detail untuk pemecahan masalah. Crash selalu dicatat.</string>
+    <string name="debug_log_summary_none">Tidak ada crash yang tercatat.</string>
+    <string name="debug_log_summary_last">Terakhir tertutup tiba-tiba: %1$s</string>
+    <string name="debug_log_preview">Pratinjau laporan</string>
+    <string name="debug_log_clear">Hapus log</string>
+    <string name="debug_log_clear_confirm">Hapus log debug dan laporan crash terakhir dari perangkat ini?</string>
+    <string name="debug_report_title">Laporan debug</string>
+    <string name="debug_report_copy">Salin</string>
+    <string name="debug_report_share">Bagikan</string>
+    <string name="debug_report_save">Simpan</string>
+    <string name="debug_report_copied">Laporan disalin</string>
+    <string name="debug_report_privacy_note">Periksa sebelum mengirim. Alamat server, nama pengguna, dan kata sandi tidak pernah disertakan; judul musik disertakan.</string>
+    <string name="crash_notice_unexpected">Naviamp tertutup secara tiba-tiba.</string>
+    <string name="crash_notice_memory">Android menutup Naviamp saat sedang digunakan, kemungkinan untuk membebaskan memori.</string>
+    <string name="crash_notice_view_report">Lihat laporan</string>
 </resources>

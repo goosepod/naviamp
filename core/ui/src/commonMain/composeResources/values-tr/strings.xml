@@ -532,4 +532,20 @@
     <string name="storage_location_app">Uygulama depolama alanı</string>
     <string name="storage_location_custom">Özel</string>
     <string name="connect_recovery_secure_storage">Naviamp bu cihazın güvenli kimlik bilgisi deposunu açamadı. Sistem anahtarlığının kilidini açın ve yeniden deneyin.</string>
+    <string name="debug_log_title">Hata ayıklama günlüğü</string>
+    <string name="debug_log_enabled_hint">Sorun giderme için daha fazla ayrıntı kaydeder. Çökmeler her zaman kaydedilir.</string>
+    <string name="debug_log_summary_none">Kaydedilmiş çökme yok.</string>
+    <string name="debug_log_summary_last">Son beklenmedik kapanma: %1$s</string>
+    <string name="debug_log_preview">Raporu önizle</string>
+    <string name="debug_log_clear">Günlüğü temizle</string>
+    <string name="debug_log_clear_confirm">Hata ayıklama günlüğü ve son çökme raporu bu cihazdan silinsin mi?</string>
+    <string name="debug_report_title">Hata ayıklama raporu</string>
+    <string name="debug_report_copy">Kopyala</string>
+    <string name="debug_report_share">Paylaş</string>
+    <string name="debug_report_save">Kaydet</string>
+    <string name="debug_report_copied">Rapor kopyalandı</string>
+    <string name="debug_report_privacy_note">Göndermeden önce gözden geçirin. Sunucu adresleri, kullanıcı adları ve parolalar asla dahil edilmez; müzik adları dahil edilir.</string>
+    <string name="crash_notice_unexpected">Naviamp beklenmedik şekilde kapandı.</string>
+    <string name="crash_notice_memory">Android, Naviamp kullanılırken muhtemelen bellek boşaltmak için uygulamayı kapattı.</string>
+    <string name="crash_notice_view_report">Raporu görüntüle</string>
 </resources>

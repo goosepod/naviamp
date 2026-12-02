@@ -671,6 +671,7 @@ internal fun ConnectedContent(
                 maintenanceActions = maintenanceActions,
                 connect = uiState.connect,
                 connectActions = actions.connectActions,
+                debugLog = uiState.debugLog,
             )
         }
         else -> when (selectedRoute) {
@@ -1073,6 +1074,7 @@ fun NaviampSettingsContent(
     maintenanceActions: NaviampSettingsMaintenanceActions,
     connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     connectActions: NaviampConnectSettingsActions? = null,
+    debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
 ) {
     val connection = connectionSettings.connection
     NaviampSharedSettingsContent(
@@ -1147,6 +1149,9 @@ fun NaviampSettingsContent(
         onRefreshLibrary = maintenanceActions.onRefreshLibrary,
         onResetDatabase = maintenanceActions.onResetDatabase,
         onOpenStatsForNerds = maintenanceActions.onOpenStatsForNerds,
+        debugLog = debugLog,
+        onOpenDebugReport = maintenanceActions.onOpenDebugReport,
+        onClearDebugLog = maintenanceActions.onClearDebugLog,
         showSoftwareVolumePreference = playback.softwareVolumeControlAvailable,
         showTooltipPreference = playback.hoverTooltipsAvailable,
         desktopShortcutPlatform = desktopShortcutPlatform,

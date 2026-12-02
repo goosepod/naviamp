@@ -532,4 +532,20 @@
     <string name="storage_location_app">Хранилище приложения</string>
     <string name="storage_location_custom">Пользовательское</string>
     <string name="connect_recovery_secure_storage">Naviamp не удалось открыть защищённое хранилище учётных данных этого устройства. Разблокируйте системную связку ключей и повторите попытку.</string>
+    <string name="debug_log_title">Журнал отладки</string>
+    <string name="debug_log_enabled_hint">Записывает больше подробностей для устранения неполадок. Сбои записываются всегда.</string>
+    <string name="debug_log_summary_none">Сбоев не зафиксировано.</string>
+    <string name="debug_log_summary_last">Последнее неожиданное закрытие: %1$s</string>
+    <string name="debug_log_preview">Просмотреть отчёт</string>
+    <string name="debug_log_clear">Очистить журнал</string>
+    <string name="debug_log_clear_confirm">Удалить с этого устройства журнал отладки и последний отчёт о сбое?</string>
+    <string name="debug_report_title">Отчёт отладки</string>
+    <string name="debug_report_copy">Копировать</string>
+    <string name="debug_report_share">Поделиться</string>
+    <string name="debug_report_save">Сохранить</string>
+    <string name="debug_report_copied">Отчёт скопирован</string>
+    <string name="debug_report_privacy_note">Проверьте перед отправкой. Адреса серверов, имена пользователей и пароли никогда не включаются; названия музыки включаются.</string>
+    <string name="crash_notice_unexpected">Naviamp неожиданно закрылся.</string>
+    <string name="crash_notice_memory">Android закрыл Naviamp во время использования, вероятно, чтобы освободить память.</string>
+    <string name="crash_notice_view_report">Просмотреть отчёт</string>
 </resources>
