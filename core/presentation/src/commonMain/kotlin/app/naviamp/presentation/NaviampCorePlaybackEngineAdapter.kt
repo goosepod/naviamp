@@ -157,7 +157,7 @@ class NaviampCorePlaybackEngineAdapter(
     private var prefetchGeneration = 0L
     private var generation = 0L
     private var preparedForGeneration = -1L
-    private var observedTransitionSettings: PlaybackTransitionSettings? = null
+    private var observedPreparedNextSettings: PreparedNextSettings? = null
     private var playbackState: PlaybackState = PlaybackState.Stopped
     private var resumePositionSeconds: Double? = null
     // Restored metadata and interrupted preview preparation have no runnable native stream yet.
@@ -543,7 +543,7 @@ class NaviampCorePlaybackEngineAdapter(
                 ?.setNetworkCertificateVerification(
                     enabled = externalStreamUrl != null || verifyProviderNetworkCertificates(),
                 )
-            observedTransitionSettings = transitionSettings.transitionSettings()
+            observedPreparedNextSettings = preparedNextSettings()
             (engine as? DownloadFallbackAwarePlaybackEngine)?.setDownloadFallbackListener(
                 audioSource?.fallbackLocalAudio?.let { fallback ->
                     {
@@ -646,7 +646,7 @@ class NaviampCorePlaybackEngineAdapter(
                         val currentPlaybackSettings = effectivePlaybackSettingsForTrack(queue.currentIndex)
                         val currentTransitionSettings = effectivePlaybackSettingsForTransition()
                         applyProfileEngineSettings(currentPlaybackSettings, currentTransitionSettings)
-                        invalidatePreparedNextWhenTransitionSettingsChange(currentTransitionSettings)
+                        invalidatePreparedNextWhenSettingsChange(preparedNextSettings())
                         if (playbackState == PlaybackState.Playing || playbackState == PlaybackState.Paused) {
                             timelineProgress.positionSeconds?.takeIf { it.isFinite() && it >= 0.0 }
                                 ?.let { resumePositionSeconds = it }
@@ -777,16 +777,28 @@ class NaviampCorePlaybackEngineAdapter(
         ).shouldPrepare
     }
 
-    override fun globalTransitionSettingsChanged(global: PlaybackSettings) {
-        invalidatePreparedNextWhenTransitionSettingsChange(effectivePlaybackSettingsForTransition(global))
+    override fun globalPreparedNextSettingsChanged(global: PlaybackSettings) {
+        invalidatePreparedNextWhenSettingsChange(preparedNextSettings(global))
     }
 
-    private fun invalidatePreparedNextWhenTransitionSettingsChange(settings: PlaybackSettings) {
-        val current = settings.transitionSettings()
-        val previous = observedTransitionSettings
-        observedTransitionSettings = current
+    private fun invalidatePreparedNextWhenSettingsChange(current: PreparedNextSettings) {
+        val previous = observedPreparedNextSettings
+        observedPreparedNextSettings = current
         if (previous == null || previous == current) return
         schedulePreparedNextInvalidation()
+    }
+
+    /** What a prepared next stream captures: its transition and its own resolved ReplayGain. */
+    private fun preparedNextSettings(global: PlaybackSettings = settings()): PreparedNextSettings {
+        val transition = effectivePlaybackSettingsForTransition(global)
+        val next = queue.nextIndex(repeatMode, repeatTrack = true)
+            ?.let { effectivePlaybackSettingsForTrack(it, global) }
+        return PreparedNextSettings(
+            gaplessEnabled = transition.gaplessEnabled,
+            crossfadeDurationSeconds = transition.crossfadeDurationSeconds,
+            replayGainMode = next?.replayGainMode,
+            replayGainPreampDb = next?.replayGainPreampDb,
+        )
     }
 
     private suspend fun prepareNext(
@@ -886,14 +898,19 @@ class NaviampCorePlaybackEngineAdapter(
 
 private const val CoreGaplessPrepareWindowSeconds = 8.0
 
-private data class PlaybackTransitionSettings(
+private data class PreparedNextSettings(
     val gaplessEnabled: Boolean,
     val crossfadeDurationSeconds: Int,
+    val replayGainMode: app.naviamp.domain.playback.ReplayGainMode?,
+    val replayGainPreampDb: Float?,
 )
 
-private fun PlaybackSettings.transitionSettings() = PlaybackTransitionSettings(
-    gaplessEnabled = gaplessEnabled,
-    crossfadeDurationSeconds = crossfadeDurationSeconds,
+private fun PlaybackSettings.preparedNextInputs() = listOf(
+    gaplessEnabled,
+    crossfadeDurationSeconds,
+    replayGainMode,
+    replayGainPreampDb,
+    albumDefaults,
 )
 
 /** Engine values for the active queue position after its playback profile overrides global settings. */
@@ -907,10 +924,10 @@ interface NaviampCoreActivePlaybackProfile {
     fun resolve(global: PlaybackSettings): NaviampCoreActiveEngineSettings
 
     /**
-     * Global transition settings changed. The owner of next-track preparation decides whether the
-     * prepared transition is still valid under the queue's profile, and re-prepares it if not.
+     * Global transition or ReplayGain settings changed. The owner of next-track preparation decides
+     * whether the prepared stream is still valid under the queue's profile, and re-prepares it if not.
      */
-    fun globalTransitionSettingsChanged(global: PlaybackSettings)
+    fun globalPreparedNextSettingsChanged(global: PlaybackSettings)
 }
 
 /** Shared playback-settings owner and complete engine application policy. */
@@ -937,14 +954,14 @@ class NaviampCorePlaybackEngineSettings(
     override fun apply(settings: PlaybackSettings, redownload: Boolean): PlaybackSettings {
         val normalized = settings.normalized()
         val effective = normalized.effectiveForEngine(engine)
-        val transitionChanged = current.effectiveForEngine(engine).transitionSettings() != effective.transitionSettings() ||
-            current.albumDefaults != normalized.albumDefaults
+        // A prepared next stream keeps the transition and ReplayGain it was created with.
+        val preparedNextChanged = current.effectiveForEngine(engine).preparedNextInputs() != effective.preparedNextInputs()
         persist(normalized)
         current = normalized
-        if (transitionChanged) {
+        if (preparedNextChanged) {
             // Clearing the engine behind the adapter's back left its preparation bookkeeping saying
             // "already prepared", so nothing prepared the next track again (#665).
-            activeProfile?.globalTransitionSettingsChanged(current)
+            activeProfile?.globalPreparedNextSettingsChanged(current)
                 ?: (engine as? QueueAwarePlaybackEngine)?.clearPreparedNext()
         }
         applyToEngine(effective)

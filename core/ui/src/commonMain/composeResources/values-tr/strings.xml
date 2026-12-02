@@ -1491,6 +1491,8 @@
     <string name="diagnostics_transition_override">Geçiş geçersiz kılma</string>
     <string name="diagnostics_replay_gain_override">ReplayGain geçersiz kılma</string>
     <string name="diagnostics_resolved_replay_gain">Uygulanan ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain kaynağı</string>
+    <string name="diagnostics_shuffled_group">Karıştırılmış grup</string>
     <string name="diagnostics_next_transition_source">Sonraki geçiş kaynağı</string>
     <string name="diagnostics_next_transition">Sonraki geçiş</string>
     <string name="diagnostics_no_next_track">Sonraki parça yok</string>

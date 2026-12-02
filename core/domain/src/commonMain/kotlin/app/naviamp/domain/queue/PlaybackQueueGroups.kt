@@ -34,16 +34,19 @@ data class PlaybackQueueGroup(
     operator fun contains(index: Int): Boolean = index in startIndex until endIndexExclusive
 }
 
-fun PlaybackQueue.normalizedGroups(): List<PlaybackQueueGroup> =
-    groups.mapNotNull { it.normalized(tracks.size) }
-        .sortedBy(PlaybackQueueGroup::startIndex)
-        .fold(emptyList()) { accepted, group ->
-            if (accepted.lastOrNull()?.endIndexExclusive?.let { it > group.startIndex } == true) accepted
-            else accepted + group
-        }
+fun PlaybackQueue.normalizedGroups(): List<PlaybackQueueGroup> = sortedGroups
 
-fun PlaybackQueue.groupAt(index: Int = currentIndex): PlaybackQueueGroup? =
-    normalizedGroups().firstOrNull { index in it }
+fun PlaybackQueue.groupAt(index: Int = currentIndex): PlaybackQueueGroup? {
+    val groups = sortedGroups
+    val candidate = groups.binarySearch { group ->
+        when {
+            index < group.startIndex -> 1
+            index >= group.endIndexExclusive -> -1
+            else -> 0
+        }
+    }
+    return groups.getOrNull(candidate)
+}
 
 fun PlaybackQueue.groupForTransition(
     fromIndex: Int = currentIndex,

@@ -1517,6 +1517,8 @@
     <string name="diagnostics_transition_override">Перевизначення переходу</string>
     <string name="diagnostics_replay_gain_override">Перевизначення ReplayGain</string>
     <string name="diagnostics_resolved_replay_gain">Підсумковий ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">Джерело ReplayGain</string>
+    <string name="diagnostics_shuffled_group">Перемішана група</string>
     <string name="diagnostics_next_transition_source">Джерело наступного переходу</string>
     <string name="diagnostics_next_transition">Наступний перехід</string>
     <string name="diagnostics_no_next_track">Немає наступного треку</string>

@@ -1543,6 +1543,8 @@
     <string name="diagnostics_transition_override">تجاوز الانتقال</string>
     <string name="diagnostics_replay_gain_override">تجاوز ReplayGain</string>
     <string name="diagnostics_resolved_replay_gain">قيمة ReplayGain المعتمدة</string>
+    <string name="diagnostics_replay_gain_source">مصدر ReplayGain</string>
+    <string name="diagnostics_shuffled_group">مجموعة مخلوطة</string>
     <string name="diagnostics_next_transition_source">مصدر الانتقال التالي</string>
     <string name="diagnostics_next_transition">الانتقال التالي</string>
     <string name="diagnostics_no_next_track">لا يوجد مقطع تالٍ</string>

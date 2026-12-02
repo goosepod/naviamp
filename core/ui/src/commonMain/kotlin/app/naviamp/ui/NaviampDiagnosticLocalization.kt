@@ -244,6 +244,8 @@ private val CoreDiagnosticLabels: Map<String, StringResource> by lazy {
         "Transition override" to Res.string.diagnostics_transition_override,
         "ReplayGain override" to Res.string.diagnostics_replay_gain_override,
         "Resolved ReplayGain" to Res.string.diagnostics_resolved_replay_gain,
+        "ReplayGain source" to Res.string.diagnostics_replay_gain_source,
+        "Shuffled group" to Res.string.diagnostics_shuffled_group,
         "Next transition source" to Res.string.diagnostics_next_transition_source,
         "Next transition" to Res.string.diagnostics_next_transition,
         "Session load total" to Res.string.diagnostics_session_load_total,

@@ -57,6 +57,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import app.naviamp.domain.queue.groupAt
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -389,6 +391,54 @@ class NaviampCorePlaybackControllerTest {
         ))
 
         assertTrue(fixture.live.state.value.queue.groups.single().shuffled)
+    }
+
+    @Test
+    fun unshufflingAfterHandoffKeepsPlayNextOnceAndAlbumGroup() = runTest {
+        val fixture = playbackFixture(this)
+        assertTrue(fixture.controller.handoffConnectQueue(
+            NaviampConnectHandoffQueue(
+                sourceIdentity = NaviampConnectSourceIdentity("navidrome", "https://music.test", "listener"),
+                queue = NaviampConnectQueueSnapshot(
+                    occurrences = listOf(
+                        NaviampConnectQueueOccurrence("0:now", "now", "Now", "Artist"),
+                        NaviampConnectQueueOccurrence("1:priority", "priority", "Priority", "Artist"),
+                        NaviampConnectQueueOccurrence("2:three", "three", "Three", "Artist"),
+                        NaviampConnectQueueOccurrence("3:one", "one", "One", "Artist"),
+                        NaviampConnectQueueOccurrence("4:two", "two", "Two", "Artist"),
+                    ),
+                    currentIndex = 0,
+                    playNextCount = 1,
+                    groups = listOf(
+                        NaviampConnectQueueGroup(
+                            groupId = "Album:album",
+                            startIndex = 2,
+                            endIndexExclusive = 5,
+                            targetType = PlaybackProfileTargetType.Album,
+                            targetId = "album",
+                            shuffled = true,
+                        ),
+                    ),
+                ),
+                positionMillis = 0,
+                repeatMode = NaviampConnectRepeatMode.Off,
+                shuffled = true,
+                playing = false,
+            ),
+        ))
+
+        assertTrue(fixture.controller.executeConnectPlayback(
+            app.naviamp.domain.connect.NaviampConnectSetShuffle(false),
+        ))
+
+        val queue = fixture.live.state.value.queue
+        assertEquals(listOf("now", "priority", "three", "one", "two"), queue.tracks.map { it.id.value })
+        assertEquals(1, queue.playNextCount)
+        val album = assertNotNull(queue.groupAt(2))
+        assertEquals(PlaybackProfileTargetType.Album, album.target.type)
+        assertEquals(2, album.startIndex)
+        assertEquals(5, album.endIndexExclusive)
+        assertEquals(null, queue.groupAt(1), "the Play next track keeps its own context")
     }
 
     @Test

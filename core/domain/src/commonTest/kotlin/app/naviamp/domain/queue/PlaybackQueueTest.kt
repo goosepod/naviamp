@@ -259,7 +259,7 @@ class PlaybackQueueTest {
     @Test
     fun restoringUpcomingPreservesCurrentAndHistory() {
         val queue = PlaybackQueue(
-            tracks = listOf(track("1"), track("2"), track("9"), track("8")),
+            tracks = listOf(track("1"), track("2"), track("4"), track("3")),
             currentIndex = 1,
         ).restoreUpcoming(UpcomingShuffleSnapshot(listOf(track("3"), track("4"))))
 
@@ -360,7 +360,12 @@ class PlaybackQueueTest {
 
         assertEquals(2, restored.currentIndex)
         assertEquals(listOf(track("priority")), restored.playNext())
-        assertEquals((1..5).map { track(it.toString()) }, restored.contextUpNext())
+        val played = shuffled.queue.tracks.subList(1, 3)
+        assertEquals(
+            (1..5).map { track(it.toString()) }.filterNot(played::contains),
+            restored.contextUpNext(),
+            "tracks already played from the shuffled order are not queued again",
+        )
         val tailStart = restored.currentIndex + 2
         val group = assertNotNull(restored.groupAt(tailStart))
         assertEquals(album.target, group.target)
@@ -368,6 +373,32 @@ class PlaybackQueueTest {
         assertEquals(restored.tracks.size, group.endIndexExclusive)
         assertEquals(false, group.shuffled)
         assertEquals(null, restored.groupAt(tailStart - 1), "the Play next track keeps its own context")
+    }
+
+    @Test
+    fun restoreAfterAdvancingKeepsRemainingRepeatedTracksInOriginalOrder() {
+        val original = listOf("a", "b", "a", "c", "a", "d").map(::track)
+        val queue = PlaybackQueue(listOf(track("now")) + original, currentIndex = 0)
+
+        repeat(20) { seed ->
+            val shuffled = assertNotNull(
+                queue.toggleUpcomingShuffle(null, UpcomingShufflePolicy(kotlin.random.Random(seed))),
+            )
+            val advanced = shuffled.queue.next().next().next()
+            val remaining = advanced.contextUpNext()
+            val restored = assertNotNull(advanced.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+
+            val restoredTail = restored.contextUpNext()
+            assertEquals(remaining.groupingBy(Track::id).eachCount(), restoredTail.groupingBy(Track::id).eachCount())
+            assertEquals(restoredTail, original.filter(restoredTail::contains).let { candidates ->
+                // The restored tail is a subsequence of the original order.
+                val counts = restoredTail.groupingBy(Track::id).eachCount().toMutableMap()
+                candidates.filter { track ->
+                    val left = counts[track.id] ?: 0
+                    (left > 0).also { if (it) counts[track.id] = left - 1 }
+                }
+            })
+        }
     }
 
     @Test

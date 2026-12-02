@@ -1478,6 +1478,8 @@
     <string name="diagnostics_transition_override">过渡覆盖</string>
     <string name="diagnostics_replay_gain_override">ReplayGain 覆盖</string>
     <string name="diagnostics_resolved_replay_gain">生效的 ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain 来源</string>
+    <string name="diagnostics_shuffled_group">随机播放的分组</string>
     <string name="diagnostics_next_transition_source">下一过渡来源</string>
     <string name="diagnostics_next_transition">下一过渡</string>
     <string name="diagnostics_no_next_track">无下一曲目</string>

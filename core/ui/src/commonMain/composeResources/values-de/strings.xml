@@ -2183,6 +2183,8 @@
     <string name="diagnostics_transition_override">Übergang überschrieben</string>
     <string name="diagnostics_replay_gain_override">ReplayGain überschrieben</string>
     <string name="diagnostics_resolved_replay_gain">Ermittelter ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain-Quelle</string>
+    <string name="diagnostics_shuffled_group">Gemischte Gruppe</string>
     <string name="diagnostics_next_transition_source">Quelle des nächsten Übergangs</string>
     <string name="diagnostics_next_transition">Nächster Übergang</string>
     <string name="diagnostics_no_next_track">Kein nächster Titel</string>

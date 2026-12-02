@@ -1478,6 +1478,8 @@
     <string name="diagnostics_transition_override">전환 재정의</string>
     <string name="diagnostics_replay_gain_override">ReplayGain 재정의</string>
     <string name="diagnostics_resolved_replay_gain">적용된 ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain 출처</string>
+    <string name="diagnostics_shuffled_group">셔플된 그룹</string>
     <string name="diagnostics_next_transition_source">다음 전환 출처</string>
     <string name="diagnostics_next_transition">다음 전환</string>
     <string name="diagnostics_no_next_track">다음 트랙 없음</string>

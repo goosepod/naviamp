@@ -9,9 +9,42 @@ import app.naviamp.domain.playback.PlaybackTransitionMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PlaybackQueueGroupsTest {
+    @Test
+    fun groupsAreNormalizedOncePerQueue() {
+        val queue = PlaybackQueue(
+            tracks = (0 until 4).map { track(it.toString()) },
+            currentIndex = 0,
+            groups = listOf(albumGroup("a", 0, 2), albumGroup("b", 2, 4)),
+        )
+
+        assertSame(queue.normalizedGroups(), queue.normalizedGroups())
+    }
+
+    @Test
+    fun groupLookupFindsEachRunOfAManyTimesSplitQueue() {
+        val count = 2_000
+        val groups = (0 until count).map { index ->
+            albumGroup("album-${index % 7}:reordered:$index", index, index + 1)
+        }
+        // Overlapping and empty groups are dropped by normalization, as before.
+        val queue = PlaybackQueue(
+            tracks = (0 until count).map { track(it.toString()) },
+            currentIndex = 0,
+            groups = groups.asReversed() + albumGroup("overlap", 10, 12) + albumGroup("empty", 5, 5),
+        )
+
+        assertEquals(count, queue.normalizedGroups().size)
+        (0 until count).forEach { index ->
+            assertEquals("album-${index % 7}:reordered:$index", queue.groupAt(index)?.id)
+        }
+        assertNull(queue.groupAt(count))
+        assertNull(queue.groupAt(-1))
+    }
+
     @Test
     fun radioRegenerationKeepsTheGroupOnTheCurrentAndRetainedTracks() {
         // History "one", current "two", album group over one..four; Radio replaces "three", "four".

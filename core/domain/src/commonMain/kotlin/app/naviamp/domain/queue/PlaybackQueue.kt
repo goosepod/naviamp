@@ -17,6 +17,20 @@ data class PlaybackQueue(
     val current: Track?
         get() = tracks.getOrNull(currentIndex)
 
+    /**
+     * Groups sorted by start with invalid and overlapping ones dropped. Computed once per queue
+     * value, because playback progress looks groups up several times a second.
+     */
+    internal val sortedGroups: List<PlaybackQueueGroup> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val accepted = ArrayList<PlaybackQueueGroup>(groups.size)
+        groups.mapNotNull { it.normalized(tracks.size) }
+            .sortedBy(PlaybackQueueGroup::startIndex)
+            .forEach { group ->
+                if (accepted.lastOrNull()?.let { it.endIndexExclusive > group.startIndex } != true) accepted += group
+            }
+        accepted
+    }
+
     fun backTo(): List<Track> =
         if (currentIndex in tracks.indices) {
             tracks.take(currentIndex).asReversed()
@@ -327,9 +341,16 @@ data class PlaybackQueue(
             tracks = tracks.take(tailStart) + order.map(originalUpcoming::get),
             playNextCount = priorityTracks.size,
             groups = shuffledGroups,
-        ) to UpcomingShuffleSnapshot(
-            tracks = originalUpcoming,
-            groups = currentGroups.afterDroppingPrefix(tailStart, originalUpcoming.size),
+        ) to upcomingShuffleSnapshot()
+    }
+
+    /** The context tracks after the current track and Play next prefix, with their groups rebased. */
+    fun upcomingShuffleSnapshot(): UpcomingShuffleSnapshot {
+        val context = contextUpNext()
+        val tailStart = tracks.size - context.size
+        return UpcomingShuffleSnapshot(
+            tracks = context,
+            groups = normalizedGroups().afterDroppingPrefix(tailStart, context.size),
         )
     }
 
@@ -344,14 +365,26 @@ data class PlaybackQueue(
             UpcomingShuffleToggle(queue = restoreUpcoming(shuffledSnapshot), shuffledSnapshot = null)
         }
 
-    /** Puts the snapshot's tracks and groups back after the current track and Play next prefix. */
+    /**
+     * Puts the snapshot's tracks and groups back after the current track and Play next prefix.
+     * Only occurrences still waiting in the shuffled tail come back, so tracks already played or
+     * removed while shuffled are not queued again.
+     */
     fun restoreUpcoming(snapshot: UpcomingShuffleSnapshot): PlaybackQueue {
         if (currentIndex !in this.tracks.indices) return this
         val priorityTracks = playNext()
         val head = this.tracks.take(currentIndex + 1) + priorityTracks
+        val remainingCounts = contextUpNext().groupingBy(Track::id).eachCount().toMutableMap()
+        val keptIndexes = snapshot.tracks.indices.filter { index ->
+            val id = snapshot.tracks[index].id
+            val remaining = remainingCounts[id] ?: 0
+            (remaining > 0).also { kept -> if (kept) remainingCounts[id] = remaining - 1 }
+        }
+        val restoredTracks = keptIndexes.map(snapshot.tracks::get)
+        val keptGroups = snapshot.groups.afterReordering(keptIndexes, restoredTracks.size)
         val headGroups = normalizedGroups().normalized(head.size).toMutableList()
         val restoredGroups = mutableListOf<PlaybackQueueGroup>()
-        snapshot.groups.forEach { snapshotGroup ->
+        keptGroups.forEach { snapshotGroup ->
             val group = snapshotGroup.copy(
                 startIndex = snapshotGroup.startIndex + head.size,
                 endIndexExclusive = snapshotGroup.endIndexExclusive + head.size,
@@ -367,7 +400,7 @@ data class PlaybackQueue(
                 else -> restoredGroups += group
             }
         }
-        val resultTracks = head + snapshot.tracks
+        val resultTracks = head + restoredTracks
         return copy(
             tracks = resultTracks,
             playNextCount = priorityTracks.size,

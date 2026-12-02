@@ -2190,6 +2190,8 @@
     <string name="diagnostics_transition_override">Transición personalizada</string>
     <string name="diagnostics_replay_gain_override">ReplayGain personalizado</string>
     <string name="diagnostics_resolved_replay_gain">ReplayGain resuelto</string>
+    <string name="diagnostics_replay_gain_source">Origen de ReplayGain</string>
+    <string name="diagnostics_shuffled_group">Grupo aleatorio</string>
     <string name="diagnostics_next_transition_source">Origen de la siguiente transición</string>
     <string name="diagnostics_next_transition">Siguiente transición</string>
     <string name="diagnostics_no_next_track">No hay pista siguiente</string>

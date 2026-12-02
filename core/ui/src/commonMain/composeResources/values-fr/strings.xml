@@ -1493,6 +1493,8 @@
     <string name="diagnostics_transition_override">Transition personnalisée</string>
     <string name="diagnostics_replay_gain_override">ReplayGain personnalisé</string>
     <string name="diagnostics_resolved_replay_gain">ReplayGain effectif</string>
+    <string name="diagnostics_replay_gain_source">Source ReplayGain</string>
+    <string name="diagnostics_shuffled_group">Groupe en lecture aléatoire</string>
     <string name="diagnostics_next_transition_source">Source de la prochaine transition</string>
     <string name="diagnostics_next_transition">Prochaine transition</string>
     <string name="diagnostics_no_next_track">Aucun titre suivant</string>

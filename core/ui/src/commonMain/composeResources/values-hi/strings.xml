@@ -1491,6 +1491,8 @@
     <string name="diagnostics_transition_override">ट्रांज़िशन ओवरराइड</string>
     <string name="diagnostics_replay_gain_override">ReplayGain ओवरराइड</string>
     <string name="diagnostics_resolved_replay_gain">लागू ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain स्रोत</string>
+    <string name="diagnostics_shuffled_group">शफ़ल किया गया समूह</string>
     <string name="diagnostics_next_transition_source">अगले ट्रांज़िशन का स्रोत</string>
     <string name="diagnostics_next_transition">अगला ट्रांज़िशन</string>
     <string name="diagnostics_no_next_track">कोई अगला ट्रैक नहीं</string>

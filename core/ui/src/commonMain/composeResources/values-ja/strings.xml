@@ -1478,6 +1478,8 @@
     <string name="diagnostics_transition_override">トランジションの上書き</string>
     <string name="diagnostics_replay_gain_override">ReplayGain の上書き</string>
     <string name="diagnostics_resolved_replay_gain">適用される ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain の適用元</string>
+    <string name="diagnostics_shuffled_group">シャッフル中のグループ</string>
     <string name="diagnostics_next_transition_source">次のトランジションの設定元</string>
     <string name="diagnostics_next_transition">次のトランジション</string>
     <string name="diagnostics_no_next_track">次の曲なし</string>

@@ -36,6 +36,8 @@ import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.PlaybackQueueGroup
 import app.naviamp.domain.playback.PlaybackProfile
+import app.naviamp.domain.playback.PlaybackReplayGainMode
+import app.naviamp.domain.playback.ReplayGainMode
 import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackTransitionMode
@@ -1795,6 +1797,85 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun albumReplayGainDefaultChangeReplacesPreparedNextGain() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine(supportsReplayGain = true).apply {
+            emittedProgress = PlaybackProgress(173.0, 180.0)
+        }
+        val settings = NaviampCorePlaybackEngineSettings(
+            engine,
+            PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8, replayGainMode = ReplayGainMode.Track),
+        )
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        adapter.playQueueSelection(
+            PlaybackQueue(
+                tracks = listOf(provider.track, second),
+                currentIndex = 0,
+                groups = listOf(PlaybackQueueGroup(
+                    id = "album",
+                    target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"),
+                    label = "Album",
+                    startIndex = 0,
+                    endIndexExclusive = 2,
+                )),
+            ),
+            0,
+        )
+        advanceUntilIdle()
+        assertEquals(ReplayGainMode.Track, engine.preparedRequest?.replayGainMode, "prepared with the old gain")
+
+        settings.apply(
+            settings.current().copy(albumDefaults = PlaybackProfile(replayGainMode = PlaybackReplayGainMode.Album)),
+            redownload = false,
+        )
+        advanceUntilIdle()
+        assertEquals(null, engine.preparedRequest, "The stream prepared with the old gain is discarded")
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        assertEquals("second", engine.preparedRequest?.mediaId)
+        assertEquals(ReplayGainMode.Album, engine.preparedRequest?.replayGainMode, "prepared again with the new gain")
+    }
+
+    @Test
+    fun globalReplayGainChangeReplacesPreparedNextGain() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine(supportsReplayGain = true).apply {
+            emittedProgress = PlaybackProgress(173.0, 180.0)
+        }
+        val settings = NaviampCorePlaybackEngineSettings(
+            engine,
+            PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8, replayGainMode = ReplayGainMode.Track),
+        )
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        adapter.playQueueSelection(PlaybackQueue(tracks = listOf(provider.track, second), currentIndex = 0), 0)
+        advanceUntilIdle()
+        assertEquals(ReplayGainMode.Track, engine.preparedRequest?.replayGainMode)
+
+        settings.apply(settings.current().copy(replayGainPreampDb = 3f), redownload = false)
+        advanceUntilIdle()
+        assertEquals(null, engine.preparedRequest)
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        assertEquals(3f, engine.preparedRequest?.replayGainPreampDb)
+    }
+
+    @Test
     fun changingTransitionSettingsImmediatelyInvalidatesPreparedNext() {
         val engine = RecordingPlaybackEngine()
         val settings = NaviampCorePlaybackEngineSettings(
@@ -2017,7 +2098,7 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 }
 
-private class RecordingPlaybackEngine :
+private class RecordingPlaybackEngine(override val supportsReplayGain: Boolean = false) :
     app.naviamp.domain.playback.RestartOnSeekPlaybackEngine,
     QueueAwarePlaybackEngine,
     VisualizerPlaybackEngine,
@@ -2029,7 +2110,6 @@ private class RecordingPlaybackEngine :
     override val supportsSeek = true
     override val supportsGapless = true
     override val supportsCrossfade = true
-    override val supportsReplayGain = false
     override val supportsSoftwareVolume = true
     override val prefersOriginalStream = true
     override val supportsVisualizer = true

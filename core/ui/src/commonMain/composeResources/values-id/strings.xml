@@ -1478,6 +1478,8 @@
     <string name="diagnostics_transition_override">Penggantian transisi</string>
     <string name="diagnostics_replay_gain_override">Penggantian ReplayGain</string>
     <string name="diagnostics_resolved_replay_gain">ReplayGain yang diterapkan</string>
+    <string name="diagnostics_replay_gain_source">Sumber ReplayGain</string>
+    <string name="diagnostics_shuffled_group">Grup diacak</string>
     <string name="diagnostics_next_transition_source">Sumber transisi berikutnya</string>
     <string name="diagnostics_next_transition">Transisi berikutnya</string>
     <string name="diagnostics_no_next_track">Tidak ada lagu berikutnya</string>

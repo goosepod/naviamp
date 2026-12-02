@@ -2213,6 +2213,8 @@
     <string name="diagnostics_transition_override">Transition override</string>
     <string name="diagnostics_replay_gain_override">ReplayGain override</string>
     <string name="diagnostics_resolved_replay_gain">Resolved ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain source</string>
+    <string name="diagnostics_shuffled_group">Shuffled group</string>
     <string name="diagnostics_next_transition_source">Next transition source</string>
     <string name="diagnostics_next_transition">Next transition</string>
     <string name="diagnostics_no_next_track">No next track</string>

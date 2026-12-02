@@ -1491,6 +1491,8 @@
     <string name="diagnostics_transition_override">Overgang overschreven</string>
     <string name="diagnostics_replay_gain_override">ReplayGain overschreven</string>
     <string name="diagnostics_resolved_replay_gain">Toegepaste ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">ReplayGain-bron</string>
+    <string name="diagnostics_shuffled_group">Geshuffelde groep</string>
     <string name="diagnostics_next_transition_source">Bron volgende overgang</string>
     <string name="diagnostics_next_transition">Volgende overgang</string>
     <string name="diagnostics_no_next_track">Geen volgend nummer</string>

@@ -324,8 +324,7 @@ class NaviampCorePlaybackController(
                 playbackState = if (command.playing) PlaybackState.Playing else PlaybackState.Paused,
                 repeatMode = repeatMode,
                 // The controller's original order is not sent, so turning shuffle off keeps this order.
-                shuffledUpNextSnapshot = app.naviamp.domain.queue.UpcomingShuffleSnapshot(handedOffQueue.upNext())
-                    .takeIf { command.shuffled },
+                shuffledUpNextSnapshot = handedOffQueue.upcomingShuffleSnapshot().takeIf { command.shuffled },
             ),
         )
         effects.restoreQueue(handedOffQueue, positionSeconds)
@@ -975,7 +974,16 @@ internal fun playbackProfileDiagnosticRows(
     global: PlaybackSettings,
 ): app.naviamp.ui.NaviampDiagnosticsSectionUi {
     val group = queue.groupAt()
-    val resolvedTrack = app.naviamp.domain.playback.resolvePlaybackProfile(group, global).settings
+    val trackProfile = app.naviamp.domain.playback.resolvePlaybackProfile(group, global)
+    val resolvedTrack = trackProfile.settings
+    val replayGainSource = when {
+        group == null -> NaviampDiagnosticValue.GlobalPlayerSettings
+        else -> when (trackProfile.replayGainSource) {
+            app.naviamp.domain.playback.PlaybackProfileLayer.Group -> NaviampDiagnosticValue.CustomGroupProfile
+            app.naviamp.domain.playback.PlaybackProfileLayer.AlbumDefaults -> NaviampDiagnosticValue.AlbumPlaybackDefault
+            app.naviamp.domain.playback.PlaybackProfileLayer.Global -> NaviampDiagnosticValue.GroupInheritsGlobal
+        }
+    }
     val nextIndex = queue.nextIndex(repeatTrack = false)
     val transitionGroup = nextIndex?.let { queue.groupForTransition(toIndex = it) }
     val transition = app.naviamp.domain.playback.resolvePlaybackProfile(transitionGroup, global)
@@ -1001,6 +1009,8 @@ internal fun playbackProfileDiagnosticRows(
         group?.profile?.replayGainMode?.name?.let { row("ReplayGain override", it) }
             ?: row("ReplayGain override", NaviampDiagnosticValue.None)
         row("Resolved ReplayGain", resolvedTrack.replayGainMode.displayName)
+        row("ReplayGain source", replayGainSource)
+        row("Shuffled group", group?.shuffled == true)
         row("Next transition source", transitionSource)
         when {
             nextIndex == null -> row("Next transition", NaviampDiagnosticValue.None)

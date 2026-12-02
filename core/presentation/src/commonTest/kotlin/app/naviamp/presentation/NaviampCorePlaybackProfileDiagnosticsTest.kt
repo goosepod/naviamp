@@ -87,6 +87,37 @@ class NaviampCorePlaybackProfileDiagnosticsTest {
         assertEquals("Gapless", rows["Next transition"])
     }
 
+    @Test
+    fun diagnosticsReportReplayGainSourceForEachLayer() {
+        val queue = { profile: PlaybackProfile, shuffled: Boolean ->
+            PlaybackQueue(
+                tracks = listOf(track("one"), track("two")),
+                currentIndex = 0,
+                groups = listOf(albumGroup(end = 2).copy(profile = profile, shuffled = shuffled)),
+            )
+        }
+        val albumDefaults = global.copy(albumDefaults = PlaybackProfile(replayGainMode = PlaybackReplayGainMode.Album))
+
+        val individual = playbackProfileDiagnosticRows(
+            queue(PlaybackProfile(replayGainMode = PlaybackReplayGainMode.Off), false),
+            albumDefaults,
+        ).rows.toMap()
+        assertEquals("Custom group profile", individual["ReplayGain source"])
+        assertEquals("false", individual["Shuffled group"])
+
+        val shuffledDefault = playbackProfileDiagnosticRows(queue(PlaybackProfile(), true), albumDefaults).rows.toMap()
+        assertEquals("Album playback default", shuffledDefault["ReplayGain source"])
+        assertEquals(ReplayGainMode.Album.displayName, shuffledDefault["Resolved ReplayGain"])
+        assertEquals("true", shuffledDefault["Shuffled group"])
+
+        val inherited = playbackProfileDiagnosticRows(queue(PlaybackProfile(), false), global).rows.toMap()
+        assertEquals("Group inherits global", inherited["ReplayGain source"])
+
+        val ungrouped = diagnosticMap(PlaybackQueue(tracks = listOf(track("one")), currentIndex = 0))
+        assertEquals("Global player settings", ungrouped["ReplayGain source"])
+        assertEquals("false", ungrouped["Shuffled group"])
+    }
+
     private fun diagnosticMap(queue: PlaybackQueue): Map<String, String> =
         playbackProfileDiagnosticRows(queue, global).rows.toMap()
 }

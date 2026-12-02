@@ -1493,6 +1493,8 @@
     <string name="diagnostics_transition_override">Transizione personalizzata</string>
     <string name="diagnostics_replay_gain_override">ReplayGain personalizzato</string>
     <string name="diagnostics_resolved_replay_gain">ReplayGain effettivo</string>
+    <string name="diagnostics_replay_gain_source">Origine ReplayGain</string>
+    <string name="diagnostics_shuffled_group">Gruppo in riproduzione casuale</string>
     <string name="diagnostics_next_transition_source">Origine della prossima transizione</string>
     <string name="diagnostics_next_transition">Prossima transizione</string>
     <string name="diagnostics_no_next_track">Nessun brano successivo</string>

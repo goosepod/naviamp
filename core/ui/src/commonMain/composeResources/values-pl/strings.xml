@@ -1614,6 +1614,8 @@
     <string name="diagnostics_transition_override">Nadpisanie przejścia</string>
     <string name="diagnostics_replay_gain_override">Nadpisanie ReplayGain</string>
     <string name="diagnostics_resolved_replay_gain">Zastosowany ReplayGain</string>
+    <string name="diagnostics_replay_gain_source">Źródło ReplayGain</string>
+    <string name="diagnostics_shuffled_group">Grupa w trybie losowym</string>
     <string name="diagnostics_next_transition_source">Źródło następnego przejścia</string>
     <string name="diagnostics_next_transition">Następne przejście</string>
     <string name="diagnostics_no_next_track">Brak następnego utworu</string>
