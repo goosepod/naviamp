@@ -99,6 +99,54 @@ class NaviampCoreConnectionControllerTest {
         assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
     }
 
+    @Test fun aReconnectOfTheCurrentSourceKeepsAnOpenEditorItsEditsAndThePage() = kotlinx.coroutines.test.runTest {
+        var homeRequests = 0
+        val fixture = fixture(onUserConnected = { homeRequests++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        homeRequests = 0
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Unsaved")))
+
+        // #727: something reconnected the current source while its editor was open. Whatever starts
+        // it, a reconnect the editor did not ask for keeps the session, the editor and the page.
+        val gate = CompletableDeferred<Unit>().also { fixture.port.connectGate = it }
+        val reconnect = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi())) }
+        runCurrent()
+        val during = fixture.store.state.value.shell.connectionSettings.connection
+        assertFalse(during.restoringConnection, "No full-window Restoring connection screen")
+        assertTrue(during.connected)
+        assertTrue(during.editingConnection)
+        gate.complete(Unit)
+        reconnect.join()
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertTrue(connection.editingConnection)
+        assertEquals("Unsaved", connection.form.displayName)
+        assertEquals(0, homeRequests, "The page the user is on stays")
+        val plan = fixture.port.connectRequests.last().second
+        assertFalse(plan.clearExistingPlayback)
+        assertFalse(plan.clearProviderData)
+    }
+
+    @Test fun savingTheEditorStillClosesItAndGoesHome() = kotlinx.coroutines.test.runTest {
+        var homeRequests = 0
+        val fixture = fixture(onUserConnected = { homeRequests++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        homeRequests = 0
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(serverUrl = "https://other.example")))
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+        assertEquals(1, homeRequests)
+    }
+
     @Test fun choosingARouteWithNoEditorOpenChangesNothing() = kotlinx.coroutines.test.runTest {
         val fixture = fixture()
         fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))

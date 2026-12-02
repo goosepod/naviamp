@@ -548,6 +548,40 @@ class NaviampCoreConnectionController(
         /** True only for Core's own offline recovery; anything else supersedes that recovery. */
         automatic: Boolean = false,
     ): Boolean {
+        if (reconnectsCurrentSourceUnderEditor(request, trigger)) {
+            // #727: a reconnect of the current source that the open editor did not ask for keeps the
+            // session, the editor with its unsaved edits, and the page the user is on.
+            return runConnect(request, trigger, preserveExistingSession = true, userInitiated = false,
+                forceSourceRefresh, onPreservedFailure, commitIf, preserveEditor = true,
+                onSessionConnected = onReconnected, automatic)
+        }
+        return runConnect(request, trigger, preserveExistingSession, userInitiated, forceSourceRefresh,
+            onPreservedFailure, commitIf, preserveEditor, onSessionConnected, automatic)
+    }
+
+    /** Only the editor's own save, or an import started from its form, may close it or leave its page. */
+    private fun reconnectsCurrentSourceUnderEditor(
+        request: NaviampCoreConnectionRequest,
+        trigger: NaviampConnectionAttemptTrigger,
+    ): Boolean {
+        if (trigger == NaviampConnectionAttemptTrigger.EditorSave || trigger == NaviampConnectionAttemptTrigger.SettingsImport) return false
+        if (!stateStore.state.value.shell.connectionSettings.connection.editingConnection) return false
+        val id = (request as? NaviampCoreConnectionRequest.Saved)?.id ?: return false
+        return id == inventory.currentSourceId && connection.state.value.connected
+    }
+
+    private suspend fun runConnect(
+        request: NaviampCoreConnectionRequest,
+        trigger: NaviampConnectionAttemptTrigger,
+        preserveExistingSession: Boolean,
+        userInitiated: Boolean,
+        forceSourceRefresh: Boolean,
+        onPreservedFailure: (Throwable?) -> Unit,
+        commitIf: () -> Boolean,
+        preserveEditor: Boolean,
+        onSessionConnected: (String) -> Unit,
+        automatic: Boolean,
+    ): Boolean {
         // An attempt that may close the editor, or that switches to another source, supersedes any
         // save still waiting on its companion check, before anything here suspends (stopRecovery joins a running retry). Background retries of the
         // current source that keep the editor open leave it alone.
