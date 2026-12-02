@@ -891,3 +891,8 @@ tasks.register<JavaExec>("desktopFullscreenProbe") {
         jvmArgs(macOsFullscreenJvmArgs)
     }
 }
+
+// Crash-acceptance hook: only compiled in when explicitly requested; normal builds never contain it.
+if (providers.gradleProperty("naviamp.crashTestHook").orNull == "true") {
+    kotlin.sourceSets.getByName("desktopMain").kotlin.srcDir("src/crashTest/kotlin")
+}

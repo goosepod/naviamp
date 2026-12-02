@@ -43,6 +43,8 @@ fun main() {
         ),
     )
     app.naviamp.app.diagnostics.installNaviampJvmFatalHook { ProcessHandle.current().pid().toInt() }
+    installDesktopCleanQuitHandler()
+    armDesktopCrashTestIfPresent()
     app.naviamp.ui.configureNaviampDesktopRasterLayers()
     configureDesktopHostAppearance()
     configureDesktopApplicationIcon()
@@ -117,3 +119,27 @@ private fun NaviampWindowSnapshot.geometry(): DesktopWindowGeometry = DesktopWin
     xDp = x,
     yDp = y,
 )
+
+/**
+ * Native boundary: the AWT application quit handler (macOS Cmd-Q, Dock → Quit). Java's default
+ * quit calls System.exit directly, skipping the end of main(); record the clean exit, then quit
+ * exactly as the default would.
+ */
+private fun installDesktopCleanQuitHandler() {
+    runCatching {
+        if (!java.awt.Desktop.isDesktopSupported()) return
+        val desktop = java.awt.Desktop.getDesktop()
+        if (!desktop.isSupported(java.awt.Desktop.Action.APP_QUIT_HANDLER)) return
+        desktop.setQuitHandler { _, response ->
+            app.naviamp.domain.diagnostics.NaviampLog.recordCleanExit()
+            response.performQuit()
+        }
+    }
+}
+
+/** Calls the crash-acceptance trigger, which exists only in `-Pnaviamp.crashTestHook=true` builds. */
+private fun armDesktopCrashTestIfPresent() {
+    runCatching {
+        Class.forName("app.naviamp.desktop.app.NaviampDesktopCrashTest").getMethod("arm").invoke(null)
+    }
+}
