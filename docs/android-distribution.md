@@ -42,13 +42,17 @@ publishable signed releases. No Play upload or publication is performed by this 
 ## F-Droid repository on GitHub Pages
 
 Publishing a stable GitHub release triggers **Publish F-Droid repository**. Each run verifies the
-latest three stable APKs, signs the F-Droid index, and deploys the complete Pages site. To seed the
+latest three stable APKs, signs the F-Droid index, and publishes a complete snapshot to the
+dedicated [distribution repository](https://github.com/goosepod/naviamp-fdroid). Each publication
+replaces its generated `gh-pages` branch and verifies the public signed index. Keep Pages disabled
+on the application repository to preserve the existing product website at `/naviamp/`. To seed the
 repository or recover from a failed deployment, run the same workflow manually on `main`.
-The [repository page](https://goosepod.com/naviamp/fdroid/repo/) provides the add link and QR code.
+The [repository page](https://goosepod.com/naviamp-fdroid/fdroid/repo/) provides the add link and QR code.
 
 The `github-pages` environment allows `main` and release tags matching `v*`. It supplies
-`FDROID_KEYSTORE` (base64 PKCS#12 with alias `repo`) and `FDROID_PASSWORD`. Restore these from
-the private repository-key backup to preserve existing subscriptions. The repository certificate
+`FDROID_KEYSTORE` (base64 PKCS#12 with alias `repo`) and `FDROID_PASSWORD`.
+`FDROID_DEPLOY_KEY` grants write access to the dedicated distribution repository.
+Restore the signing credentials from the private repository-key backup to preserve existing subscriptions. The repository certificate
 fingerprint is `4E3F4070EEE242DCD772EB6B3EF7A8EB68B32AFE80579CBDF9C7C682F1C7D4C6`.
 The APK certificate is pinned separately in the F-Droid app metadata.
 
