@@ -113,6 +113,46 @@ class StorageAudioStoreTest {
     }
 
     @Test
+    fun aTrackWithoutAKnownSizeLooksItUpBeforeConfirmingTheOriginalFile() = runBlocking {
+        val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        val audio = AudioInfo(codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg", bitDepth = null, samplingRateHz = null)
+        val track = Track(id = TrackId("track"), title = "Track", artistName = "Artist", albumTitle = "Album",
+            durationSeconds = 120, coverArtId = null, audioInfo = audio, replayGain = null, favoritedAtIso8601 = null)
+        var receivedBytes = 0
+        val bytes = object : AudioByteStore {
+            override fun audioFilePath(fileName: String) = "/cache/$fileName"
+            override suspend fun writeAudioBytes(temporaryFileName: String, errorMessage: String,
+                writeBytes: suspend (AudioByteWriter) -> String): StoredAudioBytes {
+                val fileName = writeBytes(AudioByteWriter { _, count -> receivedBytes += count })
+                return StoredAudioBytes("/cache/$fileName", receivedBytes.toLong())
+            }
+            override fun deleteAudioBytes(filePath: String) = Unit
+        }
+        var lookups = 0
+        val provider = object : MediaProvider by AudioTestProvider() {
+            override val supportsPlaybackByteTransport = true
+            override fun sendsOriginalFile(track: Track, quality: StreamQuality) = true
+            override suspend fun track(trackId: TrackId): Track {
+                lookups += 1
+                return track.copy(audioInfo = audio.copy(sizeBytes = 64))
+            }
+            override suspend fun streamTrackBytes(request: StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                onResponse: suspend (ProviderMediaByteResponse) -> Unit,
+                writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                onResponse(ProviderMediaByteResponse(200, "audio/mpeg", 64, null, "bytes"))
+                writeChunk(ByteArray(64) { 9 }, 64)
+                return true
+            }
+        }
+        fixture(fileExists = { true }, byteStore = bytes).use { fixture ->
+            val cached = fixture.store.cacheAudioTrack("source", provider, track, mp3At320)
+
+            assertEquals(1, lookups)
+            assertEquals(true, cached.servedOriginalFile)
+        }
+    }
+
+    @Test
     fun missingCacheFileRepairsTheOwnedDatabaseRow() = runBlocking {
         fixture(fileExists = { false }).use { fixture ->
             fixture.insertCached("/cache/missing.mp3")

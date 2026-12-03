@@ -43,4 +43,14 @@ class PlaybackBitrateMeterTest {
         // Away from a standard rate, for example a variable bit rate, the measured value is shown.
         assertEquals(mp3At320.copy(bitrateKbps = 141), mp3At320.withMeasuredBitrate(141))
     }
+
+    @Test
+    fun variableRateCodecsKeepTheRequestedBitRate() {
+        // Opus and AAC average below their target on quiet material, so a low measurement is not a cap.
+        val opusAt192 = StreamQuality.Transcoded(AudioCodec.Opus, 192)
+        val aacAt256 = StreamQuality.Transcoded(AudioCodec.Aac, 256)
+        assertEquals(opusAt192, opusAt192.withMeasuredBitrate(160))
+        assertEquals(opusAt192, opusAt192.withMeasuredBitrate(128))
+        assertEquals(aacAt256, aacAt256.withMeasuredBitrate(190))
+    }
 }

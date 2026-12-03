@@ -104,6 +104,28 @@ class PlaybackAudioSourceResolverTest {
     }
 
     @Test
+    fun theOriginalSizeCanConfirmAnUnflaggedCopyOrAPredictedStream() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        suspend fun planWith(local: PlaybackLocalAudio?) = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = requested, audioCachingEnabled = true,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> local },
+        )
+        // A copy saved before the flag existed: its file size is compared with the original size.
+        val unflagged = planWith(localAudio("cached").copy(sizeBytes = 1_000, quality = requested))
+        assertEquals(1_000, unflagged.originalFileCandidateLength(streamLengthBytes = 5))
+        assertEquals(StreamQuality.Original, unflagged.playingQuality(originalFileConfirmed = true))
+        // An already confirmed copy, or one saved at original quality, needs no comparison.
+        assertNull(planWith(localAudio("cached").copy(sizeBytes = 1_000, quality = requested, isOriginalFile = true))
+            .originalFileCandidateLength(null))
+        val originalCopy = planWith(localAudio("cached").copy(sizeBytes = 1_000, quality = StreamQuality.Original))
+        assertNull(originalCopy.originalFileCandidateLength(null))
+        // A stream counts only when the provider predicted the original file.
+        val stream = planWith(null)
+        assertNull(stream.originalFileCandidateLength(1_000))
+        assertEquals(1_000, stream.withExpectedOriginalFile(true).originalFileCandidateLength(1_000))
+    }
+
+    @Test
     fun expectedOriginalFileLeavesLocalAudioAlone() = runTest {
         val plan = resolvePlaybackAudioSource(
             sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),

@@ -42,12 +42,28 @@ fun PlaybackAudioSourcePlan.withExpectedOriginalFile(expected: Boolean): Playbac
 }
 
 /**
+ * The length to compare with the track's original file size, or null when what plays cannot be an
+ * unconfirmed original: a local copy saved for a transcode request (its file size), or a stream the
+ * provider expected to be the original ([streamLengthBytes], from the range probe).
+ */
+fun PlaybackAudioSourcePlan.originalFileCandidateLength(streamLengthBytes: Long?): Long? {
+    localAudio?.let { local ->
+        return local.sizeBytes?.takeIf { !local.isOriginalFile && local.quality is StreamQuality.Transcoded }
+    }
+    return streamLengthBytes?.takeIf { target.providerStreamRequest.expectsOriginalFile }
+}
+
+/**
  * The quality to show for what is actually playing. When the server confirmed it sent the original
  * file, for this stream or for a local copy, the original plays whatever format was requested, so
- * the file's own codec and bit rate apply instead of the requested transcode.
+ * the file's own codec and bit rate apply instead of the requested transcode. Pass
+ * [originalFileConfirmed] only when [originalFileCandidateLength] matched the original file size.
  */
 fun PlaybackAudioSourcePlan.playingQuality(originalFileConfirmed: Boolean): StreamQuality {
-    localAudio?.let { return it.playingQuality ?: target.providerStreamRequest.quality }
+    localAudio?.let {
+        if (originalFileConfirmed && it.quality is StreamQuality.Transcoded) return StreamQuality.Original
+        return it.playingQuality ?: target.providerStreamRequest.quality
+    }
     return if (originalFileConfirmed && target.providerStreamRequest.expectsOriginalFile) {
         StreamQuality.Original
     } else {

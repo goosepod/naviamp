@@ -427,6 +427,94 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun aTrackWithoutAKnownSizeLooksUpTheOriginalSizeOnce() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val original = app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes")
+            val audio = app.naviamp.domain.AudioInfo(codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg")
+            var lookups = 0
+            val provider = object : MediaProvider by fixture {
+                override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                override val supportsPlaybackByteTransport = true
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                override suspend fun track(trackId: app.naviamp.domain.TrackId): app.naviamp.domain.Track? {
+                    lookups += 1
+                    return fixture.track.copy(audioInfo = audio.copy(sizeBytes = 1_000))
+                }
+                override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                    onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                    writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                    onResponse(original)
+                    return true
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val adapter = mp3At320Adapter(this, engine, provider)
+            try {
+                // Index, history and saved-queue entries from before sizes were kept have no size.
+                val track = fixture.track.copy(audioInfo = audio)
+                repeat(2) {
+                    engine.request = null
+                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 30.0)
+                    adapter.startOrRestore()
+                    kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                    assertEquals(StreamQuality.Original, adapter.playbackQuality)
+                }
+                assertEquals(1, lookups, "The looked-up size is reused for the session")
+            } finally { adapter.stop() }
+        }
+    }
+
+    @Test
+    fun anEstablishedTranscodeSkipsTheProbeForSourcesAtOrAboveItsBitRate() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val probes = mutableListOf<app.naviamp.domain.TrackId>()
+            val provider = object : MediaProvider by fixture {
+                override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                override val supportsPlaybackByteTransport = true
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                    onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                    writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                    probes += request.trackId
+                    // A player bit-rate cap: the server transcodes and answers like a live transcode.
+                    onResponse(app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none"))
+                    return true
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val adapter = mp3At320Adapter(this, engine, provider)
+            fun at(id: String, kbps: Int) = fixture.track.copy(id = app.naviamp.domain.TrackId(id),
+                audioInfo = app.naviamp.domain.AudioInfo(codec = "MP3", bitrateKbps = kbps, contentType = "audio/mpeg", sizeBytes = 1_000))
+            try {
+                for (track in listOf(at("first", 192), at("higher", 256), at("lower", 160))) {
+                    engine.request = null
+                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 60.0)
+                    adapter.startOrRestore()
+                    kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                    assertEquals(60.0, fixture.streamRequests.last().startPositionSeconds, "The server applies the offset")
+                    assertEquals(null, engine.request?.startPositionSeconds)
+                }
+                assertEquals(listOf("first", "lower"), probes.map { it.value },
+                    "A source at or above a transcoded rate is not probed again; a lower one may fit under the cap")
+            } finally { adapter.stop() }
+        }
+    }
+
+    private fun mp3At320Adapter(scope: kotlinx.coroutines.CoroutineScope, engine: RecordingPlaybackEngine, provider: MediaProvider) =
+        NaviampCorePlaybackEngineAdapter(
+            scope = scope,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+            isMobileData = { false },
+            cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+        )
+
+    @Test
     fun providerBytePlaybackAndSeekUseTheSharedRelayWithoutCachingAudio() = runTest {
         for (authenticated in listOf(true, false)) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

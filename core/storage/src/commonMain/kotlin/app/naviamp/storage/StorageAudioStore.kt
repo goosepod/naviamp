@@ -18,6 +18,7 @@ import app.naviamp.domain.cache.downloadContentType
 import app.naviamp.domain.cache.planAudioCacheEviction
 import app.naviamp.domain.cache.toStoredAudioQuality
 import app.naviamp.domain.provider.MediaProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -163,6 +164,18 @@ class StorageAudioStore(
             quality = quality,
             expectsOriginalFile = quality != StreamQuality.Original && provider.sendsOriginalFile(track, quality),
         )
+        // Only the original size can confirm the original file; look it up when older metadata has none.
+        val originalSizeBytes = track.audioInfo?.sizeBytes ?: if (request.expectsOriginalFile) {
+            try {
+                provider.track(track.id)?.audioInfo?.sizeBytes
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
         writeTrackedAudio(
             storeKind = CacheStoreKind,
             write = { recordPendingFile ->
@@ -176,7 +189,7 @@ class StorageAudioStore(
                     errorMessage = "Could not cache audio track.",
                     recordPendingFile = recordPendingFile,
                     streamRequest = request,
-                    originalSizeBytes = track.audioInfo?.sizeBytes,
+                    originalSizeBytes = originalSizeBytes,
                 )
             },
         ) { stored ->

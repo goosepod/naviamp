@@ -1,5 +1,6 @@
 package app.naviamp.domain.playback
 
+import app.naviamp.domain.AudioCodec
 import app.naviamp.domain.StreamQuality
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -45,8 +46,13 @@ class PlaybackBitrateMeter(private val windowSeconds: Double = DefaultWindowSeco
  * bit rate, for example through a player bit-rate cap, so a measurement close to or above the
  * request keeps the requested value. A lower one shows the nearest standard bit rate when it is
  * close to one, otherwise the measured value.
+ *
+ * Only an MP3 transcode is measured: servers encode it at a constant bit rate, so a shortfall means
+ * a lower rate. Opus and AAC encoders treat the rate as a variable-rate target and often average
+ * well below it on quiet material, so a measurement cannot tell a cap from ordinary variation.
  */
 fun StreamQuality.Transcoded.withMeasuredBitrate(measuredKbps: Int?): StreamQuality.Transcoded {
+    if (codec != AudioCodec.Mp3) return this
     val measured = measuredKbps?.takeIf { it > 0 } ?: return this
     if (measured >= bitrateKbps * RequestedBitrateTolerance) return this
     val standard = StandardBitratesKbps.minBy { abs(it - measured) }
