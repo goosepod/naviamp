@@ -313,7 +313,8 @@ class NaviampCorePlaybackEngineAdapterTest {
             engine.emitState(PlaybackState.Playing)
             val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
             assertEquals(requested, adapter.playbackQuality)
-            for (second in 0..9) {
+            // Three agreeing eight-second windows settle the measurement.
+            for (second in 0..25) {
                 // The decoder starts 2 KB in, past tags, and the timeline runs from a server offset.
                 engine.byteSample = app.naviamp.domain.playback.PlaybackStreamByteSample(
                     fileBytePosition = 2_048L + bytesPerSecond * second, decodedSeconds = second.toDouble())
@@ -458,7 +459,10 @@ class NaviampCorePlaybackEngineAdapterTest {
                     adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 30.0)
                     adapter.startOrRestore()
                     kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
-                    assertEquals(StreamQuality.Original, adapter.playbackQuality)
+                    // The lookup runs after playback starts and then updates the badge.
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        while (adapter.playbackQuality != StreamQuality.Original) kotlinx.coroutines.delay(10)
+                    }
                 }
                 assertEquals(1, lookups, "The looked-up size is reused for the session")
             } finally { adapter.stop() }
@@ -488,16 +492,68 @@ class NaviampCorePlaybackEngineAdapterTest {
             fun at(id: String, kbps: Int) = fixture.track.copy(id = app.naviamp.domain.TrackId(id),
                 audioInfo = app.naviamp.domain.AudioInfo(codec = "MP3", bitrateKbps = kbps, contentType = "audio/mpeg", sizeBytes = 1_000))
             try {
-                for (track in listOf(at("first", 192), at("higher", 256), at("lower", 160))) {
+                // (track, start position): a start position always probes, because the cap may have been
+                // removed and an ignored offset would restart an original file at zero.
+                for ((track, start) in listOf(at("first", 192) to 60.0, at("higher", 256) to 0.0,
+                    at("resumed", 256) to 60.0, at("lower", 160) to 0.0)) {
                     engine.request = null
-                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 60.0)
+                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), start)
                     adapter.startOrRestore()
                     kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
-                    assertEquals(60.0, fixture.streamRequests.last().startPositionSeconds, "The server applies the offset")
-                    assertEquals(null, engine.request?.startPositionSeconds)
+                    if (start > 0.0) {
+                        assertEquals(start, fixture.streamRequests.last().startPositionSeconds, "The server applies the offset")
+                    }
+                    assertEquals(track.id, fixture.streamRequests.last().trackId)
+                    assertEquals(null, engine.request?.startPositionSeconds?.takeIf { it > 0.0 })
                 }
-                assertEquals(listOf("first", "lower"), probes.map { it.value },
-                    "A source at or above a transcoded rate is not probed again; a lower one may fit under the cap")
+                assertEquals(listOf("first", "resumed", "lower"), probes.map { it.value },
+                    "A source at or above a transcoded rate starting at zero is not probed again")
+            } finally { adapter.stop() }
+        }
+    }
+
+    @Test
+    fun aLocalCopyStartsWithoutWaitingForTheOriginalSizeLookup() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+            val serverAnswers = kotlinx.coroutines.CompletableDeferred<app.naviamp.domain.Track?>()
+            val provider = object : MediaProvider by fixture {
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                // An unreachable server: the lookup does not answer until the test lets it.
+                override suspend fun track(trackId: app.naviamp.domain.TrackId) = serverAnswers.await()
+            }
+            val engine = RecordingPlaybackEngine()
+            val local = app.naviamp.domain.playback.PlaybackLocalAudio("/cache/a.mp3", "file:///cache/a.mp3", 1_000, mp3At320)
+            val adapter = NaviampCorePlaybackEngineAdapter(
+                scope = this,
+                engine = engine,
+                providerSource = NaviampCoreMediaProviderSource { provider },
+                settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                    mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                    codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+                isMobileData = { false },
+                cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+                audioAssets = object : app.naviamp.domain.playback.PlaybackAudioAssetRepository {
+                    override suspend fun downloadedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId) = null
+                    override suspend fun downloadedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId, quality: StreamQuality) = null
+                    override suspend fun cachedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId, quality: StreamQuality) = local
+                    override suspend fun cachedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId) = local
+                },
+                activeSourceId = { "source" },
+            )
+            try {
+                val track = fixture.track.copy(audioInfo = app.naviamp.domain.AudioInfo(
+                    codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg"))
+                adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 0.0)
+                adapter.startOrRestore()
+                kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                assertEquals("file:///cache/a.mp3", engine.request?.url)
+                assertEquals(mp3At320, adapter.playbackQuality)
+                serverAnswers.complete(track.copy(audioInfo = track.audioInfo?.copy(sizeBytes = 1_000)))
+                kotlinx.coroutines.withTimeout(5_000) {
+                    while (adapter.playbackQuality != StreamQuality.Original) kotlinx.coroutines.delay(10)
+                }
             } finally { adapter.stop() }
         }
     }

@@ -10,20 +10,38 @@ class PlaybackBitrateMeterTest {
     private fun sample(bytes: Long, seconds: Double) = PlaybackStreamByteSample(bytes, seconds)
 
     @Test
-    fun measuresTheDeliveredRateFromDifferencesOverAWindow() {
-        val meter = PlaybackBitrateMeter(windowSeconds = 8.0)
+    fun measuresAConstantRateOnceSeveralWindowsAgree() {
+        val meter = PlaybackBitrateMeter(windowSeconds = 8.0, steadyWindows = 3)
         // Tag bytes before the audio and a non-zero starting position cancel out.
         assertNull(meter.accept(sample(10_000, 3.0)))
         assertNull(meter.accept(sample(10_000 + 16_000L * 4, 7.0)))
-        assertEquals(128, meter.accept(sample(10_000 + 16_000L * 8, 11.0)))
-        // Within the next window the last measurement holds, then a variable bit rate updates it.
-        assertEquals(128, meter.accept(sample(10_000 + 16_000L * 12, 15.0)))
-        assertEquals(160, meter.accept(sample(10_000 + 16_000L * 8 + 20_000L * 8, 19.0)))
+        assertNull(meter.accept(sample(10_000 + 16_000L * 8, 11.0)), "One window is not yet steady")
+        assertNull(meter.accept(sample(10_000 + 16_000L * 16, 19.0)))
+        assertEquals(128, meter.accept(sample(10_000 + 16_000L * 24, 27.0)))
+    }
+
+    @Test
+    fun aVariableRateNeverSettlesAndASettledRateIsKept() {
+        val meter = PlaybackBitrateMeter(windowSeconds = 8.0, steadyWindows = 3)
+        var bytes = 0L
+        var seconds = 0.0
+        fun window(kbps: Int): Int? {
+            bytes += kbps * 1000L
+            seconds += 8.0
+            return meter.accept(sample(bytes, seconds))
+        }
+        meter.accept(sample(0, 0.0))
+        // Quiet and busy passages of a VBR file: never three agreeing windows.
+        for (kbps in listOf(150, 230, 160, 245, 170, 220)) assertNull(window(kbps))
+        // A constant rate settles, and a later unsteady window does not replace it.
+        window(128); window(128)
+        assertEquals(128, window(128))
+        assertEquals(128, window(190))
     }
 
     @Test
     fun aSeekStartsANewWindowInsteadOfMeasuringTheJump() {
-        val meter = PlaybackBitrateMeter(windowSeconds = 8.0)
+        val meter = PlaybackBitrateMeter(windowSeconds = 8.0, steadyWindows = 1)
         meter.accept(sample(100_000, 10.0))
         // Backwards: a new window starts.
         assertNull(meter.accept(sample(500, 0.25)))

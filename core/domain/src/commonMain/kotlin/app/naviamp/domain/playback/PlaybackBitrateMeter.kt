@@ -10,9 +10,17 @@ import kotlin.math.roundToInt
  * the change in decoded seconds. Using differences over a window cancels tag bytes, playback
  * buffering and a server-applied start offset. A jump backwards or far ahead, such as a seek,
  * starts a new window.
+ *
+ * A rate is reported only once [steadyWindows] consecutive windows agree within a few percent, as a
+ * constant-bit-rate stream does. A variable-bit-rate file swings between quiet and busy passages, so
+ * it never settles, and a settled value is kept rather than replaced by an unsteady window.
  */
-class PlaybackBitrateMeter(private val windowSeconds: Double = DefaultWindowSeconds) {
+class PlaybackBitrateMeter(
+    private val windowSeconds: Double = DefaultWindowSeconds,
+    private val steadyWindows: Int = DefaultSteadyWindows,
+) {
     private var baseline: PlaybackStreamByteSample? = null
+    private val recentKbps = ArrayDeque<Double>()
 
     var measuredKbps: Int? = null
         private set
@@ -30,14 +38,26 @@ class PlaybackBitrateMeter(private val windowSeconds: Double = DefaultWindowSeco
             return measuredKbps
         }
         if (seconds < windowSeconds) return measuredKbps
-        (bytes * 8.0 / seconds / 1000.0).roundToInt().takeIf { it > 0 }?.let { measuredKbps = it }
         baseline = sample
+        val windowKbps = bytes * 8.0 / seconds / 1000.0
+        if (windowKbps <= 0.0) return measuredKbps
+        recentKbps.addLast(windowKbps)
+        while (recentKbps.size > steadyWindows) recentKbps.removeFirst()
+        if (recentKbps.size == steadyWindows) {
+            val low = recentKbps.min()
+            val high = recentKbps.max()
+            if (high - low <= high * SteadyTolerance) {
+                measuredKbps = recentKbps.average().roundToInt().takeIf { it > 0 } ?: measuredKbps
+            }
+        }
         return measuredKbps
     }
 
     companion object {
         const val DefaultWindowSeconds: Double = 8.0
+        const val DefaultSteadyWindows: Int = 3
         private const val MaxWindowStretch: Double = 3.0
+        private const val SteadyTolerance: Double = 0.03
     }
 }
 
@@ -47,8 +67,8 @@ class PlaybackBitrateMeter(private val windowSeconds: Double = DefaultWindowSeco
  * request keeps the requested value. A lower one shows the nearest standard bit rate when it is
  * close to one, otherwise the measured value.
  *
- * Only an MP3 transcode is measured: servers encode it at a constant bit rate, so a shortfall means
- * a lower rate. Opus and AAC encoders treat the rate as a variable-rate target and often average
+ * Only an MP3 transcode is measured: servers encode it at a constant bit rate, so a steady shortfall
+ * means a lower rate (a variable-rate MP3 never gives a steady [PlaybackBitrateMeter] reading). Opus and AAC encoders treat the rate as a variable-rate target and often average
  * well below it on quiet material, so a measurement cannot tell a cap from ordinary variation.
  */
 fun StreamQuality.Transcoded.withMeasuredBitrate(measuredKbps: Int?): StreamQuality.Transcoded {

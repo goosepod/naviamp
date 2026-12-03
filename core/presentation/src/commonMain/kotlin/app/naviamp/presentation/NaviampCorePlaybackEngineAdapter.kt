@@ -526,14 +526,24 @@ class NaviampCorePlaybackEngineAdapter(
             val audioSource = resolvedAudioSource?.resolvedForPlaybackUrl(streamUrl)
             // A range-capable response or a saved copy is the original only when its length is the
             // original size: a server can also serve a stored transcode with byte ranges.
-            val originalFileConfirmed = provider != null && audioSource != null &&
-                confirmsOriginalFile(provider, track, audioSource, randomAccess?.lengthBytes)
+            val originalFileLength = audioSource?.originalFileCandidateLength(randomAccess?.lengthBytes)
+            val originalFileConfirmed = originalFileLength != null && track.isOriginalFileLength(originalFileLength)
             if (requestGeneration != generation) return@launch
             if (!usesProviderTransport) authenticatedStreams?.clearCurrent()
             if (audioSource == null) {
                 publishPlaybackSource(PlaybackSource.ProviderStream, null)
             } else {
                 publishPlaybackSource(audioSource.source, audioSource.playingQuality(originalFileConfirmed))
+                if (provider != null && originalFileLength != null && track.audioInfo?.sizeBytes == null) {
+                    // Older metadata has no size. Look it up without holding playback, which may be
+                    // a local file with the server unreachable, and update the badge if it matches.
+                    scope.launch {
+                        if (lookedUpOriginalFileLength(provider, track, audioSource) == originalFileLength &&
+                            requestGeneration == generation && playbackSource == audioSource.source) {
+                            publishPlaybackSource(audioSource.source, audioSource.playingQuality(true))
+                        }
+                    }
+                }
             }
             // A transcode can arrive below the requested bit rate, for example under a server-side
             // player cap, so measure what actually plays and show that instead.
@@ -687,7 +697,7 @@ class NaviampCorePlaybackEngineAdapter(
                         }
                         observer?.onProgressChanged(timelineProgress)
                         if (bitrateMeter != null && meteredQuality != null && playbackState == PlaybackState.Playing &&
-                            playbackSource == meteredSource) {
+                            playbackSource == meteredSource && playbackQuality is StreamQuality.Transcoded) {
                             (engine as? app.naviamp.domain.playback.StreamByteSamplingPlaybackEngine)
                                 ?.currentStreamByteSample()
                                 ?.let { sample -> meteredQuality.withMeasuredBitrate(bitrateMeter.accept(sample)) }
@@ -909,8 +919,10 @@ class NaviampCorePlaybackEngineAdapter(
      * range probe establishes a live transcode, for example because of a server-side player bit-rate
      * cap, request it again as a transcode so the server applies the start position. An inconclusive
      * probe, such as a proxy that ignores the range for an original file, keeps the local seek.
-     * Once a source of [sourceBitrateKbps] was transcoded, higher-rate sources skip the probe, which
-     * would only start a transcode on the server and discard it.
+     * Once a source of [sourceBitrateKbps] was transcoded, higher-rate sources starting at the
+     * beginning skip the probe, which would only start a transcode on the server and discard it. A
+     * start position always probes: the server cap may have changed, and a wrong guess would send an
+     * offset the server ignores for an original file, restarting playback at zero.
      */
     private suspend fun resolveProviderStream(
         provider: app.naviamp.domain.provider.MediaProvider,
@@ -920,7 +932,9 @@ class NaviampCorePlaybackEngineAdapter(
     ): ResolvedProviderStream {
         val request = plan.target.providerStreamRequest
         val serverKey = provider.liveTranscodeKey()
-        if (request.expectsOriginalFile && liveTranscodes.isKnownTranscode(serverKey, request.quality, sourceBitrateKbps)) {
+        val startsAtBeginning = (plan.target.engineStartPositionSeconds ?: 0.0) <= 0.0
+        if (request.expectsOriginalFile && startsAtBeginning &&
+            liveTranscodes.isKnownTranscode(serverKey, request.quality, sourceBitrateKbps)) {
             return resolveProviderStream(
                 provider,
                 plan.withServerTranscoding(provider.capabilities.supportsAudioStreamOffset),
@@ -948,36 +962,28 @@ class NaviampCorePlaybackEngineAdapter(
         "${id.value}|$cacheNamespace"
 
     /**
-     * Whether what [plan] plays is the track's original file: its length, from the range probe or
-     * the saved copy, equals the original size. When the track's metadata has no size, for example
-     * an index, history or queue entry saved before sizes were kept, the size is looked up once from
-     * a provider that predicts original files for this quality.
+     * The original file size for a track whose metadata has none, for example an index, history or
+     * queue entry saved before sizes were kept. It is looked up once per session, and only from a
+     * provider that predicts original files for this quality.
      */
-    private suspend fun confirmsOriginalFile(
+    private suspend fun lookedUpOriginalFileLength(
         provider: app.naviamp.domain.provider.MediaProvider,
         track: app.naviamp.domain.Track,
         plan: app.naviamp.domain.playback.PlaybackAudioSourcePlan,
-        streamLengthBytes: Long?,
-    ): Boolean {
-        val length = plan.originalFileCandidateLength(streamLengthBytes) ?: return false
-        if (track.audioInfo?.sizeBytes != null) return track.isOriginalFileLength(length)
+    ): Long? {
         val quality = plan.localAudio?.quality ?: plan.target.providerStreamRequest.quality
-        if (!provider.sendsOriginalFile(track, quality)) return false
+        if (!provider.sendsOriginalFile(track, quality)) return null
         val key = "${provider.liveTranscodeKey()}|${track.id.value}"
-        val originalSize = if (key in lookedUpOriginalSizes.value) {
-            lookedUpOriginalSizes.value[key]
-        } else {
-            val size = try {
-                provider.track(track.id)?.audioInfo?.sizeBytes
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return false
-            }
-            lookedUpOriginalSizes.update { it + (key to size) }
-            size
+        if (key in lookedUpOriginalSizes.value) return lookedUpOriginalSizes.value[key]
+        val size = try {
+            provider.track(track.id)?.audioInfo?.sizeBytes?.takeIf { it > 0L }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
         }
-        return originalSize != null && originalSize > 0L && originalSize == length
+        lookedUpOriginalSizes.update { it + (key to size) }
+        return size
     }
 
     private suspend fun playbackStreamUrl(
