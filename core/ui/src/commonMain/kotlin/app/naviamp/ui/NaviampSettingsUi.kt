@@ -315,6 +315,9 @@ fun NaviampSharedSettingsContent(
     downloadBytes: Long = 0L,
     showQueueBehavior: Boolean = true,
     showDebugLogging: Boolean = true,
+    debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
+    onOpenDebugReport: (() -> Unit)? = null,
+    onClearDebugLog: (() -> Unit)? = null,
     showSoftwareVolumePreference: Boolean = true,
     showTooltipPreference: Boolean = false,
     desktopShortcutPlatform: DesktopShortcutPlatform? = null,
@@ -505,6 +508,10 @@ fun NaviampSharedSettingsContent(
                             playbackSettings = playbackSettings,
                             onPlaybackSettingsChanged = onPlaybackSettingsChanged,
                         )
+                        NaviampDebugLoggingHint(colors)
+                    }
+                    if (onOpenDebugReport != null && onClearDebugLog != null) {
+                        NaviampDebugLogSettingsSection(colors, debugLog, onOpenDebugReport, onClearDebugLog)
                     }
                     NaviampDiagnosticsSettingsSection(
                         colors = colors,
@@ -2949,31 +2956,27 @@ private val DefaultNaviampLibraries = listOf(
 // Release notes stay in English and out of localized string resources.
 private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
-        title = "Bug fixes",
+        title = "Improvements",
         entries = listOf(
-            "Signing in to Jellyfin on a second device, such as a phone and an Android TV, no longer signs out the first. Each Naviamp installation now has its own Jellyfin identity.",
-            "Play converted (transcoded) tracks from Jellyfin 12 servers again instead of the server rejecting them with \"Invalid token.\"",
+            "If Naviamp closes unexpectedly, it tells you the next time you open it and offers a crash report you can review and send. On Android this also covers Android closing Naviamp while you were using it.",
+            "Settings → Debugging → Debug log shows the last unexpected close, with Preview, Copy, Share (Save on desktop), and Clear for the crash report.",
+            "Debug logging now records more detail for troubleshooting, such as library loading, artwork and playback problems, and server requests. Reports never include server addresses, usernames, passwords, or other credentials; they do include music titles, which helps find a problem album.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Upgrade notes",
         entries = listOf(
-            "Jellyfin connections that are still signed in keep working after the update.",
-            "If Jellyfin already signed out one of your devices, open Connections on that device, edit the Jellyfin connection, enter your password, and save. You do not need to add the connection again.",
+            "Crash reports stay on your device until you share them; nothing is sent automatically.",
+            "Debug logging stays off unless you turn it on. Crashes are recorded either way.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Known issues",
         entries = listOf(
+            "On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report so the cause can be fixed.",
             "Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release.",
             "On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.",
             "Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.",
-        ),
-    ),
-    NaviampChangelogSectionUi(
-        title = "Thanks",
-        entries = listOf(
-            "tobycell12-beep, for reporting the Jellyfin sign-out and playback failures. Welcome, first-time contributor!",
         ),
     ),
 )

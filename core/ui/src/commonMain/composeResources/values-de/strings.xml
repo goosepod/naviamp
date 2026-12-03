@@ -2231,4 +2231,20 @@
     <string name="lyrics_status_grabbing">Songtexte werden gesucht...</string>
     <string name="lyrics_status_loading">Songtexte werden geladen...</string>
     <string name="settings_sync_choose_location_again">Naviamp kann den Speicherort für die Einstellungssynchronisierung nicht mehr öffnen. Wählen Sie ihn erneut aus.</string>
+    <string name="debug_log_title">Debug-Protokoll</string>
+    <string name="debug_log_enabled_hint">Zeichnet mehr Details zur Fehlersuche auf. Abstürze werden immer aufgezeichnet.</string>
+    <string name="debug_log_summary_none">Keine Abstürze aufgezeichnet.</string>
+    <string name="debug_log_summary_last">Letztes unerwartetes Beenden: %1$s</string>
+    <string name="debug_log_preview">Bericht anzeigen</string>
+    <string name="debug_log_clear">Protokoll löschen</string>
+    <string name="debug_log_clear_confirm">Debug-Protokoll und letzten Absturzbericht von diesem Gerät löschen?</string>
+    <string name="debug_report_title">Debug-Bericht</string>
+    <string name="debug_report_copy">Kopieren</string>
+    <string name="debug_report_share">Teilen</string>
+    <string name="debug_report_save">Speichern</string>
+    <string name="debug_report_copied">Bericht kopiert</string>
+    <string name="debug_report_privacy_note">Vor dem Senden prüfen. Serveradressen, Benutzernamen und Passwörter sind nie enthalten, Musiktitel schon.</string>
+    <string name="crash_notice_unexpected">Naviamp wurde unerwartet beendet.</string>
+    <string name="crash_notice_memory">Android hat Naviamp während der Nutzung beendet, vermutlich um Speicher freizugeben.</string>
+    <string name="crash_notice_view_report">Bericht anzeigen</string>
 </resources>

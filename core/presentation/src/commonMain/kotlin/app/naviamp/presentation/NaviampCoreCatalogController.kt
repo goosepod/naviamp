@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.diagnostics.NaviampLog as catalogLog
+import app.naviamp.domain.diagnostics.NaviampLogField as Field
 import app.naviamp.domain.Album
 import app.naviamp.domain.library.AlbumLibraryIndex
 import app.naviamp.domain.library.orderAlbumCatalog
@@ -252,6 +254,12 @@ class NaviampCoreCatalogController(
     }
 
     private suspend fun refreshAlbumIndex(force: Boolean) {
+        if (app.naviamp.domain.diagnostics.NaviampFaultInjection.consume(
+                app.naviamp.domain.diagnostics.NaviampFault.AlbumCatalogLoad,
+            )
+        ) {
+            throw IllegalStateException("Injected Albums fault")
+        }
         val index = albumIndex ?: return
         val provider = providerSource.current() ?: return
         val view = NaviampLibraryView.Albums
@@ -292,6 +300,7 @@ class NaviampCoreCatalogController(
             if (!current()) return
             val before = completeBrowseIds(view, load.completeAlbumCatalog)
             publish(refreshed.albums)
+            catalogLog.info("library.albumIndex.loaded", "count" to Field.Count(refreshed.albums.size.toLong()))
             publishAddedItems(view, before)
             load.completeAlbumCatalog = true
             updateLibraryCatalog(view) { it.copy(syncStatus = NaviampLibrarySyncStatusUi()) }
@@ -300,7 +309,12 @@ class NaviampCoreCatalogController(
             }
         } catch (cause: CancellationException) {
             throw cause
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            catalogLog.warn(
+                "library.albumIndex.failed",
+                "code" to Field.Code(app.naviamp.domain.diagnostics.NaviampDiagnosticCode.AlbumIndexRefreshFailed),
+                throwable = failure,
+            )
             if (current()) updateLibraryCatalog(view) { it.copy(
                 syncStatus = NaviampLibrarySyncStatusUi(albumIndexFailed = true),
             ) }
@@ -409,7 +423,12 @@ class NaviampCoreCatalogController(
             provider.libraryScanStatus()
         } catch (cause: CancellationException) {
             throw cause
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            catalogLog.warn(
+                "library.scanStatus.failed",
+                "code" to Field.Code(app.naviamp.domain.diagnostics.NaviampDiagnosticCode.LibraryScanStatusFailed),
+                throwable = failure,
+            )
             null
         }
         if (!isCurrentLibraryLoad(load, generation, sourceKey) || sourceId != activeLibrarySourceId()) return
@@ -461,6 +480,12 @@ class NaviampCoreCatalogController(
         } catch (cause: CancellationException) {
             throw cause
         } catch (cause: Exception) {
+            catalogLog.warn(
+                "library.load.failed",
+                "view" to Field.EnumName(view),
+                "code" to Field.Code(app.naviamp.domain.diagnostics.NaviampDiagnosticCode.LibraryLoadFailed),
+                throwable = cause,
+            )
             if (current()) publishLibraryStatus(view, NaviampLibraryStatus.LoadFailed(cause.message), loading = false)
         } finally {
             if (current()) {
@@ -723,6 +748,7 @@ class NaviampCoreCatalogController(
         load.generation += 1
         updateLibraryCatalog(previous) { it.copy(pendingJump = null, searching = false) }
         stateStore.updateShell { shell -> shell.copy(library = shell.library.copy(selectedView = view)) }
+        catalogLog.info("library.view", "view" to Field.EnumName(view))
     }
 
     private fun currentAlbumSortOrder(): LibraryAlbumSortOrder =
