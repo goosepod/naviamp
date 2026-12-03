@@ -3,6 +3,7 @@ package app.naviamp.presentation
 import app.naviamp.domain.provider.isDiscoveryPreview
 
 import app.naviamp.domain.playback.withAudioStreamOffsetSupport
+import app.naviamp.domain.playback.playingQuality
 import app.naviamp.domain.playback.withExpectedOriginalFile
 import app.naviamp.domain.playback.withServerTranscoding
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -520,7 +521,8 @@ class NaviampCorePlaybackEngineAdapter(
             if (audioSource == null) {
                 publishPlaybackSource(PlaybackSource.ProviderStream, null)
             } else {
-                publishPlaybackSource(audioSource.source, audioSource.effectiveQuality)
+                // Random access exists only when the range probe confirmed the original file.
+                publishPlaybackSource(audioSource.source, audioSource.playingQuality(randomAccess != null))
             }
 
             val request = if (externalStreamUrl != null) {

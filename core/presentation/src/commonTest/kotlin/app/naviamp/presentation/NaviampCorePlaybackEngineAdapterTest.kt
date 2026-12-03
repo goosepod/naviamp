@@ -331,7 +331,10 @@ class NaviampCorePlaybackEngineAdapterTest {
     @Test
     fun predictedOriginalFileKeepsTheLocalSeekUnlessTheProbeEstablishesATranscode() = runTest {
         // (probe response, server transcodes) — an HTTP server or proxy may ignore the range for an original file.
+        // A 206 for the first byte confirms the original file; the badge must then show the file's own quality.
+        val confirmedOriginal = app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes")
         val cases = listOf(
+            confirmedOriginal to false,
             app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, "bytes") to false,
             app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, null) to false,
             app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none") to true,
@@ -371,6 +374,8 @@ class NaviampCorePlaybackEngineAdapterTest {
                     val probed = byteRequests.first()
                     assertEquals(mp3At320, probed.quality, "The probe keeps the requested format and bit rate")
                     assertTrue(probed.expectsOriginalFile)
+                    assertEquals(if (probe == confirmedOriginal) StreamQuality.Original else mp3At320, adapter.playbackQuality,
+                        "Only a confirmed original file shows its own codec and bit rate")
                     if (transcodes) {
                         assertEquals(90.0, fixture.streamRequests.single().startPositionSeconds,
                             "An established transcode lets the server apply the offset")

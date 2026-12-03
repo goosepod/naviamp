@@ -74,6 +74,23 @@ class PlaybackAudioSourceResolverTest {
     }
 
     @Test
+    fun aConfirmedOriginalFileShowsTheFilesOwnQuality() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = requested,
+            audioCachingEnabled = false,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> null },
+        )
+        val expected = plan.withExpectedOriginalFile(true)
+
+        assertEquals(StreamQuality.Original, expected.playingQuality(originalFileConfirmed = true))
+        // Unconfirmed, or never predicted, the requested transcode is what the badge shows.
+        assertEquals(requested, expected.playingQuality(originalFileConfirmed = false))
+        assertEquals(requested, plan.playingQuality(originalFileConfirmed = true))
+        assertEquals(requested, expected.withServerTranscoding(true).playingQuality(originalFileConfirmed = true))
+    }
+
+    @Test
     fun expectedOriginalFileLeavesLocalAudioAlone() = runTest {
         val plan = resolvePlaybackAudioSource(
             sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),

@@ -42,6 +42,18 @@ fun PlaybackAudioSourcePlan.withExpectedOriginalFile(expected: Boolean): Playbac
 }
 
 /**
+ * The quality to show for what is actually playing. When the server confirmed it sent the original
+ * file for a stream that predicted one, the original plays whatever format was requested, so the
+ * file's own codec and bit rate apply instead of the requested transcode.
+ */
+fun PlaybackAudioSourcePlan.playingQuality(originalFileConfirmed: Boolean): StreamQuality =
+    if (originalFileConfirmed && localAudio == null && target.providerStreamRequest.expectsOriginalFile) {
+        StreamQuality.Original
+    } else {
+        effectiveQuality
+    }
+
+/**
  * Undo [withExpectedOriginalFile] when the response was not the original file, for example because
  * a server-side player bit-rate cap made the server transcode. The server applies the start
  * position again when it supports stream offsets.
