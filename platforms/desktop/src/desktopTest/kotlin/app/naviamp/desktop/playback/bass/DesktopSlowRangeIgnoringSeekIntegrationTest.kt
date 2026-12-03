@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -24,6 +25,8 @@ import kotlin.test.assertTrue
  */
 class DesktopSlowRangeIgnoringSeekIntegrationTest {
     @Test fun startSeekBeyondTheDownloadedAudioWaitsForASlowRangeIgnoringServer() {
+        assumeTrue("A real output device is required for the moving native-clock probe",
+            System.getProperty("naviamp.bass.test.outputDevice") != "0")
         val wave = silentWave(seconds = 100)
         val ranges = mutableListOf<String?>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
