@@ -60,7 +60,7 @@ object AndroidBassJni {
 
     fun configureInternetStreams(policy: BassInternetStreamPolicy): Boolean = nativeConfigureInternetStreams(
         policy.playlistsEnabled, policy.metadataEnabled, policy.playlistDepth, policy.bufferMillis,
-        policy.prebufferPercent, policy.connectionTimeoutMillis, policy.readTimeoutMillis,
+        policy.prebufferPercent, policy.connectionTimeoutMillis, policy.readTimeoutMillis, policy.userAgent,
     )
 
     fun setNetworkProxy(proxy: String): Boolean = nativeSetNetworkProxy(proxy)
@@ -175,7 +175,7 @@ object AndroidBassJni {
     private external fun nativeSetVerifyNet(verify: Boolean): Boolean
     private external fun nativeConfigureInternetStreams(
         playlists: Boolean, metadata: Boolean, depth: Int, bufferMillis: Int,
-        prebufferPercent: Int, timeoutMillis: Int, readTimeoutMillis: Int,
+        prebufferPercent: Int, timeoutMillis: Int, readTimeoutMillis: Int, userAgent: String,
     ): Boolean
     private external fun nativeSetNetworkProxy(proxy: String): Boolean
     private external fun nativeCreateUrlStream(url: String): Int

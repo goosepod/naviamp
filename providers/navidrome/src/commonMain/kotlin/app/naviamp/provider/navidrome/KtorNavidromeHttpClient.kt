@@ -2,7 +2,7 @@ package app.naviamp.provider.navidrome
 
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.network.isHttpDownloadComplete
-import app.naviamp.domain.network.NaviampUserAgent
+import app.naviamp.domain.network.NaviampPlayerUserAgent
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpSend
@@ -401,7 +401,7 @@ internal class NavidromeRateLimitBackoff(
 
 private val DefaultNavidromeHeaders = mapOf(
     HttpHeaders.Accept to "application/json",
-    HttpHeaders.UserAgent to NaviampUserAgent,
+    HttpHeaders.UserAgent to NaviampPlayerUserAgent,
 )
 
 private const val TooManyRequestsStatusCode = 429
