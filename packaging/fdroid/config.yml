@@ -1,0 +1,9 @@
+repo_name: Naviamp
+repo_description: Stable Android releases published by Naviamp.
+repo_url: https://goosepod.com/naviamp/fdroid/repo
+repo_icon: icon.png
+archive_older: 0
+repo_keyalias: repo
+keystore: {env: FDROID_KEYSTORE_PATH}
+keystorepass: {env: FDROID_PASSWORD}
+keypass: {env: FDROID_PASSWORD}

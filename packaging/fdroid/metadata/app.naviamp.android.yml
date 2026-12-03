@@ -1,0 +1,11 @@
+Name: Naviamp
+Summary: Music player for your self-hosted library
+Description: Naviamp includes the proprietary BASS audio engine and its add-ons.
+Categories:
+  - Multimedia
+AntiFeatures:
+  - NonFreeComp
+License: GPL-3.0-only
+SourceCode: https://github.com/goosepod/naviamp
+IssueTracker: https://github.com/goosepod/naviamp/issues
+AllowedAPKSigningKeys: 84ce75e58fe0a75a045bbf830f16c547b92368c83fd118ca87b874d029623c43
