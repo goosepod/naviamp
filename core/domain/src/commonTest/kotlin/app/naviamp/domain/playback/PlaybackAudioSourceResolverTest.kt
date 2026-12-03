@@ -35,6 +35,35 @@ class PlaybackAudioSourceResolverTest {
     }
 
     @Test
+    fun deliveredOriginalFileUsesOriginalTransportAndSeeksLocally() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = requested,
+            audioCachingEnabled = false, startPositionSeconds = 45.0,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> null },
+        )
+        assertEquals(45.0, plan.target.providerStreamRequest.startPositionSeconds)
+
+        val delivered = plan.withDeliveredStreamQuality(StreamQuality.Original)
+            .withAudioStreamOffsetSupport(true)
+
+        assertEquals(StreamQuality.Original, delivered.target.providerStreamRequest.quality)
+        assertNull(delivered.target.providerStreamRequest.startPositionSeconds)
+        assertEquals(45.0, delivered.target.engineStartPositionSeconds)
+        assertEquals(plan, plan.withDeliveredStreamQuality(requested))
+    }
+
+    @Test
+    fun deliveredQualityLeavesLocalAudioAlone() = runTest {
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),
+            audioCachingEnabled = true,
+            downloadedAudio = { _, _, _ -> localAudio("downloaded") }, cachedAudio = { _, _, _ -> null },
+        )
+        assertEquals(plan, plan.withDeliveredStreamQuality(StreamQuality.Original))
+    }
+
+    @Test
     fun downloadedAudioWinsOverCachedAudio() = runTest {
         val plan = resolvePlaybackAudioSource(
             sourceId = "source",

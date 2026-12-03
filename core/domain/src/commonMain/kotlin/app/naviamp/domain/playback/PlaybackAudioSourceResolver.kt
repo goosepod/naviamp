@@ -27,6 +27,24 @@ data class PlaybackAudioSourcePlan(
         get() = localAudio?.quality ?: target.providerStreamRequest.quality
 }
 
+/**
+ * Request the quality the server will actually deliver. When that is the original file, any start
+ * position moves to the engine, because the server only applies an offset to a transcoded stream.
+ * Local audio is unaffected.
+ */
+fun PlaybackAudioSourcePlan.withDeliveredStreamQuality(delivered: StreamQuality): PlaybackAudioSourcePlan {
+    val request = target.providerStreamRequest
+    if (localAudio != null || delivered == request.quality) return this
+    val offset = request.startPositionSeconds?.takeIf { delivered is StreamQuality.Original }
+    return copy(target = target.copy(
+        engineStartPositionSeconds = offset ?: target.engineStartPositionSeconds,
+        providerStreamRequest = request.copy(
+            quality = delivered,
+            startPositionSeconds = if (offset != null) null else request.startPositionSeconds,
+        ),
+    ))
+}
+
 /** Fall back to engine seeking when the server cannot start an audio stream at an offset. */
 fun PlaybackAudioSourcePlan.withAudioStreamOffsetSupport(supported: Boolean): PlaybackAudioSourcePlan {
     val offset = target.providerStreamRequest.startPositionSeconds ?: return this

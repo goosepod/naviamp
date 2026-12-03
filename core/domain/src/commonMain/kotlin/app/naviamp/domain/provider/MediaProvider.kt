@@ -221,12 +221,11 @@ interface MediaProvider {
     suspend fun streamUrl(request: StreamRequest): String
 
     /**
-     * Whether a [StreamRequest.startPositionSeconds] for [track] at [quality] makes the server start
-     * the stream at that position. When it does not, for example because the server sends the
-     * original file instead of transcoding, playback must seek locally.
+     * The quality the server will actually send for [track] when asked for [quality]. A server that
+     * sends the original file instead of transcoding returns [StreamQuality.Original], so playback
+     * uses original-file transport and seeks locally instead of asking the server for an offset.
      */
-    fun appliesAudioStreamOffset(track: Track, quality: StreamQuality): Boolean =
-        capabilities.supportsAudioStreamOffset
+    fun deliveredStreamQuality(track: Track, quality: StreamQuality): StreamQuality = quality
 
     suspend fun downloadUrl(request: StreamRequest): String = streamUrl(request)
     suspend fun downloadStream(

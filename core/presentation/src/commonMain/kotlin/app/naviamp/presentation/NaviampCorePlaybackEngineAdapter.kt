@@ -3,6 +3,7 @@ package app.naviamp.presentation
 import app.naviamp.domain.provider.isDiscoveryPreview
 
 import app.naviamp.domain.playback.withAudioStreamOffsetSupport
+import app.naviamp.domain.playback.withDeliveredStreamQuality
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -465,7 +466,8 @@ class NaviampCorePlaybackEngineAdapter(
                     track = track,
                     quality = quality,
                     startPositionSeconds = startPositionSeconds,
-                ).withAudioStreamOffsetSupport(provider?.appliesAudioStreamOffset(track, quality) == true)
+                ).withDeliveredStreamQuality(provider?.deliveredStreamQuality(track, quality) ?: quality)
+                    .withAudioStreamOffsetSupport(provider?.capabilities?.supportsAudioStreamOffset == true)
             } else if (recoveryLocalAudio != null) {
                 cachedPlaybackAudioSourcePlan(
                     track = track,
@@ -484,7 +486,8 @@ class NaviampCorePlaybackEngineAdapter(
                     downloadedOnly = downloadedOnly,
                     allowMismatchedCachedAudio = playbackSettings.allowMismatchedCachedAudioForNetwork(mobileData),
                     startPositionSeconds = startPositionSeconds,
-                ).withAudioStreamOffsetSupport(provider?.appliesAudioStreamOffset(track, quality) == true)
+                ).withDeliveredStreamQuality(provider?.deliveredStreamQuality(track, quality) ?: quality)
+                    .withAudioStreamOffsetSupport(provider?.capabilities?.supportsAudioStreamOffset == true)
             } } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -819,19 +822,21 @@ class NaviampCorePlaybackEngineAdapter(
         val next = queue.tracks.getOrNull(nextIndex) ?: return
         val playbackSettings = effectivePlaybackSettingsForTrack(nextIndex)
         val mobileData = isMobileData()
+        val nextQuality = provider.capabilities.effectiveStreamingQuality(
+            playbackSettings.streamQualityForNetwork(mobileData),
+        )
         val audioSource = try { resolvePlaybackAudioSource(
             sourceId = activeSourceId(),
             track = next,
-            quality = provider.capabilities.effectiveStreamingQuality(
-                playbackSettings.streamQualityForNetwork(mobileData),
-            ),
+            quality = nextQuality,
             startPositionSeconds = null,
             audioCachingEnabled = cacheSettings().audioCachingEnabled,
             audioAssets = audioAssets,
             downloadedTrackPlayback = playbackSettings.downloadedTrackPlayback,
             downloadedOnly = downloadedOnly,
             allowMismatchedCachedAudio = playbackSettings.allowMismatchedCachedAudioForNetwork(mobileData),
-        ) } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        ).withDeliveredStreamQuality(provider.deliveredStreamQuality(next, nextQuality))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { return }
         var randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null
         val streamUrl = runCatching {

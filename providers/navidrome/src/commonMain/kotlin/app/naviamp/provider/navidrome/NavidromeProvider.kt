@@ -46,6 +46,7 @@ import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.ProviderCapabilities
+import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.effectiveStreamingQuality
 import app.naviamp.domain.provider.ProviderApiCallDiagnostic
 import app.naviamp.domain.provider.SonicSimilarTrack
@@ -192,6 +193,8 @@ class NavidromeProvider(
         }
     private var supportsSongLyrics: Boolean? = null
     private var supportsFormPost: Boolean = false
+    /** Navidrome-specific response rules apply to a Navidrome server, whichever profile connected it. */
+    private var isNavidromeServer: Boolean = profile.providerId == ProviderIdNavidrome
     private var supportsTopSongsByArtistId: Boolean = false
     private var supportsEnhancedSongLyrics: Boolean = false
     private var supportsPlaybackReport: Boolean = false
@@ -217,6 +220,9 @@ class NavidromeProvider(
     override suspend fun validateConnection(): ConnectionValidation {
         val response = get("ping.view")
         val root = response.subsonicResponse()
+        root.stringValue("type")?.takeIf(String::isNotBlank)?.let { type ->
+            isNavidromeServer = type.equals("navidrome", ignoreCase = true)
+        }
         bulkMetadataEnumeration = profile.nativeAuthentication || root.booleanValue("openSubsonic") == true
         val extensions = openSubsonicExtensionVersions()
         val extensionVersions = extensions.versions
@@ -1676,19 +1682,19 @@ class NavidromeProvider(
     }
 
     /**
-     * Navidrome applies timeOffset only to a stream it transcodes. It sends the original file, and
-     * ignores the offset, when the requested format is the source's file type and the source bit
-     * rate is within maxBitRate.
+     * Navidrome sends the original file, and ignores timeOffset, when the requested format is the
+     * source's file type and the source bit rate is within maxBitRate. Other servers may transcode
+     * such a request, so the rule applies only to a Navidrome server.
      */
-    override fun appliesAudioStreamOffset(track: Track, quality: StreamQuality): Boolean {
-        if (!capabilities.supportsAudioStreamOffset) return false
+    override fun deliveredStreamQuality(track: Track, quality: StreamQuality): StreamQuality {
         val transcoded = capabilities.effectiveStreamingQuality(quality) as? StreamQuality.Transcoded
-            ?: return false
-        val audio = track.audioInfo ?: return true
-        val sourceSuffix = audio.codec ?: return true
+            ?: return quality
+        if (!isNavidromeServer) return quality
+        val audio = track.audioInfo ?: return quality
+        val sourceSuffix = audio.codec ?: return quality
         val servesOriginal = sourceSuffix.equals(transcoded.codec.toNavidromeFormat(), ignoreCase = true) &&
             (audio.bitrateKbps ?: 0) <= transcoded.bitrateKbps
-        return !servesOriginal
+        return if (servesOriginal) StreamQuality.Original else quality
     }
 
     override suspend fun downloadUrl(request: StreamRequest): String {
