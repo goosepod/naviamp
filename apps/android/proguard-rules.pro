@@ -16,3 +16,6 @@
 -keep class app.naviamp.domain.playback.BassEndSyncCallback {
     public void onEndSync(int);
 }
+
+# Debug reports name the Core command that failed; keep command class names readable (classes are still shrunk and optimized).
+-keepnames class app.naviamp.presentation.NaviampCoreCommand$**

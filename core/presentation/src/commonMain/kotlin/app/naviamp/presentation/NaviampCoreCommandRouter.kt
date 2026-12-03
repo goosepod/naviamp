@@ -59,6 +59,7 @@ class NaviampCoreCommandRouter(
                     runCatching { executeDeferred(owner.controller, command) }
                         .onFailure { cause ->
                             if (cause is CancellationException) throw cause
+                            logCommandFailure(command, cause)
                             onAsyncFailure(command, cause)
                         }
                     } finally { currentCoroutineContext()[Job]?.let { dispatched -= it } }
@@ -108,5 +109,17 @@ class NaviampCoreCommandRouter(
     private data class CommandOwner(
         val controller: NaviampCoreCommandController,
         val immediateResult: NaviampCoreImmediateCommandResult,
+    )
+}
+
+/** Always-on record of which command failed; the exception's message is never logged. */
+internal fun logCommandFailure(command: NaviampCoreCommand, cause: Throwable) {
+    app.naviamp.domain.diagnostics.NaviampLog.error(
+        "core.command.failed",
+        "command" to app.naviamp.domain.diagnostics.NaviampLogField.TypeName(command::class.simpleName ?: "Unknown"),
+        "code" to app.naviamp.domain.diagnostics.NaviampLogField.Code(
+            app.naviamp.domain.diagnostics.NaviampDiagnosticCode.CoreCommandFailed,
+        ),
+        throwable = cause,
     )
 }

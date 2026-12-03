@@ -8,6 +8,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.naviamp.ui.NaviampBottomNoticeStack
 import app.naviamp.ui.NaviampColors
+import app.naviamp.ui.NaviampCrashNotice
+import app.naviamp.ui.NaviampCrashNoticeActions
 import app.naviamp.ui.NaviampNowPlayingNoticeClearance
 import app.naviamp.ui.NaviampQueueUndoNotice
 import app.naviamp.ui.NaviampRadioNotice
@@ -36,6 +38,16 @@ internal fun NaviampCoreBottomNotices(
         bottomClearance = if (nowPlayingOpen) NaviampNowPlayingNoticeClearance else 0.dp,
         avoidAboveInRoot = nowPlayingControlsTop.takeIf { nowPlayingOpen },
     ) {
+        overlays.crashNotice?.let { notice ->
+            NaviampCrashNotice(
+                NaviampColors.Dark, notice,
+                NaviampCrashNoticeActions(
+                    onOpen = { dispatch(NaviampCoreCommand.Diagnostics.OpenCrashNotice) },
+                    onDismiss = { dispatch(NaviampCoreCommand.Diagnostics.DismissCrashNotice) },
+                ),
+                modifier = Modifier.testTag("crash-notice"),
+            )
+        }
         // Offline discovery can report its source while the radio build reports its own outcome.
         overlays.somethingNewNotice?.let { notice ->
             NaviampSomethingNewNoticeBar(

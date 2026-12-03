@@ -18,13 +18,17 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.toSize
+import app.naviamp.domain.diagnostics.NaviampIncidentKind
 import app.naviamp.domain.radio.RadioBuildDiagnostics
 import app.naviamp.domain.radio.RadioBuildOutcome
+import app.naviamp.ui.NaviampCrashNoticeUi
 import app.naviamp.ui.NaviampNowPlayingNoticeClearance
 import app.naviamp.ui.NaviampQueueUndoAction
 import app.naviamp.ui.NaviampQueueUndoKind
@@ -43,13 +47,14 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class NaviampCoreBottomNoticesTest {
     private val everyNotice = NaviampCoreOverlayState(
+        crashNotice = NaviampCrashNoticeUi("incident", NaviampIncidentKind.UnexpectedClose),
         somethingNewNotice = NaviampSomethingNewNotice.Failed,
         radioNotice = RadioBuildDiagnostics(RadioBuildOutcome.Failed, autoplay = true),
         queueUndo = NaviampQueueUndoUi(1, NaviampQueueUndoKind.RemovedTrack, "Atmosphere"),
         status = NaviampStatusNotice(2, NaviampStatusMessage.RadioFailed),
     )
 
-    private val noticeTags = listOf("something-new-notice", "radio-notice", "queue-undo-notice", "status-notice")
+    private val noticeTags = listOf("crash-notice", "something-new-notice", "radio-notice", "queue-undo-notice", "status-notice")
 
     // Android three-button navigation is 48 dp tall; landscape puts bars on the sides as well.
     private val navigationBar = WindowInsets(left = 16, right = 24, bottom = 48)
@@ -80,11 +85,17 @@ class NaviampCoreBottomNoticesTest {
                         val window = onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
                         val clearance = if (nowPlayingOpen) NaviampNowPlayingNoticeClearance.value else 0f
                         val safe = Rect(window.left + 16f, window.top, window.right - 24f, window.bottom - 48f - clearance)
-                        val bodies = noticeTags.map { onNodeWithTag(it).fetchSemanticsNode() }
-                        val buttons = onAllNodes(hasClickAction()).fetchSemanticsNodes()
-                        // Close on three notices, plus Undo and Dismiss on the queue notice.
-                        assertEquals(5, buttons.size, "$case buttons")
-                        (bodies + buttons).forEach { node -> assertFullyVisible(node, safe, case) }
+                        // View report and Close on the crash notice, Undo and Dismiss on the queue notice,
+                        // and Close on the other three.
+                        val buttons = onAllNodes(hasClickAction())
+                        assertEquals(7, buttons.fetchSemanticsNodes().size, "$case buttons")
+                        // A short window cannot show every notice at once, so the stack scrolls; each
+                        // notice and button must scroll fully into view above the bars, never squashed.
+                        val nodes = noticeTags.map { onNodeWithTag(it) } + (0 until 7).map { buttons[it] }
+                        nodes.forEach { node ->
+                            node.performScrollTo()
+                            assertFullyVisible(node.fetchSemanticsNode(), safe, case)
+                        }
                     }
                 }
             }
@@ -117,6 +128,9 @@ class NaviampCoreBottomNoticesTest {
             it is NaviampCoreCommand.NowPlaying.QueueUndo && it.request.id == 1L && it.request.action == action
         }
 
+        val crashButtons = hasClickAction() and hasAnyAncestor(hasTestTag("crash-notice"))
+        clickAndExpect(crashButtons and hasText("View report"), { it == NaviampCoreCommand.Diagnostics.OpenCrashNotice }, "View report")
+        clickAndExpect(crashButtons and hasText("Close"), { it == NaviampCoreCommand.Diagnostics.DismissCrashNotice }, "crash Close")
         clickAndExpect(hasTestTag("queue-undo-action"), queueAction(NaviampQueueUndoAction.Undo), "Undo")
         clickAndExpect(hasTestTag("queue-undo-dismiss"), queueAction(NaviampQueueUndoAction.Dismiss), "queue Close")
         clickAndExpect(closeIn("something-new-notice"), { it == NaviampCoreCommand.Home.DismissSomethingNewNotice }, "Something New Close")

@@ -8,6 +8,25 @@ Release changes are grouped into user-facing Features, Bug Fixes, and deployment
 
 - Fix Home playlists showing stale artwork or “playlist not found” after a Navidrome upgrade. Home reloads current playlist metadata while retaining cached metadata if the server is unavailable. On the next connection, accounts whose identifier migration already ran receive a one-time repair of response caches; the library index and artwork cache are rebuilt, while downloaded files remain in place.
 
+## v2.12.2
+
+Naviamp 2.12.2 helps get crashes fixed: if Naviamp closes unexpectedly, it tells you the next time you open it and lets you review and share a crash report.
+
+### Improvements
+
+- If Naviamp closes unexpectedly, the next launch says so and offers to view the crash report. On Android 11 and later this also covers native crashes, freezes (ANRs), and Android closing Naviamp for memory while it was in use; closing it in the background does not prompt. (#763)
+- Settings → Debugging → Debug log shows the last unexpected close, with Preview, Copy, Share (Save on desktop), and Clear. The preview is the exact text that is shared. (#763)
+- Debug logging now records a bounded, rotating log on the device: library loading, navigation, artwork and playback problems, failed actions (by name), and Navidrome and Jellyfin requests (endpoint, status, and timing). Warnings and errors are kept even when Debug logging is off. Reports never include server addresses, usernames, passwords, tokens, query strings, IP addresses, or error message text; they include music titles and library IDs. (#763)
+
+### Upgrade notes
+
+- Crash reports stay on your device until you share them; nothing is sent automatically.
+- Debug logging stays off unless you turn it on. Crashes are recorded either way.
+
+### Known issues
+
+- On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report so the cause can be fixed.
+
 ## v2.12.1
 
 Naviamp 2.12.1 keeps Jellyfin signed in on every device you use, and restores Jellyfin 12 playback when tracks are converted for streaming.

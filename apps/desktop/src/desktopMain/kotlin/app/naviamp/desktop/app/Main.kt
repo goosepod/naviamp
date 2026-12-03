@@ -29,10 +29,28 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 fun main() {
+    // Native boundary: main() is the JVM process entry; install the log and fatal hook before anything else.
+    app.naviamp.domain.diagnostics.NaviampLog.install(
+        store = app.naviamp.app.diagnostics.JvmNaviampLogFileStore(
+            app.naviamp.desktop.settings.defaultDesktopDeviceIdentityPath().parent.resolve("logs").toFile(),
+        ),
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+        platform = app.naviamp.domain.diagnostics.NaviampReportContext(
+            appVersion = app.naviamp.domain.network.NaviampAppVersion,
+            appBuild = app.naviamp.domain.network.NaviampAppBuildNumber,
+            os = "${System.getProperty("os.name")} ${System.getProperty("os.version")}",
+            abi = System.getProperty("os.arch"),
+        ),
+    )
+    app.naviamp.app.diagnostics.installNaviampJvmFatalHook { ProcessHandle.current().pid().toInt() }
+    installDesktopCleanQuitHandler()
+    armDesktopCrashTestIfPresent()
     app.naviamp.ui.configureNaviampDesktopRasterLayers()
     configureDesktopHostAppearance()
     configureDesktopApplicationIcon()
-    application {
+    // exitProcessOnExit = false: Compose returns here instead of calling exitProcess(0) itself, so the
+    // clean exit is recorded first; the process then exits exactly as Compose would have.
+    application(exitProcessOnExit = false) {
         val scope = rememberCoroutineScope()
         val lifecycle = remember(scope) { app.naviamp.presentation.NaviampCoreLifecycleController(scope) }
         val composition = remember { DesktopComposition.create(scope) }
@@ -87,6 +105,9 @@ fun main() {
             }
         }
     }
+    // Native boundary: the window loop returned normally, so the JVM is exiting cleanly.
+    app.naviamp.domain.diagnostics.NaviampLog.recordCleanExit()
+    kotlin.system.exitProcess(0)
 }
 
 private fun DesktopWindowGeometry.windowPosition(): WindowPosition =
@@ -98,3 +119,27 @@ private fun NaviampWindowSnapshot.geometry(): DesktopWindowGeometry = DesktopWin
     xDp = x,
     yDp = y,
 )
+
+/**
+ * Native boundary: the AWT application quit handler (macOS Cmd-Q, Dock → Quit). Java's default
+ * quit calls System.exit directly, skipping the end of main(); record the clean exit, then quit
+ * exactly as the default would.
+ */
+private fun installDesktopCleanQuitHandler() {
+    runCatching {
+        if (!java.awt.Desktop.isDesktopSupported()) return
+        val desktop = java.awt.Desktop.getDesktop()
+        if (!desktop.isSupported(java.awt.Desktop.Action.APP_QUIT_HANDLER)) return
+        desktop.setQuitHandler { _, response ->
+            app.naviamp.domain.diagnostics.NaviampLog.recordCleanExit()
+            response.performQuit()
+        }
+    }
+}
+
+/** Calls the crash-acceptance trigger, which exists only in `-Pnaviamp.crashTestHook=true` builds. */
+private fun armDesktopCrashTestIfPresent() {
+    runCatching {
+        Class.forName("app.naviamp.desktop.app.NaviampDesktopCrashTest").getMethod("arm").invoke(null)
+    }
+}

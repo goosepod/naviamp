@@ -1541,4 +1541,20 @@
     <string name="lyrics_status_grabbing">Ricerca del testo...</string>
     <string name="lyrics_status_loading">Caricamento del testo...</string>
     <string name="settings_sync_choose_location_again">Naviamp non riesce più ad aprire la posizione di sincronizzazione delle impostazioni. Sceglila di nuovo.</string>
+    <string name="debug_log_title">Registro di debug</string>
+    <string name="debug_log_enabled_hint">Registra più dettagli per la risoluzione dei problemi. Gli arresti anomali vengono sempre registrati.</string>
+    <string name="debug_log_summary_none">Nessun arresto anomalo registrato.</string>
+    <string name="debug_log_summary_last">Ultima chiusura imprevista: %1$s</string>
+    <string name="debug_log_preview">Anteprima rapporto</string>
+    <string name="debug_log_clear">Cancella registro</string>
+    <string name="debug_log_clear_confirm">Eliminare da questo dispositivo il registro di debug e l’ultimo rapporto di arresto anomalo?</string>
+    <string name="debug_report_title">Rapporto di debug</string>
+    <string name="debug_report_copy">Copia</string>
+    <string name="debug_report_share">Condividi</string>
+    <string name="debug_report_save">Salva</string>
+    <string name="debug_report_copied">Rapporto copiato</string>
+    <string name="debug_report_privacy_note">Controlla prima di inviare. Indirizzi del server, nomi utente e password non sono mai inclusi; i titoli musicali sì.</string>
+    <string name="crash_notice_unexpected">Naviamp si è chiuso in modo imprevisto.</string>
+    <string name="crash_notice_memory">Android ha chiuso Naviamp mentre era in uso, probabilmente per liberare memoria.</string>
+    <string name="crash_notice_view_report">Visualizza rapporto</string>
 </resources>
