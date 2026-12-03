@@ -1,2 +1,4 @@
 -- #776; main ends at migration 32 (database version 33). All unreleased #776 persistence changes belong in this migration.
 ALTER TABLE cached_audio ADD COLUMN served_original_file INTEGER NOT NULL DEFAULT 0;
+-- The original file size lets playback confirm that a range-capable response is the original file.
+ALTER TABLE library_track ADD COLUMN audio_size_bytes INTEGER;

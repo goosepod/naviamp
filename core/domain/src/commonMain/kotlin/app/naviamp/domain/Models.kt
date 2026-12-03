@@ -170,7 +170,18 @@ data class AudioInfo(
     val contentType: String?,
     val bitDepth: Int? = null,
     val samplingRateHz: Int? = null,
+    /** Size of the original file on the server, when the provider reports it. */
+    val sizeBytes: Long? = null,
 )
+
+/**
+ * Whether a served file of [lengthBytes] is this track's original file. A server can also serve a
+ * stored transcode with byte ranges, so only a length equal to the original size confirms it.
+ */
+fun Track.isOriginalFileLength(lengthBytes: Long?): Boolean {
+    val original = audioInfo?.sizeBytes?.takeIf { it > 0L } ?: return false
+    return lengthBytes == original
+}
 
 @Serializable
 data class ReplayGain(

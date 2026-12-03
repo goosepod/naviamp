@@ -176,6 +176,7 @@ class StorageAudioStore(
                     errorMessage = "Could not cache audio track.",
                     recordPendingFile = recordPendingFile,
                     streamRequest = request,
+                    originalSizeBytes = track.audioInfo?.sizeBytes,
                 )
             },
         ) { stored ->

@@ -296,6 +296,35 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun aTranscodeBelowTheRequestedBitRateShowsTheMeasuredBitRate() = runTest {
+        // (bytes per second delivered, badge bit rate) — a server player cap lowers a 320 kbps request.
+        for ((bytesPerSecond, shownKbps) in listOf(16_000L to 128, 40_000L to 320)) {
+            val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val engine = RecordingPlaybackEngine()
+            val adapter = NaviampCorePlaybackEngineAdapter(scope = this, engine = engine,
+                providerSource = NaviampCoreMediaProviderSource { provider },
+                settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                    mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                    codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+                isMobileData = { false },
+                cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) })
+            adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+            advanceUntilIdle()
+            engine.emitState(PlaybackState.Playing)
+            val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+            assertEquals(requested, adapter.playbackQuality)
+            for (second in 0..9) {
+                // The decoder starts 2 KB in, past tags, and the timeline runs from a server offset.
+                engine.byteSample = app.naviamp.domain.playback.PlaybackStreamByteSample(
+                    fileBytePosition = 2_048L + bytesPerSecond * second, decodedSeconds = second.toDouble())
+                engine.emitProgress(PlaybackProgress(90.0 + second, 180.0))
+            }
+            assertEquals(StreamQuality.Transcoded(AudioCodec.Mp3, shownKbps), adapter.playbackQuality)
+            adapter.stop()
+        }
+    }
+
+    @Test
     fun finishedExecutionRejectsLateNativeStateAndProgressUntilANewPlayOrExplicitStop() = runTest {
         val provider = FakeCoreMediaProvider()
         val engine = RecordingPlaybackEngine()
@@ -331,10 +360,14 @@ class NaviampCorePlaybackEngineAdapterTest {
     @Test
     fun predictedOriginalFileKeepsTheLocalSeekUnlessTheProbeEstablishesATranscode() = runTest {
         // (probe response, server transcodes) — an HTTP server or proxy may ignore the range for an original file.
-        // A 206 for the first byte confirms the original file; the badge must then show the file's own quality.
+        // A 206 whose total is the original size confirms the original file; the badge must then show the
+        // file's own quality. A server can also serve a stored transcode with ranges: that one keeps the
+        // local seek but is not the original.
         val confirmedOriginal = app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes")
+        val storedTranscode = app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/600", "bytes")
         val cases = listOf(
             confirmedOriginal to false,
+            storedTranscode to false,
             app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, "bytes") to false,
             app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, null) to false,
             app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none") to true,
@@ -368,7 +401,9 @@ class NaviampCorePlaybackEngineAdapterTest {
                     cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
                 )
                 try {
-                    adapter.restoreQueue(PlaybackQueue(listOf(fixture.track), 0), 90.0)
+                    val track = fixture.track.copy(audioInfo = app.naviamp.domain.AudioInfo(
+                        codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg", sizeBytes = 1_000))
+                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 90.0)
                     adapter.startOrRestore()
                     kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
                     val probed = byteRequests.first()
@@ -2167,8 +2202,11 @@ private class RecordingPlaybackEngine(override val supportsReplayGain: Boolean =
     VisualizerPlaybackEngine,
     StereoDownmixPlaybackEngine,
     NetworkCertificateVerificationPlaybackEngine,
-    DownloadFallbackAwarePlaybackEngine {
+    DownloadFallbackAwarePlaybackEngine,
+    app.naviamp.domain.playback.StreamByteSamplingPlaybackEngine {
     override val name = "Recording"
+    var byteSample: app.naviamp.domain.playback.PlaybackStreamByteSample? = null
+    override fun currentStreamByteSample() = byteSample
     override val supportsPause = true
     override val supportsSeek = true
     override val supportsGapless = true

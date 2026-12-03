@@ -66,7 +66,8 @@ class StorageAudioStoreTest {
     fun aCachedCopyKeepsWhetherTheServerConfirmedTheOriginalFile() = runBlocking {
         val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
         val track = Track(id = TrackId("track"), title = "Track", artistName = "Artist", albumTitle = "Album",
-            durationSeconds = 120, coverArtId = null, audioInfo = AudioInfo(codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg", bitDepth = null, samplingRateHz = null),
+            durationSeconds = 120, coverArtId = null, audioInfo = AudioInfo(codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg", bitDepth = null,
+                samplingRateHz = null, sizeBytes = 64),
             replayGain = null, favoritedAtIso8601 = null)
         for (confirmed in listOf(true, false)) {
             var receivedBytes = 0

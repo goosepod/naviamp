@@ -25,6 +25,7 @@ class AudioByteStoreService(
      *
      * Pass [streamRequest] when the provider predicts the original file for a transcode request:
      * the bytes then come through the provider's byte transport, so the response can confirm it.
+     * Only a complete response of exactly [originalSizeBytes] confirms the original file.
      */
     suspend fun writeProviderAudio(
         sourceId: String,
@@ -38,6 +39,7 @@ class AudioByteStoreService(
         sizeLimitErrorMessage: String = errorMessage,
         recordPendingFile: (String) -> Unit = {},
         streamRequest: StreamRequest? = null,
+        originalSizeBytes: Long? = null,
     ): StoredAudioBytes {
         val inFlightKey = "$sourceId:${trackId.value}:$qualityKey"
         var ownsWrite = false
@@ -65,6 +67,7 @@ class AudioByteStoreService(
                 sizeLimitErrorMessage = sizeLimitErrorMessage,
                 recordPendingFile = recordPendingFile,
                 streamRequest = streamRequest,
+                originalSizeBytes = originalSizeBytes,
             )
         }
         writeResult.complete(result)
@@ -88,6 +91,7 @@ class AudioByteStoreService(
         sizeLimitErrorMessage: String,
         recordPendingFile: (String) -> Unit,
         streamRequest: StreamRequest?,
+        originalSizeBytes: Long?,
     ): StoredAudioBytes {
         val confirmable = streamRequest?.takeIf { it.expectsOriginalFile && provider.supportsPlaybackByteTransport }
         var response: ProviderMediaByteResponse? = null
@@ -131,7 +135,8 @@ class AudioByteStoreService(
         return stored.copy(
             contentType = media.savedContentType(contentType),
             servedOriginalFile = served != null && served.isCompleteStoredFile &&
-                served.contentLength == media.receivedBytes,
+                served.contentLength == media.receivedBytes &&
+                originalSizeBytes != null && served.contentLength == originalSizeBytes,
         )
     }
 

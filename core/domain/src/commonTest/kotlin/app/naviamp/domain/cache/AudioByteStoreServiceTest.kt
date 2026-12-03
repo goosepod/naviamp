@@ -33,23 +33,27 @@ class AudioByteStoreServiceTest {
         val request = StreamRequest(TrackId("track"), mp3At320, expectsOriginalFile = true)
         fun response(length: Long?, ranges: String?) =
             app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", length, null, ranges)
-        // (response, request, served original) — only a complete stored file of the received length counts.
+        // (response, request, served original) — only a complete stored file of the received length that
+        // is also the original size counts; a server can store a transcode and serve it the same way.
         val cases = listOf(
-            Triple(response(6, "bytes"), request, true),
-            Triple(response(null, "none"), request, false),
-            Triple(response(6, null), request, false),
-            Triple(response(7, "bytes"), request, false),
-            Triple(response(6, "bytes"), request.copy(expectsOriginalFile = false), false),
+            Triple(response(6, "bytes"), request, true) to 6L,
+            Triple(response(6, "bytes"), request, false) to 9L,
+            Triple(response(6, "bytes"), request, false) to null,
+            Triple(response(null, "none"), request, false) to 6L,
+            Triple(response(6, null), request, false) to 6L,
+            Triple(response(7, "bytes"), request, false) to 7L,
+            Triple(response(6, "bytes"), request.copy(expectsOriginalFile = false), false) to 6L,
         )
-        for ((byteResponse, streamRequest, servedOriginal) in cases) {
+        for ((expectation, originalSize) in cases) {
+            val (byteResponse, streamRequest, servedOriginal) = expectation
             val store = RecordingAudioByteStore()
             val provider = RecordingMediaProvider(downloaded = true, byteResponse = byteResponse)
             val stored = AudioByteStoreService(store, NoopHttpClient).writeProviderAudio(
                 sourceId = "source", trackId = TrackId("track"), qualityKey = "mp3-320", contentType = "audio/mpeg",
                 provider = provider, streamUrl = "https://example.test/stream", errorMessage = "failed",
-                streamRequest = streamRequest,
+                streamRequest = streamRequest, originalSizeBytes = originalSize,
             )
-            assertEquals(servedOriginal, stored.servedOriginalFile, "$byteResponse $streamRequest")
+            assertEquals(servedOriginal, stored.servedOriginalFile, "$byteResponse $streamRequest $originalSize")
             assertEquals("abcdef", store.bytes.decodeToString())
             if (streamRequest.expectsOriginalFile) {
                 assertEquals(listOf(streamRequest), provider.streamedRequests)

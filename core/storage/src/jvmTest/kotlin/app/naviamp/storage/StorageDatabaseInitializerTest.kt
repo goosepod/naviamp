@@ -205,7 +205,7 @@ class StorageDatabaseInitializerTest {
     }
 
     @Test
-    fun mainVersionThirtyThreeKeepsCachedAudioAsNotConfirmedOriginal() {
+    fun mainVersionThirtyThreeAddsOriginalFileFacts() {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
             NaviampStorageDatabase.Schema.create(driver)
@@ -228,6 +228,8 @@ class StorageDatabaseInitializerTest {
                 val row = database.naviampStorageQueries.selectCachedAudio("source", "one", "mp3-320").executeAsOne()
                 // Older cache entries never recorded what the server sent, so they keep the requested quality.
                 assertEquals(0L, row.served_original_file)
+                // Indexed tracks learn their original size at the next library refresh.
+                assertTrue("audio_size_bytes" in driver.tableColumns("library_track"))
             }
         } finally {
             driver.close()
@@ -493,7 +495,8 @@ private fun JdbcSqliteDriver.createMainSchema() {
     dropServedOriginalFileColumn()
 }
 
-/** The cached-audio table as main had it before migration 33. */
+/** The cached-audio and library-track tables as main had them before migration 33. */
 private fun JdbcSqliteDriver.dropServedOriginalFileColumn() {
     execute(null, "ALTER TABLE cached_audio DROP COLUMN served_original_file", 0)
+    execute(null, "ALTER TABLE library_track DROP COLUMN audio_size_bytes", 0)
 }

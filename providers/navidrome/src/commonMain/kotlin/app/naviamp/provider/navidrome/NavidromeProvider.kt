@@ -2398,6 +2398,7 @@ class NavidromeProvider(
                 contentType = stringValue("contentType"),
                 bitDepth = intValue("bitDepth"),
                 samplingRateHz = intValue("samplingRate"),
+                sizeBytes = longValue("size"),
             ),
             replayGain = replayGainValue(),
             favoritedAtIso8601 = stringValue("starred"),

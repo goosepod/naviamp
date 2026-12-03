@@ -1,0 +1,59 @@
+package app.naviamp.domain.playback
+
+import app.naviamp.domain.StreamQuality
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Measures the bit rate a stream actually delivers from the change in decoder byte position over
+ * the change in decoded seconds. Using differences over a window cancels tag bytes, playback
+ * buffering and a server-applied start offset. A jump backwards or far ahead, such as a seek,
+ * starts a new window.
+ */
+class PlaybackBitrateMeter(private val windowSeconds: Double = DefaultWindowSeconds) {
+    private var baseline: PlaybackStreamByteSample? = null
+
+    var measuredKbps: Int? = null
+        private set
+
+    fun accept(sample: PlaybackStreamByteSample): Int? {
+        val base = baseline
+        if (base == null || !sample.decodedSeconds.isFinite()) {
+            baseline = sample.takeIf { it.decodedSeconds.isFinite() }
+            return measuredKbps
+        }
+        val seconds = sample.decodedSeconds - base.decodedSeconds
+        val bytes = sample.fileBytePosition - base.fileBytePosition
+        if (seconds < 0.0 || bytes < 0L || seconds > windowSeconds * MaxWindowStretch) {
+            baseline = sample
+            return measuredKbps
+        }
+        if (seconds < windowSeconds) return measuredKbps
+        (bytes * 8.0 / seconds / 1000.0).roundToInt().takeIf { it > 0 }?.let { measuredKbps = it }
+        baseline = sample
+        return measuredKbps
+    }
+
+    companion object {
+        const val DefaultWindowSeconds: Double = 8.0
+        private const val MaxWindowStretch: Double = 3.0
+    }
+}
+
+/**
+ * The transcode quality to show once a bit rate was measured. A server can only lower the requested
+ * bit rate, for example through a player bit-rate cap, so a measurement close to or above the
+ * request keeps the requested value. A lower one shows the nearest standard bit rate when it is
+ * close to one, otherwise the measured value.
+ */
+fun StreamQuality.Transcoded.withMeasuredBitrate(measuredKbps: Int?): StreamQuality.Transcoded {
+    val measured = measuredKbps?.takeIf { it > 0 } ?: return this
+    if (measured >= bitrateKbps * RequestedBitrateTolerance) return this
+    val standard = StandardBitratesKbps.minBy { abs(it - measured) }
+    val shown = if (abs(standard - measured) <= standard * StandardBitrateTolerance) standard else measured
+    return copy(bitrateKbps = shown.coerceAtMost(bitrateKbps))
+}
+
+private const val RequestedBitrateTolerance = 0.9
+private const val StandardBitrateTolerance = 0.05
+private val StandardBitratesKbps = listOf(32, 48, 64, 80, 96, 112, 128, 160, 192, 256, 320)

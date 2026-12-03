@@ -115,6 +115,7 @@ CREATE TABLE library_track (
   track_number INTEGER,
   disc_title TEXT,
   disc_cover_art_id TEXT,
+  audio_size_bytes INTEGER,
   PRIMARY KEY(source_id, remote_track_id)
 );
 
@@ -890,8 +891,9 @@ INSERT OR REPLACE INTO library_track(
   disc_number,
   track_number,
   disc_title,
-  disc_cover_art_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  disc_cover_art_id,
+  audio_size_bytes
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 clearLibraryTrackArtistCredits:
 DELETE FROM library_track_artist_credit

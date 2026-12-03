@@ -4,6 +4,7 @@ import app.naviamp.domain.provider.isDiscoveryPreview
 
 import app.naviamp.domain.playback.withAudioStreamOffsetSupport
 import app.naviamp.domain.playback.playingQuality
+import app.naviamp.domain.playback.withMeasuredBitrate
 import app.naviamp.domain.playback.withExpectedOriginalFile
 import app.naviamp.domain.playback.withServerTranscoding
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -59,6 +60,7 @@ import app.naviamp.domain.radio.internetRadioTrack
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.AudioCodec
 import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.isOriginalFileLength
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.settings.AudioOutputDeviceMode
 import app.naviamp.domain.settings.CacheSettings
@@ -521,9 +523,18 @@ class NaviampCorePlaybackEngineAdapter(
             if (audioSource == null) {
                 publishPlaybackSource(PlaybackSource.ProviderStream, null)
             } else {
-                // Random access exists only when the range probe confirmed the original file.
-                publishPlaybackSource(audioSource.source, audioSource.playingQuality(randomAccess != null))
+                // A range-capable response is the original only when its length is the original size:
+                // a server can also serve a stored transcode with byte ranges.
+                publishPlaybackSource(
+                    audioSource.source,
+                    audioSource.playingQuality(track.isOriginalFileLength(randomAccess?.lengthBytes)),
+                )
             }
+            // A transcode can arrive below the requested bit rate, for example under a server-side
+            // player cap, so measure what actually plays and show that instead.
+            val meteredSource = audioSource?.source
+            val meteredQuality = playbackQuality.takeIf { audioSource != null } as? StreamQuality.Transcoded
+            val bitrateMeter = meteredQuality?.let { app.naviamp.domain.playback.PlaybackBitrateMeter() }
 
             val request = if (externalStreamUrl != null) {
                 PlaybackRequest(
@@ -670,6 +681,14 @@ class NaviampCorePlaybackEngineAdapter(
                                 ?.let { resumePositionSeconds = it }
                         }
                         observer?.onProgressChanged(timelineProgress)
+                        if (bitrateMeter != null && meteredQuality != null && playbackState == PlaybackState.Playing &&
+                            playbackSource == meteredSource) {
+                            (engine as? app.naviamp.domain.playback.StreamByteSamplingPlaybackEngine)
+                                ?.currentStreamByteSample()
+                                ?.let { sample -> meteredQuality.withMeasuredBitrate(bitrateMeter.accept(sample)) }
+                                ?.takeIf { it != playbackQuality }
+                                ?.let { measured -> publishPlaybackSource(playbackSource, measured) }
+                        }
                         if (
                             playbackState == PlaybackState.Playing &&
                             provider != null &&

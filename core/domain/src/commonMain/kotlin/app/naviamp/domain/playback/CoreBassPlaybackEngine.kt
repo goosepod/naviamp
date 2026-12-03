@@ -90,6 +90,7 @@ open class CoreBassPlaybackEngine(
     BassPlaybackEngine,
     RestartOnSeekPlaybackEngine,
     DownloadFallbackAwarePlaybackEngine,
+    StreamByteSamplingPlaybackEngine,
     AudioOutputDevicePlaybackEngine,
     OutputFadePlaybackEngine,
     PlaybackEngineDiagnostics,
@@ -398,6 +399,15 @@ open class CoreBassPlaybackEngine(
                     restartCurrentPlaybackAfterResumeFailure(bass)
                 }
         }
+    }
+
+    override fun currentStreamByteSample(): PlaybackStreamByteSample? {
+        val bass = backend ?: return null
+        val handle = playbackSourceHandle(stream, currentSourceStream).takeIf { it != 0 } ?: return null
+        val source = BassStreamHandle(handle)
+        val bytes = bass.filePosition(source, BassFilePosition.Current) ?: return null
+        val seconds = bass.positionSeconds(source)?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        return PlaybackStreamByteSample(bytes, seconds)
     }
 
     override fun seek(positionSeconds: Double) {
