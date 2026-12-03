@@ -35,7 +35,20 @@ jq -e --arg app "$app" --arg tags "$tags" --arg signer "$signer" '
   all($manifests[]; .signer.sha256 == [$signer])
 ' repo/index-v2.json
 test -s repo/entry.jar
-test -s repo/index.html
+# Phone cameras should offer the same Android app link as the subscription button.
+python3 - "$fingerprint" <<'PYTHON'
+from pathlib import Path
+import json
+import sys
+import qrcode
+
+repo = Path("repo")
+address = json.loads((repo / "index-v2.json").read_text())["repo"]["address"]
+link = f"https://fdroid.link/#{address}?fingerprint={sys.argv[1]}"
+if f'href="{link}"' not in (repo / "index.html").read_text():
+    sys.exit("F-Droid subscription link differs from the expected QR destination")
+qrcode.make(link).save(repo / "index.png")
+PYTHON
 mkdir pages/fdroid
 mv repo pages/fdroid/
 chmod -R a+rX pages
