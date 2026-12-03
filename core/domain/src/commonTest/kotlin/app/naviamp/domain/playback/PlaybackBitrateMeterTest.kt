@@ -5,6 +5,11 @@ import app.naviamp.domain.StreamQuality
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import app.naviamp.domain.AudioInfo
+import app.naviamp.domain.Track
+import app.naviamp.domain.TrackId
 
 class PlaybackBitrateMeterTest {
     private fun sample(bytes: Long, seconds: Double) = PlaybackStreamByteSample(bytes, seconds)
@@ -70,5 +75,24 @@ class PlaybackBitrateMeterTest {
         assertEquals(opusAt192, opusAt192.withMeasuredBitrate(160))
         assertEquals(opusAt192, opusAt192.withMeasuredBitrate(128))
         assertEquals(aacAt256, aacAt256.withMeasuredBitrate(190))
+    }
+
+    @Test
+    fun onlyBytesKnownToBeAServerTranscodeAreMeasured() {
+        val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        fun source(codec: String?, kbps: Int?) = Track(id = TrackId("t"), title = "T", artistName = "A", albumTitle = "B",
+            durationSeconds = 60, coverArtId = null, audioInfo = AudioInfo(codec = codec, bitrateKbps = kbps, contentType = null),
+            replayGain = null)
+        // A VBR MP3 within the request may arrive as the original: its passages read steady but different.
+        assertFalse(source("MP3", 192).measuredBitrateApplies(mp3At320, provenTranscode = false))
+        assertFalse(source("MP3", null).measuredBitrateApplies(mp3At320, provenTranscode = false))
+        assertFalse(source(null, 900).measuredBitrateApplies(mp3At320, provenTranscode = false))
+        assertFalse(source("MP3", 192).copy(audioInfo = null).measuredBitrateApplies(mp3At320, provenTranscode = false))
+        // A probe or a length mismatch proved a transcode, or the server cannot send the source as is.
+        assertTrue(source("MP3", 192).measuredBitrateApplies(mp3At320, provenTranscode = true))
+        assertTrue(source("FLAC", 900).measuredBitrateApplies(mp3At320, provenTranscode = false))
+        assertTrue(source("MP3", 320).copy(audioInfo = AudioInfo("MP3", 400, null)).measuredBitrateApplies(mp3At320, false))
+        // Opus and AAC transcodes are variable rate whatever the source.
+        assertFalse(source("FLAC", 900).measuredBitrateApplies(StreamQuality.Transcoded(AudioCodec.Opus, 192), true))
     }
 }

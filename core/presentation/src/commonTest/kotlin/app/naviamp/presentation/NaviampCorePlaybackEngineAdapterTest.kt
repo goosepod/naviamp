@@ -308,7 +308,9 @@ class NaviampCorePlaybackEngineAdapterTest {
                     codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
                 isMobileData = { false },
                 cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) })
-            adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+            // A FLAC source can only arrive as a server transcode, which is encoded at a constant rate.
+            val flac = provider.track.copy(audioInfo = app.naviamp.domain.AudioInfo(codec = "FLAC", bitrateKbps = 900, contentType = "audio/flac"))
+            adapter.playQueueSelection(PlaybackQueue(listOf(flac), 0), 0)
             advanceUntilIdle()
             engine.emitState(PlaybackState.Playing)
             val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
@@ -554,6 +556,45 @@ class NaviampCorePlaybackEngineAdapterTest {
                 kotlinx.coroutines.withTimeout(5_000) {
                     while (adapter.playbackQuality != StreamQuality.Original) kotlinx.coroutines.delay(10)
                 }
+            } finally { adapter.stop() }
+        }
+    }
+
+    @Test
+    fun aPossiblyOriginalVariableRateMp3IsNeverMeasured() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val provider = object : MediaProvider by fixture {
+                override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                override val supportsPlaybackByteTransport = true
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                // The original size cannot be found, so the original file is never confirmed.
+                override suspend fun track(trackId: app.naviamp.domain.TrackId): app.naviamp.domain.Track? = null
+                override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                    onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                    writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                    onResponse(app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes"))
+                    return true
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val adapter = mp3At320Adapter(this, engine, provider)
+            val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+            try {
+                val track = fixture.track.copy(audioInfo = app.naviamp.domain.AudioInfo(
+                    codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg"))
+                adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 0.0)
+                adapter.startOrRestore()
+                kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                engine.emitState(PlaybackState.Playing)
+                // A sustained quiet passage of a VBR original reads a steady 37 kbps.
+                for (second in 0..40) {
+                    engine.byteSample = app.naviamp.domain.playback.PlaybackStreamByteSample(
+                        fileBytePosition = 4_600L * second, decodedSeconds = second.toDouble())
+                    engine.emitProgress(PlaybackProgress(second.toDouble(), 180.0))
+                }
+                kotlinx.coroutines.delay(200)
+                assertEquals(mp3At320, adapter.playbackQuality, "A possibly original file keeps the requested quality")
             } finally { adapter.stop() }
         }
     }

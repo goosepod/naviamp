@@ -7,6 +7,7 @@ import app.naviamp.domain.playback.playingQuality
 import app.naviamp.domain.playback.originalFileCandidateLength
 import kotlinx.coroutines.flow.update
 import app.naviamp.domain.playback.withMeasuredBitrate
+import app.naviamp.domain.playback.measuredBitrateApplies
 import app.naviamp.domain.playback.withExpectedOriginalFile
 import app.naviamp.domain.playback.withServerTranscoding
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -528,6 +529,13 @@ class NaviampCorePlaybackEngineAdapter(
             // original size: a server can also serve a stored transcode with byte ranges.
             val originalFileLength = audioSource?.originalFileCandidateLength(randomAccess?.lengthBytes)
             val originalFileConfirmed = originalFileLength != null && track.isOriginalFileLength(originalFileLength)
+            // A transcode can arrive below the requested bit rate, for example under a server-side
+            // player cap, so measure what actually plays and show that instead. Only bytes known to
+            // be a server transcode are measured: a variable-rate original never gives a true reading.
+            val provenTranscode = (plannedAudioSource?.target?.providerStreamRequest?.expectsOriginalFile == true &&
+                audioSource?.target?.providerStreamRequest?.expectsOriginalFile == false) ||
+                (originalFileLength != null && (track.audioInfo?.sizeBytes ?: 0L) > 0L && !originalFileConfirmed)
+            val meterApplies = AtomicBoolean(false)
             if (requestGeneration != generation) return@launch
             if (!usesProviderTransport) authenticatedStreams?.clearCurrent()
             if (audioSource == null) {
@@ -538,18 +546,23 @@ class NaviampCorePlaybackEngineAdapter(
                     // Older metadata has no size. Look it up without holding playback, which may be
                     // a local file with the server unreachable, and update the badge if it matches.
                     scope.launch {
-                        if (lookedUpOriginalFileLength(provider, track, audioSource) == originalFileLength &&
-                            requestGeneration == generation && playbackSource == audioSource.source) {
+                        val originalSize = lookedUpOriginalFileLength(provider, track, audioSource) ?: return@launch
+                        if (requestGeneration != generation || playbackSource != audioSource.source) return@launch
+                        if (originalSize == originalFileLength) {
                             publishPlaybackSource(audioSource.source, audioSource.playingQuality(true))
+                        } else {
+                            // Not the original after all: the bytes are a server transcode.
+                            meterApplies.store(true)
                         }
                     }
                 }
             }
-            // A transcode can arrive below the requested bit rate, for example under a server-side
-            // player cap, so measure what actually plays and show that instead.
             val meteredSource = audioSource?.source
             val meteredQuality = playbackQuality.takeIf { audioSource != null } as? StreamQuality.Transcoded
             val bitrateMeter = meteredQuality?.let { app.naviamp.domain.playback.PlaybackBitrateMeter() }
+            if (meteredQuality != null && track.measuredBitrateApplies(meteredQuality, provenTranscode)) {
+                meterApplies.store(true)
+            }
 
             val request = if (externalStreamUrl != null) {
                 PlaybackRequest(
@@ -697,7 +710,8 @@ class NaviampCorePlaybackEngineAdapter(
                         }
                         observer?.onProgressChanged(timelineProgress)
                         if (bitrateMeter != null && meteredQuality != null && playbackState == PlaybackState.Playing &&
-                            playbackSource == meteredSource && playbackQuality is StreamQuality.Transcoded) {
+                            playbackSource == meteredSource && playbackQuality is StreamQuality.Transcoded &&
+                            meterApplies.load()) {
                             (engine as? app.naviamp.domain.playback.StreamByteSamplingPlaybackEngine)
                                 ?.currentStreamByteSample()
                                 ?.let { sample -> meteredQuality.withMeasuredBitrate(bitrateMeter.accept(sample)) }

@@ -2,6 +2,7 @@ package app.naviamp.domain.playback
 
 import app.naviamp.domain.AudioCodec
 import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.Track
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -83,3 +84,21 @@ fun StreamQuality.Transcoded.withMeasuredBitrate(measuredKbps: Int?): StreamQual
 private const val RequestedBitrateTolerance = 0.9
 private const val StandardBitrateTolerance = 0.05
 private val StandardBitratesKbps = listOf(32, 48, 64, 80, 96, 112, 128, 160, 192, 256, 320)
+
+/**
+ * Whether a measured bit rate describes what plays. Servers encode an MP3 transcode at a constant
+ * rate, but an original file may use a variable rate, whose quiet and busy passages each give a
+ * steady but different reading. So only bytes known to be a server's MP3 transcode are measured:
+ * [provenTranscode] (the range probe established a live transcode, or the served length differs from
+ * the original size), or a source the server cannot send as is, in another format or above the
+ * requested bit rate. A source of unknown format or rate may be the original and is not measured.
+ */
+fun Track.measuredBitrateApplies(requested: StreamQuality.Transcoded, provenTranscode: Boolean): Boolean {
+    if (requested.codec != AudioCodec.Mp3) return false
+    if (provenTranscode) return true
+    val audio = audioInfo ?: return false
+    val sourceCodec = audio.codec?.takeIf(String::isNotBlank) ?: return false
+    if (!sourceCodec.equals("MP3", ignoreCase = true)) return true
+    val sourceKbps = audio.bitrateKbps?.takeIf { it > 0 } ?: return false
+    return sourceKbps > requested.bitrateKbps
+}
