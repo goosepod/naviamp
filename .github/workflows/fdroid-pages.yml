@@ -20,11 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
-      url: https://goosepod.com/naviamp/fdroid/repo/
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
+      url: https://goosepod.com/naviamp-fdroid/fdroid/repo/
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,7 +46,27 @@ jobs:
           unset FDROID_KEYSTORE
           mkdir "$RUNNER_TEMP/fdroid"
           bash scripts/publish-fdroid.sh "$RUNNER_TEMP/fdroid"
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: ${{ runner.temp }}/fdroid/pages
-      - uses: actions/deploy-pages@v4
+      - name: Publish the verified snapshot to the dedicated Pages project
+        env:
+          FDROID_DEPLOY_KEY: ${{ secrets.FDROID_DEPLOY_KEY }}
+        run: |
+          umask 077
+          export FDROID_DEPLOY_KEY_PATH="$RUNNER_TEMP/fdroid-deploy"
+          trap 'rm -f "$FDROID_DEPLOY_KEY_PATH"' EXIT
+          printf '%s\n' "$FDROID_DEPLOY_KEY" > "$FDROID_DEPLOY_KEY_PATH"
+          unset FDROID_DEPLOY_KEY
+          bash scripts/deploy-fdroid.sh "$RUNNER_TEMP/fdroid/pages"
+      - name: Verify the public signed index
+        run: |
+          cd "$RUNNER_TEMP/fdroid/pages"
+          revision=$(git rev-parse HEAD)
+          url="https://goosepod.com/naviamp-fdroid/fdroid/repo/entry.jar"
+          for attempt in {1..40}; do
+            if curl -fsSL --max-time 15 "$url?deployment=$revision-$attempt" -o "$RUNNER_TEMP/public.jar" &&
+              cmp -s fdroid/repo/entry.jar "$RUNNER_TEMP/public.jar"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Pages did not serve the signed index for $revision" >&2
+          exit 1

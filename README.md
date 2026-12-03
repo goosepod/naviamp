@@ -272,7 +272,7 @@ Apple TV (beta) is available only by building from source; no Apple TV download 
 [Apple TV (tvOS)](docs/tvos.md). CarPlay and Apple TV have not been verified on physical CarPlay or
 Apple TV hardware.
 
-Install stable Android releases through the project’s [F-Droid repository](https://goosepod.com/naviamp/fdroid/repo/).
+Install stable Android releases through the project’s [F-Droid repository](https://goosepod.com/naviamp-fdroid/fdroid/repo/).
 
 Get Naviamp for macOS from the [Mac App Store](https://apps.apple.com/app/naviamp-music-player/id6821135881?platform=mac).
 
