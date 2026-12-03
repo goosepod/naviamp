@@ -46,6 +46,7 @@ import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.ProviderCapabilities
+import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.effectiveStreamingQuality
 import app.naviamp.domain.provider.ProviderApiCallDiagnostic
 import app.naviamp.domain.provider.SonicSimilarTrack
@@ -192,6 +193,8 @@ class NavidromeProvider(
         }
     private var supportsSongLyrics: Boolean? = null
     private var supportsFormPost: Boolean = false
+    /** Navidrome-specific response rules apply to a Navidrome server, whichever profile connected it. */
+    private var isNavidromeServer: Boolean = profile.providerId == ProviderIdNavidrome
     private var supportsTopSongsByArtistId: Boolean = false
     private var supportsEnhancedSongLyrics: Boolean = false
     private var supportsPlaybackReport: Boolean = false
@@ -217,6 +220,9 @@ class NavidromeProvider(
     override suspend fun validateConnection(): ConnectionValidation {
         val response = get("ping.view")
         val root = response.subsonicResponse()
+        root.stringValue("type")?.takeIf(String::isNotBlank)?.let { type ->
+            isNavidromeServer = type.equals("navidrome", ignoreCase = true)
+        }
         bulkMetadataEnumeration = profile.nativeAuthentication || root.booleanValue("openSubsonic") == true
         val extensions = openSubsonicExtensionVersions()
         val extensionVersions = extensions.versions
@@ -516,6 +522,15 @@ class NavidromeProvider(
             .also { libraryArtistsCache = it }
     }
 
+    /**
+     * Navidrome answers "not found" (70) with this exact message instead of an empty index when a
+     * library has no album artists yet, for example on a new server or during the first scan. A
+     * missing or inaccessible library uses a different message and must still fail.
+     */
+    private fun NavidromeException.isNavidromeEmptyArtistIndex(): Boolean =
+        isNavidromeServer && subsonicErrorCode == 70 &&
+            message?.trim()?.equals(NavidromeEmptyArtistIndexMessage, ignoreCase = true) == true
+
     private suspend fun artistsForMusicFolder(musicFolderId: String?): List<Artist> {
         val response = try {
             get(
@@ -523,9 +538,7 @@ class NavidromeProvider(
                 params = musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty(),
             )
         } catch (error: NavidromeException) {
-            // Navidrome answers "not found" (70) instead of an empty index when a library has
-            // no album artists yet, for example on a new server or during the first scan.
-            if (error.subsonicErrorCode == 70) return emptyList()
+            if (error.isNavidromeEmptyArtistIndex()) return emptyList()
             throw error
         }
         val artistsRoot = response.subsonicResponse()["artists"]?.jsonObject
@@ -2678,6 +2691,8 @@ open class NavidromeException(
 
 class NavidromePasswordRequiredException :
     NavidromeException(ConnectionPasswordRequiredStatus, 41)
+
+private const val NavidromeEmptyArtistIndexMessage = "Library not found or empty"
 
 class NavidromeHttpException(val statusCode: Int, val responseBody: String? = null) :
     NavidromeException("Navidrome returned HTTP $statusCode.")
