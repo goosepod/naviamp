@@ -646,7 +646,7 @@
     <string name="settings_downloads_playback_subtitle">Escolha se os arquivos salvos ou o servidor são tentados primeiro.</string>
     <string name="settings_downloads_mobile_data">Permitir downloads com dados móveis</string>
     <string name="settings_downloads_offline_mode">Modo offline</string>
-    <string name="settings_downloads_offline_mode_subtitle">Busca apenas faixas baixadas enquanto o modo offline estiver ativado.</string>
+    <string name="settings_downloads_offline_mode_subtitle">Usa apenas faixas baixadas enquanto o modo offline estiver ativado.</string>
     <string name="settings_downloads_storage_budget_title">Limite de armazenamento de downloads</string>
     <string name="settings_downloads_storage_budget_subtitle">Espaço máximo para arquivos salvos.</string>
     <string name="settings_downloads_change_quality_title">Alterar a qualidade dos arquivos salvos?</string>
@@ -704,8 +704,7 @@
     <string name="settings_replay_gain_track_description">Normaliza cada faixa de forma independente.</string>
     <string name="settings_replay_gain_album_description">Mantém intacto o volume relativo do álbum.</string>
     <string name="settings_crossfade_title">Crossfade</string>
-    <string name="settings_crossfade_subtitle">Mistura as transições entre faixas</string>
-    <string name="settings_crossfade_row_subtitle">Mistura as transições entre faixas.</string>
+    <string name="settings_crossfade_subtitle">Mistura as transições entre faixas.</string>
     <string name="settings_crossfade_off_subtitle">Não sobrepõe as faixas.</string>
     <string name="settings_seconds_count">%1$d segundos</string>
     <string name="settings_seconds_short">%1$ds</string>

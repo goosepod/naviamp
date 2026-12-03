@@ -4557,7 +4557,7 @@ private fun GaplessCrossfadeSettings(
     )
     SettingsRow(
         title = stringResource(Res.string.settings_crossfade_title),
-        subtitle = stringResource(Res.string.settings_crossfade_row_subtitle),
+        subtitle = stringResource(Res.string.settings_crossfade_subtitle),
         colors = colors,
         value = if (playbackSettings.crossfadeDurationSeconds == 0) {
             stringResource(Res.string.common_off)

@@ -226,7 +226,7 @@
     <string name="settings_downloads_playback_subtitle">Choose whether saved files or the server are tried first.</string>
     <string name="settings_downloads_mobile_data">Allow downloads on mobile data</string>
     <string name="settings_downloads_offline_mode">Offline Mode</string>
-    <string name="settings_downloads_offline_mode_subtitle">Search only downloaded tracks while Offline Mode is enabled.</string>
+    <string name="settings_downloads_offline_mode_subtitle">Only use downloaded tracks while Offline Mode is enabled.</string>
     <string name="settings_downloads_storage_budget_title">Download Storage Budget</string>
     <string name="settings_downloads_storage_budget_subtitle">Maximum space for saved files.</string>
     <string name="settings_downloads_change_quality_title">Change saved file quality?</string>
@@ -288,8 +288,7 @@
     <string name="settings_replay_gain_album_description">Keep album-relative loudness intact.</string>
 
     <string name="settings_crossfade_title">Crossfade</string>
-    <string name="settings_crossfade_subtitle">Blend track transitions</string>
-    <string name="settings_crossfade_row_subtitle">Blend track transitions.</string>
+    <string name="settings_crossfade_subtitle">Blend track transitions.</string>
     <string name="settings_crossfade_off_subtitle">Do not overlap tracks.</string>
     <string name="settings_seconds_count">%1$d seconds</string>
     <string name="settings_seconds_short">%1$ds</string>
