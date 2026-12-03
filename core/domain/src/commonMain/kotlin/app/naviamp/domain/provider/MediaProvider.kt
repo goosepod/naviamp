@@ -271,7 +271,17 @@ data class ProviderMediaByteResponse(
     val contentType: String?,
     val contentLength: Long?,
     val contentRange: String?,
-)
+    val acceptRanges: String? = null,
+) {
+    /**
+     * Whether the response is established to be a live transcode: a full response that declares
+     * byte ranges unsupported and has no known length. A server or proxy may ignore a range request
+     * for an original file, so a missing range alone does not prove transcoding.
+     */
+    val isLiveTranscode: Boolean
+        get() = statusCode == 200 && contentRange == null && contentLength == null &&
+            acceptRanges?.trim()?.equals("none", ignoreCase = true) == true
+}
 
 enum class AlphabeticalLibraryKind {
     Albums,

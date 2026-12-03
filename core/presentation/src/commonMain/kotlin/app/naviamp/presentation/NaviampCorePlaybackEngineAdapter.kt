@@ -879,9 +879,9 @@ class NaviampCorePlaybackEngineAdapter(
 
     /**
      * Opens the provider stream for [plan]. When the provider expected the original file but the
-     * response does not support byte ranges, the server is transcoding after all, for example
-     * because of a server-side player bit-rate cap. Request it again as a transcode, so the server
-     * applies the start position.
+     * range probe establishes a live transcode, for example because of a server-side player bit-rate
+     * cap, request it again as a transcode so the server applies the start position. An inconclusive
+     * probe, such as a proxy that ignores the range for an original file, keeps the local seek.
      */
     private suspend fun resolveProviderStream(
         provider: app.naviamp.domain.provider.MediaProvider,
@@ -892,7 +892,8 @@ class NaviampCorePlaybackEngineAdapter(
         val usesTransport = provider.usesProviderPlaybackTransport(request)
         val url = playbackStreamUrl(provider, request, slot)
         val randomAccess = if (usesTransport) authenticatedStreams?.randomAccessSource(url) else null
-        if (request.expectsOriginalFile && randomAccess == null) {
+        if (request.expectsOriginalFile && randomAccess == null &&
+            authenticatedStreams?.probeShowsLiveTranscode(url) == true) {
             return resolveProviderStream(
                 provider,
                 plan.withServerTranscoding(provider.capabilities.supportsAudioStreamOffset),

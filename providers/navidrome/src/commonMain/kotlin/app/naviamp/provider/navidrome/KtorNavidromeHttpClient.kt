@@ -315,6 +315,7 @@ class KtorNavidromeHttpClient private constructor(
                     contentType = response.headers[HttpHeaders.ContentType],
                     contentLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull(),
                     contentRange = response.headers[HttpHeaders.ContentRange],
+                    acceptRanges = response.headers[HttpHeaders.AcceptRanges],
                 ))
                 if (headOnly) return@execute true
                 if (prefixSize > 0) writeChunk(prefix, prefixSize)

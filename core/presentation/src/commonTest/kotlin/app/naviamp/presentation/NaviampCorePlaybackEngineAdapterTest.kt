@@ -329,6 +329,64 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(PlaybackState.Stopped, states.last())
     }
     @Test
+    fun predictedOriginalFileKeepsTheLocalSeekUnlessTheProbeEstablishesATranscode() = runTest {
+        // (probe response, server transcodes) — an HTTP server or proxy may ignore the range for an original file.
+        val cases = listOf(
+            app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, "bytes") to false,
+            app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, null) to false,
+            app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none") to true,
+        )
+        for ((probe, transcodes) in cases) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+                val byteRequests = mutableListOf<app.naviamp.domain.StreamRequest>()
+                val provider = object : MediaProvider by fixture {
+                    override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                    override val supportsPlaybackByteTransport = true
+                    override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                    override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                        onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                        writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                        byteRequests += request
+                        onResponse(probe)
+                        return true
+                    }
+                }
+                val engine = RecordingPlaybackEngine()
+                val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+                val adapter = NaviampCorePlaybackEngineAdapter(
+                    scope = this,
+                    engine = engine,
+                    providerSource = NaviampCoreMediaProviderSource { provider },
+                    settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                        mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                        codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+                    isMobileData = { false },
+                    cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+                )
+                try {
+                    adapter.restoreQueue(PlaybackQueue(listOf(fixture.track), 0), 90.0)
+                    adapter.startOrRestore()
+                    kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                    val probed = byteRequests.first()
+                    assertEquals(mp3At320, probed.quality, "The probe keeps the requested format and bit rate")
+                    assertTrue(probed.expectsOriginalFile)
+                    if (transcodes) {
+                        assertEquals(90.0, fixture.streamRequests.single().startPositionSeconds,
+                            "An established transcode lets the server apply the offset")
+                        assertEquals(mp3At320, fixture.streamRequests.single().quality)
+                        assertEquals(null, engine.request?.startPositionSeconds)
+                    } else {
+                        assertEquals(90.0, engine.request?.startPositionSeconds,
+                            "An inconclusive probe must keep the local seek, or an ignored offset restarts at zero")
+                        assertTrue(fixture.streamRequests.none { it.startPositionSeconds != null })
+                    }
+                } finally { adapter.stop() }
+            }
+        }
+    }
+
+    @Test
     fun providerBytePlaybackAndSeekUseTheSharedRelayWithoutCachingAudio() = runTest {
         for (authenticated in listOf(true, false)) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
