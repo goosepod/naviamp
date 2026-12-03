@@ -517,10 +517,17 @@ class NavidromeProvider(
     }
 
     private suspend fun artistsForMusicFolder(musicFolderId: String?): List<Artist> {
-        val response = get(
-            endpoint = "getArtists.view",
-            params = musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty(),
-        )
+        val response = try {
+            get(
+                endpoint = "getArtists.view",
+                params = musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty(),
+            )
+        } catch (error: NavidromeException) {
+            // Navidrome answers "not found" (70) instead of an empty index when a library has
+            // no album artists yet, for example on a new server or during the first scan.
+            if (error.subsonicErrorCode == 70) return emptyList()
+            throw error
+        }
         val artistsRoot = response.subsonicResponse()["artists"]?.jsonObject
             ?: return emptyList()
         val indexes = artistsRoot.arrayValue("index")

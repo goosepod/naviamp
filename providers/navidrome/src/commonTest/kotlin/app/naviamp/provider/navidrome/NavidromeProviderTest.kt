@@ -1568,6 +1568,58 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun artistPageTreatsNavidromeEmptyCatalogNotFoundAsAnEmptyLibrary() = runTest {
+        // Navidrome returns error 70 from getArtists when a library has no album artists yet.
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Artist not found"}}}""",
+            ),
+        )
+
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(emptyList(), page.items)
+        assertFalse(page.hasMore)
+    }
+
+    @Test
+    fun emptyLibraryAmongSelectedMusicFoldersKeepsArtistsFromTheOthers() = runTest {
+        val httpClient = SequencedHttpClient(
+            listOf(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Artist not found"}}}""",
+                indexedArtistsResponse("artist-1" to "A"),
+            ),
+        )
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(
+                selectedMusicFolderIds = listOf("new", "archive"),
+            ),
+            httpClient = httpClient,
+        )
+
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(listOf("A"), page.items.map { it.name })
+    }
+
+    @Test
+    fun artistPageStillSurfacesFailuresOtherThanAnEmptyCatalog() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":50,"message":"Not authorized"}}}""",
+            ),
+        )
+
+        val error = assertFailsWith<NavidromeException> {
+            provider.artistsPage(MediaPageRequest(limit = 50))
+        }
+
+        assertEquals(50, error.subsonicErrorCode)
+    }
+
+    @Test
     fun multiLibraryArtistPagesAdvanceWithoutRefetchingEarlierPages() = runTest {
         val httpClient = SequencedHttpClient(
             listOf(
