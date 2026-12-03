@@ -281,6 +281,14 @@ data class ProviderMediaByteResponse(
     val isLiveTranscode: Boolean
         get() = statusCode == 200 && contentRange == null && contentLength == null &&
             acceptRanges?.trim()?.equals("none", ignoreCase = true) == true
+
+    /**
+     * Whether a full response is established to be a stored file: it has a known length and
+     * accepts byte ranges, which a live transcode cannot offer.
+     */
+    val isCompleteStoredFile: Boolean
+        get() = statusCode == 200 && contentRange == null && contentLength != null &&
+            acceptRanges?.trim()?.equals("bytes", ignoreCase = true) == true
 }
 
 enum class AlphabeticalLibraryKind {

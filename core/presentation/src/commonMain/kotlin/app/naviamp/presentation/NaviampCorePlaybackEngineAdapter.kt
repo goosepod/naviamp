@@ -559,7 +559,7 @@ class NaviampCorePlaybackEngineAdapter(
                         if (requestGeneration == generation) {
                             publishPlaybackSource(
                                 audioSource.fallbackSource,
-                                fallback.quality ?: quality,
+                                fallback.playingQuality ?: quality,
                             )
                         }
                     }

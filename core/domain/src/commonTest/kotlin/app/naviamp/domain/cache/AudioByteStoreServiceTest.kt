@@ -28,6 +28,39 @@ import kotlin.test.assertTrue
 
 class AudioByteStoreServiceTest {
     @Test
+    fun aPredictedOriginalRecordsWhetherTheServerConfirmedTheFile() = runTest {
+        val mp3At320 = app.naviamp.domain.StreamQuality.Transcoded(app.naviamp.domain.AudioCodec.Mp3, 320)
+        val request = StreamRequest(TrackId("track"), mp3At320, expectsOriginalFile = true)
+        fun response(length: Long?, ranges: String?) =
+            app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", length, null, ranges)
+        // (response, request, served original) — only a complete stored file of the received length counts.
+        val cases = listOf(
+            Triple(response(6, "bytes"), request, true),
+            Triple(response(null, "none"), request, false),
+            Triple(response(6, null), request, false),
+            Triple(response(7, "bytes"), request, false),
+            Triple(response(6, "bytes"), request.copy(expectsOriginalFile = false), false),
+        )
+        for ((byteResponse, streamRequest, servedOriginal) in cases) {
+            val store = RecordingAudioByteStore()
+            val provider = RecordingMediaProvider(downloaded = true, byteResponse = byteResponse)
+            val stored = AudioByteStoreService(store, NoopHttpClient).writeProviderAudio(
+                sourceId = "source", trackId = TrackId("track"), qualityKey = "mp3-320", contentType = "audio/mpeg",
+                provider = provider, streamUrl = "https://example.test/stream", errorMessage = "failed",
+                streamRequest = streamRequest,
+            )
+            assertEquals(servedOriginal, stored.servedOriginalFile, "$byteResponse $streamRequest")
+            assertEquals("abcdef", store.bytes.decodeToString())
+            if (streamRequest.expectsOriginalFile) {
+                assertEquals(listOf(streamRequest), provider.streamedRequests)
+                assertEquals(0, provider.downloadCalls)
+            } else {
+                assertEquals(1, provider.downloadCalls, "An ordinary request keeps the download path")
+            }
+        }
+    }
+
+    @Test
     fun stableAudioFileNameUsesSourceTrackAndQuality() {
         assertEquals(
             "e87fef48031de2bf17c06896156c8212",
@@ -286,9 +319,26 @@ class AudioByteStoreServiceTest {
 
     private class RecordingMediaProvider(
         private val downloaded: Boolean,
+        private val byteResponse: app.naviamp.domain.provider.ProviderMediaByteResponse? = null,
     ) : MediaProvider {
         var downloadedUrl: String? = null
         var downloadCalls: Int = 0
+        val streamedRequests = mutableListOf<StreamRequest>()
+
+        override val supportsPlaybackByteTransport: Boolean get() = byteResponse != null
+
+        override suspend fun streamTrackBytes(
+            request: StreamRequest,
+            rangeHeader: String?,
+            headOnly: Boolean,
+            onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+            writeChunk: suspend (bytes: ByteArray, count: Int) -> Unit,
+        ): Boolean {
+            streamedRequests += request
+            onResponse(checkNotNull(byteResponse))
+            writeChunk("abcdef".encodeToByteArray(), 6)
+            return true
+        }
 
         override val id: ProviderId = ProviderId("fake")
         override val displayName: String = "Fake"

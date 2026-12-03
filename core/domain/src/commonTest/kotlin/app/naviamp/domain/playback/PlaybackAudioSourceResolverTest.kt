@@ -91,6 +91,19 @@ class PlaybackAudioSourceResolverTest {
     }
 
     @Test
+    fun aLocalCopyShowsTheOriginalOnlyWhenTheServerConfirmedIt() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        for (confirmed in listOf(true, false)) {
+            val plan = resolvePlaybackAudioSource(
+                sourceId = "source", track = track("one"), quality = requested, audioCachingEnabled = true,
+                downloadedAudio = { _, _, _ -> null },
+                cachedAudio = { _, _, _ -> localAudio("cached").copy(quality = requested, isOriginalFile = confirmed) },
+            )
+            assertEquals(if (confirmed) StreamQuality.Original else requested, plan.playingQuality(originalFileConfirmed = false))
+        }
+    }
+
+    @Test
     fun expectedOriginalFileLeavesLocalAudioAlone() = runTest {
         val plan = resolvePlaybackAudioSource(
             sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),

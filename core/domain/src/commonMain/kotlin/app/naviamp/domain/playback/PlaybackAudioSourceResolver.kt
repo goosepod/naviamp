@@ -43,15 +43,17 @@ fun PlaybackAudioSourcePlan.withExpectedOriginalFile(expected: Boolean): Playbac
 
 /**
  * The quality to show for what is actually playing. When the server confirmed it sent the original
- * file for a stream that predicted one, the original plays whatever format was requested, so the
- * file's own codec and bit rate apply instead of the requested transcode.
+ * file, for this stream or for a local copy, the original plays whatever format was requested, so
+ * the file's own codec and bit rate apply instead of the requested transcode.
  */
-fun PlaybackAudioSourcePlan.playingQuality(originalFileConfirmed: Boolean): StreamQuality =
-    if (originalFileConfirmed && localAudio == null && target.providerStreamRequest.expectsOriginalFile) {
+fun PlaybackAudioSourcePlan.playingQuality(originalFileConfirmed: Boolean): StreamQuality {
+    localAudio?.let { return it.playingQuality ?: target.providerStreamRequest.quality }
+    return if (originalFileConfirmed && target.providerStreamRequest.expectsOriginalFile) {
         StreamQuality.Original
     } else {
         effectiveQuality
     }
+}
 
 /**
  * Undo [withExpectedOriginalFile] when the response was not the original file, for example because
@@ -83,7 +85,13 @@ data class PlaybackLocalAudio(
     val uri: String,
     val sizeBytes: Long? = null,
     val quality: StreamQuality? = null,
-)
+    /** The server confirmed this copy is the original file, whatever [quality] was requested. */
+    val isOriginalFile: Boolean = false,
+) {
+    /** The quality to show while this copy plays. */
+    val playingQuality: StreamQuality?
+        get() = if (isOriginalFile) StreamQuality.Original else quality
+}
 
 interface PlaybackAudioAssetRepository {
     suspend fun downloadedAudio(

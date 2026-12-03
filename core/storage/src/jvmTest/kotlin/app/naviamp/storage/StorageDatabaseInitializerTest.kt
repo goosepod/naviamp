@@ -205,6 +205,36 @@ class StorageDatabaseInitializerTest {
     }
 
     @Test
+    fun mainVersionThirtyThreeKeepsCachedAudioAsNotConfirmedOriginal() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            NaviampStorageDatabase.Schema.create(driver)
+            driver.dropServedOriginalFileColumn()
+            driver.execute(null, "PRAGMA user_version = 33", 0)
+            driver.execute(null, """
+                INSERT INTO media_source(id, provider_id, cache_namespace, display_name, base_url,
+                    username, token, salt, created_at_epoch_millis)
+                VALUES ('source', 'navidrome', 'cache', 'Server', 'https://example.test', 'user', '', '', 1)
+            """.trimIndent(), 0)
+            driver.execute(null, """
+                INSERT INTO cached_audio(source_id, remote_track_id, quality_key, file_path, size_bytes,
+                    content_type, created_at_epoch_millis, last_accessed_epoch_millis)
+                VALUES ('source', 'one', 'mp3-320', '/fixture/one.mp3', 100, 'audio/mpeg', 1, 1)
+            """.trimIndent(), 0)
+
+            repeat(2) {
+                val database = initializeNaviampStorageDatabase(driver)
+                assertEquals(NaviampStorageSchema.version, driver.userVersion())
+                val row = database.naviampStorageQueries.selectCachedAudio("source", "one", "mp3-320").executeAsOne()
+                // Older cache entries never recorded what the server sent, so they keep the requested quality.
+                assertEquals(0L, row.served_original_file)
+            }
+        } finally {
+            driver.close()
+        }
+    }
+
+    @Test
     fun createsAndVersionsAFreshDatabase() {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
@@ -460,4 +490,10 @@ private fun JdbcSqliteDriver.createMainSchema() {
     execute(null, "DROP INDEX offline_playlist_entry_track", 0)
     execute(null, "DROP TABLE offline_playlist_entry", 0)
     execute(null, "DROP TABLE offline_playlist", 0)
+    dropServedOriginalFileColumn()
+}
+
+/** The cached-audio table as main had it before migration 33. */
+private fun JdbcSqliteDriver.dropServedOriginalFileColumn() {
+    execute(null, "ALTER TABLE cached_audio DROP COLUMN served_original_file", 0)
 }

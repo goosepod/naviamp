@@ -1,0 +1,2 @@
+-- #776; main ends at migration 32 (database version 33). All unreleased #776 persistence changes belong in this migration.
+ALTER TABLE cached_audio ADD COLUMN served_original_file INTEGER NOT NULL DEFAULT 0;
