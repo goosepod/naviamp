@@ -69,6 +69,19 @@ storage. Existing data is not silently moved or deleted. Native Wayland and othe
 are not currently advertised. See the [distribution notes](https://github.com/goosepod/naviamp-flatpak/releases)
 for tested environments and remaining compatibility checks.
 
+### Android via F-Droid
+
+Naviamp maintains its own F-Droid repository for stable Android releases. Add it once to find
+Naviamp in F-Droid and receive updates to the same signed APK published on GitHub.
+
+1. Install [F-Droid](https://f-droid.org/) on your Android device.
+2. Open [Add Naviamp to F-Droid](https://fdroid.link/#https://goosepod.com/naviamp-fdroid/fdroid/repo?fingerprint=4E3F4070EEE242DCD772EB6B3EF7A8EB68B32AFE80579CBDF9C7C682F1C7D4C6) on that device and confirm **Add repository**. On a computer, open the [repository page](https://goosepod.com/naviamp-fdroid/fdroid/repo/) and scan its QR code with your phone.
+3. Search for **Naviamp** in F-Droid and choose **Install**. If you already have an older stable
+   GitHub APK installed, choose **Update** to keep your settings and downloads.
+
+F-Droid picks up new stable releases when it refreshes the repository. To check sooner, open
+the Naviamp repository in F-Droid and tap **Check for updates**.
+
 ### Android Alpha on Google Play
 
 Naviamp is available through a closed Android Alpha on Google Play. To join:
@@ -272,12 +285,14 @@ Apple TV (beta) is available only by building from source; no Apple TV download 
 [Apple TV (tvOS)](docs/tvos.md). CarPlay and Apple TV have not been verified on physical CarPlay or
 Apple TV hardware.
 
+For stable Android releases and updates, see [Android via F-Droid](#android-via-f-droid).
+
 Get Naviamp for macOS from the [Mac App Store](https://apps.apple.com/app/naviamp-music-player/id6821135881?platform=mac).
 
 Get Naviamp for Windows from the [Microsoft Store](https://apps.microsoft.com/detail/9PCFJ644LXLL).
 
 Store and beta channels can carry different versions and have separate review or tester eligibility
-requirements. A GitHub release does not automatically update any store.
+requirements. Store publication follows each store’s own release process.
 
 Direct downloads for all available platforms are on [GitHub Releases](https://github.com/goosepod/naviamp/releases/latest).
 Windows and macOS desktop packages downloaded from GitHub are not publisher-signed and may show
