@@ -465,7 +465,7 @@ class NaviampCorePlaybackEngineAdapter(
                     track = track,
                     quality = quality,
                     startPositionSeconds = startPositionSeconds,
-                ).withAudioStreamOffsetSupport(provider?.capabilities?.supportsAudioStreamOffset == true)
+                ).withAudioStreamOffsetSupport(provider?.appliesAudioStreamOffset(track, quality) == true)
             } else if (recoveryLocalAudio != null) {
                 cachedPlaybackAudioSourcePlan(
                     track = track,
@@ -484,7 +484,7 @@ class NaviampCorePlaybackEngineAdapter(
                     downloadedOnly = downloadedOnly,
                     allowMismatchedCachedAudio = playbackSettings.allowMismatchedCachedAudioForNetwork(mobileData),
                     startPositionSeconds = startPositionSeconds,
-                ).withAudioStreamOffsetSupport(provider?.capabilities?.supportsAudioStreamOffset == true)
+                ).withAudioStreamOffsetSupport(provider?.appliesAudioStreamOffset(track, quality) == true)
             } } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

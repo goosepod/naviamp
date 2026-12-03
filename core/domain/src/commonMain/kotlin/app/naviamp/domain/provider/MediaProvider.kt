@@ -219,6 +219,15 @@ interface MediaProvider {
         positionSeconds: Double?,
     ) = Unit
     suspend fun streamUrl(request: StreamRequest): String
+
+    /**
+     * Whether a [StreamRequest.startPositionSeconds] for [track] at [quality] makes the server start
+     * the stream at that position. When it does not, for example because the server sends the
+     * original file instead of transcoding, playback must seek locally.
+     */
+    fun appliesAudioStreamOffset(track: Track, quality: StreamQuality): Boolean =
+        capabilities.supportsAudioStreamOffset
+
     suspend fun downloadUrl(request: StreamRequest): String = streamUrl(request)
     suspend fun downloadStream(
         url: String,

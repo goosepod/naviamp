@@ -87,6 +87,47 @@ class OpenSubsonicAuditTest {
         }
     }
 
+    @Test fun originalStreamsNeverCarryAServerTimeOffset() = runTest {
+        val p = provider(Http(listOf("transcodeOffset")))
+        p.validateConnection()
+        val url = p.streamUrl(StreamRequest(TrackId("s"), StreamQuality.Original, 95.0))
+        assertTrue(url.contains("format=raw"))
+        assertFalse(url.contains("timeOffset"))
+    }
+
+    @Test fun serverOffsetOnlyAppliesWhenNavidromeWillTranscode() = runTest {
+        val p = provider(Http(listOf("transcodeOffset")))
+        p.validateConnection()
+        fun track(suffix: String?, bitrate: Int?) = Track(
+            id = TrackId("s"), title = "Song", artistName = "Artist", albumTitle = null,
+            durationSeconds = 300, coverArtId = null, replayGain = null,
+            audioInfo = AudioInfo(codec = suffix, bitrateKbps = bitrate, contentType = null),
+        )
+        val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+
+        // Navidrome serves the original file when the source already matches the request.
+        assertFalse(p.appliesAudioStreamOffset(track("MP3", 256), mp3At320))
+        assertFalse(p.appliesAudioStreamOffset(track("mp3", 320), mp3At320))
+        assertFalse(p.appliesAudioStreamOffset(track("MP3", null), mp3At320))
+        assertFalse(p.appliesAudioStreamOffset(track("FLAC", 900), StreamQuality.Original))
+        // A different container, or a source above the cap, is transcoded and honors timeOffset.
+        assertTrue(p.appliesAudioStreamOffset(track("MP3", 320), StreamQuality.Transcoded(AudioCodec.Mp3, 128)))
+        assertTrue(p.appliesAudioStreamOffset(track("FLAC", 900), mp3At320))
+        assertTrue(p.appliesAudioStreamOffset(track("M4A", 256), StreamQuality.Transcoded(AudioCodec.Aac, 320)))
+        assertTrue(p.appliesAudioStreamOffset(track(null, null), mp3At320))
+    }
+
+    @Test fun serverOffsetIsNeverAppliedWithoutTheExtension() = runTest {
+        val p = provider(Http())
+        p.validateConnection()
+        val track = Track(
+            id = TrackId("s"), title = "Song", artistName = "Artist", albumTitle = null,
+            durationSeconds = 300, coverArtId = null, replayGain = null,
+            audioInfo = AudioInfo(codec = "FLAC", bitrateKbps = 900, contentType = null),
+        )
+        assertFalse(p.appliesAudioStreamOffset(track, StreamQuality.Transcoded(AudioCodec.Opus, 128)))
+    }
+
     @Test fun genericServerUsesAdvertisedArtistIdentity() = runTest {
         val http = Http(listOf("topSongsByArtistId"))
         val p = provider(http)
