@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -107,7 +109,10 @@ fun NaviampBottomNoticeStack(
         modifier.fillMaxWidth().naviampContentInsets(systemInsets)
             // The stack grows upward from a fixed bottom edge, so lifting it never moves this measurement.
             .onGloballyPositioned { stackBottom = it.boundsInRoot().bottom }
-            .padding(bottom = maxOf(bottomClearance, controlsClearance)),
+            .padding(bottom = maxOf(bottomClearance, controlsClearance))
+            // When more notices are up than fit above the bars, the stack scrolls instead of
+            // squashing the lowest ones. It opens scrolled to the bottom, where the newest notices sit.
+            .verticalScroll(rememberScrollState(), reverseScrolling = true),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,
     )

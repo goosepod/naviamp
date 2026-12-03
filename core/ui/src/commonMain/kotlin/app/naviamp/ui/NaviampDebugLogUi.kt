@@ -4,11 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -158,13 +153,8 @@ fun NaviampCrashNotice(
         NaviampIncidentKind.ForegroundMemoryKill -> Res.string.crash_notice_memory
     }
     Row(
-        // The background runs under the system navigation bar; the text and buttons stay above it
-        // so taps reach the notice instead of Back/Home on edge-to-edge devices.
-        modifier.background(colors.background)
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-            )
-            .padding(12.dp),
+        // NaviampBottomNoticeStack keeps the notice above the system navigation bar.
+        modifier.background(colors.background).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(message), color = colors.primaryText, modifier = Modifier.weight(1f))
