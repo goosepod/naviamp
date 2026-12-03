@@ -92,6 +92,10 @@ private val StandardBitratesKbps = listOf(32, 48, 64, 80, 96, 112, 128, 160, 192
  * [provenTranscode] (the range probe established a live transcode, or the served length differs from
  * the original size), or a source the server cannot send as is, in another format or above the
  * requested bit rate. A source of unknown format or rate may be the original and is not measured.
+ *
+ * Known limit: a server transcoding profile that encodes variable-rate MP3, instead of the usual
+ * constant rate, can still give steady readings that change with the audio passage, so the badge
+ * may change during the track. Averaging bytes cannot tell such an encode from a bit-rate cap.
  */
 fun Track.measuredBitrateApplies(requested: StreamQuality.Transcoded, provenTranscode: Boolean): Boolean {
     if (requested.codec != AudioCodec.Mp3) return false
