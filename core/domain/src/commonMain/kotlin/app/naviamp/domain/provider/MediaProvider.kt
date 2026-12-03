@@ -221,11 +221,11 @@ interface MediaProvider {
     suspend fun streamUrl(request: StreamRequest): String
 
     /**
-     * The quality the server will actually send for [track] when asked for [quality]. A server that
-     * sends the original file instead of transcoding returns [StreamQuality.Original], so playback
-     * uses original-file transport and seeks locally instead of asking the server for an offset.
+     * Whether the server is expected to answer a request for [track] at [quality] with the original
+     * file instead of transcoding. Playback then tries original-file random access and seeks locally,
+     * and still checks the actual response.
      */
-    fun deliveredStreamQuality(track: Track, quality: StreamQuality): StreamQuality = quality
+    fun sendsOriginalFile(track: Track, quality: StreamQuality): Boolean = quality == StreamQuality.Original
 
     suspend fun downloadUrl(request: StreamRequest): String = streamUrl(request)
     suspend fun downloadStream(

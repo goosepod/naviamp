@@ -28,20 +28,31 @@ data class PlaybackAudioSourcePlan(
 }
 
 /**
- * Request the quality the server will actually deliver. When that is the original file, any start
- * position moves to the engine, because the server only applies an offset to a transcoded stream.
- * Local audio is unaffected.
+ * Mark a stream the provider predicts the server will answer with the original file. The request
+ * keeps its format and bit rate. Any start position moves to the engine, because the server only
+ * applies an offset to a transcoded stream. Local audio is unaffected.
  */
-fun PlaybackAudioSourcePlan.withDeliveredStreamQuality(delivered: StreamQuality): PlaybackAudioSourcePlan {
+fun PlaybackAudioSourcePlan.withExpectedOriginalFile(expected: Boolean): PlaybackAudioSourcePlan {
     val request = target.providerStreamRequest
-    if (localAudio != null || delivered == request.quality) return this
-    val offset = request.startPositionSeconds?.takeIf { delivered is StreamQuality.Original }
+    if (!expected || localAudio != null || request.quality == StreamQuality.Original) return this
     return copy(target = target.copy(
-        engineStartPositionSeconds = offset ?: target.engineStartPositionSeconds,
-        providerStreamRequest = request.copy(
-            quality = delivered,
-            startPositionSeconds = if (offset != null) null else request.startPositionSeconds,
-        ),
+        engineStartPositionSeconds = request.startPositionSeconds ?: target.engineStartPositionSeconds,
+        providerStreamRequest = request.copy(startPositionSeconds = null, expectsOriginalFile = true),
+    ))
+}
+
+/**
+ * Undo [withExpectedOriginalFile] when the response was not the original file, for example because
+ * a server-side player bit-rate cap made the server transcode. The server applies the start
+ * position again when it supports stream offsets.
+ */
+fun PlaybackAudioSourcePlan.withServerTranscoding(offsetSupported: Boolean): PlaybackAudioSourcePlan {
+    val request = target.providerStreamRequest
+    if (!request.expectsOriginalFile) return this
+    val offset = target.engineStartPositionSeconds?.takeIf { offsetSupported }
+    return copy(target = target.copy(
+        engineStartPositionSeconds = if (offset != null) null else target.engineStartPositionSeconds,
+        providerStreamRequest = request.copy(startPositionSeconds = offset, expectsOriginalFile = false),
     ))
 }
 

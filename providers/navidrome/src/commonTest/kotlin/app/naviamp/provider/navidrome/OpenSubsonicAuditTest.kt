@@ -103,39 +103,39 @@ class OpenSubsonicAuditTest {
         audioInfo = AudioInfo(codec = suffix, bitrateKbps = bitrate, contentType = null),
     )
 
-    @Test fun navidromeReportsTheOriginalFileItWillSendForAMatchingRequest() = runTest {
+    @Test fun navidromePredictsTheOriginalFileForAMatchingRequest() = runTest {
         val p = NavidromeProvider(NavidromeConnection(providerId = ProviderIdNavidrome, baseUrl = "https://test.invalid",
             username = "me", token = "token", salt = "salt"), Http(listOf("transcodeOffset")))
         val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
 
         // Navidrome serves the original file when the source already matches the request.
-        assertEquals(StreamQuality.Original, p.deliveredStreamQuality(auditTrack("MP3", 256), mp3At320))
-        assertEquals(StreamQuality.Original, p.deliveredStreamQuality(auditTrack("mp3", 320), mp3At320))
-        assertEquals(StreamQuality.Original, p.deliveredStreamQuality(auditTrack("MP3", null), mp3At320))
+        assertTrue(p.sendsOriginalFile(auditTrack("MP3", 256), mp3At320))
+        assertTrue(p.sendsOriginalFile(auditTrack("mp3", 320), mp3At320))
+        assertTrue(p.sendsOriginalFile(auditTrack("MP3", null), mp3At320))
+        assertTrue(p.sendsOriginalFile(auditTrack("FLAC", 900), StreamQuality.Original))
         // A different container, a source above the cap, or unknown metadata is transcoded.
-        val mp3At128 = StreamQuality.Transcoded(AudioCodec.Mp3, 128)
-        assertEquals(mp3At128, p.deliveredStreamQuality(auditTrack("MP3", 320), mp3At128))
-        assertEquals(mp3At320, p.deliveredStreamQuality(auditTrack("FLAC", 900), mp3At320))
-        val aac = StreamQuality.Transcoded(AudioCodec.Aac, 320)
-        assertEquals(aac, p.deliveredStreamQuality(auditTrack("M4A", 256), aac))
-        assertEquals(mp3At320, p.deliveredStreamQuality(auditTrack(null, null), mp3At320))
-        assertEquals(StreamQuality.Original, p.deliveredStreamQuality(auditTrack("FLAC", 900), StreamQuality.Original))
+        assertFalse(p.sendsOriginalFile(auditTrack("MP3", 320), StreamQuality.Transcoded(AudioCodec.Mp3, 128)))
+        assertFalse(p.sendsOriginalFile(auditTrack("FLAC", 900), mp3At320))
+        assertFalse(p.sendsOriginalFile(auditTrack("M4A", 256), StreamQuality.Transcoded(AudioCodec.Aac, 320)))
+        assertFalse(p.sendsOriginalFile(auditTrack(null, null), mp3At320))
+        // The stream still asks for the requested format and bit rate, so player limits apply.
+        val url = p.streamUrl(StreamRequest(TrackId("s"), mp3At320, expectsOriginalFile = true))
+        assertTrue(url.contains("format=mp3") && url.contains("maxBitRate=320"))
+        assertFalse(url.contains("format=raw"))
     }
 
     @Test fun otherOpenSubsonicServersKeepTheRequestedTranscode() = runTest {
         // Another server may transcode a matching-format request and honor its advertised offset.
         val p = provider(Http(listOf("transcodeOffset")))
         p.validateConnection()
-        val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
-        assertEquals(mp3At320, p.deliveredStreamQuality(auditTrack("MP3", 256), mp3At320))
+        assertFalse(p.sendsOriginalFile(auditTrack("MP3", 256), StreamQuality.Transcoded(AudioCodec.Mp3, 320)))
         assertTrue(p.capabilities.supportsAudioStreamOffset)
     }
 
     @Test fun navidromeIdentifiedByItsResponseTypeGetsItsStreamingRule() = runTest {
         val p = provider(Http(listOf("transcodeOffset")).apply { serverType = "navidrome" })
         p.validateConnection()
-        assertEquals(StreamQuality.Original,
-            p.deliveredStreamQuality(auditTrack("MP3", 256), StreamQuality.Transcoded(AudioCodec.Mp3, 320)))
+        assertTrue(p.sendsOriginalFile(auditTrack("MP3", 256), StreamQuality.Transcoded(AudioCodec.Mp3, 320)))
     }
 
     @Test fun genericServerUsesAdvertisedArtistIdentity() = runTest {

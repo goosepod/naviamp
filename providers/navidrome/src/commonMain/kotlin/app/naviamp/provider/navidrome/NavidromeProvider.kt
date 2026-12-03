@@ -1686,15 +1686,14 @@ class NavidromeProvider(
      * source's file type and the source bit rate is within maxBitRate. Other servers may transcode
      * such a request, so the rule applies only to a Navidrome server.
      */
-    override fun deliveredStreamQuality(track: Track, quality: StreamQuality): StreamQuality {
+    override fun sendsOriginalFile(track: Track, quality: StreamQuality): Boolean {
         val transcoded = capabilities.effectiveStreamingQuality(quality) as? StreamQuality.Transcoded
-            ?: return quality
-        if (!isNavidromeServer) return quality
-        val audio = track.audioInfo ?: return quality
-        val sourceSuffix = audio.codec ?: return quality
-        val servesOriginal = sourceSuffix.equals(transcoded.codec.toNavidromeFormat(), ignoreCase = true) &&
+            ?: return true
+        if (!isNavidromeServer) return false
+        val audio = track.audioInfo ?: return false
+        val sourceSuffix = audio.codec ?: return false
+        return sourceSuffix.equals(transcoded.codec.toNavidromeFormat(), ignoreCase = true) &&
             (audio.bitrateKbps ?: 0) <= transcoded.bitrateKbps
-        return if (servesOriginal) StreamQuality.Original else quality
     }
 
     override suspend fun downloadUrl(request: StreamRequest): String {

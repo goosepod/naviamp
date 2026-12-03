@@ -267,7 +267,16 @@ data class StreamRequest(
     val trackId: TrackId,
     val quality: StreamQuality,
     val startPositionSeconds: Double? = null,
-)
+    /**
+     * The provider predicts that the server answers this [quality] with the original file. The
+     * request keeps its format and bit rate, so server-side player limits still apply, but playback
+     * may try random access and local seeking.
+     */
+    val expectsOriginalFile: Boolean = false,
+) {
+    /** Whether the response should be the original file, which supports byte-range random access. */
+    val requestsOriginalFile: Boolean get() = quality == StreamQuality.Original || expectsOriginalFile
+}
 
 sealed interface StreamQuality {
     data object Original : StreamQuality

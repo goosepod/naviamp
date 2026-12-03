@@ -9,6 +9,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class PlaybackAudioSourceResolverTest {
     @Test fun discoveryPreviewsNeverConsultOwnedOrCachedAudio() = runTest {
@@ -35,7 +37,7 @@ class PlaybackAudioSourceResolverTest {
     }
 
     @Test
-    fun deliveredOriginalFileUsesOriginalTransportAndSeeksLocally() = runTest {
+    fun expectedOriginalFileKeepsTheRequestedFormatAndSeeksLocally() = runTest {
         val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
         val plan = resolvePlaybackAudioSource(
             sourceId = "source", track = track("one"), quality = requested,
@@ -44,23 +46,41 @@ class PlaybackAudioSourceResolverTest {
         )
         assertEquals(45.0, plan.target.providerStreamRequest.startPositionSeconds)
 
-        val delivered = plan.withDeliveredStreamQuality(StreamQuality.Original)
-            .withAudioStreamOffsetSupport(true)
+        val expected = plan.withExpectedOriginalFile(true).withAudioStreamOffsetSupport(true)
 
-        assertEquals(StreamQuality.Original, delivered.target.providerStreamRequest.quality)
-        assertNull(delivered.target.providerStreamRequest.startPositionSeconds)
-        assertEquals(45.0, delivered.target.engineStartPositionSeconds)
-        assertEquals(plan, plan.withDeliveredStreamQuality(requested))
+        // The wire request keeps its format and bit rate, so server-side player limits still apply.
+        assertEquals(requested, expected.target.providerStreamRequest.quality)
+        assertTrue(expected.target.providerStreamRequest.expectsOriginalFile)
+        assertTrue(expected.target.providerStreamRequest.requestsOriginalFile)
+        assertNull(expected.target.providerStreamRequest.startPositionSeconds)
+        assertEquals(45.0, expected.target.engineStartPositionSeconds)
+        assertEquals(plan, plan.withExpectedOriginalFile(false))
     }
 
     @Test
-    fun deliveredQualityLeavesLocalAudioAlone() = runTest {
+    fun aTranscodingResponseReturnsTheOffsetToTheServer() = runTest {
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),
+            audioCachingEnabled = false, startPositionSeconds = 45.0,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> null },
+        )
+        val expected = plan.withExpectedOriginalFile(true)
+
+        assertEquals(plan, expected.withServerTranscoding(offsetSupported = true))
+        val withoutOffset = expected.withServerTranscoding(offsetSupported = false)
+        assertFalse(withoutOffset.target.providerStreamRequest.expectsOriginalFile)
+        assertNull(withoutOffset.target.providerStreamRequest.startPositionSeconds)
+        assertEquals(45.0, withoutOffset.target.engineStartPositionSeconds)
+    }
+
+    @Test
+    fun expectedOriginalFileLeavesLocalAudioAlone() = runTest {
         val plan = resolvePlaybackAudioSource(
             sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),
             audioCachingEnabled = true,
             downloadedAudio = { _, _, _ -> localAudio("downloaded") }, cachedAudio = { _, _, _ -> null },
         )
-        assertEquals(plan, plan.withDeliveredStreamQuality(StreamQuality.Original))
+        assertEquals(plan, plan.withExpectedOriginalFile(true))
     }
 
     @Test

@@ -111,7 +111,7 @@ class NaviampPlaybackStreamRelay(
 
     suspend fun randomAccessSource(url: String): PlaybackRandomAccessSource? {
         val lease = state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") } ?: return null
-        if (lease.request.quality != StreamQuality.Original) return null
+        if (!lease.request.requestsOriginalFile) return null
         return lease.preparation.withLock {
             lease.job.ensureActive()
             if (!lease.prepared) {
