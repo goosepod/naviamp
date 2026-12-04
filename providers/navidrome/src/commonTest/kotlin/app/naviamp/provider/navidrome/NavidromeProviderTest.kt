@@ -767,6 +767,7 @@ class NavidromeProviderTest {
                           "coverArt": "cover-1",
                           "suffix": "flac",
                           "bitRate": 921,
+                          "size": 29812345,
                           "contentType": "audio/flac",
                           "starred": "2026-05-09T13:45:00Z",
                           "userRating": 4,
@@ -815,6 +816,7 @@ class NavidromeProviderTest {
         assertEquals(259, details.tracks.first().durationSeconds)
         assertEquals("FLAC", details.tracks.first().audioInfo?.codec)
         assertEquals(921, details.tracks.first().audioInfo?.bitrateKbps)
+        assertEquals(29_812_345L, details.tracks.first().audioInfo?.sizeBytes)
         assertEquals("2026-05-09T13:45:00Z", details.tracks.first().favoritedAtIso8601)
         assertEquals(4, details.tracks.first().userRating)
         assertEquals(132, details.tracks.first().bpm)

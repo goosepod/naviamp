@@ -22,9 +22,21 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import app.naviamp.domain.isOriginalFileLength
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class StorageCriticalStoresTest {
+    @Test
+    fun theLibraryIndexKeepsTheOriginalFileSize() = withStorage { fixture ->
+        val track = testTrack("sized", "Sized").let { it.copy(audioInfo = it.audioInfo?.copy(sizeBytes = 7_577_186)) }
+        fixture.library.upsertLibraryTracks(fixture.sourceId, listOf(track))
+        val stored = fixture.library.libraryTracksForAlbum(fixture.sourceId, AlbumId("album"), 100).single()
+        assertEquals(7_577_186L, stored.audioInfo?.sizeBytes)
+        assertTrue(stored.isOriginalFileLength(7_577_186L))
+        assertFalse(stored.isOriginalFileLength(4_924_801L))
+    }
+
     @Test
     fun libraryAndHistoryPreserveDiscMetadata() = withStorage { fixture ->
         val track = testTrack("disc-two", "Bonus").copy(discNumber = 2, trackNumber = 3, discTitle = "Bonus disc", discCoverArtId = "disc-cover")

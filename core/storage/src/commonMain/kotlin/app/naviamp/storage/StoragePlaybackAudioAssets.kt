@@ -24,9 +24,14 @@ class StorageAudioDirectory(
         return isKnownStoredAudioFilePath(path, resolved) && deleteFile(resolved)
     }
 
-    fun playbackAudio(storedPath: String, sizeBytes: Long?, quality: StreamQuality?): PlaybackLocalAudio {
+    fun playbackAudio(
+        storedPath: String,
+        sizeBytes: Long?,
+        quality: StreamQuality?,
+        isOriginalFile: Boolean = false,
+    ): PlaybackLocalAudio {
         val resolved = resolveStoredAudioFilePath(path, storedPath)
-        return PlaybackLocalAudio(resolved, fileUri(resolved), sizeBytes, quality)
+        return PlaybackLocalAudio(resolved, fileUri(resolved), sizeBytes, quality, isOriginalFile)
     }
 }
 
@@ -62,11 +67,11 @@ class StoragePlaybackAudioAssets(
 
     override suspend fun cachedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality): PlaybackLocalAudio? =
         cache.cachedAudioFile(sourceId, trackId, quality)?.let {
-            cacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality)
+            cacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality, it.servedOriginalFile)
         }
 
     override suspend fun cachedAudio(sourceId: String, trackId: TrackId): PlaybackLocalAudio? =
         cache.cachedAudioFile(sourceId, trackId)?.let {
-            cacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality)
+            cacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality, it.servedOriginalFile)
         }
 }

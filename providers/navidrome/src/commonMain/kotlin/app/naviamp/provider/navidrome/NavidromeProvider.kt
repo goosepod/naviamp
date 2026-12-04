@@ -1687,10 +1687,27 @@ class NavidromeProvider(
             }
         } + request.startPositionSeconds
             ?.takeIf { it.isFinite() && it > 0.0 && capabilities.supportsAudioStreamOffset }
+            // The server ignores timeOffset for an original file; playback seeks it locally.
+            ?.takeIf { request.quality is StreamQuality.Transcoded }
             ?.let { mapOf("timeOffset" to it.toInt().toString()) }
             .orEmpty()
 
         return url("stream.view", params)
+    }
+
+    /**
+     * Navidrome sends the original file, and ignores timeOffset, when the requested format is the
+     * source's file type and the source bit rate is within maxBitRate. Other servers may transcode
+     * such a request, so the rule applies only to a Navidrome server.
+     */
+    override fun sendsOriginalFile(track: Track, quality: StreamQuality): Boolean {
+        val transcoded = capabilities.effectiveStreamingQuality(quality) as? StreamQuality.Transcoded
+            ?: return true
+        if (!isNavidromeServer) return false
+        val audio = track.audioInfo ?: return false
+        val sourceSuffix = audio.codec ?: return false
+        return sourceSuffix.equals(transcoded.codec.toNavidromeFormat(), ignoreCase = true) &&
+            (audio.bitrateKbps ?: 0) <= transcoded.bitrateKbps
     }
 
     override suspend fun downloadUrl(request: StreamRequest): String {
@@ -2395,6 +2412,7 @@ class NavidromeProvider(
                 contentType = stringValue("contentType"),
                 bitDepth = intValue("bitDepth"),
                 samplingRateHz = intValue("samplingRate"),
+                sizeBytes = longValue("size"),
             ),
             replayGain = replayGainValue(),
             favoritedAtIso8601 = stringValue("starred"),

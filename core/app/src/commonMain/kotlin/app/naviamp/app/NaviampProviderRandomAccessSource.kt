@@ -3,6 +3,7 @@ package app.naviamp.app
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.playback.PlaybackRandomAccessSource
 import app.naviamp.domain.provider.MediaProvider
+import app.naviamp.domain.provider.ProviderMediaByteResponse
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,12 +78,14 @@ internal class NaviampProviderRandomAccessSource(
     companion object {
         private const val BLOCK_SIZE = 131_072L
         suspend fun open(provider: MediaProvider, request: StreamRequest, lifetime: Job,
+            onProbe: (ProviderMediaByteResponse) -> Unit = {},
             isCurrentProvider: (MediaProvider) -> Boolean): NaviampProviderRandomAccessSource? {
             var total: Long? = null
             val job = currentCoroutineContext()[Job]!!
             val revoked = lifetime.invokeOnCompletion { job.cancel() }
             try {
                 val completed = provider.streamTrackBytes(request, "bytes=0-0", true, onResponse = { response ->
+                    onProbe(response)
                     if (response.statusCode == 206 && (response.contentLength == null || response.contentLength == 1L) &&
                         response.contentRange?.startsWith("bytes 0-0/") == true) {
                         total = response.contentRange?.substringAfter('/')?.toLongOrNull()?.takeIf { it > 0 }
