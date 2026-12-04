@@ -2326,7 +2326,7 @@ private fun SettingsDetailHeader(
 }
 
 @Composable
-private fun SettingsCategoryRow(
+internal fun SettingsCategoryRow(
     category: NaviampSettingsCategory,
     languagePack: NaviampLanguagePack,
     colors: NaviampColors,
@@ -2338,8 +2338,9 @@ private fun SettingsCategoryRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .height(54.dp)
-            .padding(horizontal = 8.dp),
+            // A minimum, not a fixed height: larger text sizes need a taller row to show the subtitle.
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
