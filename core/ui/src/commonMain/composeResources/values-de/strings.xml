@@ -361,7 +361,6 @@
     <string name="settings_replay_gain_album_description">Behält die relative Lautstärke des Album bei.</string>
     <string name="settings_crossfade_title">Überblendung</string>
     <string name="settings_crossfade_subtitle">Übergänge zwischen Titeln überblenden.</string>
-    <string name="settings_crossfade_row_subtitle">Verschmelzen Sie Spurübergänge.</string>
     <string name="settings_crossfade_off_subtitle">Überlappen Sie die Spuren nicht.</string>
     <string name="settings_seconds_count">%1$d Sekunden</string>
     <string name="settings_seconds_short">%1$ds</string>

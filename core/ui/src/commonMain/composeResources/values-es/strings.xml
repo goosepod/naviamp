@@ -218,7 +218,7 @@
     <string name="settings_downloads_playback_subtitle">Elige si se intentan primero los archivos guardados o el servidor.</string>
     <string name="settings_downloads_mobile_data">Permitir descargas con datos móviles</string>
     <string name="settings_downloads_offline_mode">Modo sin conexión</string>
-    <string name="settings_downloads_offline_mode_subtitle">Buscar solo pistas descargadas mientras el modo sin conexión esté activado.</string>
+    <string name="settings_downloads_offline_mode_subtitle">Usar solo pistas descargadas mientras el modo sin conexión esté activado.</string>
     <string name="settings_downloads_storage_budget_title">Presupuesto de almacenamiento de descargas</string>
     <string name="settings_downloads_storage_budget_subtitle">Espacio máximo para archivos guardados.</string>
     <string name="settings_downloads_change_quality_title">¿Cambiar calidad de archivos guardados?</string>
@@ -276,8 +276,7 @@
     <string name="settings_replay_gain_track_description">Normalizar cada pista de forma independiente.</string>
     <string name="settings_replay_gain_album_description">Mantener el volumen relativo del álbum.</string>
     <string name="settings_crossfade_title">Crossfade</string>
-    <string name="settings_crossfade_subtitle">Mezclar transiciones entre pistas</string>
-    <string name="settings_crossfade_row_subtitle">Mezclar transiciones entre pistas.</string>
+    <string name="settings_crossfade_subtitle">Mezclar transiciones entre pistas.</string>
     <string name="settings_crossfade_off_subtitle">No superponer pistas.</string>
     <string name="settings_seconds_count">%1$d segundos</string>
     <string name="settings_seconds_short">%1$ds</string>
