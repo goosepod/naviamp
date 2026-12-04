@@ -202,7 +202,7 @@ class NaviampTelevisionWorkflowTest {
         mainClock.advanceTimeBy(200)
         onNode(hasSetTextAction()).assertIsFocused()
         assertEquals(1, submissions, "Route re-entry must not submit again")
-        runOnIdle { screen.value = screen.value.copy(results = SharedSearchResultsUi(), status = "No matches") }
+        runOnIdle { screen.value = screen.value.copy(results = SharedSearchResultsUi(), status = app.naviamp.domain.provider.SearchStatus.Failed("No matches")) }
         mainClock.advanceTimeBy(200)
         onNodeWithText("Fixture album").assertDoesNotExist()
         onNodeWithText("No matches").assertIsDisplayed()
@@ -254,7 +254,7 @@ class NaviampTelevisionWorkflowTest {
         onNodeWithText("Refresh").performClick()
         assertEquals(1, refreshes)
         onNodeWithText("Refresh").assertIsNotEnabled()
-        runOnIdle { screen.value = screen.value.copy(refreshing = false, status = "Fixture unavailable") }
+        runOnIdle { screen.value = screen.value.copy(refreshing = false, status = NaviampLabel.Resolved("Fixture unavailable")) }
         onNodeWithText("Fixture unavailable").assertIsDisplayed()
         onNodeWithText("Refresh").assertIsEnabled()
         onNodeWithText("New station").performClick()
@@ -277,7 +277,7 @@ class NaviampTelevisionWorkflowTest {
         runOnIdle { now.value = now.value.copy(lyricsOffsetMillis = 2000) }
         mainClock.advanceTimeBy(500)
         onNodeWithText("First line").assertIsSelected()
-        runOnIdle { now.value = now.value.copy(id = "two", lyricsLines = emptyList(), lyricsStatus = "Loading lyrics") }
+        runOnIdle { now.value = now.value.copy(id = "two", lyricsLines = emptyList(), lyricsStatus = NaviampLabel.Resolved("Loading lyrics")) }
         mainClock.advanceTimeBy(500)
         onNodeWithText("Loading lyrics").assertIsDisplayed()
         onNodeWithText("First line").assertDoesNotExist()

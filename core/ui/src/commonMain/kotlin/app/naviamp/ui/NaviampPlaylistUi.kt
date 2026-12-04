@@ -59,7 +59,7 @@ fun NaviampPlaylistsContent(
         playlists = screen.playlists,
         recentPlaylistIds = screen.recentPlaylistIds,
         sortMode = screen.sortMode,
-        status = screen.status,
+        status = screen.status?.resolve(),
         refreshing = screen.refreshing,
         onRefresh = actions.onRefresh,
         onSortModeChanged = actions.onSortModeChanged,
@@ -469,14 +469,14 @@ fun NaviampPlaylistDetailContent(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
-            screen.status?.let { Text(it, color = colors.secondaryText) }
+            screen.status?.let { Text(it.resolve(), color = colors.secondaryText) }
         }
         return
     }
     PlaylistDetailContent(
         colors = colors,
         detail = detail,
-        status = screen.status,
+        status = screen.status?.resolve(),
         onBack = actions.onBack,
         onPlayPlaylist = {
             actions.onPlaylistAction(
@@ -550,7 +550,7 @@ fun NaviampPlaylistDetailContent(
             )
         },
         playbackProfile = screen.playbackProfile,
-        playbackProfileStatus = screen.playbackProfileStatus,
+        playbackProfileStatus = screen.playbackProfileStatus?.resolve(),
         onPlaybackProfileSaved = { profile ->
             actions.onPlaylistAction(
                 NaviampPlaylistDetailActionRequest(
@@ -958,7 +958,14 @@ private fun PlaylistBulkToolsDialog(
 }
 
 @Composable
-fun MultiCoverArt(colors: NaviampColors, covers: List<String>, size: Dp, cornerRadius: Dp = 4.dp, mediaKind: SharedMediaItemKind) {
+fun MultiCoverArt(
+    colors: NaviampColors,
+    covers: List<String>,
+    size: Dp,
+    cornerRadius: Dp = 4.dp,
+    mediaKind: SharedMediaItemKind,
+    diagnosticLabel: String? = null,
+) {
     val resolvedRadius = resolvedMediaArtworkCornerRadius(mediaKind, size, cornerRadius)
     val visibleCovers = covers.distinct().take(4)
     Box(
@@ -968,7 +975,7 @@ fun MultiCoverArt(colors: NaviampColors, covers: List<String>, size: Dp, cornerR
     ) {
         when (visibleCovers.size) {
             0 -> NaviampCoverArt(null, colors, size, resolvedRadius, mediaKind = mediaKind)
-            1 -> NaviampCoverArt(visibleCovers[0], colors, size, resolvedRadius, mediaKind = mediaKind)
+            1 -> NaviampCoverArt(visibleCovers[0], colors, size, resolvedRadius, mediaKind = mediaKind, diagnosticLabel = diagnosticLabel)
             else -> {
                 val cell = size / 2
                 Column {

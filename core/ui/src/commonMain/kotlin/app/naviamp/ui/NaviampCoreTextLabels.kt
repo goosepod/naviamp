@@ -76,3 +76,20 @@ fun NaviampPlaylistChoiceUi.displaySubtitle(): String =
 @Composable
 fun SharedSimilarArtistUi.displaySubtitle(): String =
     stringResource(if (localArtistId != null) Res.string.media_in_library else Res.string.misc2_view_in_browser)
+
+/** A recent radio stream's subtitle: its session's track count, or Radio when it has none. */
+fun app.naviamp.domain.settings.RecentRadioStream.sessionSubtitleLabel(): NaviampLabel =
+    sessionTracks.size.takeIf { it > 0 }?.let { count -> naviampPluralLabel(Res.plurals.tv_track_count, count) }
+        ?: naviampLabel(Res.string.settings_experience_related_tracks_title)
+
+/** A genre group's library genre count, or its provider genre names, and its track and album counts. */
+@Composable
+fun SharedGenreMixTreeRowUi.displaySubtitle(): String = listOfNotNull(
+    when {
+        selectableGenreCount > 1 -> pluralStringResource(Res.plurals.mix_library_genre_count, selectableGenreCount, selectableGenreCount)
+        providerGenreNames.size > 1 -> providerGenreNames.joinToString(" · ")
+        else -> null
+    },
+    trackCount?.let { pluralStringResource(Res.plurals.tv_track_count, it, it) },
+    albumCount?.let { pluralStringResource(Res.plurals.media_album_count, it, it) },
+).joinToString(" · ")

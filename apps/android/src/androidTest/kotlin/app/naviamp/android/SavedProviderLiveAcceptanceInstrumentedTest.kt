@@ -251,7 +251,7 @@ class SavedProviderLiveAcceptanceInstrumentedTest {
             try { withTimeout(45000) { while (!predicate()) delay(100) } }
             catch (failure: Throwable) {
                 val now = core.state.value.shell.nowPlaying
-                var safeLabel = now?.stateLabel.orEmpty().replace(Regex("https?://\\S+"), "[URL]")
+                var safeLabel = now?.playbackState?.toString().orEmpty().replace(Regex("https?://\\S+"), "[URL]")
                 for (secret in listOf(source.token, source.salt, source.nativeToken.orEmpty(), source.username).filter { it.isNotEmpty() }) {
                     safeLabel = safeLabel.replace(secret, "[redacted]")
                 }

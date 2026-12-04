@@ -21,7 +21,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Naviamp", isDirectory: true)
         let application = NaviampTvosApplication(cacheDirectory: cache.path,
-            document: TvosRecoveryDocument(), secretBox: TvosStorageSecretBox(), lock: TvosStorageLock())
+            document: TvosRecoveryDocument(), secretBox: TvosStorageSecretBox(), lock: TvosStorageLock(),
+            deviceIdentityKeychain: TvosKeychainDeviceIdentity())
         self.application = application
         let window = UIWindow(windowScene: scene)
         window.rootViewController = application.viewController()

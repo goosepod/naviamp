@@ -61,6 +61,26 @@ class SettingsSyncDocumentTest {
     }
 
     @Test
+    fun decodesOlderPlaybackSettingsWithoutAlbumDefaults() {
+        assertEquals(
+            app.naviamp.domain.playback.PlaybackProfile(),
+            SettingsSyncJson.decode("""{"preferences":{"playback":{"gaplessEnabled":true}}}""").preferences.playback.albumDefaults,
+        )
+    }
+
+    @Test
+    fun normalizesImportedAlbumDefaults() {
+        val gapless = SettingsSyncJson.decode(
+            """{"preferences":{"playback":{"albumDefaults":{"transitionMode":"Gapless","crossfadeDurationSeconds":30}}}}""",
+        ).preferences.playback.albumDefaults
+        assertNull(gapless.crossfadeDurationSeconds)
+        val crossfade = SettingsSyncJson.decode(
+            """{"preferences":{"playback":{"albumDefaults":{"transitionMode":"Crossfade","crossfadeDurationSeconds":30}}}}""",
+        ).preferences.playback.albumDefaults
+        assertEquals(12, crossfade.crossfadeDurationSeconds)
+    }
+
+    @Test
     fun cachedAudioUpgradeRoundTripsAndOlderExportsDefaultOff() {
         val document = buildSettingsSyncDocument(
             SettingsSyncLocalSnapshot(

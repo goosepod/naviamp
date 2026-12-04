@@ -704,8 +704,8 @@ internal fun HomeStationSection(
         SectionHeader(stringResource(Res.string.tv_home_stations).uppercase(), colors)
         stations.forEach { station ->
             StationRow(
-                title = station.title,
-                subtitle = station.subtitle,
+                title = station.titleLabel.resolve(),
+                subtitle = station.subtitleLabel.resolve(),
                 colors = colors,
                 onClick = { onStationSelected(station) },
             )
@@ -855,6 +855,7 @@ fun SharedMediaRow(
             size = coverArtSize,
             cornerRadius = resolvedMediaArtworkCornerRadius(mediaKind, coverArtSize, coverArtCornerRadius),
             mediaKind = mediaKind,
+            diagnosticLabel = item.title,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
@@ -960,7 +961,7 @@ fun SharedMediaGridTile(
                 .clickable(onClick = onClick)
                 .semantics { contentDescription = item.title },
         ) {
-            MultiCoverArt(colors, listOfNotNull(item.coverArtUrl).ifEmpty { item.coverArtUrls }, tileSize, cornerRadius, mediaKind = mediaKind)
+            MultiCoverArt(colors, listOfNotNull(item.coverArtUrl).ifEmpty { item.coverArtUrls }, tileSize, cornerRadius, mediaKind = mediaKind, diagnosticLabel = item.title)
             if (item.favoriteActive) {
                 Icon(
                     imageVector = NaviampTransportIcons.HeartFilled,
@@ -1074,7 +1075,7 @@ fun ArtistMixBuilderContent(
                 }
             }
         }
-        (builder.status ?: if (builder.loading) stringResource(Res.string.mix_loading_artists) else null)?.let {
+        (builder.status?.resolve() ?: if (builder.loading) stringResource(Res.string.mix_loading_artists) else null)?.let {
             Text(it, color = colors.secondaryText, fontSize = 12.sp)
         }
         FlowRow(
@@ -1160,7 +1161,7 @@ fun AlbumMixBuilderContent(
                 }
             }
         }
-        (builder.status ?: if (builder.loading) stringResource(Res.string.mix_loading_albums) else null)?.let {
+        (builder.status?.resolve() ?: if (builder.loading) stringResource(Res.string.mix_loading_albums) else null)?.let {
             Text(it, color = colors.secondaryText, fontSize = 12.sp)
         }
         FlowRow(
@@ -1250,7 +1251,7 @@ fun GenreMixBuilderContent(
                 }
             }
         }
-        (builder.status ?: if (builder.loading) stringResource(Res.string.mix_loading_genres) else null)?.let {
+        (builder.status?.resolve() ?: if (builder.loading) stringResource(Res.string.mix_loading_genres) else null)?.let {
             Text(it, color = colors.secondaryText, fontSize = 12.sp)
         }
         if (builder.canBrowseSongs) {
@@ -1374,8 +1375,9 @@ private fun GenreMixTreeRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (row.subtitle.isNotBlank()) {
-                Text(row.subtitle, color = colors.secondaryText, fontSize = 11.sp)
+            val subtitle = row.displaySubtitle()
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = colors.secondaryText, fontSize = 11.sp)
             }
         }
     }
@@ -1468,7 +1470,7 @@ fun SonicPathBuilderContent(
                 Text("+")
             }
         }
-        (builder.status ?: if (builder.loading) stringResource(Res.string.sonic_path_finding) else null)?.let {
+        (builder.status?.resolve() ?: if (builder.loading) stringResource(Res.string.sonic_path_finding) else null)?.let {
             Text(it, color = colors.secondaryText, fontSize = 12.sp)
         }
         PrimaryButton(
@@ -1697,7 +1699,7 @@ fun SonicMixBuilderContent(
                 fontSize = 13.sp,
             )
         }
-        (builder.status ?: if (builder.loading) stringResource(Res.string.mix_building) else null)?.let {
+        (builder.status?.resolve() ?: if (builder.loading) stringResource(Res.string.mix_building) else null)?.let {
             Text(it, color = colors.secondaryText, fontSize = 12.sp)
         }
         PrimaryButton(
@@ -2132,7 +2134,7 @@ fun InternetRadioContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
         ) {
-            screen.status?.let { Text(it, color = colors.secondaryText, fontSize = 12.sp) }
+            screen.status?.let { Text(it.resolve(), color = colors.secondaryText, fontSize = 12.sp) }
             if (stations.isEmpty()) {
                 Text(stringResource(Res.string.ui2_internet_radio_empty), color = colors.secondaryText, fontSize = 12.sp)
             }

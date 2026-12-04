@@ -24,10 +24,12 @@ data class NaviampCoreOverlayState(
     /** The one owner of transient status messages; rendered by the shared bottom notice stack. */
     val status: app.naviamp.ui.NaviampStatusNotice? = null,
     val statusSequence: Long = 0L,
-    val busyMessage: String? = null,
+    val busyMessage: app.naviamp.ui.NaviampLabel? = null,
     val radioNotice: app.naviamp.domain.radio.RadioBuildDiagnostics? = null,
     val queueUndo: app.naviamp.ui.NaviampQueueUndoUi? = null,
     val somethingNewNotice: app.naviamp.ui.NaviampSomethingNewNotice? = null,
+    val debugReport: app.naviamp.ui.NaviampDebugReportUi? = null,
+    val crashNotice: app.naviamp.ui.NaviampCrashNoticeUi? = null,
 )
 
 /**

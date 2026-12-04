@@ -47,7 +47,6 @@ import app.naviamp.domain.playback.PlaybackState
 import app.naviamp.domain.playback.PlaybackStreamMetadata
 import app.naviamp.domain.playback.PlaybackVisualizerFrame
 import app.naviamp.domain.playback.SleepTimerRequest
-import app.naviamp.domain.playback.label
 import app.naviamp.domain.playback.playbackReplayGainAdjustment
 import app.naviamp.domain.playback.SleepTimerState
 import app.naviamp.domain.playback.sleepTimerDisplay
@@ -229,13 +228,14 @@ fun HomeContent.toSharedHomeUi(
             id = it.id,
             title = it.label,
             subtitle = it.sessionSubtitle(),
+            subtitleLabel = it.sessionSubtitleLabel(),
             coverArtUrl = coverArtUrls.firstOrNull(),
             coverArtUrls = coverArtUrls,
         )
     }
     val recentTrackRows = recentlyPlayedTracks.map { it.toSharedTrackRowUi(coverArtUrl) }
     val stationsUi = homeStations(this).map {
-        SharedHomeStationUi(id = it.id, title = it.title, subtitle = it.subtitle)
+        it.toSharedHomeStationUi()
     }
     val sections = buildList {
         fun addSection(id: String, title: String, items: List<SharedHomeCollectionItemUi>, titleArgument: String? = null) {
@@ -370,6 +370,8 @@ fun HomeContent.toSharedHomeUi(
         addSection(HomeSectionIds.Stations, "STATIONS", stationsUi.map { station ->
             SharedHomeCollectionItemUi(
                 mediaItem = SharedMediaItemUi(station.id, station.title, station.subtitle),
+                titleLabel = station.titleLabel,
+                subtitleLabel = station.subtitleLabel,
                 mediaKind = SharedMediaItemKind.RadioStation,
                 artwork = SharedHomeCollectionArtwork.StationGenerated,
                 artworkKey = station.id,
@@ -1248,7 +1250,7 @@ private fun List<Pair<String, String>>.replayGainFromTagRows() =
     replayGainFromAudioTags(map { (key, value) -> AudioTag(key, value) })
 
 data class NowPlayingTrackUiConfig(
-    val stateLabel: String,
+    val playbackState: PlaybackState? = null,
     val coverArtUrl: String?,
     val albumCoverArtUrl: String? = null,
     val albumReleaseYear: Int? = null,
@@ -1280,7 +1282,7 @@ data class NowPlayingTrackUiConfig(
     val canRate: Boolean = false,
     val lyricsAvailable: Boolean = false,
     val lyricsVisible: Boolean = false,
-    val lyricsStatus: String? = null,
+    val lyricsStatus: NaviampLabel? = null,
     val lyrics: Lyrics? = null,
     val lyricsAvailableTiming: LyricsTiming? = null,
     val menuEnabled: Boolean = false,
@@ -1290,7 +1292,7 @@ data class NowPlayingTrackUiConfig(
     val replayGainMode: ReplayGainMode = ReplayGainMode.Off,
     val playlistChoices: List<NaviampPlaylistChoiceUi> = emptyList(),
     val useInlinePlaylistPicker: Boolean = true,
-    val playlistActionStatus: String? = null,
+    val playlistActionStatus: NaviampLabel? = null,
     val backTo: List<NaviampNowPlayingItemUi> = emptyList(),
     val upNext: List<NaviampNowPlayingItemUi> = emptyList(),
     val related: List<NaviampNowPlayingItemUi> = emptyList(),
@@ -1301,7 +1303,7 @@ data class NowPlayingTrackUiConfig(
 data class NowPlayingRadioUiConfig(
     val streamTitle: String? = null,
     val coverArtUrl: String?,
-    val stateLabel: String,
+    val playbackState: PlaybackState? = null,
     val volumePercent: Int = 100,
     val isPlaying: Boolean = false,
     val isPaused: Boolean = false,
@@ -1313,7 +1315,7 @@ data class NowPlayingRadioUiConfig(
 )
 
 data class MiniNowPlayingUiConfig(
-    val stateLabel: String,
+    val playbackState: PlaybackState? = null,
     val coverArtUrl: String?,
     val albumCoverArtUrl: String? = null,
     val isPlaying: Boolean = false,
@@ -1335,7 +1337,7 @@ fun Track.toNowPlayingUi(config: NowPlayingTrackUiConfig): NowPlayingUi {
         title = title,
         subtitle = artistName,
         artistCredits = toSharedArtistCreditUis(),
-        stateLabel = config.stateLabel,
+        playbackState = config.playbackState,
         coverArtUrl = config.albumCoverArtUrl ?: config.coverArtUrl,
         trackCoverArtUrl = config.coverArtUrl,
         albumCoverArtUrl = config.albumCoverArtUrl,
@@ -1426,7 +1428,6 @@ fun NowPlayingUi.withDisplaySettings(
 }
 
 fun Track.toTrackNowPlayingUi(
-    stateLabel: String,
     coverArtUrl: String?,
     albumCoverArtUrl: String? = null,
     albumReleaseYear: Int? = null,
@@ -1447,7 +1448,7 @@ fun Track.toTrackNowPlayingUi(
     visualizerVisible: Boolean = false,
     durationSeconds: Double? = playbackProgress.durationSeconds,
     lyricsVisible: Boolean = false,
-    lyricsStatus: String? = null,
+    lyricsStatus: NaviampLabel? = null,
     lyrics: Lyrics? = null,
     lyricsAvailableTiming: LyricsTiming? = null,
     streamQuality: StreamQuality? = null,
@@ -1456,7 +1457,7 @@ fun Track.toTrackNowPlayingUi(
     replayGainMode: ReplayGainMode = ReplayGainMode.Off,
     playlistChoices: List<NaviampPlaylistChoiceUi> = emptyList(),
     useInlinePlaylistPicker: Boolean = true,
-    playlistActionStatus: String? = null,
+    playlistActionStatus: NaviampLabel? = null,
     backTo: List<NaviampNowPlayingItemUi> = emptyList(),
     upNext: List<NaviampNowPlayingItemUi> = emptyList(),
     related: List<NaviampNowPlayingItemUi> = emptyList(),
@@ -1464,7 +1465,7 @@ fun Track.toTrackNowPlayingUi(
 ): NowPlayingUi =
     toNowPlayingUi(
         NowPlayingTrackUiConfig(
-            stateLabel = stateLabel,
+            playbackState = playbackState,
             coverArtUrl = coverArtUrl,
             albumCoverArtUrl = albumCoverArtUrl,
             albumReleaseYear = albumReleaseYear,
@@ -1521,7 +1522,7 @@ fun InternetRadioStation.toNowPlayingUi(config: NowPlayingRadioUiConfig): NowPla
         title = streamTitle ?: name,
         subtitle = if (streamTitle == null) "Internet radio" else name,
         subtitleLabel = naviampLabel(Res.string.media_internet_radio).takeIf { streamTitle == null },
-        stateLabel = config.stateLabel,
+        playbackState = config.playbackState,
         coverArtUrl = config.coverArtUrl,
         isLive = true,
         audioInfo = config.audioInfo,
@@ -1559,7 +1560,7 @@ fun InternetRadioStation.toRadioNowPlayingUi(
             audioInfo = streamMetadata.internetRadioAudioInfo().nowPlayingLabel(),
             streamMetadata = streamMetadata,
             coverArtUrl = radioArtworkUrl(this, streamMetadata.properties, trackArtworkUrl),
-            stateLabel = playbackState.label(),
+            playbackState = playbackState,
             volumePercent = volumePercent,
             isPlaying = playbackState == PlaybackState.Playing,
             isPaused = playbackState == PlaybackState.Paused,
@@ -1583,7 +1584,7 @@ fun Track?.toMiniNowPlayingUi(config: MiniNowPlayingUiConfig): NowPlayingUi =
         title = this?.title ?: "Queue is empty",
         subtitle = this?.artistName ?: "Nothing Playing",
         queueEmpty = this == null,
-        stateLabel = config.stateLabel,
+        playbackState = config.playbackState,
         coverArtUrl = config.albumCoverArtUrl ?: config.coverArtUrl,
         trackCoverArtUrl = config.coverArtUrl,
         albumCoverArtUrl = config.albumCoverArtUrl,
@@ -1703,9 +1704,9 @@ fun ArtistDetails.toSharedArtistDetailUi(
     popularTracks: List<Track> = emptyList(),
     showArtistTopTracks: Boolean = true,
     artistTopTracksLimit: Int = app.naviamp.domain.settings.DefaultArtistTopTracksLimit,
-    popularTracksStatus: String? = null,
+    popularTracksStatus: NaviampLabel? = null,
     similarArtists: List<SimilarArtistMatch> = emptyList(),
-    similarArtistsStatus: String? = null,
+    similarArtistsStatus: NaviampLabel? = null,
     similarArtistsExpanded: Boolean = false,
     canFavoriteArtist: Boolean = false,
     canFavoriteAlbums: Boolean = false,
@@ -1961,3 +1962,33 @@ private fun Int.sampleRateKhzLabel(): String {
 
 private fun String?.orUnknown(): String =
     this?.takeIf { it.isNotBlank() } ?: "Unknown"
+
+/** A Home station's title in the selected language. */
+fun app.naviamp.domain.home.HomeStationKind.titleLabel(): NaviampLabel = when (this) {
+    app.naviamp.domain.home.HomeStationKind.SomethingNew -> naviampLabel(Res.string.something_new_title)
+    app.naviamp.domain.home.HomeStationKind.Library -> naviampLabel(Res.string.home_station_library)
+    app.naviamp.domain.home.HomeStationKind.RandomAlbum -> naviampLabel(Res.string.home_station_random_album)
+    is app.naviamp.domain.home.HomeStationKind.Genre -> naviampLabel(Res.string.home_station_genre, name)
+    is app.naviamp.domain.home.HomeStationKind.Decade -> naviampLabel(Res.string.home_station_decade, label)
+}
+
+/** A Home station's subtitle in the selected language. */
+fun app.naviamp.domain.home.HomeStationKind.subtitleLabel(): NaviampLabel = when (this) {
+    app.naviamp.domain.home.HomeStationKind.SomethingNew -> naviampLabel(Res.string.something_new_subtitle)
+    app.naviamp.domain.home.HomeStationKind.Library -> naviampLabel(Res.string.home_station_library_subtitle)
+    app.naviamp.domain.home.HomeStationKind.RandomAlbum -> naviampLabel(Res.string.home_station_random_album_subtitle)
+    is app.naviamp.domain.home.HomeStationKind.Genre -> naviampLabel(Res.string.home_station_genre_subtitle, name)
+    is app.naviamp.domain.home.HomeStationKind.Decade -> naviampLabel(Res.string.home_station_decade_subtitle, label)
+}
+
+private fun app.naviamp.domain.home.HomeStation.toSharedHomeStationUi(): SharedHomeStationUi {
+    // Vehicle browse lists stations outside composition and still reads this untranslated fallback (follow-up).
+    val (fallbackTitle, fallbackSubtitle) = when (val station = kind) {
+        app.naviamp.domain.home.HomeStationKind.SomethingNew -> "Play something new" to "A track you have never played"
+        app.naviamp.domain.home.HomeStationKind.Library -> "Library Radio" to "Random tracks from your full library"
+        app.naviamp.domain.home.HomeStationKind.RandomAlbum -> "Random Album Radio" to "Start from a random album"
+        is app.naviamp.domain.home.HomeStationKind.Genre -> "${station.name} Radio" to "A random ${station.name} station"
+        is app.naviamp.domain.home.HomeStationKind.Decade -> "${station.label} Radio" to "Random songs from ${station.label}"
+    }
+    return SharedHomeStationUi(id, fallbackTitle, fallbackSubtitle, titleLabel = kind.titleLabel(), subtitleLabel = kind.subtitleLabel())
+}

@@ -121,6 +121,22 @@ class NaviampConnectDiscoveryControllerTest {
         assertEquals(null, controller.state.value.problem)
     }
 
+    @Test
+    fun refreshReachesTheNativeEffectOnlyWhileDiscovering() {
+        val effect = FakeDiscoveryEffect()
+        val controller = NaviampConnectDiscoveryController(effect, nowEpochMillis = { 1_000 })
+        controller.refresh()
+        assertEquals(0, effect.refreshCount)
+        controller.start()
+        effect.listener.onServiceResolved(service("den", "Den"))
+        controller.refresh()
+        assertEquals(1, effect.refreshCount)
+        assertEquals(listOf("Den"), controller.state.value.targets.map { it.advertisement.displayName })
+        controller.stop()
+        controller.refresh()
+        assertEquals(1, effect.refreshCount)
+    }
+
     private fun service(
         id: String,
         name: String,
@@ -158,5 +174,11 @@ private class FakeDiscoveryEffect(
 
     override fun stop() {
         stopCount += 1
+    }
+
+    var refreshCount = 0
+
+    override fun refresh() {
+        refreshCount += 1
     }
 }

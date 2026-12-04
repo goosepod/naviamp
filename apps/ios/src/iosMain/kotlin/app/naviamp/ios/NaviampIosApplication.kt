@@ -22,7 +22,7 @@ import app.naviamp.presentation.AppleNetworkMeteringSource
 import app.naviamp.presentation.AppleScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreApp
 import app.naviamp.presentation.vehicleBrowseController
-import app.naviamp.storage.AppleAudioTagReader
+import app.naviamp.storage.AppleAudioFileByteSources
 import app.naviamp.storage.NativeStorageDriverFactory
 import app.naviamp.storage.NaviampStorageDatabase
 import app.naviamp.storage.StorageCredentialProtector
@@ -47,7 +47,25 @@ import kotlin.native.ref.WeakReference
 class NaviampIosApplication(
     applicationSupportDirectory: String,
     credentialProtector: StorageCredentialProtector,
+    deviceIdentityKeychain: IosDeviceIdentityKeychain,
 ) {
+    init {
+        // Native boundary: the first Kotlin code the iOS host runs, so the log and the Kotlin/Native
+        // exception hook are installed before any storage, playback or Core work starts.
+        app.naviamp.domain.diagnostics.NaviampLog.install(
+            store = app.naviamp.app.diagnostics.IosNaviampLogFileStore("$applicationSupportDirectory/logs"),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            platform = app.naviamp.domain.diagnostics.NaviampReportContext(
+                appVersion = app.naviamp.domain.network.NaviampAppVersion,
+                appBuild = app.naviamp.domain.network.NaviampAppBuildNumber,
+                os = "${platform.UIKit.UIDevice.currentDevice.systemName} ${platform.UIKit.UIDevice.currentDevice.systemVersion}",
+                device = platform.UIKit.UIDevice.currentDevice.model,
+            ),
+        )
+        app.naviamp.app.diagnostics.installNaviampIosFatalHook()
+    }
+
+    private val deviceIdentityValueStore = IosDeviceIdentityValueStore(deviceIdentityKeychain)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val databaseLocation = StorageDatabaseLocation(applicationSupportDirectory)
     private val settingsValueStore = IosCoreSettingsValueStore()
@@ -80,12 +98,18 @@ class NaviampIosApplication(
                 playbackEngine = engine,
                 waveformBass = IosBassAudioBackend(),
                 localFilePath = ::applePlaybackLocalFilePath,
-                audioTagReader = AppleAudioTagReader(),
+                audioFiles = AppleAudioFileByteSources,
                 externalUri = AppleCoreExternalUriPort(),
+                debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(
+                    share = IosReportSharePort {
+                        contentViewControllers.mapNotNull { it.get() }
+                            .lastOrNull { it.viewIfLoaded?.window?.isKeyWindow() == true }
+                    },
+                ),
                 homeDate = AppleHomeDateSource,
                 shellCapabilities = IosCapabilityPresentation.shell(engine),
                 actionAvailability = IosCapabilityPresentation.actionAvailability,
-                providerDeviceId = "naviamp-ios",
+                providerDeviceIdPrefix = "naviamp-ios",
                 providerDeviceName = "iOS",
                 settingsSyncDeviceId = "ios",
                 downloadLocations = listOf(appStorageLocation(downloadDirectory)),
@@ -94,6 +118,7 @@ class NaviampIosApplication(
                 selectedAudioCacheLocationId = AppStorageLocationId,
                 networkMetering = metering,
                 onAsyncFailure = { _, cause -> onFailure(cause) },
+                deviceIdentityValueStore = deviceIdentityValueStore,
             ).also { it.core.startRuntimeServices() }
         },
         closeNative = {

@@ -108,7 +108,11 @@ private fun DownloadProgressStatus.label(): NaviampLabel {
             naviampPluralLabel(Res.plurals.downloads_status_completed_tracks, count, subject(label), count)
         } ?: naviampLabel(Res.string.downloads_status_completed, subject(label))
         is DownloadProgressStatus.Failed -> when (val failure = message) {
-            DownloadStorageLimitExceededMessage -> naviampLabel(Res.string.downloads_status_storage_limit)
+            DownloadStorageLimitExceededMessage -> if (completed > 0) {
+                naviampLabel(Res.string.downloads_status_storage_limit_partial, subject(label), completed, total)
+            } else {
+                naviampLabel(Res.string.downloads_status_storage_limit)
+            }
             null, "" -> naviampLabel(Res.string.downloads_status_download_failed, subject(label))
             else -> NaviampLabel.Resolved(failure)
         }

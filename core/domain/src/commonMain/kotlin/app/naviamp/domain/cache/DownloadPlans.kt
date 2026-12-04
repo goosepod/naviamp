@@ -101,7 +101,7 @@ suspend fun downloadTracksWithStatus(
         onJobUpdate(DownloadJobUpdate.Cancelled)
         throw cancelled
     } catch (error: Exception) {
-        setStatus(DownloadProgressStatus.Failed(label, error.message))
+        setStatus(DownloadProgressStatus.Failed(label, error.message, completed, plan.tracks.size))
         onJobUpdate(DownloadJobUpdate.Failed(
             trackId = plan.tracks.getOrNull(completed)?.id?.value,
             message = error.message,
@@ -291,8 +291,13 @@ sealed interface DownloadProgressStatus {
     /** [position] counts from 1. */
     data class Progress(val label: String?, val position: Int, val total: Int) : DownloadProgressStatus
     data class Completed(val label: String?, val completedTracks: Int?) : DownloadProgressStatus
-    /** [message] is the failure's own message, when it gave one. */
-    data class Failed(val label: String?, val message: String?) : DownloadProgressStatus
+    /** [message] is the failure's own message, when it gave one; [completed] of [total] tracks were saved first. */
+    data class Failed(
+        val label: String?,
+        val message: String?,
+        val completed: Int = 0,
+        val total: Int = 0,
+    ) : DownloadProgressStatus
 }
 
 /** Shared so download outcomes can recognize the storage budget failure without parsing free text. */

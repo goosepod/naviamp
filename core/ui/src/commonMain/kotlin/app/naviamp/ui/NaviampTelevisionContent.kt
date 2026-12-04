@@ -636,7 +636,7 @@ internal fun TelevisionInternetRadio(
                 )
             }
         }
-        screen.status?.let { Text(it, color = colors.secondaryText, fontSize = 15.sp) }
+        screen.status?.let { Text(it.resolve(), color = colors.secondaryText, fontSize = 15.sp) }
         if (stations.isEmpty()) {
             Text(
                 if (screen.refreshing) stringResource(Res.string.tv_loading_internet_radio) else stringResource(Res.string.tv_no_internet_radio_stations_are_saved),
@@ -891,7 +891,7 @@ internal fun TelevisionPlaylists(
                 modifier = headerModifier,
             )
         }
-        screen.status?.let { Text(it, color = colors.secondaryText, fontSize = 15.sp) }
+        screen.status?.let { Text(it.resolve(), color = colors.secondaryText, fontSize = 15.sp) }
         if (playlists.isEmpty()) {
             Text(stringResource(Res.string.playlist_membership_empty), color = colors.secondaryText, fontSize = 20.sp)
         } else {
@@ -1074,7 +1074,7 @@ internal fun TelevisionSearch(
                 )
             }
         }
-        screen.status?.let { Text(it, color = colors.secondaryText, fontSize = 15.sp) }
+        screen.status?.takeUnless { it == app.naviamp.domain.provider.SearchStatus.Searching }?.let { Text(it.label().resolve(), color = colors.secondaryText, fontSize = 15.sp) }
         if (items.isNotEmpty()) {
             TelevisionMediaGrid(
                 items = items,
@@ -2216,7 +2216,7 @@ private fun TelevisionLyrics(
     }
     when {
         nowPlaying.lyricsStatus != null -> Text(
-            nowPlaying.lyricsStatus,
+            nowPlaying.lyricsStatus.resolve(),
             color = colors.secondaryText,
             fontSize = 22.sp,
             modifier = modifier,

@@ -108,6 +108,42 @@ internal fun desktopSettingsDirectory(
     return directory
 }
 
+/**
+ * Machine-local file for Core's device identity values, such as the provider device identifier.
+ *
+ * Windows roaming profiles copy `%APPDATA%` (where settings live) to every PC the user signs in to,
+ * so the identifier goes to the non-roaming `%LOCALAPPDATA%`. Linux uses the XDG state directory,
+ * which the specification defines as machine-specific and not portable.
+ */
+fun defaultDesktopDeviceIdentityPath(): Path {
+    val home = Path.of(System.getProperty("user.home"))
+    val os = System.getProperty("os.name").lowercase()
+    val development = System.getProperty(DesktopDevelopmentDataProfileProperty).toBoolean()
+    return desktopDeviceIdentityDirectory(
+        home = home,
+        os = os,
+        windowsLocalAppData = System.getenv("LOCALAPPDATA"),
+        xdgStateHome = System.getenv("XDG_STATE_HOME"),
+        development = development,
+    ).resolve("device-identity.json")
+}
+
+internal fun desktopDeviceIdentityDirectory(
+    home: Path,
+    os: String,
+    windowsLocalAppData: String?,
+    xdgStateHome: String?,
+    development: Boolean,
+): Path = when {
+    os.contains("mac") || os.contains("darwin") ->
+        home.resolve("Library/Application Support").resolve(desktopDirectoryName(development))
+    os.contains("win") ->
+        Path.of(windowsLocalAppData?.takeIf { it.isNotBlank() } ?: home.resolve("AppData/Local").toString())
+            .resolve(desktopDirectoryName(development))
+    else -> Path.of(xdgStateHome?.takeIf { it.isNotBlank() } ?: home.resolve(".local/state").toString())
+        .resolve(linuxDirectoryName(development))
+}
+
 private fun desktopDirectoryName(development: Boolean): String =
     if (development) "Naviamp Development" else "Naviamp"
 

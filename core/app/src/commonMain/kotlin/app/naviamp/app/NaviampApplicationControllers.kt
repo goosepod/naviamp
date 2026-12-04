@@ -29,7 +29,7 @@ private fun createNaviampControllerGraph(
     return NaviampControllerGraph(
         navigation = NaviampNavigationController(initialNavigationState),
         playback = NaviampLivePlaybackController(initialPlaybackState),
-        connection = NaviampConnectionController(initialConnectionState, status),
+        connection = NaviampConnectionController(initialConnectionState),
         providerActions = NaviampProviderActionController(pendingProviderActions, status),
         status = status,
         playbackReporting = NaviampPlaybackReportingController(),

@@ -175,7 +175,7 @@ private fun NaviampSharedAppShellContent(
     val selectedRoute = shellChrome.selectedRoute
     val nowPlayingOpen = shellChrome.nowPlayingOpen
     val connection = connectionSettings.connection
-    val status = connection.status.orEmpty()
+    val status = connection.status?.text().orEmpty()
     val serverVersion = connection.serverVersion
     val connected = connection.connected
     val editingConnection = connection.editingConnection
@@ -189,11 +189,11 @@ private fun NaviampSharedAppShellContent(
     val savedConnections = connection.savedConnections
     val isConnectionFormOpen = connection.editingConnection
     val isConnecting = connection.isConnecting
-    val connectionStatus = connection.status
-    val settingsSyncStatus = settingsSync.status
+    val connectionStatus = connection.status?.text()
+    val settingsSyncStatus = settingsSync.statusText()
     val settingsSyncAutoExportEnabled = settingsSync.autoExportEnabled
     val availableMusicFolders = connection.availableMusicFolders
-    val musicFoldersStatus = connection.musicFoldersStatus
+    val musicFoldersStatus = if (connection.musicFoldersLoadFailed) stringResource(Res.string.connection_music_folders_failed) else null
     val hasSavedConnection = connection.hasSavedConnection
     val supportsReplayGain = playback.replayGainAvailable
     val supportsGapless = playback.gaplessAvailable
@@ -237,7 +237,7 @@ private fun NaviampSharedAppShellContent(
         }
     }
     LaunchedEffect(connection.statusIsError, connection.status, connection.errorOccurrence) {
-        if (connection.statusIsError && !connection.status.isNullOrBlank()) {
+        if (connection.statusIsError && connection.status != null) {
             outerContentScrollState.animateScrollTo(0)
         }
     }
@@ -692,13 +692,14 @@ internal fun ConnectedContent(
         albumDetail.selectedAlbum != null -> NaviampAlbumDetailContent(
             colors = colors,
             screen = albumDetail,
+            albumPlaybackDefaults = playback.settings.albumDefaults,
             actions = albumDetailActions,
             albumArtworkPreference = general.interfaceSettings.albumArtworkPreference(
                 connectionSettings.currentSourceId,
                 albumDetail.selectedAlbum.id,
             ),
             playlistChoices = playlistChoices,
-            playlistActionStatus = playlists.status,
+            playlistActionStatus = playlists.status?.resolve(),
         )
         artistDetail.selectedArtist != null -> NaviampArtistDetailContent(
             colors = colors,
@@ -710,7 +711,7 @@ internal fun ConnectedContent(
             groupAlbumsByReleaseType = interfaceSettings.groupAlbumsByReleaseType,
             actions = artistDetailActions,
             playlistChoices = playlistChoices,
-            playlistActionStatus = playlists.status,
+            playlistActionStatus = playlists.status?.resolve(),
             scrollState = artistDetailScrollState,
             appearanceState = artistAppearanceState,
         )
@@ -737,6 +738,7 @@ internal fun ConnectedContent(
                 maintenanceActions = maintenanceActions,
                 connect = uiState.connect,
                 connectActions = actions.connectActions,
+                debugLog = uiState.debugLog,
             )
         }
         else -> when (selectedRoute) {
@@ -924,7 +926,7 @@ internal fun ConnectedContent(
                 screen = downloads,
                 actions = downloadsActions,
                 playlistChoices = playlistChoices,
-                playlistActionStatus = playlists.status,
+                playlistActionStatus = playlists.status?.resolve(),
             )
         }
     }
@@ -976,7 +978,7 @@ internal fun ConnectedContent(
     if (saveSonicPathDialogOpen) {
         SaveQueueAsPlaylistDialog(
             colors = colors,
-            status = playlists.status,
+            status = playlists.status?.resolve(),
             title = stringResource(Res.string.misc2_save_path_as_playlist),
             description = stringResource(Res.string.misc2_save_path_as_playlist_description),
             onDismissRequest = { saveSonicPathDialogOpen = false },
@@ -989,7 +991,7 @@ internal fun ConnectedContent(
     if (saveSonicMixDialogOpen) {
         SaveQueueAsPlaylistDialog(
             colors = colors,
-            status = playlists.status,
+            status = playlists.status?.resolve(),
             title = stringResource(Res.string.misc2_save_mix_as_playlist),
             description = stringResource(Res.string.misc2_save_mix_as_playlist_description),
             onDismissRequest = { saveSonicMixDialogOpen = false },
@@ -1007,6 +1009,7 @@ internal fun NaviampNowPlayingActions.withLocalDisplayActions(
 
 internal fun NowPlayingUi.withSelectedRemoteOutput(connect: NaviampConnectSettingsUi): NowPlayingUi =
     connect.trustedDevices.filter { it.playbackTarget }.let { targets -> copy(
+        connectOutputsAvailable = connect.connectOutputsAvailable,
         remoteOutputDeviceName = connect.selectedPlaybackDeviceName.takeIf {
             connect.playbackDestinationStatus == NaviampConnectPlaybackDestinationUiStatus.Connected &&
                 connect.remotePlaybackAuthorityActive
@@ -1052,6 +1055,7 @@ internal fun NowPlayingUi.withCastOutput(
     castSelected = cast.selected,
     remoteOutputDeviceName = if (cast.selected) cast.selectedTargetName else remoteOutputDeviceName,
     stateLabel = unavailableLabel ?: stateLabel,
+    playbackState = playbackState.takeIf { unavailableLabel == null },
     playbackOutputs = if (cast.selected) playbackOutputs.map { it.copy(selected = false) } else playbackOutputs,
 )
 
@@ -1139,6 +1143,7 @@ fun NaviampSettingsContent(
     maintenanceActions: NaviampSettingsMaintenanceActions,
     connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     connectActions: NaviampConnectSettingsActions? = null,
+    debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
 ) {
     val connection = connectionSettings.connection
     NaviampSharedSettingsContent(
@@ -1155,12 +1160,12 @@ fun NaviampSettingsContent(
         isConnectionFormOpen = connection.editingConnection,
         editingSavedConnection = connection.editingSavedConnection,
         isConnecting = connection.isConnecting,
-        connectionStatus = connection.status,
+        connectionStatus = connection.status?.text(),
         connectionStatusIsError = connection.statusIsError,
         connectionErrorOccurrence = connection.errorOccurrence,
-        settingsSyncStatus = settingsSync.status,
+        settingsSyncStatus = settingsSync.statusText(),
         availableMusicFolders = connection.availableMusicFolders,
-        musicFoldersStatus = connection.musicFoldersStatus,
+        musicFoldersStatus = if (connection.musicFoldersLoadFailed) stringResource(Res.string.connection_music_folders_failed) else null,
         connectionForm = connection.form,
         saveWithoutReconnect = connection.saveWithoutReconnect,
         hasSavedConnection = connection.hasSavedConnection,
@@ -1175,6 +1180,8 @@ fun NaviampSettingsContent(
         similarityTest = playback.similarityTest.takeIf { it.sourceId == connectionSettings.currentSourceId }
             ?: NaviampSimilarityTestUi(),
         radioDiagnostics = playback.radioDiagnostics,
+        categoryRequest = general.categoryRequest,
+        onCategoryRequestShown = maintenanceActions.onCategoryRequestShown,
         onTestSimilarity = maintenanceActions.onTestSimilarity.takeIf {
             connectionSettings.currentSourceId != null && playback.similarityDiagnosticsAvailable
         },
@@ -1214,6 +1221,9 @@ fun NaviampSettingsContent(
         onRefreshLibrary = maintenanceActions.onRefreshLibrary,
         onResetDatabase = maintenanceActions.onResetDatabase,
         onOpenStatsForNerds = maintenanceActions.onOpenStatsForNerds,
+        debugLog = debugLog,
+        onOpenDebugReport = maintenanceActions.onOpenDebugReport,
+        onClearDebugLog = maintenanceActions.onClearDebugLog,
         showSoftwareVolumePreference = playback.softwareVolumeControlAvailable,
         showTooltipPreference = playback.hoverTooltipsAvailable,
         desktopShortcutPlatform = desktopShortcutPlatform,

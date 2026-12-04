@@ -787,7 +787,7 @@ private fun NaviampNowPlayingPanelContent(
     if (saveQueueDialogOpen) {
         SaveQueueAsPlaylistDialog(
             colors = colors,
-            status = nowPlaying.playlistActionStatus,
+            status = nowPlaying.playlistActionStatus?.resolve(),
             onDismissRequest = { saveQueueDialogOpen = false },
             onSave = { name ->
                 saveQueueDialogOpen = false
@@ -1087,7 +1087,7 @@ private fun NowPlayingDetails(
                         nowPlaying.albumTitle.isNotBlank() && displaySettings.showAlbumYear && nowPlaying.albumYear != null ->
                             "${nowPlaying.albumTitle} (${nowPlaying.albumYear})"
                         nowPlaying.albumTitle.isNotBlank() -> nowPlaying.albumTitle
-                        else -> nowPlaying.albumLine.ifBlank { nowPlaying.stateLabel }
+                        else -> nowPlaying.albumLine.ifBlank { nowPlaying.displayStateLabel() }
                     }
                     NowPlayingIdentityText(
                         text = albumText,
@@ -1372,11 +1372,11 @@ private fun NowPlayingDetails(
                     if (showWindowFullscreen && !fullscreenInMenu) {
                         NaviampWindowFullscreenButton(colors, bottomActionButtonSize, bottomActionIconSize)
                     }
-                    if (nowPlaying.castAvailable) {
+                    if (nowPlaying.outputPickerAvailable()) {
                         NaviampTransportIconButton(
                             enabled = true,
                             icon = NaviampTransportIcons.Cast,
-                            contentDescription = stringResource(Res.string.now_playing_cast_to_device),
+                            contentDescription = stringResource(nowPlaying.outputPickerLabel()),
                             colors = colors,
                             selected = nowPlaying.castSelected,
                             buttonSize = bottomActionButtonSize,
@@ -1420,9 +1420,9 @@ private fun NowPlayingDetails(
                                     },
                                 )
                             }
-                            if (nowPlaying.castAvailable) {
+                            if (nowPlaying.outputPickerAvailable()) {
                                 NaviampDropdownMenuItem(
-                                    label = stringResource(Res.string.now_playing_cast_to_device),
+                                    label = stringResource(nowPlaying.outputPickerLabel()),
                                     icon = NaviampTransportIcons.Cast,
                                     onClick = {
                                         actionMenuExpanded = false
@@ -1563,7 +1563,13 @@ internal fun NowPlayingUi.selectedRemotePlaybackOutputName(): String? =
 
 internal fun nowPlayingActionMenuEnabled(nowPlaying: NowPlayingUi): Boolean =
     nowPlaying.menuEnabled || nowPlaying.remoteOutputDeviceName != null ||
-        nowPlaying.playbackOutputs.isNotEmpty() || nowPlaying.castAvailable
+        nowPlaying.playbackOutputs.isNotEmpty() || nowPlaying.outputPickerAvailable()
+
+/** The cast button opens the "Play on" picker, or the Cast chooser when Cast is the only output. */
+internal fun NowPlayingUi.outputPickerAvailable(): Boolean = castAvailable || connectOutputsAvailable
+
+internal fun NowPlayingUi.outputPickerLabel(): org.jetbrains.compose.resources.StringResource =
+    if (connectOutputsAvailable) Res.string.output_picker_title else Res.string.now_playing_cast_to_device
 
 /** Keep ratings centered between audio fields, falling back to two lines when text cannot fit. */
 @Composable
@@ -2608,7 +2614,7 @@ private fun LyricsPanel(
         )
         when {
             nowPlaying.lyricsStatus != null -> Text(
-                nowPlaying.lyricsStatus,
+                nowPlaying.lyricsStatus.resolve(),
                 color = colors.mutedText,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,

@@ -39,6 +39,7 @@ import app.naviamp.domain.radio.seededRadioBuildResult
 import app.naviamp.domain.radio.trackRadioRequest
 import app.naviamp.domain.radio.withRadioCoverArtIds
 import app.naviamp.domain.radio.sessionSubtitle
+import app.naviamp.ui.sessionSubtitleLabel
 import app.naviamp.domain.Genre
 import app.naviamp.domain.settings.RecentRadioStream
 import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
@@ -90,7 +91,8 @@ class NaviampCoreQueuePlaybackController(
                 label = groupLabel,
                 startIndex = 0,
                 endIndexExclusive = selected.size,
-                profile = if (shuffle) PlaybackProfile() else profile ?: PlaybackProfile(),
+                profile = profile ?: PlaybackProfile(),
+                shuffled = shuffle,
             )
         } else {
             null
@@ -131,10 +133,11 @@ class NaviampCoreQueuePlaybackController(
         tracks: List<Track>,
         groupTarget: PlaybackProfileTarget,
         groupLabel: String,
+        groupProfile: PlaybackProfile? = null,
     ) = queue.playNextTracks(
         tracksToAdd = tracks,
         label = "tracks",
-        group = savedProfileGroup(groupTarget, groupLabel),
+        group = savedProfileGroup(groupTarget, groupLabel, groupProfile),
     )
 
     private fun savedProfileGroup(
@@ -181,6 +184,7 @@ class NaviampCoreMediaTransactions(
     private val onFavoriteArtistActivityChanged: () -> Unit = {},
     private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
     private val queueUndo: NaviampCoreQueueUndoController? = null,
+    private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
 ) : NaviampCoreTrackRadioTransactions {
     private val trackRadioBuild = Mutex()
     fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) {
@@ -248,6 +252,16 @@ class NaviampCoreMediaTransactions(
         ),
     )
 
+    /** Plays a whole album next as one album group, so its profile and album defaults apply. */
+    fun playAlbumNext(album: Album, tracks: List<Track>, profile: PlaybackProfile? = null) = apply(
+        queuePlayback.playNext(
+            tracks = tracks,
+            groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, album.id.value),
+            groupLabel = album.title,
+            groupProfile = profile,
+        ),
+    )
+
     fun addPlaylistToQueue(
         playlistId: String,
         playlistName: String,
@@ -278,7 +292,7 @@ class NaviampCoreMediaTransactions(
 
     override suspend fun addTrackRadio(seed: Track, playNext: Boolean) {
         val provider = providerOrPublish() ?: return
-        busyIndicator.during("Loading track radio...") {
+        busyIndicator.during(app.naviamp.ui.NaviampBusyMessage.LoadingTrackRadio.label) {
             runCatching {
                 val settings = stateStore.state.value.shell.playback.settings
                 RadioService(provider, count = settings.radioMinimumTracks, tuning = settings.radioTuning,
@@ -455,7 +469,13 @@ class NaviampCoreMediaTransactions(
     }
 
     fun download(label: String, tracks: List<Track>) {
-        downloads.downloadTracks(label, tracks, includeCompletedCount = false)
+        downloads.requestDownload(label, tracks)
+    }
+
+    /** Downloads [album] from its page; how it ends is reported back to that album's page. */
+    fun downloadAlbum(album: Album, tracks: List<Track>) {
+        mediaDetails.showAlbumDownloadResult(album.id.value, null)
+        downloads.requestDownload(album.title, tracks) { outcome -> onAlbumDownloadFinished(album, outcome) }
     }
 
     suspend fun addToPlaylist(tracks: List<Track>, choice: NaviampPlaylistChoiceUi) {
@@ -694,6 +714,7 @@ class NaviampCoreMediaTransactions(
                     id = recent.id,
                     title = recent.label,
                     subtitle = recent.sessionSubtitle(),
+                    subtitleLabel = recent.sessionSubtitleLabel(),
                     coverArtUrl = coverArtUrls.firstOrNull(),
                     coverArtUrls = coverArtUrls,
                 )

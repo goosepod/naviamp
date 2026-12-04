@@ -289,7 +289,7 @@ private fun NaviampTelevisionAppShellContent(
                     connection.restoringConnection && !connection.editingConnection -> Box(contentInsets) {
                         TelevisionStatusScreen(
                             title = stringResource(Res.string.tv_restoring_naviamp_tv),
-                            message = connection.status.orEmpty(),
+                            message = connection.status?.text().orEmpty(),
                             colors = colors,
                         )
                     }
@@ -870,15 +870,15 @@ private fun TelevisionConnectionScreen(
                 isReconnect = connection.editingSavedConnection,
                 saveWithoutReconnect = connection.saveWithoutReconnect,
                 isConnecting = connection.isConnecting,
-                connectionStatus = connection.status,
+                connectionStatus = connection.status?.text(),
                 connectionStatusIsError = connection.statusIsError,
                 connectionErrorOccurrence = connection.errorOccurrence,
                 availableMusicFolders = connection.availableMusicFolders,
-                musicFoldersStatus = connection.musicFoldersStatus,
+                musicFoldersStatus = if (connection.musicFoldersLoadFailed) stringResource(Res.string.connection_music_folders_failed) else null,
                 capabilities = connectionSettings.capabilities,
                 allowLocalFileInputs = false,
                 allowFallbackUrls = false,
-                settingsSyncStatus = settingsSync.status,
+                settingsSyncStatus = settingsSync.statusText(),
                 onFormChanged = actions.connectionActions.onFormChanged,
                 onConnect = actions.connectionActions.onConnect,
                 onImportSettingsSyncFile = null,

@@ -35,6 +35,10 @@ class KtorJellyfinHttpClient(
         request(url, HttpMethod.Delete, headers = headers)
 
     override suspend fun getBytes(url: String, headers: Map<String, String>): JellyfinBinaryResponse {
+        return logged(url, "GET", { it.statusCode }) { fetchBytes(url, headers) }
+    }
+
+    private suspend fun fetchBytes(url: String, headers: Map<String, String>): JellyfinBinaryResponse {
         val response = client.request(url) {
             method = HttpMethod.Get
             headers { headers.forEach { (name, value) -> append(name, value) } }
@@ -44,6 +48,14 @@ class KtorJellyfinHttpClient(
 
     // The scoped request keeps large audio responses on the live channel instead of in memory.
     override suspend fun download(
+        url: String,
+        headers: Map<String, String>,
+        writeChunk: suspend (bytes: ByteArray, count: Int) -> Unit,
+    ): Boolean = logged(url, "GET", { null }, { it }) {
+        downloadBody(url, headers, writeChunk)
+    }
+
+    private suspend fun downloadBody(
         url: String,
         headers: Map<String, String>,
         writeChunk: suspend (bytes: ByteArray, count: Int) -> Unit,
@@ -68,6 +80,16 @@ class KtorJellyfinHttpClient(
     }
 
     override suspend fun stream(
+        url: String,
+        headers: Map<String, String>,
+        headOnly: Boolean,
+        onResponse: suspend (ProviderMediaByteResponse) -> Unit,
+        writeChunk: suspend (bytes: ByteArray, count: Int) -> Unit,
+    ): Boolean = logged(url, "GET", { null }, { it }) {
+        streamBody(url, headers, headOnly, onResponse, writeChunk)
+    }
+
+    private suspend fun streamBody(
         url: String,
         headers: Map<String, String>,
         headOnly: Boolean,
@@ -112,6 +134,15 @@ class KtorJellyfinHttpClient(
         body: String? = null,
         headers: Map<String, String>,
     ): JellyfinHttpResponse {
+        return logged(url, method.value, { it.statusCode }) { send(url, method, body, headers) }
+    }
+
+    private suspend fun send(
+        url: String,
+        method: HttpMethod,
+        body: String?,
+        headers: Map<String, String>,
+    ): JellyfinHttpResponse {
         val response = client.request(url) {
             this.method = method
             headers { headers.forEach { (name, value) -> append(name, value) } }
@@ -125,4 +156,29 @@ class KtorJellyfinHttpClient(
             body = response.bodyAsText(),
         )
     }
+}
+
+/** Times one call and records it as a structured event; the call's own result or failure is unchanged. */
+private inline fun <T> logged(
+    url: String,
+    method: String,
+    status: (T) -> Int?,
+    completed: (T) -> Boolean = { true },
+    block: () -> T,
+): T {
+    val started = kotlin.time.TimeSource.Monotonic.markNow()
+    val result = try {
+        block()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Throwable) {
+        app.naviamp.domain.diagnostics.NaviampLog.log(
+            jellyfinCallEvent(url, method, null, started.elapsedNow().inWholeMilliseconds, failure),
+        )
+        throw failure
+    }
+    app.naviamp.domain.diagnostics.NaviampLog.log(
+        jellyfinCallEvent(url, method, status(result), started.elapsedNow().inWholeMilliseconds, null, completed(result)),
+    )
+    return result
 }

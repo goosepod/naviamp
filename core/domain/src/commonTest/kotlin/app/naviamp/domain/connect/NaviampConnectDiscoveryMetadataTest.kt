@@ -96,6 +96,18 @@ class NaviampConnectDiscoveryMetadataTest {
     }
 
     @Test
+    fun presenceCapabilityRoundTripsThroughTxt() {
+        val advertisement = assertNotNull(NaviampConnectDiscoveryMetadata.decode(validAttributes(), 42_424, 5_000))
+            .copy(capabilities = setOf(NaviampConnectCapability.TransportControls, NaviampConnectCapability.Presence))
+        val txt = NaviampConnectDiscoveryMetadata.encode(advertisement)
+        assertEquals(true, txt.getValue("caps").split(',').contains("presence"))
+        assertEquals(
+            advertisement.capabilities,
+            NaviampConnectDiscoveryMetadata.decode(txt, 42_424, 5_000)?.capabilities,
+        )
+    }
+
+    @Test
     fun legacyTxtWithoutCodeKeyIsPairable() {
         assertEquals(true, NaviampConnectDiscoveryMetadata.decode(validAttributes(), 42_424, 5_000)?.pairable)
         assertEquals(false, NaviampConnectDiscoveryMetadata.decode(validAttributes(), 42_424, 5_000)?.codeFlagAdvertised)

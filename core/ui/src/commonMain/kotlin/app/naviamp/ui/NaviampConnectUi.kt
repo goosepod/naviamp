@@ -61,7 +61,30 @@ data class NaviampConnectTrustedDeviceUi(
     val localAlias: String? = null,
     val reconnectAvailable: Boolean = false,
     val playbackTarget: Boolean = false,
+    /**
+     * Live status while a screen watches presence; [NaviampConnectPeerPresenceUi.Unknown] otherwise,
+     * except that [NaviampConnectPeerPresenceUi.ConnectAgain] is shown whenever it is known.
+     */
+    val presence: NaviampConnectPeerPresenceUi = NaviampConnectPeerPresenceUi.Unknown,
+    /** What the device is playing or has paused, when it reports it. */
+    val nowPlayingTitle: String? = null,
+    /** The device the user last chose to play on, remembered on this device across restarts. */
+    val lastUsed: Boolean = false,
 )
+
+/** A trusted device's presence as the controlling device sees it, without a control session. */
+enum class NaviampConnectPeerPresenceUi {
+    /** Not watched yet, or the device cannot be played on. */
+    Unknown,
+    /** Reachable and not playing. */
+    Available,
+    Playing,
+    Paused,
+    /** Not found on this network and not reachable at its last address. */
+    Offline,
+    /** The device no longer trusts this one; a new code is needed. */
+    ConnectAgain,
+}
 
 /** Shown on the connecting device right after a code connection. */
 data class NaviampConnectPostConnectUi(
@@ -143,6 +166,8 @@ data class NaviampConnectSettingsUi(
     val canProvisionTarget: Boolean = false,
     val sourceMismatchRecovery: NaviampConnectSourceMismatchUi? = null,
     val postConnect: NaviampConnectPostConnectUi? = null,
+    /** The trusted device that refused the picker's Continue for a missing account; the picker offers sign-in. */
+    val pickerSignInFirstDeviceId: String? = null,
     val needsProvisioningCredential: Boolean = false,
     val provisioningBusy: Boolean = false,
     val discoveredTargets: List<NaviampConnectDiscoveredTargetUi> = emptyList(),
@@ -171,6 +196,10 @@ data class NaviampConnectSettingsUi(
     val pairingActive: Boolean
         get() = pairingPhase != NaviampConnectPairingUiPhase.Inactive &&
             pairingPhase != NaviampConnectPairingUiPhase.Failed
+
+    /** This device controls others and trusts at least one that plays music: the "Play on" picker lists them. */
+    val connectOutputsAvailable: Boolean
+        get() = available && canDiscover && trustedDevices.any { it.playbackTarget }
 }
 
 data class NaviampConnectSettingsActions(
@@ -217,6 +246,11 @@ data class NaviampConnectSettingsActions(
     /** Your devices: send this device's accounts to a trusted device, or get its accounts. */
     val onSendAccountsToDevice: (NaviampConnectTrustedDeviceUi) -> Unit = {},
     val onGetAccountsFromDevice: (NaviampConnectTrustedDeviceUi) -> Unit = {},
+    /**
+     * A screen that shows trusted devices' presence ("picker", "devices", "connect") became visible
+     * or hidden; presence runs while any is visible.
+     */
+    val onPresenceWatchChanged: (owner: String, visible: Boolean) -> Unit = { _, _ -> },
 )
 
 fun disambiguateNaviampConnectDeviceNames(names: List<String>): List<String> {

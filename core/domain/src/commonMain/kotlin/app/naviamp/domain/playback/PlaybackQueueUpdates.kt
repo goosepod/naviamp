@@ -44,7 +44,7 @@ fun applyPlaybackQueueUpdate(
 
 data class PlaybackShuffleUpdate(
     val queue: PlaybackQueue,
-    val shuffledSnapshot: List<Track>?,
+    val shuffledSnapshot: app.naviamp.domain.queue.UpcomingShuffleSnapshot?,
     val changed: Boolean,
 )
 

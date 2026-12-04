@@ -30,6 +30,18 @@ class UpcomingShufflePolicyTest {
     }
 
     @Test
+    fun selectIndexOrderIsPermutationAndAvoidsIdentity() {
+        val tracks = (1..5).map { track(it.toString()) }
+        val policy = UpcomingShufflePolicy(unchangedRandom())
+        repeat(6) {
+            val order = policy.selectIndexOrder(tracks)
+            assertEquals(tracks.indices.toSet(), order.toSet())
+            assertEquals(tracks.size, order.size)
+            assertNotEquals(tracks.indices.toList(), order)
+        }
+    }
+
+    @Test
     fun repeatedRandomPermutationIsRejected() {
         val policy = UpcomingShufflePolicy(object : Random() {
             override fun nextBits(bitCount: Int): Int = 0

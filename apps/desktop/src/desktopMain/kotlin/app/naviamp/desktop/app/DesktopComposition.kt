@@ -1,6 +1,7 @@
 package app.naviamp.desktop
 
 import app.naviamp.app.BouncyCastleNaviampConnectPakeFactory
+import app.naviamp.app.JvmAudioFileByteSources
 import app.naviamp.app.JvmNaviampCastCryptoEffect
 import app.naviamp.app.NaviampCastSecureTokenSource
 import app.naviamp.desktop.cast.DesktopNaviampCastDiscoveryEffect
@@ -24,6 +25,7 @@ import app.naviamp.desktop.playback.bass.loadDesktopBassAudioBackend
 import app.naviamp.desktop.settings.DesktopCoreSettingsSyncPort
 import app.naviamp.desktop.settings.DesktopCoreSettingsValueStore
 import app.naviamp.desktop.settings.defaultDesktopDataDirectory
+import app.naviamp.desktop.settings.defaultDesktopDeviceIdentityPath
 import app.naviamp.domain.cache.CachedLyricsSidecarRepository
 import app.naviamp.domain.cache.LyricsSidecarCacheService
 import app.naviamp.domain.cache.SidecarStatusService
@@ -43,6 +45,7 @@ import app.naviamp.presentation.migrateLegacyNaviampPlaybackSession
 import app.naviamp.presentation.naviampCorePlaybackServiceCatalog
 import app.naviamp.presentation.naviampCoreSettingsValueCatalog
 import app.naviamp.presentation.naviampCoreProviderIdentitySettingsMigrationRepository
+import app.naviamp.presentation.naviampProviderDeviceId
 import app.naviamp.presentation.naviampCoreStoredServiceCatalog
 import app.naviamp.presentation.repositoryNaviampCoreDownloadServices
 import app.naviamp.presentation.toShellCapabilitiesUi
@@ -55,6 +58,8 @@ import app.naviamp.ui.resetJvmPlatformCoverArtByteLoader
 import app.naviamp.ui.setJvmPlatformCoverArtByteLoader
 import app.naviamp.storage.StorageImageCacheRepository
 import java.nio.file.Files
+import app.naviamp.storage.StorageStoredPathPlaybackAudioAssets
+import app.naviamp.storage.toPlaybackLocalAudio
 import java.nio.file.Path
 import java.security.SecureRandom
 import java.time.Instant
@@ -145,6 +150,10 @@ internal class DesktopComposition private constructor(
                 storage = storage.mediaSources,
                 cacheMaintenanceRepository = storage.maintenance,
                 identitySettingsMigrations = naviampCoreProviderIdentitySettingsMigrationRepository(settingsValues),
+                jellyfinDeviceId = naviampProviderDeviceId(
+                    DesktopCoreSettingsValueStore(defaultDesktopDeviceIdentityPath()),
+                    "naviamp-desktop",
+                ),
                 nowEpochMillis = nowEpochMillis,
             )
             val sharedHttpClient = KtorSharedHttpClient()
@@ -181,10 +190,10 @@ internal class DesktopComposition private constructor(
                     save = storage.playbackSessions::savePlaybackSession,
                 )
             }
-            val playbackAudioAssets = DesktopPlaybackAudioAssets(
-                downloadRepository = storage.audioStore,
-                audioCacheRepository = storage.audioStore,
-            )
+            val playbackAudioAssets = StorageStoredPathPlaybackAudioAssets(
+                downloads = storage.audioStore,
+                cache = storage.audioStore,
+            ) { Path.of(it).toPlaybackLocalAudio() }
             val waveformAnalyzer = DesktopAudioWaveformAnalyzer()
             val playback = naviampCorePlaybackServiceCatalog(
                 scope = scope,
@@ -197,13 +206,11 @@ internal class DesktopComposition private constructor(
                 audioAssets = playbackAudioAssets,
                 cacheAudio = { sourceId, provider, track, quality ->
                     storage.audioStore.cacheAudioTrack(sourceId, provider, track, quality)
-                        .filePath
-                        .let(Path::of)
-                        .toPlaybackLocalAudio()
+                        .toPlaybackLocalAudio { Path.of(it).toPlaybackLocalAudio() }
                 },
                 waveformRepository = storage.audioWaveforms,
                 waveformAnalyzer = waveformAnalyzer,
-                audioTagReader = DesktopAudioTagReader(),
+                audioFiles = JvmAudioFileByteSources,
                 lyricsRepository = CachedLyricsSidecarRepository(
                     cache = LyricsSidecarCacheService(storage.lyricsSidecars, nowEpochMillis),
                     onlineProviders = naviampOnlineLyricsProviders(sharedHttpClient),
@@ -282,6 +289,10 @@ internal class DesktopComposition private constructor(
                     updateAudioCacheLimit = storage::updateAudioCacheLimit,
                 ),
                 externalUri = DesktopExternalUriPort(),
+                debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(
+                    share = app.naviamp.desktop.platform.DesktopReportSavePort(),
+                    saveInsteadOfShare = true,
+                ),
                 homeDate = NaviampCoreHomeDateSource {
                     LocalDateTime.now().let { dateTime ->
                         HomeDate(dateTime.year, dateTime.dayOfYear, dateTime.hour)

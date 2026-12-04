@@ -100,7 +100,7 @@ class NaviampLibrarySearchLayoutTest {
         onNodeWithText("Loading M…").assertIsDisplayed()
         assertStable()
         runOnIdle { catalog.value = catalog.value.copy(pendingJump = null,
-            syncStatus = NaviampLibrarySyncStatusUi(message = "Refresh failed")) }
+            syncStatus = NaviampLibrarySyncStatusUi(message = NaviampLibraryStatus.LoadFailed("Refresh failed"))) }
         onNodeWithText("Refresh failed").assertIsDisplayed()
         assertStable()
         runOnIdle { catalog.value = catalog.value.copy(syncStatus = NaviampLibrarySyncStatusUi()) }

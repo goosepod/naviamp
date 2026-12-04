@@ -3,7 +3,7 @@ package app.naviamp.android
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
-import app.naviamp.android.playback.AndroidAudioTagReader
+import app.naviamp.app.JvmAudioFileByteSources
 import app.naviamp.app.NaviampClock
 import app.naviamp.app.BouncyCastleNaviampConnectPakeFactory
 import app.naviamp.app.NaviampConnectEndpointOverrideTransportFactory
@@ -27,6 +27,7 @@ import app.naviamp.presentation.NaviampCoreMobileNetworkPort
 import app.naviamp.presentation.NaviampCoreStoredRepositories
 import app.naviamp.presentation.naviampCoreSettingsValueCatalog
 import app.naviamp.presentation.naviampCoreProviderIdentitySettingsMigrationRepository
+import app.naviamp.presentation.naviampProviderDeviceId
 import app.naviamp.presentation.naviampCoreStoredServiceCatalog
 import app.naviamp.presentation.naviampCorePlaybackServiceCatalog
 import app.naviamp.presentation.repositoryNaviampCoreDownloadServices
@@ -34,6 +35,8 @@ import app.naviamp.presentation.withStorageBackedSettings
 import app.naviamp.ui.NaviampStorageLocationUi
 import app.naviamp.ui.resetAndroidPlatformCoverArtByteLoader
 import app.naviamp.ui.setAndroidPlatformCoverArtByteLoader
+import app.naviamp.storage.StorageStoredPathPlaybackAudioAssets
+import app.naviamp.storage.toPlaybackLocalAudio
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
@@ -85,6 +88,7 @@ class AndroidNaviampCoreCatalog private constructor(
                 storage = storage,
                 clock = clock,
                 identitySettingsMigrations = naviampCoreProviderIdentitySettingsMigrationRepository(settingsValues),
+                jellyfinDeviceId = naviampProviderDeviceId(AndroidDeviceIdentityValueStore(appContext), "naviamp-android"),
             )
             setAndroidPlatformCoverArtByteLoader { url ->
                 runCatching {
@@ -106,16 +110,14 @@ class AndroidNaviampCoreCatalog private constructor(
                 isMobileData = isMobileData,
                 networkMetering = networkMetering,
                 activeSourceId = sessions::currentSourceId,
-                audioAssets = AndroidPlaybackAudioAssets(storage, storage),
+                audioAssets = StorageStoredPathPlaybackAudioAssets(storage, storage) { File(it).toPlaybackLocalAudio() },
                 cacheAudio = { sourceId, provider, track, quality ->
                     storage.cacheAudioTrack(sourceId, provider, track, quality)
-                        .filePath
-                        .let(::File)
-                        .toPlaybackLocalAudio()
+                        .toPlaybackLocalAudio { File(it).toPlaybackLocalAudio() }
                 },
                 waveformRepository = storage,
                 waveformAnalyzer = waveformAnalyzer,
-                audioTagReader = AndroidAudioTagReader(),
+                audioFiles = JvmAudioFileByteSources,
                 lyricsRepository = storage,
                 lyricsOffsetRepository = storage,
                 sidecarStatusRepository = storage,
@@ -193,6 +195,10 @@ class AndroidNaviampCoreCatalog private constructor(
                     updateAudioCacheLimit = storage::updateAudioCacheLimit,
                 ),
                 externalUri = AndroidCoreExternalUriPort(appContext),
+                debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(
+                    share = AndroidReportSharePort(appContext),
+                    exitRecords = { readAndroidExitRecords(appContext) },
+                ),
                 homeDate = NaviampCoreHomeDateSource {
                     LocalDateTime.now().let { dateTime ->
                         HomeDate(dateTime.year, dateTime.dayOfYear, dateTime.hour)
@@ -249,7 +255,10 @@ class AndroidNaviampCoreCatalog private constructor(
                 // The OS CSPRNG is the host boundary; the QR link policy is shared (#715).
                 newLinkSecret = { app.naviamp.domain.connect.naviampConnectLinkSecret(ByteArray(16).also(secureRandom::nextBytes)) },
                 nowEpochMillis = clock::nowEpochMillis,
-                pairingListenPort = if (connectDebugHost == null) 0 else AndroidEmulatorPairingPort,
+                pairingListenPort = if (connectDebugHost == null) app.naviamp.domain.connect.NaviampConnectDefaultListenPort else AndroidEmulatorPairingPort,
+                // Android lifecycle: the playback service can create Core before any Activity
+                // starts; MainActivity.onStart reports the foreground.
+                initiallyForeground = false,
             )
             return AndroidNaviampCoreCatalog(
                 environment = NaviampCoreEnvironment(

@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.ui.NaviampMediaDetailStatus
+import app.naviamp.ui.label
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
@@ -107,6 +109,7 @@ class NaviampCoreMediaDetailController(
         NaviampCorePlaybackProfileController(stateStore),
 ) : NaviampCoreCommandController, NaviampCoreArtistNavigator {
     private var albumGeneration = 0L
+    private var albumDownloadResults = emptyMap<String, app.naviamp.ui.NaviampLabel>()
     private var artistGeneration = 0L
     private var artistPlaylistsJob: Job? = null
     private var artistPlaylistsGeneration = 0L
@@ -179,13 +182,26 @@ class NaviampCoreMediaDetailController(
                 if (current?.artist?.id != artist.id.value || !current.popularTracksVisible) shell
                 else shell.copy(artistDetail = shell.artistDetail.copy(detail = current.copy(
                     popularTracks = popular.tracks.map { it.toSharedTrackRowUi(coverArtUrl = { id -> id?.let(provider::coverArtUrl) }).copy(hasArtist = false) },
-                    popularTracksStatus = popular.status,
+                    popularTracksStatus = popular.status?.label(),
                 )))
             }
         }
     }
 
+    /**
+     * Records how the last download started from album [albumId]'s page ended; null clears it. The
+     * notice stays with that album, so it shows whether the album is open now or opened later.
+     */
+    fun showAlbumDownloadResult(albumId: String, status: app.naviamp.ui.NaviampLabel?) {
+        albumDownloadResults = if (status == null) albumDownloadResults - albumId else albumDownloadResults + (albumId to status)
+        stateStore.updateShell { shell ->
+            if (shell.albumDetail.selectedAlbum?.id != albumId) shell
+            else shell.copy(albumDetail = shell.albumDetail.copy(downloadStatus = status))
+        }
+    }
+
     fun resetForSourceChange() {
+        albumDownloadResults = emptyMap()
         cancelArtistPlaylists()
         cancelArtistTopTracks()
         albumGeneration++
@@ -375,7 +391,7 @@ class NaviampCoreMediaDetailController(
             shell.copy(
                 artistDetail = shell.artistDetail.copy(
                     detail = shell.artistDetail.detail?.copy(
-                        similarArtistsStatus = "Finding similar artists...",
+                        similarArtistsStatus = NaviampMediaDetailStatus.FindingSimilarArtists,
                         similarArtistsExpanded = true,
                     ),
                 ),
@@ -394,7 +410,7 @@ class NaviampCoreMediaDetailController(
                 artistDetail = shell.artistDetail.copy(
                     detail = shell.artistDetail.detail?.copy(
                         similarArtists = similar.artists.map { it.toSharedSimilarArtistUi() },
-                        similarArtistsStatus = similar.status,
+                        similarArtistsStatus = similar.status?.label(),
                         similarArtistsExpanded = true,
                     ),
                 ),
@@ -411,14 +427,15 @@ class NaviampCoreMediaDetailController(
                 albumDetail = shell.albumDetail.copy(
                     selectedAlbum = item,
                     detail = null,
-                    status = "Loading ${item.title}...",
+                    status = NaviampMediaDetailStatus.Loading(item.title),
+                    downloadStatus = albumDownloadResults[item.id],
                 ),
                 playlistDetail = NaviampPlaylistDetailScreenUi(),
             )
         }
         val provider = providerSource.current()
         if (provider == null) {
-            publishAlbumFailure(item, "Connect to Navidrome to load an album.")
+            publishAlbumFailure(item, NaviampMediaDetailStatus.AlbumDisconnected)
             return
         }
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
@@ -447,7 +464,7 @@ class NaviampCoreMediaDetailController(
                                 supportsTrackRadio = provider.capabilities.supportsTrackRadio,
                                 showAlbumInformation = shell.general.interfaceSettings.showAlbumInformation,
                             ),
-                            status = "Connected.",
+                            status = NaviampMediaDetailStatus.Connected,
                             playbackProfile = playbackProfiles.albumProfile(detail.album.id.value),
                             playbackProfileStatus = null,
                         ),
@@ -509,7 +526,7 @@ class NaviampCoreMediaDetailController(
             }
             .onFailure { cause ->
                 if (generation == albumGeneration && providerSource.isCurrent(provider)) {
-                    publishAlbumFailure(item, cause.message ?: "Could not load album.")
+                    publishAlbumFailure(item, NaviampMediaDetailStatus.AlbumLoadFailed(cause.message))
                 }
             }
     }
@@ -528,7 +545,7 @@ class NaviampCoreMediaDetailController(
         navigationController.openArtistDetail(artist, pushCurrentArtist = pushCurrentArtist)
         val provider = providerSource.current()
         if (provider == null) {
-            publishArtistFailure(item, "Connect to Navidrome to load an artist.")
+            publishArtistFailure(item, NaviampMediaDetailStatus.ArtistDisconnected)
             return
         }
         val nameOnlyCredit = artist.isNameOnlyArtistCredit()
@@ -595,9 +612,9 @@ class NaviampCoreMediaDetailController(
                                 popularTracks = popular.tracks,
                                 showArtistTopTracks = shell.general.interfaceSettings.showArtistTopTracks,
                                 artistTopTracksLimit = shell.general.interfaceSettings.artistTopTracksLimit,
-                                popularTracksStatus = popular.status,
+                                popularTracksStatus = popular.status?.label(),
                                 similarArtists = similar.artists,
-                                similarArtistsStatus = similar.status,
+                                similarArtistsStatus = similar.status?.label(),
                                 similarArtistsExpanded = loadSimilar,
                                 canFavoriteArtist = provider.capabilities.supportsArtistFavorites && !nameOnlyCredit,
                                 canFavoriteAlbums = provider.capabilities.supportsAlbumFavorites,
@@ -605,9 +622,9 @@ class NaviampCoreMediaDetailController(
                             ).copy(playlistsVisible = shell.general.interfaceSettings.showArtistPlaylists,
                                 aurralSourceId = shell.connectionSettings.currentSourceId.takeIf { provider.discovery != null }),
                             status = if (detail.albums.isEmpty()) {
-                                "No albums found for ${detail.artist.name}."
+                                NaviampMediaDetailStatus.NoAlbums(detail.artist.name)
                             } else {
-                                "Connected."
+                                NaviampMediaDetailStatus.Connected
                             },
                         ),
                     )
@@ -617,12 +634,12 @@ class NaviampCoreMediaDetailController(
             }
             .onFailure { cause ->
                 if (generation == artistGeneration && providerSource.isCurrent(provider)) {
-                    publishArtistFailure(item, cause.message ?: "Could not load artist.")
+                    publishArtistFailure(item, NaviampMediaDetailStatus.ArtistLoadFailed(cause.message))
                 }
             }
     }
 
-    private fun publishAlbumFailure(item: SharedMediaItemUi, status: String) {
+    private fun publishAlbumFailure(item: SharedMediaItemUi, status: NaviampMediaDetailStatus) {
         stateStore.updateShell { shell ->
             shell.copy(albumDetail = shell.albumDetail.copy(selectedAlbum = item, detail = null, status = status))
         }
@@ -635,14 +652,14 @@ class NaviampCoreMediaDetailController(
                 artistDetail = shell.artistDetail.copy(
                     selectedArtist = item,
                     detail = null,
-                    status = "Loading ${item.title}...",
+                    status = NaviampMediaDetailStatus.Loading(item.title),
                 ),
                 playlistDetail = NaviampPlaylistDetailScreenUi(),
             )
         }
     }
 
-    private fun publishArtistFailure(item: SharedMediaItemUi, status: String) {
+    private fun publishArtistFailure(item: SharedMediaItemUi, status: NaviampMediaDetailStatus) {
         stateStore.updateShell { shell ->
             shell.copy(artistDetail = shell.artistDetail.copy(selectedArtist = item, detail = null, status = status))
         }

@@ -23,7 +23,7 @@ import kotlin.test.assertNull
 /** The Playlists header must not keep announcing a download that already finished. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NaviampCorePlaylistDownloadStatusTest {
-    private val starting = "Starting download for Core Playlist..."
+    private val starting = app.naviamp.ui.NaviampPlaylistStatus.DownloadStarting("Core Playlist")
 
     private class Snapshots : app.naviamp.domain.cache.OfflinePlaylistRepository by
         app.naviamp.domain.cache.EmptyOfflinePlaylistRepository {
@@ -83,8 +83,8 @@ class NaviampCorePlaylistDownloadStatusTest {
         val core = core(transfer = NaviampCoreDownloadTransferPort { _, _, _ -> error("Disk full") })
         core.download()
         advanceUntilIdle()
-        assertEquals("Could not download Core Playlist.", core.state.value.shell.playlists.status)
-        assertEquals("Could not download Core Playlist.", core.state.value.shell.playlistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampLabel.Resolved("Could not download Core Playlist."), core.state.value.shell.playlists.status)
+        assertEquals(app.naviamp.ui.NaviampLabel.Resolved("Could not download Core Playlist."), core.state.value.shell.playlistDetail.status)
         core.close()
     }
 
@@ -96,7 +96,42 @@ class NaviampCorePlaylistDownloadStatusTest {
         })
         core.download()
         advanceUntilIdle()
-        val expected = "Could not download Core Playlist. The download storage limit was reached."
+        val expected = app.naviamp.ui.NaviampLabel.Resolved("Could not download Core Playlist. The download storage limit was reached.")
+        assertEquals(expected, core.state.value.shell.playlists.status)
+        assertEquals(expected, core.state.value.shell.playlistDetail.status)
+        core.close()
+    }
+
+    @Test fun decliningAPlaylistThatDoesNotFitClearsTheStartingStatus() = runTest {
+        val core = core(transfer = NaviampCoreDownloadTransferPort { _, _, _ -> error("Started") })
+        core.stateStore.updateShell { it.copy(cache = it.cache.copy(settings = it.cache.settings.copy(maxDownloadBytes = 0))) }
+        core.download()
+        advanceUntilIdle()
+        assertEquals(true, core.state.value.shell.downloads.budgetPrompt?.allowPartial)
+
+        core.execute(NaviampCoreCommand.Downloads.DismissBudget)
+        advanceUntilIdle()
+        assertNull(core.state.value.shell.downloads.budgetPrompt)
+        assertNull(core.state.value.shell.playlists.status)
+        assertNull(core.state.value.shell.playlistDetail.status)
+        core.close()
+    }
+
+    @Test fun aPartialSaveStoppedByTheStorageLimitSaysHowManyTracksWereSaved() = runTest {
+        val fake = FakeCoreMediaProvider()
+        val tracks = (1..3).map { fake.track.copy(id = app.naviamp.domain.TrackId("track-$it")) }
+        val provider = object : MediaProvider by fake {
+            override suspend fun playlistTracks(playlistId: String) = tracks
+        }
+        val core = core(provider = provider, transfer = NaviampCoreDownloadTransferPort { request, _, update ->
+            update(DownloadJobUpdate.Started)
+            update(DownloadJobUpdate.TrackCompleted(request.tracks[0].id.value))
+            update(DownloadJobUpdate.Failed(request.tracks[1].id.value, DownloadStorageLimitExceededMessage))
+            NaviampCoreDownloadTransferResult(refreshDownloads = true)
+        })
+        core.download()
+        advanceUntilIdle()
+        val expected = app.naviamp.ui.NaviampLabel.Resolved("Core Playlist: the download storage limit was reached. Saved: 1 of 3.")
         assertEquals(expected, core.state.value.shell.playlists.status)
         assertEquals(expected, core.state.value.shell.playlistDetail.status)
         core.close()
@@ -114,21 +149,21 @@ class NaviampCorePlaylistDownloadStatusTest {
             app.naviamp.ui.NaviampMediaItemCommand.Playlist(app.naviamp.ui.NaviampPlaylistMediaCommand.Select))))
         advanceUntilIdle()
 
-        assertEquals("Could not download Core Playlist. The download storage limit was reached.",
+        assertEquals(app.naviamp.ui.NaviampLabel.Resolved("Could not download Core Playlist. The download storage limit was reached."),
             core.state.value.shell.playlistDetail.status)
         core.close()
     }
 
     @Test fun blockedStartFromTheListReplacesAnEarlierFailureAndSavesNoSnapshot() = runTest {
         val core = core(mobileData = true, transfer = NaviampCoreDownloadTransferPort { _, _, _ -> error("Started") })
-        core.stateStore.updateShell { it.copy(playlists = it.playlists.copy(status = "Could not download Folk Music.")) }
+        core.stateStore.updateShell { it.copy(playlists = it.playlists.copy(status = app.naviamp.ui.NaviampLabel.Resolved("Could not download Folk Music."))) }
         val item = FakeCoreMediaProvider().playlist.toSharedMediaItemUi(coverArtUrl = { null })
         core.execute(NaviampCoreCommand.Media.ItemAction(app.naviamp.ui.NaviampMediaItemActionRequest(item,
             app.naviamp.ui.NaviampMediaItemCommand.Playlist(app.naviamp.ui.NaviampPlaylistMediaCommand.Detail(
                 NaviampPlaylistDetailCommand.Download(null))))))
         advanceUntilIdle()
 
-        val expected = "Could not download Core Playlist. Downloads over mobile data are turned off."
+        val expected = app.naviamp.ui.NaviampLabel.Resolved("Could not download Core Playlist. Downloads over mobile data are turned off.")
         assertEquals(expected, core.state.value.shell.playlists.status)
         assertEquals(expected, core.state.value.shell.playlistDetail.status)
         assertEquals(emptyMap(), snapshots.saved, "Nothing was downloaded, so no offline copy may appear")
@@ -156,7 +191,7 @@ class NaviampCorePlaylistDownloadStatusTest {
         core.download()
         advanceUntilIdle()
 
-        val expected = "All tracks in Core Playlist are already downloaded."
+        val expected = app.naviamp.ui.NaviampLabel.Resolved("All tracks in Core Playlist are already downloaded.")
         assertEquals(expected, core.state.value.shell.playlists.status)
         assertEquals(expected, core.state.value.shell.playlistDetail.status)
         assertEquals(0, transfers)
@@ -169,7 +204,7 @@ class NaviampCorePlaylistDownloadStatusTest {
         val core = core(mobileData = true, transfer = NaviampCoreDownloadTransferPort { _, _, _ -> error("Started") })
         core.download()
         advanceUntilIdle()
-        assertEquals("Could not download Core Playlist. Downloads over mobile data are turned off.",
+        assertEquals(app.naviamp.ui.NaviampLabel.Resolved("Could not download Core Playlist. Downloads over mobile data are turned off."),
             core.state.value.shell.playlists.status)
         assertEquals(emptyList(), core.state.value.shell.downloads.jobs)
         core.close()
@@ -215,7 +250,7 @@ class NaviampCorePlaylistDownloadStatusTest {
         core.download()
         advanceUntilIdle()
         assertNull(core.state.value.shell.playlists.status)
-        assertEquals("Connection timed out", core.state.value.shell.playlistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.ActionFailed("Connection timed out"), core.state.value.shell.playlistDetail.status)
         core.close()
     }
 }

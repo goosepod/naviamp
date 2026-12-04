@@ -49,6 +49,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -600,6 +601,95 @@ class NaviampCoreConnectControllerTest {
         controller.close()
     }
 
+    private fun lastOutputController(
+        trust: NaviampConnectTrustRepository,
+        discovery: RecordingDiscoveryEffect,
+        store: NaviampCoreStateStore,
+    ): NaviampCoreConnectController {
+        val credentials = app.naviamp.app.NaviampConnectSessionCredentialRepository(
+            object : app.naviamp.app.NaviampConnectSessionCredentialStorageEffect {
+                override fun read(peerDeviceId: String) = byteArrayOf(1, 2, 3)
+                override fun write(peerDeviceId: String, value: ByteArray) {}
+                override fun remove(peerDeviceId: String) {}
+                override fun contains(peerDeviceId: String) = true
+            },
+        )
+        return NaviampCoreConnectController(
+            scope = CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            stateStore = store,
+            services = NaviampCoreConnectServices(
+                networkDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+                deviceCapabilities = setOf(NaviampConnectDeviceCapability.ControlPlayback),
+                displayName = "Pixel",
+                identity = FakeIdentity,
+                identityVerifier = FakeIdentityVerifier,
+                transport = UnusedTransportFactory,
+                pake = UnusedPakeFactory,
+                cipher = UnusedCipherFactory,
+                trust = trust,
+                credentials = credentials,
+                discovery = discovery,
+                newOpaqueId = { "unused" },
+                newPairingCode = { "123456" },
+                nowEpochMillis = { 1_000L },
+            ),
+        )
+    }
+
+    @Test
+    fun rememberedOutputIsSuggestedButNeverConnectsAtLaunch() {
+        var storedTrust: String? = null
+        val storage = object : NaviampConnectTrustStorageEffect {
+            override fun read() = storedTrust
+            override fun write(value: String) { storedTrust = value }
+        }
+        val trust = NaviampConnectTrustRepository(storage)
+        val target = NaviampConnectDevice("tv", "Living Room TV", NaviampConnectDeviceRole.Target)
+        trust.upsert(NaviampConnectTrustRecord("trusted-tv", target, "fingerprint", "public-key", 1L))
+        val firstStore = NaviampCoreStateStore()
+        val first = lastOutputController(trust, RecordingDiscoveryEffect(), firstStore)
+        assertFalse(firstStore.state.value.shell.connect.trustedDevices.single().lastUsed)
+        first.actions.onPlaybackDeviceSelected("trusted-tv")
+        assertTrue(firstStore.state.value.shell.connect.trustedDevices.single().lastUsed)
+        first.close()
+
+        // A restart: a new controller over the same device-local storage.
+        val discovery = RecordingDiscoveryEffect()
+        val store = NaviampCoreStateStore()
+        val restarted = lastOutputController(NaviampConnectTrustRepository(storage), discovery, store)
+        assertTrue(store.state.value.shell.connect.trustedDevices.single().lastUsed)
+        assertEquals(
+            app.naviamp.ui.NaviampConnectPlaybackDestinationUiStatus.Local,
+            store.state.value.shell.connect.playbackDestinationStatus,
+        )
+        assertEquals(0, discovery.startCount, "A remembered output must not look for the device by itself")
+        restarted.close()
+    }
+
+    @Test
+    fun choosingThisDeviceClearsTheSuggestion() {
+        var storedTrust: String? = null
+        val trust = NaviampConnectTrustRepository(object : NaviampConnectTrustStorageEffect {
+            override fun read() = storedTrust
+            override fun write(value: String) { storedTrust = value }
+        })
+        val target = NaviampConnectDevice("tv", "Living Room TV", NaviampConnectDeviceRole.Target)
+        trust.upsert(NaviampConnectTrustRecord("trusted-tv", target, "fingerprint", "public-key", 1L))
+        val store = NaviampCoreStateStore()
+        val controller = lastOutputController(trust, RecordingDiscoveryEffect(), store)
+        controller.actions.onPlaybackDeviceSelected("trusted-tv")
+        assertEquals("trusted-tv", trust.loadLastOutput())
+
+        controller.actions.onPlaybackDeviceSelected(null)
+
+        assertNull(trust.loadLastOutput())
+        assertFalse(store.state.value.shell.connect.trustedDevices.single().lastUsed)
+        controller.actions.onPlaybackDeviceSelected("trusted-tv")
+        controller.actions.onForgetTrustedDevice("trusted-tv")
+        assertNull(trust.loadLastOutput(), "Forgetting the remembered device clears it")
+        controller.close()
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun automaticTrustedReconnectRetriesWhenTheTvIsDiscoveredBeforeItsListenerIsReady() = runTest {
@@ -905,6 +995,67 @@ class NaviampCoreConnectControllerTest {
         controller.close()
         assertTrue(listener.closed)
     }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aTrustedTargetListensOnTheDefaultPort() = runTest {
+        val advertising = RecordingAdvertisingEffect()
+        val transport = PortRecordingTransport(busyPorts = emptySet(), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, advertising, store)
+
+        controller.actions.onStartPairingMode()
+        runCurrent()
+
+        assertEquals(42_430, transport.requestedPorts.first())
+        assertEquals(42_430, store.state.value.shell.connect.listeningPort)
+        controller.close()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aBusyDefaultPortFallsBackAndAdvertisesTheBoundPort() = runTest {
+        val advertising = RecordingAdvertisingEffect()
+        val transport = PortRecordingTransport(busyPorts = setOf(42_430), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, advertising, store)
+
+        controller.actions.onStartPairingMode()
+        runCurrent()
+
+        assertEquals(listOf(42_430, 0), transport.requestedPorts)
+        assertEquals(51_000, store.state.value.shell.connect.listeningPort)
+        assertEquals(51_000, assertNotNull(advertising.service).port)
+        val link = assertNotNull(store.state.value.shell.connect.pairingLink)
+        val parsed = app.naviamp.domain.connect.parseNaviampConnectLink(link)
+        assertEquals(51_000, assertIs<app.naviamp.domain.connect.NaviampConnectLinkParse.Offer>(parsed).offer.port)
+        controller.close()
+    }
+
+    private fun CoroutineScope.portRecordingController(
+        transport: PortRecordingTransport,
+        advertising: NaviampConnectAdvertisingEffect,
+        store: NaviampCoreStateStore,
+    ) = NaviampCoreConnectController(
+        scope = this,
+        stateStore = store,
+        services = NaviampCoreConnectServices(
+            networkDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            deviceCapabilities = NaviampCorePlaybackTargetConnectCapabilities,
+            displayName = "Living Room TV",
+            identity = LinkableIdentity,
+            identityVerifier = LinkableIdentityVerifier,
+            transport = transport,
+            pake = UnusedPakeFactory,
+            cipher = UnusedCipherFactory,
+            trust = NaviampConnectTrustRepository(NaviampConnectTrustStorageEffect {}),
+            advertising = advertising,
+            newOpaqueId = generateSequence(0) { it + 1 }.map { "opaque-$it" }.iterator()::next,
+            newPairingCode = { "123456" },
+            newLinkSecret = { app.naviamp.domain.connect.naviampConnectLinkSecret(ByteArray(16) { it.toByte() }) },
+            nowEpochMillis = { 1_000L },
+        ),
+    )
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
@@ -1756,6 +1907,173 @@ class NaviampCoreConnectControllerTest {
         controller.close()
     }
 
+    @Test
+    fun backgroundStopsAdvertisingButKeepsTheListener() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            // A control session records the TV's endpoint; then the phone stops controlling it.
+            phone.connectActions.onTrustedDeviceSelected(phone.trustedDevice("tv"))
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName)
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "A trusted TV in use advertises")
+
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+
+            assertNull(network.advertisement("tv"), "Out of use, the TV withdraws its DNS-SD registration")
+            assertEquals(1, network.advertisingStops["tv"])
+            val before = network.connectCount
+            phone.connectActions.onTrustedDeviceSelected(phone.trustedDevice("tv"))
+            runCurrent()
+            assertEquals("tv", phone.state.value.shell.connect.connectedTargetName,
+                "The listener stays open, so a trusted controller resumes at the last known address")
+            assertEquals(before + 1, network.connectCount)
+            assertEquals(42424, network.connectedPorts.last())
+            assertNotNull(network.advertisement("tv"), "A live session puts the TV back in use")
+
+            phone.connectActions.onStopControlling()
+            runCurrent()
+            assertNull(network.advertisement("tv"), "The session ended while the TV is still in the background")
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun playingInTheBackgroundKeepsAdvertising() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Playing)
+            runCurrent()
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Playing in the background is still in use")
+            assertNull(network.advertisingStops["tv"])
+
+            tv.playLocally("Next song", app.naviamp.domain.playback.PlaybackState.Loading)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Loading the next track does not withdraw presence")
+            assertNull(network.advertisingStops["tv"])
+
+            tv.playLocally("Next song", app.naviamp.domain.playback.PlaybackState.Paused)
+            runCurrent()
+            assertNull(network.advertisement("tv"), "Paused in the background is out of use")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aLaunchWithoutUiStaysUndiscoverableUntilItIsInUse() = runTest {
+        val network = ConnectTestNetwork()
+        // A playback service starts the app with no Activity, so nothing reports the foreground.
+        val tv = connectPeer("tv", "phone", network, configure = { services ->
+            playbackTargetOnly(services).copy(initiallyForeground = false)
+        })
+        try {
+            runCurrent()
+            assertNull(network.advertisement("tv"), "A trusted, idle device launched without UI does not advertise")
+
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Playing)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Playing puts it in use")
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Paused)
+            runCurrent()
+            assertNull(network.advertisement("tv"))
+
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+            assertNotNull(network.advertisement("tv"), "Its UI starting puts it in use")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun returningToTheForegroundRegistersTheSamePresenceAgain() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            val registered = assertNotNull(network.advertisement("tv"))
+            val starts = network.advertisingStarts.getValue("tv")
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            assertNull(network.advertisement("tv"))
+
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+
+            val restored = assertNotNull(network.advertisement("tv"), "The foreground puts the TV back in use")
+            assertEquals(registered.instanceId, restored.instanceId)
+            assertEquals(registered.port, restored.port)
+            assertEquals(starts + 1, network.advertisingStarts.getValue("tv"))
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+            assertEquals(starts + 1, network.advertisingStarts.getValue("tv"), "An unchanged state registers nothing")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aVisibleCodeKeepsAdvertisingInTheBackground() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            tv.connectActions.onStartPairingMode()
+            runCurrent()
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            assertTrue(assertNotNull(network.advertisement("tv"), "A shown code keeps the TV in use").pairable)
+            assertNotNull(tv.state.value.shell.connect.pairingCode)
+
+            tv.connectActions.onStopPairingMode()
+            runCurrent()
+            assertNull(network.advertisement("tv"), "Hiding the code in the background withdraws presence")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    @Test
+    fun aDeviceNothingTrustsIsNotRegisteredAgainOnReturn() = runTest {
+        val network = ConnectTestNetwork()
+        val tv = connectPeer("tv", "phone", network, configure = playbackTargetOnly)
+        try {
+            runCurrent()
+            assertNotNull(network.advertisement("tv"))
+            tv.connectActions.onForgetTrustedDevice(tv.trustedDevice("phone").deviceId)
+            runCurrent()
+            assertTrue(tv.state.value.shell.connect.trustedDevices.isEmpty())
+
+            tv.onAppForegroundChanged(false)
+            runCurrent()
+            tv.onAppForegroundChanged(true)
+            runCurrent()
+            tv.playLocally("Song", app.naviamp.domain.playback.PlaybackState.Playing)
+            runCurrent()
+
+            assertNull(network.advertisement("tv"), "Presence is only for trusted devices or a shown code")
+        } finally { tv.close(); runCurrent() }
+    }
+
+    private val playbackTargetOnly = { services: NaviampCoreConnectServices ->
+        services.copy(deviceCapabilities = NaviampCorePlaybackTargetConnectCapabilities)
+    }
+
+    private val NaviampCore.connectActions: app.naviamp.ui.NaviampConnectSettingsActions
+        get() = actions.shell.connectActions!!
+
+    private fun NaviampCore.trustedDevice(name: String): app.naviamp.ui.NaviampConnectTrustedDeviceUi =
+        state.value.shell.connect.trustedDevices.first { it.displayName == name }
+
+    private fun NaviampCore.playLocally(title: String, state: app.naviamp.domain.playback.PlaybackState) {
+        val track = app.naviamp.domain.Track(id = app.naviamp.domain.TrackId(title), title = title, artistName = "Singer",
+            albumTitle = "Album", durationSeconds = 180, coverArtId = null, audioInfo = null, replayGain = null)
+        updateLivePlayback {
+            it.copy(currentTrack = track, queue = app.naviamp.domain.queue.PlaybackQueue(listOf(track), 0), playbackState = state)
+        }
+    }
+
     private class ConnectScreenFixture(
         val controller: NaviampCoreConnectController,
         val store: NaviampCoreStateStore,
@@ -1877,8 +2195,25 @@ private class RecordingAdvertisingEffect : NaviampConnectAdvertisingEffect {
     override fun stop() = Unit
 }
 
-private class WaitingListener(override val port: Int) : NaviampConnectTransportListener {
+private class PortRecordingTransport(
+    private val busyPorts: Set<Int>,
+    private val portForZero: Int,
+) : NaviampConnectTransportFactory {
+    val requestedPorts = mutableListOf<Int>()
+    override suspend fun connect(host: String, port: Int) = error("unused")
+    override fun listen(port: Int): NaviampConnectTransportListener {
+        requestedPorts += port
+        if (port in busyPorts) error("Address already in use")
+        return WaitingListener(if (port == 0) portForZero else port, listOf("192.168.1.20"))
+    }
+}
+
+private class WaitingListener(
+    override val port: Int,
+    private val addresses: List<String> = emptyList(),
+) : NaviampConnectTransportListener {
     var closed = false
+    override fun localAddresses(): List<String> = addresses
     override suspend fun accept(): NaviampConnectTransportConnection = awaitCancellation()
     override fun close() { closed = true }
 }
@@ -1952,6 +2287,18 @@ internal object UnusedTransportFactory : NaviampConnectTransportFactory {
 internal object FakeIdentity : NaviampConnectDeviceIdentityEffect {
     override fun loadOrCreate() = NaviampConnectDeviceIdentity("target-id", "fingerprint", "public-key")
     override fun sign(payload: ByteArray) = byteArrayOf(1)
+}
+
+private const val LinkableFingerprint = "abababababababababababababababababababababababababababababababab"
+
+private object LinkableIdentity : NaviampConnectDeviceIdentityEffect {
+    override fun loadOrCreate() = NaviampConnectDeviceIdentity("target-id", LinkableFingerprint, "public-key")
+    override fun sign(payload: ByteArray) = byteArrayOf(1)
+}
+
+private object LinkableIdentityVerifier : NaviampConnectIdentityVerifier {
+    override fun fingerprint(publicKeyBase64: String) = LinkableFingerprint
+    override fun verify(publicKeyBase64: String, payload: ByteArray, signature: ByteArray) = true
 }
 
 internal object FakeIdentityVerifier : NaviampConnectIdentityVerifier {

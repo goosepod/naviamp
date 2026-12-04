@@ -225,7 +225,7 @@ class NaviampCoreOfflinePlaylistsTest {
         advanceUntilIdle()
 
         // The playlist page renders and announces its status line; the overlay status is never shown.
-        assertEquals("This track is not downloaded. Reconnect to play it.",
+        assertEquals(app.naviamp.ui.NaviampLabel.Resolved("This track is not downloaded. Reconnect to play it."),
             fixture.core.state.value.shell.playlistDetail.status)
         assertTrue(fixture.effects.selections.isEmpty())
         assertEquals(0, fixture.server.requests)

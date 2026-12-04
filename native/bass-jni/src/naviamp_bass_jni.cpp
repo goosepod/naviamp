@@ -367,8 +367,8 @@ jfloat mono_rms_level(jint stream, jfloat seconds) {
     return level;
 }
 
-BOOL configure_internet_streams(jboolean playlists, jboolean metadata, jint depth, jint bufferMillis,
-                                jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis) {
+BOOL configure_internet_streams(JNIEnv* env, jboolean playlists, jboolean metadata, jint depth, jint bufferMillis,
+                                jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis, jstring userAgent) {
     BOOL ok = TRUE;
     ok = BASS_SetConfig(BASS_CONFIG_NET_PLAYLIST, playlists ? 1 : 0) && ok;
     ok = BASS_SetConfig(BASS_CONFIG_NET_META, metadata ? 1 : 0) && ok;
@@ -377,6 +377,11 @@ BOOL configure_internet_streams(jboolean playlists, jboolean metadata, jint dept
     ok = BASS_SetConfig(BASS_CONFIG_NET_PREBUF, static_cast<DWORD>(prebufferPercent)) && ok;
     ok = BASS_SetConfig(BASS_CONFIG_NET_TIMEOUT, static_cast<DWORD>(timeoutMillis)) && ok;
     ok = BASS_SetConfig(BASS_CONFIG_NET_READTIMEOUT, static_cast<DWORD>(readTimeoutMillis)) && ok;
+    // BASS copies the agent string, so the JNI chars can be released right away.
+    const char* agent = env->GetStringUTFChars(userAgent, nullptr);
+    if (agent == nullptr) return FALSE;
+    ok = BASS_SetConfigPtr(BASS_CONFIG_NET_AGENT, agent) && ok;
+    env->ReleaseStringUTFChars(userAgent, agent);
     return ok;
 }
 
@@ -848,11 +853,10 @@ Java_app_naviamp_android_playback_AndroidBassJni_nativeSetVerifyNet(JNIEnv* env,
 extern "C" JNIEXPORT jboolean JNICALL
 Java_app_naviamp_android_playback_AndroidBassJni_nativeConfigureInternetStreams(
     JNIEnv* env, jobject thiz, jboolean playlists, jboolean metadata, jint depth, jint bufferMillis,
-    jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis) {
-    (void)env;
+    jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis, jstring userAgent) {
     (void)thiz;
-    return configure_internet_streams(playlists, metadata, depth, bufferMillis, prebufferPercent,
-                                      timeoutMillis, readTimeoutMillis) ? JNI_TRUE : JNI_FALSE;
+    return configure_internet_streams(env, playlists, metadata, depth, bufferMillis, prebufferPercent,
+                                      timeoutMillis, readTimeoutMillis, userAgent) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -1288,11 +1292,10 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeSetStreamOutp
 extern "C" JNIEXPORT jboolean JNICALL
 Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeConfigureInternetStreams(
     JNIEnv* env, jobject thiz, jboolean playlists, jboolean metadata, jint depth, jint bufferMillis,
-    jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis) {
-    (void)env;
+    jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis, jstring userAgent) {
     (void)thiz;
-    return configure_internet_streams(playlists, metadata, depth, bufferMillis, prebufferPercent,
-                                      timeoutMillis, readTimeoutMillis) ? JNI_TRUE : JNI_FALSE;
+    return configure_internet_streams(env, playlists, metadata, depth, bufferMillis, prebufferPercent,
+                                      timeoutMillis, readTimeoutMillis, userAgent) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jint JNICALL

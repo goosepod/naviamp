@@ -136,11 +136,14 @@ fun createNaviampCoreActions(
         ),
         maintenanceActions = NaviampSettingsMaintenanceActions(
             onTestSimilarity = { send(NaviampCoreCommand.Settings.TestSimilarity) },
+            onCategoryRequestShown = { send(NaviampCoreCommand.Settings.CategoryShown) },
             onOpenStatsForNerds = { send(NaviampCoreCommand.Settings.OpenStats) },
             onClearCache = { send(NaviampCoreCommand.Settings.ClearCache) },
             onClearLibrary = { send(NaviampCoreCommand.Settings.ClearLibrary) },
             onRefreshLibrary = { send(NaviampCoreCommand.Settings.RefreshLibrary) },
             onResetDatabase = { send(NaviampCoreCommand.Settings.ResetDatabase) },
+            onOpenDebugReport = { send(NaviampCoreCommand.Diagnostics.OpenReport) },
+            onClearDebugLog = { send(NaviampCoreCommand.Diagnostics.ClearLog) },
         ),
         searchActions = NaviampSearchActions(
             onQueryChanged = { send(NaviampCoreCommand.Search.ChangeQuery(it)) },
@@ -216,6 +219,19 @@ fun createNaviampCoreActions(
             onArtistScopeChanged = { send(NaviampCoreCommand.Downloads.ChangeArtistScope(it)) },
             onStopCollection = { send(NaviampCoreCommand.Downloads.StopCollection(it)) },
             onDismissCollection = { send(NaviampCoreCommand.Downloads.DismissCollection) },
+            onDownloadWhatFits = { send(NaviampCoreCommand.Downloads.DownloadWhatFits) },
+            onDismissBudget = { send(NaviampCoreCommand.Downloads.DismissBudget) },
+            onFreeDownloadSpace = {
+                send(NaviampCoreCommand.Downloads.DismissBudget)
+                send(NaviampCoreCommand.Downloads.DismissCollection)
+                send(NaviampCoreCommand.Navigation.SelectRoute(app.naviamp.ui.SharedRoute.Downloads))
+            },
+            onChangeDownloadLimit = {
+                send(NaviampCoreCommand.Downloads.DismissBudget)
+                send(NaviampCoreCommand.Downloads.DismissCollection)
+                send(NaviampCoreCommand.Settings.ShowCategory(app.naviamp.ui.NaviampSettingsCategory.Downloads))
+                send(NaviampCoreCommand.Navigation.SelectRoute(app.naviamp.ui.SharedRoute.Settings))
+            },
         ),
         libraryActions = NaviampLibraryActions(
             onViewChanged = { send(NaviampCoreCommand.Library.ChangeView(it)) },

@@ -138,10 +138,14 @@ private fun NaviampLivePlaybackState.hasConnectPositionDiscontinuity(
 }
 
 /** Projects controller-local playback into a handoff command without inventing a target device. */
+/** A queue handed over while it buffers keeps playing there, as a Cast handoff does. */
+internal fun naviampConnectPlayIntent(state: PlaybackState): Boolean =
+    state == PlaybackState.Playing || state == PlaybackState.Loading
+
 fun naviampCoreConnectQueueHandoff(
     live: NaviampLivePlaybackState,
     sourceIdentity: NaviampConnectSourceIdentity,
-    playing: Boolean = live.playbackState == PlaybackState.Playing,
+    playing: Boolean = naviampConnectPlayIntent(live.playbackState),
 ): NaviampConnectHandoffQueue = NaviampConnectHandoffQueue(
     sourceIdentity = sourceIdentity,
     queue = live.toNaviampConnectQueueSnapshot(),
@@ -183,7 +187,16 @@ private fun NaviampLivePlaybackState.toNaviampConnectQueueSnapshot(): NaviampCon
                 endIndexExclusive = group.endIndexExclusive,
                 targetType = group.target.type,
                 targetId = group.target.id,
-                playbackProfile = group.profile,
+                // Older targets ignore the shuffled flag, so they must not receive a transition for it.
+                playbackProfile = if (group.shuffled) {
+                    group.profile.copy(
+                        transitionMode = app.naviamp.domain.playback.PlaybackTransitionMode.Inherit,
+                        crossfadeDurationSeconds = null,
+                    )
+                } else {
+                    group.profile
+                },
+                shuffled = group.shuffled,
             )
         },
     )

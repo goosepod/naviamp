@@ -160,7 +160,7 @@ data class BassCreatedPlayback(
 )
 
 /** Raw BASS file-position modes; unavailable native values are represented as null. */
-enum class BassFilePosition(val nativeValue: Int) { Download(1), End(2), Start(3), Connected(4), Size(8) }
+enum class BassFilePosition(val nativeValue: Int) { Current(0), Download(1), End(2), Start(3), Connected(4), Size(8) }
 
 data class BassPlaybackSnapshot(
     val activeState: Int,

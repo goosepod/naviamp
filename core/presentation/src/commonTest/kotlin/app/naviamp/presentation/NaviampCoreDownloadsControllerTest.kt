@@ -33,8 +33,10 @@ import app.naviamp.ui.DownloadedTrackAction
 import app.naviamp.ui.DownloadedTrackActionRequest
 import app.naviamp.ui.NaviampConnectionSettingsUi
 import app.naviamp.ui.NaviampPlaylistChoiceUi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -402,6 +404,356 @@ class NaviampCoreDownloadsControllerTest {
         )
         assertEquals(NaviampDownloadsStatus.TrackUnavailable, fixture.store.state.value.shell.downloads.status)
     }
+
+    @Test
+    fun manualDownloadThatFitsStartsWithoutAPrompt() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("new")))
+        advanceUntilIdle()
+
+        assertEquals(null, fixture.store.state.value.shell.downloads.budgetPrompt)
+        assertEquals(listOf("new"), fixture.transfer.requests.single().tracks.map { it.id.value })
+    }
+
+    @Test
+    fun manualDownloadThatDoesNotFitWaitsAndCanSaveWhatFitsInOrder() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + 2 * assumedTrackBytes)
+        val tracks = listOf(downloadTrack("a"), downloadTrack("b"), downloadTrack("c"))
+
+        fixture.controller.requestDownload("Folk Music", tracks)
+        advanceUntilIdle()
+
+        val prompt = fixture.store.state.value.shell.downloads.budgetPrompt
+        assertEquals(app.naviamp.ui.NaviampDownloadsCollection.Named("Folk Music"), prompt?.subject)
+        assertEquals(3, prompt?.newTrackCount)
+        assertEquals(2, prompt?.fittingTrackCount)
+        assertEquals(3, prompt?.assumedTrackCount)
+        assertEquals(3 * assumedTrackBytes, prompt?.estimatedBytes)
+        assertEquals(2 * assumedTrackBytes, prompt?.remainingBudgetBytes)
+        assertEquals(true, prompt?.allowPartial)
+        assertTrue(fixture.transfer.requests.isEmpty())
+
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DownloadWhatFits)
+        advanceUntilIdle()
+
+        assertEquals(null, fixture.store.state.value.shell.downloads.budgetPrompt)
+        // The storage limit stops the job at the first track that no longer fits.
+        assertEquals(listOf("a", "b", "c"), fixture.transfer.requests.single().tracks.map { it.id.value })
+    }
+
+    @Test
+    fun decliningThePromptStartsNothingAndReportsCancelled() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes)
+        val outcomes = mutableListOf<NaviampCoreDownloadOutcome>()
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("new")), outcomes::add)
+        advanceUntilIdle()
+        assertEquals(0, fixture.store.state.value.shell.downloads.budgetPrompt?.fittingTrackCount)
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DismissBudget)
+        advanceUntilIdle()
+
+        assertEquals(listOf<NaviampCoreDownloadOutcome>(NaviampCoreDownloadOutcome.Cancelled), outcomes)
+        assertEquals(null, fixture.store.state.value.shell.downloads.budgetPrompt)
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DownloadWhatFits)
+        advanceUntilIdle()
+        assertTrue(fixture.transfer.requests.isEmpty())
+    }
+
+    @Test
+    fun musicOtherJobsAreStillSavingCountsAsUsed() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + assumedTrackBytes)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fixture.transfer.beforeTransfer = { gate.await() }
+
+        fixture.controller.requestDownload("First", listOf(downloadTrack("first")))
+        advanceUntilIdle()
+        assertEquals(1, fixture.transfer.requests.size)
+        fixture.controller.requestDownload("Second", listOf(downloadTrack("second")))
+        advanceUntilIdle()
+
+        assertEquals(0, fixture.store.state.value.shell.downloads.budgetPrompt?.fittingTrackCount)
+        assertEquals(1, fixture.transfer.requests.size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun aLimitRaisedWhileThePromptIsOpenAppliesToTheJob() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + assumedTrackBytes)
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("a"), downloadTrack("b")))
+        advanceUntilIdle()
+
+        fixture.setBudget(10L * 1024 * 1024 * 1024)
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DownloadWhatFits)
+        advanceUntilIdle()
+
+        assertEquals(10L * 1024 * 1024 * 1024, fixture.transfer.requests.single().maxDownloadBytes)
+    }
+
+    @Test
+    fun changingSourceDeclinesAnOpenPrompt() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes)
+        val outcomes = mutableListOf<NaviampCoreDownloadOutcome>()
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("new")), outcomes::add)
+        advanceUntilIdle()
+
+        fixture.controller.resetForSourceChange()
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DownloadWhatFits)
+        advanceUntilIdle()
+
+        assertEquals(listOf<NaviampCoreDownloadOutcome>(NaviampCoreDownloadOutcome.Cancelled), outcomes)
+        assertEquals(null, fixture.store.state.value.shell.downloads.budgetPrompt)
+        assertTrue(fixture.transfer.requests.isEmpty())
+    }
+
+    @Test
+    fun aStorageLimitStopReportsHowManyTracksWereSaved() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.transfer.storageLimitAfter = 1
+        val outcomes = mutableListOf<NaviampCoreDownloadOutcome>()
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("a"), downloadTrack("b"), downloadTrack("c")), outcomes::add)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf<NaviampCoreDownloadOutcome>(
+                NaviampCoreDownloadOutcome.Failed(NaviampCoreDownloadFailure.StorageLimit, savedCount = 1, totalCount = 3),
+            ),
+            outcomes,
+        )
+    }
+
+    @Test
+    fun aStorageLimitStopRefreshesTotalsBeforeCachingArtworkForSavedTracksOnly() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.transfer.storageLimitAfter = 1
+        val artwork = CompletableDeferred<Unit>()
+        fixture.transfer.beforeArtwork = { artwork.await() }
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("a"), downloadTrack("b"), downloadTrack("c"))) {}
+        advanceUntilIdle()
+
+        assertEquals(usedBytes + savedTrackBytes, fixture.store.state.value.shell.downloads.downloadBytes)
+        assertEquals(listOf("a"), fixture.transfer.artworkTracks.map { it.id.value })
+        artwork.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun savedTracksStillGetArtworkWhenTheTotalsRefreshFails() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.transfer.storageLimitAfter = 1
+        fixture.storage.beforeSnapshot = {
+            if (fixture.storage.downloads.any { it.track.id.value == "a" }) error("Storage unavailable")
+        }
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("a"), downloadTrack("b"), downloadTrack("c"))) {}
+        advanceUntilIdle()
+
+        assertEquals(listOf("a"), fixture.transfer.artworkTracks.map { it.id.value })
+        assertEquals(
+            NaviampDownloadsStatus.DownloadFailed("Album", "Storage unavailable"),
+            fixture.store.state.value.shell.downloads.status,
+        )
+    }
+
+    @Test
+    fun keepingAPlaylistThatDoesNotFitOffersNoPartialCopyAndKeepsNothing() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + assumedTrackBytes)
+        val outcomes = mutableListOf<NaviampCoreDownloadOutcome>()
+
+        fixture.controller.downloadPlaylist(
+            playlist = Playlist("road-trip", "Road Trip", 2),
+            tracks = listOf(downloadTrack("a"), downloadTrack("b")),
+            option = app.naviamp.ui.KeepDownloadedActionValue,
+        ) { outcomes += it }
+        advanceUntilIdle()
+
+        assertEquals(false, fixture.store.state.value.shell.downloads.budgetPrompt?.allowPartial)
+        assertTrue(fixture.keep.policies("source").none { it.collectionId == "road-trip" })
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DismissBudget)
+        advanceUntilIdle()
+        assertEquals(listOf<NaviampCoreDownloadOutcome>(NaviampCoreDownloadOutcome.Cancelled), outcomes)
+        assertTrue(fixture.transfer.requests.isEmpty())
+    }
+
+    @Test
+    fun manualPlaylistDownloadThatDoesNotFitSavesItsOfflineCopyOnlyWhenStarted() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + assumedTrackBytes)
+
+        fixture.controller.downloadPlaylist(
+            playlist = Playlist("road-trip", "Road Trip", 2),
+            tracks = listOf(downloadTrack("a"), downloadTrack("b")),
+            option = null,
+        )
+        advanceUntilIdle()
+        assertEquals(1, fixture.store.state.value.shell.downloads.budgetPrompt?.fittingTrackCount)
+        assertTrue(fixture.transfer.requests.isEmpty())
+
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DownloadWhatFits)
+        advanceUntilIdle()
+        assertEquals("Road Trip", fixture.transfer.requests.single().label)
+    }
+
+    @Test
+    fun keepingFavoritesThatDoNotFitAsksFirst() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes)
+
+        fixture.controller.execute(NaviampCoreCommand.Downloads.ToggleKeepFavorites)
+        advanceUntilIdle()
+
+        val prompt = fixture.store.state.value.shell.downloads.budgetPrompt
+        assertEquals(app.naviamp.ui.NaviampDownloadsCollection.Favorites, prompt?.subject)
+        assertEquals(false, prompt?.allowPartial)
+        assertFalse(fixture.store.state.value.shell.downloads.keepFavoritesDownloaded)
+        assertTrue(fixture.transfer.requests.isEmpty())
+    }
+
+    @Test
+    fun keptAlbumThatDoesNotFitShowsItsEstimate() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + assumedTrackBytes)
+        fixture.provider.collectionTracks = listOf(downloadTrack("a"), downloadTrack("b"))
+
+        fixture.controller.execute(NaviampCoreCommand.Downloads.PrepareAlbum("album", "Album"))
+        advanceUntilIdle()
+
+        val preview = fixture.store.state.value.shell.downloads.collectionPreview
+        assertEquals(NaviampCollectionDownloadPreviewError.StorageLimit, preview?.error)
+        assertEquals(2 * assumedTrackBytes, preview?.estimatedNewBytes)
+        assertEquals(2, preview?.assumedTrackCount)
+        fixture.controller.execute(NaviampCoreCommand.Downloads.ConfirmCollection)
+        advanceUntilIdle()
+        assertTrue(fixture.transfer.requests.isEmpty())
+    }
+
+    @Test
+    fun downloadsSavedFromOtherServersCountAgainstTheLimit() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.storage.otherSourceBytes = assumedTrackBytes
+        fixture.setBudget(usedBytes + assumedTrackBytes + assumedTrackBytes / 2)
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("new")))
+        advanceUntilIdle()
+
+        val prompt = fixture.store.state.value.shell.downloads.budgetPrompt
+        assertEquals(assumedTrackBytes / 2, prompt?.remainingBudgetBytes)
+        assertEquals(0, prompt?.fittingTrackCount)
+        assertTrue(fixture.transfer.requests.isEmpty())
+    }
+
+    @Test
+    fun switchingServersWhileTheEstimateLoadsStartsNothing() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fixture.storage.beforeSnapshot = { gate.await() }
+        val outcomes = mutableListOf<NaviampCoreDownloadOutcome>()
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("new")), outcomes::add)
+        runCurrent()
+        fixture.store.updateShell { it.copy(connectionSettings = NaviampConnectionSettingsUi(currentSourceId = "other")) }
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf<NaviampCoreDownloadOutcome>(NaviampCoreDownloadOutcome.Cancelled), outcomes)
+        assertEquals(null, fixture.store.state.value.shell.downloads.budgetPrompt)
+        assertTrue(fixture.transfer.requests.isEmpty())
+    }
+
+    @Test
+    fun aRunningJobKeepsItsOwnQualityWhenTheDownloadQualityChanges() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.provider.capabilities = fixture.provider.capabilities.copy(supportsDownloadTranscode = true)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fixture.transfer.beforeTransfer = { gate.await() }
+        fixture.controller.requestDownload("Lossless", listOf(downloadTrack("first")))
+        advanceUntilIdle()
+        assertEquals(StreamQuality.Original, fixture.transfer.requests.single().quality)
+
+        fixture.store.updateShell { shell ->
+            shell.copy(playback = shell.playback.copy(settings = shell.playback.settings.copy(
+                downloadQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                    mode = app.naviamp.domain.settings.StreamQualityMode.Transcode, bitrateKbps = 128))))
+        }
+        val secondBytes = 180L * 128 * 125
+        // Fits only if the running lossless job were wrongly repriced at 128 kbps.
+        fixture.setBudget(usedBytes + assumedTrackBytes + secondBytes - 1)
+        fixture.controller.requestDownload("Small", listOf(downloadTrack("second")))
+        advanceUntilIdle()
+
+        assertEquals(0, fixture.store.state.value.shell.downloads.budgetPrompt?.fittingTrackCount)
+        assertEquals(1, fixture.transfer.requests.size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun keptAlbumPreviewCountsMusicRunningJobsAreStillSaving() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + 2 * assumedTrackBytes)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fixture.transfer.beforeTransfer = { gate.await() }
+        fixture.controller.requestDownload("Running", listOf(downloadTrack("x"), downloadTrack("y")))
+        advanceUntilIdle()
+        fixture.provider.collectionTracks = listOf(downloadTrack("a"))
+
+        fixture.controller.execute(NaviampCoreCommand.Downloads.PrepareAlbum("album", "Album"))
+        advanceUntilIdle()
+
+        assertEquals(NaviampCollectionDownloadPreviewError.StorageLimit,
+            fixture.store.state.value.shell.downloads.collectionPreview?.error)
+        fixture.controller.execute(NaviampCoreCommand.Downloads.ConfirmCollection)
+        advanceUntilIdle()
+        assertTrue(fixture.keep.policies("source").none { it.collectionId == "album" })
+        assertEquals(1, fixture.transfer.requests.size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun anAssumedFirstTrackCanStillBeTriedWhenSpaceRemains() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes + assumedTrackBytes / 2)
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("unknown-size")))
+        advanceUntilIdle()
+
+        val prompt = fixture.store.state.value.shell.downloads.budgetPrompt
+        assertEquals(0, prompt?.fittingTrackCount)
+        assertEquals(true, prompt?.offersSaveWhatFits)
+        fixture.controller.execute(NaviampCoreCommand.Downloads.DownloadWhatFits)
+        advanceUntilIdle()
+        assertEquals(listOf("unknown-size"), fixture.transfer.requests.single().tracks.map { it.id.value })
+    }
+
+    @Test
+    fun noSpaceLeftOffersNoPartialSaveEvenWhenSizesAreAssumed() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.setBudget(usedBytes)
+
+        fixture.controller.requestDownload("Album", listOf(downloadTrack("unknown-size")))
+        advanceUntilIdle()
+
+        assertEquals(false, fixture.store.state.value.shell.downloads.budgetPrompt?.offersSaveWhatFits)
+    }
+}
+
+/** What the test storage already holds, and what one test track is assumed to need at Original quality. */
+private const val usedBytes = 3_000L
+private const val savedTrackBytes = 500L
+private const val assumedTrackBytes = 180L * app.naviamp.domain.cache.UnknownOriginalBitrateKbps * 125
+
+private fun DownloadsFixture.setBudget(maxBytes: Long) = store.updateShell { shell ->
+    shell.copy(cache = shell.cache.copy(settings = shell.cache.settings.copy(maxDownloadBytes = maxBytes)))
 }
 
 private fun fixture(
@@ -458,8 +810,15 @@ private class DownloadsTestStorage : NaviampCoreDownloadStoragePort {
         NaviampCoreDownloadedTrack("file-two", downloadTrack("two"), 2_000, "MP3"),
     )
     val removed = mutableListOf<String>()
+    /** What other servers' saved downloads use; the storage limit counts them too. */
+    var otherSourceBytes = 0L
+    var beforeSnapshot: suspend () -> Unit = {}
 
-    override suspend fun snapshot(sourceId: String) = NaviampCoreDownloadStorageSnapshot(downloads, 4, 8_000, 3)
+    override suspend fun snapshot(sourceId: String): NaviampCoreDownloadStorageSnapshot {
+        beforeSnapshot()
+        return NaviampCoreDownloadStorageSnapshot(downloads, 4, 8_000, 3)
+    }
+    override suspend fun totalDownloadBytes() = downloads.sumOf(NaviampCoreDownloadedTrack::sizeBytes) + otherSourceBytes
     override suspend fun pruneMissing(sourceId: String) = 0
     override suspend fun remove(sourceId: String, track: Track) {
         removed += track.id.value
@@ -473,7 +832,16 @@ private class DownloadsTestTransfer(
 ) : NaviampCoreDownloadTransferPort {
     val requests = mutableListOf<NaviampCoreDownloadTransferRequest>()
     var failNext = false
+    /** When set, the storage limit stops each job after this many saved tracks. */
+    var storageLimitAfter: Int? = null
     var beforeTransfer: suspend () -> Unit = {}
+    var beforeArtwork: suspend () -> Unit = {}
+    val artworkTracks = mutableListOf<Track>()
+
+    override suspend fun cacheArtwork(request: NaviampCoreDownloadTransferRequest, savedTracks: List<Track>) {
+        artworkTracks += savedTracks
+        beforeArtwork()
+    }
 
     override suspend fun transfer(
         request: NaviampCoreDownloadTransferRequest,
@@ -488,6 +856,14 @@ private class DownloadsTestTransfer(
             onJobUpdate(DownloadJobUpdate.Failed(request.tracks.first().id.value, "network"))
             onStatus(app.naviamp.domain.cache.DownloadProgressStatus.Failed(request.label, "network"))
             return NaviampCoreDownloadTransferResult(false)
+        }
+        storageLimitAfter?.let { saved ->
+            request.tracks.take(saved).forEach { track ->
+                storage.downloads += NaviampCoreDownloadedTrack("file-${track.id.value}", track, savedTrackBytes, "MP3")
+                onJobUpdate(DownloadJobUpdate.TrackCompleted(track.id.value))
+            }
+            onJobUpdate(DownloadJobUpdate.Failed(request.tracks[saved].id.value, app.naviamp.domain.cache.DownloadStorageLimitExceededMessage))
+            return NaviampCoreDownloadTransferResult(saved > 0)
         }
         request.tracks.forEach { track -> onJobUpdate(DownloadJobUpdate.TrackCompleted(track.id.value)) }
         onJobUpdate(DownloadJobUpdate.Completed)
@@ -537,7 +913,7 @@ private class DownloadsTestKeep(
 private class DownloadsTestProvider : MediaProvider {
     override val id = ProviderId("downloads")
     override val displayName = "Downloads"
-    override val capabilities = ProviderCapabilities(false, false, false, false, false)
+    override var capabilities = ProviderCapabilities(false, false, false, false, false)
     val added = mutableListOf<String>()
     val created = mutableListOf<String>()
     var playlistTracks = emptyList<Track>()

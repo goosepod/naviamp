@@ -23,7 +23,7 @@ class NaviampIosApplicationOwnerTest {
     fun phoneFirstLaunchAndRepeatedCarReattachmentsRetainTheNativeRuntime() {
         val directory = NSTemporaryDirectory() + "naviamp-scene-owner-" + NSUUID().UUIDString
         assertTrue(NSFileManager.defaultManager.createDirectoryAtPath(directory, withIntermediateDirectories = true, attributes = null, error = null))
-        val owner = NaviampIosApplicationOwner(directory, PassthroughStorageCredentialProtector)
+        val owner = NaviampIosApplicationOwner(directory, PassthroughStorageCredentialProtector, MemoryDeviceIdentityKeychain())
         try {
             val phone = owner.application()
             val view = phone.viewController()
@@ -68,7 +68,7 @@ class NaviampIosApplicationOwnerTest {
         assertTrue(NSFileManager.defaultManager.createDirectoryAtPath(
             directory, withIntermediateDirectories = true, attributes = null, error = null,
         ))
-        val owner = NaviampIosApplicationOwner(directory, PassthroughStorageCredentialProtector)
+        val owner = NaviampIosApplicationOwner(directory, PassthroughStorageCredentialProtector, MemoryDeviceIdentityKeychain())
         try {
             val car = owner.application()
             val phone = owner.application()
@@ -188,4 +188,10 @@ class NaviampIosApplicationOwnerTest {
             NSFileManager.defaultManager.removeItemAtPath(directory, error = null)
         }
     }
+}
+
+private class MemoryDeviceIdentityKeychain : IosDeviceIdentityKeychain {
+    private val items = mutableMapOf<String, String>()
+    override fun read(account: String): String? = items[account]
+    override fun write(account: String, value: String): Boolean { items[account] = value; return true }
 }

@@ -63,7 +63,7 @@ class NaviampPlaybackSessionControllerTest {
         assertEquals("2.5 ms", diagnostics["Session JSON decode"])
         assertEquals("3.75 ms", diagnostics["Session JSON encode"])
         assertEquals("4.0 ms", diagnostics["Session database write"])
-        assertEquals("12345 characters", diagnostics["Session payload"])
+        assertEquals("12345", diagnostics["Session payload characters"])
         assertTrue(diagnostics.containsKey("Session load total"))
         assertTrue(diagnostics.containsKey("Session plan total"))
         assertTrue(diagnostics.containsKey("Session save total"))

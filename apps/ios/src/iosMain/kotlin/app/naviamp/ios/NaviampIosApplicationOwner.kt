@@ -7,9 +7,10 @@ import app.naviamp.storage.StorageCredentialProtector
 class NaviampIosApplicationOwner(
     applicationSupportDirectory: String,
     credentialProtector: StorageCredentialProtector,
+    deviceIdentityKeychain: IosDeviceIdentityKeychain,
 ) {
     private val owner = NaviampApplicationRuntimeOwner(
-        create = { NaviampIosApplication(applicationSupportDirectory, credentialProtector) },
+        create = { NaviampIosApplication(applicationSupportDirectory, credentialProtector, deviceIdentityKeychain) },
         dispose = NaviampIosApplication::close,
     )
 

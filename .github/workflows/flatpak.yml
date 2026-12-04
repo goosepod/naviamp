@@ -4,6 +4,8 @@ on:
     paths:
       - 'packaging/flatpak/**'
       - 'scripts/flatpak/**'
+      - 'packaging/linux/**'
+      - 'scripts/linux-locale/**'
       - '.github/workflows/flatpak.yml'
       - '.gitattributes'
   workflow_dispatch:
@@ -50,8 +52,9 @@ jobs:
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=naviamp_flatpak_test
           pactl set-default-sink naviamp_flatpak_test
+          # The runner's preinstalled JDK 21 probes non-ASCII file names inside the sandbox.
           xvfb-run -a --server-args='-screen 0 1280x900x24 +extension GLX' dbus-run-session -- \
-            bash scripts/flatpak/smoke.sh "$PWD/build/flatpak-ci/repo" "$RUNNER_TEMP/flatpak-smoke" "$PWD/build/flatpak-ci/test-key.asc"
+            env NAVIAMP_UTF8_PROBE_JDK="$JAVA_HOME_21_X64" bash scripts/flatpak/smoke.sh "$PWD/build/flatpak-ci/repo" "$RUNNER_TEMP/flatpak-smoke" "$PWD/build/flatpak-ci/test-key.asc"
       - name: Retain acceptance evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -66,4 +69,5 @@ jobs:
             ${{ runner.temp }}/flatpak-smoke/native-audio.txt
             ${{ runner.temp }}/flatpak-smoke/mpris.txt
             ${{ runner.temp }}/flatpak-smoke/permissions.txt
+            ${{ runner.temp }}/flatpak-smoke/utf8-file-names.txt
             build/flatpak-ci/input/source.json

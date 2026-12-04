@@ -219,6 +219,14 @@ interface MediaProvider {
         positionSeconds: Double?,
     ) = Unit
     suspend fun streamUrl(request: StreamRequest): String
+
+    /**
+     * Whether the server is expected to answer a request for [track] at [quality] with the original
+     * file instead of transcoding. Playback then tries original-file random access and seeks locally,
+     * and still checks the actual response.
+     */
+    fun sendsOriginalFile(track: Track, quality: StreamQuality): Boolean = quality == StreamQuality.Original
+
     suspend fun downloadUrl(request: StreamRequest): String = streamUrl(request)
     suspend fun downloadStream(
         url: String,
@@ -263,7 +271,25 @@ data class ProviderMediaByteResponse(
     val contentType: String?,
     val contentLength: Long?,
     val contentRange: String?,
-)
+    val acceptRanges: String? = null,
+) {
+    /**
+     * Whether the response is established to be a live transcode: a full response that declares
+     * byte ranges unsupported and has no known length. A server or proxy may ignore a range request
+     * for an original file, so a missing range alone does not prove transcoding.
+     */
+    val isLiveTranscode: Boolean
+        get() = statusCode == 200 && contentRange == null && contentLength == null &&
+            acceptRanges?.trim()?.equals("none", ignoreCase = true) == true
+
+    /**
+     * Whether a full response is established to be a stored file: it has a known length and
+     * accepts byte ranges, which a live transcode cannot offer.
+     */
+    val isCompleteStoredFile: Boolean
+        get() = statusCode == 200 && contentRange == null && contentLength != null &&
+            acceptRanges?.trim()?.equals("bytes", ignoreCase = true) == true
+}
 
 enum class AlphabeticalLibraryKind {
     Albums,

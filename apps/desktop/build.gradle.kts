@@ -74,6 +74,10 @@ val desktopReleaseAppDir = desktopPackagedAppName.flatMap { appName ->
     rootProject.layout.buildDirectory.dir("release/$appName")
 }
 val desktopReleaseArtifactsDir = layout.buildDirectory.dir("release-artifacts")
+// Linux app images start through packaging/linux/Naviamp, which runs this native launcher.
+val linuxJvmLauncherName = "Naviamp-jvm"
+val linuxUtf8LauncherScript = rootProject.file("packaging/linux/Naviamp")
+val linuxUtf8LocaleLibrary = rootProject.file("packaging/linux/naviamp-utf8-locale.sh")
 val desktopDevelopmentDataProfileJvmOption = "-Dnaviamp.developmentDataProfile=true"
 val macSigningIdentity = providers.gradleProperty("naviamp.macos.signingIdentity")
     .map(String::trim).orElse("-")
@@ -161,6 +165,12 @@ compose.desktop {
                 jvmArgs += "-Dnaviamp.visualizer.macosMetal=true"
                 jvmArgs += "-Xdock:icon=\$APPDIR/resources/icons/naviamp.png"
             }
+            desktopNativePlatform.get().startsWith("linux-") -> {
+                // Pin file contents to UTF-8 explicitly. File names follow the process locale
+                // instead: Java ignores -Dsun.jnu.encoding, so packaging/linux/Naviamp selects a
+                // UTF-8 LC_CTYPE before the JVM starts.
+                jvmArgs += "-Dfile.encoding=UTF-8"
+            }
         }
 
         buildTypes {
@@ -241,6 +251,13 @@ tasks.withType<AbstractJPackageTask>().configureEach {
         )
         else -> Unit
     }
+    if (targetFormat == TargetFormat.Deb || targetFormat == TargetFormat.Rpm) {
+        // Package the finished app image, including its UTF-8 launcher. Without an app image,
+        // Compose has jpackage rebuild one from the jars and ships its stock native launcher.
+        val release = name.contains("Release")
+        dependsOn(if (release) "createReleaseDistributable" else "createDistributable")
+        appImage.set(if (release) desktopReleasePackagedAppDir else desktopPackagedAppDir)
+    }
 }
 
 tasks.matching {
@@ -277,11 +294,13 @@ tasks.matching {
         }
         syncDesktopNativeAppResources(appDirectory)
         markDesktopVisualizerMetalExecutable(appDirectory)
+        installLinuxUtf8Launcher(appDirectory)
         patchMacAppBundleVersion(appDirectory)
         configureDesktopDataProfile(appDirectory, releaseArtifact)
         sealMacAppBundle(appDirectory)
     }
     inputs.files(macLocalNetworkPackagingInputs)
+    inputs.files(linuxUtf8LauncherScript, linuxUtf8LocaleLibrary)
     inputs.property("naviampMacSigningIdentity", macSigningIdentity)
 }
 
@@ -441,6 +460,18 @@ tasks.register("verifyDesktopDistributable") {
                 .removePrefix("MODULES=").trim('"').split(' ')
             check("jdk.security.auth" in runtimeModules) {
                 "Linux runtime is missing jdk.security.auth, required for D-Bus Unix session authentication."
+            }
+            val entryPoint = appDirectory.resolve("bin/Naviamp")
+            check(entryPoint.canExecute() && entryPoint.readText() == linuxUtf8LauncherScript.readText()) {
+                "Linux app image does not start through the UTF-8 locale launcher."
+            }
+            check(appDirectory.resolve("lib/${linuxUtf8LocaleLibrary.name}").readText() == linuxUtf8LocaleLibrary.readText()) {
+                "Linux app image is missing the UTF-8 locale library."
+            }
+            check(appDirectory.resolve("bin/$linuxJvmLauncherName").canExecute() &&
+                appDirectory.resolve("lib/app/$linuxJvmLauncherName.cfg").isFile
+            ) {
+                "Linux app image is missing the native jpackage launcher or its configuration."
             }
         }
         val bassResourcesDirectory = desktopPackagedResourcesDir(platform, appDirectory).resolve("playback/bass/$platform")
@@ -702,11 +733,36 @@ fun markDesktopVisualizerMetalExecutable(appDirectory: File) {
     if (visualizer.isFile) visualizer.setExecutable(true, false)
 }
 
+/**
+ * Java takes its file-name charset from the process locale and ignores -Dsun.jnu.encoding, so
+ * Linux launches go through a shell entry point that selects a UTF-8 LC_CTYPE first. jpackage's
+ * native launcher reads the configuration named after its own executable, so both move together.
+ */
+fun installLinuxUtf8Launcher(appDirectory: File) {
+    if (!desktopNativePlatform.get().startsWith("linux-")) return
+    val bin = appDirectory.resolve("bin")
+    val entryPoint = bin.resolve("Naviamp")
+    val jvmLauncher = bin.resolve(linuxJvmLauncherName)
+    val jvmConfig = appDirectory.resolve("lib/app/$linuxJvmLauncherName.cfg")
+    if (!jvmLauncher.isFile) {
+        val elfMagic = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte())
+        check(entryPoint.isFile && entryPoint.readBytes().copyOf(4).contentEquals(elfMagic)) {
+            "Linux app image has no native jpackage launcher at ${entryPoint.absolutePath}."
+        }
+        check(entryPoint.renameTo(jvmLauncher)) { "Could not move the jpackage launcher to ${jvmLauncher.absolutePath}." }
+        val config = appDirectory.resolve("lib/app/Naviamp.cfg")
+        check(config.renameTo(jvmConfig)) { "Could not move the launcher configuration to ${jvmConfig.absolutePath}." }
+    }
+    linuxUtf8LauncherScript.copyTo(entryPoint, overwrite = true)
+    check(entryPoint.setExecutable(true, false)) { "Could not mark ${entryPoint.absolutePath} executable." }
+    linuxUtf8LocaleLibrary.copyTo(appDirectory.resolve("lib/${linuxUtf8LocaleLibrary.name}"), overwrite = true)
+}
+
 fun configureDesktopDataProfile(appDirectory: File, releaseArtifact: Boolean) {
     val platform = desktopNativePlatform.get()
     val launcherConfig = when {
         platform.startsWith("macos-") -> appDirectory.resolve("Contents/app/Naviamp.cfg")
-        platform.startsWith("linux-") -> appDirectory.resolve("lib/app/Naviamp.cfg")
+        platform.startsWith("linux-") -> appDirectory.resolve("lib/app/$linuxJvmLauncherName.cfg")
         else -> appDirectory.resolve("app/Naviamp.cfg")
     }
     check(launcherConfig.isFile) {
@@ -889,5 +945,21 @@ tasks.register<JavaExec>("desktopFullscreenProbe") {
     mainClass.set("app.naviamp.desktop.DesktopFullscreenProbeKt")
     if (System.getProperty("os.name").startsWith("Mac")) {
         jvmArgs(macOsFullscreenJvmArgs)
+    }
+}
+
+// Crash-acceptance hook: only compiled in when explicitly requested; normal builds never contain it.
+if (providers.gradleProperty("naviamp.crashTestHook").orNull == "true") {
+    kotlin.sourceSets.getByName("desktopMain").kotlin.srcDir("src/crashTest/kotlin")
+    // A throwaway home keeps crash tests away from real data; -Pnaviamp.crashTest=throw fires the trigger.
+    val crashTestHome = providers.gradleProperty("naviamp.crashTestHome").orNull
+    val crashTestMode = providers.gradleProperty("naviamp.crashTest").orNull
+    tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+        jvmArgumentProviders.add(CommandLineArgumentProvider {
+            listOfNotNull(
+                crashTestHome?.let { "-Duser.home=$it" },
+                crashTestMode?.let { "-Dnaviamp.crashTest=$it" },
+            )
+        })
     }
 }

@@ -92,6 +92,7 @@ private fun NaviampConnectCapability.discoveryToken(): String = when (this) {
     NaviampConnectCapability.DisplayControl -> "display"
     NaviampConnectCapability.QueueHandoff -> "handoff"
     NaviampConnectCapability.ConnectionProvisioning -> "provision"
+    NaviampConnectCapability.Presence -> "presence"
 }
 
 private fun naviampConnectCapabilityForDiscoveryToken(token: String): NaviampConnectCapability? = when (token) {
@@ -110,5 +111,6 @@ private fun naviampConnectCapabilityForDiscoveryToken(token: String): NaviampCon
     "display" -> NaviampConnectCapability.DisplayControl
     "handoff" -> NaviampConnectCapability.QueueHandoff
     "provision" -> NaviampConnectCapability.ConnectionProvisioning
+    "presence" -> NaviampConnectCapability.Presence
     else -> null
 }

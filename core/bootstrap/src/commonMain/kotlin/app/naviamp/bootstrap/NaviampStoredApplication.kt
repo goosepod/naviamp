@@ -3,6 +3,7 @@ package app.naviamp.bootstrap
 import app.naviamp.presentation.NaviampCoreEnvironment
 import app.naviamp.presentation.createNaviampCore
 import app.naviamp.presentation.naviampCoreSettingsValueCatalog
+import app.naviamp.presentation.naviampProviderDeviceId
 import app.naviamp.presentation.naviampCoreProviderIdentitySettingsMigrationRepository
 import app.naviamp.presentation.naviampCorePlaybackServiceCatalog
 import app.naviamp.presentation.naviampCoreStoredServiceCatalog
@@ -42,7 +43,7 @@ import app.naviamp.storage.StorageObjectByteStore
 import app.naviamp.ui.NaviampStorageLocationUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import app.naviamp.domain.audio.AudioTagReader
+import app.naviamp.audiotags.AudioFileByteSourceOpener
 import app.naviamp.domain.bass.BassAudioBackend
 import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.network.SharedHttpClient
@@ -73,12 +74,13 @@ class NaviampStoredApplication(
     private val playbackEngine: PlaybackEngine,
     waveformBass: BassAudioBackend,
     localFilePath: (String) -> String?,
-    audioTagReader: AudioTagReader,
+    audioFiles: AudioFileByteSourceOpener,
     externalUri: NaviampCoreExternalUriPort,
+    debugLog: app.naviamp.presentation.NaviampCoreDiagnosticLogServices = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(),
     homeDate: NaviampCoreHomeDateSource,
     shellCapabilities: NaviampShellCapabilitiesUi,
     actionAvailability: NaviampCoreActionAvailability,
-    providerDeviceId: String,
+    providerDeviceIdPrefix: String,
     providerDeviceName: String,
     settingsSyncDeviceId: String,
     downloadLocations: List<NaviampStorageLocationUi>,
@@ -89,11 +91,17 @@ class NaviampStoredApplication(
     recoveryState: StorageRecoveryState? = null,
     networkMetering: NetworkMeteringSource? = null,
     onAsyncFailure: ((app.naviamp.presentation.NaviampCoreCommand, Throwable) -> Unit)? = null,
+    /**
+     * Holds the installation's provider device identifier. Hosts whose settings store is copied
+     * to another device by OS backup or transfer must supply a store that stays on this device.
+     */
+    deviceIdentityValueStore: NaviampCoreSettingsValueStore = settingsValueStore,
 ) {
     init {
         require(recoveryState == null || (settingsValueStore as? NaviampRecoverySettingsValueStore)?.recovery === recoveryState)
     }
     private val settings = naviampCoreSettingsValueCatalog(settingsValueStore)
+    private val providerDeviceId = naviampProviderDeviceId(deviceIdentityValueStore, providerDeviceIdPrefix)
     private var cacheSettings = settings.storedSettings.loadCache()
     private val repositories = StorageCoreRepositoryCatalog(
         database = database,
@@ -189,7 +197,7 @@ class NaviampStoredApplication(
         ),
         cacheAudio = { sourceId, provider, track, quality ->
             audioStore.cacheAudioTrack(sourceId, provider, track, quality).let {
-                audioCacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality)
+                audioCacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality, it.servedOriginalFile)
             }
         },
         waveformRepository = repositories.audioWaveforms,
@@ -198,7 +206,7 @@ class NaviampStoredApplication(
             verifyNetworkCertificates = verifyProviderNetworkCertificates,
             localFilePath = localFilePath,
         ),
-        audioTagReader = audioTagReader,
+        audioFiles = audioFiles,
         lyricsRepository = CachedLyricsSidecarRepository(
             cache = LyricsSidecarCacheService(repositories.lyricsSidecars, ::naviampNowEpochMillis),
             onlineProviders = naviampOnlineLyricsProviders(httpClient),
@@ -267,6 +275,7 @@ class NaviampStoredApplication(
             updateAudioCacheLimit = audioStore::updateAudioCacheLimit,
         ),
         externalUri = externalUri,
+        debugLog = debugLog,
         homeDate = homeDate,
         shellCapabilities = shellCapabilities,
         settingsSyncDeviceId = settingsSyncDeviceId,

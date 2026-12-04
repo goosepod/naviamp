@@ -193,6 +193,8 @@ data class NaviampDiagnosticsUi(
 data class NaviampDiagnosticsSectionUi(
     val title: String,
     val rows: List<Pair<String, String>>,
+    /** Typed wording for row values by index; any other value is shown as written. */
+    val valueLabels: Map<Int, NaviampLabel> = emptyMap(),
 )
 
 /** [label] names a host-provided location; the shared kinds supply translated labels. */
@@ -313,6 +315,9 @@ fun NaviampSharedSettingsContent(
     downloadBytes: Long = 0L,
     showQueueBehavior: Boolean = true,
     showDebugLogging: Boolean = true,
+    debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
+    onOpenDebugReport: (() -> Unit)? = null,
+    onClearDebugLog: (() -> Unit)? = null,
     showSoftwareVolumePreference: Boolean = true,
     showTooltipPreference: Boolean = false,
     desktopShortcutPlatform: DesktopShortcutPlatform? = null,
@@ -327,8 +332,16 @@ fun NaviampSharedSettingsContent(
     connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     connectActions: NaviampConnectSettingsActions? = null,
     saveWithoutReconnect: Boolean = false,
+    categoryRequest: NaviampSettingsCategory? = null,
+    onCategoryRequestShown: () -> Unit = {},
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf<NaviampSettingsCategory?>(null) }
+    LaunchedEffect(categoryRequest) {
+        if (categoryRequest != null) {
+            selectedCategory = categoryRequest
+            onCategoryRequestShown()
+        }
+    }
     // Opening an editor can remount Settings when the split player is hidden.
     // The pending form must select its owning category in that new composition too.
     LaunchedEffect(isConnectionFormOpen) {
@@ -495,6 +508,10 @@ fun NaviampSharedSettingsContent(
                             playbackSettings = playbackSettings,
                             onPlaybackSettingsChanged = onPlaybackSettingsChanged,
                         )
+                        NaviampDebugLoggingHint(colors)
+                    }
+                    if (onOpenDebugReport != null && onClearDebugLog != null) {
+                        NaviampDebugLogSettingsSection(colors, debugLog, onOpenDebugReport, onClearDebugLog)
                     }
                     NaviampDiagnosticsSettingsSection(
                         colors = colors,
@@ -553,6 +570,7 @@ internal fun NaviampConnectSettingsSection(
             stringResource(Res.string.tv_naviamp_connect_is_unavailable_on_this_device))
         return
     }
+    NaviampConnectDevicesPresenceWatch(actions)
     // Only one panel is open at a time; each panel's composition owns its offer or discovery.
     var openPanel by rememberSaveable { mutableStateOf<String?>(null) }
     Column(
@@ -605,6 +623,29 @@ internal fun NaviampConnectSettingsSection(
 private const val ShowCodePanel = "show-code"
 private const val EnterCodePanel = "enter-code"
 
+/** The Devices section watches its trusted devices' presence while it is on screen. */
+@Composable
+internal fun NaviampConnectDevicesPresenceWatch(actions: NaviampConnectSettingsActions) {
+    val watch by rememberUpdatedState(actions.onPresenceWatchChanged)
+    NaviampWhileVisibleEffect(onVisible = { watch("devices", true) }, onHidden = { watch("devices", false) })
+}
+
+/** What a trusted device's row says about its presence; null when it is not known. */
+@Composable
+internal fun NaviampConnectTrustedDeviceUi.presenceText(): String? = naviampConnectPresenceText(presence, nowPlayingTitle)
+
+/** What a device's presence says, wherever the device is listed; null when it is not known. */
+@Composable
+internal fun naviampConnectPresenceText(presence: NaviampConnectPeerPresenceUi, nowPlayingTitle: String?): String? = when (presence) {
+    NaviampConnectPeerPresenceUi.Unknown -> null
+    NaviampConnectPeerPresenceUi.Available -> stringResource(Res.string.connect_presence_available)
+    NaviampConnectPeerPresenceUi.Playing -> nowPlayingTitle?.let { stringResource(Res.string.connect_presence_playing, it) }
+        ?: stringResource(Res.string.connect_presence_available)
+    NaviampConnectPeerPresenceUi.Paused -> stringResource(Res.string.connect_presence_paused)
+    NaviampConnectPeerPresenceUi.Offline -> stringResource(Res.string.connect_presence_offline)
+    NaviampConnectPeerPresenceUi.ConnectAgain -> stringResource(Res.string.connect_presence_connect_again)
+}
+
 @Composable
 private fun NaviampConnectTrustedDeviceRow(
     device: NaviampConnectTrustedDeviceUi,
@@ -620,6 +661,11 @@ private fun NaviampConnectTrustedDeviceRow(
                 Text(device.displayName, color = colors.primaryText, fontWeight = FontWeight.Bold)
                 Text(stringResource(if (device.playbackTarget) Res.string.connect_device_plays_music
                     else Res.string.connect_device_remote), color = colors.secondaryText, fontSize = 12.sp)
+                device.presenceText()?.let { presence ->
+                    Text(presence, color = colors.secondaryText, fontSize = 12.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("connect-presence-${device.deviceId}"))
+                }
             }
         }
         if (!expanded) return@Column
@@ -2280,7 +2326,7 @@ private fun SettingsDetailHeader(
 }
 
 @Composable
-private fun SettingsCategoryRow(
+internal fun SettingsCategoryRow(
     category: NaviampSettingsCategory,
     languagePack: NaviampLanguagePack,
     colors: NaviampColors,
@@ -2292,8 +2338,9 @@ private fun SettingsCategoryRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .height(54.dp)
-            .padding(horizontal = 8.dp),
+            // A minimum, not a fixed height: larger text sizes need a taller row to show the subtitle.
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2867,21 +2914,21 @@ fun NaviampDiagnosticsSettingsSection(
         } else {
             diagnostics.sections.forEach { section ->
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(section.title, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize, fontWeight = FontWeight.SemiBold)
-                    section.rows.forEach { (label, value) ->
+                    Text(localizedDiagnosticLabel(section.title), color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize, fontWeight = FontWeight.SemiBold)
+                    section.rows.forEachIndexed { index, (label, _) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
                             Text(
-                                localizedDiagnosticText(label),
+                                localizedDiagnosticLabel(label),
                                 color = colors.mutedText,
                                 fontSize = SettingsDetailTinyTextSize,
                                 modifier = Modifier.weight(0.42f),
                             )
                             Text(
-                                localizedDiagnosticText(value),
+                                section.localizedValue(index),
                                 color = colors.primaryText,
                                 fontSize = SettingsDetailTinyTextSize,
                                 modifier = Modifier.weight(0.58f),
@@ -2910,46 +2957,24 @@ private val DefaultNaviampLibraries = listOf(
 // Release notes stay in English and out of localized string resources.
 private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
-        title = "Features",
-        entries = listOf(
-            "Add an Aurral account as a companion to your primary music server. Aurral recommendations, catalog search, samples, monitoring, and requests open alongside your library without switching servers or interrupting playback. Standalone Aurral connections remain available.",
-            "Apple CarPlay (beta): browse your library, playlists, downloads, and radio, search on supported iOS versions, switch saved sources, and control playback and Up Next. CarPlay shares the iPhone's playback session.",
-            "Apple TV (beta): build Naviamp for Apple TV from source with the shared TV interface, connection setup including Aurral companions, remote and media keys, system Now Playing, and background playback. No Apple TV download is published with this release.",
-        ),
-    ),
-    NaviampChangelogSectionUi(
         title = "Improvements",
         entries = listOf(
-            "Android Auto leads with Playlists, Recently Played, and Radio, offers the full saved Internet Radio catalog, and adds Start Radio for the current song. Live stations hide unsupported track controls, Repeat shows distinct Off, Queue, and Track states, and current-track artwork is sharper.",
-            "Android TV and Google TV are no longer beta.",
-            "Show recently played tracks on Home and in Android Auto as soon as you listen to them.",
-            "Hide or reorder the Aurral section on Home like other Home sections.",
-            "Setting up Android TV from your phone also transfers an attached Aurral account.",
-            "Show a recovery screen with Retry on iPhone and iPad if Naviamp cannot start, instead of closing.",
-        ),
-    ),
-    NaviampChangelogSectionUi(
-        title = "Bug fixes",
-        entries = listOf(
-            "Linux media controls show album artwork from a private local file instead of a server link that contained your sign-in details.",
-            "Mixes for you start a radio station seeded from the mix instead of playing the seed album.",
-            "Choosing a track in an album or playlist while controlling another device with Naviamp Connect queues the album or playlist from that track instead of sending only that track.",
-            "Elapsed time keeps advancing while you control another device with Naviamp Connect instead of staying at 0:00.",
-            "On Linux, the first launch opens its window without waiting for the system keyring. If secure storage is unavailable, Naviamp Connect settings show the problem with Retry instead of the app closing.",
-            "Reconnect after importing settings restores the imported server instead of failing with a duplicate-connection error.",
-            "Importing settings keeps this device's volume, output device, debug logging, and mobile-download settings.",
+            "If Naviamp closes unexpectedly, it tells you the next time you open it and offers a crash report you can review and send. On Android this also covers Android closing Naviamp while you were using it.",
+            "Settings → Debugging → Debug log shows the last unexpected close, with Preview, Copy, Share (Save on desktop), and Clear for the crash report.",
+            "Debug logging now records more detail for troubleshooting, such as library loading, artwork and playback problems, and server requests. Reports never include server addresses, usernames, passwords, or other credentials; they do include music titles, which helps find a problem album.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Upgrade notes",
         entries = listOf(
-            "Aurral connections now require Aurral 3.x. Aurral 2.x servers are no longer supported.",
-            "The local database upgrades automatically to store Aurral companion accounts. Existing connections and settings are retained.",
+            "Crash reports stay on your device until you share them; nothing is sent automatically.",
+            "Debug logging stays off unless you turn it on. Crashes are recorded either way.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Known issues",
         entries = listOf(
+            "On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report so the cause can be fixed.",
             "Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release.",
             "On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.",
             "Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.",
@@ -4423,6 +4448,7 @@ private fun GaplessCrossfadeSettings(
 ) {
     var crossfadeOpen by remember { mutableStateOf(false) }
     var sleepTimerFadeOpen by remember { mutableStateOf(false) }
+    var albumPlaybackOpen by remember { mutableStateOf(false) }
     var pendingCrossfadeDurationForStrict by remember { mutableStateOf<Int?>(null) }
     if (sleepTimerFadeOpen) {
         SettingsSubsectionHeader(
@@ -4532,7 +4558,7 @@ private fun GaplessCrossfadeSettings(
     )
     SettingsRow(
         title = stringResource(Res.string.settings_crossfade_title),
-        subtitle = stringResource(Res.string.settings_crossfade_row_subtitle),
+        subtitle = stringResource(Res.string.settings_crossfade_subtitle),
         colors = colors,
         value = if (playbackSettings.crossfadeDurationSeconds == 0) {
             stringResource(Res.string.common_off)
@@ -4542,6 +4568,22 @@ private fun GaplessCrossfadeSettings(
         enabled = supportsCrossfade,
     ) {
         crossfadeOpen = true
+    }
+    SettingsRow(
+        title = stringResource(Res.string.settings_album_playback_title),
+        subtitle = stringResource(Res.string.settings_album_playback_subtitle),
+        colors = colors,
+        value = albumPlaybackDefaultsSummary(playbackSettings.albumDefaults),
+    ) {
+        albumPlaybackOpen = true
+    }
+    if (albumPlaybackOpen) {
+        AlbumPlaybackDefaultsDialog(
+            colors = colors,
+            playbackSettings = playbackSettings,
+            onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+            onDismissRequest = { albumPlaybackOpen = false },
+        )
     }
     SettingsRow(
         title = stringResource(Res.string.settings_sleep_timer_fade_title),

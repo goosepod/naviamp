@@ -54,6 +54,22 @@ class SettingsSyncMappingTest {
         assertEquals(34, older.volumePercent, "Older exports never override this device's volume")
     }
 
+    @Test fun importLeavesLocalDebugLoggingOffWhenTheSenderHasItOn() {
+        val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(playback = PlaybackSettings(debugLoggingEnabled = true)), 1L, "sender")
+        val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+            RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository(),
+            localPlayback = PlaybackSettings(debugLoggingEnabled = false)).playbackSettings
+        assertFalse(applied.debugLoggingEnabled)
+    }
+
+    @Test fun importLeavesLocalDebugLoggingOnWhenTheSenderHasItOff() {
+        val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(playback = PlaybackSettings(debugLoggingEnabled = false)), 1L, "sender")
+        val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+            RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository(),
+            localPlayback = PlaybackSettings(debugLoggingEnabled = true)).playbackSettings
+        assertTrue(applied.debugLoggingEnabled)
+    }
+
     @Test fun artworkFillAndCornersAreIndependentPortablePreferences() {
         for (square in listOf(false, true)) for (fill in listOf(false, true)) {
             val settings = InterfaceSettings(squareAlbumArtwork = square,
@@ -138,6 +154,20 @@ class SettingsSyncMappingTest {
         assertFalse(SettingsSyncJson.decode("{}").preferences.playback.effectiveSonicSimilarityEnabled())
         assertTrue(SettingsSyncJson.decode("""{"preferences":{"playback":{"sonicSimilarityEnabled":true}}}""")
             .preferences.playback.effectiveSonicSimilarityEnabled())
+    }
+
+    @Test
+    fun albumDefaultsRoundTrip() {
+        val defaults = app.naviamp.domain.playback.PlaybackProfile(
+            transitionMode = app.naviamp.domain.playback.PlaybackTransitionMode.Crossfade,
+            crossfadeDurationSeconds = 8,
+            replayGainMode = app.naviamp.domain.playback.PlaybackReplayGainMode.Album,
+        )
+        val document = buildSettingsSyncDocument(
+            SettingsSyncLocalSnapshot(playback = PlaybackSettings(albumDefaults = defaults)), 1L, "test")
+        val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+            RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository()).playbackSettings
+        assertEquals(defaults, applied.albumDefaults)
     }
 
     @Test

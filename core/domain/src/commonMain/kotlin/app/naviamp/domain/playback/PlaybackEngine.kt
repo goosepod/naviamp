@@ -125,6 +125,14 @@ interface BassPlaybackEngine :
     NetworkCertificateVerificationPlaybackEngine,
     ReleasablePlaybackEngine
 
+/** The current stream's decoder byte cursor against the seconds of audio it has decoded. */
+data class PlaybackStreamByteSample(val fileBytePosition: Long, val decodedSeconds: Double)
+
+/** An engine that can report [PlaybackStreamByteSample]s, so shared code can measure the bit rate. */
+interface StreamByteSamplingPlaybackEngine : PlaybackEngine {
+    fun currentStreamByteSample(): PlaybackStreamByteSample?
+}
+
 /** Optional engine diagnostics consumed by shared or host-native diagnostic presentation. */
 interface PlaybackEngineDiagnostics {
     fun statsRows(): List<Pair<String, String>>
@@ -470,13 +478,5 @@ enum class PlaybackFailureReason {
     UnsupportedFormat,
 }
 
-fun PlaybackState.label(): String =
-    when (this) {
-        PlaybackState.Idle -> "Nothing Playing"
-        PlaybackState.Loading -> "Loading"
-        PlaybackState.Playing -> "Playing"
-        PlaybackState.Paused -> "Paused"
-        PlaybackState.Stopped -> "Stopped"
-        PlaybackState.Finished -> "Finished"
-        is PlaybackState.Error -> message
-    }
+/** The [PlaybackState.Error] message identity for a stream that needs a server connection; the UI words it. */
+const val PlaybackStreamRequiresConnection = "playback_stream_requires_connection"
