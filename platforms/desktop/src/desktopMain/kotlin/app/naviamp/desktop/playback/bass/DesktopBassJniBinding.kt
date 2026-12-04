@@ -54,7 +54,7 @@ class DesktopBassJniBinding private constructor(
 
     fun configureInternetStreams(policy: BassInternetStreamPolicy): Boolean = nativeConfigureInternetStreams(
         policy.playlistsEnabled, policy.metadataEnabled, policy.playlistDepth, policy.bufferMillis,
-        policy.prebufferPercent, policy.connectionTimeoutMillis, policy.readTimeoutMillis,
+        policy.prebufferPercent, policy.connectionTimeoutMillis, policy.readTimeoutMillis, policy.userAgent,
     )
 
     fun createUrlStream(url: String): Int = nativeCreateUrlStream(url)
@@ -169,7 +169,7 @@ class DesktopBassJniBinding private constructor(
     private external fun nativeSetStreamOutputDevice(stream: Int, deviceId: String?): Boolean
     private external fun nativeConfigureInternetStreams(
         playlists: Boolean, metadata: Boolean, depth: Int, bufferMillis: Int,
-        prebufferPercent: Int, timeoutMillis: Int, readTimeoutMillis: Int,
+        prebufferPercent: Int, timeoutMillis: Int, readTimeoutMillis: Int, userAgent: String,
     ): Boolean
     private external fun nativeCreateUrlStream(url: String): Int
     private external fun nativeCreateRandomAccessStream(callbacks: app.naviamp.domain.playback.BassFileCallbacks, decode: Boolean): Int

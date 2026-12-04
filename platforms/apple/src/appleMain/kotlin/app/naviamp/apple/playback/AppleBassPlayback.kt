@@ -27,6 +27,7 @@ import app.naviamp.domain.playback.BassPlaybackEngineRuntime
 import app.naviamp.apple.bass.native.BASS_ATTRIB_VOL
 import app.naviamp.apple.bass.native.BASS_CHANNELINFO
 import app.naviamp.apple.bass.native.BASS_CONFIG_BUFFER
+import app.naviamp.apple.bass.native.BASS_CONFIG_NET_AGENT
 import app.naviamp.apple.bass.native.BASS_CONFIG_NET_BUFFER
 import app.naviamp.apple.bass.native.BASS_CONFIG_NET_META
 import app.naviamp.apple.bass.native.BASS_CONFIG_NET_PLAYLIST
@@ -83,6 +84,7 @@ import app.naviamp.apple.bass.native.BASS_ChannelStop
 import app.naviamp.apple.bass.native.BASS_PluginFree
 import app.naviamp.apple.bass.native.BASS_PluginLoad
 import app.naviamp.apple.bass.native.BASS_SetConfig
+import app.naviamp.apple.bass.native.BASS_SetConfigPtr
 import app.naviamp.apple.bass.native.BASS_CONFIG_IOS_SESSION
 import app.naviamp.apple.bass.native.BASS_IOS_SESSION_DISABLE
 import app.naviamp.apple.bass.native.BASS_StreamCreateFile
@@ -281,6 +283,9 @@ open class AppleBassAudioBackend(
         settings.forEach { (name, option, value) ->
             if (BASS_SetConfig(option.toUInt(), value) == 0) return failure("$name failed")
         }
+        // BASS copies the agent string; the temporary C string only has to live for this call.
+        val agentConfigured = memScoped { BASS_SetConfigPtr(BASS_CONFIG_NET_AGENT.toUInt(), policy.userAgent.cstr.ptr) != 0 }
+        if (!agentConfigured) return failure("BASS_CONFIG_NET_AGENT failed")
         return Result.success(Unit)
     }
 
