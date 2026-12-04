@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.naviamp.domain.radio.*
@@ -184,6 +185,7 @@ fun NaviampRadioNotice(
             .naviampContentInsets(systemInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(radioNoticeText(result), color = colors.primaryText, modifier = Modifier.weight(1f))
         TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_close)) }
