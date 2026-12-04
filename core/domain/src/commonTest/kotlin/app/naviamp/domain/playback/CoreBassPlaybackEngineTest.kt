@@ -412,6 +412,7 @@ private class RecordingPlaybackBackend(
             BassFilePosition.Size -> 1044L
             BassFilePosition.Start -> 44L
             BassFilePosition.Connected -> 0L
+            BassFilePosition.Current -> 64L
         }
 
     var openedPath: String? = null

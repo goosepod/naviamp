@@ -18,6 +18,7 @@ import app.naviamp.domain.cache.downloadContentType
 import app.naviamp.domain.cache.planAudioCacheEviction
 import app.naviamp.domain.cache.toStoredAudioQuality
 import app.naviamp.domain.provider.MediaProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +30,8 @@ data class StorageCachedAudioFile(
     val sizeBytes: Long,
     val contentType: String?,
     val qualityKey: String,
+    /** The server confirmed it sent the original file for this requested quality. */
+    val servedOriginalFile: Boolean = false,
 ) {
     val streamQuality: StreamQuality?
         get() = qualityKey.toStoredAudioQuality()
@@ -156,6 +159,23 @@ class StorageAudioStore(
     ): StorageCachedAudioFile = withContext(workContext) {
         cachedAudioFile(sourceId, track.id, quality)?.let { return@withContext it }
         val qualityKey = quality.cacheKey()
+        val request = StreamRequest(
+            trackId = track.id,
+            quality = quality,
+            expectsOriginalFile = quality != StreamQuality.Original && provider.sendsOriginalFile(track, quality),
+        )
+        // Only the original size can confirm the original file; look it up when older metadata has none.
+        val originalSizeBytes = track.audioInfo?.sizeBytes ?: if (request.expectsOriginalFile) {
+            try {
+                provider.track(track.id)?.audioInfo?.sizeBytes
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
         writeTrackedAudio(
             storeKind = CacheStoreKind,
             write = { recordPendingFile ->
@@ -165,25 +185,35 @@ class StorageAudioStore(
                     qualityKey = qualityKey,
                     contentType = quality.downloadContentType(track.audioInfo?.contentType),
                     provider = provider,
-                    streamUrl = provider.streamUrl(StreamRequest(trackId = track.id, quality = quality)),
+                    streamUrl = provider.streamUrl(request),
                     errorMessage = "Could not cache audio track.",
                     recordPendingFile = recordPendingFile,
+                    streamRequest = request,
+                    originalSizeBytes = originalSizeBytes,
                 )
             },
         ) { stored ->
             val now = nowEpochMillis()
-            queries.upsertCachedAudio(
-                source_id = sourceId,
-                remote_track_id = track.id.value,
-                quality_key = qualityKey,
-                file_path = stored.filePath,
-                size_bytes = stored.sizeBytes,
-                content_type = stored.contentType,
-                created_at_epoch_millis = now,
-                last_accessed_epoch_millis = now,
-            )
+            queries.transaction {
+                queries.upsertCachedAudio(
+                    source_id = sourceId,
+                    remote_track_id = track.id.value,
+                    quality_key = qualityKey,
+                    file_path = stored.filePath,
+                    size_bytes = stored.sizeBytes,
+                    content_type = stored.contentType,
+                    created_at_epoch_millis = now,
+                    last_accessed_epoch_millis = now,
+                )
+                queries.setCachedAudioServedOriginalFile(
+                    served_original_file = if (stored.servedOriginalFile) 1L else 0L,
+                    source_id = sourceId,
+                    remote_track_id = track.id.value,
+                    quality_key = qualityKey,
+                )
+            }
             trimAudioStore()
-            StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey)
+            StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
         }
     }
 
@@ -444,7 +474,7 @@ class StorageAudioStore(
 }
 
 private fun Cached_audio.toCachedAudioFile() =
-    StorageCachedAudioFile(file_path, size_bytes, content_type, quality_key)
+    StorageCachedAudioFile(file_path, size_bytes, content_type, quality_key, served_original_file != 0L)
 
 private fun Downloaded_audio.toDownloadedAudioFile() =
     StorageDownloadedAudioFile(file_path, size_bytes, content_type, quality_key)

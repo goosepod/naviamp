@@ -35,6 +35,8 @@ import app.naviamp.presentation.withStorageBackedSettings
 import app.naviamp.ui.NaviampStorageLocationUi
 import app.naviamp.ui.resetAndroidPlatformCoverArtByteLoader
 import app.naviamp.ui.setAndroidPlatformCoverArtByteLoader
+import app.naviamp.storage.StorageStoredPathPlaybackAudioAssets
+import app.naviamp.storage.toPlaybackLocalAudio
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
@@ -108,12 +110,10 @@ class AndroidNaviampCoreCatalog private constructor(
                 isMobileData = isMobileData,
                 networkMetering = networkMetering,
                 activeSourceId = sessions::currentSourceId,
-                audioAssets = AndroidPlaybackAudioAssets(storage, storage),
+                audioAssets = StorageStoredPathPlaybackAudioAssets(storage, storage) { File(it).toPlaybackLocalAudio() },
                 cacheAudio = { sourceId, provider, track, quality ->
                     storage.cacheAudioTrack(sourceId, provider, track, quality)
-                        .filePath
-                        .let(::File)
-                        .toPlaybackLocalAudio()
+                        .toPlaybackLocalAudio { File(it).toPlaybackLocalAudio() }
                 },
                 waveformRepository = storage,
                 waveformAnalyzer = waveformAnalyzer,

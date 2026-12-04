@@ -197,7 +197,7 @@ class NaviampStoredApplication(
         ),
         cacheAudio = { sourceId, provider, track, quality ->
             audioStore.cacheAudioTrack(sourceId, provider, track, quality).let {
-                audioCacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality)
+                audioCacheDirectory.playbackAudio(it.filePath, it.sizeBytes, it.streamQuality, it.servedOriginalFile)
             }
         },
         waveformRepository = repositories.audioWaveforms,
