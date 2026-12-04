@@ -56,6 +56,41 @@ class CacheCompatibilityTest(unittest.TestCase):
             wrapper.write_text('distributionUrl=gradle-9.4.zip\n')
             self.assertNotEqual(baseline, self.key(root))
 
+    MAIN = 'refs/heads/main'
+    NEW = ['naviamp-ios-v1-abc-gradle-new', 'naviamp-ios-v1-abc-konan-new']
+
+    def entry(self, key, created, ref=MAIN):
+        return dict(id=hash(key + created + ref), key=key, ref=ref, created_at=created, size_in_bytes=1)
+
+    def test_pruning_removes_only_older_main_generations_of_the_ios_family(self):
+        entries = [
+            self.entry(self.NEW[0], '2026-11-30T01:03:33Z'),
+            self.entry(self.NEW[1], '2026-11-30T01:03:55Z'),
+            self.entry('naviamp-ios-v1-abc-gradle-old', '2026-11-29T20:53:48Z'),
+            self.entry('naviamp-ios-v1-old-konan-older', '2026-11-28T20:53:48Z'),
+            self.entry('naviamp-ios-v1-abc-gradle-later', '2026-11-30T02:00:00Z'),
+            self.entry('naviamp-ios-v1-abc-gradle-pr', '2026-11-29T00:00:00Z', ref='refs/pull/1/merge'),
+            self.entry('naviamp-tvos-native-v1-abc', '2026-11-29T00:00:00Z'),
+            self.entry('gradle-dependencies-v2-abc', '2026-11-29T00:00:00Z'),
+        ]
+        stale = {entry['key'] for entry in CACHE.superseded(entries, self.NEW, self.MAIN)}
+        self.assertEqual({'naviamp-ios-v1-abc-gradle-old', 'naviamp-ios-v1-old-konan-older'}, stale)
+
+    def test_pruning_deletes_nothing_unless_both_new_entries_were_saved(self):
+        entries = [self.entry(self.NEW[0], '2026-11-30T01:03:33Z'),
+                   self.entry('naviamp-ios-v1-abc-gradle-old', '2026-11-29T20:53:48Z'),
+                   self.entry(self.NEW[1], '2026-11-30T01:03:55Z', ref='refs/heads/other')]
+        self.assertEqual([], CACHE.superseded(entries, self.NEW, self.MAIN))
+
+    def test_population_prunes_only_after_a_trusted_main_populate_run(self):
+        workflow = (ROOT / '.github/workflows/ios-cache.yml').read_text()
+        job = workflow.split('\n  prune:\n', 1)[1].split('\n\n  ', 1)[0]
+        self.assertIn('needs: populate', job)
+        self.assertIn("needs.populate.result == 'success'", job)
+        self.assertIn("(inputs.mode || 'populate') == 'populate'", job)
+        self.assertIn('actions: write', job)
+        self.assertIn('--keep "$GRADLE_KEY" --keep "$KONAN_KEY"', job)
+
     def test_task_evidence_distinguishes_cache_hits_execution_and_skips(self):
         text = '> Task :compile FROM-CACHE\n> Task :test\n> Task :test\n> Task :empty NO-SOURCE\n> Task :same UP-TO-DATE\n'
         self.assertEqual({'FROM-CACHE': 1, 'EXECUTED': 1, 'NO-SOURCE': 1, 'UP-TO-DATE': 1},

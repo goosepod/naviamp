@@ -126,6 +126,35 @@ def build(root, native, focused):
     raise SystemExit(code)
 
 
+CACHE_FAMILY = 'naviamp-ios-v1-'
+
+
+def superseded(entries, keep, ref):
+    """Older iOS generations on ref; empty unless every kept key was saved there."""
+    kept = [entry for entry in entries if entry['key'] in keep and entry['ref'] == ref]
+    if {entry['key'] for entry in kept} != set(keep):
+        return []
+    # Only entries saved before the new generation; a later run's generation is never touched.
+    cutoff = min(entry['created_at'] for entry in kept)
+    return [entry for entry in entries
+            if entry['key'].startswith(CACHE_FAMILY) and entry['ref'] == ref
+            and entry['key'] not in keep and entry['created_at'] < cutoff]
+
+
+def prune(repository, ref, keep, dry_run):
+    listing = command('gh', 'api', '--paginate', '--jq', '.actions_caches[]',
+                      f'repos/{repository}/actions/caches?per_page=100&key={CACHE_FAMILY}&ref={ref}')
+    entries = [json.loads(line) for line in listing.splitlines() if line.strip()]
+    stale = superseded(entries, keep, ref)
+    if not stale and not set(keep) <= {entry['key'] for entry in entries}:
+        print('::warning::New iOS cache entries were not found; nothing was pruned.')
+    for entry in stale:
+        print(f"Deleting {entry['key']} ({entry['size_in_bytes'] // 1048576} MB, id {entry['id']})")
+        if not dry_run:
+            command('gh', 'api', '--method', 'DELETE', f"repos/{repository}/actions/caches/{entry['id']}")
+    print(f'Pruned {len(stale)} superseded iOS cache entries' + (' (dry run).' if dry_run else '.'))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='mode', required=True)
@@ -136,10 +165,17 @@ def main():
     stage.add_argument('--native', action='store_true')
     stage.add_argument('--focused-native', action='store_true',
                        help='Build only the native boundary suite, without unrelated common test links')
+    clean = subs.add_parser('prune', help='Delete iOS cache generations older than the kept keys')
+    clean.add_argument('--repository', required=True)
+    clean.add_argument('--ref', required=True)
+    clean.add_argument('--keep', action='append', required=True)
+    clean.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if args.mode == 'key':
         metadata(root, args.cache_root, args.generation)
+    elif args.mode == 'prune':
+        prune(args.repository, args.ref, args.keep, args.dry_run)
     else:
         build(root, args.native or args.focused_native, args.focused_native)
 
