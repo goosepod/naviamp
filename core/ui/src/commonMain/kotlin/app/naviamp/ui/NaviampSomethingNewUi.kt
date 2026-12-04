@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -89,7 +90,7 @@ fun NaviampSomethingNewNoticeBar(
     onLifetime: (NaviampTimedNoticeAction, Long?) -> Unit = { _, _ -> },
 ) {
     Row(modifier.timedNotice(notice, onLifetime).background(colors.background).padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(notice.message), color = colors.primaryText, modifier = Modifier.weight(1f))
         TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_close)) }
     }
