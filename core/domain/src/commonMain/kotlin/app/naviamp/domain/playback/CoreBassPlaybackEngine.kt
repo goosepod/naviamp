@@ -90,6 +90,7 @@ open class CoreBassPlaybackEngine(
     BassPlaybackEngine,
     RestartOnSeekPlaybackEngine,
     DownloadFallbackAwarePlaybackEngine,
+    StreamByteSamplingPlaybackEngine,
     AudioOutputDevicePlaybackEngine,
     OutputFadePlaybackEngine,
     PlaybackEngineDiagnostics,
@@ -398,6 +399,15 @@ open class CoreBassPlaybackEngine(
                     restartCurrentPlaybackAfterResumeFailure(bass)
                 }
         }
+    }
+
+    override fun currentStreamByteSample(): PlaybackStreamByteSample? {
+        val bass = backend ?: return null
+        val handle = playbackSourceHandle(stream, currentSourceStream).takeIf { it != 0 } ?: return null
+        val source = BassStreamHandle(handle)
+        val bytes = bass.filePosition(source, BassFilePosition.Current) ?: return null
+        val seconds = bass.positionSeconds(source)?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        return PlaybackStreamByteSample(bytes, seconds)
     }
 
     override fun seek(positionSeconds: Double) {
@@ -956,10 +966,19 @@ open class CoreBassPlaybackEngine(
         currentPlaybackId: Int,
         positionSeconds: Double,
     ): Boolean {
-        repeat(DefaultStartSeekRetryCount) {
+        // A server that ignores byte ranges only lets BASS seek once the download reaches the
+        // target, so keep retrying while the download advances instead of using a fixed window.
+        var wait = BassStartSeekWait()
+        while (wait.shouldKeepWaiting) {
             if (stream != playbackHandle || !execution.isCurrent(currentPlaybackId)) return false
             delay(DefaultStartSeekRetryDelayMillis)
             if (seekCurrentSource(bass, positionSeconds).isSuccess) return true
+            val source = BassStreamHandle(currentSourceStream.takeIf { it != 0 } ?: playbackHandle)
+            wait = wait.afterFailedAttempt(
+                elapsedMillis = DefaultStartSeekRetryDelayMillis,
+                downloadedBytes = bass.filePosition(source, BassFilePosition.Download),
+                fileSizeBytes = bass.filePosition(source, BassFilePosition.Size),
+            )
         }
         return false
     }
@@ -1083,5 +1102,4 @@ private fun Int?.sampleRateDiagnosticLabel(fallback: String): String {
 private fun EqualizerSettings.bandsForBackend(): List<Float> =
     if (enabled) bandsDb else emptyList()
 
-private const val DefaultStartSeekRetryCount = 80
 private const val DefaultStartSeekRetryDelayMillis = 100L

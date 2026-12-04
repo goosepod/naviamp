@@ -153,6 +153,7 @@ class StorageLibraryIndexStore(
                     play_count = track.playCount?.toLong(),
                     last_played_at_iso8601 = track.lastPlayedAtIso8601,
                     updated_at_epoch_millis = now,
+                    audio_size_bytes = track.audioInfo?.sizeBytes,
                 )
                 track.resolvedArtistCredits()
                     .mapNotNull { credit -> credit.id?.let { id -> id to credit.name } }
@@ -617,6 +618,7 @@ private fun Library_track.toTrack(): Track =
             contentType = audio_content_type,
             bitDepth = audio_bit_depth?.toInt(),
             samplingRateHz = audio_sampling_rate_hz?.toInt(),
+            sizeBytes = audio_size_bytes,
         ).takeIf {
             it.codec != null ||
                 it.bitrateKbps != null ||

@@ -1,6 +1,8 @@
 package app.naviamp.domain.cache
 
+import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.provider.MediaProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -20,6 +22,10 @@ class AudioByteStoreService(
      * Saves validated provider audio under a new file name, so an existing copy is never overwritten.
      * [recordPendingFile] is called with each path before the filesystem can create it; the caller
      * owns deleting those paths when they do not become referenced.
+     *
+     * Pass [streamRequest] when the provider predicts the original file for a transcode request:
+     * the bytes then come through the provider's byte transport, so the response can confirm it.
+     * Only a complete response of exactly [originalSizeBytes] confirms the original file.
      */
     suspend fun writeProviderAudio(
         sourceId: String,
@@ -32,6 +38,8 @@ class AudioByteStoreService(
         maxBytes: Long = Long.MAX_VALUE,
         sizeLimitErrorMessage: String = errorMessage,
         recordPendingFile: (String) -> Unit = {},
+        streamRequest: StreamRequest? = null,
+        originalSizeBytes: Long? = null,
     ): StoredAudioBytes {
         val inFlightKey = "$sourceId:${trackId.value}:$qualityKey"
         var ownsWrite = false
@@ -58,6 +66,8 @@ class AudioByteStoreService(
                 maxBytes = maxBytes,
                 sizeLimitErrorMessage = sizeLimitErrorMessage,
                 recordPendingFile = recordPendingFile,
+                streamRequest = streamRequest,
+                originalSizeBytes = originalSizeBytes,
             )
         }
         writeResult.complete(result)
@@ -80,7 +90,11 @@ class AudioByteStoreService(
         maxBytes: Long,
         sizeLimitErrorMessage: String,
         recordPendingFile: (String) -> Unit,
+        streamRequest: StreamRequest?,
+        originalSizeBytes: Long?,
     ): StoredAudioBytes {
+        val confirmable = streamRequest?.takeIf { it.expectsOriginalFile && provider.supportsPlaybackByteTransport }
+        var response: ProviderMediaByteResponse? = null
         val stem = stableAudioFileName(sourceId, trackId.value, qualityKey) + uniqueSuffix()
         val temporaryFileName = stem + TemporaryAudioExtension
         recordPendingFile(store.audioFilePath(temporaryFileName))
@@ -91,13 +105,19 @@ class AudioByteStoreService(
             writeBytes = { writer ->
                 var written = 0L
                 val inspector = AudioMediaInspector()
-                val success = provider.downloadStream(streamUrl, httpClient) { bytes, count ->
+                val writeChunk: suspend (ByteArray, Int) -> Unit = { bytes, count ->
                     if (count.toLong() > maxBytes.coerceAtLeast(0L) - written) {
                         throw IllegalStateException(sizeLimitErrorMessage)
                     }
                     inspector.accept(bytes, count)
                     writer.write(bytes, count)
                     written += count
+                }
+                val success = if (confirmable != null) {
+                    provider.streamTrackBytes(confirmable, rangeHeader = null, headOnly = false,
+                        onResponse = { response = it }, writeChunk = writeChunk)
+                } else {
+                    provider.downloadStream(streamUrl, httpClient, writeChunk)
                 }
                 // Validate before the store renames the temporary file into place.
                 val media = inspector.finish()
@@ -111,7 +131,13 @@ class AudioByteStoreService(
             store.deleteAudioBytes(stored.filePath)
             throw IllegalStateException(errorMessage)
         }
-        return stored.copy(contentType = media.savedContentType(contentType))
+        val served = response
+        return stored.copy(
+            contentType = media.savedContentType(contentType),
+            servedOriginalFile = served != null && served.isCompleteStoredFile &&
+                served.contentLength == media.receivedBytes &&
+                originalSizeBytes != null && served.contentLength == originalSizeBytes,
+        )
     }
 
     fun deleteAudio(filePath: String) {
