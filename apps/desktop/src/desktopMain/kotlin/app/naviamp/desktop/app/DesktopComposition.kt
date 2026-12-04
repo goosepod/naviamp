@@ -58,6 +58,8 @@ import app.naviamp.ui.resetJvmPlatformCoverArtByteLoader
 import app.naviamp.ui.setJvmPlatformCoverArtByteLoader
 import app.naviamp.storage.StorageImageCacheRepository
 import java.nio.file.Files
+import app.naviamp.storage.StorageStoredPathPlaybackAudioAssets
+import app.naviamp.storage.toPlaybackLocalAudio
 import java.nio.file.Path
 import java.security.SecureRandom
 import java.time.Instant
@@ -188,10 +190,10 @@ internal class DesktopComposition private constructor(
                     save = storage.playbackSessions::savePlaybackSession,
                 )
             }
-            val playbackAudioAssets = DesktopPlaybackAudioAssets(
-                downloadRepository = storage.audioStore,
-                audioCacheRepository = storage.audioStore,
-            )
+            val playbackAudioAssets = StorageStoredPathPlaybackAudioAssets(
+                downloads = storage.audioStore,
+                cache = storage.audioStore,
+            ) { Path.of(it).toPlaybackLocalAudio() }
             val waveformAnalyzer = DesktopAudioWaveformAnalyzer()
             val playback = naviampCorePlaybackServiceCatalog(
                 scope = scope,
@@ -204,9 +206,7 @@ internal class DesktopComposition private constructor(
                 audioAssets = playbackAudioAssets,
                 cacheAudio = { sourceId, provider, track, quality ->
                     storage.audioStore.cacheAudioTrack(sourceId, provider, track, quality)
-                        .filePath
-                        .let(Path::of)
-                        .toPlaybackLocalAudio()
+                        .toPlaybackLocalAudio { Path.of(it).toPlaybackLocalAudio() }
                 },
                 waveformRepository = storage.audioWaveforms,
                 waveformAnalyzer = waveformAnalyzer,

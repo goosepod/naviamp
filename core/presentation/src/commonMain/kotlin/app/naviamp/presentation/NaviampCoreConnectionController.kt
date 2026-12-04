@@ -105,6 +105,8 @@ class NaviampCoreConnectionController(
     private var certificateSelectionGeneration = 0L
     /** Changes whenever the editor opens, closes or changes, so a slow save can tell it is stale. */
     private var editorGeneration = 0L
+    /** Reconnects of the current source running under an open editor that did not start them (#727). */
+    private var editorGuardedReconnects = 0
     /** The route the open editor belongs to; null while no editor is open. */
     private var editorRoute: app.naviamp.ui.SharedRoute? = null
 
@@ -342,6 +344,10 @@ class NaviampCoreConnectionController(
             NaviampCoreConnectionRequest.Form(editable.form.copy(password = password), sourceId),
             NaviampConnectionAttemptTrigger.ProvisioningCredential,
             preserveExistingSession = true,
+            // TV setup continues after validation: refresh in the background, keep the live queue
+            // and playback, and leave the user on the setup page.
+            userInitiated = false,
+            onSessionConnected = onReconnected,
         )
     }
 
@@ -547,6 +553,50 @@ class NaviampCoreConnectionController(
         onSessionConnected: (String) -> Unit = onConnected,
         /** True only for Core's own offline recovery; anything else supersedes that recovery. */
         automatic: Boolean = false,
+    ): Boolean {
+        if (reconnectsCurrentSourceUnderEditor(request, trigger)) {
+            // #727: a reconnect of the current source that the open editor did not ask for keeps the
+            // session, the editor with its unsaved edits, and the page the user is on. Leaving the
+            // page still closes the editor while it runs (see [routeSelected]).
+            editorGuardedReconnects++
+            return try {
+                runConnect(request, trigger, preserveExistingSession = true, userInitiated = false,
+                    forceSourceRefresh, onPreservedFailure, commitIf, preserveEditor = true,
+                    // Refresh like a background reconnect; never restore the saved playback session over the live queue.
+                    onSessionConnected = onReconnected, automatic)
+            } finally {
+                editorGuardedReconnects--
+            }
+        }
+        return runConnect(request, trigger, preserveExistingSession, userInitiated, forceSourceRefresh,
+            onPreservedFailure, commitIf, preserveEditor, onSessionConnected, automatic)
+    }
+
+    /** Only the editor's own save, or an import started from its form, may close it or leave its page. */
+    private fun reconnectsCurrentSourceUnderEditor(
+        request: NaviampCoreConnectionRequest,
+        trigger: NaviampConnectionAttemptTrigger,
+    ): Boolean {
+        if (trigger == NaviampConnectionAttemptTrigger.EditorSave || trigger == NaviampConnectionAttemptTrigger.SettingsImport) return false
+        if (!stateStore.state.value.shell.connectionSettings.connection.editingConnection) return false
+        val id = when (request) {
+            is NaviampCoreConnectionRequest.Saved -> request.id
+            is NaviampCoreConnectionRequest.Form -> request.savedConnectionId
+        } ?: return false
+        return id == inventory.currentSourceId && connection.state.value.connected
+    }
+
+    private suspend fun runConnect(
+        request: NaviampCoreConnectionRequest,
+        trigger: NaviampConnectionAttemptTrigger,
+        preserveExistingSession: Boolean,
+        userInitiated: Boolean,
+        forceSourceRefresh: Boolean,
+        onPreservedFailure: (Throwable?) -> Unit,
+        commitIf: () -> Boolean,
+        preserveEditor: Boolean,
+        onSessionConnected: (String) -> Unit,
+        automatic: Boolean,
     ): Boolean {
         // An attempt that may close the editor, or that switches to another source, supersedes any
         // save still waiting on its companion check, before anything here suspends (stopRecovery joins a running retry). Background retries of the
@@ -1010,7 +1060,8 @@ class NaviampCoreConnectionController(
      */
     fun routeSelected(route: app.naviamp.ui.SharedRoute) {
         val owner = editorRoute ?: return
-        if (route == owner || foregroundConnecting() ||
+        // A save or switch the user started finishes first; a reconnect the editor did not start does not hold it open.
+        if (route == owner || (foregroundConnecting() && editorGuardedReconnects == 0) ||
             !stateStore.state.value.shell.connectionSettings.connection.editingConnection) return
         certificateSelectionGeneration++
         val adding = accountSwitcher().addingAccount

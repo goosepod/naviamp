@@ -251,7 +251,7 @@ class DesktopBassJniBindingIntegrationTest {
             val policy = app.naviamp.domain.bass.BassInternetStreamPolicy(
                 playlistsEnabled = false, metadataEnabled = false, playlistDepth = 3,
                 bufferMillis = 4_321, prebufferPercent = 40,
-                connectionTimeoutMillis = 12_345, readTimeoutMillis = 23_456,
+                connectionTimeoutMillis = 12_345, readTimeoutMillis = 23_456, userAgent = "NaviampIntegration",
             )
             try {
                 backend.configureInternetStreams(policy).getOrThrow()
@@ -260,6 +260,12 @@ class DesktopBassJniBindingIntegrationTest {
                     15 to 40, 11 to 12_345, 37 to 23_456)) {
                     assertEquals(expected, library.getFunction("BASS_GetConfig").invokeInt(arrayOf(option)))
                 }
+                // BASS_CONFIG_NET_AGENT
+                assertEquals("NaviampIntegration",
+                    library.getFunction("BASS_GetConfigPtr").invokePointer(arrayOf(16)).getString(0))
+                backend.configureInternetStreams().getOrThrow()
+                assertEquals(app.naviamp.domain.network.NaviampPlayerUserAgent,
+                    library.getFunction("BASS_GetConfigPtr").invokePointer(arrayOf(16)).getString(0))
             } finally {
                 backend.configureInternetStreams().getOrThrow()
             }

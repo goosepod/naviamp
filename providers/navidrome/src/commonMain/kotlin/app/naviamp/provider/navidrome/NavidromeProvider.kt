@@ -46,6 +46,7 @@ import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.ProviderCapabilities
+import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.effectiveStreamingQuality
 import app.naviamp.domain.provider.ProviderApiCallDiagnostic
 import app.naviamp.domain.provider.SonicSimilarTrack
@@ -192,6 +193,8 @@ class NavidromeProvider(
         }
     private var supportsSongLyrics: Boolean? = null
     private var supportsFormPost: Boolean = false
+    /** Navidrome-specific response rules apply to a Navidrome server, whichever profile connected it. */
+    private var isNavidromeServer: Boolean = profile.providerId == ProviderIdNavidrome
     private var supportsTopSongsByArtistId: Boolean = false
     private var supportsEnhancedSongLyrics: Boolean = false
     private var supportsPlaybackReport: Boolean = false
@@ -217,6 +220,9 @@ class NavidromeProvider(
     override suspend fun validateConnection(): ConnectionValidation {
         val response = get("ping.view")
         val root = response.subsonicResponse()
+        root.stringValue("type")?.takeIf(String::isNotBlank)?.let { type ->
+            isNavidromeServer = type.equals("navidrome", ignoreCase = true)
+        }
         bulkMetadataEnumeration = profile.nativeAuthentication || root.booleanValue("openSubsonic") == true
         val extensions = openSubsonicExtensionVersions()
         val extensionVersions = extensions.versions
@@ -516,11 +522,25 @@ class NavidromeProvider(
             .also { libraryArtistsCache = it }
     }
 
+    /**
+     * Navidrome answers "not found" (70) with this exact message instead of an empty index when a
+     * library has no album artists yet, for example on a new server or during the first scan. A
+     * missing or inaccessible library uses a different message and must still fail.
+     */
+    private fun NavidromeException.isNavidromeEmptyArtistIndex(): Boolean =
+        isNavidromeServer && subsonicErrorCode == 70 &&
+            message?.trim()?.equals(NavidromeEmptyArtistIndexMessage, ignoreCase = true) == true
+
     private suspend fun artistsForMusicFolder(musicFolderId: String?): List<Artist> {
-        val response = get(
-            endpoint = "getArtists.view",
-            params = musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty(),
-        )
+        val response = try {
+            get(
+                endpoint = "getArtists.view",
+                params = musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty(),
+            )
+        } catch (error: NavidromeException) {
+            if (error.isNavidromeEmptyArtistIndex()) return emptyList()
+            throw error
+        }
         val artistsRoot = response.subsonicResponse()["artists"]?.jsonObject
             ?: return emptyList()
         val indexes = artistsRoot.arrayValue("index")
@@ -1667,10 +1687,27 @@ class NavidromeProvider(
             }
         } + request.startPositionSeconds
             ?.takeIf { it.isFinite() && it > 0.0 && capabilities.supportsAudioStreamOffset }
+            // The server ignores timeOffset for an original file; playback seeks it locally.
+            ?.takeIf { request.quality is StreamQuality.Transcoded }
             ?.let { mapOf("timeOffset" to it.toInt().toString()) }
             .orEmpty()
 
         return url("stream.view", params)
+    }
+
+    /**
+     * Navidrome sends the original file, and ignores timeOffset, when the requested format is the
+     * source's file type and the source bit rate is within maxBitRate. Other servers may transcode
+     * such a request, so the rule applies only to a Navidrome server.
+     */
+    override fun sendsOriginalFile(track: Track, quality: StreamQuality): Boolean {
+        val transcoded = capabilities.effectiveStreamingQuality(quality) as? StreamQuality.Transcoded
+            ?: return true
+        if (!isNavidromeServer) return false
+        val audio = track.audioInfo ?: return false
+        val sourceSuffix = audio.codec ?: return false
+        return sourceSuffix.equals(transcoded.codec.toNavidromeFormat(), ignoreCase = true) &&
+            (audio.bitrateKbps ?: 0) <= transcoded.bitrateKbps
     }
 
     override suspend fun downloadUrl(request: StreamRequest): String {
@@ -2375,6 +2412,7 @@ class NavidromeProvider(
                 contentType = stringValue("contentType"),
                 bitDepth = intValue("bitDepth"),
                 samplingRateHz = intValue("samplingRate"),
+                sizeBytes = longValue("size"),
             ),
             replayGain = replayGainValue(),
             favoritedAtIso8601 = stringValue("starred"),
@@ -2671,6 +2709,8 @@ open class NavidromeException(
 
 class NavidromePasswordRequiredException :
     NavidromeException(ConnectionPasswordRequiredStatus, 41)
+
+private const val NavidromeEmptyArtistIndexMessage = "Library not found or empty"
 
 class NavidromeHttpException(val statusCode: Int, val responseBody: String? = null) :
     NavidromeException("Navidrome returned HTTP $statusCode.")
