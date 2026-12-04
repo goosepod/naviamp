@@ -144,4 +144,10 @@ class NaviampCoreConnectProvisioningTest {
         assertEquals(app.naviamp.domain.settings.InterfaceFontSize(85), merged.nowPlayingFontSize)
         assertEquals("Sender Font", merged.installedFontFamily)
     }
+
+    @Test
+    fun connectProvisioningKeepsTheTargetsDebugLogging() {
+        assertEquals(true, PlaybackSettings(debugLoggingEnabled = true).withConnectPortableValues(PlaybackSettings(debugLoggingEnabled = false)).debugLoggingEnabled)
+        assertEquals(false, PlaybackSettings(debugLoggingEnabled = false).withConnectPortableValues(PlaybackSettings(debugLoggingEnabled = true)).debugLoggingEnabled)
+    }
 }

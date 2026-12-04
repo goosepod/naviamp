@@ -767,6 +767,7 @@ class NavidromeProviderTest {
                           "coverArt": "cover-1",
                           "suffix": "flac",
                           "bitRate": 921,
+                          "size": 29812345,
                           "contentType": "audio/flac",
                           "starred": "2026-05-09T13:45:00Z",
                           "userRating": 4,
@@ -815,6 +816,7 @@ class NavidromeProviderTest {
         assertEquals(259, details.tracks.first().durationSeconds)
         assertEquals("FLAC", details.tracks.first().audioInfo?.codec)
         assertEquals(921, details.tracks.first().audioInfo?.bitrateKbps)
+        assertEquals(29_812_345L, details.tracks.first().audioInfo?.sizeBytes)
         assertEquals("2026-05-09T13:45:00Z", details.tracks.first().favoritedAtIso8601)
         assertEquals(4, details.tracks.first().userRating)
         assertEquals(132, details.tracks.first().bpm)
@@ -1565,6 +1567,106 @@ class NavidromeProviderTest {
         )
         assertEquals(listOf("Zebra"), page.items.map { it.name })
         assertFalse(page.hasMore)
+    }
+
+    @Test
+    fun artistPageTreatsNavidromeEmptyCatalogNotFoundAsAnEmptyLibrary() = runTest {
+        // Navidrome returns error 70 from getArtists when a library has no album artists yet.
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Library not found or empty"}}}""",
+            ),
+        )
+
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(emptyList(), page.items)
+        assertFalse(page.hasMore)
+    }
+
+    @Test
+    fun emptyLibraryAmongSelectedMusicFoldersKeepsArtistsFromTheOthers() = runTest {
+        val httpClient = SequencedHttpClient(
+            listOf(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Library not found or empty"}}}""",
+                indexedArtistsResponse("artist-1" to "A"),
+            ),
+        )
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(
+                selectedMusicFolderIds = listOf("new", "archive"),
+            ),
+            httpClient = httpClient,
+        )
+
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(listOf("A"), page.items.map { it.name })
+    }
+
+    @Test
+    fun navidromeMissingLibraryStillFailsInsteadOfLookingEmpty() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(selectedMusicFolderIds = listOf("9")),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","type":"navidrome","error":{"code":70,"message":"Library 9 not found or not accessible"}}}""",
+            ),
+        )
+
+        val error = assertFailsWith<NavidromeException> { provider.artistsPage(MediaPageRequest(limit = 50)) }
+
+        assertEquals(70, error.subsonicErrorCode)
+    }
+
+    @Test
+    fun otherSubsonicServersKeepNotFoundAsAnError() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(providerId = ProviderIdSubsonic),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Library not found or empty"}}}""",
+            ),
+        )
+
+        val error = assertFailsWith<NavidromeException> { provider.artistsPage(MediaPageRequest(limit = 50)) }
+
+        assertEquals(70, error.subsonicErrorCode)
+    }
+
+    @Test
+    fun navidromeConnectedThroughTheGenericProfileGetsItsEmptyIndexRule() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(providerId = ProviderIdSubsonic),
+            httpClient = SequencedHttpClient(
+                listOf(
+                    """{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","openSubsonic":true}}""",
+                    """{"subsonic-response":{"status":"ok","openSubsonicExtensions":[]}}""",
+                    """{"subsonic-response":{"status":"ok","user":{"username":"demo"}}}""",
+                    """{"subsonic-response":{"status":"failed","type":"navidrome","error":{"code":70,"message":"Library not found or empty"}}}""",
+                ),
+            ),
+        )
+
+        provider.validateConnection()
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(emptyList(), page.items)
+    }
+
+    @Test
+    fun artistPageStillSurfacesFailuresOtherThanAnEmptyCatalog() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":50,"message":"Not authorized"}}}""",
+            ),
+        )
+
+        val error = assertFailsWith<NavidromeException> {
+            provider.artistsPage(MediaPageRequest(limit = 50))
+        }
+
+        assertEquals(50, error.subsonicErrorCode)
     }
 
     @Test

@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import app.naviamp.ui.NaviampLocaleEnvironment
@@ -139,7 +138,8 @@ fun NaviampCoreApp(
                 app.naviamp.ui.NaviampWindowEnvironment(
                     controller = windowController,
                     platform = state.shell.capabilities.desktopShortcutPlatform,
-                    overlayVisible = state.overlays.busyMessage != null || state.overlays.statsForNerdsVisible,
+                    overlayVisible = state.overlays.busyMessage != null || state.overlays.statsForNerdsVisible ||
+                        state.overlays.debugReport != null,
                 ) {
                     when (applicationSurface) {
                         NaviampApplicationSurface.Standard -> NaviampSharedAppShell(
@@ -170,45 +170,13 @@ fun NaviampCoreApp(
                     state.overlays.busyMessage?.let { message ->
                         NaviampBusyDialog(message.resolve())
                     }
-                    app.naviamp.ui.NaviampBottomNoticeStack(
-                        Modifier.align(Alignment.BottomCenter),
-                        bottomClearance = if (state.shell.shellChrome.nowPlayingOpen) {
-                            app.naviamp.ui.NaviampNowPlayingNoticeClearance
-                        } else {
-                            0.dp
-                        },
-                        avoidAboveInRoot = noticeAnchor.controlsTop.takeIf { state.shell.shellChrome.nowPlayingOpen },
-                    ) {
-                        // Offline discovery can report its source while the radio build reports its own outcome.
-                        state.overlays.somethingNewNotice?.let { notice ->
-                            app.naviamp.ui.NaviampSomethingNewNoticeBar(
-                                app.naviamp.ui.NaviampColors.Dark, notice,
-                                onDismiss = { core.dispatch(NaviampCoreCommand.Home.DismissSomethingNewNotice) },
-                                onLifetime = { action, timeout -> core.dispatch(NaviampCoreCommand.Home.NoticeLifetime(
-                                    app.naviamp.ui.NaviampTimedNoticeRequest(app.naviamp.ui.NaviampTimedNotice.SomethingNew, action, timeout))) },
-                            )
-                        }
-                        state.overlays.radioNotice?.let { notice ->
-                            app.naviamp.ui.NaviampRadioNotice(
-                                app.naviamp.ui.NaviampColors.Dark, notice,
-                                onDismiss = { core.dispatch(NaviampCoreCommand.Settings.DismissRadioNotice) },
-                                onLifetime = { action, timeout -> core.dispatch(NaviampCoreCommand.Home.NoticeLifetime(
-                                    app.naviamp.ui.NaviampTimedNoticeRequest(app.naviamp.ui.NaviampTimedNotice.Radio, action, timeout))) },
-                            )
-                        }
-                        state.overlays.queueUndo?.let { undo ->
-                            app.naviamp.ui.NaviampQueueUndoNotice(app.naviamp.ui.NaviampColors.Dark, undo,
-                                onAction = { core.dispatch(NaviampCoreCommand.NowPlaying.QueueUndo(it)) })
-                        }
-                        state.overlays.status?.let { notice ->
-                            app.naviamp.ui.NaviampStatusNoticeBar(
-                                app.naviamp.ui.NaviampColors.Dark, notice,
-                                onDismiss = { core.dispatch(NaviampCoreCommand.Home.DismissStatusNotice(notice.id)) },
-                                onLifetime = { action, timeout -> core.dispatch(NaviampCoreCommand.Home.NoticeLifetime(
-                                    app.naviamp.ui.NaviampTimedNoticeRequest(app.naviamp.ui.NaviampTimedNotice.Status, action, timeout))) },
-                            )
-                        }
-                    }
+                    NaviampCoreBottomNotices(
+                        overlays = state.overlays,
+                        nowPlayingOpen = state.shell.shellChrome.nowPlayingOpen,
+                        nowPlayingControlsTop = noticeAnchor.controlsTop,
+                        dispatch = { core.dispatch(it) },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                     val outputPicker by core.outputPickerState.collectAsState()
                     if (outputPicker.visible) app.naviamp.ui.NaviampPlaybackOutputPickerDialog(
                         outputPicker, core.outputPicker.actions,
@@ -216,6 +184,15 @@ fun NaviampCoreApp(
                     )
                     if (state.overlays.statsForNerdsVisible) {
                         NaviampCoreDiagnosticsPresentation(core, statsForNerdsPresenter)
+                    }
+                    state.overlays.debugReport?.let { report ->
+                        app.naviamp.ui.NaviampDebugReportContent(
+                            app.naviamp.ui.NaviampColors.Dark, report,
+                            app.naviamp.ui.NaviampDebugReportActions(
+                                onClose = { core.dispatch(NaviampCoreCommand.Diagnostics.CloseReport) },
+                                onShare = { id -> core.dispatch(NaviampCoreCommand.Diagnostics.ShareReport(id)) },
+                            ),
+                        )
                     }
                 }
               }

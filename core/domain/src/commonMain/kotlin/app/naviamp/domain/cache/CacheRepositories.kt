@@ -184,6 +184,8 @@ data class StoredAudioBytes(
     val sizeBytes: Long,
     /** Type observed in the saved bytes, or the unverified expectation when the probe cannot tell. */
     val contentType: String? = null,
+    /** The server confirmed it sent the original file rather than the requested transcode. */
+    val servedOriginalFile: Boolean = false,
 )
 
 fun interface AudioByteWriter {

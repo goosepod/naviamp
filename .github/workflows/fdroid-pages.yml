@@ -1,0 +1,72 @@
+name: Publish F-Droid repository
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fdroid-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: https://goosepod.com/naviamp-fdroid/fdroid/repo/
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install repository tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid-venv"
+          "$RUNNER_TEMP/fdroid-venv/bin/pip" install fdroidserver==2.4.2 androguard==4.1.3
+          echo "$RUNNER_TEMP/fdroid-venv/bin" >> "$GITHUB_PATH"
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          test -x "$build_tools/apksigner" && test -x "$build_tools/aapt"
+          echo "$build_tools" >> "$GITHUB_PATH"
+      - name: Verify release APKs and sign the index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FDROID_KEYSTORE: ${{ secrets.FDROID_KEYSTORE }}
+          FDROID_PASSWORD: ${{ secrets.FDROID_PASSWORD }}
+        run: |
+          umask 077
+          export FDROID_KEYSTORE_PATH="$RUNNER_TEMP/fdroid.p12"
+          trap 'rm -f "$FDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$FDROID_KEYSTORE" | base64 --decode > "$FDROID_KEYSTORE_PATH"
+          unset FDROID_KEYSTORE
+          mkdir "$RUNNER_TEMP/fdroid"
+          bash scripts/publish-fdroid.sh "$RUNNER_TEMP/fdroid"
+      - name: Publish the verified snapshot to the dedicated Pages project
+        env:
+          FDROID_DEPLOY_KEY: ${{ secrets.FDROID_DEPLOY_KEY }}
+        run: |
+          umask 077
+          export FDROID_DEPLOY_KEY_PATH="$RUNNER_TEMP/fdroid-deploy"
+          trap 'rm -f "$FDROID_DEPLOY_KEY_PATH"' EXIT
+          printf '%s\n' "$FDROID_DEPLOY_KEY" > "$FDROID_DEPLOY_KEY_PATH"
+          unset FDROID_DEPLOY_KEY
+          bash scripts/deploy-fdroid.sh "$RUNNER_TEMP/fdroid/pages"
+      - name: Verify the public signed index
+        run: |
+          cd "$RUNNER_TEMP/fdroid/pages"
+          revision=$(git rev-parse HEAD)
+          url="https://goosepod.com/naviamp-fdroid/fdroid/repo/entry.jar"
+          for attempt in {1..40}; do
+            if curl -fsSL --max-time 15 "$url?deployment=$revision-$attempt" -o "$RUNNER_TEMP/public.jar" &&
+              cmp -s fdroid/repo/entry.jar "$RUNNER_TEMP/public.jar"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Pages did not serve the signed index for $revision" >&2
+          exit 1

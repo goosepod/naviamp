@@ -1539,4 +1539,20 @@
     <string name="lyrics_status_grabbing">गीत के बोल खोजे जा रहे हैं...</string>
     <string name="lyrics_status_loading">गीत के बोल लोड हो रहे हैं...</string>
     <string name="settings_sync_choose_location_again">Naviamp अब सेटिंग्स सिंक स्थान नहीं खोल सकता। इसे फिर से चुनें।</string>
+    <string name="debug_log_title">डीबग लॉग</string>
+    <string name="debug_log_enabled_hint">समस्या निवारण के लिए अधिक विवरण दर्ज करता है। क्रैश हमेशा दर्ज किए जाते हैं।</string>
+    <string name="debug_log_summary_none">कोई क्रैश दर्ज नहीं है।</string>
+    <string name="debug_log_summary_last">पिछली बार अचानक बंद हुआ: %1$s</string>
+    <string name="debug_log_preview">रिपोर्ट देखें</string>
+    <string name="debug_log_clear">लॉग साफ़ करें</string>
+    <string name="debug_log_clear_confirm">इस डिवाइस से डीबग लॉग और पिछली क्रैश रिपोर्ट हटाएँ?</string>
+    <string name="debug_report_title">डीबग रिपोर्ट</string>
+    <string name="debug_report_copy">कॉपी करें</string>
+    <string name="debug_report_share">शेयर करें</string>
+    <string name="debug_report_save">सहेजें</string>
+    <string name="debug_report_copied">रिपोर्ट कॉपी हो गई</string>
+    <string name="debug_report_privacy_note">भेजने से पहले जाँच लें। सर्वर पते, उपयोगकर्ता नाम और पासवर्ड कभी शामिल नहीं होते; संगीत के नाम शामिल होते हैं।</string>
+    <string name="crash_notice_unexpected">Naviamp अचानक बंद हो गया।</string>
+    <string name="crash_notice_memory">Android ने उपयोग के दौरान Naviamp बंद कर दिया, संभवतः मेमोरी खाली करने के लिए।</string>
+    <string name="crash_notice_view_report">रिपोर्ट देखें</string>
 </resources>

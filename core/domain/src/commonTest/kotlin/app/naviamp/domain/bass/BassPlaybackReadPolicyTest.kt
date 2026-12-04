@@ -1,8 +1,11 @@
 package app.naviamp.domain.bass
 
+import app.naviamp.domain.network.NaviampAppVersion
+import app.naviamp.domain.network.NaviampPlayerUserAgent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
@@ -83,6 +86,14 @@ class BassPlaybackReadPolicyTest {
         assertEquals(5_000, backend.networkPolicy?.bufferMillis)
         assertEquals(75, backend.networkPolicy?.prebufferPercent)
         assertEquals(15_000, backend.networkPolicy?.connectionTimeoutMillis)
+        assertEquals(NaviampPlayerUserAgent, backend.networkPolicy?.userAgent)
+    }
+
+    @Test
+    fun streamUserAgentStaysStableAcrossAppVersions() {
+        // Navidrome keys its players on the exact User-Agent; a version in it creates a new player per update.
+        assertEquals("Naviamp", NaviampPlayerUserAgent)
+        assertFalse(NaviampPlayerUserAgent.contains(NaviampAppVersion))
     }
 
     @Test
@@ -98,6 +109,8 @@ class BassPlaybackReadPolicyTest {
         for (invalid in listOf<() -> BassInternetStreamPolicy>(
             { BassInternetStreamPolicy(playlistDepth = -1) },
             { BassInternetStreamPolicy(bufferMillis = -1) },
+            { BassInternetStreamPolicy(userAgent = " ") },
+            { BassInternetStreamPolicy(userAgent = "Naviamp\r\nX-Injected: 1") },
             { BassInternetStreamPolicy(prebufferPercent = -1) },
             { BassInternetStreamPolicy(prebufferPercent = 101) },
             { BassInternetStreamPolicy(connectionTimeoutMillis = -1) },

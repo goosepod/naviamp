@@ -884,9 +884,18 @@ class NaviampCore private constructor(
             notifyLocalSettingsChanged = {
                 scope.launch { settingsSync.localSettingsChanged() }
             }
+            val diagnosticLog = NaviampCoreDiagnosticLog(
+                scope = scope,
+                stateStore = stateStore,
+                services = services.settings.diagnostics,
+                providerInfo = {
+                    services.content.providerSource.current()?.let { it.displayName to it.cacheNamespace }
+                },
+            )
             val router = NaviampCoreCommandRouter(
                 scope = scope,
                 controllers = listOf(
+                    diagnosticLog,
                     navigation,
                     connection,
                     settings,
@@ -911,6 +920,7 @@ class NaviampCore private constructor(
                 ),
                 onAsyncFailure = onAsyncFailure,
             )
+            diagnosticLog.start()
             val connect = services.connect?.let { connectServices ->
                 val supportsRemotePlayback = NaviampConnectDeviceCapability.PlaybackTarget in
                     connectServices.deviceCapabilities

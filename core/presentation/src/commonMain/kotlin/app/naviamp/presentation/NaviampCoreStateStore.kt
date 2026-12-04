@@ -28,6 +28,8 @@ data class NaviampCoreOverlayState(
     val radioNotice: app.naviamp.domain.radio.RadioBuildDiagnostics? = null,
     val queueUndo: app.naviamp.ui.NaviampQueueUndoUi? = null,
     val somethingNewNotice: app.naviamp.ui.NaviampSomethingNewNotice? = null,
+    val debugReport: app.naviamp.ui.NaviampDebugReportUi? = null,
+    val crashNotice: app.naviamp.ui.NaviampCrashNoticeUi? = null,
 )
 
 /**

@@ -109,6 +109,7 @@ fun naviampCoreStoredServiceCatalog(
     clockEpochMillis: () -> Long,
     favoritedAtIso8601: () -> String,
     diagnostics: NaviampCoreDiagnosticsPort = emptyNaviampCoreDiagnosticsPort(),
+    debugLog: NaviampCoreDiagnosticLogServices = NaviampCoreDiagnosticLogServices(),
     certificateFiles: NaviampCoreCertificateFilePort? = null,
     settingsPersistenceTransaction: (() -> Unit) -> Unit = { it() },
     persistImportedPlayback: ((PlaybackSettings) -> Unit)? = null,
@@ -229,6 +230,7 @@ fun naviampCoreStoredServiceCatalog(
                 sourceId = sourceId,
             ),
             sync = sync,
+            diagnostics = debugLog,
         ),
         downloads = downloads,
         playlists = defaults.playlists.copy(

@@ -1668,4 +1668,20 @@
     <string name="lyrics_status_grabbing">Wyszukiwanie tekstu...</string>
     <string name="lyrics_status_loading">Wczytywanie tekstu...</string>
     <string name="settings_sync_choose_location_again">Naviamp nie może już otworzyć lokalizacji synchronizacji ustawień. Wybierz ją ponownie.</string>
+    <string name="debug_log_title">Dziennik debugowania</string>
+    <string name="debug_log_enabled_hint">Zapisuje więcej szczegółów do rozwiązywania problemów. Awarie są zawsze zapisywane.</string>
+    <string name="debug_log_summary_none">Nie zapisano żadnych awarii.</string>
+    <string name="debug_log_summary_last">Ostatnie nieoczekiwane zamknięcie: %1$s</string>
+    <string name="debug_log_preview">Podgląd raportu</string>
+    <string name="debug_log_clear">Wyczyść dziennik</string>
+    <string name="debug_log_clear_confirm">Usunąć z tego urządzenia dziennik debugowania i ostatni raport o awarii?</string>
+    <string name="debug_report_title">Raport debugowania</string>
+    <string name="debug_report_copy">Kopiuj</string>
+    <string name="debug_report_share">Udostępnij</string>
+    <string name="debug_report_save">Zapisz</string>
+    <string name="debug_report_copied">Raport skopiowany</string>
+    <string name="debug_report_privacy_note">Sprawdź przed wysłaniem. Adresy serwerów, nazwy użytkowników i hasła nigdy nie są dołączane; tytuły utworów tak.</string>
+    <string name="crash_notice_unexpected">Naviamp został nieoczekiwanie zamknięty.</string>
+    <string name="crash_notice_memory">Android zamknął Naviamp podczas używania, prawdopodobnie aby zwolnić pamięć.</string>
+    <string name="crash_notice_view_report">Pokaż raport</string>
 </resources>

@@ -1603,4 +1603,20 @@
     <string name="lyrics_status_grabbing">جارٍ البحث عن كلمات الأغنية...</string>
     <string name="lyrics_status_loading">جارٍ تحميل كلمات الأغنية...</string>
     <string name="settings_sync_choose_location_again">لم يعد بإمكان Naviamp فتح موقع مزامنة الإعدادات. اختره مرة أخرى.</string>
+    <string name="debug_log_title">سجل تصحيح الأخطاء</string>
+    <string name="debug_log_enabled_hint">يسجّل مزيدًا من التفاصيل لاستكشاف الأخطاء وإصلاحها. تُسجَّل الأعطال دائمًا.</string>
+    <string name="debug_log_summary_none">لم تُسجَّل أي أعطال.</string>
+    <string name="debug_log_summary_last">آخر إغلاق غير متوقع: %1$s</string>
+    <string name="debug_log_preview">معاينة التقرير</string>
+    <string name="debug_log_clear">مسح السجل</string>
+    <string name="debug_log_clear_confirm">هل تريد حذف سجل تصحيح الأخطاء وآخر تقرير عطل من هذا الجهاز؟</string>
+    <string name="debug_report_title">تقرير تصحيح الأخطاء</string>
+    <string name="debug_report_copy">نسخ</string>
+    <string name="debug_report_share">مشاركة</string>
+    <string name="debug_report_save">حفظ</string>
+    <string name="debug_report_copied">تم نسخ التقرير</string>
+    <string name="debug_report_privacy_note">راجِعه قبل الإرسال. لا تُضمَّن أبدًا عناوين الخوادم وأسماء المستخدمين وكلمات المرور؛ أما أسماء الموسيقى فتُضمَّن.</string>
+    <string name="crash_notice_unexpected">أُغلق Naviamp بشكل غير متوقع.</string>
+    <string name="crash_notice_memory">أغلق Android تطبيق Naviamp أثناء استخدامه، على الأرجح لتحرير الذاكرة.</string>
+    <string name="crash_notice_view_report">عرض التقرير</string>
 </resources>

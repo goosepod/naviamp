@@ -9,6 +9,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class PlaybackAudioSourceResolverTest {
     @Test fun discoveryPreviewsNeverConsultOwnedOrCachedAudio() = runTest {
@@ -32,6 +34,105 @@ class PlaybackAudioSourceResolverTest {
         assertNull(fallback.target.providerStreamRequest.startPositionSeconds)
         assertEquals(45.0, fallback.target.engineStartPositionSeconds)
         assertEquals(plan, plan.withAudioStreamOffsetSupport(true))
+    }
+
+    @Test
+    fun expectedOriginalFileKeepsTheRequestedFormatAndSeeksLocally() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = requested,
+            audioCachingEnabled = false, startPositionSeconds = 45.0,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> null },
+        )
+        assertEquals(45.0, plan.target.providerStreamRequest.startPositionSeconds)
+
+        val expected = plan.withExpectedOriginalFile(true).withAudioStreamOffsetSupport(true)
+
+        // The wire request keeps its format and bit rate, so server-side player limits still apply.
+        assertEquals(requested, expected.target.providerStreamRequest.quality)
+        assertTrue(expected.target.providerStreamRequest.expectsOriginalFile)
+        assertTrue(expected.target.providerStreamRequest.requestsOriginalFile)
+        assertNull(expected.target.providerStreamRequest.startPositionSeconds)
+        assertEquals(45.0, expected.target.engineStartPositionSeconds)
+        assertEquals(plan, plan.withExpectedOriginalFile(false))
+    }
+
+    @Test
+    fun aTranscodingResponseReturnsTheOffsetToTheServer() = runTest {
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),
+            audioCachingEnabled = false, startPositionSeconds = 45.0,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> null },
+        )
+        val expected = plan.withExpectedOriginalFile(true)
+
+        assertEquals(plan, expected.withServerTranscoding(offsetSupported = true))
+        val withoutOffset = expected.withServerTranscoding(offsetSupported = false)
+        assertFalse(withoutOffset.target.providerStreamRequest.expectsOriginalFile)
+        assertNull(withoutOffset.target.providerStreamRequest.startPositionSeconds)
+        assertEquals(45.0, withoutOffset.target.engineStartPositionSeconds)
+    }
+
+    @Test
+    fun aConfirmedOriginalFileShowsTheFilesOwnQuality() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = requested,
+            audioCachingEnabled = false,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> null },
+        )
+        val expected = plan.withExpectedOriginalFile(true)
+
+        assertEquals(StreamQuality.Original, expected.playingQuality(originalFileConfirmed = true))
+        // Unconfirmed, or never predicted, the requested transcode is what the badge shows.
+        assertEquals(requested, expected.playingQuality(originalFileConfirmed = false))
+        assertEquals(requested, plan.playingQuality(originalFileConfirmed = true))
+        assertEquals(requested, expected.withServerTranscoding(true).playingQuality(originalFileConfirmed = true))
+    }
+
+    @Test
+    fun aLocalCopyShowsTheOriginalOnlyWhenTheServerConfirmedIt() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        for (confirmed in listOf(true, false)) {
+            val plan = resolvePlaybackAudioSource(
+                sourceId = "source", track = track("one"), quality = requested, audioCachingEnabled = true,
+                downloadedAudio = { _, _, _ -> null },
+                cachedAudio = { _, _, _ -> localAudio("cached").copy(quality = requested, isOriginalFile = confirmed) },
+            )
+            assertEquals(if (confirmed) StreamQuality.Original else requested, plan.playingQuality(originalFileConfirmed = false))
+        }
+    }
+
+    @Test
+    fun theOriginalSizeCanConfirmAnUnflaggedCopyOrAPredictedStream() = runTest {
+        val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+        suspend fun planWith(local: PlaybackLocalAudio?) = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = requested, audioCachingEnabled = true,
+            downloadedAudio = { _, _, _ -> null }, cachedAudio = { _, _, _ -> local },
+        )
+        // A copy saved before the flag existed: its file size is compared with the original size.
+        val unflagged = planWith(localAudio("cached").copy(sizeBytes = 1_000, quality = requested))
+        assertEquals(1_000, unflagged.originalFileCandidateLength(streamLengthBytes = 5))
+        assertEquals(StreamQuality.Original, unflagged.playingQuality(originalFileConfirmed = true))
+        // An already confirmed copy, or one saved at original quality, needs no comparison.
+        assertNull(planWith(localAudio("cached").copy(sizeBytes = 1_000, quality = requested, isOriginalFile = true))
+            .originalFileCandidateLength(null))
+        val originalCopy = planWith(localAudio("cached").copy(sizeBytes = 1_000, quality = StreamQuality.Original))
+        assertNull(originalCopy.originalFileCandidateLength(null))
+        // A stream counts only when the provider predicted the original file.
+        val stream = planWith(null)
+        assertNull(stream.originalFileCandidateLength(1_000))
+        assertEquals(1_000, stream.withExpectedOriginalFile(true).originalFileCandidateLength(1_000))
+    }
+
+    @Test
+    fun expectedOriginalFileLeavesLocalAudioAlone() = runTest {
+        val plan = resolvePlaybackAudioSource(
+            sourceId = "source", track = track("one"), quality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),
+            audioCachingEnabled = true,
+            downloadedAudio = { _, _, _ -> localAudio("downloaded") }, cachedAudio = { _, _, _ -> null },
+        )
+        assertEquals(plan, plan.withExpectedOriginalFile(true))
     }
 
     @Test
