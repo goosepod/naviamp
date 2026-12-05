@@ -1052,6 +1052,51 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun provisioningASavedInactiveSourceUpdatesAndActivatesIt() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(
+            savedRecords = listOf(
+                savedRecord(),
+                savedRecord(id = "source-2", displayName = "Shared", serverUrl = "https://shared.example"),
+            ),
+        )
+        val form = ConnectionFormState(
+            serverUrl = "https://SHARED.example/",
+            username = "demo",
+            password = "transferred-secret",
+        )
+
+        assertTrue(fixture.controller.provisionConnect(form))
+
+        assertEquals(
+            NaviampCoreConnectionRequest.Form(form, savedConnectionId = "source-2"),
+            fixture.port.connectRequests.single().first,
+        )
+        assertEquals("source-2", fixture.store.state.value.shell.connectionSettings.currentSourceId)
+        assertEquals(listOf("source-1", "source-2"), fixture.port.inventory.connections.map { it.id })
+    }
+
+    @Test
+    fun provisioningAnotherLibrarySelectionOfASavedSourceAddsAnAccount() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(
+            savedRecords = listOf(
+                savedRecord(),
+                savedRecord(id = "source-2", serverUrl = "https://shared.example")
+                    .copy(selectedMusicFolderIds = listOf("folder-a")),
+            ),
+        )
+        val form = ConnectionFormState(
+            serverUrl = "https://shared.example",
+            username = "demo",
+            password = "transferred-secret",
+            selectedMusicFolderIds = listOf("folder-b"),
+        )
+
+        fixture.controller.provisionConnect(form)
+
+        assertEquals(NaviampCoreConnectionRequest.Form(form), fixture.port.connectRequests.single().first)
+    }
+
+    @Test
     fun savedConnectionUsesRestorationPolicy() = kotlinx.coroutines.test.runTest {
         val fixture = fixture()
 
@@ -2003,7 +2048,9 @@ private class FakeProviderSessionPort(
         connectRequests += request to plan
         connectGate?.await()
         connectFailure?.let { throw it }
-        val sourceId = (request as? NaviampCoreConnectionRequest.Saved)?.id ?: "source-1"
+        val sourceId = (request as? NaviampCoreConnectionRequest.Saved)?.id
+            ?: (request as? NaviampCoreConnectionRequest.Form)?.savedConnectionId
+            ?: "source-1"
         val saved = inventory.connections.firstOrNull { it.id == sourceId }
         val requestedSelection = (request as? NaviampCoreConnectionRequest.Form)?.form?.selectedMusicFolderIds
         inventory = inventory.copy(

@@ -400,8 +400,22 @@ class NaviampCoreConnectionController(
         val companion = form.aurralCompanion
         if (companion != null && companion.enabled && form.providerId != app.naviamp.domain.provider.ProviderIdAurral &&
             companionVerificationError(companion) != null) return false
-        return connect(NaviampCoreConnectionRequest.Form(form), NaviampConnectionAttemptTrigger.ConnectProvisioning)
+        // The same account may already be saved here without being active. Update and activate it,
+        // because adding it again is refused as a duplicate.
+        val saved = inventory.connections.firstOrNull { it.isSameAccount(form) }
+        return connect(
+            NaviampCoreConnectionRequest.Form(form, savedConnectionId = saved?.id),
+            NaviampConnectionAttemptTrigger.ConnectProvisioning,
+        )
     }
+
+    /** Provider, server, username, and library selection identify one saved account. */
+    private fun NaviampCoreSavedConnectionRecord.isSameAccount(form: ConnectionFormState): Boolean =
+        providerId == form.providerId &&
+            sameServerUrl(serverUrl, form.serverUrl) &&
+            username == form.username.trim() &&
+            app.naviamp.domain.source.normalizedMusicFolderIds(selectedMusicFolderIds).toSet() ==
+            app.naviamp.domain.source.normalizedMusicFolderIds(form.selectedMusicFolderIds).toSet()
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult {
         if (command is NaviampCoreCommand.Connection && command !is NaviampCoreCommand.Connection.ChooseCertificate) {
