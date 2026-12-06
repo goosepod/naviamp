@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="common_cancel">취소</string>
+    <string name="common_close">닫기</string>
     <string name="settings_radio_new_dj">새 DJ</string>
     <string name="settings_radio_create_dj">새 DJ 만들기</string>
     <string name="tv_percentage_value">%1$d%</string>

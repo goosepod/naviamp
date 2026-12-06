@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="common_cancel">Отмена</string>
+    <string name="common_close">Закрыть</string>
     <string name="settings_radio_new_dj">Новый диджей</string>
     <string name="settings_radio_create_dj">Создать нового диджея</string>
     <string name="tv_percentage_value">%1$d%</string>

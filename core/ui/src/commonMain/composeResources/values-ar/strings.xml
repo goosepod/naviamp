@@ -528,6 +528,8 @@
     <string name="stream_details_redacted">محجوب</string>
     <string name="stream_details_unavailable_url">الرابط غير متاح</string>
     <string name="player_queue">قائمة الانتظار</string>
+    <string name="common_cancel">إلغاء</string>
+    <string name="common_close">إغلاق</string>
     <string name="common_enabled">مفعّل</string>
     <string name="common_off">إيقاف</string>
     <string name="transport_shuffle">تشغيل عشوائي</string>

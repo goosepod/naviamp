@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="common_cancel">取消</string>
+    <string name="common_close">关闭</string>
     <string name="settings_radio_new_dj">新建 DJ</string>
     <string name="settings_radio_create_dj">创建新 DJ</string>
     <string name="tv_percentage_value">%1$d%</string>

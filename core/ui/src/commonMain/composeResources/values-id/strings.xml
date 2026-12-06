@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="common_cancel">Batal</string>
+    <string name="common_close">Tutup</string>
     <string name="settings_radio_new_dj">DJ baru</string>
     <string name="settings_radio_create_dj">Buat DJ baru</string>
     <string name="tv_percentage_value">%1$d%</string>

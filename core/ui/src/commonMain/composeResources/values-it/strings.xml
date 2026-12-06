@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="common_cancel">Annulla</string>
+    <string name="common_close">Chiudi</string>
     <string name="settings_radio_new_dj">Nuovo DJ</string>
     <string name="settings_radio_create_dj">Crea nuovo DJ</string>
     <string name="tv_percentage_value">%1$d%</string>

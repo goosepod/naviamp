@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="common_cancel">İptal</string>
+    <string name="common_close">Kapat</string>
     <string name="settings_radio_new_dj">Yeni DJ</string>
     <string name="settings_radio_create_dj">Yeni DJ oluştur</string>
     <string name="tv_percentage_value">%1$d%</string>

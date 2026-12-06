@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="common_cancel">キャンセル</string>
+    <string name="common_close">閉じる</string>
     <string name="settings_radio_new_dj">新しいDJ</string>
     <string name="settings_radio_create_dj">新しいDJを作成</string>
     <string name="tv_percentage_value">%1$d%</string>
