@@ -1283,7 +1283,7 @@ fun NaviampMiniNowPlaying(
                 )
             }
         }
-        NaviampPlaybackDirection { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NaviampPlaybackDirection { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(38.dp))) {
         MiniPlayerIconButton(
             colors = colors,
             enabled = nowPlaying.hasPrevious,

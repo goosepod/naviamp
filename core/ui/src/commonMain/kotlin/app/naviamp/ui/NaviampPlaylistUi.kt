@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -366,6 +368,7 @@ private fun PlaylistListRow(
                     },
                     size = 28.dp,
                 )
+                Spacer(Modifier.width(naviampTouchTargetGap(28.dp)))
                 MiniPlayerIconButton(
                     colors,
                     if (offline == null) playlist.meta != "1 track" else offline.availableCount > 1,
@@ -376,6 +379,8 @@ private fun PlaylistListRow(
                     },
                     size = 28.dp,
                 )
+                // The row's overflow button sits right after this column.
+                Spacer(Modifier.width(naviampTouchTargetGap(28.dp)))
             }
         }
         NaviampRowOverflowMenu(

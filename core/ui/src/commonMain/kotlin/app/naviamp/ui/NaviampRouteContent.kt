@@ -367,7 +367,7 @@ internal fun HomeRailArrow(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(32.dp),
+        modifier = Modifier.size(NaviampMinimumTouchTarget),
     ) {
         Icon(
             imageVector = NaviampIcons.ChevronRight,
@@ -1848,7 +1848,7 @@ fun NaviampLibraryContent(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(36.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.padding(start = naviampTouchTargetGap(28.dp) / 2).width(36.dp).verticalScroll(rememberScrollState()),
                 ) {
                     (listOf('#') + ('A'..'Z')).forEach { letter ->
                         Text(

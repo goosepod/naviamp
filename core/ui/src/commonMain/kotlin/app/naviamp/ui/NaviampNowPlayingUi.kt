@@ -985,8 +985,10 @@ private fun NowPlayingDetails(
     val transportIconSize = if (useLargeSizing) 25.dp else 20.dp
     val prominentTransportButtonSize = if (useLargeSizing) 56.dp else 44.dp
     val prominentTransportIconSize = if (useLargeSizing) 30.dp else 24.dp
+    // Shuffle and repeat sit next to the smaller previous/next buttons; keep their touch areas apart.
+    val transportGap = maxOf(8.dp, naviampTouchTargetGap((secondaryTransportButtonSize + transportButtonSize) / 2))
     val transportClusterWidth = secondaryTransportButtonSize * 2 +
-        transportButtonSize * 2 + prominentTransportButtonSize + 32.dp
+        transportButtonSize * 2 + prominentTransportButtonSize + transportGap * 4
 
     LaunchedEffect(nowPlaying.volumePercent) {
         if (!isChangingVolume) {
@@ -1182,7 +1184,7 @@ private fun NowPlayingDetails(
             }
 
             NaviampPlaybackDirection { Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(transportGap),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .testTag("now-playing-transport-row")
@@ -1282,7 +1284,10 @@ private fun NowPlayingDetails(
                 val fullscreenInMenu = showWindowFullscreen && windowController != null && !naviampWindowShowsFullscreenIcon()
                 val bottomActionButtonSize = 33.dp
                 val bottomActionIconSize = 20.dp
-                Row(modifier = Modifier.align(Alignment.CenterStart)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
                     NaviampTransportIconButton(
                         enabled = nowPlaying.canStartRadio,
                         icon = NaviampTransportIcons.Radio,
@@ -1370,7 +1375,7 @@ private fun NowPlayingDetails(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
                     if (showWindowFullscreen && !fullscreenInMenu) {
@@ -2194,6 +2199,9 @@ private fun DrawScope.drawFallbackScrubLine(
         cap = StrokeCap.Round,
     )
 }
+/** The heart and rating stars are drawn a little larger than their slot sizes suggest, so they read well and are easy to hit. */
+private const val RatingIconScale = 1.18f
+
 
 @Composable
 internal fun RatingRow(
@@ -2211,31 +2219,36 @@ internal fun RatingRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.padding(vertical = 1.dp),
     ) {
         val inactiveColor = colors.primaryText.copy(alpha = 0.72f)
+        // The heart and stars stay close together, so each gets a compact-width, full-height touch target.
+        val ratingIconSize = iconSize * RatingIconScale
+        val compactSlot = maxOf(NaviampCompactTouchTargetWidth, ratingIconSize + 4.dp)
+        val favoriteSlot = favoriteSlotWidth.coerceAtLeast(compactSlot)
+        val starSlot = starSlotWidth.coerceAtLeast(compactSlot)
         if (canFavorite) Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .width(favoriteSlotWidth)
+                .size(favoriteSlot, NaviampMinimumTouchTarget)
                 .clickable(enabled = canFavorite, role = Role.Button, onClick = onToggleFavorite),
         ) {
             Icon(
                 imageVector = if (favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                 contentDescription = stringResource(if (favoriteActive) Res.string.action_remove_favorite else Res.string.tv_favorite),
                 tint = if (favoriteActive) colors.favorite else inactiveColor,
-                modifier = Modifier.size(iconSize),
+                modifier = Modifier.size(ratingIconSize),
             )
         }
-        if (canRate) Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.width(starsWidth)) {
+        if (canRate) Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.width(starsWidth.coerceAtLeast(starSlot * 5))) {
             (1..5).forEach { value ->
                 val selected = (rating ?: 0) >= value
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(starSlotWidth)
+                        .size(starSlot, NaviampMinimumTouchTarget)
                         .clickable(enabled = canRate, role = Role.Button) {
                             onRatingSelected(if (rating == value) null else value)
                         },
@@ -2244,7 +2257,7 @@ internal fun RatingRow(
                         imageVector = if (selected) NaviampTransportIcons.StarFilled else NaviampTransportIcons.Star,
                         contentDescription = stringResource(Res.string.ui2_star_rating, value),
                         tint = if (selected) colors.primaryText else inactiveColor,
-                        modifier = Modifier.size(iconSize),
+                        modifier = Modifier.size(ratingIconSize),
                     )
                 }
             }
