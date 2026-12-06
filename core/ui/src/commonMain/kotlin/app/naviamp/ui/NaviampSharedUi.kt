@@ -1267,14 +1267,14 @@ fun NaviampMiniNowPlaying(
             NaviampCoverArt(nowPlaying.coverArtUrl, colors, 40.dp, 5.dp, mediaKind = if (nowPlaying.isLive) SharedMediaItemKind.RadioStation else SharedMediaItemKind.Track)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    nowPlaying.displaySubtitle().ifBlank { stringResource(Res.string.misc2_nothing_playing) },
+                    naviampMediaText(nowPlaying.displaySubtitle()).ifBlank { stringResource(Res.string.misc2_nothing_playing) },
                     color = colors.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp,
                 )
                 Text(
-                    nowPlaying.displayTitle().ifBlank { stringResource(Res.string.misc2_queue_is_empty) },
+                    naviampMediaText(nowPlaying.displayTitle()).ifBlank { stringResource(Res.string.misc2_queue_is_empty) },
                     color = colors.primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1283,6 +1283,7 @@ fun NaviampMiniNowPlaying(
                 )
             }
         }
+        NaviampPlaybackDirection { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MiniPlayerIconButton(
             colors = colors,
             enabled = nowPlaying.hasPrevious,
@@ -1312,5 +1313,6 @@ fun NaviampMiniNowPlaying(
             contentDescription = stringResource(Res.string.transport_next),
             onClick = { actions.playback(NowPlayingPlaybackAction.Next) },
         )
+        } }
     }
 }

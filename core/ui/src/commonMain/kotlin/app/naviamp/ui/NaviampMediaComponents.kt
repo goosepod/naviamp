@@ -204,7 +204,7 @@ fun TrackRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(titleSubtitleSpacing)) {
             Text(track.title, color = colors.primaryText, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (track.artistCredits.size > 1) {
+            if (track.artistCredits.size > 1) NaviampCreditsDirection(track.artistCredits.map { it.name }) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.horizontalScroll(rememberScrollState()),

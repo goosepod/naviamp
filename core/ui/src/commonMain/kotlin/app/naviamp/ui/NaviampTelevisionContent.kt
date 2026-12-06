@@ -1647,7 +1647,7 @@ internal fun TelevisionNowPlaying(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(
+            NaviampPlaybackDirection { Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
@@ -1681,7 +1681,7 @@ internal fun TelevisionNowPlaying(
                     Spacer(waveformModifier)
                 }
                 Text(televisionSecondsLabel(duration), color = colors.secondaryText, fontSize = 15.sp)
-            }
+            } }
             AnimatedVisibility(
                 visible = controlsVisible,
                 enter = fadeIn(
@@ -1709,7 +1709,7 @@ internal fun TelevisionNowPlaying(
                         .height(86.dp)
                         .padding(top = 16.dp),
                 ) {
-                    Row(
+                    NaviampPlaybackDirection { Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.align(Alignment.Center),
@@ -1754,7 +1754,7 @@ internal fun TelevisionNowPlaying(
                                 actions.playback(NowPlayingPlaybackAction.Next)
                             }
                         }
-                    }
+                    } }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,

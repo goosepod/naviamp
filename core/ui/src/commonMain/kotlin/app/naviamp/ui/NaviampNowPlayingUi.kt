@@ -1177,7 +1177,7 @@ private fun NowPlayingDetails(
                     }
             }
 
-            Row(
+            NaviampPlaybackDirection { Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -1248,7 +1248,7 @@ private fun NowPlayingDetails(
                     inactive = nowPlaying.repeatMode == NaviampRepeatMode.Off,
                     onClick = { actions.playback(NowPlayingPlaybackAction.CycleRepeatMode) },
                 )
-            }
+            } }
 
             if (volumeVisible) {
                 VolumeRow(
@@ -1900,7 +1900,7 @@ private fun NowPlayingProgressRow(
     var scrubberOverride by remember(nowPlaying.id) { mutableStateOf<Float?>(null) }
     val scrubberValue = scrubberOverride ?: structuralProgressFraction.toFloat()
 
-    Row(
+    NaviampPlaybackDirection { Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth(),
@@ -1960,7 +1960,7 @@ private fun NowPlayingProgressRow(
             fontSize = timeFontSize,
             modifier = Modifier.width(timeWidth),
         )
-    }
+    } }
 }
 
 @Composable
@@ -3861,7 +3861,7 @@ private fun NowPlayingArtistCreditsLine(
         return
     }
     val content: @Composable () -> Unit = {
-        Row(
+        NaviampCreditsDirection(credits.map { it.name }) { Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
         ) {
@@ -3878,7 +3878,7 @@ private fun NowPlayingArtistCreditsLine(
                     modifier = Modifier.clickable { onArtistSelected(credit) },
                 )
             }
-        }
+        } }
     }
 
     if (!marqueeEnabled) {
