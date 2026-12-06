@@ -827,7 +827,11 @@ private fun NowPlayingArtSurface(
     onVisualizerSwiped: (VisualizerCycleDirection) -> Unit,
 ) {
     val shape = RoundedCornerShape(resolvedMediaArtworkCornerRadius(SharedMediaItemKind.Track, size, cornerRadius))
-    val toggleModifier = Modifier.clickable(enabled = visualizerAvailable, onClick = onToggleVisualizer)
+    val toggleLabel = stringResource(Res.string.now_playing_toggle_visualizer)
+    val toggleModifier = if (visualizerAvailable) {
+        Modifier.clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggleVisualizer)
+            .semantics { contentDescription = toggleLabel }
+    } else Modifier
     var visualizerMenuExpanded by remember { mutableStateOf(false) }
 
     if (visualizerVisible && visualizerAvailable) {
