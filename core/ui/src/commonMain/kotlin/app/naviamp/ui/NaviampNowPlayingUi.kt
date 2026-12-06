@@ -3091,9 +3091,9 @@ fun AddToPlaylistDialog(
                                 ) {
                                     Icon(NaviampIcons.Playlist, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(17.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(playlist.name, color = colors.primaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(naviampMediaText(playlist.name), color = colors.primaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (playlist.displaySubtitle().isNotBlank()) {
-                                            Text(playlist.displaySubtitle(), color = colors.mutedText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(naviampMediaText(playlist.displaySubtitle()), color = colors.mutedText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -3289,7 +3289,7 @@ fun TrackPlaylistMembershipDialog(
                                     modifier = Modifier.size(28.dp),
                                 )
                                 Column(Modifier.weight(1f)) {
-                                    Text(row.playlist.name, color = colors.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(naviampMediaText(row.playlist.name), color = colors.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (row.ruleBased) {
                                         Text(stringResource(Res.string.playlist_membership_rule_based),
                                             color = colors.secondaryText, fontSize = 11.sp)
@@ -3562,8 +3562,8 @@ private fun NowPlayingItemList(
                 ) {
                     NaviampCoverArt(item.coverArtUrl, colors, artworkSize, 4.dp, mediaKind = item.mediaKind)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(item.title, color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.displaySubtitle(), color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(item.title), color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(item.displaySubtitle()), color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (item.displayMeta().isNotBlank()) {
                         Text(item.displayMeta(), color = colors.mutedText, fontSize = 10.sp)
@@ -3887,7 +3887,7 @@ private fun NowPlayingArtistCreditsLine(
                     Text("  •  ", color = colors.mutedText, fontSize = fontSize.sp)
                 }
                 Text(
-                    text = credit.name,
+                    text = naviampMediaText(credit.name),
                     color = colors.secondaryText,
                     fontSize = fontSize.sp,
                     maxLines = 1,

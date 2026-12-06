@@ -336,7 +336,7 @@ private fun PlaylistListRow(
                     )
                 }
                 Text(
-                    playlist.title,
+                    naviampMediaText(playlist.title),
                     color = colors.primaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -688,7 +688,7 @@ private fun PlaylistDetailContent(
                 )
             }
             Text(
-                detail.playlist.title,
+                naviampMediaText(detail.playlist.title),
                 color = colors.primaryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -943,7 +943,7 @@ private fun PlaylistBulkToolsDialog(
                 Text(stringResource(Res.string.playlists_merge_copy), color = colors.secondaryText, fontSize = 12.sp)
                 playlists.take(6).forEach { playlist ->
                     TextButton(onClick = { onAddToExisting(playlist) }) {
-                        Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(playlist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 TextButton(

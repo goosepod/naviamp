@@ -35,6 +35,20 @@ class NaviampPlaybackDirectionTest {
         assertEquals("", naviampMediaText("", LayoutDirection.Rtl))
     }
 
+    @Test fun listsAndGridsKeepTheReadingOrderOfLatinTitles() = runDesktopComposeUiTest(width = 412, height = 600) {
+        val item = SharedMediaItemUi("album", "9 Days", "Band!")
+        setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column {
+                    SharedMediaRow(item, NaviampColors.Dark, mediaKind = SharedMediaItemKind.Album)
+                    SharedMediaGridTile(item, SharedMediaItemKind.Album, NaviampColors.Dark, onClick = {})
+                }
+            }
+        }
+        assertEquals(2, onAllNodesWithText("⁨9 Days⁩", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(2, onAllNodesWithText("⁨Band!⁩", useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
     @Test fun theRightToLeftPlayerKeepsItsTimelineAndLatinCreditsLeftToRight() =
         runDesktopComposeUiTest(width = 412, height = 818) {
             setContent {

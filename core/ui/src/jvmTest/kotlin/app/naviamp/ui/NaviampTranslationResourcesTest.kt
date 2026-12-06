@@ -10,7 +10,7 @@ class NaviampTranslationResourcesTest {
     @Test
     fun maintainedTranslationsHaveMatchingKeysTypesAndFormatArguments() {
         val english = resources("values")
-        for (folder in listOf("values-es", "values-pt-rBR")) {
+        for (folder in listOf("values-ar", "values-es", "values-pt-rBR")) {
             val translation = resources(folder)
             assertEquals(english.keys, translation.keys, "Full catalog must include each resource: $folder")
             english.forEach { (key, source) ->

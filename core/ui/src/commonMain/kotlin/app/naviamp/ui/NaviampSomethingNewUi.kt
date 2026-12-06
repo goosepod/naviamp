@@ -101,8 +101,8 @@ private val SharedHomeCollectionItemUi.isSomethingNewStation: Boolean
 
 @Composable
 internal fun SharedHomeCollectionItemUi.displayTitle(): String =
-    if (isSomethingNewStation) stringResource(Res.string.something_new_title) else titleLabel?.resolve() ?: title
+    if (isSomethingNewStation) stringResource(Res.string.something_new_title) else titleLabel?.resolve() ?: mixBuilder?.displayTitle() ?: title
 
 @Composable
 internal fun SharedHomeCollectionItemUi.displaySubtitle(): String =
-    if (isSomethingNewStation) stringResource(Res.string.something_new_subtitle) else subtitleLabel?.resolve() ?: subtitle
+    if (isSomethingNewStation) stringResource(Res.string.something_new_subtitle) else subtitleLabel?.resolve() ?: mixBuilder?.displaySubtitle() ?: subtitle
