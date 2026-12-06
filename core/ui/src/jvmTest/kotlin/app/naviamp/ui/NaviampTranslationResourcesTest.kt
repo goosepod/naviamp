@@ -10,8 +10,10 @@ class NaviampTranslationResourcesTest {
     @Test
     fun maintainedTranslationsHaveMatchingKeysTypesAndFormatArguments() {
         val english = resources("values")
-        for (folder in listOf("values-ar", "values-es", "values-pt-rBR")) {
+        for (folder in File("src/commonMain/composeResources").list().orEmpty().filter { it.startsWith("values-") }.sorted()) {
             val translation = resources(folder)
+            // Compose resources show an escaped apostrophe with its backslash; write apostrophes plainly.
+            assertEquals(false, File("src/commonMain/composeResources/$folder/strings.xml").readText().contains("\\'"), "Escaped apostrophe in $folder")
             assertEquals(english.keys, translation.keys, "Full catalog must include each resource: $folder")
             english.forEach { (key, source) ->
                 val translated = translation.getValue(key)
