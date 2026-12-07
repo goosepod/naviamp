@@ -29,6 +29,7 @@ class NaviampChangelogTest {
         assertTrue(fixes.any { it.contains("new player every time Naviamp updates") })
         assertTrue(fixes.any { it.contains("restarts from 0:00") })
         assertTrue(fixes.any { it.contains("cover art offline") && it.contains("full player") })
+        assertTrue(fixes.any { it.contains("Offline Mode takes effect") && it.contains("skips tracks") })
         val upgrade = sections.getValue("Upgrade notes")
         assertTrue(upgrade.any { it.contains("42430") })
         assertTrue(upgrade.any { it.contains("one more player") })

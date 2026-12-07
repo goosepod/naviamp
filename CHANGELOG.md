@@ -44,6 +44,7 @@ Naviamp 2.13.0 rebuilds Naviamp Connect around one code or QR code that links yo
 - Seeking or resuming no longer restarts from 0:00 when Navidrome sends the original file, and the quality badge shows what actually played. (#776)
 - Navidrome no longer registers a new player every time Naviamp updates, and streams and library requests share one player. (#775)
 - Downloaded music shows its cover art offline in the full player and album headers instead of a blank placeholder. (eab8ba9)
+- Offline Mode takes effect as soon as you turn it on, plays only downloaded tracks, and skips tracks that aren't downloaded with a notice instead of stopping. (3fa8935, afc459f, d6e5327)
 - Home playlists no longer show stale artwork or "playlist not found" after a Navidrome upgrade. Fixed by @tamlok. (#676)
 - A Navidrome library with no album artists yet, such as during a first scan, shows an empty artist list instead of an error. (#777)
 - An album's Gapless or crossfade setting is kept when you start it with the album Play button. (#520)
