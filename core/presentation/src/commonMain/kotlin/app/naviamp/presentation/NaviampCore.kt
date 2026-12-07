@@ -238,6 +238,7 @@ class NaviampCore private constructor(
     fun close() {
         if (closed) return
         closed = true
+        app.naviamp.domain.network.OfflineSessionGate.offline = false
         closeCommands()
         try {
             providerSessionLifecycle.close()
@@ -742,6 +743,16 @@ class NaviampCore private constructor(
                 sessionPort = services.connection,
                 paused = { stateStore.state.value.shell.connectionSettings.connection.offline },
             )
+            // Offline, or with Offline Mode on before the saved session is restored, artwork and
+            // now-playing details come from the cache only instead of asking the server.
+            val sessionOffline: (NaviampCoreState) -> Boolean = { state ->
+                state.shell.connectionSettings.connection.offline || state.shell.cache.settings.offlineModeEnabled
+            }
+            app.naviamp.domain.network.OfflineSessionGate.offline = sessionOffline(stateStore.state.value)
+            scope.launch {
+                stateStore.state.map(sessionOffline).distinctUntilChanged()
+                    .collect { app.naviamp.domain.network.OfflineSessionGate.offline = it }
+            }
             var connectionRestore: kotlinx.coroutines.Job? = null
             val restoreLocalSession: (String, Boolean) -> Unit = { sourceId, reconcileDownloads ->
                 connectionRestore?.cancel()

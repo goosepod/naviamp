@@ -2282,6 +2282,54 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun offlineNowPlayingDetailsDoNotAskTheServerForTheAlbumOrSimilarTracks() = runTest {
+        val supported = FakeCoreMediaProvider(supportsSonicSimilarity = true)
+        var serverCalls = 0
+        val provider = object : MediaProvider by supported {
+            override suspend fun album(albumId: app.naviamp.domain.AlbumId): app.naviamp.domain.AlbumDetails {
+                serverCalls++
+                return supported.album(albumId)
+            }
+            override suspend fun sonicSimilarTrackMatches(trackId: TrackId, count: Int): List<app.naviamp.domain.provider.SonicSimilarTrack> {
+                serverCalls++
+                return supported.sonicSimilarTrackMatches(trackId, count)
+            }
+        }
+        val noAudio = object : PlaybackAudioAssetRepository {
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId) = null
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) = null
+            override suspend fun cachedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) = null
+        }
+        val noWaveforms = object : AudioWaveformStorageRepository {
+            override suspend fun cachedAudioWaveform(sourceId: String, trackId: TrackId, quality: StreamQuality, bucketCount: Int): AudioWaveform? = null
+            override suspend fun storeAudioWaveform(sourceId: String, trackId: TrackId, quality: StreamQuality, audioFilePath: String?, waveform: AudioWaveform) = waveform
+        }
+        var offline = true
+        val sidecars = NaviampCoreProviderNowPlayingSidecars(
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            waveformService = AudioWaveformService(
+                waveformRepository = noWaveforms,
+                audioAssets = noAudio,
+                analyzer = object : AudioWaveformAnalyzer {
+                    override suspend fun analyze(source: AudioWaveformAnalysisSource) = null
+                },
+            ),
+            playbackSettings = { PlaybackSettings(sonicSimilarityEnabled = true) },
+            audioCachingEnabled = { false },
+            offline = { offline },
+        )
+
+        sidecars.loadForTrack(supported.track)
+        assertEquals(0, serverCalls, "Offline, now-playing details stay off the server")
+        assertEquals(null, sidecars.snapshot().album)
+
+        offline = false
+        sidecars.loadForTrack(supported.track)
+        assertEquals(2, serverCalls, "Online, the album and similar tracks are loaded as before")
+        assertEquals(supported.album.id, sidecars.snapshot().album?.id)
+    }
+
+    @Test
     fun sharedSidecarLoaderPublishesTagsLyricsAndPersistentOffsets() = runTest {
         val provider = FakeCoreMediaProvider()
         val localAudio = PlaybackLocalAudio("/music/core.flac", "file:///music/core.flac")

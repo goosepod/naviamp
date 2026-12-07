@@ -125,4 +125,31 @@ class ObjectByteStoreServiceTest {
         assertContentEquals(byteArrayOf(20, 48), bytes)
         assertContentEquals(byteArrayOf(20, 48), store.objectBytes("cover-1?size=2048"))
     }
+
+    @Test
+    fun offlineArtworkComesFromTheCacheWithoutAskingTheServer() = runTest {
+        val store = InMemoryObjectByteStore()
+        var offline = true
+        val service = ObjectByteStoreService(store, fetchAllowed = { !offline })
+        var fetches = 0
+        store.writeObjectBytes("cover-1?size=512", byteArrayOf(5, 1, 2))
+
+        val otherSize = service.bytes(
+            key = "cover-1?size=2048",
+            equivalentKey = { false },
+            sameArtwork = { candidate -> candidate.substringBefore('?') == "cover-1" },
+            fetch = { fetches++; byteArrayOf(20, 48) },
+        )
+        val missing = kotlin.runCatching {
+            service.bytes("cover-2?size=512") { fetches++; byteArrayOf(9) }
+        }.exceptionOrNull()
+
+        assertContentEquals(byteArrayOf(5, 1, 2), otherSize)
+        assertEquals(true, missing is ArtworkFetchOfflineException)
+        assertEquals(0, fetches, "Offline, artwork never reaches the server")
+
+        offline = false
+        assertContentEquals(byteArrayOf(9), service.bytes("cover-2?size=512") { fetches++; byteArrayOf(9) })
+        assertEquals(1, fetches)
+    }
 }

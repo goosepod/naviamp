@@ -1236,6 +1236,8 @@ class NaviampCoreProviderNowPlayingSidecars(
     private val lyricsSidecarService: LyricsSidecarService? = null,
     private val lyricsOffsetController: LyricsOffsetController? = null,
     private val delegate: NaviampCoreMutableNowPlayingSidecars = NaviampCoreMutableNowPlayingSidecars(),
+    /** Offline, album details and similar tracks are not asked of the server. */
+    private val offline: () -> Boolean = { false },
 ) : NaviampCoreNowPlayingSidecarPort by delegate {
     private var loadGeneration = 0L
 
@@ -1252,7 +1254,7 @@ class NaviampCoreProviderNowPlayingSidecars(
         )
         val loaded = coroutineScope {
             val album = async {
-                previousAlbum ?: track.albumId?.let { albumId ->
+                previousAlbum ?: track.albumId?.takeUnless { offline() }?.let { albumId ->
                     runCatching { provider.album(albumId).album }.getOrNull()
                 }
             }
@@ -1268,7 +1270,8 @@ class NaviampCoreProviderNowPlayingSidecars(
                 }.getOrNull()
             }
             val related = async {
-                loadCoreRelatedTracks(provider, track, settings.effectiveSonicSimilarityEnabled())
+                if (offline()) LoadedRelatedTracks()
+                else loadCoreRelatedTracks(provider, track, settings.effectiveSonicSimilarityEnabled())
             }
             val waveformResult = waveform.await()
             val metadata = audioMetadataSidecarService?.metadataForTrack(

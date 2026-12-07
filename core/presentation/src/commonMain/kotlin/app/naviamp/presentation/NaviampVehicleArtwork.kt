@@ -37,7 +37,8 @@ internal class NaviampCoreVehicleArtworkSource(
         val provider = providers.current() ?: return null
         fun current() = product.value.vehicleSourceKey() == source && providers.isCurrent(provider)
         val url = reference.url ?: reference.coverArtId?.let { provider.coverArtUrl(it) }
-            ?: reference.artistId?.takeUnless { reference.cacheOnly }?.let {
+            ?: reference.artistId
+                ?.takeUnless { reference.cacheOnly || product.value.shell.connectionSettings.connection.offline }?.let {
                 val info = provider.artist(ArtistId(it)).info
                 info?.mediumImageUrl ?: info?.smallImageUrl ?: info?.largeImageUrl
             } ?: return null

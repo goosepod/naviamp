@@ -1,5 +1,6 @@
 package app.naviamp.domain.cache
 
+import app.naviamp.domain.network.OfflineSessionGate
 import app.naviamp.domain.provider.MediaProvider
 
 data class StoredObjectBytes(
@@ -20,9 +21,16 @@ interface ObjectByteStore {
     fun deleteObjectBytes(key: String)
 }
 
+/** The failure an artwork fetch reports while the session is offline ([OfflineSessionGate]). */
+class ArtworkFetchOfflineException : IllegalStateException("Artwork is not fetched while offline.")
+
 class ObjectByteStoreService(
     private val store: ObjectByteStore,
+    private val fetchAllowed: () -> Boolean = { !OfflineSessionGate.offline },
 ) {
+    private suspend fun allowedFetch(fetch: suspend () -> ByteArray): ByteArray =
+        if (fetchAllowed()) fetch() else throw ArtworkFetchOfflineException()
+
     suspend fun cachedBytes(key: String): ByteArray? =
         store.objectBytes(key)
 
@@ -31,7 +39,7 @@ class ObjectByteStoreService(
         fetch: suspend () -> ByteArray,
     ): ByteArray =
         store.objectBytes(key)
-            ?: fetch().also { bytes -> store.writeObjectBytes(key, bytes) }
+            ?: allowedFetch(fetch).also { bytes -> store.writeObjectBytes(key, bytes) }
 
     suspend fun bytes(
         key: String,
@@ -55,7 +63,7 @@ class ObjectByteStoreService(
             ?.let { legacyKey -> store.objectBytes(legacyKey) }
             ?.also { bytes -> store.writeObjectBytes(key, bytes) }
         ?: try {
-            fetch().also { bytes -> store.writeObjectBytes(key, bytes) }
+            allowedFetch(fetch).also { bytes -> store.writeObjectBytes(key, bytes) }
         } catch (failure: Exception) {
             if (failure is kotlin.coroutines.cancellation.CancellationException) throw failure
             store.objectKeys()
