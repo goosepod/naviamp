@@ -126,7 +126,8 @@ Ask on Discord before uninstalling: uninstalling erases local app data.
   music, with Stream Details, plus live song information and artwork when supplied by the stream.
 - **Downloads and offline listening.** Keep music on the device, choose storage and cache behavior,
   browse and play downloaded playlists without a connection, and start straight into offline
-  listening when the server is out of reach; Naviamp reconnects when it returns.
+  listening when the device has no network or Offline Mode is on; Naviamp reconnects when the network
+  returns.
 - **Serious playback controls.** ReplayGain, gapless playback, crossfade, sample-rate matching,
   configurable resampling quality, album playback defaults, album and playlist playback profiles,
   separate prefetch depths for Wi-Fi and mobile data, and native BASS playback
@@ -208,7 +209,7 @@ controls that the active server cannot fulfill.
 | Create and edit native smart playlists | Navidrome enhancement | Navidrome native API; includes nested rules, multiple sorts, limits, NSP JSON import, and preview against the synced library |
 | Stream original-quality audio | Yes | A directly supported source format, or server transcoding |
 | Stream at a selected transcoded quality | Yes | Server transcoding support |
-| Download originals or transcoded copies for offline listening | Yes | Download permission; transcoded downloads require server support |
+| Download originals or transcoded copies for offline listening | Yes | Download or stream permission; servers that turn off downloads can still save authorized streams; transcoded downloads require server support |
 | Favorite tracks, albums, and artists | Yes | Server favorite/star APIs |
 | Rate tracks from one to five stars | Yes | Server rating support |
 | Display plain, time-synced, and enhanced lyrics | Server-dependent | Legacy lyrics or the OpenSubsonic `songLyrics` extension; enhanced lyrics use version 2 |
