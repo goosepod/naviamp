@@ -726,6 +726,8 @@
     <string name="status_shuffle_needs_more">シャッフルするのに十分な後続トラックがありません。</string>
     <string name="status_no_previous_track">前のトラックはありません。</string>
     <string name="status_no_next_track">次のトラックはありません。</string>
+    <string name="status_skipped_tracks_not_downloaded">ダウンロードされていないトラックをスキップしています。</string>
+    <string name="status_no_downloaded_tracks_left">再生できるダウンロード済みのトラックが残っていません。</string>
     <string name="status_sleep_timer_stopped">スリープタイマーが再生を停止しました。</string>
     <string name="status_library_refreshed">ライブラリを更新しました。</string>
     <string name="status_cache_cleared">キャッシュを消去しました。</string>

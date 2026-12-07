@@ -140,7 +140,11 @@ class NaviampCorePlaybackEngineAdapterTest {
         offlineMode = true
         adapter.playQueueSelection(queue, 0)
         runCurrent()
-        assertTrue(states.last() is PlaybackState.Error, "A track that is not saved does not stream")
+        assertEquals(
+            PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded),
+            states.last(),
+            "A track that is not saved does not stream",
+        )
         adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
         runCurrent()
         assertEquals("file:///downloads/saved", engine.request?.url)

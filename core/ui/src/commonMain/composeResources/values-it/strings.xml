@@ -731,6 +731,8 @@
     <string name="status_shuffle_needs_more">Non ci sono abbastanza brani in arrivo da mescolare.</string>
     <string name="status_no_previous_track">Non c'è un brano precedente.</string>
     <string name="status_no_next_track">Non c'è un brano successivo.</string>
+    <string name="status_skipped_tracks_not_downloaded">I brani non scaricati vengono saltati.</string>
+    <string name="status_no_downloaded_tracks_left">Non restano brani scaricati da riprodurre.</string>
     <string name="status_sleep_timer_stopped">Il timer di spegnimento ha interrotto la riproduzione.</string>
     <string name="status_library_refreshed">Libreria aggiornata.</string>
     <string name="status_cache_cleared">Cache svuotata.</string>

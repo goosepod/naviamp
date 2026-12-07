@@ -735,6 +735,8 @@
     <string name="status_shuffle_needs_more">Недостатньо наступних треків для перемішування.</string>
     <string name="status_no_previous_track">Попереднього треку немає.</string>
     <string name="status_no_next_track">Наступного треку немає.</string>
+    <string name="status_skipped_tracks_not_downloaded">Пропуск треків, які не завантажено.</string>
+    <string name="status_no_downloaded_tracks_left">Не залишилося завантажених треків для відтворення.</string>
     <string name="status_sleep_timer_stopped">Таймер сну зупинив відтворення.</string>
     <string name="status_library_refreshed">Бібліотеку оновлено.</string>
     <string name="status_cache_cleared">Кеш очищено.</string>

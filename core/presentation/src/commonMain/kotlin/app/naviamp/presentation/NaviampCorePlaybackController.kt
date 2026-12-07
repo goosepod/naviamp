@@ -426,6 +426,7 @@ class NaviampCorePlaybackController(
                     }
                 }
                 presenter.publish(display)
+                trackNotDownloadedStateChanged(state)
             }
 
             override fun onProgressChanged(progress: PlaybackProgress) {
@@ -967,6 +968,30 @@ class NaviampCorePlaybackController(
     }
 
     private fun publishStatus(message: NaviampStatusMessage) = stateStore.publishStatus(message)
+
+    /** Tracks passed over in a row because they had no saved file; reset once something plays. */
+    private var tracksNotDownloadedSkipped = 0
+
+    /**
+     * Offline Mode and downloaded-only queues play saved files only. A track without one moves on to
+     * the next track instead of stopping, with one notice per run of skips, until the whole queue has
+     * been tried or there is no next track.
+     */
+    private fun trackNotDownloadedStateChanged(state: PlaybackState) {
+        if (state == PlaybackState.Playing) tracksNotDownloadedSkipped = 0
+        if (state !is PlaybackState.Error || state.message != app.naviamp.domain.playback.PlaybackTrackNotDownloaded) return
+        val command = queue.nextCommand()
+        tracksNotDownloadedSkipped += 1
+        if (command == PlaybackQueueNavigationCommand.None ||
+            tracksNotDownloadedSkipped >= playback.state.value.queue.tracks.size
+        ) {
+            tracksNotDownloadedSkipped = 0
+            publishStatus(NaviampStatusMessage.NoDownloadedTracksLeft)
+            return
+        }
+        if (tracksNotDownloadedSkipped == 1) publishStatus(NaviampStatusMessage.SkippedTracksNotDownloaded)
+        navigate(command)
+    }
 }
 
 internal fun playbackProfileDiagnosticRows(

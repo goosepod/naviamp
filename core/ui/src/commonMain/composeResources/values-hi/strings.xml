@@ -729,6 +729,8 @@
     <string name="status_shuffle_needs_more">शफ़ल करने के लिए पर्याप्त आगामी ट्रैक नहीं हैं।</string>
     <string name="status_no_previous_track">कोई पिछला ट्रैक नहीं है।</string>
     <string name="status_no_next_track">कोई अगला ट्रैक नहीं है।</string>
+    <string name="status_skipped_tracks_not_downloaded">जो ट्रैक डाउनलोड नहीं हैं, उन्हें छोड़ा जा रहा है।</string>
+    <string name="status_no_downloaded_tracks_left">चलाने के लिए कोई डाउनलोड किया गया ट्रैक नहीं बचा है।</string>
     <string name="status_sleep_timer_stopped">स्लीप टाइमर ने प्लेबैक रोक दिया।</string>
     <string name="status_library_refreshed">लाइब्रेरी रीफ़्रेश की गई।</string>
     <string name="status_cache_cleared">कैश साफ़ किया गया।</string>

@@ -1505,6 +1505,8 @@
     <string name="status_shuffle_needs_more">There are not enough upcoming tracks to shuffle.</string>
     <string name="status_no_previous_track">There is no previous track.</string>
     <string name="status_no_next_track">There is no next track.</string>
+    <string name="status_skipped_tracks_not_downloaded">Skipping tracks that are not downloaded.</string>
+    <string name="status_no_downloaded_tracks_left">No downloaded tracks are left to play.</string>
     <string name="status_sleep_timer_stopped">Sleep timer stopped playback.</string>
     <string name="status_library_refreshed">Library refreshed.</string>
     <string name="status_cache_cleared">Cache cleared.</string>

@@ -726,6 +726,8 @@
     <string name="status_shuffle_needs_more">即将播放的曲目不足，无法随机播放。</string>
     <string name="status_no_previous_track">没有上一首曲目。</string>
     <string name="status_no_next_track">没有下一首曲目。</string>
+    <string name="status_skipped_tracks_not_downloaded">正在跳过未下载的曲目。</string>
+    <string name="status_no_downloaded_tracks_left">没有可播放的已下载曲目了。</string>
     <string name="status_sleep_timer_stopped">睡眠定时器已停止播放。</string>
     <string name="status_library_refreshed">资料库已刷新。</string>
     <string name="status_cache_cleared">缓存已清除。</string>

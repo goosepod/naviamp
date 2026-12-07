@@ -726,6 +726,8 @@
     <string name="status_shuffle_needs_more">셔플할 다음 트랙이 충분하지 않습니다.</string>
     <string name="status_no_previous_track">이전 트랙이 없습니다.</string>
     <string name="status_no_next_track">다음 트랙이 없습니다.</string>
+    <string name="status_skipped_tracks_not_downloaded">다운로드되지 않은 트랙을 건너뜁니다.</string>
+    <string name="status_no_downloaded_tracks_left">재생할 다운로드된 트랙이 남아 있지 않습니다.</string>
     <string name="status_sleep_timer_stopped">수면 타이머가 재생을 멈췄습니다.</string>
     <string name="status_library_refreshed">라이브러리를 새로 고쳤습니다.</string>
     <string name="status_cache_cleared">캐시를 지웠습니다.</string>

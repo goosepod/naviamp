@@ -731,6 +731,8 @@
     <string name="status_shuffle_needs_more">Il n'y a pas assez de titres à venir pour mélanger.</string>
     <string name="status_no_previous_track">Il n'y a pas de titre précédent.</string>
     <string name="status_no_next_track">Il n'y a pas de titre suivant.</string>
+    <string name="status_skipped_tracks_not_downloaded">Les titres non téléchargés sont ignorés.</string>
+    <string name="status_no_downloaded_tracks_left">Il ne reste aucun titre téléchargé à lire.</string>
     <string name="status_sleep_timer_stopped">La minuterie de mise en veille a arrêté la lecture.</string>
     <string name="status_library_refreshed">Bibliothèque actualisée.</string>
     <string name="status_cache_cleared">Cache vidé.</string>

@@ -1451,6 +1451,8 @@
     <string name="status_shuffle_needs_more">Não há faixas seguintes suficientes para embaralhar.</string>
     <string name="status_no_previous_track">Não há faixa anterior.</string>
     <string name="status_no_next_track">Não há próxima faixa.</string>
+    <string name="status_skipped_tracks_not_downloaded">Pulando faixas que não foram baixadas.</string>
+    <string name="status_no_downloaded_tracks_left">Não há mais faixas baixadas para tocar.</string>
     <string name="status_sleep_timer_stopped">O timer de desligamento parou a reprodução.</string>
     <string name="status_library_refreshed">Biblioteca atualizada.</string>
     <string name="status_cache_cleared">Cache limpo.</string>

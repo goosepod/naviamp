@@ -438,7 +438,13 @@ class NaviampCorePlaybackEngineAdapter(
         authenticatedStreams?.clearCurrent()
         authenticatedStreams?.clearPrepared()
         engine.stop()
-        playbackState = PlaybackState.Error(failure.message.orEmpty())
+        playbackState = PlaybackState.Error(
+            if (failure is app.naviamp.domain.playback.DownloadedAudioUnavailableException) {
+                app.naviamp.domain.playback.PlaybackTrackNotDownloaded
+            } else {
+                failure.message.orEmpty()
+            },
+        )
         observer?.onStateChanged(playbackState)
     }
 

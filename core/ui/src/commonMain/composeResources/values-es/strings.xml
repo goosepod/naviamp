@@ -1449,6 +1449,8 @@
     <string name="status_shuffle_needs_more">No hay suficientes pistas próximas para mezclar.</string>
     <string name="status_no_previous_track">No hay una pista anterior.</string>
     <string name="status_no_next_track">No hay una pista siguiente.</string>
+    <string name="status_skipped_tracks_not_downloaded">Se omiten las pistas que no están descargadas.</string>
+    <string name="status_no_downloaded_tracks_left">No quedan pistas descargadas para reproducir.</string>
     <string name="status_sleep_timer_stopped">El temporizador detuvo la reproducción.</string>
     <string name="status_library_refreshed">Biblioteca actualizada.</string>
     <string name="status_cache_cleared">Caché borrada.</string>

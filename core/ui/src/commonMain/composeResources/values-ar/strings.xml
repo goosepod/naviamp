@@ -741,6 +741,8 @@
     <string name="status_shuffle_needs_more">لا توجد مقاطع قادمة كافية للخلط.</string>
     <string name="status_no_previous_track">لا يوجد مقطع سابق.</string>
     <string name="status_no_next_track">لا يوجد مقطع تالٍ.</string>
+    <string name="status_skipped_tracks_not_downloaded">يتم تخطي المقاطع غير المنزّلة.</string>
+    <string name="status_no_downloaded_tracks_left">لا توجد مقاطع منزّلة متبقية للتشغيل.</string>
     <string name="status_sleep_timer_stopped">أوقف مؤقت النوم التشغيل.</string>
     <string name="status_library_refreshed">تم تحديث المكتبة.</string>
     <string name="status_cache_cleared">تم مسح ذاكرة التخزين المؤقت.</string>

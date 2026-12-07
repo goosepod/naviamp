@@ -830,6 +830,8 @@
     <string name="status_shuffle_needs_more">Za mało nadchodzących utworów, aby je przetasować.</string>
     <string name="status_no_previous_track">Brak poprzedniego utworu.</string>
     <string name="status_no_next_track">Brak następnego utworu.</string>
+    <string name="status_skipped_tracks_not_downloaded">Pomijanie utworów, które nie zostały pobrane.</string>
+    <string name="status_no_downloaded_tracks_left">Nie zostały żadne pobrane utwory do odtworzenia.</string>
     <string name="status_sleep_timer_stopped">Wyłącznik czasowy zatrzymał odtwarzanie.</string>
     <string name="status_library_refreshed">Biblioteka odświeżona.</string>
     <string name="status_cache_cleared">Wyczyszczono pamięć podręczną.</string>
