@@ -31,6 +31,7 @@ class NaviampChangelogTest {
         assertTrue(fixes.any { it.contains("cover art offline") && it.contains("full player") })
         assertTrue(fixes.any { it.contains("Offline Mode takes effect") && it.contains("skips tracks") })
         assertTrue(fixes.any { it.contains("playlists, cover art, and track details no longer try to reach your server") })
+        assertTrue(fixes.any { it.contains("playlist changes ask you to reconnect") })
         val upgrade = sections.getValue("Upgrade notes")
         assertTrue(upgrade.any { it.contains("42430") })
         assertTrue(upgrade.any { it.contains("one more player") })
