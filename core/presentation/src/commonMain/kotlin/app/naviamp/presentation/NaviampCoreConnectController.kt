@@ -2036,9 +2036,19 @@ class NaviampCoreConnectController(
                 if (attempt is NaviampConnectPairingRuntimeResult.Paired) {
                     break
                 }
+                // Only an unreachable address moves on; a device that answered has decided.
+                if (attempt is NaviampConnectPairingRuntimeResult.Failed &&
+                    attempt.stage != app.naviamp.app.NaviampConnectPairingFailureStage.TransportConnect
+                ) break
             }
             code.fill('\u0000')
             activeManualPairingConnection = null
+            (result as? NaviampConnectPairingRuntimeResult.Failed)?.let { failed ->
+                // A code that never reached the device was not wrong: report the device as unreachable.
+                if (failed.stage == app.naviamp.app.NaviampConnectPairingFailureStage.TransportConnect) {
+                    result = NaviampConnectPairingRuntimeResult.Failed(NaviampConnectErrorCode.TargetUnavailable, failed.stage)
+                }
+            }
             if (manualEndpoint != null && result is NaviampConnectPairingRuntimeResult.Paired) {
                 selectedTarget = result.trust.toManualTarget(manualEndpoint, result.session.protocolVersion, services.nowEpochMillis())
             }
