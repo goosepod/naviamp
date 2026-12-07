@@ -43,6 +43,7 @@ Naviamp 2.13.0 rebuilds Naviamp Connect around one code or QR code that links yo
 - Sleep timers stop playback again when they end, for timed, end-of-track, end-of-album and end-of-queue timers. Reported by @mgonzalezm. (#709)
 - Seeking or resuming no longer restarts from 0:00 when Navidrome sends the original file, and the quality badge shows what actually played. (#776)
 - Navidrome no longer registers a new player every time Naviamp updates, and streams and library requests share one player. (#775)
+- Downloaded music shows its cover art offline in the full player and album headers instead of a blank placeholder. (eab8ba9)
 - Home playlists no longer show stale artwork or "playlist not found" after a Navidrome upgrade. Fixed by @tamlok. (#676)
 - A Navidrome library with no album artists yet, such as during a first scan, shows an empty artist list instead of an error. (#777)
 - An album's Gapless or crossfade setting is kept when you start it with the album Play button. (#520)

@@ -28,6 +28,7 @@ class NaviampChangelogTest {
         assertTrue(fixes[0].contains("Sleep timers stop playback"))
         assertTrue(fixes.any { it.contains("new player every time Naviamp updates") })
         assertTrue(fixes.any { it.contains("restarts from 0:00") })
+        assertTrue(fixes.any { it.contains("cover art offline") && it.contains("full player") })
         val upgrade = sections.getValue("Upgrade notes")
         assertTrue(upgrade.any { it.contains("42430") })
         assertTrue(upgrade.any { it.contains("one more player") })

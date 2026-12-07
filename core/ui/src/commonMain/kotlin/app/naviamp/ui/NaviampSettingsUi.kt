@@ -2991,6 +2991,7 @@ private val DefaultNaviampChangelog = listOf(
             "Sleep timers stop playback again when they end.",
             "Seeking no longer restarts from 0:00 when Navidrome sends the original file.",
             "Navidrome no longer registers a new player every time Naviamp updates.",
+            "Downloaded music shows its cover art offline in the full player and album headers instead of a blank placeholder.",
             "Home playlists no longer show stale artwork or “playlist not found” after a Navidrome upgrade.",
             "A Navidrome library with no album artists yet shows an empty artist list instead of an error.",
             "Album Gapless and crossfade settings are kept when you start an album with its Play button, and changing them during playback no longer leaves a gap.",
