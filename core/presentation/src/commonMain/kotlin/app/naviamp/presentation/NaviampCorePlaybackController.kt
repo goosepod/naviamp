@@ -947,6 +947,11 @@ class NaviampCorePlaybackController(
             PlaybackQueueNavigationCommand.None,
             -> null
         }
+        when (command) {
+            PlaybackQueueNavigationCommand.Previous -> skippingBackward = true
+            PlaybackQueueNavigationCommand.Next, is PlaybackQueueNavigationCommand.JumpTo -> skippingBackward = false
+            PlaybackQueueNavigationCommand.RestartCurrent, PlaybackQueueNavigationCommand.None -> Unit
+        }
         selection?.applyToLivePlayback()
         if (command != PlaybackQueueNavigationCommand.None) {
             if (automatic) effects.applyAutomaticNavigation(command) else effects.applyNavigation(command)
@@ -975,24 +980,48 @@ class NaviampCorePlaybackController(
     /** Tracks passed over in a row because they had no saved file; reset once something plays. */
     private var tracksNotDownloadedSkipped = 0
 
+    /** The last move was Previous, so a track without a saved file is passed over toward the start. */
+    private var skippingBackward = false
+
+    /** The skip notice was shown for the current run of skips, which may turn around once. */
+    private var skipNoticeShown = false
+
     /**
      * Offline Mode and downloaded-only queues play saved files only. A track without one moves on to
      * the next track instead of stopping, with one notice per run of skips, until the whole queue has
-     * been tried or there is no next track.
+     * been tried or there is no next track. After Previous it moves on in that direction instead; when
+     * no earlier track is left it turns around once and goes forward.
      */
     private fun trackNotDownloadedStateChanged(state: PlaybackState) {
-        if (state == PlaybackState.Playing) tracksNotDownloadedSkipped = 0
+        if (state == PlaybackState.Playing) {
+            tracksNotDownloadedSkipped = 0
+            skippingBackward = false
+            skipNoticeShown = false
+        }
         if (state !is PlaybackState.Error || state.message != app.naviamp.domain.playback.PlaybackTrackNotDownloaded) return
-        val command = queue.nextCommand()
+        var command = if (skippingBackward) {
+            queue.previousCommand(app.naviamp.domain.settings.PreviousButtonBehavior.AlwaysPrevious)
+        } else {
+            queue.nextCommand()
+        }
+        if (skippingBackward && command == PlaybackQueueNavigationCommand.None) {
+            // Nothing earlier is downloaded: turn around and look forward from here instead.
+            skippingBackward = false
+            tracksNotDownloadedSkipped = 0
+            command = queue.nextCommand()
+        }
         tracksNotDownloadedSkipped += 1
         if (command == PlaybackQueueNavigationCommand.None ||
             tracksNotDownloadedSkipped >= playback.state.value.queue.tracks.size
         ) {
             tracksNotDownloadedSkipped = 0
+            skippingBackward = false
+            skipNoticeShown = false
             publishStatus(NaviampStatusMessage.NoDownloadedTracksLeft)
             return
         }
-        if (tracksNotDownloadedSkipped == 1) publishStatus(NaviampStatusMessage.SkippedTracksNotDownloaded)
+        if (!skipNoticeShown) publishStatus(NaviampStatusMessage.SkippedTracksNotDownloaded)
+        skipNoticeShown = true
         navigate(command)
     }
 }
