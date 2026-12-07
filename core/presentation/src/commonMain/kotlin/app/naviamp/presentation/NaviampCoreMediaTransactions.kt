@@ -479,7 +479,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun addToPlaylist(tracks: List<Track>, choice: NaviampPlaylistChoiceUi) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         runCatching { provider.addTracksToPlaylist(choice.id, tracks.map(Track::id)) }
             .onSuccess {
                 downloads.playlistTracksChanged(choice.id)
@@ -489,7 +489,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun createPlaylist(tracks: List<Track>, requestedName: String) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         val name = requestedName.trim()
         if (name.isEmpty()) return publish(NaviampStatusMessage.PlaylistNameBlank)
         runCatching { provider.createPlaylist(name, tracks.map(Track::id)) }
@@ -764,7 +764,11 @@ class NaviampCoreMediaTransactions(
         if (it == null) publish(NaviampStatusMessage.ConnectionRequired)
     }
 
-    private fun connectionOffline(): Boolean = stateStore.state.value.shell.connectionSettings.connection.offline
+    private fun connectionOffline(): Boolean = stateStore.connectionOffline()
+
+    /** Playlist changes are made on the server: while offline, say so instead of calling it. */
+    private fun playlistEditProviderOrPublish(): app.naviamp.domain.provider.MediaProvider? =
+        if (connectionOffline()) null.also { publish(NaviampStatusMessage.ConnectionRequired) } else providerOrPublish()
 
     /** Radio and mixes are built by the server: while offline, say so instead of calling it. */
     private fun radioProviderOrPublish(): app.naviamp.domain.provider.MediaProvider? {

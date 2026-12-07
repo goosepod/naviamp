@@ -3210,7 +3210,7 @@ fun TrackPlaylistMembershipDialog(
                     when {
                         busy -> Text(stringResource(Res.string.playlist_membership_saving))
                         membership.creationFailed -> Text(stringResource(Res.string.playlist_membership_create_failed))
-                        membership.unavailable -> Text(stringResource(Res.string.playlist_membership_unavailable))
+                        membership.unavailable -> Text(stringResource(membership.unavailableMessage()))
                     }
                 }
             },
@@ -3249,7 +3249,7 @@ fun TrackPlaylistMembershipDialog(
                     membership.loading -> Text(stringResource(Res.string.playlist_membership_loading), color = colors.secondaryText)
                     membership.saving -> Text(stringResource(Res.string.playlist_membership_saving), color = colors.secondaryText)
                     membership.loadingFailed -> Text(stringResource(Res.string.playlist_membership_load_failed), color = colors.secondaryText)
-                    membership.unavailable -> Text(stringResource(Res.string.playlist_membership_unavailable), color = colors.secondaryText)
+                    membership.unavailable -> Text(stringResource(membership.unavailableMessage()), color = colors.secondaryText)
                     membership.saved -> Text(stringResource(Res.string.playlist_membership_saved), color = colors.secondaryText)
                     membership.rows.isEmpty() -> Text(stringResource(Res.string.playlist_membership_empty), color = colors.secondaryText)
                 }
@@ -3961,3 +3961,7 @@ private fun secondsLabel(seconds: Double?): String {
     val remainder = total % 60
     return "$minutes:${remainder.toString().padStart(2, '0')}"
 }
+
+/** Offline, the membership editor asks the user to reconnect rather than calling the source unsupported. */
+internal fun NaviampTrackPlaylistMembershipUi.unavailableMessage() =
+    if (offline) Res.string.offline_playlist_action_unavailable else Res.string.playlist_membership_unavailable

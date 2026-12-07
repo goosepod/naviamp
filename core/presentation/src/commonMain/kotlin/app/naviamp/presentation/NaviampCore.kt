@@ -643,6 +643,7 @@ class NaviampCore private constructor(
                 onPlaylistChanged = downloads::playlistTracksChanged,
                 onContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
+                offline = stateStore::connectionOffline,
             )
             val nowPlaying = NaviampCoreNowPlayingMediaController(
                 stateStore,

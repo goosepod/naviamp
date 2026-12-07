@@ -809,7 +809,8 @@ class NaviampCorePlaybackController(
 
     private suspend fun saveQueue(requestedName: String?) {
         val provider = providerSource.current()
-        if (provider == null) {
+        // Saving the queue creates a playlist on the server: while offline, say so instead of calling it.
+        if (provider == null || stateStore.connectionOffline()) {
             publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired)
             return
         }

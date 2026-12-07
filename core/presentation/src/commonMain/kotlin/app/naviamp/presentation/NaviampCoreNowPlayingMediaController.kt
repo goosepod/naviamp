@@ -59,6 +59,7 @@ class NaviampCoreNowPlayingMediaController(
         onPlaylistChanged = downloads::playlistTracksChanged,
         onContentsReconciled = onPlaylistContentsReconciled,
         onPlaylistCreated = onPlaylistCreated,
+        offline = stateStore::connectionOffline,
     )
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
@@ -302,7 +303,7 @@ class NaviampCoreNowPlayingMediaController(
     }
 
     private suspend fun addToPlaylist(track: Track, playlistId: String?) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         if (playlistId.isNullOrBlank()) {
             publishPlaylistStatus(NaviampStatusMessage.ChoosePlaylist)
             return
@@ -316,7 +317,7 @@ class NaviampCoreNowPlayingMediaController(
     }
 
     private suspend fun createPlaylist(track: Track, requestedName: String?) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         val name = requestedName?.trim().orEmpty()
         if (name.isEmpty()) {
             publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank)
@@ -425,6 +426,11 @@ class NaviampCoreNowPlayingMediaController(
     private fun providerOrPublish() = providerSource.current().also {
         if (it == null) publishStatus(NaviampStatusMessage.ConnectionRequired)
     }
+
+    /** Playlist changes are made on the server: while offline, say so instead of calling it. */
+    private fun playlistEditProviderOrPublish() =
+        if (stateStore.connectionOffline()) null.also { publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired) }
+        else providerOrPublish()
 
     private fun staleTrack() = publishStatus(NaviampStatusMessage.TrackUnavailable)
 
