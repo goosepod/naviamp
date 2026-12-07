@@ -21,7 +21,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
@@ -33,6 +35,8 @@ class NaviampCoreProviderSessionLifecycle(
     private val sessionPort: NaviampCoreProviderSessionPort,
     private val refreshIntervalMillis: Long = ProviderSessionRefreshIntervalMillis,
     private val waitForNextRefresh: suspend (Long) -> Unit = { delay(it) },
+    /** Offline (Offline Mode or an unreachable server) renews nothing; reconnecting refreshes the session. */
+    private val paused: () -> Boolean = { false },
 ) {
     private var maintenanceJob: Job? = null
 
@@ -52,7 +56,7 @@ class NaviampCoreProviderSessionLifecycle(
     suspend fun maintainWhileMounted() {
         while (currentCoroutineContext().isActive) {
             waitForNextRefresh(refreshIntervalMillis)
-            refreshNow()
+            if (!paused()) refreshNow()
         }
     }
 }
@@ -89,6 +93,8 @@ class NaviampCoreConnectionController(
     private val offlineModeEnabled: () -> Boolean = { false },
     /** A background reconnect from offline refreshes content but must not restart or replace playback. */
     private val onReconnected: (String) -> Unit = {},
+    /** Offline Mode turned on in a connected session: show offline content, but keep what is playing. */
+    private val onOfflineModeEntered: (String) -> Unit = {},
     private val recoveryScope: CoroutineScope? = null,
     private val reconnectSchedule: NaviampCoreReconnectSchedule = NaviampCoreReconnectSchedule(),
     /** Recent connection attempts and what started them, for diagnostics. */
@@ -250,6 +256,26 @@ class NaviampCoreConnectionController(
         val runtime = connection.state.value
         val sourceId = runtime.sourceId
         if (runtime.offline && sourceId != null && recovery?.isActive != true) startRecovery(sourceId)
+        // Turning Offline Mode off needs no watch: the recovery loop retries once it is off.
+        scope.launch {
+            stateStore.state.map { offlineModeEnabled() }.distinctUntilChanged().collect { enabled ->
+                if (enabled) enterOfflineMode()
+            }
+        }
+    }
+
+    /**
+     * Offline Mode takes effect at once, not at the next launch: a connected session goes offline
+     * as a launch with it on would, keeping playback, and recovers when the user turns it off.
+     */
+    private fun enterOfflineMode() {
+        val runtime = connection.state.value
+        val sourceId = runtime.sourceId ?: return
+        if (runtime.phase != NaviampConnectionPhase.Connected) return
+        connection.offline(sourceId = sourceId, status = NaviampConnectionStatus.Offline)
+        publishConnection()
+        onOfflineModeEntered(sourceId)
+        startRecovery(sourceId)
     }
 
     private suspend fun recover(sourceId: String) {

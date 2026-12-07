@@ -1521,6 +1521,85 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun offlineModeTurnedOnInAConnectedSessionGoesOfflineAtOnceAndBackOnlineWhenTurnedOff() =
+        kotlinx.coroutines.test.runTest {
+            var holder: ConnectionFixture? = null
+            var offlineRestores = 0
+            val entered = mutableListOf<String>()
+            val reconnected = mutableListOf<String>()
+            val fixture = fixture(
+                network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+                offlineModeEnabled = { holder?.store?.state?.value?.shell?.cache?.settings?.offlineModeEnabled == true },
+                onOfflineRestored = { offlineRestores++ },
+                onOfflineModeEntered = { entered += it },
+                onReconnected = { reconnected += it },
+            ).also { holder = it }
+            fun setOfflineMode(enabled: Boolean) = fixture.store.updateShell { shell -> shell.copy(cache = shell.cache.copy(
+                settings = shell.cache.settings.copy(offlineModeEnabled = enabled))) }
+            fixture.controller.restoreInitialConnection()
+            fixture.controller.startRecovery(backgroundScope)
+            runCurrent()
+            assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
+            assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+
+            setOfflineMode(true)
+            runCurrent()
+            val offline = fixture.store.state.value.shell.connectionSettings.connection
+            assertTrue(offline.offline, "Offline Mode takes effect without a relaunch")
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Offline, offline.status)
+            assertEquals(listOf("source-1"), entered)
+            assertEquals(0, offlineRestores, "What is playing is kept, not replaced by the saved session")
+            advanceTimeBy(30 * 60_000L); runCurrent()
+            assertEquals(1, fixture.port.connectRequests.size, "No attempts while Offline Mode is on")
+
+            setOfflineMode(false)
+            val schedule = NaviampCoreReconnectSchedule()
+            advanceTimeBy(schedule.networkPollMillis + schedule.backoffMillis.first() + 1); runCurrent()
+            assertEquals(2, fixture.port.connectRequests.size, "Turning Offline Mode off reconnects")
+            assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+            assertEquals(listOf("source-1"), reconnected)
+            assertEquals(listOf("source-1"), entered, "Turning it off does not re-enter offline")
+        }
+
+    @Test
+    fun offlineModeTurnedOnWhileAlreadyOfflineChangesNothing() = kotlinx.coroutines.test.runTest {
+        var holder: ConnectionFixture? = null
+        val entered = mutableListOf<String>()
+        val fixture = fixture(
+            network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+            connectFailure = IllegalStateException("Failed to connect to server"),
+            offlineModeEnabled = { holder?.store?.state?.value?.shell?.cache?.settings?.offlineModeEnabled == true },
+            onOfflineModeEntered = { entered += it },
+        ).also { holder = it }
+        fixture.controller.restoreInitialConnection()
+        fixture.controller.startRecovery(backgroundScope)
+        runCurrent()
+        fixture.store.updateShell { shell -> shell.copy(cache = shell.cache.copy(
+            settings = shell.cache.settings.copy(offlineModeEnabled = true))) }
+        runCurrent()
+        assertTrue(entered.isEmpty())
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+    }
+
+    @Test
+    fun providerSessionRenewalPausesWhileOffline() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        var offline = true
+        val lifecycle = NaviampCoreProviderSessionLifecycle(
+            sessionPort = fixture.port,
+            refreshIntervalMillis = 100L,
+            paused = { offline },
+        )
+        val scheduled = launch { lifecycle.maintainWhileMounted() }
+        advanceTimeBy(350L); runCurrent()
+        assertEquals(0, fixture.port.refreshCalls, "Offline reaches no server, renewal included")
+        offline = false
+        advanceTimeBy(100L); runCurrent()
+        assertEquals(1, fixture.port.refreshCalls)
+        scheduled.cancelAndJoin()
+    }
+
+    @Test
     fun aReachableServerStillStartsStraightOnlineWithNoBackgroundRetries() = kotlinx.coroutines.test.runTest {
         var connected = 0
         val fixture = fixture(
@@ -1949,6 +2028,7 @@ class NaviampCoreConnectionControllerTest {
         offlineModeEnabled: () -> Boolean = { false },
         onReconnected: (String) -> Unit = {},
         recoveryScope: kotlinx.coroutines.CoroutineScope? = null,
+        onOfflineModeEntered: (String) -> Unit = {},
     ): ConnectionFixture {
         val inventory = NaviampCoreConnectionInventory(
             connections = savedRecords.takeIf { hasSavedConnection }.orEmpty(),
@@ -1982,6 +2062,7 @@ class NaviampCoreConnectionControllerTest {
                 }.takeIf { network() != null },
                 offlineModeEnabled = offlineModeEnabled,
                 onReconnected = onReconnected,
+                onOfflineModeEntered = onOfflineModeEntered,
                 recoveryScope = recoveryScope,
             ),
         )

@@ -739,6 +739,7 @@ class NaviampCore private constructor(
             val noticeLifetimes = NaviampCoreNoticeLifetimeController(scope, stateStore).also { it.start() }
             val providerSessionLifecycle = NaviampCoreProviderSessionLifecycle(
                 sessionPort = services.connection,
+                paused = { stateStore.state.value.shell.connectionSettings.connection.offline },
             )
             var connectionRestore: kotlinx.coroutines.Job? = null
             val restoreLocalSession: (String, Boolean) -> Unit = { sourceId, reconcileDownloads ->
@@ -838,6 +839,13 @@ class NaviampCore private constructor(
                 offlineModeEnabled = { stateStore.state.value.shell.cache.settings.offlineModeEnabled },
                 // Refresh what offline hid (library, playlists, Home, Keep downloaded) and keep playing.
                 onReconnected = { sourceId -> refreshConnectedSource(sourceId, false, false) },
+                onOfflineModeEntered = {
+                    scope.launch { downloads.refresh(reconcile = false) }
+                    scope.launch { home.refreshAfterConnection() }
+                    scope.launch { catalog.refreshAfterConnection() }
+                    scope.launch { playlistBrowse.refreshAfterConnection() }
+                    scope.launch { radio.refreshAfterConnection() }
+                },
             )
             if (initialState.connectionInventory.currentSourceId != null) {
                 scope.launch { providerSessionLifecycle.refreshNow() }
