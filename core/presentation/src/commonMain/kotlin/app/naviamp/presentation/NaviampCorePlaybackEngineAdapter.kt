@@ -155,6 +155,12 @@ class NaviampCorePlaybackEngineAdapter(
     private var queue = PlaybackQueue()
     private var downloadedOnly = false
     override val downloadedOnlyQueue: Boolean get() = downloadedOnly
+
+    /**
+     * Saved files only: a downloaded-only queue, or Offline Mode ("Only use downloaded tracks while
+     * Offline Mode is enabled"). Read per resolution so turning it on applies to the next track.
+     */
+    private fun downloadsOnly(): Boolean = downloadedOnly || cacheSettings().offlineModeEnabled
     private var repeatMode = RepeatMode.Off
     private var resolutionJob: Job? = null
     private var unstreamableRecoveryJob: Job? = null
@@ -461,7 +467,7 @@ class NaviampCorePlaybackEngineAdapter(
             preparedNextInvalidation?.join()
             if (requestGeneration != generation) return@launch
             val provider = providerSource.current()
-            val externalStreamUrl = externalStreamUrls[track.id].takeUnless { downloadedOnly }
+            val externalStreamUrl = externalStreamUrls[track.id].takeUnless { downloadsOnly() }
             val playbackSettings = effectivePlaybackSettingsForTrack(queue.currentIndex)
             val transitionSettings = effectivePlaybackSettingsForTransition()
             applyProfileEngineSettings(playbackSettings, transitionSettings)
@@ -493,7 +499,7 @@ class NaviampCorePlaybackEngineAdapter(
                     audioCachingEnabled = cacheSettings().audioCachingEnabled,
                     audioAssets = audioAssets,
                     downloadedTrackPlayback = playbackSettings.downloadedTrackPlayback,
-                    downloadedOnly = downloadedOnly,
+                    downloadedOnly = downloadsOnly(),
                     allowMismatchedCachedAudio = playbackSettings.allowMismatchedCachedAudioForNetwork(mobileData),
                     startPositionSeconds = startPositionSeconds,
                 ).withExpectedOriginalFile(provider?.sendsOriginalFile(track, quality) == true)
@@ -627,7 +633,7 @@ class NaviampCorePlaybackEngineAdapter(
                         if (
                             state is PlaybackState.Error &&
                             state.reason == PlaybackFailureReason.UnsupportedFormat &&
-                            !downloadedOnly &&
+                            !downloadsOnly() &&
                             recoveryQuality == null &&
                             externalStreamUrl == null &&
                             provider?.capabilities?.supportsStreamingTranscode == true
@@ -751,7 +757,7 @@ class NaviampCorePlaybackEngineAdapter(
         quality: app.naviamp.domain.StreamQuality,
         requestGeneration: Long,
     ) {
-        if (downloadedOnly) return
+        if (downloadsOnly()) return
         val activePrefetchGeneration = ++prefetchGeneration
         prefetchJob?.cancel()
         prefetchJob = null
@@ -887,7 +893,7 @@ class NaviampCorePlaybackEngineAdapter(
             audioCachingEnabled = cacheSettings().audioCachingEnabled,
             audioAssets = audioAssets,
             downloadedTrackPlayback = playbackSettings.downloadedTrackPlayback,
-            downloadedOnly = downloadedOnly,
+            downloadedOnly = downloadsOnly(),
             allowMismatchedCachedAudio = playbackSettings.allowMismatchedCachedAudioForNetwork(mobileData),
         ).withExpectedOriginalFile(provider.sendsOriginalFile(next, nextQuality))
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }

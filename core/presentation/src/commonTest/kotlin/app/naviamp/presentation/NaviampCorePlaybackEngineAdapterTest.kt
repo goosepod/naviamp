@@ -111,6 +111,44 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(1, provider.streamRequests.size)
     }
 
+    @Test fun offlineModePlaysOnlySavedFilesEvenFromAnOrdinaryQueueAndAppliesWithoutANewSelection() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val saved = provider.track.copy(id = TrackId("saved"))
+        val notSaved = provider.track.copy(id = TrackId("not-saved"))
+        val engine = RecordingPlaybackEngine()
+        val states = mutableListOf<PlaybackState>()
+        var offlineMode = false
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { provider },
+            { PlaybackSettings(downloadedTrackPlayback = DownloadedTrackPlayback.PreferServer, gaplessEnabled = true) },
+            activeSourceId = { "source" }, audioAssets = localAssets(setOf(saved.id.value)),
+            cacheSettings = { CacheSettings(audioCachingEnabled = false, offlineModeEnabled = offlineMode,
+                unmeteredAudioPrefetchDepth = 4, meteredAudioPrefetchDepth = 4) },
+            cacheAudio = { _, _, _, _ -> if (offlineMode) error("Offline Mode started network prefetch") else null })
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onProgressChanged(progress: PlaybackProgress) = Unit
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+            override fun onSourceChanged(source: PlaybackSource, quality: StreamQuality?) = Unit
+        })
+        val queue = PlaybackQueue(listOf(notSaved, saved), 0)
+        adapter.playQueueSelection(queue, 0)
+        runCurrent()
+        assertEquals("https://example.test/not-saved", engine.request?.url, "Online, the server streams it")
+        val streamed = provider.streamRequests.size
+
+        // Turned on mid-session: the ordinary queue now plays only what is saved.
+        offlineMode = true
+        adapter.playQueueSelection(queue, 0)
+        runCurrent()
+        assertTrue(states.last() is PlaybackState.Error, "A track that is not saved does not stream")
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+        assertEquals("file:///downloads/saved", engine.request?.url)
+        assertEquals(PlaybackSource.DownloadedFile, adapter.playbackSource)
+        assertEquals(streamed, provider.streamRequests.size, "No server request while Offline Mode is on")
+        assertFalse(adapter.downloadedOnlyQueue, "The queue itself is unchanged; turning it off streams again")
+    }
+
     @Test fun downloadedOnlyMissingFileAndUnsupportedCodecNeverRequestServerFallbackOrTranscoding() = runTest {
         val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
         val missing = provider.track.copy(id = TrackId("missing"))
