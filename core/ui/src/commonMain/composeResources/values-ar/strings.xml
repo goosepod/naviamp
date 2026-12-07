@@ -1366,6 +1366,8 @@
     <string name="playlists_status_disconnected">اتصل بـ Navidrome لتحميل قوائم التشغيل.</string>
     <string name="playlists_status_load_failed">تعذّر تحميل قوائم التشغيل.</string>
     <string name="playlist_status_disconnected">اتصل بـ Navidrome لتحميل قائمة تشغيل.</string>
+    <string name="playlists_status_none_downloaded_offline">لا توجد قوائم تشغيل منزّلة. نزّل قائمة تشغيل لتشغيلها دون اتصال.</string>
+    <string name="playlist_status_not_downloaded_offline">قائمة التشغيل هذه غير منزّلة. أعد الاتصال لفتحها.</string>
     <string name="playlist_status_load_failed">فشل تحميل قائمة التشغيل.</string>
     <string name="playlist_status_download_starting">جارٍ بدء تنزيل %1$s...</string>
     <string name="playlist_status_download_started">بدأ التنزيل.</string>

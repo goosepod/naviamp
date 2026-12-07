@@ -229,6 +229,31 @@ class NaviampCoreStandardMixControllerTest {
     }
 
     @Test
+    fun offlineBuildersSayTheyNeedTheServerWithoutAskingIt() = runTest {
+        var genreCalls = 0
+        val fixture = fixture(genreService = GenreMixBuilderService { genreCalls++; listOf(Genre("Rock")) })
+        fixture.store.updateShell { shell ->
+            shell.copy(connectionSettings = shell.connectionSettings.copy(
+                connection = shell.connectionSettings.connection.copy(offline = true)))
+        }
+
+        fixture.controller.initializeArtist()
+        fixture.controller.initializeAlbum()
+        fixture.controller.initializeGenre()
+        fixture.controller.execute(NaviampCoreCommand.MixBuilder.Artist(NaviampCoreCommand.ArtistAction.Search))
+        fixture.controller.execute(NaviampCoreCommand.MixBuilder.Genre(NaviampCoreCommand.GenreAction.Search))
+
+        val shell = fixture.store.state.value.shell
+        val offline = app.naviamp.ui.NaviampMixStatus.ServerRequiredOffline
+        assertEquals(offline, shell.artistMixBuilder.status)
+        assertEquals(offline, shell.albumMixBuilder.status)
+        assertEquals(offline, shell.genreMixBuilder.status)
+        assertEquals(emptyList(), shell.artistMixBuilder.suggestedArtists)
+        assertEquals(emptyList(), shell.albumMixBuilder.suggestedAlbums)
+        assertEquals(0, genreCalls)
+    }
+
+    @Test
     fun emptyBuilderPlaybackProducesCommonValidationStatus() = runTest {
         val fixture = fixture()
 

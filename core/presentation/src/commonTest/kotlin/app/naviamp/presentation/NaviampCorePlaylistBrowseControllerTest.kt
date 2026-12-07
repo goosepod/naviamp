@@ -299,6 +299,42 @@ class NaviampCorePlaylistBrowseControllerTest {
     }
 
     @Test
+    fun offlineWithNothingDownloadedNeverAsksTheServerForPlaylists() = runTest {
+        var serverCalls = 0
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun playlists(limit: Int): List<Playlist> { serverCalls++; error("Offline") }
+            override suspend fun playlistTracks(playlistId: String): List<app.naviamp.domain.Track> { serverCalls++; error("Offline") }
+            override suspend fun libraries(): List<app.naviamp.domain.provider.MediaLibrary> { serverCalls++; error("Offline") }
+        }
+        val (store, controller) = controller(provider)
+        store.updateShell { shell ->
+            shell.copy(
+                connectionSettings = shell.connectionSettings.copy(
+                    connection = shell.connectionSettings.connection.copy(offline = true),
+                ),
+                playlists = shell.playlists.copy(playlists = listOf(SharedMediaItemUi("stale", "Stale", ""))),
+            )
+        }
+
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        controller.execute(
+            NaviampCoreCommand.Media.ItemAction(
+                SharedMediaItemUi("playlist-a", "Playlist A", "").playlistActionRequest(NaviampPlaylistMediaCommand.Select),
+            ),
+        )
+
+        assertEquals(0, serverCalls)
+        assertEquals(emptyList(), store.state.value.shell.playlists.playlists)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.NoneDownloadedOffline, store.state.value.shell.playlists.status)
+        assertFalse(store.state.value.shell.playlists.refreshing)
+        assertNull(store.state.value.shell.playlistDetail.detail)
+        assertEquals(
+            app.naviamp.ui.NaviampPlaylistStatus.DetailNotDownloadedOffline,
+            store.state.value.shell.playlistDetail.status,
+        )
+    }
+
+    @Test
     fun disconnectedBrowsePublishesListAndDetailFailures() = runTest {
         val (store, controller) = controller(null)
 

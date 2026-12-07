@@ -1316,6 +1316,8 @@
     <string name="playlists_status_disconnected">Connectez-vous à Navidrome pour charger les listes de lecture.</string>
     <string name="playlists_status_load_failed">Impossible de charger les listes de lecture.</string>
     <string name="playlist_status_disconnected">Connectez-vous à Navidrome pour charger une liste de lecture.</string>
+    <string name="playlists_status_none_downloaded_offline">Aucune playlist n’est téléchargée. Téléchargez une playlist pour l’écouter hors ligne.</string>
+    <string name="playlist_status_not_downloaded_offline">Cette playlist n’est pas téléchargée. Reconnectez-vous pour l’ouvrir.</string>
     <string name="playlist_status_load_failed">Échec du chargement de la liste de lecture.</string>
     <string name="playlist_status_download_starting">Démarrage du téléchargement de %1$s...</string>
     <string name="playlist_status_download_started">Téléchargement démarré.</string>

@@ -165,7 +165,8 @@ private fun PlaylistsContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
         ) {
-            if (sortedPlaylists.isEmpty()) {
+            // A status (loading, offline, a failure) already says why the list is empty.
+            if (sortedPlaylists.isEmpty() && status == null) {
                 Text(stringResource(Res.string.playlists_empty), color = colors.secondaryText, fontSize = 12.sp)
             }
             status?.let {

@@ -1301,6 +1301,8 @@
     <string name="playlists_status_disconnected">连接到 Navidrome 以加载播放列表。</string>
     <string name="playlists_status_load_failed">无法加载播放列表。</string>
     <string name="playlist_status_disconnected">连接到 Navidrome 以加载播放列表。</string>
+    <string name="playlists_status_none_downloaded_offline">没有已下载的播放列表。下载播放列表即可离线播放。</string>
+    <string name="playlist_status_not_downloaded_offline">此播放列表未下载。重新连接后即可打开。</string>
     <string name="playlist_status_load_failed">播放列表加载失败。</string>
     <string name="playlist_status_download_starting">正在开始下载 %1$s...</string>
     <string name="playlist_status_download_started">已开始下载。</string>

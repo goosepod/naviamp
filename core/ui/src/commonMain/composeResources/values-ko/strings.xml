@@ -1301,6 +1301,8 @@
     <string name="playlists_status_disconnected">재생목록을 불러오려면 Navidrome에 연결하세요.</string>
     <string name="playlists_status_load_failed">재생목록을 불러올 수 없습니다.</string>
     <string name="playlist_status_disconnected">재생목록을 불러오려면 Navidrome에 연결하세요.</string>
+    <string name="playlists_status_none_downloaded_offline">다운로드된 재생목록이 없습니다. 오프라인으로 재생하려면 재생목록을 다운로드하세요.</string>
+    <string name="playlist_status_not_downloaded_offline">이 재생목록은 다운로드되지 않았습니다. 열려면 다시 연결하세요.</string>
     <string name="playlist_status_load_failed">재생목록을 불러오지 못했습니다.</string>
     <string name="playlist_status_download_starting">%1$s 다운로드 시작하는 중...</string>
     <string name="playlist_status_download_started">다운로드를 시작했습니다.</string>

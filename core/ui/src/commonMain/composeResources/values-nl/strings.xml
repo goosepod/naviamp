@@ -1314,6 +1314,8 @@
     <string name="playlists_status_disconnected">Maak verbinding met Navidrome om afspeellijsten te laden.</string>
     <string name="playlists_status_load_failed">Kan afspeellijsten niet laden.</string>
     <string name="playlist_status_disconnected">Maak verbinding met Navidrome om een afspeellijst te laden.</string>
+    <string name="playlists_status_none_downloaded_offline">Er zijn geen afspeellijsten gedownload. Download een afspeellijst om hem offline af te spelen.</string>
+    <string name="playlist_status_not_downloaded_offline">Deze afspeellijst is niet gedownload. Maak opnieuw verbinding om hem te openen.</string>
     <string name="playlist_status_load_failed">Afspeellijst laden mislukt.</string>
     <string name="playlist_status_download_starting">Download van %1$s starten...</string>
     <string name="playlist_status_download_started">Download gestart.</string>

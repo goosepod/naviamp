@@ -1435,6 +1435,8 @@
     <string name="playlists_status_disconnected">Połącz się z Navidrome, aby wczytać playlisty.</string>
     <string name="playlists_status_load_failed">Nie udało się wczytać playlist.</string>
     <string name="playlist_status_disconnected">Połącz się z Navidrome, aby wczytać playlistę.</string>
+    <string name="playlists_status_none_downloaded_offline">Nie pobrano żadnych playlist. Pobierz playlistę, aby odtwarzać ją offline.</string>
+    <string name="playlist_status_not_downloaded_offline">Ta playlista nie została pobrana. Połącz się ponownie, aby ją otworzyć.</string>
     <string name="playlist_status_load_failed">Nie udało się wczytać playlisty.</string>
     <string name="playlist_status_download_starting">Rozpoczynanie pobierania: %1$s...</string>
     <string name="playlist_status_download_started">Rozpoczęto pobieranie.</string>

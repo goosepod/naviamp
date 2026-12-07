@@ -106,6 +106,7 @@ class NaviampCoreStandardMixController(
     }
 
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? {
+        if (command is NaviampCoreCommand.MixBuilder && publishedOffline(command)) return NaviampCoreCommandResult.Completed
         when (command) {
             is NaviampCoreCommand.MixBuilder.Artist -> executeArtist(command.action)
             is NaviampCoreCommand.MixBuilder.Album -> executeAlbum(command.action)
@@ -115,9 +116,38 @@ class NaviampCoreStandardMixController(
         return NaviampCoreCommandResult.Completed
     }
 
-    suspend fun initializeArtist() = loadArtistSuggestions(initial = true)
-    suspend fun initializeAlbum() = loadAlbumSuggestions(initial = true)
-    suspend fun initializeGenre() = loadGenreSuggestions()
+    suspend fun initializeArtist() {
+        if (offline()) publishArtist(false, NaviampMixStatus.ServerRequiredOffline) else loadArtistSuggestions(initial = true)
+    }
+    suspend fun initializeAlbum() {
+        if (offline()) publishAlbum(false, NaviampMixStatus.ServerRequiredOffline) else loadAlbumSuggestions(initial = true)
+    }
+    suspend fun initializeGenre() {
+        if (offline()) publishGenre(false, NaviampMixStatus.ServerRequiredOffline) else loadGenreSuggestions()
+    }
+
+    private fun offline(): Boolean = stateStore.state.value.shell.connectionSettings.connection.offline
+
+    /** Suggestions, seed songs and mixes all come from the server: while offline, say so instead of asking it. */
+    private fun publishedOffline(command: NaviampCoreCommand.MixBuilder): Boolean {
+        if (!offline()) return false
+        when (command) {
+            is NaviampCoreCommand.MixBuilder.Artist -> {
+                if (command.action is NaviampCoreCommand.ArtistAction.ChangeQuery) return false
+                publishArtist(false, NaviampMixStatus.ServerRequiredOffline)
+            }
+            is NaviampCoreCommand.MixBuilder.Album -> {
+                if (command.action is NaviampCoreCommand.AlbumAction.ChangeQuery) return false
+                publishAlbum(false, NaviampMixStatus.ServerRequiredOffline)
+            }
+            is NaviampCoreCommand.MixBuilder.Genre -> {
+                if (command.action is NaviampCoreCommand.GenreAction.ChangeQuery) return false
+                publishGenre(false, NaviampMixStatus.ServerRequiredOffline)
+            }
+            else -> return false
+        }
+        return true
+    }
 
     private suspend fun executeArtist(action: NaviampCoreCommand.ArtistAction) {
         when (action) {

@@ -354,6 +354,7 @@ class NaviampCore private constructor(
                     services.providerActions.offlineCapable(
                         provider = provider,
                         sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId,
+                        offline = { stateStore.state.value.shell.connectionSettings.connection.offline },
                     )
                 }
             }

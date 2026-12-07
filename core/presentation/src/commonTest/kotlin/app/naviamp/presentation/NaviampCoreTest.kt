@@ -661,6 +661,13 @@ class NaviampCoreTest {
         assertEquals("seed", offline.effects.selections.first().tracks.single().id.value)
         assertEquals(app.naviamp.domain.radio.RadioBuildOutcome.Offline,
             offline.core.state.value.overlays.radioNotice?.outcome)
+        assertEquals(emptyList(), offline.similarRequests, "An offline mix does not ask the server")
+
+        offline.core.execute(NaviampCoreCommand.Home.StartSomethingNewRadio(coreTrack("seed")))
+        runCurrent()
+        assertEquals(1, offline.effects.selections.size, "Radio from the current track keeps its queue offline")
+        assertEquals(app.naviamp.domain.radio.RadioBuildOutcome.Offline,
+            offline.core.state.value.overlays.radioNotice?.outcome)
     }
 
     @Test

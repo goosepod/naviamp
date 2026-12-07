@@ -1301,6 +1301,8 @@
     <string name="playlists_status_disconnected">Hubungkan ke Navidrome untuk memuat daftar putar.</string>
     <string name="playlists_status_load_failed">Tidak dapat memuat daftar putar.</string>
     <string name="playlist_status_disconnected">Hubungkan ke Navidrome untuk memuat daftar putar.</string>
+    <string name="playlists_status_none_downloaded_offline">Tidak ada playlist yang diunduh. Unduh playlist untuk memutarnya secara offline.</string>
+    <string name="playlist_status_not_downloaded_offline">Playlist ini belum diunduh. Sambungkan kembali untuk membukanya.</string>
     <string name="playlist_status_load_failed">Daftar putar gagal dimuat.</string>
     <string name="playlist_status_download_starting">Memulai unduhan untuk %1$s...</string>
     <string name="playlist_status_download_started">Unduhan dimulai.</string>

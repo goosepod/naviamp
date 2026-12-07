@@ -1314,6 +1314,8 @@
     <string name="playlists_status_disconnected">प्लेलिस्ट लोड करने के लिए Navidrome से कनेक्ट करें।</string>
     <string name="playlists_status_load_failed">प्लेलिस्ट लोड नहीं हो सकीं।</string>
     <string name="playlist_status_disconnected">प्लेलिस्ट लोड करने के लिए Navidrome से कनेक्ट करें।</string>
+    <string name="playlists_status_none_downloaded_offline">कोई प्लेलिस्ट डाउनलोड नहीं है। ऑफ़लाइन चलाने के लिए कोई प्लेलिस्ट डाउनलोड करें।</string>
+    <string name="playlist_status_not_downloaded_offline">यह प्लेलिस्ट डाउनलोड नहीं है। इसे खोलने के लिए फिर से कनेक्ट करें।</string>
     <string name="playlist_status_load_failed">प्लेलिस्ट लोड नहीं हो सकी।</string>
     <string name="playlist_status_download_starting">%1$s का डाउनलोड शुरू हो रहा है...</string>
     <string name="playlist_status_download_started">डाउनलोड शुरू हो गया।</string>

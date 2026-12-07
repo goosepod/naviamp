@@ -2010,6 +2010,8 @@
     <string name="playlists_status_disconnected">Conéctate a Navidrome para cargar las listas.</string>
     <string name="playlists_status_load_failed">No se pudieron cargar las listas.</string>
     <string name="playlist_status_disconnected">Conéctate a Navidrome para cargar una lista.</string>
+    <string name="playlists_status_none_downloaded_offline">No hay listas de reproducción descargadas. Descarga una lista para reproducirla sin conexión.</string>
+    <string name="playlist_status_not_downloaded_offline">Esta lista de reproducción no está descargada. Vuelve a conectarte para abrirla.</string>
     <string name="playlist_status_load_failed">No se pudo cargar la lista.</string>
     <string name="playlist_status_download_starting">Iniciando la descarga de %1$s...</string>
     <string name="playlist_status_download_started">Descarga iniciada.</string>

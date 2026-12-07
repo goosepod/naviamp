@@ -1340,6 +1340,8 @@
     <string name="playlists_status_disconnected">Подключитесь к Navidrome, чтобы загрузить плейлисты.</string>
     <string name="playlists_status_load_failed">Не удалось загрузить плейлисты.</string>
     <string name="playlist_status_disconnected">Подключитесь к Navidrome, чтобы загрузить плейлист.</string>
+    <string name="playlists_status_none_downloaded_offline">Нет скачанных плейлистов. Скачайте плейлист, чтобы слушать его офлайн.</string>
+    <string name="playlist_status_not_downloaded_offline">Этот плейлист не скачан. Подключитесь снова, чтобы открыть его.</string>
     <string name="playlist_status_load_failed">Не удалось загрузить плейлист.</string>
     <string name="playlist_status_download_starting">Начинается загрузка %1$s...</string>
     <string name="playlist_status_download_started">Загрузка начата.</string>

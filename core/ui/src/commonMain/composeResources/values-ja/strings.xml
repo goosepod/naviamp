@@ -1301,6 +1301,8 @@
     <string name="playlists_status_disconnected">プレイリストを読み込むには Navidrome に接続してください。</string>
     <string name="playlists_status_load_failed">プレイリストを読み込めませんでした。</string>
     <string name="playlist_status_disconnected">プレイリストを読み込むには Navidrome に接続してください。</string>
+    <string name="playlists_status_none_downloaded_offline">ダウンロード済みのプレイリストはありません。オフラインで再生するにはプレイリストをダウンロードしてください。</string>
+    <string name="playlist_status_not_downloaded_offline">このプレイリストはダウンロードされていません。開くには再接続してください。</string>
     <string name="playlist_status_load_failed">プレイリストの読み込みに失敗しました。</string>
     <string name="playlist_status_download_starting">%1$s のダウンロードを開始中...</string>
     <string name="playlist_status_download_started">ダウンロードを開始しました。</string>

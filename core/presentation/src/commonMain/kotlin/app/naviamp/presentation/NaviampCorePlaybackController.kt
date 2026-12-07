@@ -614,6 +614,8 @@ class NaviampCorePlaybackController(
         val expectedSettings = stateStore.state.value.shell.playback.settings
         if (!expectedSettings.sonicAutoplayEnabled) return
         if (expectedProvider == null) return
+        // Continuation tracks come from the server; offline, the queue just ends.
+        if (stateStore.state.value.shell.connectionSettings.connection.offline) return
 
         sonicAutoplayJob?.cancel()
         sonicAutoplayJob = scope.launch {

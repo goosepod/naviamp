@@ -2033,6 +2033,8 @@
     <string name="playlists_status_disconnected">Connect to Navidrome to load playlists.</string>
     <string name="playlists_status_load_failed">Could not load playlists.</string>
     <string name="playlist_status_disconnected">Connect to Navidrome to load a playlist.</string>
+    <string name="playlists_status_none_downloaded_offline">No playlists are downloaded. Download a playlist to play it offline.</string>
+    <string name="playlist_status_not_downloaded_offline">This playlist is not downloaded. Reconnect to open it.</string>
     <string name="playlist_status_load_failed">Playlist failed to load.</string>
     <string name="playlist_status_download_starting">Starting download for %1$s...</string>
     <string name="playlist_status_download_started">Download started.</string>

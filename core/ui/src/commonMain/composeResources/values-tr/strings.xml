@@ -1314,6 +1314,8 @@
     <string name="playlists_status_disconnected">Çalma listelerini yüklemek için Navidrome'a bağlanın.</string>
     <string name="playlists_status_load_failed">Çalma listeleri yüklenemedi.</string>
     <string name="playlist_status_disconnected">Bir çalma listesini yüklemek için Navidrome'a bağlanın.</string>
+    <string name="playlists_status_none_downloaded_offline">İndirilmiş çalma listesi yok. Çevrimdışı çalmak için bir çalma listesi indirin.</string>
+    <string name="playlist_status_not_downloaded_offline">Bu çalma listesi indirilmedi. Açmak için yeniden bağlanın.</string>
     <string name="playlist_status_load_failed">Çalma listesi yüklenemedi.</string>
     <string name="playlist_status_download_starting">%1$s için indirme başlatılıyor...</string>
     <string name="playlist_status_download_started">İndirme başladı.</string>
