@@ -1,13 +1,17 @@
 package app.naviamp.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -15,6 +19,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import app.naviamp.domain.settings.DesktopShortcutPlatform
@@ -90,7 +95,15 @@ internal fun NaviampWindowFullscreenButton(
     val fullscreen = controller.state.placement == NaviampWindowPlacement.Fullscreen
     val label = stringResource(if (fullscreen) Res.string.window_exit_fullscreen else Res.string.window_enter_fullscreen)
     NaviampTooltip(label, colors) {
-        IconButton(onClick = { controller.toggle() }, modifier = Modifier.size(buttonSize).testTag("window-fullscreen")) {
+        // Exactly buttonSize, so rows can space it like their other buttons and keep touch areas apart.
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .requiredSize(buttonSize)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = { controller.toggle() })
+                .testTag("window-fullscreen"),
+        ) {
             Icon(if (fullscreen) NaviampIcons.ExitFullscreen else NaviampIcons.Fullscreen,
                 contentDescription = label, tint = colors.mutedText, modifier = Modifier.size(iconSize))
         }

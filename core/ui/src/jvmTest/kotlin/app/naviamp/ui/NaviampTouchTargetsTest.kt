@@ -74,6 +74,62 @@ class NaviampTouchTargetsTest {
         assertEquals(emptyList(), overlappingTargets())
     }
 
+    private val busiestTrack = track.copy(castAvailable = true, lyricsAvailable = true)
+
+    private fun ComposeUiTest.assertBottomActionsClearCollapse() {
+        val minimum = density.run { NaviampMinimumTouchTarget.toPx() }
+        fun bounds(label: String) = onNodeWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun Rect.touchArea() = Rect(center.x - max(width, minimum) / 2, top, center.x + max(width, minimum) / 2, bottom)
+        val collapse = bounds("Collapse player").touchArea()
+        listOf("Start Radio", "Play on", "Cast to a device", "Show lyrics", "Track actions").forEach { label ->
+            val node = onAllNodesWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() ?: return@forEach
+            val overlap = node.boundsInRoot.touchArea().intersect(collapse)
+            assertTrue(overlap.width <= 0.5f, "$label reaches the collapse button: ${node.boundsInRoot} / $collapse")
+        }
+        assertEquals(emptyList(), overlappingTargets())
+    }
+
+    @Test fun theBottomActionsClearTheCollapseButtonOnTheNarrowestPhone() = runDesktopComposeUiTest(width = 320, height = 720) {
+        setContent { NaviampNowPlayingPanel(busiestTrack, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
+        assertBottomActionsClearCollapse()
+    }
+
+    @Test fun theBottomActionsClearTheCollapseButtonOnATablet() = runDesktopComposeUiTest(width = 768, height = 1024) {
+        setContent { NaviampNowPlayingPanel(busiestTrack, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
+        assertBottomActionsClearCollapse()
+    }
+
+    @Test fun theBottomActionsClearTheCollapseButtonInAWideDesktopWindow() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        val window = NaviampWindowController({ true }, NaviampWindowSnapshot(width = 1280f, height = 800f))
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalNaviampWindowController provides window) {
+                NaviampNowPlayingPanel(busiestTrack, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions)
+            }
+        }
+        assertBottomActionsClearCollapse()
+    }
+
+    @Test fun theBottomActionsMirrorInRightToLeftLanguages() = runDesktopComposeUiTest(width = 320, height = 720) {
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl,
+            ) { NaviampNowPlayingPanel(busiestTrack, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
+        }
+        val radio = onNodeWithContentDescription("Start Radio", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val more = onNodeWithContentDescription("Track actions", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(radio.left > more.left, "Radio starts on the right in right-to-left layouts: $radio / $more")
+        assertBottomActionsClearCollapse()
+    }
+
+    @Test fun theCollapseButtonStaysCenteredUntilItWouldCrowdAGroup() {
+        // Room on both sides: exactly centered.
+        assertEquals(176, nowPlayingBottomCenterX(width = 400, startWidth = 81, centerWidth = 48, endWidth = 129, touchOverhang = 8))
+        // The larger end group would crowd it: it moves toward the free space, touching but not overlapping.
+        assertEquals(300 - 48 - 129 - 16, nowPlayingBottomCenterX(width = 300, startWidth = 81, centerWidth = 48, endWidth = 129, touchOverhang = 8))
+        // A missing group leaves the whole side free.
+        assertEquals(126, nowPlayingBottomCenterX(width = 300, startWidth = 0, centerWidth = 48, endWidth = 0, touchOverhang = 8))
+    }
+
     @Test fun theTouchTargetGapCompletesASmallButtonToTheMinimum() {
         assertEquals(NaviampMinimumTouchTarget, 28.dp + naviampTouchTargetGap(28.dp))
         assertEquals(0.dp, naviampTouchTargetGap(56.dp))

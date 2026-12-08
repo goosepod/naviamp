@@ -116,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -1284,10 +1285,12 @@ private fun NowPlayingDetails(
                 val fullscreenInMenu = showWindowFullscreen && windowController != null && !naviampWindowShowsFullscreenIcon()
                 val bottomActionButtonSize = 33.dp
                 val bottomActionIconSize = 20.dp
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
-                    modifier = Modifier.align(Alignment.CenterStart),
-                ) {
+                // Neighbouring actions sit far enough apart that their 48dp touch areas meet without overlapping.
+                val bottomActionGap = naviampTouchTargetGap(bottomActionButtonSize)
+                NowPlayingBottomActionsLayout(
+                    touchOverhang = bottomActionGap / 2,
+                    modifier = Modifier.fillMaxSize(),
+                    start = { Row(horizontalArrangement = Arrangement.spacedBy(bottomActionGap)) {
                     NaviampTransportIconButton(
                         enabled = nowPlaying.canStartRadio,
                         icon = NaviampTransportIcons.Radio,
@@ -1357,8 +1360,8 @@ private fun NowPlayingDetails(
                             )
                         }
                     }
-                }
-                if (showCollapse) Box(modifier = Modifier.align(Alignment.Center)) {
+                } },
+                center = { if (showCollapse) Box(Modifier.requiredSize(bottomActionButtonSize), contentAlignment = Alignment.Center) {
                     NaviampTooltip(stringResource(Res.string.now_playing_collapse_player), colors) {
                         IconButton(
                             onClick = { actions.display(NowPlayingDisplayAction.Collapse) },
@@ -1372,11 +1375,10 @@ private fun NowPlayingDetails(
                             )
                         }
                     }
-                }
-                Row(
+                } },
+                end = { Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    horizontalArrangement = Arrangement.spacedBy(bottomActionGap),
                 ) {
                     if (showWindowFullscreen && !fullscreenInMenu) {
                         NaviampWindowFullscreenButton(colors, bottomActionButtonSize, bottomActionIconSize)
@@ -1522,7 +1524,8 @@ private fun NowPlayingDetails(
                             )
                         }
                     }
-                }
+                } },
+                )
             }
         }
     }
@@ -3965,3 +3968,64 @@ private fun secondsLabel(seconds: Double?): String {
 /** Offline, the membership editor asks the user to reconnect rather than calling the source unsupported. */
 internal fun NaviampTrackPlaylistMembershipUi.unavailableMessage() =
     if (offline) Res.string.offline_playlist_action_unavailable else Res.string.playlist_membership_unavailable
+
+/**
+ * The Now Playing bottom actions: [start] and [end] groups at the edges, [center] (collapse) between
+ * them. The center stays centered while its touch area clears both groups'; in a narrower player it
+ * moves toward the free space instead of crowding the larger group. [touchOverhang] is how far each
+ * control's touch area reaches past its drawn bounds.
+ */
+@Composable
+private fun NowPlayingBottomActionsLayout(
+    touchOverhang: Dp,
+    start: @Composable () -> Unit,
+    center: @Composable () -> Unit,
+    end: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Layout(contents = listOf(start, center, end), modifier = modifier) { (startItems, centerItems, endItems), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val startPlaceable = startItems.firstOrNull()?.measure(loose)
+        val centerPlaceable = centerItems.firstOrNull()?.measure(loose)
+        val endPlaceable = endItems.firstOrNull()?.measure(loose)
+        val width = constraints.maxWidth
+        val height = constraints.constrainHeight(
+            maxOf(startPlaceable?.height ?: 0, centerPlaceable?.height ?: 0, endPlaceable?.height ?: 0),
+        )
+        layout(width, height) {
+            fun androidx.compose.ui.layout.Placeable.centeredY() = (height - this.height) / 2
+            startPlaceable?.let { it.placeRelative(0, it.centeredY()) }
+            endPlaceable?.let { it.placeRelative(width - it.width, it.centeredY()) }
+            // Relative placement mirrors the start and end groups in right-to-left languages.
+            centerPlaceable?.let {
+                it.placeRelative(
+                    nowPlayingBottomCenterX(
+                        width = width,
+                        startWidth = startPlaceable?.width ?: 0,
+                        centerWidth = it.width,
+                        endWidth = endPlaceable?.width ?: 0,
+                        touchOverhang = touchOverhang.roundToPx(),
+                    ),
+                    it.centeredY(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Where the collapse button starts: centered when its touch area clears both groups, otherwise as
+ * close to the center as it can be without its touch area reaching theirs.
+ */
+internal fun nowPlayingBottomCenterX(
+    width: Int,
+    startWidth: Int,
+    centerWidth: Int,
+    endWidth: Int,
+    touchOverhang: Int,
+): Int {
+    val centered = (width - centerWidth) / 2
+    val earliest = if (startWidth > 0) startWidth + touchOverhang * 2 else 0
+    val latest = width - centerWidth - if (endWidth > 0) endWidth + touchOverhang * 2 else 0
+    return if (earliest <= latest) centered.coerceIn(earliest, latest) else (earliest + latest) / 2
+}
