@@ -1348,6 +1348,8 @@ data class NaviampTrackPlaylistMembershipUi(
     val loading: Boolean = false,
     val saving: Boolean = false,
     val unavailable: Boolean = false,
+    /** Unavailable because the session is offline; the editor asks the user to reconnect. */
+    val offline: Boolean = false,
     val saved: Boolean = false,
     val truncated: Boolean = false,
 )

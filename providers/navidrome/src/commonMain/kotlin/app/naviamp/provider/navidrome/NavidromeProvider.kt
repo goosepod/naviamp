@@ -1782,6 +1782,18 @@ class NavidromeProvider(
         return "${url.substring(0, queryStart)}?$stableQuery"
     }
 
+    /** The same cover at every `size`; only this server's artwork URLs are reduced. */
+    override fun artworkIdentityKey(url: String): String {
+        val key = artworkCacheKey(url)
+        if (!ownsUrl(key)) return key
+        val queryStart = key.indexOf('?')
+        if (queryStart < 0) return key
+        val query = key.substring(queryStart + 1).split('&')
+            .filterNot { parameter -> parameter.substringBefore('=').equals("size", ignoreCase = true) }
+            .joinToString("&")
+        return "${key.substring(0, queryStart)}?$query"
+    }
+
     fun ownsUrl(url: String): Boolean =
         url.startsWith("${connection.normalizedBaseUrl}/", ignoreCase = true)
 

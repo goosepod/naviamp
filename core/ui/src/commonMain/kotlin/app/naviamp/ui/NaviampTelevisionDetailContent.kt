@@ -654,7 +654,7 @@ internal fun TelevisionTrackRow(
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             Text(
-                track.title,
+                naviampMediaText(track.title),
                 color = colors.primaryText,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
@@ -663,7 +663,7 @@ internal fun TelevisionTrackRow(
             )
             if (track.subtitle.isNotBlank()) {
                 Text(
-                    track.subtitle,
+                    naviampMediaText(track.subtitle),
                     color = colors.secondaryText,
                     fontSize = 15.sp,
                     maxLines = 1,
@@ -672,7 +672,7 @@ internal fun TelevisionTrackRow(
             }
         }
         if (track.meta.isNotBlank()) {
-            Text(track.meta, color = colors.mutedText, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp))
+            Text(naviampMediaText(track.meta), color = colors.mutedText, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp))
         }
         if (track.durationLabel.isNotBlank()) {
             Text(

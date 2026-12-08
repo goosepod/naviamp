@@ -15,6 +15,8 @@ sealed class NaviampMixStatus(
     override val label: NaviampLabel
         get() = providerMessageOr(providerMessage) { NaviampLabel.Resource(resource(), arguments) }
 
+    /** Mixes are built from the server catalog, so they wait for a connection while offline. */
+    data object ServerRequiredOffline : NaviampMixStatus({ Res.string.offline_playlist_action_unavailable })
     data object NoArtistSuggestions : NaviampMixStatus({ Res.string.mix_status_no_artist_suggestions })
     data object NoArtistsMatched : NaviampMixStatus({ Res.string.mix_status_no_artists_matched })
     data class ArtistsLoadFailed(val message: String? = null) : NaviampMixStatus({ Res.string.mix_status_artists_failed }, message)

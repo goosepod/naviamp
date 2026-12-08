@@ -1442,6 +1442,8 @@
     <string name="status_shuffle_needs_more">Es gibt nicht genug kommende Titel zum Mischen.</string>
     <string name="status_no_previous_track">Es gibt keinen vorherigen Titel.</string>
     <string name="status_no_next_track">Es gibt keinen nächsten Titel.</string>
+    <string name="status_skipped_tracks_not_downloaded">Nicht heruntergeladene Titel werden übersprungen.</string>
+    <string name="status_no_downloaded_tracks_left">Es sind keine heruntergeladenen Titel mehr zum Abspielen übrig.</string>
     <string name="status_sleep_timer_stopped">Der Sleep-Timer hat die Wiedergabe beendet.</string>
     <string name="status_library_refreshed">Bibliothek aktualisiert.</string>
     <string name="status_cache_cleared">Cache geleert.</string>
@@ -2001,6 +2003,8 @@
     <string name="playlists_status_disconnected">Verbinde dich mit Navidrome, um Playlists zu laden.</string>
     <string name="playlists_status_load_failed">Playlists konnten nicht geladen werden.</string>
     <string name="playlist_status_disconnected">Verbinde dich mit Navidrome, um eine Playlist zu laden.</string>
+    <string name="playlists_status_none_downloaded_offline">Es sind keine Playlists heruntergeladen. Lade eine Playlist herunter, um sie offline abzuspielen.</string>
+    <string name="playlist_status_not_downloaded_offline">Diese Playlist ist nicht heruntergeladen. Stelle die Verbindung wieder her, um sie zu öffnen.</string>
     <string name="playlist_status_load_failed">Die Playlist konnte nicht geladen werden.</string>
     <string name="playlist_status_download_starting">Download von %1$s wird gestartet...</string>
     <string name="playlist_status_download_started">Download gestartet.</string>

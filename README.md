@@ -29,7 +29,7 @@ and share feedback.
 ### Linux Flatpak
 
 Install the official Linux x86_64 Flatpak from Naviamp's signed GitHub Pages repository.
-The signed package contains v2.12.1, including Java, and runs on X11 or XWayland.
+The signed package contains v2.12.2, including Java, and runs on X11 or XWayland.
 Existing Flatpak installations can update through the same signed remote.
 [Bundles, checksums and release information](https://github.com/goosepod/naviamp-flatpak/releases)
 are hosted on GitHub Releases. A Flathub listing is not required; Flathub supplies the
@@ -117,25 +117,31 @@ Ask on Discord before uninstalling: uninstalling erases local app data.
   recommended and trending artists, samples, library requests, and artist monitoring when your
   account permits it.
 - **Playlists that go further.** Create and edit regular playlists, add music from throughout the
-  app, save generated queues, and build reusable smart playlists on compatible servers.
+  app, save generated queues, and build, duplicate, and refine reusable smart playlists on compatible
+  servers.
 - **A full Now Playing experience.** Manage Back To, Up Next, and related queues alongside waveform
-  seeking, favorites, ratings, lyrics, repeat, shuffle, volume, and detailed audio metadata.
+  seeking, favorites, ratings, lyrics, repeat, shuffle, volume, a sleep timer with optional fade-out,
+  Undo for queue changes, and detailed audio metadata.
 - **Internet radio.** Browse, create, edit, and play internet radio stations next to the rest of your
   music, with Stream Details, plus live song information and artwork when supplied by the stream.
 - **Downloads and offline listening.** Keep music on the device, choose storage and cache behavior,
-  and use an offline dashboard when the server is out of reach.
+  browse and play downloaded playlists without a connection, and start straight into offline
+  listening when the device has no network or Offline Mode is on; Naviamp reconnects when the network
+  returns.
 - **Serious playback controls.** ReplayGain, gapless playback, crossfade, sample-rate matching,
-  configurable resampling quality, album and playlist playback profiles, and native BASS playback
+  configurable resampling quality, album playback defaults, album and playlist playback profiles,
+  separate prefetch depths for Wi-Fi and mobile data, and native BASS playback
   are built in.
-- **Make it yours.** Album-art colors, Aurora gradients, blur and solid-color treatments, compact
+- **Make it yours.** Album-art colors, a choice of fonts and text sizes, Aurora gradients, blur and solid-color treatments, compact
   layouts, configurable metadata, waveforms, and a large collection of reactive desktop
   visualizers are all available.
 - **Certificate-protected connections.** Import client identities and private server authorities for
   authenticated browsing, artwork and playback on all supported platforms.
 - **One app across devices.** Naviamp targets macOS, Windows, Linux, Android, and iOS with shared
-  product behavior, secure credential storage, and settings sync. Android Auto, Android TV,
-  Naviamp Connect remote control (beta), and Apple CarPlay (beta) are supported; Apple TV (beta)
-  can be built from source.
+  product behavior, secure credential storage, and settings sync. Android Auto, Android TV, and
+  Apple CarPlay (beta) are supported, and Apple TV (beta) can be built from source. Naviamp Connect
+  (beta) links Android, Android TV, and desktop devices with a code or QR code, signs a new device
+  in with your accounts and settings, and lets you play or continue on any of your devices.
 
 ## Supported music services
 
@@ -203,7 +209,7 @@ controls that the active server cannot fulfill.
 | Create and edit native smart playlists | Navidrome enhancement | Navidrome native API; includes nested rules, multiple sorts, limits, NSP JSON import, and preview against the synced library |
 | Stream original-quality audio | Yes | A directly supported source format, or server transcoding |
 | Stream at a selected transcoded quality | Yes | Server transcoding support |
-| Download originals or transcoded copies for offline listening | Yes | Download permission; transcoded downloads require server support |
+| Download originals or transcoded copies for offline listening | Yes | Download or stream permission; servers that turn off downloads can still save authorized streams; transcoded downloads require server support |
 | Favorite tracks, albums, and artists | Yes | Server favorite/star APIs |
 | Rate tracks from one to five stars | Yes | Server rating support |
 | Display plain, time-synced, and enhanced lyrics | Server-dependent | Legacy lyrics or the OpenSubsonic `songLyrics` extension; enhanced lyrics use version 2 |
@@ -219,6 +225,7 @@ controls that the active server cannot fulfill.
 | Waveform seeking, audio metadata, lyrics timing, and visualizers | Yes | Performed locally; metadata and lyrics depend on the source |
 | Android Auto | Android only | Android host and a connected media-capable vehicle or head unit |
 | Apple CarPlay | iPhone only (beta) | iPhone app and a CarPlay-capable vehicle or head unit; search requires a supported iOS version |
+| Naviamp Connect: connect by code or QR code, sign in another device with your accounts and settings, see which devices are available, and Play on or Continue on a device | Android, Android TV, and desktop (beta); not iOS | Devices on the same network or reachable by address; each playback device must reach the music server. QR scanning needs a camera on Android. No relay or Naviamp account |
 | Podcasts, server chat, public shares, and jukebox control | Not currently supported | — |
 
 ## Screenshots
@@ -267,7 +274,8 @@ Naviamp uses the BASS audio engine and combines its playback controls with a fle
 - Waveform seeking, synced and unsynced lyrics, favorite and rating actions, and clickable artist
   credits.
 - ReplayGain, gapless playback, crossfade, sample-rate matching, and resampler quality controls.
-- Per-album and per-playlist playback profiles for transition and ReplayGain overrides.
+- Album playback defaults, plus per-album and per-playlist profiles for transition and ReplayGain
+  overrides.
 - Configurable artwork, colors, gradients, blur, metadata, long-text behavior, and compact layouts.
 - Desktop visualizers ranging from reactive bars and fluid gradients to particles, terrain, tunnels,
   vinyl grooves, and album art.
@@ -279,7 +287,8 @@ Naviamp uses the BASS audio engine and combines its playback controls with a fle
 Naviamp is available for macOS, Windows, Linux, and Android. Try the iPhone/iPad beta through
 [TestFlight](https://testflight.apple.com/join/efbB6TFd). An unsigned arm64 IPA is also available for
 users who can provide their own signing. Apple CarPlay (beta) is part of the iPhone app and shares
-its playback session. Android TV and Google TV use the same Android package.
+its playback session. Android TV and Google TV use the same Android package. Naviamp Connect (beta)
+runs on Android, Android TV, and desktop; it is not included in the iPhone/iPad app.
 
 Apple TV (beta) is available only by building from source; no Apple TV download is published. See
 [Apple TV (tvOS)](docs/tvos.md). CarPlay and Apple TV have not been verified on physical CarPlay or
@@ -327,7 +336,8 @@ Gatekeeper system-wide and do not require `sudo`.
 
 Choose System default or any of the 17 bundled interface languages in Settings. German, Spanish, and
 Brazilian Portuguese cover all current string keys; the other catalogs are partial and fall back to English where text
-is missing. Language preferences participate in settings export/import and sync. Upgrade receiving
+is missing. The selected language applies throughout the interface, including menus, notifications,
+and Android Auto. Language preferences participate in settings export/import and sync. Upgrade receiving
 devices to v2.10.0 or later before syncing one of the newly selectable language choices.
 
 
@@ -365,7 +375,7 @@ make android-debug
   App Bundle; see [Android distribution](docs/android-distribution.md).
 - Windows and Linux standalone/installer targets must run on their respective operating systems.
 
-Release operators should use the [v2.12.2 release readiness record](docs/releases/v2.12.2-readiness.md)
+Release operators should use the [v2.13.0 release readiness record](docs/releases/v2.13.0-readiness.md)
 for exact packages, signing and remaining store gates.
 
 The complete test matrix is documented in [Testing Naviamp](docs/testing.md). The shared

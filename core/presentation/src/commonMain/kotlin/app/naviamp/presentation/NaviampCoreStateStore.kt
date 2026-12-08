@@ -36,6 +36,9 @@ data class NaviampCoreOverlayState(
  * Single state owner for the product graph. Feature controllers update slices through this store;
  * hosts only collect [state].
  */
+/** Whether the session is offline; server-side changes such as playlist edits are not attempted then. */
+internal fun NaviampCoreStateStore.connectionOffline(): Boolean = state.value.shell.connectionSettings.connection.offline
+
 class NaviampCoreStateStore(initialState: NaviampCoreState = NaviampCoreState()) {
     private val mutableState = MutableStateFlow(initialState)
 

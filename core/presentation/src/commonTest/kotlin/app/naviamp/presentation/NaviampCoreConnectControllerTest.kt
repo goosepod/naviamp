@@ -1620,6 +1620,23 @@ class NaviampCoreConnectControllerTest {
     }
 
     @Test
+    fun aTypedCodeThatCannotReachItsDeviceDoesNotSayTheCodeIsWrong() = runTest {
+        val fixture = connectScreenFixture()
+        fixture.controller.actions.onConnectScreenVisibilityChanged(true)
+        fixture.resolve("Living Room", "192.0.2.10", "tv-fp", pairable = true)
+        runCurrent()
+        fixture.controller.actions.onPairingCodeChanged("123456")
+        runCurrent()
+        assertEquals(listOf("192.0.2.10" to 42_425), fixture.attempts)
+        // The socket never opened, so the device never saw the code; asking to recheck it would mislead.
+        assertEquals(
+            app.naviamp.ui.NaviampConnectStatusText.DeviceNoLongerAvailable,
+            fixture.store.state.value.shell.connect.statusMessage?.text,
+        )
+        fixture.controller.close()
+    }
+
+    @Test
     fun codeTypedBeforeDiscoveryWaitsForTheDevice() = runTest {
         val fixture = connectScreenFixture()
         fixture.controller.actions.onConnectScreenVisibilityChanged(true)

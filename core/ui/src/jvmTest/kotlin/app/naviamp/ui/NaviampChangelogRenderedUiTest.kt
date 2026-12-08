@@ -47,7 +47,7 @@ class NaviampChangelogRenderedUiTest {
         System.getenv("NAVIAMP_CHANGELOG_CAPTURE")?.let { directory ->
             java.io.File(directory).mkdirs()
             javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", java.io.File(directory, "about-changelog-end.png"))
-            onNodeWithText(entries.single { it.contains("crash report") && it.contains("Debugging") }).performScrollTo().assertIsDisplayed()
+            onNodeWithText(entries.single { it.contains("Download what fits") }).performScrollTo().assertIsDisplayed()
             javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", java.io.File(directory, "about-changelog-playback.png"))
             onNodeWithText(entries.first()).performScrollTo()
             javax.imageio.ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", java.io.File(directory, "about-changelog-start.png"))

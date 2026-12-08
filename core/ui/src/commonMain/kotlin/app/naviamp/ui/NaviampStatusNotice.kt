@@ -32,6 +32,8 @@ sealed class NaviampStatusMessage(internal val text: StringResource) : NaviampLa
     data object AddedToPlayNext : NaviampStatusMessage(Res.string.status_added_to_play_next)
     data object AlreadyInQueue : NaviampStatusMessage(Res.string.status_already_in_queue)
     data object NoTracksAvailable : NaviampStatusMessage(Res.string.status_no_tracks_available)
+    data object SkippedTracksNotDownloaded : NaviampStatusMessage(Res.string.status_skipped_tracks_not_downloaded)
+    data object NoDownloadedTracksLeft : NaviampStatusMessage(Res.string.status_no_downloaded_tracks_left)
     data class NoTracksToPlay(val subject: String) : NaviampStatusMessage(Res.string.status_no_tracks_to_play) {
         override val arguments get() = listOf(subject)
     }

@@ -164,7 +164,7 @@ class NaviampCorePlaylistTransactionController(
     }
 
     private suspend fun executeDetail(request: NaviampPlaylistDetailActionRequest) {
-        if (browseController.isPresentedOffline(request.playlist.id)) {
+        if (browseController.isPresentedOffline(request.playlist.id) || stateStore.connectionOffline()) {
             executeOfflineDetail(browseController.resolvePlaylist(request.playlist), request.command)
             return
         }

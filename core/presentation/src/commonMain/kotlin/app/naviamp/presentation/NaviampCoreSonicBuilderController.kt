@@ -312,6 +312,11 @@ class NaviampCoreSonicBuilderController(
             if (label == SonicPathLabel) updatePathStatus(status) else updateMixStatus(status)
             return
         }
+        if (stateStore.connectionOffline()) {
+            // Saving creates a playlist on the server: while offline, say so instead of calling it.
+            if (label == SonicPathLabel) updatePathStatus(NaviampMixStatus.ServerRequiredOffline) else updateMixStatus(NaviampMixStatus.ServerRequiredOffline)
+            return
+        }
         val provider = providerSource.current()
         if (provider == null) {
             val status = if (label == SonicPathLabel) NaviampMixStatus.SavePathDisconnected else NaviampMixStatus.SaveMixDisconnected

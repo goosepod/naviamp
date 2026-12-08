@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -93,6 +94,9 @@ class MainActivity : FragmentActivity() {
                             AndroidView(
                                 factory = { context ->
                                     MediaRouteButton(context).also { button ->
+                                        // Only a launcher for the Cast SDK picker; the shared Play on control is what users focus.
+                                        button.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                        button.isFocusable = false
                                         CastButtonFactory.setUpMediaRouteButton(context, button)
                                         AndroidNaviampCastRoutePickerEffect.attach(button)
                                     }

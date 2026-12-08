@@ -367,7 +367,7 @@ internal fun HomeRailArrow(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(32.dp),
+        modifier = Modifier.size(NaviampMinimumTouchTarget),
     ) {
         Icon(
             imageVector = NaviampIcons.ChevronRight,
@@ -424,7 +424,7 @@ internal fun HomeCollectionGridCard(
             )
         }
         Text(
-            text = item.displayTitle(),
+            text = naviampMediaText(item.displayTitle()),
             color = colors.primaryText,
             fontSize = 12.sp,
             lineHeight = 14.sp,
@@ -434,7 +434,7 @@ internal fun HomeCollectionGridCard(
             modifier = Modifier.padding(horizontal = 2.dp),
         )
         Text(
-            text = item.displaySubtitle(),
+            text = naviampMediaText(item.displaySubtitle()),
             color = colors.secondaryText,
             fontSize = 10.sp,
             lineHeight = 12.sp,
@@ -870,7 +870,7 @@ private fun HomeCollectionListRow(
         HomeCollectionArtwork(item, colors, 48.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = item.displayTitle(),
+                text = naviampMediaText(item.displayTitle()),
                 color = colors.primaryText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -878,7 +878,7 @@ private fun HomeCollectionListRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = item.displaySubtitle(),
+                text = naviampMediaText(item.displaySubtitle()),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -1197,7 +1197,7 @@ private fun MixBuilderRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                builder.displayTitle(),
+                naviampMediaText(builder.displayTitle()),
                 color = colors.primaryText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1205,7 +1205,7 @@ private fun MixBuilderRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                builder.displaySubtitle(),
+                naviampMediaText(builder.displaySubtitle()),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -1848,7 +1848,7 @@ fun NaviampLibraryContent(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(36.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.padding(start = naviampTouchTargetGap(28.dp) / 2).width(36.dp).verticalScroll(rememberScrollState()),
                 ) {
                     (listOf('#') + ('A'..'Z')).forEach { letter ->
                         Text(
@@ -2014,8 +2014,8 @@ fun NaviampDownloadsContent(
                 ) {
                     NaviampCoverArt(download.track.coverArtUrl, colors, 42.dp, 4.dp, mediaKind = SharedMediaItemKind.Track)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(download.track.title, color = colors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(download.track.subtitle, color = colors.secondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(download.track.title), color = colors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(download.track.subtitle), color = colors.secondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             listOf(download.track.meta, download.qualityLabel, download.sizeBytes.storageBytesLabel()).filter { it.isNotBlank() }.joinToString(" · "),
                             color = colors.mutedText,

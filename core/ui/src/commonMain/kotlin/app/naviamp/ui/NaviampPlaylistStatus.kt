@@ -19,6 +19,14 @@ sealed class NaviampPlaylistStatus : NaviampLabel.Status {
     data class Loading(val name: String) : NaviampPlaylistStatus() {
         override val label: NaviampLabel get() = naviampLabel(Res.string.status_loading_name, name)
     }
+    /** Offline with no playlist downloaded. */
+    data object NoneDownloadedOffline : NaviampPlaylistStatus() {
+        override val label: NaviampLabel get() = naviampLabel(Res.string.playlists_status_none_downloaded_offline)
+    }
+    /** Offline, a playlist that was never downloaded cannot be opened. */
+    data object DetailNotDownloadedOffline : NaviampPlaylistStatus() {
+        override val label: NaviampLabel get() = naviampLabel(Res.string.playlist_status_not_downloaded_offline)
+    }
     data object DetailDisconnected : NaviampPlaylistStatus() {
         override val label: NaviampLabel get() = naviampLabel(Res.string.playlist_status_disconnected)
     }

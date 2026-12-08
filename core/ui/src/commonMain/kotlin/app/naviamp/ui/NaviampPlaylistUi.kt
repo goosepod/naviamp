@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -163,7 +165,8 @@ private fun PlaylistsContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
         ) {
-            if (sortedPlaylists.isEmpty()) {
+            // A status (loading, offline, a failure) already says why the list is empty.
+            if (sortedPlaylists.isEmpty() && status == null) {
                 Text(stringResource(Res.string.playlists_empty), color = colors.secondaryText, fontSize = 12.sp)
             }
             status?.let {
@@ -334,7 +337,7 @@ private fun PlaylistListRow(
                     )
                 }
                 Text(
-                    playlist.title,
+                    naviampMediaText(playlist.title),
                     color = colors.primaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -366,6 +369,7 @@ private fun PlaylistListRow(
                     },
                     size = 28.dp,
                 )
+                Spacer(Modifier.width(naviampTouchTargetGap(28.dp)))
                 MiniPlayerIconButton(
                     colors,
                     if (offline == null) playlist.meta != "1 track" else offline.availableCount > 1,
@@ -376,6 +380,8 @@ private fun PlaylistListRow(
                     },
                     size = 28.dp,
                 )
+                // The row's overflow button sits right after this column.
+                Spacer(Modifier.width(naviampTouchTargetGap(28.dp)))
             }
         }
         NaviampRowOverflowMenu(
@@ -683,7 +689,7 @@ private fun PlaylistDetailContent(
                 )
             }
             Text(
-                detail.playlist.title,
+                naviampMediaText(detail.playlist.title),
                 color = colors.primaryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
@@ -938,7 +944,7 @@ private fun PlaylistBulkToolsDialog(
                 Text(stringResource(Res.string.playlists_merge_copy), color = colors.secondaryText, fontSize = 12.sp)
                 playlists.take(6).forEach { playlist ->
                     TextButton(onClick = { onAddToExisting(playlist) }) {
-                        Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(playlist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 TextButton(

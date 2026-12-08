@@ -2,11 +2,90 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
-## Unreleased
+## v2.13.0
+
+Naviamp 2.13.0 rebuilds Naviamp Connect around one code or QR code that links your devices, signs them in with all your accounts, and shows which ones are ready to play. Downloaded playlists now work offline, Naviamp starts straight into offline listening and reconnects by itself, and the whole interface follows the language you choose. Queue Undo, Play something new, a sleep timer fade-out, font choices and smart playlist duplication round it out.
+
+### Highlights
+
+- Connect a phone, computer or TV with one code or QR code, sign it in with all your accounts and settings, and play or continue on any of your devices (beta).
+- Browse and play downloaded playlists without a connection; Naviamp opens offline right away and reconnects when the network returns.
+- Every menu, control, notification and message follows the language you select, including Android Auto.
+- Undo queue changes, play a track you have never heard with Play something new, and fade out at the end of a sleep timer.
+
+### Features
+
+- Naviamp Connect (beta) is now one flow on Android, Android TV and desktop. Open **Settings → Devices → Let another device connect** and type its six-digit code, or scan its QR code on Android, from the other device; showing the code replaces approval prompts. Afterwards you can sign the other device in with all your saved accounts (passwords, API keys and Aurral companions) and, if you choose, your settings, in either direction. Trusted devices show Available, Playing, Paused or Offline, the new **Play on** picker lists your devices next to Cast, **Continue on** moves the queue and position, and Forget works from either side. (#713, #714, #715, #716)
+- Browse and play downloaded playlists offline, including right after launch. They keep their order and show how many tracks are available, such as "18 of 20 tracks available offline", and Play and Shuffle use only the downloaded tracks. (#620)
+- Undo removing a track, clearing or replacing the queue, or starting Radio. Undo restores the order, Play Next items and playback profiles. (#354)
+- **Play something new** plays a random track you have never played and starts Radio from it, from Home → Stations or the Now Playing menu. Offline, it picks from your downloads. (#631)
+- Fade out gradually over 1, 3, 5 or 10 minutes at the end of a sleep timer, without changing your volume setting. (#627)
+- Choose Nunito Sans, Inter or the system font, or any installed font on desktop, and set general and Now Playing text sizes from 80% to 150% with a live preview. Requested by @TowedJam. (#625)
+- Swipe Now Playing down to minimize it, and swipe the mini player up to open it, on Android and iPhone. Requested by @TowedJam. (#626)
+- Duplicate a smart playlist with its rules, sort, limit and refresh settings. (#213)
+
+### Improvements
+
+- The whole interface follows the language you select: menus, navigation, player controls, Downloads, dialogs, editors, Settings, and status, download and sync messages, and screen readers announce them in that language. On Android, Android Auto, the media notification and the media session use it even while the app is closed. German labels for repeat modes, ReplayGain and Retry are corrected. (#706, #669, #521, #694)
+- With no network, or with Offline Mode on, Naviamp opens offline immediately instead of waiting for the server, and reconnects by itself when the network returns. (#702)
+- Before a download that won't fit your storage limit, Naviamp offers Download what fits, Free up space, Change limit or Cancel, and the Downloads totals update as soon as a download stops at the limit. (#703, #756)
+- Downloads are checked before they are marked complete: error pages, empty files and cut-off transfers are rejected, and a failed re-download no longer replaces a good copy. (#501)
+- When a Navidrome or other Subsonic server turns off downloads but allows streaming, you can still save tracks for offline listening. (#514)
+- Set album playback defaults, such as gapless and album ReplayGain, between your global settings and individual album profiles. (#522)
+- Set separate prefetch depths for Wi-Fi or Ethernet and for mobile data. Android and iPhone follow the system's metered or Low Data Mode state; your current depth carries over to both. (#628)
+- Smart playlist rule and sort fields are searchable and grouped, and rule values use star ratings, choices, units and date presets instead of free text. (#209, #210)
+- Library refresh returns to the top again, and a "new albums" pill jumps to newly added albums and artists. (#707)
+- Embedded lyrics and ReplayGain are read from M4A (AAC and ALAC), WavPack and Monkey's Audio files, and tag reading no longer reads a fixed 2 MiB per file. (#699)
+- Stable Android releases are published to an F-Droid repository. (#782)
 
 ### Bug fixes
 
-- Fix Home playlists showing stale artwork or “playlist not found” after a Navidrome upgrade. Home reloads current playlist metadata while retaining cached metadata if the server is unavailable. On the next connection, accounts whose identifier migration already ran receive a one-time repair of response caches; the library index and artwork cache are rebuilt, while downloaded files remain in place.
+- Sleep timers stop playback again when they end, for timed, end-of-track, end-of-album and end-of-queue timers. Reported by @mgonzalezm. (#709)
+- Seeking or resuming no longer restarts from 0:00 when Navidrome sends the original file, and the quality badge shows what actually played. (#776)
+- Navidrome no longer registers a new player every time Naviamp updates, and streams and library requests share one player. (#775)
+- Downloaded music shows its cover art offline in the full player and album headers instead of a blank placeholder. (eab8ba9)
+- Offline Mode takes effect as soon as you turn it on, plays only downloaded tracks, and skips tracks that aren't downloaded with a notice instead of stopping. (3fa8935, afc459f, d6e5327, 9cef6bc)
+- While offline, radio, mixes, playlists, cover art, and track details no longer try to reach your server, playlist changes ask you to reconnect, and plays and favorites are sent once you reconnect. (fa41c4b, c52836c, 0224f6c)
+- Home playlists no longer show stale artwork or "playlist not found" after a Navidrome upgrade. Fixed by @tamlok. (#676)
+- A Navidrome library with no album artists yet, such as during a first scan, shows an empty artist list instead of an error. (#777)
+- An album's Gapless or crossfade setting is kept when you start it with the album Play button. (#520)
+- Changing crossfade or gapless during playback no longer leaves a gap before the next track. (#665)
+- Playlists keep their playback profile when started through Naviamp Connect or by tapping a song, and Radio refills keep the current album or playlist profile. (#666, #667)
+- Adding or editing an Aurral companion checks its sign-in and shows what is wrong, and saving the current connection keeps your queue and Library. (#722)
+- A reconnect no longer closes an open connection editor or discards your edits. (#727)
+- The smart playlist editor asks before discarding unsaved changes. (#693)
+- On Android, notices sit above the system navigation bar so Close can be tapped. Reported by @theeasternfurry. (#651, #761)
+- Settings rows no longer cut off their descriptions at larger text sizes. (#768)
+- Settings switches are announced as on/off toggles by TalkBack and VoiceOver, and status messages such as "Library refreshed." are shown and announced. (#704, #705)
+- On Linux, file and folder names with non-ASCII characters work under a non-UTF-8 locale. (#700)
+- On iPhone and iPad, a moved or renamed Settings Sync folder keeps syncing; if it is gone, Naviamp asks you to choose it again. (#701)
+
+### Upgrade notes
+
+- Update all your devices to 2.13 to use the new Connect flow, QR codes and device status. Connect now listens on TCP port 42430 by default; allow it through firewalls if you connect by address or over Tailscale. (#716)
+- Navidrome lists Naviamp as one more player, named "Naviamp", after this update. Reapply any transcoding or scrobbling settings to that player; older version-named Naviamp players can be removed. API-key sign-ins are unaffected. (#775)
+- Playlists you downloaded once before 2.13 appear offline after you download them again; playlists set to keep downloaded get their offline copy on the next refresh. (#620)
+- Font, text size, prefetch depths, sleep timer fade and album defaults are included in settings export, import and sync. Older exports keep this device's prefetch depths and use the defaults for the rest. Update all devices before syncing settings.
+- The local database upgrades automatically. Existing downloads, connections and settings are kept.
+- Store, beta channel, F-Droid and Flatpak updates may arrive separately from this GitHub release.
+
+### Known issues
+
+- Naviamp Connect is beta and is not included on iPhone, iPad or Apple TV. In-app QR scanning is Android only. A device reached only by address shows no live status, and Forget on it is local only.
+- When the network is up but the server cannot be reached, startup still waits for the server timeout before going offline. Desktop cannot detect a missing network, so it always tries to connect first.
+- Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release.
+- On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report from **Settings → Debugging** in a [GitHub issue](https://github.com/goosepod/naviamp/issues/new/choose).
+- On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.
+- Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.
+
+### Thanks
+
+- @TowedJam requested font choices and swipe to minimize the player.
+- @mgonzalezm reported the sleep timer not stopping playback.
+- @tamlok fixed stale Home playlists after a Navidrome upgrade.
+- @theeasternfurry reported notices hidden behind the Android navigation bar.
+
+Welcome to all four, and thank you for your first contributions to Naviamp!
 
 ## v2.12.2
 

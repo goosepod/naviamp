@@ -124,6 +124,20 @@ class NaviampCorePlaylistBrowseController(
                 publishListFailure(NaviampPlaylistStatus.ListDisconnected)
                 return
             }
+            // Offline with nothing downloaded: show no server playlists rather than ask the server.
+            playlistsById = emptyMap()
+            offlinePlaylistIds = emptySet()
+            stateStore.updateShell { shell ->
+                shell.copy(
+                    playlists = shell.playlists.copy(
+                        playlists = emptyList(),
+                        status = NaviampPlaylistStatus.NoneDownloadedOffline,
+                        refreshing = false,
+                    ),
+                    playlistChoices = emptyList(),
+                )
+            }
+            return
         }
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
         loadLibraries(provider)
@@ -416,10 +430,11 @@ class NaviampCorePlaylistBrowseController(
         val provider = providerSource.current()
         if (provider == null || connectionOffline()) {
             if (publishOfflineDetail(generation, item, provider)) return
-            if (provider == null) {
-                publishDetailFailure(item, NaviampPlaylistStatus.DetailDisconnected)
-                return
-            }
+            publishDetailFailure(
+                item,
+                if (provider == null) NaviampPlaylistStatus.DetailDisconnected else NaviampPlaylistStatus.DetailNotDownloadedOffline,
+            )
+            return
         }
         val playlist = resolvePlaylist(item)
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }

@@ -827,7 +827,11 @@ private fun NowPlayingArtSurface(
     onVisualizerSwiped: (VisualizerCycleDirection) -> Unit,
 ) {
     val shape = RoundedCornerShape(resolvedMediaArtworkCornerRadius(SharedMediaItemKind.Track, size, cornerRadius))
-    val toggleModifier = Modifier.clickable(enabled = visualizerAvailable, onClick = onToggleVisualizer)
+    val toggleLabel = stringResource(Res.string.now_playing_toggle_visualizer)
+    val toggleModifier = if (visualizerAvailable) {
+        Modifier.clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggleVisualizer)
+            .semantics { contentDescription = toggleLabel }
+    } else Modifier
     var visualizerMenuExpanded by remember { mutableStateOf(false) }
 
     if (visualizerVisible && visualizerAvailable) {
@@ -981,8 +985,10 @@ private fun NowPlayingDetails(
     val transportIconSize = if (useLargeSizing) 25.dp else 20.dp
     val prominentTransportButtonSize = if (useLargeSizing) 56.dp else 44.dp
     val prominentTransportIconSize = if (useLargeSizing) 30.dp else 24.dp
+    // Shuffle and repeat sit next to the smaller previous/next buttons; keep their touch areas apart.
+    val transportGap = maxOf(8.dp, naviampTouchTargetGap((secondaryTransportButtonSize + transportButtonSize) / 2))
     val transportClusterWidth = secondaryTransportButtonSize * 2 +
-        transportButtonSize * 2 + prominentTransportButtonSize + 32.dp
+        transportButtonSize * 2 + prominentTransportButtonSize + transportGap * 4
 
     LaunchedEffect(nowPlaying.volumePercent) {
         if (!isChangingVolume) {
@@ -1177,8 +1183,8 @@ private fun NowPlayingDetails(
                     }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            NaviampPlaybackDirection { Row(
+                horizontalArrangement = Arrangement.spacedBy(transportGap),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .testTag("now-playing-transport-row")
@@ -1248,7 +1254,7 @@ private fun NowPlayingDetails(
                     inactive = nowPlaying.repeatMode == NaviampRepeatMode.Off,
                     onClick = { actions.playback(NowPlayingPlaybackAction.CycleRepeatMode) },
                 )
-            }
+            } }
 
             if (volumeVisible) {
                 VolumeRow(
@@ -1278,7 +1284,10 @@ private fun NowPlayingDetails(
                 val fullscreenInMenu = showWindowFullscreen && windowController != null && !naviampWindowShowsFullscreenIcon()
                 val bottomActionButtonSize = 33.dp
                 val bottomActionIconSize = 20.dp
-                Row(modifier = Modifier.align(Alignment.CenterStart)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
                     NaviampTransportIconButton(
                         enabled = nowPlaying.canStartRadio,
                         icon = NaviampTransportIcons.Radio,
@@ -1366,7 +1375,7 @@ private fun NowPlayingDetails(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
                     if (showWindowFullscreen && !fullscreenInMenu) {
@@ -1900,7 +1909,7 @@ private fun NowPlayingProgressRow(
     var scrubberOverride by remember(nowPlaying.id) { mutableStateOf<Float?>(null) }
     val scrubberValue = scrubberOverride ?: structuralProgressFraction.toFloat()
 
-    Row(
+    NaviampPlaybackDirection { Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth(),
@@ -1960,7 +1969,7 @@ private fun NowPlayingProgressRow(
             fontSize = timeFontSize,
             modifier = Modifier.width(timeWidth),
         )
-    }
+    } }
 }
 
 @Composable
@@ -2190,6 +2199,9 @@ private fun DrawScope.drawFallbackScrubLine(
         cap = StrokeCap.Round,
     )
 }
+/** The heart and rating stars are drawn a little larger than their slot sizes suggest, so they read well and are easy to hit. */
+private const val RatingIconScale = 1.18f
+
 
 @Composable
 internal fun RatingRow(
@@ -2207,31 +2219,36 @@ internal fun RatingRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.padding(vertical = 1.dp),
     ) {
         val inactiveColor = colors.primaryText.copy(alpha = 0.72f)
+        // The heart and stars stay close together, so each gets a compact-width, full-height touch target.
+        val ratingIconSize = iconSize * RatingIconScale
+        val compactSlot = maxOf(NaviampCompactTouchTargetWidth, ratingIconSize + 4.dp)
+        val favoriteSlot = favoriteSlotWidth.coerceAtLeast(compactSlot)
+        val starSlot = starSlotWidth.coerceAtLeast(compactSlot)
         if (canFavorite) Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .width(favoriteSlotWidth)
+                .size(favoriteSlot, NaviampMinimumTouchTarget)
                 .clickable(enabled = canFavorite, role = Role.Button, onClick = onToggleFavorite),
         ) {
             Icon(
                 imageVector = if (favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                 contentDescription = stringResource(if (favoriteActive) Res.string.action_remove_favorite else Res.string.tv_favorite),
                 tint = if (favoriteActive) colors.favorite else inactiveColor,
-                modifier = Modifier.size(iconSize),
+                modifier = Modifier.size(ratingIconSize),
             )
         }
-        if (canRate) Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.width(starsWidth)) {
+        if (canRate) Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.width(starsWidth.coerceAtLeast(starSlot * 5))) {
             (1..5).forEach { value ->
                 val selected = (rating ?: 0) >= value
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(starSlotWidth)
+                        .size(starSlot, NaviampMinimumTouchTarget)
                         .clickable(enabled = canRate, role = Role.Button) {
                             onRatingSelected(if (rating == value) null else value)
                         },
@@ -2240,7 +2257,7 @@ internal fun RatingRow(
                         imageVector = if (selected) NaviampTransportIcons.StarFilled else NaviampTransportIcons.Star,
                         contentDescription = stringResource(Res.string.ui2_star_rating, value),
                         tint = if (selected) colors.primaryText else inactiveColor,
-                        modifier = Modifier.size(iconSize),
+                        modifier = Modifier.size(ratingIconSize),
                     )
                 }
             }
@@ -3074,9 +3091,9 @@ fun AddToPlaylistDialog(
                                 ) {
                                     Icon(NaviampIcons.Playlist, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(17.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(playlist.name, color = colors.primaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(naviampMediaText(playlist.name), color = colors.primaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (playlist.displaySubtitle().isNotBlank()) {
-                                            Text(playlist.displaySubtitle(), color = colors.mutedText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(naviampMediaText(playlist.displaySubtitle()), color = colors.mutedText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -3193,7 +3210,7 @@ fun TrackPlaylistMembershipDialog(
                     when {
                         busy -> Text(stringResource(Res.string.playlist_membership_saving))
                         membership.creationFailed -> Text(stringResource(Res.string.playlist_membership_create_failed))
-                        membership.unavailable -> Text(stringResource(Res.string.playlist_membership_unavailable))
+                        membership.unavailable -> Text(stringResource(membership.unavailableMessage()))
                     }
                 }
             },
@@ -3232,7 +3249,7 @@ fun TrackPlaylistMembershipDialog(
                     membership.loading -> Text(stringResource(Res.string.playlist_membership_loading), color = colors.secondaryText)
                     membership.saving -> Text(stringResource(Res.string.playlist_membership_saving), color = colors.secondaryText)
                     membership.loadingFailed -> Text(stringResource(Res.string.playlist_membership_load_failed), color = colors.secondaryText)
-                    membership.unavailable -> Text(stringResource(Res.string.playlist_membership_unavailable), color = colors.secondaryText)
+                    membership.unavailable -> Text(stringResource(membership.unavailableMessage()), color = colors.secondaryText)
                     membership.saved -> Text(stringResource(Res.string.playlist_membership_saved), color = colors.secondaryText)
                     membership.rows.isEmpty() -> Text(stringResource(Res.string.playlist_membership_empty), color = colors.secondaryText)
                 }
@@ -3272,7 +3289,7 @@ fun TrackPlaylistMembershipDialog(
                                     modifier = Modifier.size(28.dp),
                                 )
                                 Column(Modifier.weight(1f)) {
-                                    Text(row.playlist.name, color = colors.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(naviampMediaText(row.playlist.name), color = colors.primaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (row.ruleBased) {
                                         Text(stringResource(Res.string.playlist_membership_rule_based),
                                             color = colors.secondaryText, fontSize = 11.sp)
@@ -3545,8 +3562,8 @@ private fun NowPlayingItemList(
                 ) {
                     NaviampCoverArt(item.coverArtUrl, colors, artworkSize, 4.dp, mediaKind = item.mediaKind)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(item.title, color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.displaySubtitle(), color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(item.title), color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(item.displaySubtitle()), color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (item.displayMeta().isNotBlank()) {
                         Text(item.displayMeta(), color = colors.mutedText, fontSize = 10.sp)
@@ -3861,7 +3878,7 @@ private fun NowPlayingArtistCreditsLine(
         return
     }
     val content: @Composable () -> Unit = {
-        Row(
+        NaviampCreditsDirection(credits.map { it.name }) { Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
         ) {
@@ -3870,7 +3887,7 @@ private fun NowPlayingArtistCreditsLine(
                     Text("  •  ", color = colors.mutedText, fontSize = fontSize.sp)
                 }
                 Text(
-                    text = credit.name,
+                    text = naviampMediaText(credit.name),
                     color = colors.secondaryText,
                     fontSize = fontSize.sp,
                     maxLines = 1,
@@ -3878,7 +3895,7 @@ private fun NowPlayingArtistCreditsLine(
                     modifier = Modifier.clickable { onArtistSelected(credit) },
                 )
             }
-        }
+        } }
     }
 
     if (!marqueeEnabled) {
@@ -3944,3 +3961,7 @@ private fun secondsLabel(seconds: Double?): String {
     val remainder = total % 60
     return "$minutes:${remainder.toString().padStart(2, '0')}"
 }
+
+/** Offline, the membership editor asks the user to reconnect rather than calling the source unsupported. */
+internal fun NaviampTrackPlaylistMembershipUi.unavailableMessage() =
+    if (offline) Res.string.offline_playlist_action_unavailable else Res.string.playlist_membership_unavailable

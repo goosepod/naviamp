@@ -132,6 +132,7 @@ fun naviampCorePlaybackServiceCatalog(
             audioMetadataSidecarService = metadataService,
             lyricsSidecarService = lyricsService,
             lyricsOffsetController = LyricsOffsetController(lyricsOffsetRepository),
+            offline = { app.naviamp.domain.network.OfflineSessionGate.offline },
         ),
         visualizerSettings = object : NaviampCoreVisualizerSettingsPort {
             override fun save(visualizer: NaviampVisualizer) {

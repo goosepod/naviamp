@@ -195,7 +195,7 @@ fun TrackRow(
                         style = metaStyle,
                     )
                 } else {
-                    Text(track.meta, color = colors.mutedText, style = metaStyle)
+                    Text(naviampMediaText(track.meta), color = colors.mutedText, style = metaStyle)
                 }
             }
         }
@@ -203,8 +203,8 @@ fun TrackRow(
             NaviampCoverArt(track.coverArtUrl, colors, coverArtSize, coverArtCornerRadius, mediaKind = SharedMediaItemKind.Track)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(titleSubtitleSpacing)) {
-            Text(track.title, color = colors.primaryText, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (track.artistCredits.size > 1) {
+            Text(naviampMediaText(track.title), color = colors.primaryText, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (track.artistCredits.size > 1) NaviampCreditsDirection(track.artistCredits.map { it.name }) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -214,7 +214,7 @@ fun TrackRow(
                             Text(" • ", color = colors.mutedText, style = subtitleStyle)
                         }
                         Text(
-                            text = credit.name,
+                            text = naviampMediaText(credit.name),
                             color = colors.secondaryText,
                             style = subtitleStyle,
                             maxLines = 1,
@@ -235,7 +235,7 @@ fun TrackRow(
                     }
                 }
             } else if (track.subtitle.isNotBlank()) {
-                Text(track.subtitle, color = colors.secondaryText, style = subtitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(naviampMediaText(track.subtitle), color = colors.secondaryText, style = subtitleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (trailingContent != null) {
@@ -682,7 +682,7 @@ internal fun MixCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                album.title,
+                naviampMediaText(album.title),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -863,7 +863,7 @@ fun SharedMediaRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    item.title,
+                    naviampMediaText(item.title),
                     color = colors.primaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -885,7 +885,7 @@ fun SharedMediaRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    item.displaySubtitle(),
+                    naviampMediaText(item.displaySubtitle()),
                     color = colors.secondaryText,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -894,7 +894,7 @@ fun SharedMediaRow(
                 )
                 if (item.meta.isNotBlank()) {
                     Text(
-                        item.meta,
+                        naviampMediaText(item.meta),
                         color = colors.mutedText,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -977,7 +977,7 @@ fun SharedMediaGridTile(
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    item.title,
+                    naviampMediaText(item.title),
                     color = colors.primaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -987,7 +987,7 @@ fun SharedMediaGridTile(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    item.displaySubtitle(),
+                    naviampMediaText(item.displaySubtitle()),
                     color = colors.secondaryText,
                     fontSize = 11.sp,
                     lineHeight = 13.sp,
@@ -1368,7 +1368,7 @@ private fun GenreMixTreeRow(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                row.title,
+                naviampMediaText(row.title),
                 color = if (row.selectableGenreCount > 0) colors.primaryText else colors.secondaryText,
                 fontSize = 14.sp,
                 fontWeight = if (row.selectableGenreCount > 0) FontWeight.SemiBold else FontWeight.Normal,
@@ -1913,7 +1913,7 @@ private fun ArtistMixSelectedArtist(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         NaviampCoverArt(artist.coverArtUrl, colors, 30.dp, 15.dp, mediaKind = SharedMediaItemKind.Artist)
-        Text(artist.title, color = colors.primaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(naviampMediaText(artist.title), color = colors.primaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1924,7 +1924,7 @@ private fun GenreMixSelectedGenre(
     onRemove: () -> Unit,
 ) {
     Text(
-        genre.title,
+        naviampMediaText(genre.title),
         color = colors.primaryText,
         fontSize = 12.sp,
         maxLines = 1,
@@ -1954,7 +1954,7 @@ private fun GenreMixGenreRow(
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(
-            genre.title,
+            naviampMediaText(genre.title),
             color = colors.primaryText,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
@@ -1986,7 +1986,7 @@ private fun AlbumMixSelectedAlbum(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         NaviampCoverArt(album.coverArtUrl, colors, 30.dp, 4.dp, mediaKind = SharedMediaItemKind.Album)
-        Text(album.title, color = colors.primaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(naviampMediaText(album.title), color = colors.primaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -2009,7 +2009,7 @@ private fun AlbumMixAlbumTile(
     ) {
         NaviampCoverArt(album.coverArtUrl, colors, 72.dp, 6.dp, mediaKind = SharedMediaItemKind.Album)
         Text(
-            album.title,
+            naviampMediaText(album.title),
             color = colors.primaryText,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2018,7 +2018,7 @@ private fun AlbumMixAlbumTile(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            album.subtitle,
+            naviampMediaText(album.subtitle),
             color = colors.secondaryText,
             fontSize = 11.sp,
             lineHeight = 13.sp,
@@ -2047,7 +2047,7 @@ private fun ArtistMixArtistTile(
     ) {
         NaviampCoverArt(artist.coverArtUrl, colors, 64.dp, 32.dp, mediaKind = SharedMediaItemKind.Artist)
         Text(
-            artist.title,
+            naviampMediaText(artist.title),
             color = colors.primaryText,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
