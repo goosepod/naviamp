@@ -558,10 +558,12 @@ class NaviampCoreMediaDetailControllerTest {
                     )
                 },
                 discographyAppearances = discographyAppearances,
-                artistTopTracks = { _, artist, limit -> popularOverride?.invoke(artist, limit) ?: run {
-                    popularTracksGate?.await()
-                    topMatches(artist, 1).map { it.copy(matchedTrack = track("popular-${artist.id.value}", "Popular ${artist.name}")) }
-                } },
+                artistTopTracks = { _, artist, limit -> app.naviamp.domain.popular.ArtistPopularTracksLookup(
+                    popularOverride?.invoke(artist, limit) ?: run {
+                        popularTracksGate?.await()
+                        topMatches(artist, 1).map { it.copy(matchedTrack = track("popular-${artist.id.value}", "Popular ${artist.name}")) }
+                    },
+                ) },
             ),
         )
         return store to MediaDetailControllers(media, navigation)

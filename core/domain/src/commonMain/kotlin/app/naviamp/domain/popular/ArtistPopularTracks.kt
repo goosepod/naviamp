@@ -19,6 +19,15 @@ data class ArtistPopularTrackMatch(
     val fetchedAtEpochMillis: Long,
 )
 
+/**
+ * A popular-track lookup: the [matches] in the library, and whether the source returned any popular
+ * tracks at all, so "none in your library" stays distinct from "the server has none".
+ */
+data class ArtistPopularTracksLookup(
+    val matches: List<ArtistPopularTrackMatch> = emptyList(),
+    val sourceReturnedTracks: Boolean = matches.isNotEmpty(),
+)
+
 data class ArtistPopularTracksResult(
     val source: String,
     val candidates: List<ArtistPopularTrackCandidate> = emptyList(),
@@ -110,18 +119,29 @@ class ArtistPopularTracksService(
         limit: Int = 10,
         forceRefresh: Boolean = false,
         ensureRequestedLimit: Boolean = false,
-    ): List<ArtistPopularTrackMatch> {
+    ): List<ArtistPopularTrackMatch> =
+        lookupPopularTracks(sourceId, artist, limit, forceRefresh, ensureRequestedLimit).matches
+
+    suspend fun lookupPopularTracks(
+        sourceId: String,
+        artist: Artist,
+        limit: Int = 10,
+        forceRefresh: Boolean = false,
+        ensureRequestedLimit: Boolean = false,
+    ): ArtistPopularTracksLookup {
         val source = client.source
         val cached = repository.artistPopularTracks(sourceId, artist.id, source)
         val key = SessionPopularTracksKey(sourceId, artist.id, source)
         if (!forceRefresh && cached.isNotEmpty() && (!ensureRequestedLimit ||
-                cached.size >= limit || (requestedLimits[key] ?: 0) >= limit)) return cached.take(limit)
+                cached.size >= limit || (requestedLimits[key] ?: 0) >= limit)) {
+            return ArtistPopularTracksLookup(cached.take(limit))
+        }
 
         val result = client.popularTracks(artist, limit)
         val candidates = result.candidates
         if (candidates.isEmpty()) {
             requestedLimits[key] = limit
-            return cached.take(limit)
+            return ArtistPopularTracksLookup(cached.take(limit))
         }
 
         val matchedTracks = result.matchedTracksBySourceTrackId.ifEmpty {
@@ -137,7 +157,10 @@ class ArtistPopularTracksService(
             fetchedAtEpochMillis = nowMillis(),
         )
         requestedLimits[key] = limit
-        return repository.artistPopularTracks(sourceId, artist.id, result.source).take(limit)
+        return ArtistPopularTracksLookup(
+            matches = repository.artistPopularTracks(sourceId, artist.id, result.source).take(limit),
+            sourceReturnedTracks = true,
+        )
     }
 }
 

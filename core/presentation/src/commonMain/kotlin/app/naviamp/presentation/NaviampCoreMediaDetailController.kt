@@ -13,6 +13,7 @@ import app.naviamp.domain.media.loadNameOnlyArtistCreditDetails
 import app.naviamp.domain.media.nameOnlyArtistCredit
 import app.naviamp.domain.media.reconciledAppearances
 import app.naviamp.domain.popular.ArtistPopularTrackMatch
+import app.naviamp.domain.popular.ArtistPopularTracksLookup
 import app.naviamp.domain.popular.ArtistPopularTracksService
 import app.naviamp.domain.popular.ProviderArtistPopularTracksClient
 import app.naviamp.domain.popular.ProviderSimilarArtistsClient
@@ -47,7 +48,8 @@ data class NaviampCoreArtistDiscoveryServices(
         artistId: ArtistId,
         primaryAlbumIds: Set<AlbumId>,
     ) -> ArtistDiscographyAppearances = { _, _, _ -> ArtistDiscographyAppearances() },
-    val artistTopTracks: suspend (String, Artist, Int) -> List<ArtistPopularTrackMatch> = popularTracks,
+    val artistTopTracks: suspend (String, Artist, Int) -> ArtistPopularTracksLookup =
+        { source, artist, limit -> ArtistPopularTracksLookup(popularTracks(source, artist, limit)) },
 )
 
 /** Builds provider-backed discovery once for every host; platforms supply only durable storage. */
@@ -65,9 +67,7 @@ fun providerArtistDiscoveryServices(
             }.orEmpty()
         },
         client = ProviderArtistPopularTracksClient(
-            clientProvider = {
-                providerSource.current() as? app.naviamp.domain.popular.ArtistPopularTracksClient
-            },
+            clientProvider = { providerSource.current()?.artistPopularTracksClient },
         ),
         nowMillis = nowEpochMillis,
     )
@@ -78,7 +78,7 @@ fun providerArtistDiscoveryServices(
             }.orEmpty()
         },
         client = ProviderSimilarArtistsClient {
-            providerSource.current() as? app.naviamp.domain.popular.SimilarArtistsClient
+            providerSource.current()?.similarArtistsClient
         },
         fallbackArtistsSearch = { query, limit ->
             providerSource.current()?.search(query, limit.coerceAtMost(500).toInt())?.artists.orEmpty()
@@ -88,7 +88,7 @@ fun providerArtistDiscoveryServices(
         sourceId = sourceId,
         popularTracks = popular::popularTracks,
         artistTopTracks = { source, artist, limit ->
-            popular.popularTracks(source, artist, limit, ensureRequestedLimit = true)
+            popular.lookupPopularTracks(source, artist, limit, ensureRequestedLimit = true)
         },
         similarArtists = similar::similarArtists,
         discographyAppearances = { activeSourceId, artistId, primaryAlbumIds ->
@@ -502,7 +502,9 @@ class NaviampCoreMediaDetailController(
                     loadArtistPopularTracksUpdate(
                         sourceId = discovery.sourceId(),
                         artist = artist,
-                        loadPopularTracks = discovery.popularTracks,
+                        loadPopularTracks = { source, popularArtist, limit ->
+                            ArtistPopularTracksLookup(discovery.popularTracks(source, popularArtist, limit))
+                        },
                     ).tracks.mapTo(mutableSetOf()) { track -> track.id.value }
                 }.orEmpty()
                 if (generation != albumGeneration || !providerSource.isCurrent(provider)) return@onSuccess

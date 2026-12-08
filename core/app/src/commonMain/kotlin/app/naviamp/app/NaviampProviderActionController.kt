@@ -57,6 +57,13 @@ class NaviampProviderActionController(
         offline: () -> Boolean = { false },
     ): MediaProvider =
         object : MediaProvider by provider {
+            // Discovery reaches the network, so it pauses while offline; cached results still show.
+            override val artistPopularTracksClient
+                get() = if (offline()) null else provider.artistPopularTracksClient
+
+            override val similarArtistsClient
+                get() = if (offline()) null else provider.similarArtistsClient
+
             override suspend fun alphabeticalLibraryOffset(
                 kind: AlphabeticalLibraryKind,
                 letter: Char,

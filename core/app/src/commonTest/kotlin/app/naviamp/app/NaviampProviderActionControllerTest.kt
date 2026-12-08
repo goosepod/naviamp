@@ -11,6 +11,11 @@ import app.naviamp.domain.ProviderId
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.popular.ArtistPopularTrackCandidate
+import app.naviamp.domain.popular.ArtistPopularTracksClient
+import app.naviamp.domain.popular.ArtistPopularTracksResult
+import app.naviamp.domain.popular.SimilarArtistCandidate
+import app.naviamp.domain.popular.SimilarArtistsClient
 import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaProvider
@@ -24,6 +29,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class NaviampProviderActionControllerTest {
     @Test
@@ -98,6 +104,27 @@ class NaviampProviderActionControllerTest {
 
         assertEquals(123, offset)
         assertEquals(listOf(AlphabeticalLibraryKind.Tracks to 'S'), provider.alphabeticalOffsetRequests)
+    }
+
+    @Test
+    fun offlineCapableProviderExposesTheRealProvidersDiscoveryCapabilities() = runTest {
+        val provider = DiscoveryProvider()
+        var offline = false
+        val wrapped = NaviampProviderActionController(RecordingPendingActions())
+            .offlineCapable(provider, "source") { offline }
+
+        // A cast sees only the wrapper; the shared accessors must still reach the real provider.
+        assertNull(wrapped as? ArtistPopularTracksClient)
+        assertNull(wrapped as? SimilarArtistsClient)
+        assertSame(provider, wrapped.artistPopularTracksClient)
+        assertSame(provider, wrapped.similarArtistsClient)
+        val artist = Artist(ArtistId("artist"), "Artist")
+        assertEquals(listOf("top"), wrapped.artistPopularTracksClient?.popularTracks(artist)?.candidates?.map { it.sourceTrackId })
+        assertEquals(listOf("similar"), wrapped.similarArtistsClient?.similarArtists(artist)?.map { it.sourceArtistId })
+
+        offline = true
+        assertNull(wrapped.artistPopularTracksClient, "Discovery stays off the network while offline")
+        assertNull(wrapped.similarArtistsClient, "Discovery stays off the network while offline")
     }
 
     @Test
@@ -220,7 +247,7 @@ internal fun pendingAction(
     longValue = 0,
 )
 
-internal class RecordingProvider(private val failReports: Boolean) : MediaProvider {
+internal open class RecordingProvider(private val failReports: Boolean) : MediaProvider {
     override val id = ProviderId("fake")
     override val displayName = "Fake"
     override val capabilities = ProviderCapabilities(false, false, false, false, false)
@@ -263,4 +290,12 @@ internal class RecordingProvider(private val failReports: Boolean) : MediaProvid
             currentTrackIds.joinToString(",") { it.value } + ":" +
             trackIds.joinToString(",") { it.value }
     }
+}
+
+private class DiscoveryProvider : RecordingProvider(failReports = false), ArtistPopularTracksClient, SimilarArtistsClient {
+    override val source = "test"
+    override suspend fun popularTracks(artist: Artist, limit: Int) =
+        ArtistPopularTracksResult(source, listOf(ArtistPopularTrackCandidate(source, "top", 1, "Top")))
+    override suspend fun similarArtists(artist: Artist, limit: Int) =
+        listOf(SimilarArtistCandidate(source, "similar", "Similar"))
 }

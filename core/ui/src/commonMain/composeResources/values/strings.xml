@@ -2062,6 +2062,7 @@
     <string name="artist_status_no_albums">No albums found for %1$s.</string>
     <string name="artist_status_finding_similar">Finding similar artists...</string>
     <string name="artist_status_popular_no_source">Popular tracks unavailable: no connected media source.</string>
+    <string name="artist_status_popular_no_top_tracks">The server has no popular tracks for this artist.</string>
     <string name="artist_status_popular_no_matches">No popular tracks matched songs in your library.</string>
     <string name="artist_status_popular_failed">Popular tracks unavailable: %1$s</string>
     <string name="artist_status_similar_none">No similar artists found.</string>

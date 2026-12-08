@@ -1,5 +1,6 @@
 package app.naviamp.domain.media
 
+import app.naviamp.domain.popular.ArtistPopularTracksLookup
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumDetails
 import app.naviamp.domain.AlbumId
@@ -264,14 +265,24 @@ class MediaDetailFallbacksTest {
                 tracks = matches.take(2).map { it.matchedTrack },
                 status = null,
             ),
-            artistPopularTracksUpdate(matches, displayLimit = 2),
+            artistPopularTracksUpdate(ArtistPopularTracksLookup(matches), displayLimit = 2),
         )
         assertEquals(
             ArtistPopularTracksUpdate(
                 tracks = emptyList(),
                 status = ArtistPopularTracksStatus.NoMatches,
             ),
-            artistPopularTracksUpdate(emptyList(), displayLimit = 2),
+            artistPopularTracksUpdate(
+                ArtistPopularTracksLookup(emptyList(), sourceReturnedTracks = true),
+                displayLimit = 2,
+            ),
+        )
+        assertEquals(
+            ArtistPopularTracksUpdate(
+                tracks = emptyList(),
+                status = ArtistPopularTracksStatus.NoTopTracks,
+            ),
+            artistPopularTracksUpdate(ArtistPopularTracksLookup(), displayLimit = 2),
         )
     }
 

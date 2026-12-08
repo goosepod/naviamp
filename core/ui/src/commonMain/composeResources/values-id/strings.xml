@@ -1330,6 +1330,7 @@
     <string name="artist_status_no_albums">Tidak ada album yang ditemukan untuk %1$s.</string>
     <string name="artist_status_finding_similar">Mencari artis serupa...</string>
     <string name="artist_status_popular_no_source">Lagu populer tidak tersedia: tidak ada sumber media yang terhubung.</string>
+    <string name="artist_status_popular_no_top_tracks">Server tidak memiliki lagu populer untuk artis ini.</string>
     <string name="artist_status_popular_no_matches">Tidak ada lagu populer yang cocok dengan lagu di pustaka Anda.</string>
     <string name="artist_status_popular_failed">Lagu populer tidak tersedia: %1$s</string>
     <string name="artist_status_similar_none">Tidak ada artis serupa yang ditemukan.</string>

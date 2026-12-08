@@ -1343,6 +1343,7 @@
     <string name="artist_status_no_albums">%1$s için albüm bulunamadı.</string>
     <string name="artist_status_finding_similar">Benzer sanatçılar aranıyor...</string>
     <string name="artist_status_popular_no_source">Popüler parçalar kullanılamıyor: bağlı medya kaynağı yok.</string>
+    <string name="artist_status_popular_no_top_tracks">Sunucuda bu sanatçının popüler parçası yok.</string>
     <string name="artist_status_popular_no_matches">Hiçbir popüler parça kitaplığınızdaki şarkılarla eşleşmedi.</string>
     <string name="artist_status_popular_failed">Popüler parçalar kullanılamıyor: %1$s</string>
     <string name="artist_status_similar_none">Benzer sanatçı bulunamadı.</string>
