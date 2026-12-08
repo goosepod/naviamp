@@ -7,8 +7,8 @@ import androidx.compose.ui.unit.dp
 internal val NaviampMinimumTouchTarget = 48.dp
 
 /**
- * The narrowest a control in a dense, evenly spaced row (such as rating stars) may be. It keeps the
- * full [NaviampMinimumTouchTarget] height.
+ * The narrowest a control in a dense, evenly spaced row (such as rating stars or the Now Playing
+ * bottom actions) may be. It keeps the full [NaviampMinimumTouchTarget] height.
  */
 internal val NaviampCompactTouchTargetWidth = 24.dp
 

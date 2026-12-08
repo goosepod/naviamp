@@ -472,7 +472,9 @@ private fun NaviampNowPlayingPanelContent(
                             compactSizing = maxWidth < 380.dp,
                             matchVolumeToTransportWidth = true,
                             modifier = Modifier.fillMaxWidth().heightIn(max = viewportMaxHeight)
-                                .verticalScroll(rememberScrollState()).padding(16.dp),
+                                .verticalScroll(rememberScrollState())
+                                // The bottom actions sit close to the edge; safe-area insets are added separately.
+                                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
                         )
                     }
                 }
@@ -1285,8 +1287,9 @@ private fun NowPlayingDetails(
                 val fullscreenInMenu = showWindowFullscreen && windowController != null && !naviampWindowShowsFullscreenIcon()
                 val bottomActionButtonSize = 33.dp
                 val bottomActionIconSize = 20.dp
-                // Neighbouring actions sit far enough apart that their 48dp touch areas meet without overlapping.
-                val bottomActionGap = naviampTouchTargetGap(bottomActionButtonSize)
+                // Like the rating stars, the bottom actions sit close together as compact-width,
+                // full-height touch targets.
+                val bottomActionGap = NaviampNowPlayingBottomActionSpacing - bottomActionButtonSize
                 NowPlayingBottomActionsLayout(
                     touchOverhang = bottomActionGap / 2,
                     modifier = Modifier.fillMaxSize(),
@@ -3968,6 +3971,12 @@ private fun secondsLabel(seconds: Double?): String {
 /** Offline, the membership editor asks the user to reconnect rather than calling the source unsupported. */
 internal fun NaviampTrackPlaylistMembershipUi.unavailableMessage() =
     if (offline) Res.string.offline_playlist_action_unavailable else Res.string.playlist_membership_unavailable
+
+/**
+ * How far apart the centers of neighbouring Now Playing bottom actions sit. Each is a compact-width
+ * (this wide), full-height touch target, so the targets meet without overlapping.
+ */
+internal val NaviampNowPlayingBottomActionSpacing = 36.dp
 
 /**
  * The Now Playing bottom actions: [start] and [end] groups at the edges, [center] (collapse) between

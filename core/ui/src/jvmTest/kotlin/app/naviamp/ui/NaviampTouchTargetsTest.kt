@@ -35,10 +35,17 @@ class NaviampTouchTargetsTest {
             ?: config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
         fun SemanticsNode.label(): String = (ownLabel() ?: children.firstNotNullOfOrNull { it.ownLabel() } ?: "unlabelled") + " " + boundsInRoot.toString().substringAfter("Rect.fromLTRB")
         val compactWidth = density.run { NaviampCompactTouchTargetWidth.toPx() }
-        fun SemanticsNode.isRating() = (ownLabel() ?: children.firstNotNullOfOrNull { it.ownLabel() }).orEmpty().let { it.endsWith("star rating") || it == "Favorite" || it == "Remove favorite" }
+        val bottomActionWidth = density.run { NaviampNowPlayingBottomActionSpacing.toPx() }
+        fun SemanticsNode.anyLabel() = (ownLabel() ?: children.firstNotNullOfOrNull { it.ownLabel() }).orEmpty()
+        fun SemanticsNode.isRating() = anyLabel().let { it.endsWith("star rating") || it == "Favorite" || it == "Remove favorite" }
         fun SemanticsNode.touchArea(): Rect {
             val bounds = boundsInRoot
-            val halfWidth = max(bounds.width, if (isRating()) compactWidth else minimum) / 2
+            val width = when {
+                isRating() -> compactWidth
+                anyLabel() in compactBottomActions -> bottomActionWidth
+                else -> minimum
+            }
+            val halfWidth = max(bounds.width, width) / 2
             val halfHeight = max(bounds.height, minimum) / 2
             return Rect(bounds.center.x - halfWidth, bounds.center.y - halfHeight, bounds.center.x + halfWidth, bounds.center.y + halfHeight)
         }
@@ -76,12 +83,18 @@ class NaviampTouchTargetsTest {
 
     private val busiestTrack = track.copy(castAvailable = true, lyricsAvailable = true)
 
+    /** The bottom actions sit close together: compact-width, full-height touch targets. */
+    private val compactBottomActions = setOf(
+        "Start Radio", "Radio DJs", "Collapse player", "Enter fullscreen", "Play on", "Cast to a device",
+        "Show lyrics", "Track actions",
+    )
+
     private fun ComposeUiTest.assertBottomActionsClearCollapse() {
-        val minimum = density.run { NaviampMinimumTouchTarget.toPx() }
+        val minimum = density.run { NaviampNowPlayingBottomActionSpacing.toPx() }
         fun bounds(label: String) = onNodeWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         fun Rect.touchArea() = Rect(center.x - max(width, minimum) / 2, top, center.x + max(width, minimum) / 2, bottom)
         val collapse = bounds("Collapse player").touchArea()
-        listOf("Start Radio", "Play on", "Cast to a device", "Show lyrics", "Track actions").forEach { label ->
+        listOf("Start Radio", "Radio DJs", "Enter fullscreen", "Play on", "Cast to a device", "Show lyrics", "Track actions").forEach { label ->
             val node = onAllNodesWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() ?: return@forEach
             val overlap = node.boundsInRoot.touchArea().intersect(collapse)
             assertTrue(overlap.width <= 0.5f, "$label reaches the collapse button: ${node.boundsInRoot} / $collapse")
@@ -119,6 +132,15 @@ class NaviampTouchTargetsTest {
         val more = onNodeWithContentDescription("Track actions", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue(radio.left > more.left, "Radio starts on the right in right-to-left layouts: $radio / $more")
         assertBottomActionsClearCollapse()
+    }
+
+    @Test fun theBottomActionsSitCloseTogetherWithFullHeightTargets() = runDesktopComposeUiTest(width = 320, height = 720) {
+        setContent { NaviampNowPlayingPanel(busiestTrack, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
+        fun center(label: String) = onNodeWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+        val spacing = density.run { NaviampNowPlayingBottomActionSpacing.toPx() }
+        assertEquals(spacing, center("Radio DJs") - center("Start Radio"), 0.5f)
+        assertEquals(spacing, center("Show lyrics") - center("Cast to a device"), 0.5f)
+        assertEquals(spacing, center("Track actions") - center("Show lyrics"), 0.5f)
     }
 
     @Test fun theCollapseButtonStaysCenteredUntilItWouldCrowdAGroup() {
