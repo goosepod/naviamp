@@ -1449,6 +1449,8 @@
     <string name="status_shuffle_needs_more">No hay suficientes pistas próximas para mezclar.</string>
     <string name="status_no_previous_track">No hay una pista anterior.</string>
     <string name="status_no_next_track">No hay una pista siguiente.</string>
+    <string name="status_skipped_tracks_not_downloaded">Se omiten las pistas que no están descargadas.</string>
+    <string name="status_no_downloaded_tracks_left">No quedan pistas descargadas para reproducir.</string>
     <string name="status_sleep_timer_stopped">El temporizador detuvo la reproducción.</string>
     <string name="status_library_refreshed">Biblioteca actualizada.</string>
     <string name="status_cache_cleared">Caché borrada.</string>
@@ -2008,6 +2010,8 @@
     <string name="playlists_status_disconnected">Conéctate a Navidrome para cargar las listas.</string>
     <string name="playlists_status_load_failed">No se pudieron cargar las listas.</string>
     <string name="playlist_status_disconnected">Conéctate a Navidrome para cargar una lista.</string>
+    <string name="playlists_status_none_downloaded_offline">No hay listas de reproducción descargadas. Descarga una lista para reproducirla sin conexión.</string>
+    <string name="playlist_status_not_downloaded_offline">Esta lista de reproducción no está descargada. Vuelve a conectarte para abrirla.</string>
     <string name="playlist_status_load_failed">No se pudo cargar la lista.</string>
     <string name="playlist_status_download_starting">Iniciando la descarga de %1$s...</string>
     <string name="playlist_status_download_started">Descarga iniciada.</string>

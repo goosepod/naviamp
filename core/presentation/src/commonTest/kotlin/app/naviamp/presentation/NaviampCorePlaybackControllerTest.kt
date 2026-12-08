@@ -787,6 +787,125 @@ class NaviampCorePlaybackControllerTest {
     }
 
     @Test
+    fun aTrackThatIsNotDownloadedSkipsToTheNextTrackWithOneNotice() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        val notDownloaded = PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded)
+
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("three", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.SkippedTracksNotDownloaded,
+            fixture.store.state.value.overlays.status?.message,
+        )
+        fixture.store.update { it.copy(overlays = it.overlays.copy(status = null)) }
+
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+
+        assertEquals("four", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(
+            listOf<PlaybackQueueNavigationCommand>(PlaybackQueueNavigationCommand.Next, PlaybackQueueNavigationCommand.Next),
+            fixture.effects.navigation,
+        )
+        assertEquals(null, fixture.store.state.value.overlays.status, "One notice per run of skipped tracks")
+    }
+
+    @Test
+    fun aTrackThatIsNotDownloadedAtTheEndOfTheQueueStopsAndSaysNoDownloadsAreLeft() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.moveToQueueEnd()
+        fixture.controller.attachNativePlayback()
+
+        fixture.effects.observer!!.onStateChanged(
+            PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded),
+        )
+
+        assertEquals("five", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(emptyList<PlaybackQueueNavigationCommand>(), fixture.effects.navigation)
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.NoDownloadedTracksLeft,
+            fixture.store.state.value.overlays.status?.message,
+        )
+    }
+
+    @Test
+    fun aTrackThatIsNotDownloadedAfterPreviousSkipsBackThenForwardOnceSomethingPlays() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.moveToQueueEnd()
+        fixture.controller.attachNativePlayback()
+        val notDownloaded = PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded)
+
+        fixture.live.updateProgress(PlaybackProgress(0.0, 180.0))
+        fixture.controller.execute(playbackCommand(NowPlayingPlaybackAction.Previous))
+        assertEquals("four", fixture.live.state.value.currentTrack?.id?.value)
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("three", fixture.live.state.value.currentTrack?.id?.value, "Previous keeps going back")
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("four", fixture.live.state.value.currentTrack?.id?.value, "Once a track plays, skips go forward again")
+        assertEquals(
+            listOf<PlaybackQueueNavigationCommand>(
+                PlaybackQueueNavigationCommand.Previous,
+                PlaybackQueueNavigationCommand.Previous,
+                PlaybackQueueNavigationCommand.Next,
+            ),
+            fixture.effects.navigation,
+        )
+    }
+
+    @Test
+    fun aTrackThatIsNotDownloadedAtTheStartAfterPreviousTurnsAroundWithOneNotice() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        val notDownloaded = PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded)
+
+        fixture.live.updateProgress(PlaybackProgress(0.0, 180.0))
+        fixture.controller.execute(playbackCommand(NowPlayingPlaybackAction.Previous))
+        assertEquals("one", fixture.live.state.value.currentTrack?.id?.value)
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("two", fixture.live.state.value.currentTrack?.id?.value, "Nothing earlier, so it looks forward")
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.SkippedTracksNotDownloaded,
+            fixture.store.state.value.overlays.status?.message,
+        )
+        fixture.store.update { it.copy(overlays = it.overlays.copy(status = null)) }
+
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("three", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(null, fixture.store.state.value.overlays.status, "One notice per run of skipped tracks")
+    }
+
+    @Test
+    fun aRepeatingQueueWithNothingDownloadedTriesEachTrackOnceThenStops() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.live.updateRepeatMode(RepeatMode.Queue)
+        fixture.controller.attachNativePlayback()
+
+        repeat(10) {
+            fixture.effects.observer!!.onStateChanged(
+                PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded),
+            )
+            if (fixture.store.state.value.overlays.status?.message ==
+                app.naviamp.ui.NaviampStatusMessage.NoDownloadedTracksLeft
+            ) return@runTest assertEquals(4, fixture.effects.navigation.size, "Every other track was tried once")
+        }
+        error("A queue with nothing downloaded kept skipping")
+    }
+
+    @Test
+    fun anOrdinaryPlaybackErrorDoesNotSkip() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Error("Server error"))
+
+        assertEquals("two", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(emptyList<PlaybackQueueNavigationCommand>(), fixture.effects.navigation)
+    }
+
+    @Test
     fun duplicateNativeFinishedCallbacksAdvanceTheSharedQueueOnlyOnce() = runTest {
         val fixture = playbackFixture(this)
         fixture.controller.attachNativePlayback()

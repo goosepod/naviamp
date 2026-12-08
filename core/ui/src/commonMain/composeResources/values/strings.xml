@@ -1505,6 +1505,8 @@
     <string name="status_shuffle_needs_more">There are not enough upcoming tracks to shuffle.</string>
     <string name="status_no_previous_track">There is no previous track.</string>
     <string name="status_no_next_track">There is no next track.</string>
+    <string name="status_skipped_tracks_not_downloaded">Skipping tracks that are not downloaded.</string>
+    <string name="status_no_downloaded_tracks_left">No downloaded tracks are left to play.</string>
     <string name="status_sleep_timer_stopped">Sleep timer stopped playback.</string>
     <string name="status_library_refreshed">Library refreshed.</string>
     <string name="status_cache_cleared">Cache cleared.</string>
@@ -2031,6 +2033,8 @@
     <string name="playlists_status_disconnected">Connect to Navidrome to load playlists.</string>
     <string name="playlists_status_load_failed">Could not load playlists.</string>
     <string name="playlist_status_disconnected">Connect to Navidrome to load a playlist.</string>
+    <string name="playlists_status_none_downloaded_offline">No playlists are downloaded. Download a playlist to play it offline.</string>
+    <string name="playlist_status_not_downloaded_offline">This playlist is not downloaded. Reconnect to open it.</string>
     <string name="playlist_status_load_failed">Playlist failed to load.</string>
     <string name="playlist_status_download_starting">Starting download for %1$s...</string>
     <string name="playlist_status_download_started">Download started.</string>

@@ -291,7 +291,7 @@ class NaviampCoreMediaTransactions(
     }
 
     override suspend fun addTrackRadio(seed: Track, playNext: Boolean) {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         busyIndicator.during(app.naviamp.ui.NaviampBusyMessage.LoadingTrackRadio.label) {
             runCatching {
                 val settings = stateStore.state.value.shell.playback.settings
@@ -332,7 +332,7 @@ class NaviampCoreMediaTransactions(
         val loadedTracks = if (cachedTracks.isNotEmpty()) {
             cachedTracks
         } else {
-            val provider = providerOrPublish() ?: return null
+            val provider = radioProviderOrPublish() ?: return null
             runCatching { provider.album(album.id).tracks }
                 .getOrElse { publish(NaviampStatusMessage.RadioFailed); return null }
         }
@@ -348,7 +348,7 @@ class NaviampCoreMediaTransactions(
         val popularTracks = if (cachedPopularTracks.isNotEmpty()) {
             cachedPopularTracks
         } else {
-            val provider = providerOrPublish() ?: return
+            val provider = radioProviderOrPublish() ?: return
             runCatching {
                 val albums = provider.artist(artist.id).albums
                 val album = albums.randomOrNull() ?: return@runCatching emptyList()
@@ -364,7 +364,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startLibraryRadio() {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         val seed = runCatching { selectRadioSeed(provider.tracks(limit = 50)) }
             .getOrElse { return publish(NaviampStatusMessage.RadioFailed) }
             ?: return publish(NaviampStatusMessage.NoTracksAvailable)
@@ -379,7 +379,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startGenreRadio(genre: String) {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         val seed = runCatching {
             val album = provider.albumsByGenre(genre, limit = 10).randomOrNull()
                 ?: return@runCatching null
@@ -397,7 +397,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startDecadeRadio(fromYear: Int, toYear: Int) {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         val label = "$fromYear–$toYear radio"
         val seed = runCatching {
             val album = provider.albumsByYear(fromYear, toYear, limit = 10).randomOrNull()
@@ -436,7 +436,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startGenreMix(genres: List<Genre>) {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         val request = genreMixRadioRequest(genres)
         val seed = runCatching {
             val genre = genres.randomOrNull()?.name ?: return@runCatching null
@@ -456,7 +456,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startRandomAlbumRadio() {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         val albumAndTracks = runCatching {
             val album = provider.albumList(app.naviamp.domain.provider.AlbumListType.Random, 1).firstOrNull()
                 ?: return@runCatching null
@@ -479,7 +479,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun addToPlaylist(tracks: List<Track>, choice: NaviampPlaylistChoiceUi) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         runCatching { provider.addTracksToPlaylist(choice.id, tracks.map(Track::id)) }
             .onSuccess {
                 downloads.playlistTracksChanged(choice.id)
@@ -489,7 +489,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun createPlaylist(tracks: List<Track>, requestedName: String) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         val name = requestedName.trim()
         if (name.isEmpty()) return publish(NaviampStatusMessage.PlaylistNameBlank)
         runCatching { provider.createPlaylist(name, tracks.map(Track::id)) }
@@ -616,9 +616,19 @@ class NaviampCoreMediaTransactions(
             currentPlayback.playbackState in setOf(PlaybackState.Playing, PlaybackState.Paused, PlaybackState.Loading) &&
             currentPlayback.currentTrack?.id == request.seedTrack.id &&
             currentPlayback.queue.current?.id == request.seedTrack.id
+        if (connectionOffline() && currentPlayback.currentTrack?.id == request.seedTrack.id) {
+            // Offline the mix cannot grow past its seed, so keep the queue that already holds it.
+            recordRadioDiagnostics(app.naviamp.domain.radio.RadioBuildDiagnostics(app.naviamp.domain.radio.RadioBuildOutcome.Offline))
+            return true
+        }
         val priorUndoId = queueUndo?.pendingId()
         if (!retainCurrent) play(listOf(request.seedTrack))
         val seedUndoId = queueUndo?.pendingId()?.takeIf { !retainCurrent && it != priorUndoId }
+        if (connectionOffline()) {
+            // The seed plays from its download; the rest of the mix needs the server.
+            recordRadioDiagnostics(app.naviamp.domain.radio.RadioBuildDiagnostics(app.naviamp.domain.radio.RadioBuildOutcome.Offline))
+            return true
+        }
         var diagnostics: app.naviamp.domain.radio.RadioBuildDiagnostics? = null
         val radioSettings = stateStore.state.value.shell.playback.settings
         val radioService = RadioService(
@@ -752,6 +762,21 @@ class NaviampCoreMediaTransactions(
 
     private fun providerOrPublish() = providerSource.current().also {
         if (it == null) publish(NaviampStatusMessage.ConnectionRequired)
+    }
+
+    private fun connectionOffline(): Boolean = stateStore.connectionOffline()
+
+    /** Playlist changes are made on the server: while offline, say so instead of calling it. */
+    private fun playlistEditProviderOrPublish(): app.naviamp.domain.provider.MediaProvider? =
+        if (connectionOffline()) null.also { publish(NaviampStatusMessage.ConnectionRequired) } else providerOrPublish()
+
+    /** Radio and mixes are built by the server: while offline, say so instead of calling it. */
+    private fun radioProviderOrPublish(): app.naviamp.domain.provider.MediaProvider? {
+        if (connectionOffline()) {
+            recordRadioDiagnostics(app.naviamp.domain.radio.RadioBuildDiagnostics(app.naviamp.domain.radio.RadioBuildOutcome.Offline))
+            return null
+        }
+        return providerOrPublish()
     }
 
     fun publish(message: NaviampStatusMessage) = stateStore.publishStatus(message)

@@ -111,6 +111,48 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(1, provider.streamRequests.size)
     }
 
+    @Test fun offlineModePlaysOnlySavedFilesEvenFromAnOrdinaryQueueAndAppliesWithoutANewSelection() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val saved = provider.track.copy(id = TrackId("saved"))
+        val notSaved = provider.track.copy(id = TrackId("not-saved"))
+        val engine = RecordingPlaybackEngine()
+        val states = mutableListOf<PlaybackState>()
+        var offlineMode = false
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { provider },
+            { PlaybackSettings(downloadedTrackPlayback = DownloadedTrackPlayback.PreferServer, gaplessEnabled = true) },
+            activeSourceId = { "source" }, audioAssets = localAssets(setOf(saved.id.value)),
+            cacheSettings = { CacheSettings(audioCachingEnabled = false, offlineModeEnabled = offlineMode,
+                unmeteredAudioPrefetchDepth = 4, meteredAudioPrefetchDepth = 4) },
+            cacheAudio = { _, _, _, _ -> if (offlineMode) error("Offline Mode started network prefetch") else null })
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onProgressChanged(progress: PlaybackProgress) = Unit
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+            override fun onSourceChanged(source: PlaybackSource, quality: StreamQuality?) = Unit
+        })
+        val queue = PlaybackQueue(listOf(notSaved, saved), 0)
+        adapter.playQueueSelection(queue, 0)
+        runCurrent()
+        assertEquals("https://example.test/not-saved", engine.request?.url, "Online, the server streams it")
+        val streamed = provider.streamRequests.size
+
+        // Turned on mid-session: the ordinary queue now plays only what is saved.
+        offlineMode = true
+        adapter.playQueueSelection(queue, 0)
+        runCurrent()
+        assertEquals(
+            PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded),
+            states.last(),
+            "A track that is not saved does not stream",
+        )
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+        assertEquals("file:///downloads/saved", engine.request?.url)
+        assertEquals(PlaybackSource.DownloadedFile, adapter.playbackSource)
+        assertEquals(streamed, provider.streamRequests.size, "No server request while Offline Mode is on")
+        assertFalse(adapter.downloadedOnlyQueue, "The queue itself is unchanged; turning it off streams again")
+    }
+
     @Test fun downloadedOnlyMissingFileAndUnsupportedCodecNeverRequestServerFallbackOrTranscoding() = runTest {
         val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
         val missing = provider.track.copy(id = TrackId("missing"))
@@ -2237,6 +2279,54 @@ class NaviampCorePlaybackEngineAdapterTest {
             NaviampCoreRelatedTracksStatus.Unsupported,
             loadCoreRelatedTracks(FakeCoreMediaProvider(), supported.track, sonicSimilarityEnabled = true).status,
         )
+    }
+
+    @Test
+    fun offlineNowPlayingDetailsDoNotAskTheServerForTheAlbumOrSimilarTracks() = runTest {
+        val supported = FakeCoreMediaProvider(supportsSonicSimilarity = true)
+        var serverCalls = 0
+        val provider = object : MediaProvider by supported {
+            override suspend fun album(albumId: app.naviamp.domain.AlbumId): app.naviamp.domain.AlbumDetails {
+                serverCalls++
+                return supported.album(albumId)
+            }
+            override suspend fun sonicSimilarTrackMatches(trackId: TrackId, count: Int): List<app.naviamp.domain.provider.SonicSimilarTrack> {
+                serverCalls++
+                return supported.sonicSimilarTrackMatches(trackId, count)
+            }
+        }
+        val noAudio = object : PlaybackAudioAssetRepository {
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId) = null
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) = null
+            override suspend fun cachedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) = null
+        }
+        val noWaveforms = object : AudioWaveformStorageRepository {
+            override suspend fun cachedAudioWaveform(sourceId: String, trackId: TrackId, quality: StreamQuality, bucketCount: Int): AudioWaveform? = null
+            override suspend fun storeAudioWaveform(sourceId: String, trackId: TrackId, quality: StreamQuality, audioFilePath: String?, waveform: AudioWaveform) = waveform
+        }
+        var offline = true
+        val sidecars = NaviampCoreProviderNowPlayingSidecars(
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            waveformService = AudioWaveformService(
+                waveformRepository = noWaveforms,
+                audioAssets = noAudio,
+                analyzer = object : AudioWaveformAnalyzer {
+                    override suspend fun analyze(source: AudioWaveformAnalysisSource) = null
+                },
+            ),
+            playbackSettings = { PlaybackSettings(sonicSimilarityEnabled = true) },
+            audioCachingEnabled = { false },
+            offline = { offline },
+        )
+
+        sidecars.loadForTrack(supported.track)
+        assertEquals(0, serverCalls, "Offline, now-playing details stay off the server")
+        assertEquals(null, sidecars.snapshot().album)
+
+        offline = false
+        sidecars.loadForTrack(supported.track)
+        assertEquals(2, serverCalls, "Online, the album and similar tracks are loaded as before")
+        assertEquals(supported.album.id, sidecars.snapshot().album?.id)
     }
 
     @Test

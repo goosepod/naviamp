@@ -811,7 +811,7 @@ private fun TelevisionInternetRadioRow(
         NaviampCoverArt(station.item.coverArtUrl, colors, 58.dp, 10.dp, mediaKind = SharedMediaItemKind.RadioStation)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             Text(
-                station.item.title,
+                naviampMediaText(station.item.title),
                 color = colors.primaryText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -1611,7 +1611,7 @@ internal fun TelevisionNowPlaying(
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            nowPlaying.displayTitle(),
+                            naviampMediaText(nowPlaying.displayTitle()),
                             color = colors.primaryText,
                             fontSize = 38.sp,
                             lineHeight = 43.sp,
@@ -1620,7 +1620,7 @@ internal fun TelevisionNowPlaying(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            nowPlaying.displaySubtitle(),
+                            naviampMediaText(nowPlaying.displaySubtitle()),
                             color = colors.secondaryText,
                             fontSize = 25.sp,
                             maxLines = 1,
@@ -1647,7 +1647,7 @@ internal fun TelevisionNowPlaying(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(
+            NaviampPlaybackDirection { Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
@@ -1681,7 +1681,7 @@ internal fun TelevisionNowPlaying(
                     Spacer(waveformModifier)
                 }
                 Text(televisionSecondsLabel(duration), color = colors.secondaryText, fontSize = 15.sp)
-            }
+            } }
             AnimatedVisibility(
                 visible = controlsVisible,
                 enter = fadeIn(
@@ -1709,7 +1709,7 @@ internal fun TelevisionNowPlaying(
                         .height(86.dp)
                         .padding(top = 16.dp),
                 ) {
-                    Row(
+                    NaviampPlaybackDirection { Row(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.align(Alignment.Center),
@@ -1754,7 +1754,7 @@ internal fun TelevisionNowPlaying(
                                 actions.playback(NowPlayingPlaybackAction.Next)
                             }
                         }
-                    }
+                    } }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2103,14 +2103,14 @@ private fun TelevisionQueueRow(
         NaviampCoverArt(item.coverArtUrl, colors, 48.dp, 7.dp, mediaKind = item.mediaKind)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
             Text(
-                item.title,
+                naviampMediaText(item.title),
                 color = colors.primaryText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(item.displaySubtitle(), color = colors.secondaryText, fontSize = 13.sp, maxLines = 1)
+            Text(naviampMediaText(item.displaySubtitle()), color = colors.secondaryText, fontSize = 13.sp, maxLines = 1)
         }
         if (item.displayMeta().isNotBlank()) Text(item.displayMeta(), color = colors.mutedText, fontSize = 12.sp)
         label?.let {
@@ -2142,8 +2142,8 @@ private fun TelevisionQueueActionsDialog(
                     .padding(28.dp),
             ) {
                 Text(stringResource(Res.string.tv_queue_actions), color = colors.primaryText, fontSize = 27.sp, fontWeight = FontWeight.Black)
-                Text(item.title, color = colors.primaryText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text(item.displaySubtitle(), color = colors.secondaryText, fontSize = 16.sp)
+                Text(naviampMediaText(item.title), color = colors.primaryText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(naviampMediaText(item.displaySubtitle()), color = colors.secondaryText, fontSize = 16.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
                     actions.forEachIndexed { index, (action, label) ->
                         TelevisionDialogAction(
@@ -2179,7 +2179,7 @@ internal fun TelevisionMiniPlayer(
         NaviampCoverArt(nowPlaying.coverArtUrl, colors, 36.dp, 6.dp, mediaKind = if (nowPlaying.isLive) SharedMediaItemKind.RadioStation else SharedMediaItemKind.Track)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                nowPlaying.displayTitle(),
+                naviampMediaText(nowPlaying.displayTitle()),
                 color = colors.primaryText,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
@@ -2187,7 +2187,7 @@ internal fun TelevisionMiniPlayer(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                nowPlaying.displaySubtitle(),
+                naviampMediaText(nowPlaying.displaySubtitle()),
                 color = colors.secondaryText,
                 fontSize = 12.sp,
                 maxLines = 1,

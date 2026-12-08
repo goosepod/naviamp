@@ -673,7 +673,7 @@ class NaviampCoreDownloadsController(
     }
 
     private suspend fun addToPlaylist(track: Track, playlistId: String?) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         if (playlistId.isNullOrBlank()) {
             publishStatus(NaviampDownloadsStatus.ChoosePlaylist)
             return
@@ -687,7 +687,7 @@ class NaviampCoreDownloadsController(
     }
 
     private suspend fun createPlaylist(track: Track, requestedName: String?) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         val name = requestedName?.trim().orEmpty()
         if (name.isEmpty()) {
             publishStatus(NaviampDownloadsStatus.PlaylistNameBlank)
@@ -915,6 +915,11 @@ class NaviampCoreDownloadsController(
     private fun providerOrPublish(): MediaProvider? = providerSource.current().also {
         if (it == null) publishStatus(NaviampDownloadsStatus.ConnectionRequired)
     }
+
+    /** Playlist changes are made on the server: while offline, say so instead of calling it. */
+    private fun playlistEditProviderOrPublish(): MediaProvider? =
+        if (stateStore.connectionOffline()) null.also { publishStatus(NaviampDownloadsStatus.ServerRequiredOffline) }
+        else providerOrPublish()
 }
 
 private fun NaviampCoreDownloadedTrack.toUi(

@@ -426,6 +426,7 @@ class NaviampCorePlaybackController(
                     }
                 }
                 presenter.publish(display)
+                trackNotDownloadedStateChanged(state)
             }
 
             override fun onProgressChanged(progress: PlaybackProgress) {
@@ -613,6 +614,8 @@ class NaviampCorePlaybackController(
         val expectedSettings = stateStore.state.value.shell.playback.settings
         if (!expectedSettings.sonicAutoplayEnabled) return
         if (expectedProvider == null) return
+        // Continuation tracks come from the server; offline, the queue just ends.
+        if (stateStore.state.value.shell.connectionSettings.connection.offline) return
 
         sonicAutoplayJob?.cancel()
         sonicAutoplayJob = scope.launch {
@@ -806,7 +809,8 @@ class NaviampCorePlaybackController(
 
     private suspend fun saveQueue(requestedName: String?) {
         val provider = providerSource.current()
-        if (provider == null) {
+        // Saving the queue creates a playlist on the server: while offline, say so instead of calling it.
+        if (provider == null || stateStore.connectionOffline()) {
             publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired)
             return
         }
@@ -943,6 +947,11 @@ class NaviampCorePlaybackController(
             PlaybackQueueNavigationCommand.None,
             -> null
         }
+        when (command) {
+            PlaybackQueueNavigationCommand.Previous -> skippingBackward = true
+            PlaybackQueueNavigationCommand.Next, is PlaybackQueueNavigationCommand.JumpTo -> skippingBackward = false
+            PlaybackQueueNavigationCommand.RestartCurrent, PlaybackQueueNavigationCommand.None -> Unit
+        }
         selection?.applyToLivePlayback()
         if (command != PlaybackQueueNavigationCommand.None) {
             if (automatic) effects.applyAutomaticNavigation(command) else effects.applyNavigation(command)
@@ -967,6 +976,54 @@ class NaviampCorePlaybackController(
     }
 
     private fun publishStatus(message: NaviampStatusMessage) = stateStore.publishStatus(message)
+
+    /** Tracks passed over in a row because they had no saved file; reset once something plays. */
+    private var tracksNotDownloadedSkipped = 0
+
+    /** The last move was Previous, so a track without a saved file is passed over toward the start. */
+    private var skippingBackward = false
+
+    /** The skip notice was shown for the current run of skips, which may turn around once. */
+    private var skipNoticeShown = false
+
+    /**
+     * Offline Mode and downloaded-only queues play saved files only. A track without one moves on to
+     * the next track instead of stopping, with one notice per run of skips, until the whole queue has
+     * been tried or there is no next track. After Previous it moves on in that direction instead; when
+     * no earlier track is left it turns around once and goes forward.
+     */
+    private fun trackNotDownloadedStateChanged(state: PlaybackState) {
+        if (state == PlaybackState.Playing) {
+            tracksNotDownloadedSkipped = 0
+            skippingBackward = false
+            skipNoticeShown = false
+        }
+        if (state !is PlaybackState.Error || state.message != app.naviamp.domain.playback.PlaybackTrackNotDownloaded) return
+        var command = if (skippingBackward) {
+            queue.previousCommand(app.naviamp.domain.settings.PreviousButtonBehavior.AlwaysPrevious)
+        } else {
+            queue.nextCommand()
+        }
+        if (skippingBackward && command == PlaybackQueueNavigationCommand.None) {
+            // Nothing earlier is downloaded: turn around and look forward from here instead.
+            skippingBackward = false
+            tracksNotDownloadedSkipped = 0
+            command = queue.nextCommand()
+        }
+        tracksNotDownloadedSkipped += 1
+        if (command == PlaybackQueueNavigationCommand.None ||
+            tracksNotDownloadedSkipped >= playback.state.value.queue.tracks.size
+        ) {
+            tracksNotDownloadedSkipped = 0
+            skippingBackward = false
+            skipNoticeShown = false
+            publishStatus(NaviampStatusMessage.NoDownloadedTracksLeft)
+            return
+        }
+        if (!skipNoticeShown) publishStatus(NaviampStatusMessage.SkippedTracksNotDownloaded)
+        skipNoticeShown = true
+        navigate(command)
+    }
 }
 
 internal fun playbackProfileDiagnosticRows(

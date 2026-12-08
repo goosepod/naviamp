@@ -53,6 +53,13 @@ internal const val PresenceMaxEndpointAddresses = 4
  */
 internal const val PresenceDiscoveryGraceMillis = 2_000L
 
+/**
+ * Missed answers in a row after which a device that discovery still lists is shown offline.
+ * Discovery can keep a device that left the network listed for minutes, so a listing alone does
+ * not keep a device available; one missed answer is tolerated as a transient failure.
+ */
+internal const val PresenceDiscoveredMissesBeforeOffline = 2
+
 /** What one presence query to a trusted device found. */
 internal sealed interface NaviampCoreConnectPresenceQueryResult {
     data class Answered(val status: NaviampConnectPresenceStatus) : NaviampCoreConnectPresenceQueryResult
@@ -73,8 +80,9 @@ internal sealed interface NaviampCoreConnectPresenceQueryResult {
  * playback device that answers presence is queried on the same cadence without a control session.
  * It never selects a target, changes the playback destination, reports a status, or writes trust.
  * A device discovered at any time is asked at once; an undiscovered one is asked at its last known
- * endpoint only after [PresenceDiscoveryGraceMillis]. A device is shown offline only when a query
- * to it failed while it was not discovered; one that cannot be asked at all stays unknown.
+ * endpoint only after [PresenceDiscoveryGraceMillis]. A device is shown offline when a query to it
+ * failed while it was not discovered, or when it missed [PresenceDiscoveredMissesBeforeOffline]
+ * answers in a row while discovery still listed it; one that cannot be asked at all stays unknown.
  *
  * [connectAgain] holds trusted device IDs that refused this device as not trusted; the controller
  * owns it and also clears entries after a successful control resume or a new pairing.
@@ -103,6 +111,9 @@ internal class NaviampCoreConnectPresenceMonitor(
 
     private data class EndpointProbe(val offset: Int = 0, val failed: Int = 0)
 
+    /** Missed answers in a row from each device while it was discovered. */
+    private val discoveredMisses = mutableMapOf<String, Int>()
+
     val watching: Boolean get() = owners.isNotEmpty()
 
     fun watch(owner: String, visible: Boolean) {
@@ -115,6 +126,7 @@ internal class NaviampCoreConnectPresenceMonitor(
             job = null
             results.clear()
             endpointProbes.clear()
+            discoveredMisses.clear()
             onStopped()
             onChanged()
         }
@@ -236,6 +248,11 @@ internal class NaviampCoreConnectPresenceMonitor(
                 else -> Unit
             }
             results[trust.trustedDeviceId] = result to discovered
+            if (discovered && result == NaviampCoreConnectPresenceQueryResult.Unreachable) {
+                discoveredMisses[trust.trustedDeviceId] = (discoveredMisses[trust.trustedDeviceId] ?: 0) + 1
+            } else {
+                discoveredMisses.remove(trust.trustedDeviceId)
+            }
             if (!discovered) recordEndpointProbe(trust, target.addresses.size, result)
             changed = true
         }
@@ -288,6 +305,9 @@ internal class NaviampCoreConnectPresenceMonitor(
         return when {
             result is NaviampCoreConnectPresenceQueryResult.Answered -> result.status.toUi()
             result == NaviampCoreConnectPresenceQueryResult.NoCredential -> NaviampConnectPeerPresenceUi.ConnectAgain to null
+            discoveredTarget(trust) != null &&
+                (discoveredMisses[trust.trustedDeviceId] ?: 0) >= PresenceDiscoveredMissesBeforeOffline ->
+                NaviampConnectPeerPresenceUi.Offline to null
             discoveredTarget(trust) != null -> NaviampConnectPeerPresenceUi.Available to null
             result != null && !untriedAddressesRemain(trust) -> NaviampConnectPeerPresenceUi.Offline to null
             else -> NaviampConnectPeerPresenceUi.Unknown to null

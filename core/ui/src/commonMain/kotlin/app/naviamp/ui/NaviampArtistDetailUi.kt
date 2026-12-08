@@ -322,7 +322,7 @@ private fun ArtistDetailContent(
                 }
             }
             Text(
-                detail.artist.title,
+                naviampMediaText(detail.artist.title),
                 color = colors.primaryText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
@@ -355,7 +355,7 @@ private fun ArtistDetailContent(
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
-                    detail.artist.title,
+                    naviampMediaText(detail.artist.title),
                     color = colors.primaryText,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -730,7 +730,7 @@ private fun SimilarArtistRow(
             modifier = Modifier.weight(1f),
         ) {
             Text(
-                artist.title,
+                naviampMediaText(artist.title),
                 color = colors.primaryText,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
@@ -738,7 +738,7 @@ private fun SimilarArtistRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                artist.displaySubtitle(),
+                naviampMediaText(artist.displaySubtitle()),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,

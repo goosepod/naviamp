@@ -3,6 +3,7 @@ package app.naviamp.ui
 import androidx.compose.runtime.Composable
 import app.naviamp.domain.playback.PlaybackState
 import app.naviamp.domain.playback.PlaybackStreamRequiresConnection
+import app.naviamp.domain.playback.PlaybackTrackNotDownloaded
 import app.naviamp.ui.generated.resources.*
 
 /** The playback state in the selected language. An engine or provider error message is shown as it is. */
@@ -15,6 +16,7 @@ fun PlaybackState.label(): NaviampLabel = when (this) {
     PlaybackState.Finished -> naviampLabel(Res.string.playback_state_finished)
     is PlaybackState.Error -> when (message) {
         PlaybackStreamRequiresConnection -> naviampLabel(Res.string.playback_status_stream_requires_connection)
+        PlaybackTrackNotDownloaded -> naviampLabel(Res.string.offline_playlist_track_unavailable)
         else -> providerMessageOr(message) { naviampLabel(Res.string.playback_status_stream_failed) }
     }
 }

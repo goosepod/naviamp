@@ -250,6 +250,12 @@ interface MediaProvider {
     /** Stable persistent-cache identity for artwork URLs whose authentication may rotate. */
     fun artworkCacheKey(url: String): String = url
 
+    /**
+     * Identity of the artwork itself, shared by every size the provider serves it in. When a size
+     * cannot be fetched (for example offline), a stored copy with the same identity stands in.
+     */
+    fun artworkIdentityKey(url: String): String = artworkCacheKey(url)
+
     suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) {
         throw UnsupportedOperationException("Track favorites are not supported by $displayName.")
     }

@@ -238,6 +238,7 @@ class NaviampCore private constructor(
     fun close() {
         if (closed) return
         closed = true
+        app.naviamp.domain.network.OfflineSessionGate.offline = false
         closeCommands()
         try {
             providerSessionLifecycle.close()
@@ -354,6 +355,7 @@ class NaviampCore private constructor(
                     services.providerActions.offlineCapable(
                         provider = provider,
                         sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId,
+                        offline = { stateStore.state.value.shell.connectionSettings.connection.offline },
                     )
                 }
             }
@@ -641,6 +643,7 @@ class NaviampCore private constructor(
                 onPlaylistChanged = downloads::playlistTracksChanged,
                 onContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
+                offline = stateStore::connectionOffline,
             )
             val nowPlaying = NaviampCoreNowPlayingMediaController(
                 stateStore,
@@ -739,7 +742,18 @@ class NaviampCore private constructor(
             val noticeLifetimes = NaviampCoreNoticeLifetimeController(scope, stateStore).also { it.start() }
             val providerSessionLifecycle = NaviampCoreProviderSessionLifecycle(
                 sessionPort = services.connection,
+                paused = { stateStore.state.value.shell.connectionSettings.connection.offline },
             )
+            // Offline, or with Offline Mode on before the saved session is restored, artwork and
+            // now-playing details come from the cache only instead of asking the server.
+            val sessionOffline: (NaviampCoreState) -> Boolean = { state ->
+                state.shell.connectionSettings.connection.offline || state.shell.cache.settings.offlineModeEnabled
+            }
+            app.naviamp.domain.network.OfflineSessionGate.offline = sessionOffline(stateStore.state.value)
+            scope.launch {
+                stateStore.state.map(sessionOffline).distinctUntilChanged()
+                    .collect { app.naviamp.domain.network.OfflineSessionGate.offline = it }
+            }
             var connectionRestore: kotlinx.coroutines.Job? = null
             val restoreLocalSession: (String, Boolean) -> Unit = { sourceId, reconcileDownloads ->
                 connectionRestore?.cancel()
@@ -838,6 +852,13 @@ class NaviampCore private constructor(
                 offlineModeEnabled = { stateStore.state.value.shell.cache.settings.offlineModeEnabled },
                 // Refresh what offline hid (library, playlists, Home, Keep downloaded) and keep playing.
                 onReconnected = { sourceId -> refreshConnectedSource(sourceId, false, false) },
+                onOfflineModeEntered = {
+                    scope.launch { downloads.refresh(reconcile = false) }
+                    scope.launch { home.refreshAfterConnection() }
+                    scope.launch { catalog.refreshAfterConnection() }
+                    scope.launch { playlistBrowse.refreshAfterConnection() }
+                    scope.launch { radio.refreshAfterConnection() }
+                },
             )
             if (initialState.connectionInventory.currentSourceId != null) {
                 scope.launch { providerSessionLifecycle.refreshNow() }

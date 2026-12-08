@@ -480,3 +480,9 @@ enum class PlaybackFailureReason {
 
 /** The [PlaybackState.Error] message identity for a stream that needs a server connection; the UI words it. */
 const val PlaybackStreamRequiresConnection = "playback_stream_requires_connection"
+
+/**
+ * The [PlaybackState.Error] message identity for a track that must play from a saved file (Offline Mode or
+ * a downloaded-only queue) but has none; the UI words it and playback moves on to the next track.
+ */
+const val PlaybackTrackNotDownloaded = "playback_track_not_downloaded"

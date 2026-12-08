@@ -223,7 +223,7 @@ private fun AlbumDetailContent(
                 }
             }
             Text(
-                detail.album.title,
+                naviampMediaText(detail.album.title),
                 color = colors.primaryText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
@@ -253,7 +253,7 @@ private fun AlbumDetailContent(
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                 Text(
-                    detail.album.subtitle,
+                    naviampMediaText(detail.album.subtitle),
                     color = colors.primaryText,
                     fontSize = 14.sp,
                     maxLines = 1,

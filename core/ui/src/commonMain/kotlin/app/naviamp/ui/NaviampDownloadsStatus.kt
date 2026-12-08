@@ -15,6 +15,9 @@ sealed class NaviampDownloadsStatus {
     data object ConnectionRequired : NaviampDownloadsStatus() {
         override val label: NaviampLabel get() = naviampLabel(Res.string.downloads_status_connection_required)
     }
+    data object ServerRequiredOffline : NaviampDownloadsStatus() {
+        override val label: NaviampLabel get() = naviampLabel(Res.string.offline_playlist_action_unavailable)
+    }
     data object UpToDate : NaviampDownloadsStatus() {
         override val label: NaviampLabel get() = naviampLabel(Res.string.downloads_status_up_to_date)
     }

@@ -47,7 +47,15 @@ class NaviampProviderActionController(
             .filter { it.actionType == PendingActionSubmitListen }
             .mapTo(mutableSetOf()) { TrackId(it.entityId) }
 
-    fun offlineCapable(provider: MediaProvider, sourceId: String?): MediaProvider =
+    /**
+     * [offline]: while true, playback presence is not reported and listens and favorites are only
+     * stored; [replay] sends them once the connection is back.
+     */
+    fun offlineCapable(
+        provider: MediaProvider,
+        sourceId: String?,
+        offline: () -> Boolean = { false },
+    ): MediaProvider =
         object : MediaProvider by provider {
             override suspend fun alphabeticalLibraryOffset(
                 kind: AlphabeticalLibraryKind,
@@ -66,11 +74,19 @@ class NaviampProviderActionController(
             }
 
             override suspend fun reportNowPlaying(trackId: TrackId) {
-                provider.reportNowPlaying(trackId)
+                if (!offline()) provider.reportNowPlaying(trackId)
             }
 
             override suspend fun reportLegacyNowPlaying(trackId: TrackId) {
-                provider.reportLegacyNowPlaying(trackId)
+                if (!offline()) provider.reportLegacyNowPlaying(trackId)
+            }
+
+            override suspend fun reportPlaybackState(
+                trackId: TrackId,
+                state: app.naviamp.domain.provider.PlaybackReportState,
+                positionSeconds: Double?,
+            ) {
+                if (!offline()) provider.reportPlaybackState(trackId, state, positionSeconds)
             }
 
             override suspend fun submitListen(trackId: TrackId, startedAtEpochMillis: Long) {
@@ -87,24 +103,24 @@ class NaviampProviderActionController(
                         repository.enqueuePendingProviderAction(sourceId, PendingActionSubmitListen,
                             trackId.value, longValue = startedAtEpochMillis)
                     }
-                    replayPendingProviderActions(sourceId, provider, repository)
+                    if (!offline()) replayPendingProviderActions(sourceId, provider, repository)
                 }
             }
 
             override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) {
-                runOrEnqueue(sourceId, PendingActionTrackFavorite, trackId.value, favorite, true) {
+                runOrEnqueue(sourceId, PendingActionTrackFavorite, trackId.value, favorite, true, offline = offline()) {
                     provider.setTrackFavorite(trackId, favorite)
                 }
             }
 
             override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) {
-                runOrEnqueue(sourceId, PendingActionArtistFavorite, artistId.value, favorite, true) {
+                runOrEnqueue(sourceId, PendingActionArtistFavorite, artistId.value, favorite, true, offline = offline()) {
                     provider.setArtistFavorite(artistId, favorite)
                 }
             }
 
             override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) {
-                runOrEnqueue(sourceId, PendingActionAlbumFavorite, albumId.value, favorite, true) {
+                runOrEnqueue(sourceId, PendingActionAlbumFavorite, albumId.value, favorite, true, offline = offline()) {
                     provider.setAlbumFavorite(albumId, favorite)
                 }
             }
@@ -132,8 +148,19 @@ class NaviampProviderActionController(
         entityId: String,
         boolValue: Boolean? = null,
         replaceMatchingEntityAction: Boolean = false,
+        offline: Boolean = false,
         action: suspend () -> Unit,
     ) {
+        if (offline && sourceId != null) {
+            repository.enqueuePendingProviderAction(
+                sourceId = sourceId,
+                actionType = actionType,
+                entityId = entityId,
+                boolValue = boolValue,
+                replaceMatchingEntityAction = replaceMatchingEntityAction,
+            )
+            return
+        }
         runCatching { action() }.onFailure { error ->
             if (error is kotlinx.coroutines.CancellationException) throw error
             sourceId?.let { activeSourceId ->

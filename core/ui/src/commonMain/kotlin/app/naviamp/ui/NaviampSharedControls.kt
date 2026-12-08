@@ -257,7 +257,7 @@ fun SharedTransportControls(
 ) {
     val transportSize = if (compact) 38.dp else 46.dp
     val sideSize = if (compact) 32.dp else 36.dp
-    Row(
+    NaviampPlaybackDirection { Row(
         horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth(),
@@ -315,7 +315,7 @@ fun SharedTransportControls(
             inactive = !repeatEnabled,
             size = sideSize,
         )
-    }
+    } }
 }
 
 @Composable

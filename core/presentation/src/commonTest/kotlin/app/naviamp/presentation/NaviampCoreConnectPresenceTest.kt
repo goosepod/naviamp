@@ -110,6 +110,36 @@ class NaviampCoreConnectPresenceTest {
     }
 
     @Test
+    fun aDiscoveredPeerThatStopsAnsweringIsShownOfflineAndRecovers() = runTest {
+        val network = ConnectTestNetwork()
+        val phone = connectPeer("phone", "tv", network)
+        val tv = connectPeer("tv", "phone", network, configure = tvConfig())
+        try {
+            runCurrent()
+            phone.connectActions.onPresenceWatchChanged("devices", true)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence)
+
+            // The TV leaves the network, but discovery still lists its cached advertisement.
+            network.closedPorts += 42424
+            advanceTimeBy(PresenceRefresh)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence,
+                "One missed answer is not yet offline")
+            advanceTimeBy(PresenceRefresh)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Offline, phone.trusted("tv").presence,
+                "A discovered device that keeps missing answers is offline")
+
+            network.closedPorts -= 42424
+            advanceTimeBy(PresenceRefresh)
+            runCurrent()
+            assertEquals(NaviampConnectPeerPresenceUi.Available, phone.trusted("tv").presence)
+            phone.assertStaysLocal()
+        } finally { phone.close(); tv.close(); runCurrent() }
+    }
+
+    @Test
     fun anUndiscoveredPeerIsAskedAtEachSavedAddress() = runTest {
         val network = ConnectTestNetwork()
         // The TV's first saved address now belongs to nothing.

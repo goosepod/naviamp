@@ -632,6 +632,44 @@ class NaviampCoreNowPlayingMediaControllerTest {
     }
 
     @Test
+    fun offlinePlaylistChangesSayTheServerIsNeededWithoutCallingIt() = runTest {
+        val fixture = mediaFixture(this)
+        fixture.provider.playlistReads = 0
+        fixture.store.updateShell { shell ->
+            shell.copy(connectionSettings = shell.connectionSettings.copy(
+                connection = shell.connectionSettings.connection.copy(offline = true)))
+        }
+        val coordinator = NaviampCorePlaylistMembershipCoordinator(
+            { fixture.provider }, { fixture.store.state.value.shell.playlistMembership },
+            { editor -> fixture.store.updateShell { it.copy(playlistMembership = editor) } },
+            offline = { fixture.store.state.value.shell.connectionSettings.connection.offline },
+        )
+
+        coordinator.open(nowPlayingTrack("current"))
+        val editor = assertNotNull(fixture.store.state.value.shell.playlistMembership)
+        assertTrue(editor.unavailable)
+        assertTrue(editor.offline)
+        assertFalse(editor.loading)
+        coordinator.create("New playlist")
+        coordinator.retry()
+
+        fixture.controller.execute(
+            currentCommand(NowPlayingCurrentTrackAction.AddToPlaylist, playlistChoice = NaviampPlaylistChoiceUi("playlist", "Playlist")),
+        )
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.ConnectionRequired,
+            fixture.store.state.value.overlays.status?.message,
+        )
+        fixture.transactions.addToPlaylist(listOf(nowPlayingTrack("current")), NaviampPlaylistChoiceUi("playlist", "Playlist"))
+        fixture.transactions.createPlaylist(listOf(nowPlayingTrack("current")), "New playlist")
+        advanceUntilIdle()
+
+        assertEquals(0, fixture.provider.playlistReads)
+        assertEquals(emptyList(), fixture.provider.added)
+        assertEquals(emptyList(), fixture.provider.created)
+    }
+
+    @Test
     fun queueTrackOpensTheSameMembershipEditor() = runTest {
         val fixture = mediaFixture(this)
         val next = fixture.store.state.value.shell.nowPlaying!!.upNext.single()
@@ -1356,8 +1394,16 @@ private class NowPlayingTestProvider : MediaProvider {
         playlistContents.getOrPut(playlistId) { mutableListOf() }
             .addAll(trackIds.map { nowPlayingTrack(it.value) })
     }
-    override suspend fun playlists(limit: Int) = playlistContents.map { (id, tracks) -> Playlist(id, id, tracks.size) }.take(limit)
-    override suspend fun playlistTracks(playlistId: String) = playlistContents[playlistId].orEmpty()
+    var playlistReads = 0
+    val created = mutableListOf<String>()
+    override suspend fun playlists(limit: Int): List<Playlist> {
+        playlistReads++
+        return playlistContents.map { (id, tracks) -> Playlist(id, id, tracks.size) }.take(limit)
+    }
+    override suspend fun playlistTracks(playlistId: String): List<Track> {
+        playlistReads++
+        return playlistContents[playlistId].orEmpty()
+    }
     override suspend fun removeTrackFromPlaylist(playlistId: String, trackId: TrackId) {
         playlistContents[playlistId]?.removeAll { it.id == trackId }
     }
@@ -1368,7 +1414,10 @@ private class NowPlayingTestProvider : MediaProvider {
     ) {
         playlistContents[playlistId] = trackIds.map { nowPlayingTrack(it.value) }.toMutableList()
     }
-    override suspend fun createPlaylist(name: String, trackIds: List<TrackId>) = Playlist("created", name, trackIds.size)
+    override suspend fun createPlaylist(name: String, trackIds: List<TrackId>): Playlist {
+        created += name
+        return Playlist("created", name, trackIds.size)
+    }
     override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) { favoriteGate?.await(); favorites += "${trackId.value}:$favorite" }
     override suspend fun setTrackRating(trackId: TrackId, rating: Int?) { ratings += "${trackId.value}:$rating" }
     override suspend fun streamUrl(request: StreamRequest) = "https://stream.example"

@@ -405,6 +405,18 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun thumbnailAndHeroArtworkAreTheSameArtwork() {
+        val provider = NavidromeProvider(connection("https://music.example.test"))
+        val rotated = NavidromeProvider(connection("https://music.example.test").copy(token = "new-token", salt = "new-salt"))
+        val thumbnail = provider.artworkCacheKey(provider.coverArtUrl("cover-1"))
+
+        assertEquals(provider.artworkIdentityKey(thumbnail), provider.artworkIdentityKey(provider.coverArtUrl("cover-1", CoverArtSize.Hero)))
+        assertEquals(provider.artworkIdentityKey(thumbnail), rotated.artworkIdentityKey(rotated.coverArtUrl("cover-1", CoverArtSize.Hero)))
+        assertFalse(provider.artworkIdentityKey(thumbnail) == provider.artworkIdentityKey(provider.coverArtUrl("cover-2")))
+        assertEquals("https://elsewhere.example/a.jpg?size=512", provider.artworkIdentityKey("https://elsewhere.example/a.jpg?size=512"))
+    }
+
+    @Test
     fun heroCoverArtUrlRequestsA2048PixelImage() {
         val provider = NavidromeProvider(connection("https://music.example.test"))
 

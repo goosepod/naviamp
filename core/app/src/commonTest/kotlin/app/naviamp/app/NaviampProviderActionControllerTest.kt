@@ -38,6 +38,30 @@ class NaviampProviderActionControllerTest {
     }
 
     @Test
+    fun offlineProviderReportsNothingAndKeepsListensAndFavoritesForReplay() = runTest {
+        val repository = RecordingPendingActions()
+        val provider = RecordingProvider(failReports = false)
+        var offline = true
+        val wrapped = NaviampProviderActionController(repository).offlineCapable(provider, "source") { offline }
+
+        wrapped.reportNowPlaying(TrackId("presence"))
+        wrapped.reportLegacyNowPlaying(TrackId("presence"))
+        wrapped.reportPlaybackState(TrackId("presence"), app.naviamp.domain.provider.PlaybackReportState.Playing, 1.0)
+        wrapped.submitListen(TrackId("listen"), 1234L)
+        wrapped.setTrackFavorite(TrackId("liked"), true)
+
+        assertEquals(emptyList(), provider.nowPlayingReports, "Nothing reaches the server while offline")
+        assertEquals(
+            listOf("source:$PendingActionSubmitListen:listen:null:false", "source:$PendingActionTrackFavorite:liked:true:true"),
+            repository.enqueued,
+        )
+
+        offline = false
+        NaviampProviderActionController(repository).replay("source", provider)
+        assertEquals(listOf("listen"), provider.nowPlayingReports, "The saved listen is sent after reconnecting")
+    }
+
+    @Test
     fun offlineCapableProviderForwardsPlaylistTrackReplacement() = runTest {
         val provider = RecordingProvider(failReports = false)
         val wrapped = NaviampProviderActionController(RecordingPendingActions())
