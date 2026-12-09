@@ -345,7 +345,12 @@ private fun ArtistDetailContent(
     )
     val immersive = artistPage.style == ArtistPageStyle.Immersive
     var immersiveImageOpen by remember(detail.artist.id) { mutableStateOf(false) }
-    val immersiveTint = immersiveArtistTint(colors, detail.artwork.backdropUrl.takeIf { immersive })
+    // The backdrop candidate that actually decoded: it drives enlargement and the page tint, so a
+    // failed primary never leaves a tappable placeholder or a tint from an image that isn't shown.
+    var displayedBackdropUrl by remember(detail.artwork.backdropUrl, detail.artwork.backdropFallbackUrl) {
+        mutableStateOf<String?>(null)
+    }
+    val immersiveTint = immersiveArtistTint(colors, displayedBackdropUrl.takeIf { immersive })
 
     Column(modifier = Modifier.fillMaxSize().then(if (immersive) Modifier.bleedTop(ArtistHeroBleed) else Modifier)) {
         if (!immersive) {
@@ -438,6 +443,8 @@ private fun ArtistDetailContent(
                     onOpenImage = { immersiveImageOpen = true },
                     modifier = Modifier.bleedHorizontally(ArtistHeroBleed),
                     showLogo = artistPage.showArtistLogos,
+                    displayedBackdropUrl = displayedBackdropUrl,
+                    onBackdropLoaded = { displayedBackdropUrl = it },
                 ) {
                     Text(
                         pluralStringResource(Res.plurals.tv_release_count, detail.albums.size, detail.albums.size),
@@ -693,8 +700,8 @@ private fun ArtistDetailContent(
     }
     if (immersiveImageOpen) {
         ExpandedMediaImageDialog(
-            imageUrl = detail.artwork.backdropUrl,
-            fallbackImageUrl = detail.artwork.backdropFallbackUrl,
+            imageUrl = displayedBackdropUrl,
+            fallbackImageUrl = null,
             colors = colors,
             onDismissRequest = { immersiveImageOpen = false },
             fillWindow = true,

@@ -15,7 +15,7 @@ what the owner saw, and what is still unverified.
 
 ## Automated checks
 
-- `:core:ui:jvmTest`: 1,021 tests pass, including the immersive page, logo, settings and desktop
+- `:core:ui:jvmTest`: 1,025 tests pass, including the immersive page, logo, settings and desktop
   pixel tests.
 - `:core:domain`, `:core:presentation`, Jellyfin and Navidrome provider JVM tests,
   `:core:domain` and `:core:ui` Android host tests, and `:apps:android:testDebugUnitTest` pass.
@@ -30,7 +30,8 @@ Pixel tests capture a real desktop window and check that:
   where the fade ends;
 - the release count and actions sit over the fade and keep at least 3:1 contrast in the light
   theme;
-- the page tint reaches the screen edges;
+- the page tint reaches the screen edges and comes from the backdrop that actually loaded;
+- a backdrop that fails to load cannot be tapped, and a fallback backdrop that loads can;
 - the enlarged backdrop uses the window rather than the small portrait dialog;
 - logo pixels are drawn unmodified, bounded, and at their own aspect ratio, with fallback to the
   name when a logo fails or logos are off;
@@ -43,9 +44,15 @@ tests that failed first:
 - the enlarged backdrop opened in the small portrait dialog;
 - the page tint stopped 12 dp short of the screen edges.
 
+Pull request review comments, each fixed with a test that failed first:
+- When the server cover is the only artist image, the backdrop now requests the hero-sized image;
+  the round portrait keeps the thumbnail.
+- The backdrop can be tapped only after the primary or fallback image decodes, and the enlarged
+  view opens the image that loaded.
+- The page tint comes from the backdrop that loaded, including the fallback.
+
 Deferred minor findings:
-- The tint uses the fallback colour when the primary backdrop fails. It briefly shows the
-  previous artist's tint until the new palette loads.
+- The previous artist's tint shows briefly until the new artist's palette loads.
 - A cached logo still shows the name for one frame before the logo appears.
 - Logos and backdrops re-decode as a desktop window is resized. Logos also sample a palette they
   never use.

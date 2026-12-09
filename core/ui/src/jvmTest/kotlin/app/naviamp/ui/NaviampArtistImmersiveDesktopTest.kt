@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -26,6 +28,7 @@ import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -41,7 +44,10 @@ class NaviampArtistImmersiveDesktopTest {
         resetNaviampCoverArtCache()
     }
 
-    private fun ComposeUiTest.showArtist(colors: NaviampColors = NaviampColors.Light) = setContent {
+    private fun ComposeUiTest.showArtist(
+        colors: NaviampColors = NaviampColors.Light,
+        artwork: SharedArtistArtworkUi = SharedArtistArtworkUi(backdropUrl = "backdrop://artist"),
+    ) = setContent {
         Box(Modifier.fillMaxSize().background(colors.background).padding(12.dp)) {
             NaviampArtistDetailContent(
                 colors = colors,
@@ -49,7 +55,7 @@ class NaviampArtistImmersiveDesktopTest {
                     detail = SharedArtistDetailUi(
                         artist = SharedMediaItemUi("artist", "The Example Band", ""),
                         albums = listOf(SharedMediaItemUi("album", "First Album", "The Example Band")),
-                        artwork = SharedArtistArtworkUi(backdropUrl = "backdrop://artist"),
+                        artwork = artwork,
                     ),
                 ),
                 albumCollectionLayout = AlbumCollectionLayout.List,
@@ -152,5 +158,45 @@ class NaviampArtistImmersiveDesktopTest {
             abs(edge.red - inside.red) <= 3 && abs(edge.green - inside.green) <= 3 && abs(edge.blue - inside.blue) <= 3,
             "tint stops short of the edge: edge $edge vs inside $inside",
         )
+    }
+
+    @Test fun backdropThatFailsToLoadCannotBeEnlarged() = runDesktopComposeUiTest(400, 900) {
+        showArtist(artwork = SharedArtistArtworkUi(backdropUrl = "missing://artist"))
+        waitForIdle()
+        Thread.sleep(500)
+        waitForIdle()
+
+        onNodeWithTag("artist-immersive-hero").assertIsNotEnabled()
+    }
+
+    @Test fun fallbackBackdropCanBeEnlargedWhenThePrimaryFails() = runDesktopComposeUiTest(400, 900) {
+        showArtist(artwork = SharedArtistArtworkUi(backdropUrl = "missing://artist", backdropFallbackUrl = "backdrop://artist"))
+        waitForIdle()
+        Thread.sleep(500)
+        waitForIdle()
+
+        onNodeWithTag("artist-immersive-hero").assertIsEnabled()
+    }
+
+    @Test fun tintComesFromTheBackdropThatActuallyLoaded() {
+        fun tintBelowBackdrop(artwork: SharedArtistArtworkUi): Color {
+            var rgb = 0
+            runDesktopComposeUiTest(400, 900) {
+                showArtist(NaviampColors.Dark, artwork)
+                waitForIdle()
+                Thread.sleep(800)
+                waitForIdle()
+                val backdrop = onNodeWithTag("artist-immersive-backdrop").fetchSemanticsNode()
+                val image = onRoot().captureToImage().toAwtImage()
+                val y = ((backdrop.positionInRoot.y + backdrop.size.height) + 3 * density.density).toInt()
+                rgb = image.getRGB(image.width - 4, y)
+            }
+            return Color(rgb)
+        }
+        val primary = tintBelowBackdrop(SharedArtistArtworkUi(backdropUrl = "backdrop://artist"))
+        val fallback = tintBelowBackdrop(
+            SharedArtistArtworkUi(backdropUrl = "missing://artist", backdropFallbackUrl = "backdrop://artist"),
+        )
+        assertEquals(primary, fallback, "page tint ignores the fallback backdrop that is on screen")
     }
 }

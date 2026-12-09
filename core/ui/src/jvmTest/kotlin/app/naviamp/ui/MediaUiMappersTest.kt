@@ -566,6 +566,20 @@ class MediaUiMappersTest {
     }
 
     @Test
+    fun serverCoverBackdropUsesHeroSizedArtwork() {
+        val noBackdrop = artworkDetails.copy(info = artworkDetails.info?.copy(backdropUrls = emptyList()))
+
+        val ui = noBackdrop.toSharedArtistDetailUi(
+            coverArtUrl = { "cover://$it" },
+            heroCoverArtUrl = { "hero://$it" },
+            showArtistInformation = false,
+        )
+
+        assertEquals("hero://artist-1", ui.artwork.backdropUrl)
+        assertEquals("cover://artist-1", ui.artist.coverArtUrl)
+    }
+
+    @Test
     fun standardArtistFieldsUnchangedByArtwork() {
         val jellyfinStyle = ArtistDetails(
             artist = Artist(ArtistId("artist-1"), "Artist One"),

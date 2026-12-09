@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,10 +64,12 @@ fun NaviampCoverArt(
     fallbackUrl: String? = null,
     mediaKind: SharedMediaItemKind,
     diagnosticLabel: String? = null,
+    onImageLoaded: ((String?) -> Unit)? = null,
 ) {
     val targetSidePx = with(LocalDensity.current) {
         naviampCoverArtDecodeSidePx(decodeSize.toPx())
     }
+    val currentOnImageLoaded by rememberUpdatedState(onImageLoaded)
     // Keep the displayed bitmap while a new URL or decode size is loading. Resetting this
     // state by size exposes the placeholder again after the incoming cover has faded in.
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -80,11 +83,17 @@ fun NaviampCoverArt(
             image = null
             outgoingImage = null
             incomingAlpha.snapTo(1f)
+            currentOnImageLoaded?.invoke(null)
             return@LaunchedEffect
         }
-        val loadedImage = listOfNotNull(url, fallbackUrl)
+        val loaded = listOfNotNull(url, fallbackUrl)
             .distinct()
-            .firstNotNullOfOrNull { candidate -> NaviampCoverArtCache.image(candidate, targetSidePx, diagnosticLabel) }
+            .firstNotNullOfOrNull { candidate ->
+                NaviampCoverArtCache.image(candidate, targetSidePx, diagnosticLabel)?.let { candidate to it }
+            }
+        // Tell the caller which candidate is on screen, or that none decoded.
+        currentOnImageLoaded?.invoke(loaded?.first)
+        val loadedImage = loaded?.second
         if (loadedImage == null) {
             image = null
             outgoingImage = null

@@ -327,9 +327,13 @@ class NaviampCoreMediaDetailController(
                 val artistCoverArtUrl = { id: String? ->
                     id?.takeUnless { nameOnlyCredit && it == details.artist.id.value }?.let(provider::coverArtUrl)
                 }
+                val artistHeroCoverArtUrl = { id: String? ->
+                    id?.takeUnless { nameOnlyCredit && it == details.artist.id.value }?.let(heroCoverArtUrl)
+                }
                 shell.artistDetail.copy(
                     detail = details.toSharedArtistDetailUi(
                         coverArtUrl = artistCoverArtUrl,
+                        heroCoverArtUrl = artistHeroCoverArtUrl,
                         appearanceAlbums = mediaRegistry.artistAppearanceAlbums,
                         appearanceTracks = mediaRegistry.artistAppearanceTracks,
                         appearanceLoadFailed = current?.appearanceLoadFailed == true,
@@ -553,6 +557,10 @@ class NaviampCoreMediaDetailController(
         val coverArtUrl = { id: String? ->
             id?.takeUnless { nameOnlyCredit && it == artist.id.value }?.let(provider::coverArtUrl)
         }
+        val heroCoverArtUrl = { id: String? ->
+            id?.takeUnless { nameOnlyCredit && it == artist.id.value }
+                ?.let { provider.coverArtUrl(it, app.naviamp.domain.provider.CoverArtSize.Hero) }
+        }
         runCatching {
             if (nameOnlyCredit) {
                 app.naviamp.domain.media.ArtistDiscography(primary = loadNameOnlyArtistCreditDetails(provider, artist))
@@ -606,6 +614,7 @@ class NaviampCoreMediaDetailController(
                             ),
                             detail = detail.toSharedArtistDetailUi(
                                 coverArtUrl = coverArtUrl,
+                                heroCoverArtUrl = heroCoverArtUrl,
                                 appearanceAlbums = discography.appearanceAlbums,
                                 appearanceTracks = discography.appearanceTracks,
                                 appearanceLoadFailed = discography.appearanceLoadFailed,

@@ -1698,6 +1698,7 @@ private fun SharedTrackRowUi.toHomeCollectionMediaItem(): SharedMediaItemUi = Sh
 
 fun ArtistDetails.toSharedArtistDetailUi(
     coverArtUrl: (String?) -> String?,
+    heroCoverArtUrl: (String?) -> String? = coverArtUrl,
     appearanceAlbums: List<Album> = emptyList(),
     appearanceTracks: List<Track> = emptyList(),
     appearanceLoadFailed: Boolean = false,
@@ -1720,7 +1721,10 @@ fun ArtistDetails.toSharedArtistDetailUi(
             ?: info?.mediumImageUrl
             ?: info?.smallImageUrl
     } else null
-    val artwork = resolveArtistArtwork(info, informationImageUrl, serverItem.coverArtUrl, showArtistLogos)
+    // The backdrop spans the reading column, so the server cover is requested at hero size there;
+    // the round portrait keeps the thumbnail.
+    val heroServerCoverUrl = heroCoverArtUrl(artist.id.value)
+    val artwork = resolveArtistArtwork(info, informationImageUrl, heroServerCoverUrl, showArtistLogos)
     return SharedArtistDetailUi(
         artist = if (informationImageUrl == null) serverItem else serverItem.copy(
             coverArtUrl = informationImageUrl,

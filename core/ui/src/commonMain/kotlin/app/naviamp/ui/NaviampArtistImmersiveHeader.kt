@@ -95,6 +95,8 @@ internal fun NaviampArtistImmersiveHeader(
     onOpenImage: () -> Unit,
     modifier: Modifier = Modifier,
     showLogo: Boolean = true,
+    displayedBackdropUrl: String? = null,
+    onBackdropLoaded: (String?) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -162,11 +164,12 @@ internal fun NaviampArtistImmersiveHeader(
                     fallbackUrl = artwork.backdropFallbackUrl,
                     mediaKind = SharedMediaItemKind.ArtistBackdrop,
                     diagnosticLabel = title,
+                    onImageLoaded = onBackdropLoaded,
                 )
                 Box(Modifier.matchParentSize().background(scrim))
             }
             Column(Modifier.fillMaxWidth()) {
-                ArtistHero(heroHeight, heroWidth, title, artwork, showLogo, onBack, onOpenImage)
+                ArtistHero(heroHeight, heroWidth, title, artwork, showLogo, displayedBackdropUrl != null, onBack, onOpenImage)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth().padding(start = ArtistHeroBleed, end = ArtistHeroBleed, top = 6.dp),
@@ -184,6 +187,7 @@ private fun ArtistHero(
     title: String,
     artwork: SharedArtistArtworkUi,
     showLogo: Boolean,
+    canOpenImage: Boolean,
     onBack: () -> Unit,
     onOpenImage: () -> Unit,
 ) {
@@ -191,7 +195,8 @@ private fun ArtistHero(
             Modifier
                 .fillMaxWidth()
                 .height(heroHeight)
-                .clickable(enabled = artwork.backdropUrl != null, onClick = onOpenImage)
+                // Only a backdrop that actually decoded can be enlarged; a placeholder opens nothing.
+                .clickable(enabled = canOpenImage, onClick = onOpenImage)
                 .testTag("artist-immersive-hero"),
         ) {
             Box(
