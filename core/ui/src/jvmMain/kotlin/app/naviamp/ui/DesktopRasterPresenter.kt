@@ -38,16 +38,20 @@ fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: 
     val presenter = remember(window) {
         configureNaviampDesktopPopupRenderer(window)
         val os = System.getProperty("os.name")
+        val forceSkia = System.getenv("NAVIAMP_RASTER_FORCE_SKIA") == "true"
+        // A forced-Skia diagnostic run must not search for or load any native raster library.
+        val probeNative = !forceSkia
         val facts = NaviampDesktopRasterFacts(
             operatingSystem = os,
             environment = mapOf(
                 "WAYLAND_DISPLAY" to System.getenv("WAYLAND_DISPLAY"),
                 "XDG_SESSION_TYPE" to System.getenv("XDG_SESSION_TYPE"),
             ),
-            forceSkia = System.getenv("NAVIAMP_RASTER_FORCE_SKIA") == "true",
-            macLayerAvailable = os.contains("Mac") && NativeMetalVisualizerHost.libraryAvailable(),
-            windowsOverlayAvailable = os.startsWith("Windows") && NativeOpenGlVisualizerHost.libraryAvailable(),
-            linuxX11OverlayAvailable = os.contains("Linux") && LinuxRasterPresenter.libraryAvailable(),
+            forceSkia = forceSkia,
+            macLayerAvailable = probeNative && os.contains("Mac") && NativeMetalVisualizerHost.libraryAvailable(),
+            windowsOverlayAvailable = probeNative && os.startsWith("Windows") &&
+                NativeOpenGlVisualizerHost.libraryAvailable(),
+            linuxX11OverlayAvailable = probeNative && os.contains("Linux") && LinuxRasterPresenter.libraryAvailable(),
         )
         when (naviampDesktopRasterBackend(facts)) {
             NaviampDesktopRasterBackend.MacLayer -> MacRasterPresenter(window)

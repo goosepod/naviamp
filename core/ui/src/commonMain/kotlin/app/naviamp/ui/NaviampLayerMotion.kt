@@ -96,15 +96,20 @@ internal fun NaviampLayerMotion.nextQuantizedChangeMillis(elapsedMillis: Long, q
     while (segmentStart < limit) {
         val local = if (repeat) segmentStart % durationMillis else segmentStart
         val segmentEnd = minOf(limit, segmentStart - local + timesMillis.first { it > local })
-        if (quantize(valueAt(segmentEnd)) != current) {
+        // A repeating timeline wraps to its first value at each cycle end, so the segment's own
+        // last value is the millisecond before; the wrap itself is a separate step.
+        val wraps = repeat && segmentEnd % durationMillis == 0L
+        val searchEnd = if (wraps) segmentEnd - 1 else segmentEnd
+        if (searchEnd > segmentStart && quantize(valueAt(searchEnd)) != current) {
             var unchanged = segmentStart
-            var changed = segmentEnd
+            var changed = searchEnd
             while (changed - unchanged > 1) {
                 val middle = unchanged + (changed - unchanged) / 2
                 if (quantize(valueAt(middle)) == current) unchanged = middle else changed = middle
             }
             return changed
         }
+        if (wraps && quantize(valueAt(segmentEnd)) != current) return segmentEnd
         segmentStart = segmentEnd
     }
     return null

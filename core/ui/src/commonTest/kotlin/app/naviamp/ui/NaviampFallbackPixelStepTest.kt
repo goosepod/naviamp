@@ -39,6 +39,18 @@ class NaviampFallbackPixelStepTest {
     }
 
     @Test
+    fun aRepeatingRevealKeepsSteppingThroughItsWrap() {
+        // The last value (1) differs from the first (0), so the cycle end wraps back to 0.
+        val motion = NaviampLayerMotion(listOf(0f, 1f), listOf(0L, 1_000L), repeat = true)
+        val quantize = steps(100f)
+        assertEquals(5L, motion.nextQuantizedChangeMillis(0L, quantize))
+        // At 996 ms the edge has already rounded to the last pixel; the next change is the wrap.
+        assertEquals(1_000L, motion.nextQuantizedChangeMillis(996L, quantize))
+        assertEquals(0L, quantize(motion.valueAt(1_000L)))
+        assertEquals(1_005L, motion.nextQuantizedChangeMillis(1_000L, quantize))
+    }
+
+    @Test
     fun translationsKeepDrawingEveryFrameWhileRevealsWaitForTheirNextStep() {
         val reveal = NaviampRasterLayer(image, reveal = 0f,
             revealMotion = NaviampLayerMotion(listOf(0f, 1f), listOf(0L, 300_000L)))
