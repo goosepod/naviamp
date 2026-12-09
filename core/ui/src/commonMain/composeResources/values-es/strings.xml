@@ -2039,6 +2039,7 @@
     <string name="artist_status_no_albums">No se encontraron álbumes de %1$s.</string>
     <string name="artist_status_finding_similar">Buscando artistas similares...</string>
     <string name="artist_status_popular_no_source">Canciones populares no disponibles: no hay ninguna fuente multimedia conectada.</string>
+    <string name="artist_status_popular_unavailable">Las canciones populares no están disponibles ahora.</string>
     <string name="artist_status_popular_no_top_tracks">El servidor no tiene canciones populares de este artista.</string>
     <string name="artist_status_popular_no_matches">Ninguna canción popular coincide con canciones de tu biblioteca.</string>
     <string name="artist_status_popular_failed">Canciones populares no disponibles: %1$s</string>

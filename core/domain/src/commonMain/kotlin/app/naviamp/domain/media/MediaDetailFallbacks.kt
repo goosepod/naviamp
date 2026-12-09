@@ -23,6 +23,8 @@ private const val LocalArtistAlbumIdMarker = ":local-album:"
 /** Why an artist page shows no popular tracks; [Failed] keeps the provider's own message. */
 sealed interface ArtistPopularTracksStatus {
     data object NoSource : ArtistPopularTracksStatus
+    /** The source could not be asked (offline, or no popular-track support) and nothing is saved. */
+    data object Unavailable : ArtistPopularTracksStatus
     /** The server returned no popular tracks for the artist. */
     data object NoTopTracks : ArtistPopularTracksStatus
     /** The server returned popular tracks, but none of them are in the library. */
@@ -196,6 +198,7 @@ fun artistPopularTracksUpdate(
             .take(displayLimit),
         status = when {
             lookup.matches.isNotEmpty() -> null
+            !lookup.sourceAvailable -> ArtistPopularTracksStatus.Unavailable
             lookup.sourceReturnedTracks -> ArtistPopularTracksStatus.NoMatches
             else -> ArtistPopularTracksStatus.NoTopTracks
         },

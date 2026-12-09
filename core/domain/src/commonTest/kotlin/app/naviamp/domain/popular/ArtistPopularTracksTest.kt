@@ -58,6 +58,39 @@ class ArtistPopularTracksTest {
     }
 
     @Test
+    fun lookupReportsAnUnavailableSourceApartFromAnEmptyResponse() = runTest {
+        val artist = Artist(ArtistId("artist"), "Artist")
+        var lookedUp = false
+        val client = object : ArtistPopularTracksClient {
+            override val source = "test"
+            override suspend fun popularTracks(artist: Artist, limit: Int) =
+                ArtistPopularTracksResult(source, lookedUp = lookedUp)
+        }
+        val service = ArtistPopularTracksService(SessionArtistPopularTracksRepository(), { _, _ -> emptyList() }, client)
+
+        assertEquals(
+            ArtistPopularTracksLookup(sourceReturnedTracks = false, sourceAvailable = false),
+            service.lookupPopularTracks("source", artist),
+        )
+        lookedUp = true
+        assertEquals(ArtistPopularTracksLookup(), service.lookupPopularTracks("source", artist))
+    }
+
+    @Test
+    fun providerClientKeepsTheProvidersCacheKeyAndReportsAMissingCapability() = runTest {
+        val jellyfin = object : ArtistPopularTracksClient {
+            override val source = "jellyfin"
+            override suspend fun popularTracks(artist: Artist, limit: Int) = ArtistPopularTracksResult(source)
+        }
+        var current: ArtistPopularTracksClient? = jellyfin
+        val client = ProviderArtistPopularTracksClient({ current })
+        assertEquals("jellyfin", client.source)
+        current = null
+        assertEquals(NavidromeAgentMetadataSource, client.source)
+        assertEquals(false, client.popularTracks(Artist(ArtistId("artist"), "Artist"), 10).lookedUp)
+    }
+
+    @Test
     fun similarArtistFallsBackToProviderSearchWhenLocalIndexHasNoExactMatch() = runTest {
         val gorgonCity = Artist(ArtistId("gorgon-city"), "Gorgon City")
         var fallbackQueries = 0

@@ -57,9 +57,12 @@ class NaviampProviderActionController(
         offline: () -> Boolean = { false },
     ): MediaProvider =
         object : MediaProvider by provider {
-            // Discovery reaches the network, so it pauses while offline; cached results still show.
+            // Discovery reaches the network, so it pauses while offline; popular tracks keep the
+            // provider's cache key, so saved ones still load.
             override val artistPopularTracksClient
-                get() = if (offline()) null else provider.artistPopularTracksClient
+                get() = provider.artistPopularTracksClient?.let { client ->
+                    app.naviamp.domain.popular.OfflineAwareArtistPopularTracksClient(client, offline)
+                }
 
             override val similarArtistsClient
                 get() = if (offline()) null else provider.similarArtistsClient

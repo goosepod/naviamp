@@ -284,6 +284,13 @@ class MediaDetailFallbacksTest {
             ),
             artistPopularTracksUpdate(ArtistPopularTracksLookup(), displayLimit = 2),
         )
+        assertEquals(
+            ArtistPopularTracksUpdate(
+                tracks = emptyList(),
+                status = ArtistPopularTracksStatus.Unavailable,
+            ),
+            artistPopularTracksUpdate(ArtistPopularTracksLookup(sourceAvailable = false), displayLimit = 2),
+        )
     }
 
     @Test

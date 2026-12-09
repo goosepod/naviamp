@@ -20,18 +20,22 @@ data class ArtistPopularTrackMatch(
 )
 
 /**
- * A popular-track lookup: the [matches] in the library, and whether the source returned any popular
- * tracks at all, so "none in your library" stays distinct from "the server has none".
+ * A popular-track lookup: the [matches] in the library, whether the source returned any popular
+ * tracks at all, and whether the source could be asked. "None in your library", "the server has
+ * none" and "the server could not be asked" stay distinct.
  */
 data class ArtistPopularTracksLookup(
     val matches: List<ArtistPopularTrackMatch> = emptyList(),
     val sourceReturnedTracks: Boolean = matches.isNotEmpty(),
+    val sourceAvailable: Boolean = true,
 )
 
 data class ArtistPopularTracksResult(
     val source: String,
     val candidates: List<ArtistPopularTrackCandidate> = emptyList(),
     val matchedTracksBySourceTrackId: Map<String, Track> = emptyMap(),
+    /** False when no request ran (offline, or no popular-track capability), unlike an empty response. */
+    val lookedUp: Boolean = true,
 )
 
 data class SimilarArtistCandidate(
@@ -138,6 +142,10 @@ class ArtistPopularTracksService(
         }
 
         val result = client.popularTracks(artist, limit)
+        if (!result.lookedUp) {
+            // Keep the requested limit unrecorded, so the next lookup with a source asks it again.
+            return ArtistPopularTracksLookup(cached.take(limit), sourceAvailable = cached.isNotEmpty())
+        }
         val candidates = result.candidates
         if (candidates.isEmpty()) {
             requestedLimits[key] = limit

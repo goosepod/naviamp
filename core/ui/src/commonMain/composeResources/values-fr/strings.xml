@@ -1345,6 +1345,7 @@
     <string name="artist_status_no_albums">Aucun album trouvé pour %1$s.</string>
     <string name="artist_status_finding_similar">Recherche d’artistes similaires...</string>
     <string name="artist_status_popular_no_source">Titres populaires indisponibles : aucune source multimédia connectée.</string>
+    <string name="artist_status_popular_unavailable">Les titres populaires ne sont pas disponibles pour le moment.</string>
     <string name="artist_status_popular_no_top_tracks">Le serveur n’a aucun titre populaire pour cet artiste.</string>
     <string name="artist_status_popular_no_matches">Aucun titre populaire ne correspond aux titres de votre bibliothèque.</string>
     <string name="artist_status_popular_failed">Titres populaires indisponibles : %1$s</string>

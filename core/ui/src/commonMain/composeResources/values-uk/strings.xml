@@ -1369,6 +1369,7 @@
     <string name="artist_status_no_albums">Альбомів виконавця %1$s не знайдено.</string>
     <string name="artist_status_finding_similar">Пошук схожих виконавців...</string>
     <string name="artist_status_popular_no_source">Популярні треки недоступні: немає підключеного джерела музики.</string>
+    <string name="artist_status_popular_unavailable">Популярні треки зараз недоступні.</string>
     <string name="artist_status_popular_no_top_tracks">На сервері немає популярних треків цього виконавця.</string>
     <string name="artist_status_popular_no_matches">Жоден популярний трек не збігся з треками у вашій медіатеці.</string>
     <string name="artist_status_popular_failed">Популярні треки недоступні: %1$s</string>
