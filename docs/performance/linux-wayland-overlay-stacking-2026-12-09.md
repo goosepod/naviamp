@@ -31,7 +31,43 @@ Flatpak ran with only its shared UI library replaced by v2.13.0 plus this change
 sandbox. Window 1188 x 781 at scale 1. CPU is a percentage of one core, sampled from `/proc` over
 30 to 60 seconds after warm-up; frame counts come from Skiko's FPS counter.
 
+The four-state comparison below ran on the physical display (HDMI-1, 2560 x 1440 at 59.95 Hz,
+scale 1) in the owner's local session, with no remote-desktop client connected, the screen kept
+awake and update notices turned off. Each build was launched fresh and warmed for 60 seconds while
+playing; each state then settled for 20 seconds and was measured for 45 seconds. gnome-shell and
+Xwayland CPU come from `/proc`, GPU busy is the mean of `gpu_busy_percent` sampled every 0.2
+seconds, and parent frames come from Skiko's FPS counter on the main window. Static and waveform
+use a track whose title fits; title and combined use a track whose title scrolls, confirmed with
+raster diagnostics showing a moving text layer on the native overlay.
+
 ## Results
+
+Four animation states on the physical display, stock 2.13.0 against this change (managed overlay):
+
+| State | Build | Naviamp | gnome-shell | Xwayland | GPU busy | Parent frames/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Static (paused, title fits) | stock | 0.7% | 8.6% | 0.0% | 0.0% | 0 |
+| Static (paused, title fits) | managed | 0.6% | 8.6% | 0.0% | 0.0% | 0 |
+| Waveform only | stock | 5.0% | 8.2% | 0.3% | 0.0% | 0 |
+| Waveform only | managed | 4.9% | 8.1% | 0.2% | 0.0% | 0 |
+| Scrolling title only (paused) | stock | 0.4% | 8.6% | 0.0% | 0.0% | 0 |
+| Scrolling title only (paused) | managed | 0.4% | 8.6% | 0.0% | 0.0% | 0 |
+| Combined (playing, title scrolls) | stock | 5.0% | 8.1% | 0.2% | 0.0% | 0 |
+| Combined (playing, title scrolls) | managed | 4.9% | 8.2% | 0.2% | 0.0% | 0 |
+| Naviamp closed | — | — | 8.7% | — | 0% | — |
+
+In every state the managed overlay matches stock within 0.1 percentage point, and compositor and GPU
+cost equal the session's baseline with Naviamp closed. The main window never repaints. The short
+track ended during the managed waveform-only measurement, so its last seconds include the scrolling
+title; the managed combined row shows that this does not change the result. An earlier run on the
+same display repeated the title-only and combined rows: Naviamp within 0.4 percentage point,
+gnome-shell 7.8% to 8.4% and GPU 0% for both builds.
+
+Runs through GNOME Remote Desktop are not used for compositor cost. With a client connected, the
+stream itself held gnome-shell near 15% and the GPU near 11% with Naviamp closed, and the managed
+overlay added nothing measurable above that; with no client connected and no local session, GNOME
+did not composite and every state read 0% GPU.
+
 
 Visual checks with the managed overlay, by the owner: no Naviamp pixels over other windows; waveform,
 time label and text unchanged; seeking by click works; overlays follow the window while it is
