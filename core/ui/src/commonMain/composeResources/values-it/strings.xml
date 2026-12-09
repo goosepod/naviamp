@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">Nessuna delle tue playlist contiene questo artista.</string>
     <string name="settings_show_artist_playlists">Mostra playlist nelle pagine degli artisti</string>
     <string name="settings_show_artist_playlists_subtitle">Mostra le playlist che hai creato con brani di questo artista.</string>
+    <string name="settings_artist_page_style">Stile della pagina artista</string>
+    <string name="settings_artist_page_style_subtitle">Lo stile immersivo mostra un'immagine grande dell'artista e il suo logo in cima alle pagine artista.</string>
+    <string name="settings_artist_page_style_standard">Standard</string>
+    <string name="settings_artist_page_style_immersive">Immersivo</string>
+    <string name="settings_show_artist_logos">Mostra i loghi degli artisti</string>
     <string name="settings_show_artist_top_tracks">Mostra i brani più ascoltati nelle pagine degli artisti</string>
     <string name="settings_show_artist_top_tracks_subtitle">Mostra i brani più popolari dell’artista.</string>
     <string name="settings_artist_top_tracks_limit">Numero massimo di brani più ascoltati</string>

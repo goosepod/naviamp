@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">만든 재생목록에 이 아티스트가 없습니다.</string>
     <string name="settings_show_artist_playlists">아티스트 페이지에 재생목록 표시</string>
     <string name="settings_show_artist_playlists_subtitle">이 아티스트의 곡이 있는 직접 만든 재생목록을 표시합니다.</string>
+    <string name="settings_artist_page_style">아티스트 페이지 스타일</string>
+    <string name="settings_artist_page_style_subtitle">몰입형은 아티스트 페이지 상단에 큰 아티스트 이미지와 로고를 표시합니다.</string>
+    <string name="settings_artist_page_style_standard">표준</string>
+    <string name="settings_artist_page_style_immersive">몰입형</string>
+    <string name="settings_show_artist_logos">아티스트 로고 표시</string>
     <string name="settings_show_artist_top_tracks">아티스트 페이지에 인기 트랙 표시</string>
     <string name="settings_show_artist_top_tracks_subtitle">아티스트의 가장 인기 있는 트랙을 표시합니다.</string>
     <string name="settings_artist_top_tracks_limit">인기 트랙 최대 개수</string>

@@ -26,6 +26,12 @@ small corner rounding is allowed). Pass the media kind to shared artwork/row com
 infer image shape from a URL, label, or the page containing it. Use the shared artwork shape policy
 when adding a media presentation.
 
+Exception: a full-bleed artist backdrop, such as the header image of the optional immersive artist
+page, is not a portrait and may fill its area edge to edge without a circular clip. Give backdrops
+their own media kind in the shared shape policy rather than special-casing a page; the artist's
+portrait stays circular everywhere it appears. Artist logos are drawn unclipped at their own aspect
+ratio and must not be recolored or otherwise modified.
+
 ## Translatable User-Facing Strings
 
 Every new user-facing string must be defined in the project's string resource files, including

@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">В ваших плейлистах нет этого исполнителя.</string>
     <string name="settings_show_artist_playlists">Показывать плейлисты на страницах исполнителей</string>
     <string name="settings_show_artist_playlists_subtitle">Показывать созданные вами плейлисты с треками исполнителя.</string>
+    <string name="settings_artist_page_style">Стиль страницы исполнителя</string>
+    <string name="settings_artist_page_style_subtitle">Иммерсивный стиль показывает вверху страниц исполнителей большое изображение и логотип исполнителя.</string>
+    <string name="settings_artist_page_style_standard">Стандартный</string>
+    <string name="settings_artist_page_style_immersive">Иммерсивный</string>
+    <string name="settings_show_artist_logos">Показывать логотипы исполнителей</string>
     <string name="settings_show_artist_top_tracks">Показывать популярные треки на страницах исполнителей</string>
     <string name="settings_show_artist_top_tracks_subtitle">Показывать самые популярные треки исполнителя.</string>
     <string name="settings_artist_top_tracks_limit">Максимум популярных треков</string>

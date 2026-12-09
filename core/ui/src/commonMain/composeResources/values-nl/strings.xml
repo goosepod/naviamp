@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">Geen van je lijsten bevat deze artiest.</string>
     <string name="settings_show_artist_playlists">Afspeellijsten op artiestpagina&apos;s tonen</string>
     <string name="settings_show_artist_playlists_subtitle">Toon zelfgemaakte lijsten met nummers van deze artiest.</string>
+    <string name="settings_artist_page_style">Stijl van artiestpagina</string>
+    <string name="settings_artist_page_style_subtitle">Meeslepend toont bovenaan artiestpagina's een grote artiestafbeelding en het logo.</string>
+    <string name="settings_artist_page_style_standard">Standaard</string>
+    <string name="settings_artist_page_style_immersive">Meeslepend</string>
+    <string name="settings_show_artist_logos">Artiestlogo's tonen</string>
     <string name="settings_show_artist_top_tracks">Populaire nummers op artiestpagina’s tonen</string>
     <string name="settings_show_artist_top_tracks_subtitle">Toon de populairste nummers van de artiest.</string>
     <string name="settings_artist_top_tracks_limit">Maximumaantal populaire nummers</string>

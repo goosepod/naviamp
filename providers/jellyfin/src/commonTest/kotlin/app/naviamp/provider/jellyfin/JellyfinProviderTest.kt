@@ -283,6 +283,74 @@ class JellyfinProviderTest {
         assertEquals(7, track.playCount)
     }
 
+    private fun artistArtworkFixture(item: String) = fixture(
+        responses = linkedMapOf(
+            "/Items/artist-1?" to item,
+            "albumArtistIds=artist-1" to """{"Items":[],"TotalRecordCount":0}""",
+            "includeItemTypes=Audio" to """{"Items":[],"TotalRecordCount":0}""",
+        ),
+    )
+
+    @Test
+    fun jellyfinArtistMapsLogoAndBackdrops() = runTest {
+        val fixture = artistArtworkFixture(
+            """
+            {"Id":"artist-1","Name":"Band","ImageTags":{"Primary":"p","Logo":"L"},
+             "BackdropImageTags":["b0","b1"],"ProviderIds":{"MusicBrainzArtist":"mb-1"}}
+            """.trimIndent(),
+        )
+
+        val info = fixture.provider.artist(ArtistId("artist-1")).info
+
+        val logo = info?.logoUrl.orEmpty()
+        assertTrue("Items/artist-1/Images/Logo" in logo, logo)
+        assertTrue("tag=L" in logo && "format=Png" in logo && "maxWidth=800" in logo, logo)
+        val backdrops = info?.backdropUrls.orEmpty()
+        assertEquals(2, backdrops.size)
+        assertTrue("Items/artist-1/Images/Backdrop/0" in backdrops[0] && "tag=b0" in backdrops[0], backdrops[0])
+        assertTrue("Items/artist-1/Images/Backdrop/1" in backdrops[1] && "tag=b1" in backdrops[1], backdrops[1])
+        assertTrue(backdrops.all { "maxWidth=1920" in it })
+        assertEquals("mb-1", info?.musicBrainzId)
+        assertEquals(null, info?.biography)
+        assertEquals(null, info?.largeImageUrl)
+    }
+
+    @Test
+    fun jellyfinArtistWithOnlyBackdropHasNoLogo() = runTest {
+        val fixture = artistArtworkFixture("""{"Id":"artist-1","Name":"Band","BackdropImageTags":["b0"]}""")
+
+        val info = fixture.provider.artist(ArtistId("artist-1")).info
+
+        assertEquals(null, info?.logoUrl)
+        assertEquals(1, info?.backdropUrls?.size)
+    }
+
+    @Test
+    fun jellyfinArtistWithOnlyLogoHasNoBackdrops() = runTest {
+        val fixture = artistArtworkFixture("""{"Id":"artist-1","Name":"Band","ImageTags":{"Logo":"L"},"BackdropImageTags":[]}""")
+
+        val info = fixture.provider.artist(ArtistId("artist-1")).info
+
+        assertTrue(info?.logoUrl.orEmpty().contains("Images/Logo"))
+        assertEquals(emptyList(), info?.backdropUrls)
+    }
+
+    @Test
+    fun jellyfinArtistWithoutArtworkHasNoInfo() = runTest {
+        val fixture = artistArtworkFixture("""{"Id":"artist-1","Name":"Band","ImageTags":{"Primary":"p"}}""")
+
+        assertEquals(null, fixture.provider.artist(ArtistId("artist-1")).info)
+    }
+
+    @Test
+    fun jellyfinArtistDiscographyCarriesLogo() = runTest {
+        val fixture = artistArtworkFixture("""{"Id":"artist-1","Name":"Band","ImageTags":{"Logo":"L"}}""")
+
+        val info = fixture.provider.artistDiscography(ArtistId("artist-1")).primary.info
+
+        assertTrue(info?.logoUrl.orEmpty().contains("Images/Logo"))
+    }
+
     @Test
     fun artistDiscographySeparatesPrimaryReleasesFromStableIdAppearances() = runTest {
         val fixture = fixture(

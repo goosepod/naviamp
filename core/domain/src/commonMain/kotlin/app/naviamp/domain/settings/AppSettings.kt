@@ -202,6 +202,7 @@ data class InterfaceSettings(
     val homeSectionOrder: List<String> = emptyList(),
     val globalKeyboardShortcuts: GlobalKeyboardShortcutSettings = GlobalKeyboardShortcutSettings(),
     val nowPlaying: NowPlayingDisplaySettings = NowPlayingDisplaySettings(),
+    val artistPage: ArtistPageDisplaySettings = ArtistPageDisplaySettings(),
     val albumArtworkOverrides: List<AlbumArtworkOverride> = emptyList(),
     val trackSwipes: TrackSwipeSettings = TrackSwipeSettings(),
 ) {

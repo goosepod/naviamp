@@ -224,6 +224,10 @@ internal suspend fun naviampCoverArtPlayerColors(
 
 internal fun resetNaviampCoverArtCache() = NaviampCoverArtCache.clear()
 
+/** Loads an image through the shared artwork cache, keeping its alpha and aspect ratio. */
+internal suspend fun naviampArtworkImage(url: String, targetSidePx: Int): ImageBitmap? =
+    NaviampCoverArtCache.image(url, targetSidePx)
+
 private object NaviampCoverArtCache {
     private const val MaxImages = 240
     private const val MaxPalettes = 240

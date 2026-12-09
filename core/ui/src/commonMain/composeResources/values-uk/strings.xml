@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">У ваших списках немає цього виконавця.</string>
     <string name="settings_show_artist_playlists">Показувати списки на сторінках виконавців</string>
     <string name="settings_show_artist_playlists_subtitle">Показувати створені вами списки з композиціями виконавця.</string>
+    <string name="settings_artist_page_style">Стиль сторінки виконавця</string>
+    <string name="settings_artist_page_style_subtitle">Занурювальний стиль показує вгорі сторінок виконавців велике зображення та логотип виконавця.</string>
+    <string name="settings_artist_page_style_standard">Стандартний</string>
+    <string name="settings_artist_page_style_immersive">Занурювальний</string>
+    <string name="settings_show_artist_logos">Показувати логотипи виконавців</string>
     <string name="settings_show_artist_top_tracks">Показувати популярні треки на сторінках виконавців</string>
     <string name="settings_show_artist_top_tracks_subtitle">Показувати найпопулярніші треки виконавця.</string>
     <string name="settings_artist_top_tracks_limit">Максимум популярних треків</string>

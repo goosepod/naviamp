@@ -974,6 +974,28 @@ class NavidromeProviderTest {
         assertEquals(null, info?.largeImageUrl)
     }
 
+    private suspend fun artistInfoWithMusicBrainzId(value: String) = NavidromeProvider(
+        connection = connection("https://music.example.test"),
+        httpClient = SequencedHttpClient(
+            listOf(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"artist-1","name":"Metallica","album":[]}}}""",
+                """{"subsonic-response":{"status":"ok","artistInfo2":{"biography":"Bio","musicBrainzId":"$value"}}}""",
+            ),
+        ),
+    ).artistDiscography(ArtistId("artist-1")).primary.info
+
+    @Test
+    fun artistInfoKeepsMusicBrainzId() = runTest {
+        assertEquals("mb-artist", artistInfoWithMusicBrainzId("mb-artist")?.musicBrainzId)
+    }
+
+    @Test
+    fun artistInfoTreatsBlankMusicBrainzIdAsMissing() = runTest {
+        val info = artistInfoWithMusicBrainzId(" ")
+        assertEquals("Bio", info?.biography)
+        assertEquals(null, info?.musicBrainzId)
+    }
+
     @Test
     fun artistMapsAlbumsAndInfo() = runTest {
         val provider = NavidromeProvider(

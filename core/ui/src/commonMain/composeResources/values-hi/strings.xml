@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">आपकी किसी प्लेलिस्ट में यह कलाकार नहीं है।</string>
     <string name="settings_show_artist_playlists">कलाकार पृष्ठों पर प्लेलिस्ट दिखाएँ</string>
     <string name="settings_show_artist_playlists_subtitle">आपकी बनाई प्लेलिस्ट दिखाएँ जिनमें कलाकार के गाने हैं।</string>
+    <string name="settings_artist_page_style">कलाकार पेज की शैली</string>
+    <string name="settings_artist_page_style_subtitle">इमर्सिव शैली कलाकार पेजों के ऊपर कलाकार की बड़ी छवि और लोगो दिखाती है।</string>
+    <string name="settings_artist_page_style_standard">मानक</string>
+    <string name="settings_artist_page_style_immersive">इमर्सिव</string>
+    <string name="settings_show_artist_logos">कलाकार लोगो दिखाएँ</string>
     <string name="settings_show_artist_top_tracks">कलाकार पेज पर लोकप्रिय ट्रैक दिखाएँ</string>
     <string name="settings_show_artist_top_tracks_subtitle">कलाकार के सबसे लोकप्रिय ट्रैक दिखाएँ।</string>
     <string name="settings_artist_top_tracks_limit">लोकप्रिय ट्रैक की अधिकतम संख्या</string>

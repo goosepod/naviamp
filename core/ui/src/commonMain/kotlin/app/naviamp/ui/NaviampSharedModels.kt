@@ -306,7 +306,16 @@ enum class SharedMediaItemKind {
     RadioStation,
     MixBuilder,
     Track,
+    /** A full-bleed artist header image; never a portrait, so never circular. */
+    ArtistBackdrop,
 }
+
+/** Logo and backdrop for the Immersive artist page, already resolved in source order. */
+data class SharedArtistArtworkUi(
+    val logoUrl: String? = null,
+    val backdropUrl: String? = null,
+    val backdropFallbackUrl: String? = null,
+)
 
 data class SharedAlbumDetailUi(
     val album: SharedMediaItemUi,
@@ -497,6 +506,7 @@ data class SharedArtistDetailUi(
     val playlistsVisible: Boolean = true,
     val playlists: SharedArtistPlaylistsUi = SharedArtistPlaylistsUi(),
     val aurralSourceId: String? = null,
+    val artwork: SharedArtistArtworkUi = SharedArtistArtworkUi(),
 )
 
 data class SharedArtistPlaylistsUi(

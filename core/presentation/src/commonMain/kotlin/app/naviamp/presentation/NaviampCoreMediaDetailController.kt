@@ -344,6 +344,7 @@ class NaviampCoreMediaDetailController(
                         canFavoriteArtist = provider.capabilities.supportsArtistFavorites && !nameOnlyCredit,
                         canFavoriteAlbums = provider.capabilities.supportsAlbumFavorites,
                         showArtistInformation = settings.showArtistInformation,
+                        showArtistLogos = settings.artistPage.showArtistLogos,
                     ).copy(
                         playlistsVisible = settings.showArtistPlaylists,
                         playlists = if (settings.showArtistPlaylists) current?.playlists ?: SharedArtistPlaylistsUi() else SharedArtistPlaylistsUi(),
@@ -619,6 +620,7 @@ class NaviampCoreMediaDetailController(
                                 canFavoriteArtist = provider.capabilities.supportsArtistFavorites && !nameOnlyCredit,
                                 canFavoriteAlbums = provider.capabilities.supportsAlbumFavorites,
                                 showArtistInformation = shell.general.interfaceSettings.showArtistInformation,
+                                showArtistLogos = shell.general.interfaceSettings.artistPage.showArtistLogos,
                             ).copy(playlistsVisible = shell.general.interfaceSettings.showArtistPlaylists,
                                 aurralSourceId = shell.connectionSettings.currentSourceId.takeIf { provider.discovery != null }),
                             status = if (detail.albums.isEmpty()) {
