@@ -31,7 +31,7 @@ data class NaviampCoreContentServices(
     val homeDate: NaviampCoreHomeDateSource,
     val homeSupplement: NaviampCoreHomeSupplementSource,
     val playlistSupplement: NaviampCorePlaylistBrowseSupplementSource,
-    val artistDiscovery: NaviampCoreArtistDiscoveryServices,
+    val artistDiscovery: NaviampCoreArtistDiscoveryFactory,
     val providerResponses: ProviderResponseService? = null,
     val homeLibrary: HomeLibraryRepository? = null,
     val sonicHomeDiscovery: NaviampCoreSonicHomeDiscoverySource? = null,
@@ -45,6 +45,33 @@ data class NaviampCoreContentServices(
 
 fun interface NaviampCoreLibraryGenreRefreshPort {
     suspend fun refresh()
+}
+
+/**
+ * The provider source every runtime feature uses: the session's provider behind the offline guard,
+ * which queues actions and keeps discovery off the network while the shell is offline.
+ */
+fun naviampCoreRuntimeProviderSource(
+    services: NaviampCoreServices,
+    sourceId: () -> String?,
+    offline: () -> Boolean,
+): NaviampCoreMediaProviderSource = NaviampCoreMediaProviderSource {
+    services.content.providerSource.current()?.let { provider ->
+        services.providerActions.offlineCapable(provider = provider, sourceId = sourceId(), offline = offline)
+    }
+}
+
+/**
+ * Builds artist discovery from the provider source Core gives it: the runtime's offline-aware
+ * source, so discovery never reaches the server while the shell is offline.
+ */
+fun interface NaviampCoreArtistDiscoveryFactory {
+    fun create(providerSource: NaviampCoreMediaProviderSource): NaviampCoreArtistDiscoveryServices
+}
+
+/** Builds the standard mix services from the runtime's offline-aware provider source. */
+fun interface NaviampCoreMixServicesFactory {
+    fun create(providerSource: NaviampCoreMediaProviderSource): NaviampCoreMixServices
 }
 
 /** Common services used to construct the three standard mix feature controllers. */
@@ -177,7 +204,7 @@ data class NaviampCoreServices(
     val downloads: NaviampCoreDownloadServices,
     val playlists: NaviampCorePlaylistServices,
     val radio: NaviampCoreRadioServices,
-    val mixes: NaviampCoreMixServices,
+    val mixes: NaviampCoreMixServicesFactory,
     val playback: NaviampCorePlaybackServices,
     val providerActions: NaviampProviderActionController,
     val clockEpochMillis: () -> Long,

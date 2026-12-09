@@ -1051,7 +1051,7 @@ internal fun fakeCoreServices(
         homeDate = NaviampCoreHomeDateSource { HomeDate(2026, 202) },
         homeSupplement = NaviampCoreHomeSupplementSource { NaviampCoreHomeSupplement() },
         playlistSupplement = NaviampCorePlaylistBrowseSupplementSource { NaviampCorePlaylistBrowseSupplement() },
-        artistDiscovery = NaviampCoreArtistDiscoveryServices(),
+        artistDiscovery = NaviampCoreArtistDiscoveryFactory { NaviampCoreArtistDiscoveryServices() },
         externalUri = NaviampCoreExternalUriPort {},
     ),
     connection = object : NaviampCoreProviderSessionPort {
@@ -1107,11 +1107,13 @@ internal fun fakeCoreServices(
             save = {},
         ),
     ),
-    mixes = NaviampCoreMixServices(
-        artist = { error("Artist mix service is lazy") },
-        album = { error("Album mix service is lazy") },
-        genre = { error("Genre mix service is lazy") },
-    ),
+    mixes = NaviampCoreMixServicesFactory {
+        NaviampCoreMixServices(
+            artist = { error("Artist mix service is lazy") },
+            album = { error("Album mix service is lazy") },
+            genre = { error("Genre mix service is lazy") },
+        )
+    },
     playback = NaviampCorePlaybackServices(
         effects = playbackEffects,
         settings = NaviampCorePlaybackSettingsPort { settings, _ -> settings },
