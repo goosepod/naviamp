@@ -82,3 +82,30 @@ internal fun NaviampLayerMotion.remainingAfter(elapsedMillis: Long): NaviampLaye
         listOf(0L) + remaining.map { timesMillis[it] - elapsed },
     )
 }
+
+/**
+ * The first elapsed time after [elapsedMillis] at which [quantize] of this motion's value
+ * changes, or null when it never changes again. Values are linear within each keyframe
+ * segment, so a quantized value is monotonic there and can be located by bisection.
+ */
+internal fun NaviampLayerMotion.nextQuantizedChangeMillis(elapsedMillis: Long, quantize: (Float) -> Long): Long? {
+    val from = elapsedMillis.coerceAtLeast(0L)
+    val current = quantize(valueAt(from))
+    val limit = if (repeat) from + durationMillis else durationMillis
+    var segmentStart = from
+    while (segmentStart < limit) {
+        val local = if (repeat) segmentStart % durationMillis else segmentStart
+        val segmentEnd = minOf(limit, segmentStart - local + timesMillis.first { it > local })
+        if (quantize(valueAt(segmentEnd)) != current) {
+            var unchanged = segmentStart
+            var changed = segmentEnd
+            while (changed - unchanged > 1) {
+                val middle = unchanged + (changed - unchanged) / 2
+                if (quantize(valueAt(middle)) == current) unchanged = middle else changed = middle
+            }
+            return changed
+        }
+        segmentStart = segmentEnd
+    }
+    return null
+}

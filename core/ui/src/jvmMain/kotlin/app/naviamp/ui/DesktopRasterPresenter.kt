@@ -37,16 +37,26 @@ fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: 
     val presentation = remember(window) { NaviampSurfacePresentation() }
     val presenter = remember(window) {
         configureNaviampDesktopPopupRenderer(window)
-        val forceSkia = System.getenv("NAVIAMP_RASTER_FORCE_SKIA") == "true"
-        val mac = System.getProperty("os.name").contains("Mac")
-        val windows = System.getProperty("os.name").startsWith("Windows")
-        val linux = System.getProperty("os.name").contains("Linux")
-        if (!forceSkia && mac && NativeMetalVisualizerHost.libraryAvailable()) {
-            MacRasterPresenter(window)
-        } else if (forceSkia) DesktopSkiaRasterPresenter(window)
-        else if (windows && NativeOpenGlVisualizerHost.libraryAvailable()) WindowsRasterPresenter(window)
-        else if (linux && LinuxRasterPresenter.libraryAvailable()) LinuxRasterPresenter(window)
-        else null
+        val os = System.getProperty("os.name")
+        val facts = NaviampDesktopRasterFacts(
+            operatingSystem = os,
+            environment = mapOf(
+                "WAYLAND_DISPLAY" to System.getenv("WAYLAND_DISPLAY"),
+                "XDG_SESSION_TYPE" to System.getenv("XDG_SESSION_TYPE"),
+            ),
+            forceSkia = System.getenv("NAVIAMP_RASTER_FORCE_SKIA") == "true",
+            macLayerAvailable = os.contains("Mac") && NativeMetalVisualizerHost.libraryAvailable(),
+            windowsOverlayAvailable = os.startsWith("Windows") && NativeOpenGlVisualizerHost.libraryAvailable(),
+            linuxX11OverlayAvailable = os.contains("Linux") && LinuxRasterPresenter.libraryAvailable(),
+        )
+        when (naviampDesktopRasterBackend(facts)) {
+            NaviampDesktopRasterBackend.MacLayer -> MacRasterPresenter(window)
+            NaviampDesktopRasterBackend.Skia -> DesktopSkiaRasterPresenter(window)
+            NaviampDesktopRasterBackend.WindowsOverlay -> WindowsRasterPresenter(window)
+            NaviampDesktopRasterBackend.LinuxX11Overlay -> LinuxRasterPresenter(window)
+            NaviampDesktopRasterBackend.LinuxManagedX11Overlay -> LinuxRasterPresenter(window, managed = true)
+            NaviampDesktopRasterBackend.SharedFallback -> null
+        }
     }
     var visible by remember(window) { mutableStateOf(window.isShowing) }
     var overlay by remember(window) { mutableStateOf(false) }
