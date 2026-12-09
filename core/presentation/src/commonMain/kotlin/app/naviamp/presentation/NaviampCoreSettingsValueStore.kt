@@ -11,6 +11,10 @@ import app.naviamp.domain.settings.SettingsSyncRuntimeState
 import app.naviamp.domain.settings.VisualizerSettings
 import app.naviamp.domain.settings.normalized
 import app.naviamp.domain.settings.migratedProviderIdentities
+import app.naviamp.ui.NaviampUpdateNoticeHistory
+import app.naviamp.ui.NaviampUpdateNoticeHistoryStore
+import app.naviamp.ui.decodeNaviampUpdateNoticeHistory
+import app.naviamp.ui.encodeNaviampUpdateNoticeHistory
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encodeToString
@@ -41,6 +45,21 @@ fun naviampCoreSettingsValueCatalog(
         migrateLegacyNaviampSettings(legacy = legacy, destination = values, json = json)
     }
     return naviampCoreSettingsValueCatalogWithoutMigration(values, json)
+}
+
+/**
+ * Per-device history of the "update available" notice. It shares the opaque settings store but
+ * is not part of the settings sync document or export: each device runs its own installed version.
+ */
+fun naviampCoreUpdateNoticeHistoryStore(
+    values: NaviampCoreSettingsValueStore,
+): NaviampUpdateNoticeHistoryStore = object : NaviampUpdateNoticeHistoryStore {
+    override fun load(): NaviampUpdateNoticeHistory? =
+        decodeNaviampUpdateNoticeHistory(values.read(KeyUpdateNotice))
+
+    override fun save(history: NaviampUpdateNoticeHistory) {
+        values.write(KeyUpdateNotice, encodeNaviampUpdateNoticeHistory(history))
+    }
 }
 
 /** Shared migration for provider-defined IDs stored in portable JSON settings. */
@@ -126,6 +145,7 @@ internal fun naviampCoreSettingsValueCatalogWithoutMigration(
             saveSyncRuntime = { write(values, json, KeySyncRuntime, it.normalized()) },
             loadRecentPlaylistIds = { read(values, json, KeyRecentPlaylists, emptyList<String>()) },
             saveRecentPlaylistIds = { write(values, json, KeyRecentPlaylists, it) },
+            updateNotices = naviampCoreUpdateNoticeHistoryStore(values),
         ),
     )
 }
@@ -157,3 +177,4 @@ internal const val KeyRecentInternetRadio = "naviamp.recentInternetRadio"
 internal const val KeySyncRuntime = "naviamp.syncRuntime"
 internal const val KeyRecentPlaylists = "naviamp.recentPlaylists"
 internal const val KeyProviderIdentityVersions = "naviamp.providerIdentityVersions"
+internal const val KeyUpdateNotice = "naviamp.updateNotice"

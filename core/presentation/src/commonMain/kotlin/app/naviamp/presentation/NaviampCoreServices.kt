@@ -157,6 +157,9 @@ data class NaviampCoreSettingsServices(
     val maintenance: NaviampCoreMaintenancePort,
     val sync: NaviampCoreSettingsSyncServices,
     val diagnostics: NaviampCoreDiagnosticLogServices = NaviampCoreDiagnosticLogServices(),
+    /** Device-local "update available" notice history; never synced or exported. */
+    val updateNotices: app.naviamp.ui.NaviampUpdateNoticeHistoryStore =
+        app.naviamp.ui.MemoryNaviampUpdateNoticeHistoryStore(),
 )
 
 /** Live-radio playback and recent-station persistence effects. */
