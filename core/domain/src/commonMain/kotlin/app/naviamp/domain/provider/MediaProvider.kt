@@ -20,8 +20,17 @@ import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.smartplaylist.SmartPlaylistDefinition
 import app.naviamp.domain.smartplaylist.editingResult
 import app.naviamp.domain.media.ArtistDiscography
+import app.naviamp.domain.popular.ArtistPopularTracksClient
+import app.naviamp.domain.popular.SimilarArtistsClient
 
 interface MediaProvider {
+    /**
+     * Optional discovery capabilities. Resolve them through these accessors, never by casting a
+     * provider: a delegating wrapper forwards the accessors to the real provider, while a cast on the
+     * wrapper sees only [MediaProvider].
+     */
+    val artistPopularTracksClient: ArtistPopularTracksClient? get() = this as? ArtistPopularTracksClient
+    val similarArtistsClient: SimilarArtistsClient? get() = this as? SimilarArtistsClient
     val discovery: ProviderDiscovery? get() = null
     val discoveryProviderId: ProviderId? get() = null
     /** Optional independent account used exclusively for discovery sample playback. */

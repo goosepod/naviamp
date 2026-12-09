@@ -1330,6 +1330,8 @@
     <string name="artist_status_no_albums">未找到 %1$s 的专辑。</string>
     <string name="artist_status_finding_similar">正在查找相似艺人...</string>
     <string name="artist_status_popular_no_source">热门曲目不可用：没有已连接的媒体源。</string>
+    <string name="artist_status_popular_unavailable">热门曲目暂时不可用。</string>
+    <string name="artist_status_popular_no_top_tracks">服务器上没有该艺人的热门曲目。</string>
     <string name="artist_status_popular_no_matches">没有热门曲目与你媒体库中的歌曲匹配。</string>
     <string name="artist_status_popular_failed">热门曲目不可用：%1$s</string>
     <string name="artist_status_similar_none">未找到相似艺人。</string>

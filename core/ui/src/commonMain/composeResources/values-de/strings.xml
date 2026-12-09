@@ -2032,6 +2032,8 @@
     <string name="artist_status_no_albums">Keine Alben für %1$s gefunden.</string>
     <string name="artist_status_finding_similar">Ähnliche Künstler werden gesucht...</string>
     <string name="artist_status_popular_no_source">Beliebte Titel nicht verfügbar: keine verbundene Medienquelle.</string>
+    <string name="artist_status_popular_unavailable">Beliebte Titel sind gerade nicht verfügbar.</string>
+    <string name="artist_status_popular_no_top_tracks">Der Server hat keine beliebten Titel für diesen Künstler.</string>
     <string name="artist_status_popular_no_matches">Keine beliebten Titel stimmen mit Titeln in deiner Bibliothek überein.</string>
     <string name="artist_status_popular_failed">Beliebte Titel nicht verfügbar: %1$s</string>
     <string name="artist_status_similar_none">Keine ähnlichen Künstler gefunden.</string>

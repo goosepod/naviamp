@@ -1345,6 +1345,8 @@
     <string name="artist_status_no_albums">Nessun album trovato per %1$s.</string>
     <string name="artist_status_finding_similar">Ricerca di artisti simili...</string>
     <string name="artist_status_popular_no_source">Brani popolari non disponibili: nessuna sorgente multimediale connessa.</string>
+    <string name="artist_status_popular_unavailable">I brani popolari non sono disponibili al momento.</string>
+    <string name="artist_status_popular_no_top_tracks">Il server non ha brani popolari per questo artista.</string>
     <string name="artist_status_popular_no_matches">Nessun brano popolare corrisponde ai brani della tua libreria.</string>
     <string name="artist_status_popular_failed">Brani popolari non disponibili: %1$s</string>
     <string name="artist_status_similar_none">Nessun artista simile trovato.</string>

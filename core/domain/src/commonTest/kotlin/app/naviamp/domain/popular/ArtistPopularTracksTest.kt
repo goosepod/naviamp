@@ -32,6 +32,65 @@ class ArtistPopularTracksTest {
         assertEquals(listOf(10, 50), requests)
     }
     @Test
+    fun lookupDistinguishesNoServerTracksFromTracksMissingFromTheLibrary() = runTest {
+        val artist = Artist(ArtistId("artist"), "Artist")
+        var candidates = emptyList<ArtistPopularTrackCandidate>()
+        val client = object : ArtistPopularTracksClient {
+            override val source = "test"
+            override suspend fun popularTracks(artist: Artist, limit: Int) =
+                ArtistPopularTracksResult(source, candidates)
+        }
+        val library = listOf(track("owned", "Owned Song", "Album", 200))
+        val service = ArtistPopularTracksService(SessionArtistPopularTracksRepository(), { _, _ -> library }, client)
+
+        assertEquals(ArtistPopularTracksLookup(), service.lookupPopularTracks("source", artist))
+
+        candidates = listOf(ArtistPopularTrackCandidate("test", "remote", 1, "Not In Library"))
+        assertEquals(
+            ArtistPopularTracksLookup(emptyList(), sourceReturnedTracks = true),
+            service.lookupPopularTracks("source", artist),
+        )
+
+        candidates = listOf(ArtistPopularTrackCandidate("test", "remote", 1, "Owned Song"))
+        val found = service.lookupPopularTracks("source", artist)
+        assertEquals(listOf("owned"), found.matches.map { it.matchedTrack.id.value })
+        assertEquals(true, found.sourceReturnedTracks)
+    }
+
+    @Test
+    fun lookupReportsAnUnavailableSourceApartFromAnEmptyResponse() = runTest {
+        val artist = Artist(ArtistId("artist"), "Artist")
+        var lookedUp = false
+        val client = object : ArtistPopularTracksClient {
+            override val source = "test"
+            override suspend fun popularTracks(artist: Artist, limit: Int) =
+                ArtistPopularTracksResult(source, lookedUp = lookedUp)
+        }
+        val service = ArtistPopularTracksService(SessionArtistPopularTracksRepository(), { _, _ -> emptyList() }, client)
+
+        assertEquals(
+            ArtistPopularTracksLookup(sourceReturnedTracks = false, sourceAvailable = false),
+            service.lookupPopularTracks("source", artist),
+        )
+        lookedUp = true
+        assertEquals(ArtistPopularTracksLookup(), service.lookupPopularTracks("source", artist))
+    }
+
+    @Test
+    fun providerClientKeepsTheProvidersCacheKeyAndReportsAMissingCapability() = runTest {
+        val jellyfin = object : ArtistPopularTracksClient {
+            override val source = "jellyfin"
+            override suspend fun popularTracks(artist: Artist, limit: Int) = ArtistPopularTracksResult(source)
+        }
+        var current: ArtistPopularTracksClient? = jellyfin
+        val client = ProviderArtistPopularTracksClient({ current })
+        assertEquals("jellyfin", client.source)
+        current = null
+        assertEquals(NavidromeAgentMetadataSource, client.source)
+        assertEquals(false, client.popularTracks(Artist(ArtistId("artist"), "Artist"), 10).lookedUp)
+    }
+
+    @Test
     fun similarArtistFallsBackToProviderSearchWhenLocalIndexHasNoExactMatch() = runTest {
         val gorgonCity = Artist(ArtistId("gorgon-city"), "Gorgon City")
         var fallbackQueries = 0

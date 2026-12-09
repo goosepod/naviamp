@@ -38,6 +38,8 @@ sealed class NaviampMediaDetailStatus : NaviampLabel.Status {
 /** Why an artist page shows no popular tracks, in the selected language. */
 fun ArtistPopularTracksStatus.label(): NaviampLabel = when (this) {
     ArtistPopularTracksStatus.NoSource -> naviampLabel(Res.string.artist_status_popular_no_source)
+    ArtistPopularTracksStatus.Unavailable -> naviampLabel(Res.string.artist_status_popular_unavailable)
+    ArtistPopularTracksStatus.NoTopTracks -> naviampLabel(Res.string.artist_status_popular_no_top_tracks)
     ArtistPopularTracksStatus.NoMatches -> naviampLabel(Res.string.artist_status_popular_no_matches)
     is ArtistPopularTracksStatus.Failed -> naviampLabel(
         Res.string.artist_status_popular_failed,

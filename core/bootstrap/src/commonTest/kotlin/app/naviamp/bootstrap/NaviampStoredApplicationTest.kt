@@ -2,7 +2,25 @@ package app.naviamp.bootstrap
 
 import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.audiotags.AudioFileByteSourceOpener
+import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumDetails
+import app.naviamp.domain.AlbumId
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistDetails
+import app.naviamp.domain.ArtistId
+import app.naviamp.domain.ProviderId
+import app.naviamp.domain.StreamRequest
+import app.naviamp.domain.Track
 import app.naviamp.domain.bass.BassAudioBackend
+import app.naviamp.domain.cache.ProviderMediaSourceConnection
+import app.naviamp.domain.popular.ArtistPopularTracksClient
+import app.naviamp.domain.popular.ArtistPopularTracksResult
+import app.naviamp.domain.popular.SimilarArtistCandidate
+import app.naviamp.domain.popular.SimilarArtistsClient
+import app.naviamp.domain.provider.ConnectionValidation
+import app.naviamp.domain.provider.MediaProvider
+import app.naviamp.domain.provider.MediaSearchResults
+import app.naviamp.domain.provider.ProviderCapabilities
 import app.naviamp.domain.bass.BassStreamHandle
 import app.naviamp.domain.cache.AudioByteStore
 import app.naviamp.domain.cache.AudioByteWriter
@@ -183,6 +201,47 @@ class NaviampStoredApplicationTest {
         } finally { driver.close() }
     }
 
+    @Test fun storedDiscoveryAndMixesUseTheRuntimeOfflineGuard() = runTest {
+        val driver = storedApplicationTestDriver()
+        try {
+            // An active media source, so the mix factory has a source ID and reaches its offline guard.
+            StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, { 1L }).upsertProviderMediaSource(
+                ProviderMediaSourceConnection("Jellyfin", "https://fixture.invalid", "user", "token", "salt"),
+                cacheNamespace = "jellyfin-fixture",
+                providerId = "jellyfin",
+                preferredSourceId = null,
+            )
+            val app = application(driver, TestValues())
+            val provider = CountingDiscoveryProvider()
+            var offline = false
+            // The stored graph with an active session: the same services Core builds its runtime from.
+            val services = app.environment.services.let { stored ->
+                stored.copy(content = stored.content.copy(providerSource = NaviampCoreMediaProviderSource { provider }))
+            }
+            val runtimeSource = naviampCoreRuntimeProviderSource(services, sourceId = { "source" }, offline = { offline })
+            val discovery = services.content.artistDiscovery.create(runtimeSource)
+            val artistMix = services.mixes.create(runtimeSource).artist()
+            val online = Artist(ArtistId("online"), "Online")
+
+            discovery.artistTopTracks("source", online, 10)
+            discovery.similarArtists(online, 10)
+            assertEquals(1, provider.popularTrackRequests, "Online, discovery asks the session's provider")
+            assertEquals(1, provider.similarArtistRequests)
+            artistMix.popularTracks(Artist(ArtistId("mix-online"), "Mix Online"))
+            assertEquals(2, provider.popularTrackRequests, "Online, the artist mix asks the session's provider")
+
+            offline = true
+            val uncached = Artist(ArtistId("uncached"), "Uncached")
+            val lookup = discovery.artistTopTracks("source", uncached, 10)
+            assertFalse(lookup.sourceAvailable, "An offline cache miss reports the source as unavailable")
+            assertEquals(emptyList(), discovery.similarArtists(uncached, 10))
+            assertEquals(emptyList(), artistMix.popularTracks(Artist(ArtistId("mix-uncached"), "Mix Uncached")))
+            assertEquals(2, provider.popularTrackRequests, "Offline cache misses make no provider request")
+            assertEquals(1, provider.similarArtistRequests, "Offline similar artists make no provider request")
+            app.close()
+        } finally { driver.close() }
+    }
+
     private fun kotlinx.coroutines.CoroutineScope.application(driver: SqlDriver, values: NaviampCoreSettingsValueStore,
         recovery: StorageRecoveryState? = null, protector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
         identity: NaviampCoreSettingsValueStore = values) =
@@ -208,6 +267,32 @@ class NaviampStoredApplicationTest {
                 override suspend fun download(url: String, headers: Map<String, String>, writeChunk: suspend (ByteArray, Int) -> Unit): Boolean = error("Unexpected download")
             },
         )
+}
+
+private class CountingDiscoveryProvider : MediaProvider, ArtistPopularTracksClient, SimilarArtistsClient {
+    override val id = ProviderId("jellyfin")
+    override val displayName = "Jellyfin"
+    override val capabilities = ProviderCapabilities(false, false, false, false, false)
+    override val source = "jellyfin"
+    var popularTrackRequests = 0
+    var similarArtistRequests = 0
+    override suspend fun popularTracks(artist: Artist, limit: Int): ArtistPopularTracksResult {
+        popularTrackRequests++
+        return ArtistPopularTracksResult(source)
+    }
+    override suspend fun similarArtists(artist: Artist, limit: Int): List<SimilarArtistCandidate> {
+        similarArtistRequests++
+        return emptyList()
+    }
+    override suspend fun validateConnection(): ConnectionValidation = error("Unexpected request")
+    override suspend fun recentlyAddedAlbums(limit: Int): List<Album> = error("Unexpected request")
+    override suspend fun album(albumId: AlbumId): AlbumDetails = error("Unexpected request")
+    override suspend fun artist(artistId: ArtistId): ArtistDetails = error("Unexpected request")
+    override suspend fun artists(limit: Int): List<Artist> = error("Unexpected request")
+    override suspend fun tracks(limit: Int): List<Track> = error("Unexpected request")
+    override suspend fun search(query: String, limit: Int): MediaSearchResults = error("Unexpected request")
+    override suspend fun streamUrl(request: StreamRequest): String = error("Unexpected request")
+    override fun coverArtUrl(coverArtId: String): String = error("Unexpected request")
 }
 
 private class TestRecoveryDocument : StorageRecoveryDocumentPort {

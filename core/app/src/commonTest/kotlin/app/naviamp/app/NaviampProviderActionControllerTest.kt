@@ -11,6 +11,14 @@ import app.naviamp.domain.ProviderId
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.popular.ArtistPopularTrackCandidate
+import app.naviamp.domain.popular.ArtistPopularTracksClient
+import app.naviamp.domain.popular.ArtistPopularTracksResult
+import app.naviamp.domain.popular.ArtistPopularTracksService
+import app.naviamp.domain.popular.ProviderArtistPopularTracksClient
+import app.naviamp.domain.popular.SessionArtistPopularTracksRepository
+import app.naviamp.domain.popular.SimilarArtistCandidate
+import app.naviamp.domain.popular.SimilarArtistsClient
 import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaProvider
@@ -24,6 +32,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class NaviampProviderActionControllerTest {
     @Test
@@ -98,6 +107,57 @@ class NaviampProviderActionControllerTest {
 
         assertEquals(123, offset)
         assertEquals(listOf(AlphabeticalLibraryKind.Tracks to 'S'), provider.alphabeticalOffsetRequests)
+    }
+
+    @Test
+    fun offlineCapableProviderExposesTheRealProvidersDiscoveryCapabilities() = runTest {
+        val provider = DiscoveryProvider()
+        var offline = false
+        val wrapped = NaviampProviderActionController(RecordingPendingActions())
+            .offlineCapable(provider, "source") { offline }
+
+        // A cast sees only the wrapper; the shared accessors must still reach the real provider.
+        assertNull(wrapped as? ArtistPopularTracksClient)
+        assertNull(wrapped as? SimilarArtistsClient)
+        assertEquals(provider.source, wrapped.artistPopularTracksClient?.source)
+        assertSame(provider, wrapped.similarArtistsClient)
+        val artist = Artist(ArtistId("artist"), "Artist")
+        assertEquals(listOf("top"), wrapped.artistPopularTracksClient?.popularTracks(artist)?.candidates?.map { it.sourceTrackId })
+        assertEquals(listOf("similar"), wrapped.similarArtistsClient?.similarArtists(artist)?.map { it.sourceArtistId })
+
+        offline = true
+        val offlineTopTracks = wrapped.artistPopularTracksClient
+        assertEquals(provider.source, offlineTopTracks?.source, "Offline lookups keep the provider's cache key")
+        assertEquals(false, offlineTopTracks?.popularTracks(artist)?.lookedUp)
+        assertEquals(1, provider.popularTrackRequests, "Nothing reaches the server while offline")
+        assertNull(wrapped.similarArtistsClient, "Discovery stays off the network while offline")
+    }
+
+    @Test
+    fun jellyfinTopTracksSavedOnlineLoadOfflineWithoutARequest() = runTest {
+        val provider = DiscoveryProvider(source = "jellyfin")
+        var offline = false
+        val wrapped = NaviampProviderActionController(RecordingPendingActions())
+            .offlineCapable(provider, "source") { offline }
+        val repository = SessionArtistPopularTracksRepository()
+        val library = listOf(Track(id = TrackId("owned"), title = "Top", artistName = "Artist", albumTitle = "Album", durationSeconds = 200, coverArtId = null, audioInfo = null, replayGain = null))
+        fun openArtistPage() = ArtistPopularTracksService(
+            repository = repository,
+            libraryTracksForArtist = { _, _ -> library },
+            client = ProviderArtistPopularTracksClient({ wrapped.artistPopularTracksClient }),
+        )
+        val artist = Artist(ArtistId("artist"), "Artist")
+
+        val online = openArtistPage().lookupPopularTracks("source", artist, 10, ensureRequestedLimit = true)
+        assertEquals(listOf("owned"), online.matches.map { it.matchedTrack.id.value })
+        assertEquals(1, provider.popularTrackRequests)
+
+        offline = true
+        val offlinePage = openArtistPage()
+        assertEquals(listOf("owned"), offlinePage.lookupPopularTracks("source", artist, 10).matches.map { it.matchedTrack.id.value })
+        // A larger limit would normally ask the server again; offline it reads the saved tracks.
+        assertEquals(listOf("owned"), offlinePage.lookupPopularTracks("source", artist, 50, ensureRequestedLimit = true).matches.map { it.matchedTrack.id.value })
+        assertEquals(1, provider.popularTrackRequests, "Offline reads the saved Jellyfin tracks without a request")
     }
 
     @Test
@@ -220,7 +280,7 @@ internal fun pendingAction(
     longValue = 0,
 )
 
-internal class RecordingProvider(private val failReports: Boolean) : MediaProvider {
+internal open class RecordingProvider(private val failReports: Boolean) : MediaProvider {
     override val id = ProviderId("fake")
     override val displayName = "Fake"
     override val capabilities = ProviderCapabilities(false, false, false, false, false)
@@ -263,4 +323,15 @@ internal class RecordingProvider(private val failReports: Boolean) : MediaProvid
             currentTrackIds.joinToString(",") { it.value } + ":" +
             trackIds.joinToString(",") { it.value }
     }
+}
+
+private class DiscoveryProvider(override val source: String = "test") :
+    RecordingProvider(failReports = false), ArtistPopularTracksClient, SimilarArtistsClient {
+    var popularTrackRequests = 0
+    override suspend fun popularTracks(artist: Artist, limit: Int): ArtistPopularTracksResult {
+        popularTrackRequests++
+        return ArtistPopularTracksResult(source, listOf(ArtistPopularTrackCandidate(source, "top", 1, "Top")))
+    }
+    override suspend fun similarArtists(artist: Artist, limit: Int) =
+        listOf(SimilarArtistCandidate(source, "similar", "Similar"))
 }
