@@ -1,6 +1,5 @@
 package app.naviamp.ui
 
-import androidx.compose.ui.graphics.ImageBitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -8,7 +7,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NaviampFallbackPixelStepTest {
-    private val image = ImageBitmap(1, 1)
     private fun steps(width: Float): (Float) -> Long = { naviampRevealStep(it, width) }
 
     @Test
@@ -52,16 +50,16 @@ class NaviampFallbackPixelStepTest {
 
     @Test
     fun translationsKeepDrawingEveryFrameWhileRevealsWaitForTheirNextStep() {
-        val reveal = NaviampRasterLayer(image, reveal = 0f,
-            revealMotion = NaviampLayerMotion(listOf(0f, 1f), listOf(0L, 300_000L)))
+        // Motions only: a real ImageBitmap cannot be created in Android host unit tests.
+        val reveal = NaviampFallbackLayerMotion(reveal = NaviampLayerMotion(listOf(0f, 1f), listOf(0L, 300_000L)))
         assertEquals(500L, naviampFallbackNextDrawMillis(listOf(reveal), emptyList(), 0L, 300f))
         // An already-started reveal is scheduled on its own timeline.
         assertEquals(500L, naviampFallbackNextDrawMillis(listOf(reveal), listOf(1_000L), 0L, 300f))
 
-        val marquee = NaviampRasterLayer(image,
+        val marquee = NaviampFallbackLayerMotion(
             translation = NaviampLayerMotion(listOf(0f, -40f, 0f), listOf(0L, 1_000L, 2_000L), repeat = true))
         assertEquals(42L, naviampFallbackNextDrawMillis(listOf(reveal, marquee), emptyList(), 42L, 300f))
-        assertNull(naviampFallbackNextDrawMillis(listOf(reveal.copy(revealMotion = null)), emptyList(), 0L, 300f))
+        assertNull(naviampFallbackNextDrawMillis(listOf(reveal.copy(reveal = null)), emptyList(), 0L, 300f))
     }
 
     @Test

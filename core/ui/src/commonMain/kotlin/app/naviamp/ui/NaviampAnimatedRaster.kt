@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import kotlin.jvm.JvmName
 import kotlin.math.roundToLong
 import kotlin.time.TimeMark
 import kotlinx.coroutines.delay
@@ -259,10 +260,24 @@ internal fun naviampRevealStep(fraction: Float, widthPixels: Float): Long = (fra
  */
 internal fun naviampFallbackNextDrawMillis(
     layers: List<NaviampRasterLayer>, revealOffsets: List<Long>, elapsedMillis: Long, widthPixels: Float,
-): Long? = layers.withIndex().mapNotNull { (index, layer) ->
+): Long? = naviampFallbackNextDrawMillis(
+    layers.map { NaviampFallbackLayerMotion(it.translation, it.revealMotion) },
+    revealOffsets, elapsedMillis, widthPixels,
+)
+
+/** The motions of one fallback layer; the schedule depends on nothing else about the layer. */
+internal data class NaviampFallbackLayerMotion(
+    val translation: NaviampLayerMotion? = null,
+    val reveal: NaviampLayerMotion? = null,
+)
+
+@JvmName("naviampFallbackNextDrawMillisForMotions")
+internal fun naviampFallbackNextDrawMillis(
+    motions: List<NaviampFallbackLayerMotion>, revealOffsets: List<Long>, elapsedMillis: Long, widthPixels: Float,
+): Long? = motions.withIndex().mapNotNull { (index, layer) ->
     val translation = layer.translation?.takeIf { it.repeat || elapsedMillis < it.durationMillis }
     if (translation != null) return@mapNotNull elapsedMillis
     val offset = revealOffsets.getOrElse(index) { 0L }
-    layer.revealMotion?.nextQuantizedChangeMillis(elapsedMillis + offset) { naviampRevealStep(it, widthPixels) }
+    layer.reveal?.nextQuantizedChangeMillis(elapsedMillis + offset) { naviampRevealStep(it, widthPixels) }
         ?.minus(offset)
 }.minOrNull()
