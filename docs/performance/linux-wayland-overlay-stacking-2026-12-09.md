@@ -96,7 +96,32 @@ Absolute values depend on the display and remote-desktop state, which differed b
 each run the managed overlay matched stock. Measurements taken while the screen was blanked or
 locked showed no rendering and were discarded.
 
+## KDE Plasma
+
+Same machine, display and method, in a Plasma 6.6.7 Wayland session (KWin with XWayland) added
+from Ubuntu's packages. The Flatpak saw `XDG_SESSION_TYPE=wayland` and chose the managed overlay;
+its three overlay windows were not override-redirect, were transient for the main window, carried
+`_NET_WM_WINDOW_TYPE_DIALOG` and `_NET_WM_STATE_SKIP_TASKBAR`, and sat at their positions inside the
+player bar. The owner's visual checks all passed: no Naviamp pixels over other windows, no decoration
+on the overlays, seeking, dragging, minimize and restore, a single task-switcher entry, and menus
+above the player. The screen was held awake with `kde-inhibit --power --screenSaver`, because the
+KDE screen locker ignores a logind idle inhibitor; a first run that locked partway was discarded.
+
+| State | Build | Naviamp | kwin_wayland | Xwayland | GPU busy | Parent frames/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Static (paused, title fits) | stock | 0.7% | 0.0% | 0.0% | 0.0% | 0 |
+| Static (paused, title fits) | managed | 0.8% | 0.0% | 0.0% | 0.0% | 0 |
+| Waveform only | stock | 5.2% | 0.2% | 0.3% | 0.0% | 0 |
+| Waveform only | managed | 5.3% | 0.2% | 0.2% | 0.0% | 0 |
+| Scrolling title only (paused) | stock | 0.7% | 0.0% | 0.0% | 0.0% | 0 |
+| Scrolling title only (paused) | managed | 0.7% | 0.0% | 0.0% | 0.0% | 0 |
+| Combined (playing, title scrolls) | stock | 5.2% | 0.2% | 0.2% | 0.0% | 0 |
+| Combined (playing, title scrolls) | managed | 5.3% | 0.2% | 0.2% | 0.0% | 0 |
+| Naviamp closed | — | — | 0% | — | 0% | — |
+
+On KWin too, the managed overlay matches stock within 0.1 percentage point in every state, the
+compositor stays at or below 0.2%, and the main window never repaints.
+
 ## Open
 
-- KDE Plasma Wayland was reported affected but has not been tested with this change.
 - A packaged release build should repeat the visual checks before release.
