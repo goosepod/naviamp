@@ -1714,6 +1714,7 @@ fun ArtistDetails.toSharedArtistDetailUi(
     canFavoriteAlbums: Boolean = false,
     showArtistInformation: Boolean = true,
     showArtistLogos: Boolean = true,
+    fanartTv: app.naviamp.domain.artwork.ExternalArtistArtwork? = null,
 ): SharedArtistDetailUi {
     val serverItem = artist.toSharedMediaItemUi(coverArtUrl, canFavoriteArtist)
     val informationImageUrl = if (showArtistInformation) {
@@ -1724,7 +1725,7 @@ fun ArtistDetails.toSharedArtistDetailUi(
     // The backdrop spans the reading column, so the server cover is requested at hero size there;
     // the round portrait keeps the thumbnail.
     val heroServerCoverUrl = heroCoverArtUrl(artist.id.value)
-    val artwork = resolveArtistArtwork(info, informationImageUrl, heroServerCoverUrl, showArtistLogos)
+    val artwork = resolveArtistArtwork(info, informationImageUrl, heroServerCoverUrl, showArtistLogos, fanartTv)
     return SharedArtistDetailUi(
         artist = if (informationImageUrl == null) serverItem else serverItem.copy(
             coverArtUrl = informationImageUrl,

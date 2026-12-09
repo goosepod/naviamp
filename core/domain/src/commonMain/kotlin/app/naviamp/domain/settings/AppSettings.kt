@@ -213,6 +213,7 @@ data class InterfaceSettings(
         albumBlurRadiusDp = albumBlurRadiusDp.coerceIn(MinAlbumBlurRadiusDp, MaxAlbumBlurRadiusDp),
         singleColorHex = normalizedSingleColorHex(singleColorHex),
         nowPlaying = nowPlaying.normalized(),
+        artistPage = artistPage.normalized(),
         albumArtworkOverrides = albumArtworkOverrides.mapNotNull(AlbumArtworkOverride::normalized)
             .distinctBy { it.sourceId to it.albumId },
         homeSectionPresentations = homeSectionPresentations

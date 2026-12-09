@@ -1,7 +1,7 @@
 # Artist Logos and Immersive Artist Header Plan
 
-Design research for [#740](https://github.com/goosepod/naviamp/issues/740). Status: research
-only; nothing is implemented.
+Design research for [#740](https://github.com/goosepod/naviamp/issues/740). Status: phases 1
+to 3 are implemented; phase 4 (TheAudioDB) is not started.
 
 ## Goal
 
@@ -184,8 +184,9 @@ requesting it.
 
 - The artist page style and logo toggle are cross-platform settings: include them in export,
   import, and sync, with defaults for older exports, and extend `SettingsSyncMappingTest`.
-- An optional personal fanart.tv key or a user's TheAudioDB key, if offered, is a credential. Decide whether it syncs or stays
-  on the device before implementing it.
+- The optional personal fanart.tv key is a credential. The owner decided it syncs: it is part of
+  settings export, import and sync, trimmed on import, blank meaning none, and redacted from logs.
+  A user TheAudioDB key, if offered later, needs the same decision.
 - All new labels go in `strings.xml` and every maintained translation.
 
 ## Project policy
@@ -202,7 +203,12 @@ requesting it.
 
 1. **Jellyfin logos and backdrops, plus the immersive layout option.** No external services.
 2. **Keep the MusicBrainz artist ID** from Navidrome and OpenSubsonic responses.
-3. **fanart.tv**, once a project key has been obtained.
+3. **fanart.tv** (implemented). The project key is read at build time from the
+   `naviamp.fanartTv.projectKey` Gradle property or the `NAVIAMP_FANARTTV_PROJECT_KEY` environment
+   variable (the release workflow passes the `NAVIAMP_FANARTTV_PROJECT_KEY` repository secret). Builds
+   without a key skip fanart.tv lookups silently. Lookups run only on the Immersive page, only when the
+   provider left a logo or backdrop missing, and only by MusicBrainz ID. Hits are cached for 14 days and
+   misses for 3 days; failures are not cached. Requests are limited to 5 per 10 seconds.
 4. **Optional: TheAudioDB fallback**, only with a paid key (Naviamp's or the user's) and visible
    source credit.
 

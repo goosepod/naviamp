@@ -335,6 +335,8 @@
     <string name="settings_artist_page_style_standard">Padrão</string>
     <string name="settings_artist_page_style_immersive">Imersivo</string>
     <string name="settings_show_artist_logos">Mostrar logotipos de artistas</string>
+    <string name="settings_fanart_tv_personal_key">Chave de API pessoal do fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opcional. Com sua própria chave gratuita do fanart.tv, logotipos e fundos de artistas adicionados recentemente aparecem mais cedo. A chave é incluída na exportação e sincronização das configurações.</string>
     <string name="settings_show_artist_top_tracks">Mostrar faixas populares nas páginas dos artistas</string>
     <string name="settings_show_artist_top_tracks_subtitle">Mostrar as faixas mais populares do artista.</string>
     <string name="settings_artist_top_tracks_limit">Máximo de faixas populares</string>

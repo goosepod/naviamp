@@ -1074,6 +1074,20 @@ private fun ArtistPageStyleSettings(
         label = stringResource(Res.string.settings_show_artist_logos),
         onCheckedChange = { enabled -> update(artistPage.copy(showArtistLogos = enabled)) },
     )
+    val immersive = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive
+    NaviampTextField(
+        value = artistPage.fanartTvPersonalKey,
+        onValueChange = { key -> update(artistPage.copy(fanartTvPersonalKey = key)) },
+        label = stringResource(Res.string.settings_fanart_tv_personal_key),
+        colors = colors,
+        enabled = immersive,
+        isPassword = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp)
+            .testTag("fanart_tv_personal_key"),
+    )
+    Text(stringResource(Res.string.settings_fanart_tv_personal_key_subtitle), color = colors.mutedText,
+        fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, bottom = 8.dp))
 }
 
 @Composable

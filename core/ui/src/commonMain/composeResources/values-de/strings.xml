@@ -1097,6 +1097,8 @@
     <string name="settings_artist_page_style_standard">Standard</string>
     <string name="settings_artist_page_style_immersive">Immersiv</string>
     <string name="settings_show_artist_logos">Künstlerlogos anzeigen</string>
+    <string name="settings_fanart_tv_personal_key">Persönlicher fanart.tv-API-Schlüssel</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Optional. Mit deinem eigenen kostenlosen fanart.tv-Schlüssel erscheinen neu hinzugefügte Künstlerlogos und Hintergründe früher. Der Schlüssel wird beim Exportieren und Synchronisieren der Einstellungen übernommen.</string>
     <string name="settings_show_artist_top_tracks">Top-Titel auf Künstlerseiten anzeigen</string>
     <string name="settings_show_artist_top_tracks_subtitle">Die beliebtesten Titel des Künstlers anzeigen.</string>
     <string name="settings_artist_top_tracks_limit">Maximale Anzahl an Top-Titeln</string>

@@ -337,6 +337,8 @@
     <string name="settings_artist_page_style_standard">Standaard</string>
     <string name="settings_artist_page_style_immersive">Meeslepend</string>
     <string name="settings_show_artist_logos">Artiestlogo's tonen</string>
+    <string name="settings_fanart_tv_personal_key">Persoonlijke fanart.tv-API-sleutel</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Optioneel. Met je eigen gratis fanart.tv-sleutel verschijnen nieuw toegevoegde artiestlogo's en achtergronden eerder. De sleutel wordt meegenomen bij het exporteren en synchroniseren van instellingen.</string>
     <string name="settings_show_artist_top_tracks">Populaire nummers op artiestpagina’s tonen</string>
     <string name="settings_show_artist_top_tracks_subtitle">Toon de populairste nummers van de artiest.</string>
     <string name="settings_artist_top_tracks_limit">Maximumaantal populaire nummers</string>
