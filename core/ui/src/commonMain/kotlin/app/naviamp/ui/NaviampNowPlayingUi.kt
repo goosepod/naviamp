@@ -118,6 +118,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1287,13 +1288,13 @@ private fun NowPlayingDetails(
                 val fullscreenInMenu = showWindowFullscreen && windowController != null && !naviampWindowShowsFullscreenIcon()
                 val bottomActionButtonSize = 33.dp
                 val bottomActionIconSize = 20.dp
-                // Like the rating stars, the bottom actions sit close together as compact-width,
-                // full-height touch targets.
-                val bottomActionGap = NaviampNowPlayingBottomActionSpacing - bottomActionButtonSize
+                // Like the rating stars, the bottom actions sit close together. Each hit area is exactly
+                // one compact-width, full-height slot, and the slots meet edge to edge.
+                val bottomActionHitArea = DpSize(NaviampNowPlayingBottomActionSpacing, NaviampMinimumTouchTarget)
                 NowPlayingBottomActionsLayout(
-                    touchOverhang = bottomActionGap / 2,
+                    touchOverhang = 0.dp,
                     modifier = Modifier.fillMaxSize(),
-                    start = { Row(horizontalArrangement = Arrangement.spacedBy(bottomActionGap)) {
+                    start = { Row {
                     NaviampTransportIconButton(
                         enabled = nowPlaying.canStartRadio,
                         icon = NaviampTransportIcons.Radio,
@@ -1301,9 +1302,10 @@ private fun NowPlayingDetails(
                         colors = colors,
                         buttonSize = bottomActionButtonSize,
                         iconSize = bottomActionIconSize,
+                        hitArea = bottomActionHitArea,
                         onClick = { actions.currentTrack(NowPlayingCurrentTrackAction.StartRadio) },
                     )
-                    Box(modifier = Modifier.requiredSize(bottomActionButtonSize), contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center) {
                         NaviampTransportIconButton(
                             enabled = true,
                             icon = NaviampIcons.Turntable,
@@ -1312,6 +1314,7 @@ private fun NowPlayingDetails(
                             selected = nowPlaying.activeRadioDjId != null,
                             buttonSize = bottomActionButtonSize,
                             iconSize = bottomActionIconSize,
+                            hitArea = bottomActionHitArea,
                             onClick = { radioDjMenuExpanded = true },
                         )
                         NaviampDropdownMenu(
@@ -1364,27 +1367,24 @@ private fun NowPlayingDetails(
                         }
                     }
                 } },
-                center = { if (showCollapse) Box(Modifier.requiredSize(bottomActionButtonSize), contentAlignment = Alignment.Center) {
-                    NaviampTooltip(stringResource(Res.string.now_playing_collapse_player), colors) {
-                        IconButton(
-                            onClick = { actions.display(NowPlayingDisplayAction.Collapse) },
-                            modifier = Modifier.requiredSize(bottomActionButtonSize),
-                        ) {
-                            Icon(
-                                imageVector = NaviampIcons.ChevronDown,
-                                contentDescription = stringResource(Res.string.now_playing_collapse_player),
-                                tint = colors.secondaryText,
-                                modifier = Modifier.requiredSize(bottomActionIconSize),
-                            )
-                        }
-                    }
+                center = { if (showCollapse) {
+                    NaviampTransportIconButton(
+                        enabled = true,
+                        icon = NaviampIcons.ChevronDown,
+                        contentDescription = stringResource(Res.string.now_playing_collapse_player),
+                        colors = colors,
+                        buttonSize = bottomActionButtonSize,
+                        iconSize = bottomActionIconSize,
+                        iconTint = colors.secondaryText,
+                        hitArea = bottomActionHitArea,
+                        onClick = { actions.display(NowPlayingDisplayAction.Collapse) },
+                    )
                 } },
                 end = { Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(bottomActionGap),
                 ) {
                     if (showWindowFullscreen && !fullscreenInMenu) {
-                        NaviampWindowFullscreenButton(colors, bottomActionButtonSize, bottomActionIconSize)
+                        NaviampWindowFullscreenButton(colors, bottomActionButtonSize, bottomActionIconSize, bottomActionHitArea)
                     }
                     if (nowPlaying.outputPickerAvailable()) {
                         NaviampTransportIconButton(
@@ -1395,6 +1395,7 @@ private fun NowPlayingDetails(
                             selected = nowPlaying.castSelected,
                             buttonSize = bottomActionButtonSize,
                             iconSize = bottomActionIconSize,
+                            hitArea = bottomActionHitArea,
                             onClick = actions.onCastPicker,
                         )
                     }
@@ -1406,9 +1407,10 @@ private fun NowPlayingDetails(
                         selected = nowPlaying.lyricsVisible,
                         buttonSize = bottomActionButtonSize,
                         iconSize = bottomActionIconSize,
+                        hitArea = bottomActionHitArea,
                         onClick = { actions.display(NowPlayingDisplayAction.ToggleLyrics) },
                     )
-                    Box(modifier = Modifier.requiredSize(bottomActionButtonSize), contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center) {
                         NaviampTransportIconButton(
                             enabled = nowPlayingActionMenuEnabled(nowPlaying) || fullscreenInMenu,
                             icon = NaviampTransportIcons.MoreVertical,
@@ -1416,6 +1418,7 @@ private fun NowPlayingDetails(
                             colors = colors,
                             buttonSize = bottomActionButtonSize,
                             iconSize = bottomActionIconSize,
+                            hitArea = bottomActionHitArea,
                             onClick = { actionMenuExpanded = true },
                         )
                         NaviampDropdownMenu(
@@ -3794,21 +3797,33 @@ fun NaviampTransportIconButton(
     iconSize: Dp = if (prominent) 24.dp else 20.dp,
     inactive: Boolean = false,
     modifier: Modifier = Modifier,
+    iconTint: Color? = null,
+    /** When set, the hit area is exactly this size instead of the drawn button; see [NaviampCompactHitAreaButton]. */
+    hitArea: DpSize? = null,
     onClick: () -> Unit,
 ) {
+    val tint = iconTint ?: if (inactive) naviampTransportIconTint(colors, enabled, inactive = true)
+        else if (enabled) colors.primaryText else colors.mutedText.copy(alpha = 0.55f)
+    val background = when {
+        prominent -> colors.accent.copy(alpha = if (enabled) 0.28f else 0.10f)
+        selected -> colors.accent.copy(alpha = 0.18f)
+        else -> Color.Transparent
+    }
+    if (hitArea != null) {
+        NaviampTooltip(contentDescription, colors) {
+            NaviampCompactHitAreaButton(hitArea, buttonSize, contentDescription, enabled, onClick, modifier, background) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.requiredSize(iconSize))
+            }
+        }
+        return
+    }
     NaviampTooltip(contentDescription, colors) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = modifier
                 .requiredSize(buttonSize)
                 .clip(RoundedCornerShape(999.dp))
-                .background(
-                    when {
-                        prominent -> colors.accent.copy(alpha = if (enabled) 0.28f else 0.10f)
-                        selected -> colors.accent.copy(alpha = 0.18f)
-                        else -> Color.Transparent
-                    },
-                )
+                .background(background)
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
@@ -3818,8 +3833,7 @@ fun NaviampTransportIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (inactive) naviampTransportIconTint(colors, enabled, inactive = true)
-                    else if (enabled) colors.primaryText else colors.mutedText.copy(alpha = 0.55f),
+                tint = tint,
                 modifier = Modifier.requiredSize(iconSize),
             )
         }

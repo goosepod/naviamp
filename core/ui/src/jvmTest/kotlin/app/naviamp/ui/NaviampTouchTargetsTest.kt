@@ -33,10 +33,12 @@ class NaviampTouchTargetsTest {
         }
         fun SemanticsNode.ownLabel() = config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
             ?: config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
-        fun SemanticsNode.label(): String = (ownLabel() ?: children.firstNotNullOfOrNull { it.ownLabel() } ?: "unlabelled") + " " + boundsInRoot.toString().substringAfter("Rect.fromLTRB")
+        fun SemanticsNode.label(): String = (generateSequence(listOf(this)) { nodes -> nodes.flatMap { it.children }.takeIf { it.isNotEmpty() } }
+            .flatten().firstNotNullOfOrNull { it.ownLabel() } ?: "unlabelled") + " " + boundsInRoot.toString().substringAfter("Rect.fromLTRB")
         val compactWidth = density.run { NaviampCompactTouchTargetWidth.toPx() }
         val bottomActionWidth = density.run { NaviampNowPlayingBottomActionSpacing.toPx() }
-        fun SemanticsNode.anyLabel() = (ownLabel() ?: children.firstNotNullOfOrNull { it.ownLabel() }).orEmpty()
+        fun SemanticsNode.firstLabel(): String? = ownLabel() ?: children.firstNotNullOfOrNull { it.firstLabel() }
+        fun SemanticsNode.anyLabel() = firstLabel().orEmpty()
         fun SemanticsNode.isRating() = anyLabel().let { it.endsWith("star rating") || it == "Favorite" || it == "Remove favorite" }
         fun SemanticsNode.touchArea(): Rect {
             val bounds = boundsInRoot
@@ -141,6 +143,49 @@ class NaviampTouchTargetsTest {
         assertEquals(spacing, center("Radio DJs") - center("Start Radio"), 0.5f)
         assertEquals(spacing, center("Show lyrics") - center("Cast to a device"), 0.5f)
         assertEquals(spacing, center("Track actions") - center("Show lyrics"), 0.5f)
+    }
+
+    @Test fun eachBottomActionOwnsAFullHeightSlotThatMeetsItsNeighbours() = runDesktopComposeUiTest(width = 320, height = 720) {
+        setContent { NaviampNowPlayingPanel(busiestTrack, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
+        val slotWidth = density.run { NaviampNowPlayingBottomActionSpacing.toPx() }
+        val slotHeight = density.run { NaviampMinimumTouchTarget.toPx() }
+        // The clickable node's own bounds, as Compose hit-tests them.
+        fun slot(label: String) = onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
+        val rows = listOf(listOf("Start Radio", "Radio DJs"), listOf("Cast to a device", "Show lyrics", "Track actions"))
+        (rows.flatten() + "Collapse player").forEach { label ->
+            val bounds = slot(label)
+            assertEquals(slotWidth, bounds.width, 0.5f, "$label width")
+            assertEquals(slotHeight, bounds.height, 0.5f, "$label height")
+        }
+        rows.forEach { row ->
+            row.zipWithNext().forEach { (first, second) ->
+                assertEquals(slot(first).right, slot(second).left, 0.5f, "$first meets $second")
+            }
+        }
+    }
+
+    @Test fun tapsAtEachBottomActionsEdgesReachThatAction() = runDesktopComposeUiTest(width = 320, height = 720) {
+        val taps = mutableListOf<String>()
+        val recording = NaviampNowPlayingActions(
+            {}, { taps += it.action.name }, { taps += it.action.name }, {}, {}, {}, {},
+            onCastPicker = { taps += "CastPicker" },
+        )
+        setContent { NaviampNowPlayingPanel(busiestTrack, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, recording) }
+        mapOf(
+            "Start Radio" to NowPlayingCurrentTrackAction.StartRadio.name,
+            "Collapse player" to NowPlayingDisplayAction.Collapse.name,
+            "Cast to a device" to "CastPicker",
+            "Show lyrics" to NowPlayingDisplayAction.ToggleLyrics.name,
+        ).forEach { (label, expected) ->
+            val bounds = onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
+            // Just inside each edge, where an expanded 48dp neighbour would otherwise win.
+            listOf(bounds.left + 1f, bounds.right - 1f).forEach { x ->
+                taps.clear()
+                onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(x, bounds.center.y)) }
+                waitForIdle()
+                assertEquals(listOf(expected), taps, "Tap at x=$x on $label")
+            }
+        }
     }
 
     @Test fun theCollapseButtonStaysCenteredUntilItWouldCrowdAGroup() {

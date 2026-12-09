@@ -1,17 +1,12 @@
 package app.naviamp.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -19,9 +14,9 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import app.naviamp.domain.settings.DesktopShortcutPlatform
 import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -89,23 +84,24 @@ internal fun NaviampWindowFullscreenButton(
     colors: NaviampColors,
     buttonSize: Dp = 42.dp,
     iconSize: Dp = 21.dp,
+    /** When set, the hit area is exactly this size instead of the drawn button; see [NaviampCompactHitAreaButton]. */
+    hitArea: DpSize? = null,
 ) {
     val controller = LocalNaviampWindowController.current ?: return
     if (!naviampWindowShowsFullscreenIcon()) return
     val fullscreen = controller.state.placement == NaviampWindowPlacement.Fullscreen
     val label = stringResource(if (fullscreen) Res.string.window_exit_fullscreen else Res.string.window_enter_fullscreen)
     NaviampTooltip(label, colors) {
-        // Exactly buttonSize, so rows can space it like their other buttons and keep touch areas apart.
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .requiredSize(buttonSize)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = { controller.toggle() })
-                .testTag("window-fullscreen"),
+        NaviampCompactHitAreaButton(
+            hitArea = hitArea ?: DpSize(buttonSize, buttonSize),
+            visualSize = buttonSize,
+            contentDescription = label,
+            enabled = true,
+            onClick = { controller.toggle() },
+            modifier = Modifier.testTag("window-fullscreen"),
         ) {
             Icon(if (fullscreen) NaviampIcons.ExitFullscreen else NaviampIcons.Fullscreen,
-                contentDescription = label, tint = colors.mutedText, modifier = Modifier.size(iconSize))
+                contentDescription = null, tint = colors.mutedText, modifier = Modifier.size(iconSize))
         }
     }
 }
