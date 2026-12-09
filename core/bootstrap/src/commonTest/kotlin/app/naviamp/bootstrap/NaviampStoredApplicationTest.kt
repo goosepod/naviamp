@@ -12,6 +12,7 @@ import app.naviamp.domain.ProviderId
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.bass.BassAudioBackend
+import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.popular.ArtistPopularTracksClient
 import app.naviamp.domain.popular.ArtistPopularTracksResult
 import app.naviamp.domain.popular.SimilarArtistCandidate
@@ -203,6 +204,13 @@ class NaviampStoredApplicationTest {
     @Test fun storedDiscoveryAndMixesUseTheRuntimeOfflineGuard() = runTest {
         val driver = storedApplicationTestDriver()
         try {
+            // An active media source, so the mix factory has a source ID and reaches its offline guard.
+            StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, { 1L }).upsertProviderMediaSource(
+                ProviderMediaSourceConnection("Jellyfin", "https://fixture.invalid", "user", "token", "salt"),
+                cacheNamespace = "jellyfin-fixture",
+                providerId = "jellyfin",
+                preferredSourceId = null,
+            )
             val app = application(driver, TestValues())
             val provider = CountingDiscoveryProvider()
             var offline = false
@@ -219,14 +227,16 @@ class NaviampStoredApplicationTest {
             discovery.similarArtists(online, 10)
             assertEquals(1, provider.popularTrackRequests, "Online, discovery asks the session's provider")
             assertEquals(1, provider.similarArtistRequests)
+            artistMix.popularTracks(Artist(ArtistId("mix-online"), "Mix Online"))
+            assertEquals(2, provider.popularTrackRequests, "Online, the artist mix asks the session's provider")
 
             offline = true
             val uncached = Artist(ArtistId("uncached"), "Uncached")
             val lookup = discovery.artistTopTracks("source", uncached, 10)
             assertFalse(lookup.sourceAvailable, "An offline cache miss reports the source as unavailable")
             assertEquals(emptyList(), discovery.similarArtists(uncached, 10))
-            assertEquals(emptyList(), artistMix.popularTracks(uncached))
-            assertEquals(1, provider.popularTrackRequests, "Offline cache misses make no provider request")
+            assertEquals(emptyList(), artistMix.popularTracks(Artist(ArtistId("mix-uncached"), "Mix Uncached")))
+            assertEquals(2, provider.popularTrackRequests, "Offline cache misses make no provider request")
             assertEquals(1, provider.similarArtistRequests, "Offline similar artists make no provider request")
             app.close()
         } finally { driver.close() }
