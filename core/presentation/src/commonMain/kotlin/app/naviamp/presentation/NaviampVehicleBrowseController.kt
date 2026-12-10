@@ -220,7 +220,9 @@ class NaviampVehicleBrowseController internal constructor(
                 destination == NaviampVehicleBrowseDestination.Library && library?.available != true &&
                     shell.connectionSettings.currentSourceId != null -> library?.labels?.unavailable ?: labels.failed
                 connection.statusIsError -> labels.failed
-                shell.connectionSettings.currentSourceId == null -> labels.disconnected
+                // With no saved connection the Home wording would promise content the car cannot reach.
+                shell.connectionSettings.currentSourceId == null ->
+                    connections?.takeIf { it.setupRequired }?.labels?.setupOnPhone ?: labels.disconnected
                 all.isEmpty() -> labels.empty
                 else -> ""
             }
