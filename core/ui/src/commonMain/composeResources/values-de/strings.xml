@@ -1568,6 +1568,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Zum Bearbeiten dieser smarten Wiedergabeliste wird ein erneuertes Navidrome-API-Token benötigt. Gib dein Passwort einmal ein, dann speichert Naviamp das neue Token.</string>
     <string name="smart_playlist_password_message_save">Änderungen an smarten Wiedergabelisten benötigen ein Navidrome-API-Token. Gib dein Passwort einmal ein, dann speichert Naviamp das Token für spätere Änderungen.</string>
+    <string name="smart_playlist_password_message_reconnect">Zum Prüfen dieser Playlist wird ein erneuertes Navidrome-API-Token benötigt. Gib dein Passwort einmal ein, dann speichert Naviamp das neue Token.</string>
+    <string name="playlists_kind_unresolved">Verbinde dich erneut mit Navidrome, um zu prüfen, ob dies eine intelligente Playlist ist.</string>
     <string name="smart_playlist_password_required">Gib dein Navidrome-Passwort ein, um das Speichern smarter Wiedergabelisten zu aktivieren.</string>
     <string name="smart_playlist_password_title">Navidrome-Passwort</string>
     <string name="smart_playlist_preview_failed">Vorschau dieser smarten Wiedergabeliste nicht möglich.</string>

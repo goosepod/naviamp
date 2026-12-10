@@ -547,6 +547,7 @@ class RadioServiceTest {
             decode: (String) -> T,
             encode: (T) -> String,
             fetch: suspend () -> T,
+            cacheable: (T) -> Boolean,
         ): T {
             val key = "${provider.cacheNamespace}:$resourceType:$resourceId"
             keys += key

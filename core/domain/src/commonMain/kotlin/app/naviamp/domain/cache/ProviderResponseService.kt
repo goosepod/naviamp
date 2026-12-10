@@ -47,6 +47,9 @@ class ProviderResponseService(
         val decode: (String) -> List<Playlist> = { json.decodeFromString<List<PlaylistDto>>(it).map { dto -> dto.toPlaylist() } }
         val encode: (List<Playlist>) -> String = { json.encodeToString(it.map { playlist -> PlaylistDto.fromPlaylist(playlist) }) }
         val fetch: suspend () -> List<Playlist> = { provider.playlists(limit) }
+        // An unresolved playlist kind must not outlive the lapsed session that produced it, nor
+        // replace the last confirmed list that stale-on-error falls back to.
+        val cacheable: (List<Playlist>) -> Boolean = { playlists -> playlists.none(Playlist::kindUnresolved) }
         return if (maxAgeMillis == null) cacheRepository.cachedProviderResponse(
             provider = provider,
             resourceType = PlaylistsResourceType,
@@ -54,6 +57,7 @@ class ProviderResponseService(
             decode = decode,
             encode = encode,
             fetch = fetch,
+            cacheable = cacheable,
         ) else cacheRepository.revalidatedProviderResponse(
             provider = provider,
             resourceType = PlaylistsResourceType,
@@ -62,6 +66,7 @@ class ProviderResponseService(
             decode = decode,
             encode = encode,
             fetch = fetch,
+            cacheable = cacheable,
         )
     }
 
@@ -430,6 +435,8 @@ private data class PlaylistDto(
     val owner: String? = null,
     val public: Boolean? = null,
     val canEdit: Boolean = true,
+    // Absent in entries cached before this field existed; those fall back to canEdit.
+    val canManage: Boolean? = null,
 ) {
     fun toPlaylist(): Playlist =
         Playlist(
@@ -441,6 +448,7 @@ private data class PlaylistDto(
             isSmart = isSmart,
             comment = comment,
             owner = owner, public = public, canEdit = canEdit,
+            canManage = canManage ?: canEdit,
         )
 
     companion object {
@@ -454,6 +462,7 @@ private data class PlaylistDto(
                 isSmart = playlist.isSmart,
                 comment = playlist.comment,
                 owner = playlist.owner, public = playlist.public, canEdit = playlist.canEdit,
+                canManage = playlist.canManage,
             )
     }
 }
