@@ -468,7 +468,7 @@ class ProviderResponseServiceTest {
     }
 
     private class RecordingProviderResponseCacheRepository : ProviderResponseCacheRepository {
-        private val values = mutableMapOf<String, String>()
+        val values = mutableMapOf<String, String>()
         val keys = mutableListOf<String>()
 
         override suspend fun <T> cachedProviderResponse(
