@@ -330,6 +330,15 @@
     <string name="artist_playlists_empty">Nenhuma das suas playlists contém este artista.</string>
     <string name="settings_show_artist_playlists">Mostrar playlists nas páginas de artistas</string>
     <string name="settings_show_artist_playlists_subtitle">Mostra playlists que você criou com faixas deste artista.</string>
+    <string name="settings_artist_page_style">Estilo da página do artista</string>
+    <string name="settings_artist_page_style_subtitle">O estilo imersivo mostra uma imagem grande do artista e o logotipo no topo das páginas de artista.</string>
+    <string name="settings_artist_page_style_standard">Padrão</string>
+    <string name="settings_artist_page_style_immersive">Imersivo</string>
+    <string name="settings_show_artist_logos">Mostrar logotipos de artistas</string>
+    <string name="settings_fanart_tv_personal_key">Chave de API pessoal do fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opcional. Com sua própria chave gratuita do fanart.tv, logotipos e fundos de artistas adicionados recentemente aparecem mais cedo. A chave é incluída na exportação e sincronização das configurações.</string>
+    <string name="settings_about_artwork_title">Artes</string>
+    <string name="settings_about_fanart_tv_credit">Logotipos e fundos de artistas são fornecidos pelo fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Mostrar faixas populares nas páginas dos artistas</string>
     <string name="settings_show_artist_top_tracks_subtitle">Mostrar as faixas mais populares do artista.</string>
     <string name="settings_artist_top_tracks_limit">Máximo de faixas populares</string>

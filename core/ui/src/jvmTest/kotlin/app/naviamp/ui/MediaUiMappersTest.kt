@@ -520,6 +520,80 @@ class MediaUiMappersTest {
         assertEquals("Artist biography", ui.biography)
     }
 
+    private val artworkDetails = ArtistDetails(
+        artist = Artist(ArtistId("artist-1"), "Artist One"),
+        albums = emptyList(),
+        info = ArtistInfo(
+            biography = "Bio",
+            smallImageUrl = null,
+            mediumImageUrl = null,
+            largeImageUrl = "https://images.test/large.jpg",
+            logoUrl = "https://server.test/logo.png",
+            backdropUrls = listOf("https://server.test/backdrop0.jpg"),
+        ),
+    )
+
+    @Test
+    fun artistDetailCarriesResolvedArtwork() {
+        val ui = artworkDetails.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" })
+
+        assertEquals(
+            SharedArtistArtworkUi(
+                logoUrl = "https://server.test/logo.png",
+                backdropUrl = "https://server.test/backdrop0.jpg",
+                backdropFallbackUrl = "https://images.test/large.jpg",
+            ),
+            ui.artwork,
+        )
+    }
+
+    @Test
+    fun artistDetailArtworkHidesLogoWhenLogosOff() {
+        val ui = artworkDetails.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" }, showArtistLogos = false)
+
+        assertEquals(null, ui.artwork.logoUrl)
+        assertEquals("https://server.test/backdrop0.jpg", ui.artwork.backdropUrl)
+    }
+
+    @Test
+    fun artistDetailArtworkIgnoresInformationImageWhenInformationOff() {
+        val noBackdrop = artworkDetails.copy(info = artworkDetails.info?.copy(backdropUrls = emptyList()))
+
+        val ui = noBackdrop.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" }, showArtistInformation = false)
+
+        assertEquals("cover://artist-1", ui.artwork.backdropUrl)
+        assertEquals(null, ui.artwork.backdropFallbackUrl)
+    }
+
+    @Test
+    fun serverCoverBackdropUsesHeroSizedArtwork() {
+        val noBackdrop = artworkDetails.copy(info = artworkDetails.info?.copy(backdropUrls = emptyList()))
+
+        val ui = noBackdrop.toSharedArtistDetailUi(
+            coverArtUrl = { "cover://$it" },
+            heroCoverArtUrl = { "hero://$it" },
+            showArtistInformation = false,
+        )
+
+        assertEquals("hero://artist-1", ui.artwork.backdropUrl)
+        assertEquals("cover://artist-1", ui.artist.coverArtUrl)
+    }
+
+    @Test
+    fun standardArtistFieldsUnchangedByArtwork() {
+        val jellyfinStyle = ArtistDetails(
+            artist = Artist(ArtistId("artist-1"), "Artist One"),
+            albums = emptyList(),
+            info = ArtistInfo(null, null, null, null, logoUrl = "logo", backdropUrls = listOf("bd")),
+        )
+
+        val ui = jellyfinStyle.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" })
+
+        assertEquals("cover://artist-1", ui.artist.coverArtUrl)
+        assertEquals(null, ui.artist.fallbackCoverArtUrl)
+        assertEquals(null, ui.biography)
+    }
+
     @Test
     fun albumAndArtistInformationVisibilityAreIndependent() {
         val albumDetails = AlbumDetails(

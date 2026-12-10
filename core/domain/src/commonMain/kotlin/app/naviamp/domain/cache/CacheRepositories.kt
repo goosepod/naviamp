@@ -73,6 +73,12 @@ interface ProviderResponseCacheRepository {
         resourceType: String,
         resourceId: String,
     )
+
+    /** A response from a service outside the media server (for example fanart.tv), shared by every connection. */
+    fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? = null
+
+    /** Stores [payload] for [cachedExternalResponse], created at the current time. */
+    fun storeExternalResponse(namespace: String, resourceType: String, resourceId: String, payload: String) = Unit
 }
 
 interface AudioCacheRepository<CachedFile, CachedMetadata> {

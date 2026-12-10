@@ -1,5 +1,6 @@
 package app.naviamp.ui
 
+import app.naviamp.domain.artwork.resolveArtistArtwork
 import app.naviamp.domain.media.albumDiscSections
 
 import app.naviamp.domain.home.sortedFavoriteArtists
@@ -1695,8 +1696,34 @@ private fun SharedTrackRowUi.toHomeCollectionMediaItem(): SharedMediaItemUi = Sh
     canFavorite = canToggleFavorite,
 )
 
+private fun ArtistDetails.artistInformationImageUrl(showArtistInformation: Boolean): String? =
+    if (showArtistInformation) info?.largeImageUrl ?: info?.mediumImageUrl ?: info?.smallImageUrl else null
+
+/**
+ * The immersive header artwork for this artist, on its own so a late fanart.tv result can refresh just
+ * the artwork without rebuilding the rest of the loaded page.
+ */
+fun ArtistDetails.toSharedArtistArtworkUi(
+    heroCoverArtUrl: (String?) -> String?,
+    showArtistInformation: Boolean = true,
+    showArtistLogos: Boolean = true,
+    fanartTv: app.naviamp.domain.artwork.ExternalArtistArtwork? = null,
+): SharedArtistArtworkUi {
+    // The backdrop spans the reading column, so the server cover is requested at hero size there;
+    // the round portrait keeps the thumbnail.
+    val artwork = resolveArtistArtwork(
+        info, artistInformationImageUrl(showArtistInformation), heroCoverArtUrl(artist.id.value), showArtistLogos, fanartTv,
+    )
+    return SharedArtistArtworkUi(
+        logoUrl = artwork.logoUrl,
+        backdropUrl = artwork.backdropUrl,
+        backdropFallbackUrl = artwork.backdropFallbackUrl,
+    )
+}
+
 fun ArtistDetails.toSharedArtistDetailUi(
     coverArtUrl: (String?) -> String?,
+    heroCoverArtUrl: (String?) -> String? = coverArtUrl,
     appearanceAlbums: List<Album> = emptyList(),
     appearanceTracks: List<Track> = emptyList(),
     appearanceLoadFailed: Boolean = false,
@@ -1711,19 +1738,17 @@ fun ArtistDetails.toSharedArtistDetailUi(
     canFavoriteArtist: Boolean = false,
     canFavoriteAlbums: Boolean = false,
     showArtistInformation: Boolean = true,
-): SharedArtistDetailUi =
-    SharedArtistDetailUi(
-        artist = artist.toSharedMediaItemUi(coverArtUrl, canFavoriteArtist).let { item ->
-            val informationImageUrl = if (showArtistInformation) {
-                info?.largeImageUrl
-                    ?: info?.mediumImageUrl
-                    ?: info?.smallImageUrl
-            } else null
-            if (informationImageUrl == null) item else item.copy(
-                coverArtUrl = informationImageUrl,
-                fallbackCoverArtUrl = item.coverArtUrl.takeIf { it != informationImageUrl },
-            )
-        },
+    showArtistLogos: Boolean = true,
+    fanartTv: app.naviamp.domain.artwork.ExternalArtistArtwork? = null,
+): SharedArtistDetailUi {
+    val serverItem = artist.toSharedMediaItemUi(coverArtUrl, canFavoriteArtist)
+    val informationImageUrl = artistInformationImageUrl(showArtistInformation)
+    return SharedArtistDetailUi(
+        artist = if (informationImageUrl == null) serverItem else serverItem.copy(
+            coverArtUrl = informationImageUrl,
+            fallbackCoverArtUrl = serverItem.coverArtUrl.takeIf { it != informationImageUrl },
+        ),
+        artwork = toSharedArtistArtworkUi(heroCoverArtUrl, showArtistInformation, showArtistLogos, fanartTv),
         albums = albums.map { it.toSharedMediaItemUi(coverArtUrl, canFavoriteAlbums) },
         albumSections = albums.groupedByReleaseSection().map { group ->
             SharedAlbumSectionUi(
@@ -1745,6 +1770,7 @@ fun ArtistDetails.toSharedArtistDetailUi(
         similarArtistsStatus = similarArtistsStatus,
         similarArtistsExpanded = similarArtistsExpanded,
     )
+}
 
 
 
