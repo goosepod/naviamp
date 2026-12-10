@@ -108,6 +108,7 @@ private data class NavidromeArtistCatalog(
 class NavidromeProvider(
     private val connection: NavidromeConnection,
     httpClient: NavidromeHttpClient = createDefaultNavidromeHttpClient(connection.tlsSettings),
+    private val nativeAlbumPageSize: Int = 500,
 ) : MediaProvider,
     ArtistPopularTracksClient,
     SimilarArtistsClient {
@@ -472,7 +473,7 @@ class NavidromeProvider(
         val albums = artist["album"] as? JsonArray ?: JsonArray(emptyList())
         val info = runCatching { artistInfo(artistId) }.getOrNull()
 
-        val mappedAlbums = albums.mapNotNull { album -> (album as? JsonObject)?.toAlbum() }
+        val mappedAlbums = libraryScopedArtistAlbums(artistId, albums.mapNotNull { it as? JsonObject })
         val primaryAlbums = mappedAlbums
             .filter { album -> album.canBePrimaryReleaseFor(artistId) }
             .distinctBy(Album::id)
@@ -490,6 +491,99 @@ class NavidromeProvider(
             ),
             appearanceAlbums = appearanceAlbums,
         )
+    }
+
+    /**
+     * Navidrome's getArtist ignores musicFolderId and returns one album per library holding the
+     * same files, with no library field. Keep albums from the selected libraries (using the
+     * native API's libraryId when available) and show each copied release once, preferring the
+     * copy from the earliest selected library. Distinct releases in one library are never merged.
+     */
+    private suspend fun libraryScopedArtistAlbums(artistId: ArtistId, albums: List<JsonObject>): List<Album> {
+        val entries = albums.map { json -> json to json.toAlbum() }
+        val selected = selectedMusicFolderIds
+        val libraries = if (selected.isNotEmpty() && entries.isNotEmpty()) {
+            artistAlbumLibraries(artistId, entries.mapTo(mutableSetOf()) { it.second.id.value })
+        } else null
+        fun libraryOf(album: Album): String? = libraries?.get(album.id.value)
+        fun selectionRank(library: String?): Int =
+            library?.let(selected::indexOf)?.takeIf { it >= 0 } ?: Int.MAX_VALUE
+        val inScope = entries.filter { (_, album) -> libraryOf(album)?.let { it in selected } ?: true }
+        return inScope
+            .withIndex()
+            .groupBy { (index, entry) -> entry.first.releaseCopyKey() ?: "unique:$index" }
+            .values
+            .flatMap { copies ->
+                if (copies.size == 1) return@flatMap copies
+                // Walk libraries best-ranked first. A library whose pressings are all matched by
+                // copies already kept adds nothing. When it has more pressings than that, nothing
+                // says which one is the copy, so all are kept rather than hiding an edition by
+                // response order. Copies with no known library collapse to at most one.
+                var kept = 0
+                copies
+                    .groupBy { libraryOf(it.value.second) }
+                    .entries
+                    .sortedBy { (library, _) -> selectionRank(library) }
+                    .flatMap { (library, members) ->
+                        val surviving = when {
+                            library == null -> members.take((1 - kept).coerceAtLeast(0))
+                            members.size <= kept -> emptyList()
+                            else -> members
+                        }
+                        kept = maxOf(kept, if (library == null) kept + surviving.size else members.size)
+                        surviving
+                    }
+            }
+            .sortedBy { it.index }
+            .map { it.value.second }
+    }
+
+    /**
+     * Identical releases in different libraries share title, artist, year, track count, duration
+     * and any release identifier. Albums missing track count or duration are never matched.
+     */
+    private fun JsonObject.releaseCopyKey(): String? {
+        val songCount = intValue("songCount") ?: return null
+        val duration = intValue("duration") ?: return null
+        val album = toAlbum()
+        return listOf(
+            album.title.trim().lowercase(),
+            album.artistName.trim().lowercase(),
+            album.releaseYear?.toString().orEmpty(),
+            songCount.toString(),
+            duration.toString(),
+            stringValue("musicBrainzId")?.trim()?.lowercase().orEmpty(),
+        ).joinToString("\u0000")
+    }
+
+    /** Reads native album pages until every requested album's library is known or the list ends. */
+    private suspend fun artistAlbumLibraries(artistId: ArtistId, albumIds: Set<String>): Map<String, String>? {
+        if (!profile.nativeAuthentication || nativeToken.isNullOrBlank()) return null
+        val libraries = mutableMapOf<String, String>()
+        try {
+            var start = 0
+            while (!libraries.keys.containsAll(albumIds)) {
+                val parameters = listOf(
+                    "artist_id" to artistId.value,
+                    "_start" to start.toString(),
+                    "_end" to (start + nativeAlbumPageSize).toString(),
+                )
+                val page = json.parseToJsonElement(nativeHttpResponse("album?${parameters.toQueryString()}").body)
+                    .nativeDataObjects()
+                page.forEach { album ->
+                    val id = album.stringValue("id") ?: return@forEach
+                    val library = album.stringValue("libraryId") ?: return@forEach
+                    libraries[id] = library
+                }
+                if (page.size < nativeAlbumPageSize) break
+                start += nativeAlbumPageSize
+            }
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Exception) {
+            // Keep what earlier pages resolved; albums left unresolved are treated as unknown.
+        }
+        return libraries.takeIf { it.isNotEmpty() }
     }
 
     private fun Album.canBePrimaryReleaseFor(artistId: ArtistId): Boolean =
