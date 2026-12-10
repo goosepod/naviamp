@@ -17,7 +17,8 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -127,30 +128,23 @@ class NaviampLibraryFocusUiTest {
     }
 
     @Test
-    fun alphabetTargetsAreCenteredAndClickableAcrossTheirColumnInEveryView() = runComposeUiTest {
+    fun alphabetLettersAreClickableAcrossTheirColumnInEveryView() = runDesktopComposeUiTest(400, 1000) {
         val screen = mutableStateOf(libraryScreen())
         var requested: Char? = null
         setContent {
-            Box(Modifier.height(600.dp)) {
-                NaviampLibraryContent(NaviampColors(), screen.value,
-                    libraryActions(onViewChanged = {}, onJumpToLetter = { requested = it }),
-                    emptyMediaActions(), rememberNaviampLibraryViewportState())
-            }
+            NaviampLibraryContent(NaviampColors(), screen.value,
+                libraryActions(onViewChanged = {}, onJumpToLetter = { requested = it }),
+                emptyMediaActions(), rememberNaviampLibraryViewportState())
         }
         NaviampLibraryView.entries.forEach { view ->
             runOnIdle { screen.value = screen.value.copy(selectedView = view); requested = null }
-            val letter = onNodeWithText("G").performScrollTo()
-            val bounds = letter.fetchSemanticsNode().boundsInRoot
-            assertTrue(bounds.width >= 36f)
-            letter.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, center.y)) }
+            val rail = onNodeWithTag(NaviampLibraryLetterRailTestTag)
+            val column = density.run { 36.dp.toPx() }
+            // G is the eighth of the 27 evenly spaced letters.
+            rail.performTouchInput { click(androidx.compose.ui.geometry.Offset(width - column + 2f, height * 7.5f / 27f)) }
             runOnIdle { assertEquals('G', requested); requested = null }
-            letter.performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 2f, center.y)) }
+            rail.performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 2f, height * 7.5f / 27f)) }
             runOnIdle { assertEquals('G', requested) }
-            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            letter.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
-            val glyph = layout.getBoundingBox(0)
-            assertTrue(kotlin.math.abs(glyph.center.x - layout.size.width / 2f) <= 1f)
         }
     }
 
@@ -247,7 +241,8 @@ class NaviampLibraryFocusUiTest {
             }
         }
 
-        onNodeWithText("M").performScrollTo().performClick()
+        // M is the fourteenth index letter, after the numbers-and-symbols group and A–L.
+        onNodeWithTag(NaviampLibraryLetterRailTestTag).performSemanticsAction(SemanticsActions.SetProgress) { it(13f) }
         runOnIdle {
             assertEquals('M', requestedLetter)
             assertEquals(0, viewportState.listState(NaviampLibraryView.Albums).firstVisibleItemIndex)

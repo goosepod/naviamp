@@ -923,6 +923,8 @@
     <string name="playlist_membership_retry">Tentar novamente</string>
     <string name="library_jump_loading">Carregando %1$s…</string>
     <string name="library_jump_failed">Não foi possível carregar esta letra. Tente novamente.</string>
+    <string name="library_letter_index">Ir para a letra</string>
+    <string name="library_letter_index_symbols">Números e símbolos</string>
     <string name="favorite_artists_sort_title">Ordenação</string>
     <string name="favorite_artists_sort_name">Nome</string>
     <string name="favorite_artists_sort_favorited">Data de favoritação</string>

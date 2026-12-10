@@ -2038,6 +2038,8 @@
     <string name="playlist_membership_retry">Повторити</string>
     <string name="library_jump_loading">Завантаження: %1$s…</string>
     <string name="library_jump_failed">Не вдалося завантажити цю літеру. Спробуйте ще раз.</string>
+    <string name="library_letter_index">Перейти до літери</string>
+    <string name="library_letter_index_symbols">Цифри та символи</string>
     <string name="favorite_artists_sort_title">Сортування</string>
     <string name="favorite_artists_sort_name">Назва</string>
     <string name="favorite_artists_sort_favorited">Дата додавання до обраного</string>

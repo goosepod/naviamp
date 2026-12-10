@@ -48,7 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -536,9 +538,23 @@ fun SwipeActionContainer(
                 if (offsetX > 0f) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
         }
+        // A swipe cannot be performed through an accessibility service, so each swipe is also an
+        // action the service lists for the row.
+        val swipeRightLabel = swipeRight?.label?.resolve()
+        val swipeLeftLabel = swipeLeft?.label?.resolve()?.takeIf { it != swipeRightLabel }
         content(
             Modifier
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
+                .semantics {
+                    customActions = listOfNotNull(
+                        swipeRightLabel?.let { label ->
+                            CustomAccessibilityAction(label) { currentSwipeRight?.onTriggered?.invoke() != null }
+                        },
+                        swipeLeftLabel?.let { label ->
+                            CustomAccessibilityAction(label) { currentSwipeLeft?.onTriggered?.invoke() != null }
+                        },
+                    )
+                }
                 .pointerInput(swipeRight != null, swipeLeft != null, thresholdPx, intentDeadZonePx) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)

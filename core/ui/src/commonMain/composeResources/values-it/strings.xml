@@ -2008,6 +2008,8 @@
     <string name="playlist_membership_retry">Riprova</string>
     <string name="library_jump_loading">Caricamento di %1$s…</string>
     <string name="library_jump_failed">Impossibile caricare questa lettera. Riprova.</string>
+    <string name="library_letter_index">Vai alla lettera</string>
+    <string name="library_letter_index_symbols">Numeri e simboli</string>
     <string name="favorite_artists_sort_title">Ordinamento</string>
     <string name="favorite_artists_sort_name">Nome</string>
     <string name="favorite_artists_sort_favorited">Data di aggiunta ai preferiti</string>

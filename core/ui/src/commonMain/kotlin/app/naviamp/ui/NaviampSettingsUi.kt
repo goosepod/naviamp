@@ -26,6 +26,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -5160,11 +5161,13 @@ private fun LyricsTimingPreference.subtitle(): String = when (this) {
 }
 
 @Composable
-private fun LyricsSearchOrderSettings(
+internal fun LyricsSearchOrderSettings(
     colors: NaviampColors,
     order: List<LyricsSourcePreference>,
     onOrderChanged: (List<LyricsSourcePreference>) -> Unit,
 ) {
+    val moveUpLabel = stringResource(Res.string.home_settings_move_up)
+    val moveDownLabel = stringResource(Res.string.home_settings_move_down)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         order.forEachIndexed { index, source ->
             var dragY by remember(order, source) { mutableStateOf(0f) }
@@ -5193,6 +5196,15 @@ private fun LyricsSearchOrderSettings(
                         color = colors.border.copy(alpha = if (isDragging) 0.78f else 0.18f),
                         shape = rowShape,
                     )
+                    // Dragging is pointer-only, so accessibility services read the row as one item and move it one place at a time.
+                    .semantics(mergeDescendants = true) {
+                        customActions = listOfNotNull(
+                            CustomAccessibilityAction(moveUpLabel) { onOrderChanged(order.moveItem(index, index - 1)); true }
+                                .takeIf { index > 0 },
+                            CustomAccessibilityAction(moveDownLabel) { onOrderChanged(order.moveItem(index, index + 1)); true }
+                                .takeIf { index < order.lastIndex },
+                        )
+                    }
                     .pointerInput(order, source) {
                         detectDragGestures(
                             onDragStart = { dragY = 0f },

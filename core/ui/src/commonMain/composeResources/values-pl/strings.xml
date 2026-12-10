@@ -2038,6 +2038,8 @@
     <string name="playlist_membership_retry">Ponów</string>
     <string name="library_jump_loading">Wczytywanie: %1$s…</string>
     <string name="library_jump_failed">Nie udało się wczytać tej litery. Spróbuj ponownie.</string>
+    <string name="library_letter_index">Przejdź do litery</string>
+    <string name="library_letter_index_symbols">Cyfry i symbole</string>
     <string name="favorite_artists_sort_title">Sortowanie</string>
     <string name="favorite_artists_sort_name">Nazwa</string>
     <string name="favorite_artists_sort_favorited">Data dodania do ulubionych</string>

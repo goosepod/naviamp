@@ -73,6 +73,37 @@ class NaviampTouchTargetsTest {
         }
     }
 
+    /**
+     * The artist and album lines are drawn one text line tall. Compose answers a touch anywhere in
+     * the 48dp minimum area around them, and a touch between the two goes to the nearer line, so
+     * neither needs a larger drawn size.
+     */
+    @Test fun theArtistAndAlbumLinesAnswerTouchesAcrossTheMinimumHeight() = runDesktopComposeUiTest(width = 412, height = 818) {
+        val taps = mutableListOf<String>()
+        val recording = NaviampNowPlayingActions({}, { taps += it.action.name }, { taps += it.action.name }, {}, {}, {}, {})
+        setContent {
+            NaviampNowPlayingPanel(track.copy(albumTitle = "Record"), MutableStateFlow(PlaybackProgress(6.0, 174.0)),
+                NaviampColors.Dark, recording)
+        }
+        val minimum = density.run { NaviampMinimumTouchTarget.toPx() }
+        fun link(text: String) = generateSequence(onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()) { it.parent }
+            .first { androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config }.boundsInRoot
+        val artist = link("Band")
+        val album = link("Record")
+        assertTrue(artist.height < minimum && album.height < minimum, "The lines stay one text line tall: $artist / $album")
+        fun tap(y: Float): List<String> {
+            taps.clear()
+            onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(artist.center.x, y)) }
+            waitForIdle()
+            return taps.toList()
+        }
+        val reach = (minimum - artist.height) / 2f - 1f
+        assertEquals(listOf("GoToArtist"), tap(artist.top - reach), "Just inside the artist line's 48dp area")
+        assertEquals(listOf("GoToAlbum"), tap(album.bottom + (minimum - album.height) / 2f - 1f), "Just inside the album line's 48dp area")
+        assertEquals(listOf("GoToArtist"), tap(artist.bottom - 1f))
+        assertEquals(listOf("GoToAlbum"), tap(album.top + 1f))
+    }
+
     @Test fun thePlayerControlsDoNotOverlap() = runDesktopComposeUiTest(width = 412, height = 818) {
         setContent { NaviampNowPlayingPanel(track, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
         assertEquals(emptyList(), overlappingTargets())

@@ -581,6 +581,8 @@
     <string name="playlist_membership_retry">Erneut versuchen</string>
     <string name="library_jump_loading">%1$s wird geladen…</string>
     <string name="library_jump_failed">Dieser Brief konnte nicht geladen werden. Versuchen Sie es erneut.</string>
+    <string name="library_letter_index">Zu Buchstabe springen</string>
+    <string name="library_letter_index_symbols">Zahlen und Symbole</string>
     <string name="favorite_artists_sort_title">Sortierung</string>
     <string name="favorite_artists_sort_name">Name</string>
     <string name="favorite_artists_sort_favorited">Datum als Favorit</string>

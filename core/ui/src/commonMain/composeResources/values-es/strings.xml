@@ -494,6 +494,8 @@
     <string name="playlist_membership_retry">Reintentar</string>
     <string name="library_jump_loading">Cargando %1$s…</string>
     <string name="library_jump_failed">No se pudo cargar esta letra. Inténtalo de nuevo.</string>
+    <string name="library_letter_index">Ir a una letra</string>
+    <string name="library_letter_index_symbols">Números y símbolos</string>
     <string name="favorite_artists_sort_title">Ordenación</string>
     <string name="favorite_artists_sort_name">Nombre</string>
     <string name="favorite_artists_sort_favorited">Fecha de favorito</string>

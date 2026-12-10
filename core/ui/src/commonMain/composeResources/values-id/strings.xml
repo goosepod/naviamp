@@ -1990,6 +1990,8 @@
     <string name="playlist_membership_retry">Coba lagi</string>
     <string name="library_jump_loading">Memuat %1$s…</string>
     <string name="library_jump_failed">Tidak dapat memuat huruf ini. Coba lagi.</string>
+    <string name="library_letter_index">Lompat ke huruf</string>
+    <string name="library_letter_index_symbols">Angka dan simbol</string>
     <string name="favorite_artists_sort_title">Pengurutan</string>
     <string name="favorite_artists_sort_name">Nama</string>
     <string name="favorite_artists_sort_favorited">Tanggal difavoritkan</string>

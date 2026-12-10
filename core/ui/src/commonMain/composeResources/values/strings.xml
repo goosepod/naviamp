@@ -534,6 +534,8 @@
     <string name="playlist_membership_retry">Retry</string>
     <string name="library_jump_loading">Loading %1$s…</string>
     <string name="library_jump_failed">Could not load this letter. Try again.</string>
+    <string name="library_letter_index">Jump to letter</string>
+    <string name="library_letter_index_symbols">Numbers and symbols</string>
     <string name="favorite_artists_sort_title">Sorting</string>
     <string name="favorite_artists_sort_name">Name</string>
     <string name="favorite_artists_sort_favorited">Date favorited</string>

@@ -1669,7 +1669,8 @@ fun NaviampLibraryContent(
         NaviampLibraryLoadingStatus(colors, screen.selectedView, catalog)
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            // With the quick index's own leading space this keeps its letters 14dp from the rows.
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
           Box(Modifier.weight(1f).fillMaxHeight()) {
             LazyColumn(
@@ -1845,23 +1846,15 @@ fun NaviampLibraryContent(
                 screen.selectedView != NaviampLibraryView.Albums ||
                     catalog.albumSortOrder == app.naviamp.domain.settings.LibraryAlbumSortOrder.Title
             )) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(start = naviampTouchTargetGap(28.dp) / 2).width(36.dp).verticalScroll(rememberScrollState()),
-                ) {
-                    (listOf('#') + ('A'..'Z')).forEach { letter ->
-                        Text(
-                            text = letter.toString(),
-                            color = colors.secondaryText,
-                            fontSize = 10.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable { actions.onJumpToLetter(letter) }
-                                .padding(vertical = 2.dp),
-                        )
+                val songs = screen.selectedView == NaviampLibraryView.Songs
+                val listLetter = remember(activeListState, filteredItems, filteredTracks, songs) {
+                    androidx.compose.runtime.derivedStateOf {
+                        val index = activeListState.firstVisibleItemIndex
+                        val title = if (songs) filteredTracks.getOrNull(index)?.title else filteredItems.getOrNull(index)?.title
+                        title?.let { app.naviamp.domain.library.libraryTitleLetter(it) } ?: NaviampLibraryLetters.first()
                     }
                 }
+                NaviampLibraryLetterRail(colors, listLetter = { listLetter.value }, onJumpToLetter = actions.onJumpToLetter)
             }
         }
     }

@@ -1990,6 +1990,8 @@
     <string name="playlist_membership_retry">再試行</string>
     <string name="library_jump_loading">%1$s を読み込み中…</string>
     <string name="library_jump_failed">この文字を読み込めませんでした。もう一度お試しください。</string>
+    <string name="library_letter_index">文字へ移動</string>
+    <string name="library_letter_index_symbols">数字と記号</string>
     <string name="favorite_artists_sort_title">並べ替え</string>
     <string name="favorite_artists_sort_name">名前</string>
     <string name="favorite_artists_sort_favorited">お気に入りに追加した日</string>

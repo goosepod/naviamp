@@ -2006,6 +2006,8 @@
     <string name="playlist_membership_retry">Yeniden dene</string>
     <string name="library_jump_loading">%1$s yükleniyor…</string>
     <string name="library_jump_failed">Bu harf yüklenemedi. Tekrar deneyin.</string>
+    <string name="library_letter_index">Harfe git</string>
+    <string name="library_letter_index_symbols">Sayılar ve semboller</string>
     <string name="favorite_artists_sort_title">Sıralama</string>
     <string name="favorite_artists_sort_name">Ad</string>
     <string name="favorite_artists_sort_favorited">Favoriye eklenme tarihi</string>

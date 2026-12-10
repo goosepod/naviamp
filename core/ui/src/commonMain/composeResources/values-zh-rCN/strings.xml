@@ -1990,6 +1990,8 @@
     <string name="playlist_membership_retry">重试</string>
     <string name="library_jump_loading">正在加载 %1$s…</string>
     <string name="library_jump_failed">无法加载此字母。请重试。</string>
+    <string name="library_letter_index">跳转到字母</string>
+    <string name="library_letter_index_symbols">数字和符号</string>
     <string name="favorite_artists_sort_title">排序</string>
     <string name="favorite_artists_sort_name">名称</string>
     <string name="favorite_artists_sort_favorited">收藏日期</string>

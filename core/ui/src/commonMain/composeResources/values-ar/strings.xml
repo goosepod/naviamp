@@ -2070,6 +2070,8 @@
     <string name="playlist_membership_retry">إعادة المحاولة</string>
     <string name="library_jump_loading">جارٍ تحميل %1$s…</string>
     <string name="library_jump_failed">تعذّر تحميل هذا الحرف. حاول مرة أخرى.</string>
+    <string name="library_letter_index">الانتقال إلى حرف</string>
+    <string name="library_letter_index_symbols">الأرقام والرموز</string>
     <string name="favorite_artists_sort_title">الترتيب</string>
     <string name="favorite_artists_sort_name">الاسم</string>
     <string name="favorite_artists_sort_favorited">تاريخ الإضافة إلى المفضلة</string>

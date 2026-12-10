@@ -2006,6 +2006,8 @@
     <string name="playlist_membership_retry">Opnieuw proberen</string>
     <string name="library_jump_loading">%1$s laden…</string>
     <string name="library_jump_failed">Deze letter kon niet worden geladen. Probeer het opnieuw.</string>
+    <string name="library_letter_index">Ga naar letter</string>
+    <string name="library_letter_index_symbols">Cijfers en symbolen</string>
     <string name="favorite_artists_sort_title">Sorteren</string>
     <string name="favorite_artists_sort_name">Naam</string>
     <string name="favorite_artists_sort_favorited">Datum favoriet gemaakt</string>
