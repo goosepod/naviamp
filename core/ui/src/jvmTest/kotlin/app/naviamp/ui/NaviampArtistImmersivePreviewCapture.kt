@@ -34,11 +34,13 @@ class NaviampArtistImmersivePreviewCapture {
         val output = System.getenv("NAVIAMP_PREVIEW_DIR")?.let(::File) ?: return
         output.mkdirs()
         val backdrop = previewBackdropPng()
+        val brightBackdrop = previewBrightBackdropPng()
         val logo = previewLogoPng()
         resetNaviampCoverArtCache()
         setJvmPlatformCoverArtByteLoader { url ->
             when {
                 url.startsWith("backdrop://") -> backdrop
+                url.startsWith("bright://") -> brightBackdrop
                 url.startsWith("logo://") -> logo
                 else -> ByteArray(0)
             }
@@ -97,6 +99,11 @@ private fun previewVariants() = listOf(
         "The Lantern Orchestra",
         SharedArtistArtworkUi(logoUrl = "logo://artist", backdropUrl = "backdrop://artist"),
     )),
+    // The hardest case for legibility: a white logo over a pale, bright backdrop.
+    PreviewVariant("logo-bright", previewArtistDetail(
+        "The Lantern Orchestra",
+        SharedArtistArtworkUi(logoUrl = "logo://artist", backdropUrl = "bright://artist"),
+    )),
     PreviewVariant("name", previewArtistDetail("The Lantern Orchestra", SharedArtistArtworkUi(backdropUrl = "backdrop://artist"))),
     PreviewVariant("long-name", previewArtistDetail(
         "Professor Longhair and the Extraordinary Midnight Lantern Orchestra",
@@ -115,6 +122,21 @@ internal fun previewBackdropPng(): ByteArray {
     g.fillOval(1250, 380, 320, 320)
     g.color = Color(0x1B1B2F)
     g.fillPolygon(intArrayOf(0, 380, 760, 1100, 1500, 1920, 1920, 0), intArrayOf(820, 640, 780, 600, 760, 660, 1080, 1080), 8)
+    g.dispose()
+    return ByteArrayOutputStream().use { ImageIO.write(image, "png", it); it.toByteArray() }
+}
+
+/** A pale 1920×1080 backdrop, close to white, like an overexposed beach or snow photo. */
+internal fun previewBrightBackdropPng(): ByteArray {
+    val image = BufferedImage(1920, 1080, BufferedImage.TYPE_INT_RGB)
+    val g = image.createGraphics()
+    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+    g.paint = GradientPaint(0f, 0f, Color(0xDCEBF5), 0f, 1080f, Color(0xFBF7EE))
+    g.fillRect(0, 0, 1920, 1080)
+    g.color = Color(0xFFFFFF)
+    g.fillOval(300, 200, 520, 520)
+    g.color = Color(0xEDE3D0)
+    g.fillPolygon(intArrayOf(0, 600, 1300, 1920, 1920, 0), intArrayOf(860, 780, 840, 760, 1080, 1080), 6)
     g.dispose()
     return ByteArrayOutputStream().use { ImageIO.write(image, "png", it); it.toByteArray() }
 }

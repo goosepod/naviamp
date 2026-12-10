@@ -1,7 +1,8 @@
 # Artist Logos and Immersive Artist Header Plan
 
-Design research for [#740](https://github.com/goosepod/naviamp/issues/740). Status: research
-only; nothing is implemented.
+Design research for [#740](https://github.com/goosepod/naviamp/issues/740). Status: phases 1
+to 3 are implemented. A TheAudioDB fallback is not planned for this issue; it is kept as possible future
+work in [#810](https://github.com/goosepod/naviamp/issues/810).
 
 ## Goal
 
@@ -102,6 +103,8 @@ requesting it.
   - Only the official API endpoints may be used; no website scraping.
   - Whoever holds the key is responsible for third parties using it, so a shared Naviamp key would be
     Naviamp's responsibility.
+- Not planned for #740 (owner decision, December 2026): fanart.tv coverage is good enough. Possible
+  future work is tracked in [#810](https://github.com/goosepod/naviamp/issues/810).
 - Options if TheAudioDB is wanted later:
   1. Naviamp pays for a subscription, ships that key, and credits TheAudioDB as a source.
   2. Users enter their own paid key in settings, and TheAudioDB is disabled without one. The
@@ -184,8 +187,9 @@ requesting it.
 
 - The artist page style and logo toggle are cross-platform settings: include them in export,
   import, and sync, with defaults for older exports, and extend `SettingsSyncMappingTest`.
-- An optional personal fanart.tv key or a user's TheAudioDB key, if offered, is a credential. Decide whether it syncs or stays
-  on the device before implementing it.
+- The optional personal fanart.tv key is a credential. The owner decided it syncs: it is part of
+  settings export, import and sync, trimmed on import, blank meaning none, and redacted from logs.
+  A user TheAudioDB key, if offered later, needs the same decision.
 - All new labels go in `strings.xml` and every maintained translation.
 
 ## Project policy
@@ -202,9 +206,14 @@ requesting it.
 
 1. **Jellyfin logos and backdrops, plus the immersive layout option.** No external services.
 2. **Keep the MusicBrainz artist ID** from Navidrome and OpenSubsonic responses.
-3. **fanart.tv**, once a project key has been obtained.
-4. **Optional: TheAudioDB fallback**, only with a paid key (Naviamp's or the user's) and visible
-   source credit.
+3. **fanart.tv** (implemented). The project key is read at build time from the
+   `naviamp.fanartTv.projectKey` Gradle property or the `NAVIAMP_FANARTTV_PROJECT_KEY` environment
+   variable (the release workflow passes the `NAVIAMP_FANARTTV_PROJECT_KEY` repository secret). Builds
+   without a key skip fanart.tv lookups silently. Lookups run only on the Immersive page, only when the
+   provider left a logo or backdrop missing, and only by MusicBrainz ID. Hits are cached for 14 days and
+   misses for 3 days; failures are not cached. Requests are limited to 5 per 10 seconds.
+Not planned: a TheAudioDB fallback, only with a paid key and visible source credit, is possible
+future work in [#810](https://github.com/goosepod/naviamp/issues/810).
 
 ## Acceptance criteria
 
@@ -213,7 +222,7 @@ requesting it.
   name as large text, and the page still looks complete.
 - Logos are found by MusicBrainz ID or provider image only, never by name.
 - Logos are drawn exactly as served, with no recoloring or reshaping.
-- TheAudioDB is never called without a paid key, and its images are credited when shown.
+- fanart.tv is credited in the app, as its API terms require.
 - Logo and backdrop lookups are cached, including misses, and stay within source rate limits.
 - The new settings round-trip through export, import and sync, with defaults for older exports.
 - All new strings are translatable.

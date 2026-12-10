@@ -1229,6 +1229,10 @@
     <string name="settings_artist_page_style_standard">Standard</string>
     <string name="settings_artist_page_style_immersive">Immersive</string>
     <string name="settings_show_artist_logos">Show artist logos</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv personal API key</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Optional. With your own free fanart.tv key, newly added artist logos and backgrounds appear sooner. The key is included in settings export and sync.</string>
+    <string name="settings_about_artwork_title">Artwork</string>
+    <string name="settings_about_fanart_tv_credit">Artist logos and backgrounds are provided by fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Show Top Tracks on artist pages</string>
     <string name="settings_show_artist_top_tracks_subtitle">Show the artist’s most popular tracks.</string>
     <string name="settings_artist_top_tracks_limit">Maximum Top Tracks</string>

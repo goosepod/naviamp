@@ -3,7 +3,7 @@ package app.naviamp.domain.artwork
 import app.naviamp.domain.ArtistInfo
 
 /** Where a resolved artist logo or backdrop came from, for diagnostics and source credits. */
-enum class ArtistArtworkSource { Provider, ArtistInformation, ServerCover }
+enum class ArtistArtworkSource { Provider, FanartTv, ArtistInformation, ServerCover }
 
 data class ResolvedArtistArtwork(
     /** Null means the artist name is shown as text. */
@@ -16,9 +16,9 @@ data class ResolvedArtistArtwork(
 )
 
 /**
- * The single source order for artist logos and backdrops. Logos only ever come from provider
- * images or (later) MusicBrainz-ID lookups, never from a name search. External sources are added
- * here between the provider and the artist-information image.
+ * The single source order for artist logos and backdrops: provider images, then fanart.tv by
+ * MusicBrainz ID, then the artist-information image and the server cover. Logos only ever come from
+ * provider images or MusicBrainz-ID lookups, never from a name search.
  *
  * [artistInformationImageUrl] must already honor the "Show artist information" setting.
  */
@@ -27,18 +27,34 @@ fun resolveArtistArtwork(
     artistInformationImageUrl: String?,
     serverCoverUrl: String?,
     showLogos: Boolean,
+    fanartTv: ExternalArtistArtwork? = null,
 ): ResolvedArtistArtwork {
-    val logo = info?.logoUrl?.takeIf { showLogos && it.isNotBlank() }
+    val logo = listOfNotNull(
+        info?.logoUrl?.let { it to ArtistArtworkSource.Provider },
+        fanartTv?.logoUrl?.let { it to ArtistArtworkSource.FanartTv },
+    ).firstOrNull { showLogos && it.first.isNotBlank() }
     val backdrops = buildList {
         info?.backdropUrls.orEmpty().forEach { add(it to ArtistArtworkSource.Provider) }
+        fanartTv?.backdropUrls.orEmpty().forEach { add(it to ArtistArtworkSource.FanartTv) }
         artistInformationImageUrl?.let { add(it to ArtistArtworkSource.ArtistInformation) }
         serverCoverUrl?.let { add(it to ArtistArtworkSource.ServerCover) }
     }.filter { it.first.isNotBlank() }.distinctBy { it.first }
     return ResolvedArtistArtwork(
-        logoUrl = logo,
+        logoUrl = logo?.first,
         backdropUrl = backdrops.getOrNull(0)?.first,
         backdropFallbackUrl = backdrops.getOrNull(1)?.first,
-        logoSource = logo?.let { ArtistArtworkSource.Provider },
+        logoSource = logo?.second,
         backdropSource = backdrops.getOrNull(0)?.second,
     )
+}
+
+/**
+ * Whether the immersive page still lacks something fanart.tv could supply. Lookups need a
+ * MusicBrainz ID and never fall back to the artist name.
+ */
+fun ArtistInfo?.needsExternalArtistArtwork(showLogos: Boolean): Boolean {
+    if (normalizedMusicBrainzId(this?.musicBrainzId) == null) return false
+    val missingLogo = showLogos && this?.logoUrl.isNullOrBlank()
+    val missingBackdrop = this?.backdropUrls.orEmpty().none { it.isNotBlank() }
+    return missingLogo || missingBackdrop
 }

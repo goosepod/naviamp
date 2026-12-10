@@ -337,6 +337,10 @@
     <string name="settings_artist_page_style_standard">Standar</string>
     <string name="settings_artist_page_style_immersive">Imersif</string>
     <string name="settings_show_artist_logos">Tampilkan logo artis</string>
+    <string name="settings_fanart_tv_personal_key">Kunci API pribadi fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opsional. Dengan kunci fanart.tv gratis milik Anda sendiri, logo dan latar artis yang baru ditambahkan muncul lebih cepat. Kunci ini disertakan dalam ekspor dan sinkronisasi pengaturan.</string>
+    <string name="settings_about_artwork_title">Karya seni</string>
+    <string name="settings_about_fanart_tv_credit">Logo dan latar artis disediakan oleh fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Tampilkan Lagu Teratas di halaman artis</string>
     <string name="settings_show_artist_top_tracks_subtitle">Tampilkan lagu artis yang paling populer.</string>
     <string name="settings_artist_top_tracks_limit">Maksimum Lagu Teratas</string>

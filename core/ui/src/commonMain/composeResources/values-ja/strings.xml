@@ -337,6 +337,10 @@
     <string name="settings_artist_page_style_standard">標準</string>
     <string name="settings_artist_page_style_immersive">イマーシブ</string>
     <string name="settings_show_artist_logos">アーティストロゴを表示</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv 個人用 API キー</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">任意。自分の無料 fanart.tv キーを使うと、新しく追加されたアーティストのロゴや背景が早く表示されます。このキーは設定のエクスポートと同期に含まれます。</string>
+    <string name="settings_about_artwork_title">アートワーク</string>
+    <string name="settings_about_fanart_tv_credit">アーティストのロゴと背景は fanart.tv が提供しています。</string>
     <string name="settings_show_artist_top_tracks">アーティストページに人気曲を表示</string>
     <string name="settings_show_artist_top_tracks_subtitle">アーティストの人気曲を表示します。</string>
     <string name="settings_artist_top_tracks_limit">人気曲の最大表示数</string>

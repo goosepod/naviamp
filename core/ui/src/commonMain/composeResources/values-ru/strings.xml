@@ -337,6 +337,10 @@
     <string name="settings_artist_page_style_standard">Стандартный</string>
     <string name="settings_artist_page_style_immersive">Иммерсивный</string>
     <string name="settings_show_artist_logos">Показывать логотипы исполнителей</string>
+    <string name="settings_fanart_tv_personal_key">Личный API-ключ fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Необязательно. С собственным бесплатным ключом fanart.tv недавно добавленные логотипы и фоны исполнителей появляются быстрее. Ключ включается в экспорт и синхронизацию настроек.</string>
+    <string name="settings_about_artwork_title">Оформление</string>
+    <string name="settings_about_fanart_tv_credit">Логотипы и фоны исполнителей предоставлены fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Показывать популярные треки на страницах исполнителей</string>
     <string name="settings_show_artist_top_tracks_subtitle">Показывать самые популярные треки исполнителя.</string>
     <string name="settings_artist_top_tracks_limit">Максимум популярных треков</string>

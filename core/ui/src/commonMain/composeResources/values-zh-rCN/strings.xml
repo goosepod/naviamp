@@ -337,6 +337,10 @@
     <string name="settings_artist_page_style_standard">标准</string>
     <string name="settings_artist_page_style_immersive">沉浸式</string>
     <string name="settings_show_artist_logos">显示艺人标志</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv 个人 API 密钥</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">可选。使用你自己的免费 fanart.tv 密钥，新添加的艺人标志和背景会更早显示。该密钥会包含在设置导出和同步中。</string>
+    <string name="settings_about_artwork_title">插图</string>
+    <string name="settings_about_fanart_tv_credit">艺人标志和背景由 fanart.tv 提供。</string>
     <string name="settings_show_artist_top_tracks">在艺人页面显示热门曲目</string>
     <string name="settings_show_artist_top_tracks_subtitle">显示艺人最受欢迎的曲目。</string>
     <string name="settings_artist_top_tracks_limit">热门曲目数量上限</string>

@@ -337,6 +337,10 @@
     <string name="settings_artist_page_style_standard">Standart</string>
     <string name="settings_artist_page_style_immersive">Sürükleyici</string>
     <string name="settings_show_artist_logos">Sanatçı logolarını göster</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv kişisel API anahtarı</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">İsteğe bağlı. Kendi ücretsiz fanart.tv anahtarınızla yeni eklenen sanatçı logoları ve arka planları daha erken görünür. Anahtar, ayarların dışa aktarımına ve eşitlemesine dahil edilir.</string>
+    <string name="settings_about_artwork_title">Görseller</string>
+    <string name="settings_about_fanart_tv_credit">Sanatçı logoları ve arka planları fanart.tv tarafından sağlanır.</string>
     <string name="settings_show_artist_top_tracks">Sanatçı sayfalarında popüler parçaları göster</string>
     <string name="settings_show_artist_top_tracks_subtitle">Sanatçının en popüler parçalarını göster.</string>
     <string name="settings_artist_top_tracks_limit">En fazla popüler parça sayısı</string>

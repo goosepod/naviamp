@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.naviamp.domain.settings.AlbumCollectionLayout
 import app.naviamp.domain.settings.AlbumSortOrder
@@ -30,14 +31,21 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampArtistLogoUiTest {
-    private val wordmark = logoPng(drawWordmark = true)
-    private val blank = logoPng(drawWordmark = false)
+    // Two white blocks with a transparent gap between them; visible pixels span 100..699 × 80..229.
+    private val wordmark = logoPng(java.awt.Rectangle(100, 80, 250, 150), java.awt.Rectangle(450, 80, 250, 150))
+    // Small marks at the corners of the same visible span, so the logo box matches the wordmark's.
+    private val corners = logoPng(java.awt.Rectangle(100, 80, 8, 8), java.awt.Rectangle(692, 222, 8, 8))
+    // A small logo in the upper right of its frame, the way padded logo uploads often look.
+    private val offCenter = logoPng(java.awt.Rectangle(500, 40, 200, 100))
+    private val blank = logoPng()
 
     @BeforeTest fun bindLoader() {
         resetNaviampCoverArtCache()
         setJvmPlatformCoverArtByteLoader { url ->
             when (url) {
                 "logo://wordmark" -> wordmark
+                "logo://corners" -> corners
+                "logo://off-center" -> offCenter
                 "logo://blank" -> blank
                 "backdrop://artist" -> previewBackdropPng()
                 else -> ByteArray(0)
@@ -93,7 +101,7 @@ class NaviampArtistLogoUiTest {
     }
 
     @Test fun logoPixelsAreDrawnUnmodified() = runDesktopComposeUiTest(400, 900) {
-        artwork.value = artwork.value.copy(logoUrl = "logo://blank")
+        artwork.value = artwork.value.copy(logoUrl = "logo://corners")
         showArtist()
         awaitLogo()
         settle()
@@ -105,10 +113,11 @@ class NaviampArtistLogoUiTest {
         val drawn = onNodeWithTag("artist-immersive-logo", useUnmergedTree = true).captureToImage().toAwtImage()
 
         assertEquals(beneath.width, drawn.width)
-        val center = Color(drawn.getRGB(drawn.width / 2, drawn.height / 2))
-        assertEquals(Color.WHITE, Color(center.red, center.green, center.blue), "wordmark pixel is $center")
-        val x = (drawn.width * 0.05).toInt()
-        val y = (drawn.height * 0.10).toInt()
+        val block = Color(drawn.getRGB(drawn.width * 125 / 600, drawn.height / 2))
+        assertEquals(Color.WHITE, Color(block.red, block.green, block.blue), "wordmark pixel is $block")
+        // The transparent gap between the blocks shows exactly what is beneath the logo.
+        val x = drawn.width / 2
+        val y = drawn.height / 2
         val under = Color(beneath.getRGB(x, y))
         val over = Color(drawn.getRGB(x, y))
         assertTrue(
@@ -122,14 +131,44 @@ class NaviampArtistLogoUiTest {
             runDesktopComposeUiTest(width, 900) {
                 showArtist()
                 awaitLogo()
+                val heroWidth = onNodeWithTag("artist-immersive-hero").fetchSemanticsNode().size.width / density.density
                 val node = onNodeWithTag("artist-immersive-logo", useUnmergedTree = true).fetchSemanticsNode()
                 val w = node.size.width / density.density
                 val h = node.size.height / density.density
-                assertTrue(w <= width * 0.7f + 0.5f, "$width: logo is $w wide")
+                assertTrue(w <= heroWidth * 0.7f + 0.5f, "$width: logo is $w wide in a $heroWidth hero")
                 assertTrue(h <= maxHeight + 0.5f, "$width: logo is $h tall")
-                assertTrue(abs(w / h - 800f / 310f) <= 800f / 310f * 0.02f, "$width: aspect ${w / h}")
+                assertTrue(abs(w / h - 4f) <= 4f * 0.02f, "$width: aspect ${w / h} is not the visible 600 × 150")
             }
         }
+    }
+
+    @Test fun visibleLogoSitsAtTheBottomStartOfTheHero() = runDesktopComposeUiTest(400, 900) {
+        artwork.value = artwork.value.copy(logoUrl = "logo://off-center")
+        showArtist()
+        awaitLogo()
+        settle()
+
+        // The hero is laid out wider than this window and centred, so measure its real, unclipped box.
+        val heroNode = onNodeWithTag("artist-immersive-hero").fetchSemanticsNode()
+        val heroLeft = heroNode.positionInRoot.x
+        val heroBottom = heroNode.positionInRoot.y + heroNode.size.height
+        val logo = onNodeWithTag("artist-immersive-logo", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val inset = 16 * density.density
+        assertTrue(abs(logo.left - (heroLeft + inset)) <= 1f, "logo starts at ${logo.left}, hero at $heroLeft")
+        assertTrue(abs(logo.bottom - (heroBottom - inset)) <= 1f, "logo ends at ${logo.bottom}, hero at $heroBottom")
+        assertTrue(abs(logo.width / logo.height - 2f) <= 0.05f, "box ${logo.width} × ${logo.height} is not the visible 200 × 100")
+        val screen = onRoot().captureToImage().toAwtImage()
+        val edge = Color(screen.getRGB((logo.left + 3).toInt(), logo.center.y.toInt()))
+        // Downscaling softens the edge slightly; the dark backdrop beneath would read far darker.
+        assertTrue(minOf(edge.red, edge.green, edge.blue) >= 220, "visible logo does not reach the start edge: $edge")
+    }
+
+    @Test fun fullyTransparentLogoKeepsItsWholeFrame() = runDesktopComposeUiTest(400, 900) {
+        artwork.value = artwork.value.copy(logoUrl = "logo://blank")
+        showArtist()
+        awaitLogo()
+        val node = onNodeWithTag("artist-immersive-logo", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(abs(node.size.width.toFloat() / node.size.height - 800f / 310f) <= 0.05f)
     }
 
     @Test fun logoLoadFailureFallsBackToName() = runDesktopComposeUiTest(400, 900) {
@@ -150,14 +189,12 @@ class NaviampArtistLogoUiTest {
     }
 }
 
-/** An 800×310 transparent PNG, optionally with a pure white wordmark block in its middle. */
-internal fun logoPng(drawWordmark: Boolean): ByteArray {
+/** An 800×310 transparent PNG, the size of a fanart.tv HD logo, with pure white [blocks]. */
+internal fun logoPng(vararg blocks: java.awt.Rectangle): ByteArray {
     val image = BufferedImage(800, 310, BufferedImage.TYPE_INT_ARGB)
-    if (drawWordmark) {
-        val g = image.createGraphics()
-        g.color = Color.WHITE
-        g.fillRect(100, 80, 600, 150)
-        g.dispose()
-    }
+    val g = image.createGraphics()
+    g.color = Color.WHITE
+    blocks.forEach { g.fill(it) }
+    g.dispose()
     return ByteArrayOutputStream().use { ImageIO.write(image, "png", it); it.toByteArray() }
 }

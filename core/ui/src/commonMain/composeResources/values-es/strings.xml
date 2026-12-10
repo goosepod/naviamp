@@ -1173,6 +1173,10 @@
     <string name="settings_artist_page_style_standard">Estándar</string>
     <string name="settings_artist_page_style_immersive">Inmersivo</string>
     <string name="settings_show_artist_logos">Mostrar logotipos de artistas</string>
+    <string name="settings_fanart_tv_personal_key">Clave de API personal de fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opcional. Con tu propia clave gratuita de fanart.tv, los logotipos y fondos de artistas recién añadidos aparecen antes. La clave se incluye al exportar y sincronizar los ajustes.</string>
+    <string name="settings_about_artwork_title">Ilustraciones</string>
+    <string name="settings_about_fanart_tv_credit">Los logotipos y fondos de artistas los proporciona fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Mostrar canciones destacadas en las páginas de artistas</string>
     <string name="settings_show_artist_top_tracks_subtitle">Mostrar las canciones más populares del artista.</string>
     <string name="settings_artist_top_tracks_limit">Máximo de canciones destacadas</string>

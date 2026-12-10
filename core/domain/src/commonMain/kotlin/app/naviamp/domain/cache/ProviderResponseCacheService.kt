@@ -133,6 +133,27 @@ class ProviderResponseCacheService(
         )
     }
 
+    override fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? {
+        val key = externalCacheKey(namespace, resourceType, resourceId)
+        return store.cachedResponse(key)?.also { store.touchResponse(key, nowMillis()) }
+    }
+
+    override fun storeExternalResponse(namespace: String, resourceType: String, resourceId: String, payload: String) {
+        val now = nowMillis()
+        store.upsertResponse(
+            cacheKey = externalCacheKey(namespace, resourceType, resourceId),
+            providerId = namespace,
+            resourceType = resourceType,
+            resourceId = resourceId,
+            payload = payload,
+            createdAtEpochMillis = now,
+            lastAccessedEpochMillis = now,
+        )
+    }
+
+    private fun externalCacheKey(namespace: String, resourceType: String, resourceId: String): String =
+        "external:$namespace:$resourceType:$resourceId"
+
     private fun cacheKey(provider: MediaProvider, resourceType: String, resourceId: String): String =
         "${provider.cacheNamespace}:$resourceType:$resourceId"
 }

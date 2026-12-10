@@ -1342,6 +1342,11 @@ internal fun TelevisionAboutSettings(
                 TelevisionSettingsRow(entry, colors = colors, onClick = {}, titleMaxLines = Int.MAX_VALUE)
             }
         }
+        item(key = "artwork-heading") { SettingsSectionTitle(stringResource(Res.string.settings_about_artwork_title), colors) }
+        item(key = "fanart-tv-credit") {
+            TelevisionSettingsRow(stringResource(Res.string.settings_about_fanart_tv_credit), colors = colors, onClick = {},
+                titleMaxLines = Int.MAX_VALUE)
+        }
     }
 }
 

@@ -440,6 +440,10 @@
     <string name="settings_artist_page_style_standard">Standardowy</string>
     <string name="settings_artist_page_style_immersive">Immersyjny</string>
     <string name="settings_show_artist_logos">Pokazuj logo wykonawców</string>
+    <string name="settings_fanart_tv_personal_key">Osobisty klucz API fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opcjonalnie. Z własnym darmowym kluczem fanart.tv nowo dodane logo i tła wykonawców pojawiają się szybciej. Klucz jest uwzględniany w eksporcie i synchronizacji ustawień.</string>
+    <string name="settings_about_artwork_title">Grafika</string>
+    <string name="settings_about_fanart_tv_credit">Logo i tła wykonawców zapewnia fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Pokazuj najpopularniejsze utwory na stronach wykonawców</string>
     <string name="settings_show_artist_top_tracks_subtitle">Pokazuj najpopularniejsze utwory wykonawcy.</string>
     <string name="settings_artist_top_tracks_limit">Maksymalna liczba popularnych utworów</string>
