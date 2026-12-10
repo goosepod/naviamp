@@ -1087,8 +1087,30 @@ private fun ArtistPageStyleSettings(
     )
     Text(stringResource(Res.string.settings_fanart_tv_personal_key_subtitle), color = colors.mutedText,
         fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
-        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, bottom = 8.dp))
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding))
+    FanartTvCredit(
+        colors = colors,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, bottom = 8.dp),
+    )
 }
+
+/** fanart.tv asks every app that shows its images to credit the service and link to it. */
+@Composable
+internal fun FanartTvCredit(colors: NaviampColors, modifier: Modifier = Modifier) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Text(
+        stringResource(Res.string.settings_about_fanart_tv_credit),
+        color = colors.accent,
+        fontSize = SettingsDetailRowSubtitleSize,
+        lineHeight = SettingsDetailRowSubtitleLineHeight,
+        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+        modifier = modifier
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { uriHandler.openUri(FanartTvWebsiteUrl) }
+            .testTag("fanart_tv_credit"),
+    )
+}
+
+internal const val FanartTvWebsiteUrl = "https://fanart.tv"
 
 @Composable
 private fun ArtistSectionLayoutChoices(
@@ -2466,6 +2488,8 @@ fun NaviampAboutSettingsSection(
                     Text("Inter", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
                     SettingsSectionTitle(stringResource(Res.string.settings_about_audio_title), colors)
                     Text("BASS audio library", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
+                    SettingsSectionTitle(stringResource(Res.string.settings_about_artwork_title), colors)
+                    FanartTvCredit(colors)
                 }
                 AboutSettingsPage.Licenses -> {
                     NaviampLegalNotices.forEach { notice ->

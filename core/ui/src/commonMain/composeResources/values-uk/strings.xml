@@ -339,6 +339,8 @@
     <string name="settings_show_artist_logos">Показувати логотипи виконавців</string>
     <string name="settings_fanart_tv_personal_key">Особистий API-ключ fanart.tv</string>
     <string name="settings_fanart_tv_personal_key_subtitle">Необов’язково. З власним безкоштовним ключем fanart.tv нещодавно додані логотипи й фони виконавців з’являються швидше. Ключ входить до експорту та синхронізації налаштувань.</string>
+    <string name="settings_about_artwork_title">Оформлення</string>
+    <string name="settings_about_fanart_tv_credit">Логотипи та фони виконавців надано fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Показувати популярні треки на сторінках виконавців</string>
     <string name="settings_show_artist_top_tracks_subtitle">Показувати найпопулярніші треки виконавця.</string>
     <string name="settings_artist_top_tracks_limit">Максимум популярних треків</string>

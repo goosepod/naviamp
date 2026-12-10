@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import app.naviamp.domain.settings.AlbumCollectionLayout
@@ -77,6 +78,26 @@ class NaviampArtistImmersiveDesktopTest {
         }
         val width = onNodeWithContentDescription("Enlarged image").fetchSemanticsNode().size.width / density.density
         assertTrue(width > 800f, "enlarged backdrop is only $width dp wide")
+    }
+
+    @Test fun hoveringTheBackdropDrawsNoOverlay() = runDesktopComposeUiTest(1100, 900) {
+        showArtist(NaviampColors.Dark)
+        waitForIdle()
+        Thread.sleep(500)
+        waitForIdle()
+        val hero = onNodeWithTag("artist-immersive-hero")
+        hero.assertIsEnabled()
+        val bounds = hero.fetchSemanticsNode().boundsInRoot
+        val x = (bounds.left + bounds.width * 0.75f).toInt()
+        val y = (bounds.top + bounds.height * 0.5f).toInt()
+        val before = onRoot().captureToImage().toAwtImage().getRGB(x, y)
+
+        hero.performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(bounds.width * 0.75f, bounds.height * 0.5f)) }
+        waitForIdle()
+        Thread.sleep(300)
+        waitForIdle()
+
+        assertEquals(before, onRoot().captureToImage().toAwtImage().getRGB(x, y), "hovering the backdrop changed its pixels")
     }
 
     @Test fun heroStartsAtTheTopEdgeOfThePage() = runDesktopComposeUiTest(400, 900) {

@@ -339,6 +339,8 @@
     <string name="settings_show_artist_logos">Mostra i loghi degli artisti</string>
     <string name="settings_fanart_tv_personal_key">Chiave API personale di fanart.tv</string>
     <string name="settings_fanart_tv_personal_key_subtitle">Facoltativa. Con la tua chiave gratuita di fanart.tv, i loghi e gli sfondi degli artisti aggiunti di recente compaiono prima. La chiave è inclusa nell'esportazione e nella sincronizzazione delle impostazioni.</string>
+    <string name="settings_about_artwork_title">Immagini</string>
+    <string name="settings_about_fanart_tv_credit">I loghi e gli sfondi degli artisti sono forniti da fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Mostra i brani più ascoltati nelle pagine degli artisti</string>
     <string name="settings_show_artist_top_tracks_subtitle">Mostra i brani più popolari dell’artista.</string>
     <string name="settings_artist_top_tracks_limit">Numero massimo di brani più ascoltati</string>

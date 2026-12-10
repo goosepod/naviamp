@@ -339,6 +339,8 @@
     <string name="settings_show_artist_logos">아티스트 로고 표시</string>
     <string name="settings_fanart_tv_personal_key">fanart.tv 개인 API 키</string>
     <string name="settings_fanart_tv_personal_key_subtitle">선택 사항. 무료 개인 fanart.tv 키를 사용하면 새로 추가된 아티스트 로고와 배경이 더 빨리 표시됩니다. 이 키는 설정 내보내기 및 동기화에 포함됩니다.</string>
+    <string name="settings_about_artwork_title">아트워크</string>
+    <string name="settings_about_fanart_tv_credit">아티스트 로고와 배경은 fanart.tv에서 제공합니다.</string>
     <string name="settings_show_artist_top_tracks">아티스트 페이지에 인기 트랙 표시</string>
     <string name="settings_show_artist_top_tracks_subtitle">아티스트의 가장 인기 있는 트랙을 표시합니다.</string>
     <string name="settings_artist_top_tracks_limit">인기 트랙 최대 개수</string>

@@ -196,7 +196,13 @@ private fun ArtistHero(
                 .fillMaxWidth()
                 .height(heroHeight)
                 // Only a backdrop that actually decoded can be enlarged; a placeholder opens nothing.
-                .clickable(enabled = canOpenImage, onClick = onOpenImage)
+                // The full-bleed backdrop stays clickable but draws no hover or press overlay over it.
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    enabled = canOpenImage,
+                    onClick = onOpenImage,
+                )
                 .testTag("artist-immersive-hero"),
         ) {
             Box(

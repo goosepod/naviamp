@@ -339,6 +339,8 @@
     <string name="settings_show_artist_logos">Afficher les logos des artistes</string>
     <string name="settings_fanart_tv_personal_key">Clé d'API personnelle fanart.tv</string>
     <string name="settings_fanart_tv_personal_key_subtitle">Facultatif. Avec votre propre clé fanart.tv gratuite, les logos et arrière-plans d'artistes récemment ajoutés apparaissent plus tôt. La clé est incluse dans l'exportation et la synchronisation des paramètres.</string>
+    <string name="settings_about_artwork_title">Illustrations</string>
+    <string name="settings_about_fanart_tv_credit">Les logos et arrière-plans d'artistes sont fournis par fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Afficher les titres populaires sur les pages des artistes</string>
     <string name="settings_show_artist_top_tracks_subtitle">Afficher les titres les plus populaires de l’artiste.</string>
     <string name="settings_artist_top_tracks_limit">Nombre maximal de titres populaires</string>
