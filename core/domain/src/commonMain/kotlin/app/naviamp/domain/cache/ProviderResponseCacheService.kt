@@ -49,6 +49,7 @@ class ProviderResponseCacheService(
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
+        cacheable: (T) -> Boolean,
     ): T {
         val key = cacheKey(provider, resourceType, resourceId)
         store.cachedResponse(key)?.let { cached ->
@@ -57,6 +58,7 @@ class ProviderResponseCacheService(
         }
 
         val value = fetch()
+        if (!cacheable(value)) return value
         val now = nowMillis()
         store.upsertResponse(
             cacheKey = key,
@@ -78,6 +80,7 @@ class ProviderResponseCacheService(
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
+        cacheable: (T) -> Boolean,
     ): T {
         require(maxAgeMillis >= 0) { "The provider response maximum age cannot be negative." }
         val key = cacheKey(provider, resourceType, resourceId)
@@ -89,6 +92,8 @@ class ProviderResponseCacheService(
         }
         return try {
             fetch().also { value ->
+                // An uncacheable result is returned as is; the last usable entry stays for stale-on-error.
+                if (!cacheable(value)) return value
                 val refreshedAt = nowMillis()
                 store.upsertResponse(
                     cacheKey = key,

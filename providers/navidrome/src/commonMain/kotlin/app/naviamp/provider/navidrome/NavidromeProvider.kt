@@ -175,7 +175,7 @@ class NavidromeProvider(
             supportsPlayReporting = profile.playReporting,
             supportsListenSubmission = profile.playReporting,
             supportsGenreTrackBrowsing = profile.generatedRadio,
-            supportsSmartPlaylists = profile.nativeSmartPlaylists && connection.authenticationMode != SubsonicAuthApiKey,
+            supportsSmartPlaylists = smartPlaylistsSupported,
         )
     override var capabilities: ProviderCapabilities = baseCapabilities
         private set
@@ -205,6 +205,9 @@ class NavidromeProvider(
     private var favoriteSnapshot: Pair<Long, List<JsonObject>>? = null
     private val knownTracks = AtomicReference<Map<TrackId, Track>>(emptyMap())
     private var authenticatedUsername = connection.username
+    // API-key sign-in cannot reach Navidrome's native smart-playlist API or renew it with a password.
+    private val smartPlaylistsSupported: Boolean
+        get() = profile.nativeSmartPlaylists && connection.authenticationMode != SubsonicAuthApiKey
     // Smart playlists identified this session, kept when a lapsed native session cannot confirm them.
     private var knownSmartPlaylistIds: Set<String> = emptySet()
     // Native-detail answers for owned read-only playlists; Navidrome cannot change a playlist's kind.
@@ -1045,7 +1048,7 @@ class NavidromeProvider(
     }
 
     private fun canQueryNativeSmartPlaylists(): Boolean =
-        profile.nativeSmartPlaylists && !nativeToken.isNullOrBlank()
+        smartPlaylistsSupported && !nativeToken.isNullOrBlank()
 
     // Navidrome omits validUntil until a smart playlist is evaluated, and marks a file-synced
     // playlist read-only for its owner too, so an owned read-only playlist is ambiguous.
@@ -1067,7 +1070,8 @@ class NavidromeProvider(
         if (probed == null) {
             return when {
                 id in knownSmartPlaylistIds -> PlaylistKind.Smart
-                profile.nativeSmartPlaylists -> PlaylistKind.Unresolved
+                // Only a connection that can renew smart-playlist access may offer the reconnect.
+                smartPlaylistsSupported -> PlaylistKind.Unresolved
                 else -> PlaylistKind.Regular
             }
         }

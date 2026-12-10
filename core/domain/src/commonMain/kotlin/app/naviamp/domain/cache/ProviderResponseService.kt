@@ -47,13 +47,17 @@ class ProviderResponseService(
         val decode: (String) -> List<Playlist> = { json.decodeFromString<List<PlaylistDto>>(it).map { dto -> dto.toPlaylist() } }
         val encode: (List<Playlist>) -> String = { json.encodeToString(it.map { playlist -> PlaylistDto.fromPlaylist(playlist) }) }
         val fetch: suspend () -> List<Playlist> = { provider.playlists(limit) }
-        val playlists = if (maxAgeMillis == null) cacheRepository.cachedProviderResponse(
+        // An unresolved playlist kind must not outlive the lapsed session that produced it, nor
+        // replace the last confirmed list that stale-on-error falls back to.
+        val cacheable: (List<Playlist>) -> Boolean = { playlists -> playlists.none(Playlist::kindUnresolved) }
+        return if (maxAgeMillis == null) cacheRepository.cachedProviderResponse(
             provider = provider,
             resourceType = PlaylistsResourceType,
             resourceId = limitedResourceId(limit),
             decode = decode,
             encode = encode,
             fetch = fetch,
+            cacheable = cacheable,
         ) else cacheRepository.revalidatedProviderResponse(
             provider = provider,
             resourceType = PlaylistsResourceType,
@@ -62,12 +66,8 @@ class ProviderResponseService(
             decode = decode,
             encode = encode,
             fetch = fetch,
+            cacheable = cacheable,
         )
-        // An unresolved playlist kind must not outlive the lapsed session that produced it.
-        if (playlists.any(Playlist::kindUnresolved)) {
-            cacheRepository.invalidateProviderResponse(provider, PlaylistsResourceType, limitedResourceId(limit))
-        }
-        return playlists
     }
 
     suspend fun internetRadioStations(provider: MediaProvider): List<InternetRadioStation> =

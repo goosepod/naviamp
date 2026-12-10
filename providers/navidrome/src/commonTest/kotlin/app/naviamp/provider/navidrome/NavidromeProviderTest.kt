@@ -38,6 +38,7 @@ import app.naviamp.domain.cache.CachedProviderResponse
 import app.naviamp.domain.cache.ProviderResponseCacheService
 import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.cache.ProviderResponseStore
+import app.naviamp.domain.source.SubsonicAuthApiKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -2058,6 +2059,33 @@ class NavidromeProviderTest {
         override fun deleteResponseByProviderTypeAndId(providerId: String, resourceType: String, resourceId: String) {
             responses.remove("$providerId:$resourceType:$resourceId")
         }
+    }
+
+    @Test
+    fun apiKeyConnectionKeepsOwnedReadonlyPlaylistResolvedWithoutReconnect() = runTest {
+        val requested = mutableListOf<String>()
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(authenticationMode = SubsonicAuthApiKey),
+            httpClient = object : NavidromeHttpClient {
+                override suspend fun get(url: String): String {
+                    requested += url
+                    return when {
+                        "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                            {"id":"synced","name":"Synced M3U","songCount":40,"readonly":true,"owner":"demo"}
+                        ]}}}"""
+                        else -> error("Unexpected URL: $url")
+                    }
+                }
+            },
+        )
+
+        val synced = provider.playlists(50).single()
+
+        assertFalse(provider.capabilities.supportsSmartPlaylists)
+        assertFalse(synced.kindUnresolved, "API-key sign-in cannot reconnect with a password")
+        assertFalse(synced.isSmart)
+        assertFalse(synced.canEdit)
+        assertTrue(requested.none { "/api/" in it }, "API-key sign-in makes no native requests")
     }
 
     @Test
