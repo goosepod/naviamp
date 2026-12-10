@@ -508,14 +508,20 @@ class NavidromeProvider(
             .values
             .flatMap { copies ->
                 if (copies.size == 1) return@flatMap copies
-                // Copies with a known library collapse to the best-ranked library, keeping every
-                // release in it; copies with no known library collapse to the first one.
-                val best = copies.minWith(
-                    compareBy({ selectionRank(libraryOf(it.value.second)) }, { it.index }),
-                )
-                val bestLibrary = libraryOf(best.value.second)
-                if (bestLibrary == null) listOf(best)
-                else copies.filter { libraryOf(it.value.second) == bestLibrary }
+                // Matching copies pair one-to-one across libraries, best-ranked library first:
+                // each library keeps only the pressings with no counterpart already kept. Copies
+                // with no known library are indistinguishable, so at most one of them is kept.
+                var kept = 0
+                copies
+                    .groupBy { libraryOf(it.value.second) }
+                    .entries
+                    .sortedBy { (library, _) -> selectionRank(library) }
+                    .flatMap { (library, members) ->
+                        val surviving = if (library == null) members.take((1 - kept).coerceAtLeast(0))
+                            else members.drop(kept)
+                        kept = maxOf(kept, if (library == null) kept + surviving.size else members.size)
+                        surviving
+                    }
             }
             .sortedBy { it.index }
             .map { it.value.second }
@@ -543,7 +549,7 @@ class NavidromeProvider(
     private suspend fun artistAlbumLibraries(artistId: ArtistId, albumIds: Set<String>): Map<String, String>? {
         if (!profile.nativeAuthentication || nativeToken.isNullOrBlank()) return null
         val libraries = mutableMapOf<String, String>()
-        return try {
+        try {
             var start = 0
             while (!libraries.keys.containsAll(albumIds)) {
                 val parameters = listOf(
@@ -561,12 +567,12 @@ class NavidromeProvider(
                 if (page.size < nativeAlbumPageSize) break
                 start += nativeAlbumPageSize
             }
-            libraries
         } catch (cause: CancellationException) {
             throw cause
         } catch (_: Exception) {
-            null
+            // Keep what earlier pages resolved; albums left unresolved are treated as unknown.
         }
+        return libraries.takeIf { it.isNotEmpty() }
     }
 
     private fun Album.canBePrimaryReleaseFor(artistId: ArtistId): Boolean =

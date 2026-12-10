@@ -1210,6 +1210,8 @@ class NavidromeProviderTest {
             provider.artist(ArtistId("a")).albums.map { it.id.value })
     }
 
+    private val NativePageFailure = "<fail>"
+
     private fun libraryScopedArtistClient(
         artistAlbums: String,
         nativePages: List<String>,
@@ -1225,6 +1227,7 @@ class NavidromeProviderTest {
                 val start = Regex("_start=(\\d+)").find(url)!!.groupValues[1].toInt()
                 assertEquals("_end=${start + pageSize}", Regex("_end=\\d+").find(url)!!.value)
                 nativePages.getOrElse(start / pageSize) { "[]" }
+                    .also { if (it == NativePageFailure) throw NavidromeHttpException(503) }
             }
             else -> error("Unexpected URL: $url")
         }
@@ -1244,25 +1247,62 @@ class NavidromeProviderTest {
         assertTrue(provider.artist(ArtistId("a")).albums.isEmpty())
     }
 
+    private fun pressingsClient() = libraryScopedArtistClient(
+        artistAlbums = """
+            {"id":"press-1","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
+            {"id":"press-2","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
+            {"id":"press-1-copy","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400}
+        """,
+        nativePages = listOf("""[
+            {"id":"press-1","libraryId":1},{"id":"press-2","libraryId":1},{"id":"press-1-copy","libraryId":2}
+        ]"""),
+    )
+
     @Test
     fun matchingEditionsInTheSameLibraryAreBothKept() = runTest {
         val provider = NavidromeProvider(
             connection = connection("https://music.example.test", nativeToken = "native-token")
                 .copy(selectedMusicFolderIds = listOf("1", "2")),
-            httpClient = libraryScopedArtistClient(
-                artistAlbums = """
-                    {"id":"press-1","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
-                    {"id":"press-2","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
-                    {"id":"press-1-copy","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400}
-                """,
-                nativePages = listOf("""[
-                    {"id":"press-1","libraryId":1},{"id":"press-2","libraryId":1},{"id":"press-1-copy","libraryId":2}
-                ]"""),
-            ),
+            httpClient = pressingsClient(),
         )
 
         assertEquals(listOf("press-1", "press-2"), provider.artist(ArtistId("a")).albums.map { it.id.value },
             "Both pressings in the first library stay; only the other library's copy is dropped.")
+    }
+
+    @Test
+    fun unmatchedPressingInALowerRankedLibrarySurvives() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("2", "1")),
+            httpClient = pressingsClient(),
+        )
+
+        assertEquals(listOf("press-2", "press-1-copy"), provider.artist(ArtistId("a")).albums.map { it.id.value },
+            "The preferred library supplies one copy; the second pressing has no match there and stays.")
+    }
+
+    @Test
+    fun resolvedLibrariesSurviveALaterNativePageFailure() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = libraryScopedArtistClient(
+                artistAlbums = """
+                    {"id":"out-of-scope","name":"Elsewhere","artist":"A","artistId":"a","year":2020,"songCount":5,"duration":1200},
+                    {"id":"unresolved","name":"Unknown","artist":"A","artistId":"a","year":2021,"songCount":5,"duration":1300}
+                """,
+                nativePages = listOf(
+                    """[{"id":"out-of-scope","libraryId":2},{"id":"filler","libraryId":1}]""",
+                    NativePageFailure,
+                ),
+                pageSize = 2,
+            ),
+            nativeAlbumPageSize = 2,
+        )
+
+        assertEquals(listOf("unresolved"), provider.artist(ArtistId("a")).albums.map { it.id.value },
+            "The album resolved to an unselected library stays hidden; the unresolved one is kept.")
     }
 
     @Test
