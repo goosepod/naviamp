@@ -1348,6 +1348,8 @@
     <string name="artist_status_no_albums">%1$s के कोई एल्बम नहीं मिले।</string>
     <string name="artist_status_finding_similar">मिलते-जुलते कलाकार खोजे जा रहे हैं...</string>
     <string name="artist_status_popular_no_source">लोकप्रिय ट्रैक उपलब्ध नहीं: कोई कनेक्टेड मीडिया स्रोत नहीं है।</string>
+    <string name="artist_status_popular_unavailable">लोकप्रिय ट्रैक अभी उपलब्ध नहीं हैं।</string>
+    <string name="artist_status_popular_no_top_tracks">सर्वर पर इस कलाकार के कोई लोकप्रिय ट्रैक नहीं हैं।</string>
     <string name="artist_status_popular_no_matches">कोई भी लोकप्रिय ट्रैक आपकी लाइब्रेरी के गानों से मेल नहीं खाया।</string>
     <string name="artist_status_popular_failed">लोकप्रिय ट्रैक उपलब्ध नहीं: %1$s</string>
     <string name="artist_status_similar_none">कोई मिलते-जुलते कलाकार नहीं मिले।</string>

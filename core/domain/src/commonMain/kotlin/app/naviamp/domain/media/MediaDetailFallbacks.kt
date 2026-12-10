@@ -10,6 +10,7 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.popular.ArtistPopularTrackMatch
+import app.naviamp.domain.popular.ArtistPopularTracksLookup
 import app.naviamp.domain.popular.SimilarArtistMatch
 import app.naviamp.domain.provider.MediaProvider
 
@@ -22,6 +23,11 @@ private const val LocalArtistAlbumIdMarker = ":local-album:"
 /** Why an artist page shows no popular tracks; [Failed] keeps the provider's own message. */
 sealed interface ArtistPopularTracksStatus {
     data object NoSource : ArtistPopularTracksStatus
+    /** The source could not be asked (offline, or no popular-track support) and nothing is saved. */
+    data object Unavailable : ArtistPopularTracksStatus
+    /** The server returned no popular tracks for the artist. */
+    data object NoTopTracks : ArtistPopularTracksStatus
+    /** The server returned popular tracks, but none of them are in the library. */
     data object NoMatches : ArtistPopularTracksStatus
     data class Failed(val providerMessage: String? = null) : ArtistPopularTracksStatus
 }
@@ -183,17 +189,18 @@ fun trackArtist(track: Track): Artist? =
     }
 
 fun artistPopularTracksUpdate(
-    matches: List<ArtistPopularTrackMatch>,
+    lookup: ArtistPopularTracksLookup,
     displayLimit: Int = ArtistDetailPopularTracksDisplayLimit,
 ): ArtistPopularTracksUpdate =
     ArtistPopularTracksUpdate(
-        tracks = matches
+        tracks = lookup.matches
             .map { it.matchedTrack }
             .take(displayLimit),
-        status = if (matches.isEmpty()) {
-            ArtistPopularTracksStatus.NoMatches
-        } else {
-            null
+        status = when {
+            lookup.matches.isNotEmpty() -> null
+            !lookup.sourceAvailable -> ArtistPopularTracksStatus.Unavailable
+            lookup.sourceReturnedTracks -> ArtistPopularTracksStatus.NoMatches
+            else -> ArtistPopularTracksStatus.NoTopTracks
         },
     )
 
@@ -202,7 +209,7 @@ suspend fun loadArtistPopularTracksUpdate(
     artist: Artist,
     fetchLimit: Int = ArtistDetailPopularTracksFetchLimit,
     displayLimit: Int = ArtistDetailPopularTracksDisplayLimit,
-    loadPopularTracks: suspend (sourceId: String, artist: Artist, limit: Int) -> List<ArtistPopularTrackMatch>,
+    loadPopularTracks: suspend (sourceId: String, artist: Artist, limit: Int) -> ArtistPopularTracksLookup,
 ): ArtistPopularTracksUpdate {
     val activeSourceId = sourceId ?: return ArtistPopularTracksUpdate(
         tracks = emptyList(),
@@ -210,7 +217,7 @@ suspend fun loadArtistPopularTracksUpdate(
     )
     return runCatching {
         artistPopularTracksUpdate(
-            matches = loadPopularTracks(activeSourceId, artist, fetchLimit),
+            lookup = loadPopularTracks(activeSourceId, artist, fetchLimit),
             displayLimit = displayLimit,
         )
     }.getOrElse { error ->

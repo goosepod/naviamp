@@ -1469,6 +1469,8 @@
     <string name="artist_status_no_albums">Nie znaleziono albumów dla: %1$s.</string>
     <string name="artist_status_finding_similar">Wyszukiwanie podobnych wykonawców...</string>
     <string name="artist_status_popular_no_source">Popularne utwory niedostępne: brak połączonego źródła multimediów.</string>
+    <string name="artist_status_popular_unavailable">Popularne utwory są teraz niedostępne.</string>
+    <string name="artist_status_popular_no_top_tracks">Serwer nie ma popularnych utworów tego wykonawcy.</string>
     <string name="artist_status_popular_no_matches">Żaden popularny utwór nie pasuje do utworów w Twojej bibliotece.</string>
     <string name="artist_status_popular_failed">Popularne utwory niedostępne: %1$s</string>
     <string name="artist_status_similar_none">Nie znaleziono podobnych wykonawców.</string>

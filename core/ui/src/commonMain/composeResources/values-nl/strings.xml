@@ -1348,6 +1348,8 @@
     <string name="artist_status_no_albums">Geen albums gevonden voor %1$s.</string>
     <string name="artist_status_finding_similar">Vergelijkbare artiesten zoeken...</string>
     <string name="artist_status_popular_no_source">Populaire nummers niet beschikbaar: geen verbonden mediabron.</string>
+    <string name="artist_status_popular_unavailable">Populaire nummers zijn nu niet beschikbaar.</string>
+    <string name="artist_status_popular_no_top_tracks">De server heeft geen populaire nummers van deze artiest.</string>
     <string name="artist_status_popular_no_matches">Geen populaire nummers komen overeen met nummers in je bibliotheek.</string>
     <string name="artist_status_popular_failed">Populaire nummers niet beschikbaar: %1$s</string>
     <string name="artist_status_similar_none">Geen vergelijkbare artiesten gevonden.</string>

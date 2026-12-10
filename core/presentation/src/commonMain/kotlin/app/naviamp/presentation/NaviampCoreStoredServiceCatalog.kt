@@ -199,12 +199,14 @@ fun naviampCoreStoredServiceCatalog(
                     recentInternetRadioStations = internetRadioRecents.current(),
                 )
             },
-            artistDiscovery = providerArtistDiscoveryServices(
-                providerSource = providerSource,
-                sourceId = sourceId,
-                libraryIndex = repositories.libraryIndex,
-                nowEpochMillis = clockEpochMillis,
-            ),
+            artistDiscovery = NaviampCoreArtistDiscoveryFactory { runtimeProviderSource ->
+                providerArtistDiscoveryServices(
+                    providerSource = runtimeProviderSource,
+                    sourceId = sourceId,
+                    libraryIndex = repositories.libraryIndex,
+                    nowEpochMillis = clockEpochMillis,
+                )
+            },
             providerResponses = ProviderResponseService(repositories.providerResponses),
             homeLibrary = localLibraryHomeRepository(repositories.libraryIndex),
             playlistSupplement = naviampCorePlaylistBrowseSupplementSource(
