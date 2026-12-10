@@ -852,6 +852,8 @@
     <string name="smart_playlist_operator">运算符</string>
     <string name="smart_playlist_password_message_edit">编辑此智能播放列表需要更新的 Navidrome API 令牌。输入一次密码，Naviamp 会保存新令牌。</string>
     <string name="smart_playlist_password_message_save">更改智能播放列表需要 Navidrome API 令牌。输入一次密码，Naviamp 会保存令牌供以后编辑使用。</string>
+    <string name="smart_playlist_password_message_reconnect">检查此播放列表需要刷新后的 Navidrome API 令牌。输入一次密码，Naviamp 将保存新令牌。</string>
+    <string name="playlists_kind_unresolved">重新连接 Navidrome 以检查这是否为智能播放列表。</string>
     <string name="smart_playlist_password_required">输入你的 Navidrome 密码以启用智能播放列表保存。</string>
     <string name="smart_playlist_password_title">Navidrome 密码</string>
     <string name="smart_playlist_preview_failed">无法预览此智能播放列表。</string>

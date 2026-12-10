@@ -51,6 +51,8 @@ interface ProviderResponseCacheRepository {
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
+        /** False keeps the previous entry and returns the fetched value without storing it. */
+        cacheable: (T) -> Boolean = { true },
     ): T
 
     suspend fun <T> revalidatedProviderResponse(
@@ -61,7 +63,9 @@ interface ProviderResponseCacheRepository {
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
-    ): T = cachedProviderResponse(provider, resourceType, resourceId, decode, encode, fetch)
+        /** False keeps the previous entry and returns the fetched value without storing it. */
+        cacheable: (T) -> Boolean = { true },
+    ): T = cachedProviderResponse(provider, resourceType, resourceId, decode, encode, fetch, cacheable)
 
     fun invalidateProviderResponses(
         provider: MediaProvider,

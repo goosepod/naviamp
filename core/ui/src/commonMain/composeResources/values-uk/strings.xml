@@ -861,6 +861,8 @@
     <string name="smart_playlist_operator">Оператор</string>
     <string name="smart_playlist_password_message_edit">Щоб змінити цей розумний список відтворення, потрібен оновлений API-токен Navidrome. Введіть пароль один раз, і Naviamp збереже новий токен.</string>
     <string name="smart_playlist_password_message_save">Для змін у розумних списках відтворення потрібен API-токен Navidrome. Введіть пароль один раз, і Naviamp збереже токен для наступних змін.</string>
+    <string name="smart_playlist_password_message_reconnect">Для перевірки цього плейлиста потрібен оновлений токен API Navidrome. Введіть пароль один раз, і Naviamp збереже новий токен.</string>
+    <string name="playlists_kind_unresolved">Повторно підключіться до Navidrome, щоб перевірити, чи це розумний плейлист.</string>
     <string name="smart_playlist_password_required">Введіть пароль Navidrome, щоб зберігати розумні списки відтворення.</string>
     <string name="smart_playlist_password_title">Пароль Navidrome</string>
     <string name="smart_playlist_preview_failed">Не вдалося переглянути цей розумний список відтворення.</string>

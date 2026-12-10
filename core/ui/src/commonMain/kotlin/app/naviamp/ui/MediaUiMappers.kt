@@ -138,6 +138,7 @@ fun Playlist.toSharedMediaItemUi(
         isSmartPlaylist = isSmart,
         canEditPlaylist = canEdit,
         canManagePlaylist = canManage,
+        playlistKindUnresolved = kindUnresolved,
         keepDownloadedActive = keepDownloadedActive,
     )
 
