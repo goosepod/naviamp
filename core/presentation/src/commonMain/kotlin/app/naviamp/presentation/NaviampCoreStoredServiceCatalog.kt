@@ -199,16 +199,22 @@ fun naviampCoreStoredServiceCatalog(
                     recentInternetRadioStations = internetRadioRecents.current(),
                 )
             },
-            artistDiscovery = providerArtistDiscoveryServices(
-                providerSource = providerSource,
-                sourceId = sourceId,
-                libraryIndex = repositories.libraryIndex,
-                nowEpochMillis = clockEpochMillis,
-                externalArtistArtwork = app.naviamp.domain.artwork.naviampFanartTvArtistArtwork(
+            artistDiscovery = run {
+                // One fanart.tv lookup for the whole app, so every provider source shares its rate limit.
+                val fanartTv = app.naviamp.domain.artwork.naviampFanartTvArtistArtwork(
                     cache = repositories.providerResponses,
                     nowMillis = clockEpochMillis,
-                ),
-            ),
+                )
+                NaviampCoreArtistDiscoveryFactory { runtimeProviderSource ->
+                    providerArtistDiscoveryServices(
+                        providerSource = runtimeProviderSource,
+                        sourceId = sourceId,
+                        libraryIndex = repositories.libraryIndex,
+                        nowEpochMillis = clockEpochMillis,
+                        externalArtistArtwork = fanartTv,
+                    )
+                }
+            },
             providerResponses = ProviderResponseService(repositories.providerResponses),
             homeLibrary = localLibraryHomeRepository(repositories.libraryIndex),
             playlistSupplement = naviampCorePlaylistBrowseSupplementSource(

@@ -116,7 +116,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -471,7 +473,9 @@ private fun NaviampNowPlayingPanelContent(
                             compactSizing = maxWidth < 380.dp,
                             matchVolumeToTransportWidth = true,
                             modifier = Modifier.fillMaxWidth().heightIn(max = viewportMaxHeight)
-                                .verticalScroll(rememberScrollState()).padding(16.dp),
+                                .verticalScroll(rememberScrollState())
+                                // The bottom actions sit close to the edge; safe-area insets are added separately.
+                                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
                         )
                     }
                 }
@@ -1284,10 +1288,13 @@ private fun NowPlayingDetails(
                 val fullscreenInMenu = showWindowFullscreen && windowController != null && !naviampWindowShowsFullscreenIcon()
                 val bottomActionButtonSize = 33.dp
                 val bottomActionIconSize = 20.dp
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
-                    modifier = Modifier.align(Alignment.CenterStart),
-                ) {
+                // Like the rating stars, the bottom actions sit close together. Each hit area is exactly
+                // one compact-width, full-height slot, and the slots meet edge to edge.
+                val bottomActionHitArea = DpSize(NaviampNowPlayingBottomActionSpacing, NaviampMinimumTouchTarget)
+                NowPlayingBottomActionsLayout(
+                    touchOverhang = 0.dp,
+                    modifier = Modifier.fillMaxSize(),
+                    start = { Row {
                     NaviampTransportIconButton(
                         enabled = nowPlaying.canStartRadio,
                         icon = NaviampTransportIcons.Radio,
@@ -1295,9 +1302,10 @@ private fun NowPlayingDetails(
                         colors = colors,
                         buttonSize = bottomActionButtonSize,
                         iconSize = bottomActionIconSize,
+                        hitArea = bottomActionHitArea,
                         onClick = { actions.currentTrack(NowPlayingCurrentTrackAction.StartRadio) },
                     )
-                    Box(modifier = Modifier.requiredSize(bottomActionButtonSize), contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center) {
                         NaviampTransportIconButton(
                             enabled = true,
                             icon = NaviampIcons.Turntable,
@@ -1306,6 +1314,7 @@ private fun NowPlayingDetails(
                             selected = nowPlaying.activeRadioDjId != null,
                             buttonSize = bottomActionButtonSize,
                             iconSize = bottomActionIconSize,
+                            hitArea = bottomActionHitArea,
                             onClick = { radioDjMenuExpanded = true },
                         )
                         NaviampDropdownMenu(
@@ -1357,29 +1366,25 @@ private fun NowPlayingDetails(
                             )
                         }
                     }
-                }
-                if (showCollapse) Box(modifier = Modifier.align(Alignment.Center)) {
-                    NaviampTooltip(stringResource(Res.string.now_playing_collapse_player), colors) {
-                        IconButton(
-                            onClick = { actions.display(NowPlayingDisplayAction.Collapse) },
-                            modifier = Modifier.requiredSize(bottomActionButtonSize),
-                        ) {
-                            Icon(
-                                imageVector = NaviampIcons.ChevronDown,
-                                contentDescription = stringResource(Res.string.now_playing_collapse_player),
-                                tint = colors.secondaryText,
-                                modifier = Modifier.requiredSize(bottomActionIconSize),
-                            )
-                        }
-                    }
-                }
-                Row(
+                } },
+                center = { if (showCollapse) {
+                    NaviampTransportIconButton(
+                        enabled = true,
+                        icon = NaviampIcons.ChevronDown,
+                        contentDescription = stringResource(Res.string.now_playing_collapse_player),
+                        colors = colors,
+                        buttonSize = bottomActionButtonSize,
+                        iconSize = bottomActionIconSize,
+                        iconTint = colors.secondaryText,
+                        hitArea = bottomActionHitArea,
+                        onClick = { actions.display(NowPlayingDisplayAction.Collapse) },
+                    )
+                } },
+                end = { Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(bottomActionButtonSize)),
-                    modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
                     if (showWindowFullscreen && !fullscreenInMenu) {
-                        NaviampWindowFullscreenButton(colors, bottomActionButtonSize, bottomActionIconSize)
+                        NaviampWindowFullscreenButton(colors, bottomActionButtonSize, bottomActionIconSize, bottomActionHitArea)
                     }
                     if (nowPlaying.outputPickerAvailable()) {
                         NaviampTransportIconButton(
@@ -1390,6 +1395,7 @@ private fun NowPlayingDetails(
                             selected = nowPlaying.castSelected,
                             buttonSize = bottomActionButtonSize,
                             iconSize = bottomActionIconSize,
+                            hitArea = bottomActionHitArea,
                             onClick = actions.onCastPicker,
                         )
                     }
@@ -1401,9 +1407,10 @@ private fun NowPlayingDetails(
                         selected = nowPlaying.lyricsVisible,
                         buttonSize = bottomActionButtonSize,
                         iconSize = bottomActionIconSize,
+                        hitArea = bottomActionHitArea,
                         onClick = { actions.display(NowPlayingDisplayAction.ToggleLyrics) },
                     )
-                    Box(modifier = Modifier.requiredSize(bottomActionButtonSize), contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center) {
                         NaviampTransportIconButton(
                             enabled = nowPlayingActionMenuEnabled(nowPlaying) || fullscreenInMenu,
                             icon = NaviampTransportIcons.MoreVertical,
@@ -1411,6 +1418,7 @@ private fun NowPlayingDetails(
                             colors = colors,
                             buttonSize = bottomActionButtonSize,
                             iconSize = bottomActionIconSize,
+                            hitArea = bottomActionHitArea,
                             onClick = { actionMenuExpanded = true },
                         )
                         NaviampDropdownMenu(
@@ -1522,7 +1530,8 @@ private fun NowPlayingDetails(
                             )
                         }
                     }
-                }
+                } },
+                )
             }
         }
     }
@@ -3788,21 +3797,33 @@ fun NaviampTransportIconButton(
     iconSize: Dp = if (prominent) 24.dp else 20.dp,
     inactive: Boolean = false,
     modifier: Modifier = Modifier,
+    iconTint: Color? = null,
+    /** When set, the hit area is exactly this size instead of the drawn button; see [NaviampCompactHitAreaButton]. */
+    hitArea: DpSize? = null,
     onClick: () -> Unit,
 ) {
+    val tint = iconTint ?: if (inactive) naviampTransportIconTint(colors, enabled, inactive = true)
+        else if (enabled) colors.primaryText else colors.mutedText.copy(alpha = 0.55f)
+    val background = when {
+        prominent -> colors.accent.copy(alpha = if (enabled) 0.28f else 0.10f)
+        selected -> colors.accent.copy(alpha = 0.18f)
+        else -> Color.Transparent
+    }
+    if (hitArea != null) {
+        NaviampTooltip(contentDescription, colors) {
+            NaviampCompactHitAreaButton(hitArea, buttonSize, contentDescription, enabled, onClick, modifier, background) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.requiredSize(iconSize))
+            }
+        }
+        return
+    }
     NaviampTooltip(contentDescription, colors) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = modifier
                 .requiredSize(buttonSize)
                 .clip(RoundedCornerShape(999.dp))
-                .background(
-                    when {
-                        prominent -> colors.accent.copy(alpha = if (enabled) 0.28f else 0.10f)
-                        selected -> colors.accent.copy(alpha = 0.18f)
-                        else -> Color.Transparent
-                    },
-                )
+                .background(background)
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
@@ -3812,8 +3833,7 @@ fun NaviampTransportIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (inactive) naviampTransportIconTint(colors, enabled, inactive = true)
-                    else if (enabled) colors.primaryText else colors.mutedText.copy(alpha = 0.55f),
+                tint = tint,
                 modifier = Modifier.requiredSize(iconSize),
             )
         }
@@ -3965,3 +3985,70 @@ private fun secondsLabel(seconds: Double?): String {
 /** Offline, the membership editor asks the user to reconnect rather than calling the source unsupported. */
 internal fun NaviampTrackPlaylistMembershipUi.unavailableMessage() =
     if (offline) Res.string.offline_playlist_action_unavailable else Res.string.playlist_membership_unavailable
+
+/**
+ * How far apart the centers of neighbouring Now Playing bottom actions sit. Each is a compact-width
+ * (this wide), full-height touch target, so the targets meet without overlapping.
+ */
+internal val NaviampNowPlayingBottomActionSpacing = 36.dp
+
+/**
+ * The Now Playing bottom actions: [start] and [end] groups at the edges, [center] (collapse) between
+ * them. The center stays centered while its touch area clears both groups'; in a narrower player it
+ * moves toward the free space instead of crowding the larger group. [touchOverhang] is how far each
+ * control's touch area reaches past its drawn bounds.
+ */
+@Composable
+private fun NowPlayingBottomActionsLayout(
+    touchOverhang: Dp,
+    start: @Composable () -> Unit,
+    center: @Composable () -> Unit,
+    end: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Layout(contents = listOf(start, center, end), modifier = modifier) { (startItems, centerItems, endItems), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val startPlaceable = startItems.firstOrNull()?.measure(loose)
+        val centerPlaceable = centerItems.firstOrNull()?.measure(loose)
+        val endPlaceable = endItems.firstOrNull()?.measure(loose)
+        val width = constraints.maxWidth
+        val height = constraints.constrainHeight(
+            maxOf(startPlaceable?.height ?: 0, centerPlaceable?.height ?: 0, endPlaceable?.height ?: 0),
+        )
+        layout(width, height) {
+            fun androidx.compose.ui.layout.Placeable.centeredY() = (height - this.height) / 2
+            startPlaceable?.let { it.placeRelative(0, it.centeredY()) }
+            endPlaceable?.let { it.placeRelative(width - it.width, it.centeredY()) }
+            // Relative placement mirrors the start and end groups in right-to-left languages.
+            centerPlaceable?.let {
+                it.placeRelative(
+                    nowPlayingBottomCenterX(
+                        width = width,
+                        startWidth = startPlaceable?.width ?: 0,
+                        centerWidth = it.width,
+                        endWidth = endPlaceable?.width ?: 0,
+                        touchOverhang = touchOverhang.roundToPx(),
+                    ),
+                    it.centeredY(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Where the collapse button starts: centered when its touch area clears both groups, otherwise as
+ * close to the center as it can be without its touch area reaching theirs.
+ */
+internal fun nowPlayingBottomCenterX(
+    width: Int,
+    startWidth: Int,
+    centerWidth: Int,
+    endWidth: Int,
+    touchOverhang: Int,
+): Int {
+    val centered = (width - centerWidth) / 2
+    val earliest = if (startWidth > 0) startWidth + touchOverhang * 2 else 0
+    val latest = width - centerWidth - if (endWidth > 0) endWidth + touchOverhang * 2 else 0
+    return if (earliest <= latest) centered.coerceIn(earliest, latest) else (earliest + latest) / 2
+}

@@ -350,15 +350,11 @@ class NaviampCore private constructor(
                 repository = services.playback.profiles,
             )
             val busyIndicator = NaviampCoreBusyIndicator(stateStore)
-            val providerSource = NaviampCoreMediaProviderSource {
-                services.content.providerSource.current()?.let { provider ->
-                    services.providerActions.offlineCapable(
-                        provider = provider,
-                        sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId,
-                        offline = { stateStore.state.value.shell.connectionSettings.connection.offline },
-                    )
-                }
-            }
+            val providerSource = naviampCoreRuntimeProviderSource(
+                services = services,
+                sourceId = { stateStore.state.value.shell.connectionSettings.currentSourceId },
+                offline = { stateStore.state.value.shell.connectionSettings.connection.offline },
+            )
             val navigationState = NaviampNavigationController(initialState.navigation)
             val livePlayback = NaviampLivePlaybackController(initialState.playback)
             val queue = NaviampPlaybackQueueCoordinator(livePlayback)
@@ -399,7 +395,8 @@ class NaviampCore private constructor(
                 providerSource,
                 navigation,
                 scope,
-                services.content.artistDiscovery,
+                // Discovery is built from the offline-aware source, never the raw session provider.
+                services.content.artistDiscovery.create(providerSource),
                 mediaRegistry,
                 playbackProfiles,
             )
@@ -678,12 +675,13 @@ class NaviampCore private constructor(
                 recents = generatedRadioRecents,
                 media = mediaTransactions,
             )
+            val mixServices = services.mixes.create(providerSource)
             val standardMixes = NaviampCoreStandardMixController(
                 stateStore,
                 providerSource,
-                services.mixes.artist,
-                services.mixes.album,
-                services.mixes.genre,
+                mixServices.artist,
+                mixServices.album,
+                mixServices.genre,
                 playback = object : NaviampCoreStandardMixPlaybackPort {
                     override suspend fun playArtistMix(artists: List<app.naviamp.domain.Artist>, seedTracks: List<app.naviamp.domain.Track>) {
                         mediaTransactions.startArtistMix(artists, seedTracks)

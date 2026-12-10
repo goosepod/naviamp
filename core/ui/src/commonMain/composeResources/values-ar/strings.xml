@@ -1404,6 +1404,8 @@
     <string name="artist_status_no_albums">لم يتم العثور على ألبومات لـ %1$s.</string>
     <string name="artist_status_finding_similar">جارٍ البحث عن فنانين مشابهين...</string>
     <string name="artist_status_popular_no_source">المقاطع الشائعة غير متاحة: لا يوجد مصدر وسائط متصل.</string>
+    <string name="artist_status_popular_unavailable">المقاطع الشائعة غير متاحة الآن.</string>
+    <string name="artist_status_popular_no_top_tracks">لا يحتوي الخادم على مقاطع شائعة لهذا الفنان.</string>
     <string name="artist_status_popular_no_matches">لم يطابق أي من المقاطع الشائعة أغاني في مكتبتك.</string>
     <string name="artist_status_popular_failed">المقاطع الشائعة غير متاحة: %1$s</string>
     <string name="artist_status_similar_none">لم يتم العثور على فنانين مشابهين.</string>

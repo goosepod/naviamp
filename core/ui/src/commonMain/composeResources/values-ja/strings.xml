@@ -1339,6 +1339,8 @@
     <string name="artist_status_no_albums">%1$s のアルバムが見つかりません。</string>
     <string name="artist_status_finding_similar">似ているアーティストを検索中...</string>
     <string name="artist_status_popular_no_source">人気の曲を利用できません: 接続中のメディアソースがありません。</string>
+    <string name="artist_status_popular_unavailable">人気の曲は現在利用できません。</string>
+    <string name="artist_status_popular_no_top_tracks">サーバーにこのアーティストの人気の曲はありません。</string>
     <string name="artist_status_popular_no_matches">ライブラリ内の曲に一致する人気の曲はありませんでした。</string>
     <string name="artist_status_popular_failed">人気の曲を利用できません: %1$s</string>
     <string name="artist_status_similar_none">似ているアーティストは見つかりませんでした。</string>
