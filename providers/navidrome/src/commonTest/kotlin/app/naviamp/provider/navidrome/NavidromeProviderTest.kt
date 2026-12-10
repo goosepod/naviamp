@@ -1120,6 +1120,95 @@ class NavidromeProviderTest {
         assertTrue(provider.capabilities.supportsArtistDiscography)
     }
 
+    // getArtist ignores musicFolderId and returns one album per library holding the same files.
+    private val multiLibraryArtistResponse = """{"subsonic-response":{"status":"ok","artist":{
+        "id":"lingua","name":"Lingua Lustra","album":[
+            {"id":"life2-main","name":"Life2","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":6,"duration":3300},
+            {"id":"life2-aurral","name":"Life2","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":6,"duration":3300},
+            {"id":"city-aurral","name":"Sleeping City","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":8,"duration":4100},
+            {"id":"city-main","name":"Sleeping City","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":8,"duration":4100},
+            {"id":"aurral-only","name":"Playlist Rip","artist":"Lingua Lustra","artistId":"lingua","year":2023,"songCount":3,"duration":900},
+            {"id":"portal","name":"Portal","artist":"Lingua Lustra","artistId":"lingua","year":2018,"songCount":9,"duration":3900}
+        ]}}}"""
+
+    private fun multiLibraryArtistClient(
+        nativeAlbums: String? = """{"data":[
+            {"id":"life2-main","libraryId":1},{"id":"life2-aurral","libraryId":2},
+            {"id":"city-aurral","libraryId":2},{"id":"city-main","libraryId":1},
+            {"id":"aurral-only","libraryId":2},{"id":"portal","libraryId":1}
+        ]}""",
+    ) = object : NavidromeHttpClient {
+        val urls = mutableListOf<String>()
+        override suspend fun get(url: String): String {
+            urls += url
+            return when {
+                "/rest/getArtist.view" in url -> multiLibraryArtistResponse
+                "/rest/getArtistInfo2.view" in url -> """{"subsonic-response":{"status":"ok","artistInfo2":{}}}"""
+                "/api/album?" in url && "artist_id=lingua" in url ->
+                    nativeAlbums ?: throw NavidromeHttpException(401)
+                else -> error("Unexpected URL: $url")
+            }
+        }
+    }
+
+    @Test
+    fun artistAlbumsAreLimitedToTheSelectedLibraries() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = multiLibraryArtistClient(),
+        )
+
+        val albums = provider.artistDiscography(ArtistId("lingua")).primary.albums
+
+        assertEquals(listOf("life2-main", "city-main", "portal"), albums.map { it.id.value })
+    }
+
+    @Test
+    fun artistAlbumsInSeveralSelectedLibrariesAppearOnce() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1", "2")),
+            httpClient = multiLibraryArtistClient(),
+        )
+
+        val albums = provider.artistDiscography(ArtistId("lingua")).primary.albums
+
+        assertEquals(listOf("life2-main", "city-main", "aurral-only", "portal"), albums.map { it.id.value },
+            "Each release keeps the copy from the first selected library.")
+    }
+
+    @Test
+    fun exactArtistAlbumCopiesCollapseWithoutTheNativeApi() = runTest {
+        val client = multiLibraryArtistClient(nativeAlbums = null)
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = client,
+        )
+
+        val albums = provider.artistDiscography(ArtistId("lingua")).primary.albums
+
+        assertEquals(listOf("life2-main", "city-aurral", "aurral-only", "portal"), albums.map { it.id.value })
+        assertFalse(client.urls.any { "/api/" in it }, "Without a native session no native request is made.")
+    }
+
+    @Test
+    fun differentEditionsWithTheSameTitleAreNotCollapsed() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[
+                    {"id":"standard","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
+                    {"id":"deluxe","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":14,"duration":3300},
+                    {"id":"reissue","name":"Album","artist":"A","artistId":"a","year":2024,"songCount":10,"duration":2400}
+                ]}}}""",
+            ),
+        )
+
+        assertEquals(listOf("standard", "deluxe", "reissue"),
+            provider.artist(ArtistId("a")).albums.map { it.id.value })
+    }
+
     @Test
     fun searchMapsArtistsAlbumsAndTracks() = runTest {
         val provider = NavidromeProvider(
