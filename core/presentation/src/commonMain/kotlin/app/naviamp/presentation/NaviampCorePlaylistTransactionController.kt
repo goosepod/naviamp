@@ -154,6 +154,10 @@ class NaviampCorePlaylistTransactionController(
             NaviampCoreCommandResult.SmartPlaylistInspected(inspectSmartPlaylist(command.playlist, command.password))
         is NaviampCoreCommand.SmartPlaylist.Load ->
             NaviampCoreCommandResult.SmartPlaylistLoaded(loadSmartPlaylist(command.playlist, command.password))
+        is NaviampCoreCommand.SmartPlaylist.Reconnect -> {
+            reconnectSmartPlaylists(command.password)
+            NaviampCoreCommandResult.Completed
+        }
         is NaviampCoreCommand.Media.ItemAction -> {
             val playlistCommand = command.request.command as? NaviampMediaItemCommand.Playlist ?: return null
             val detail = playlistCommand.command as? NaviampPlaylistMediaCommand.Detail ?: return null
@@ -391,6 +395,15 @@ class NaviampCorePlaylistTransactionController(
             publishListStatus(NaviampPlaylistStatus.RulesLoadFailed(cause.message))
             throw cause
         }
+    }
+
+    private suspend fun reconnectSmartPlaylists(password: String) {
+        try {
+            smartProvider(password, NaviampPlaylistStatus.SmartPlaylistAction.Load)
+        } finally {
+            sessionPort.persistActiveSession()
+        }
+        browseController.refreshAfterReconnect()
     }
 
     private fun providerOrPublish(): MediaProvider? = providerSource.current().also { provider ->

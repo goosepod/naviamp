@@ -1589,6 +1589,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Editing this smart playlist needs a refreshed Navidrome API token. Enter your password once and Naviamp will save the new token.</string>
     <string name="smart_playlist_password_message_save">Smart playlist changes need a Navidrome API token. Enter your password once and Naviamp will save the token for future edits.</string>
+    <string name="smart_playlist_password_message_reconnect">Checking this playlist needs a refreshed Navidrome API token. Enter your password once and Naviamp will save the new token.</string>
+    <string name="playlists_kind_unresolved">Reconnect to Navidrome to check whether this is a smart playlist.</string>
     <string name="smart_playlist_password_required">Enter your Navidrome password to enable smart playlist saving.</string>
     <string name="smart_playlist_password_title">Navidrome password</string>
     <string name="smart_playlist_preview_failed">Could not preview this smart playlist.</string>

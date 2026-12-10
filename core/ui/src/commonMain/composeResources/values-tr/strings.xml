@@ -846,6 +846,8 @@
     <string name="smart_playlist_operator">Operatör</string>
     <string name="smart_playlist_password_message_edit">Bu akıllı çalma listesini düzenlemek için yenilenmiş bir Navidrome API belirteci gerekir. Şifrenizi bir kez girin, Naviamp yeni belirteci kaydeder.</string>
     <string name="smart_playlist_password_message_save">Akıllı çalma listesi değişiklikleri için Navidrome API belirteci gerekir. Şifrenizi bir kez girin, Naviamp sonraki düzenlemeler için belirteci kaydeder.</string>
+    <string name="smart_playlist_password_message_reconnect">Bu çalma listesini kontrol etmek için yenilenmiş bir Navidrome API belirteci gerekir. Parolanızı bir kez girin, Naviamp yeni belirteci kaydedecektir.</string>
+    <string name="playlists_kind_unresolved">Bunun akıllı çalma listesi olup olmadığını kontrol etmek için Navidrome'a yeniden bağlanın.</string>
     <string name="smart_playlist_password_required">Akıllı çalma listelerini kaydetmek için Navidrome şifrenizi girin.</string>
     <string name="smart_playlist_password_title">Navidrome şifresi</string>
     <string name="smart_playlist_preview_failed">Bu akıllı çalma listesinin önizlemesi gösterilemedi.</string>

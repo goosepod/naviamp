@@ -175,6 +175,7 @@ sealed interface NaviampCoreCommand {
         ) : SmartPlaylist
         data class Inspect(val playlist: SharedMediaItemUi, val password: String? = null) : SmartPlaylist
         data class Load(val playlist: SharedMediaItemUi, val password: String? = null) : SmartPlaylist
+        data class Reconnect(val password: String) : SmartPlaylist
     }
 
     sealed interface Radio : NaviampCoreCommand {

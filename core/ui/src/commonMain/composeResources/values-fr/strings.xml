@@ -848,6 +848,8 @@
     <string name="smart_playlist_operator">Opérateur</string>
     <string name="smart_playlist_password_message_edit">La modification de cette liste intelligente nécessite un jeton d’API Navidrome actualisé. Saisissez votre mot de passe une fois et Naviamp enregistrera le nouveau jeton.</string>
     <string name="smart_playlist_password_message_save">Les modifications des listes intelligentes nécessitent un jeton d’API Navidrome. Saisissez votre mot de passe une fois et Naviamp enregistrera le jeton pour les prochaines modifications.</string>
+    <string name="smart_playlist_password_message_reconnect">La vérification de cette playlist nécessite un jeton d’API Navidrome actualisé. Saisissez votre mot de passe une fois et Naviamp enregistrera le nouveau jeton.</string>
+    <string name="playlists_kind_unresolved">Reconnectez-vous à Navidrome pour vérifier s’il s’agit d’une playlist intelligente.</string>
     <string name="smart_playlist_password_required">Saisissez votre mot de passe Navidrome pour pouvoir enregistrer les listes intelligentes.</string>
     <string name="smart_playlist_password_title">Mot de passe Navidrome</string>
     <string name="smart_playlist_preview_failed">Impossible d’afficher l’aperçu de cette liste intelligente.</string>

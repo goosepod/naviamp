@@ -1568,6 +1568,8 @@
     <string name="smart_playlist_operator">Operador</string>
     <string name="smart_playlist_password_message_edit">Para editar esta playlist inteligente é preciso um token de API do Navidrome atualizado. Digite sua senha uma vez e o Naviamp salvará o novo token.</string>
     <string name="smart_playlist_password_message_save">Alterações em playlists inteligentes precisam de um token de API do Navidrome. Digite sua senha uma vez e o Naviamp salvará o token para as próximas edições.</string>
+    <string name="smart_playlist_password_message_reconnect">Verificar esta playlist requer um token de API do Navidrome atualizado. Digite sua senha uma vez e o Naviamp salvará o novo token.</string>
+    <string name="playlists_kind_unresolved">Reconecte-se ao Navidrome para verificar se esta é uma playlist inteligente.</string>
     <string name="smart_playlist_password_required">Digite sua senha do Navidrome para ativar o salvamento de playlists inteligentes.</string>
     <string name="smart_playlist_password_title">Senha do Navidrome</string>
     <string name="smart_playlist_preview_failed">Não foi possível pré-visualizar esta playlist inteligente.</string>

@@ -21,6 +21,8 @@ import app.naviamp.domain.provider.ProviderCapabilities
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ProviderResponseServiceTest {
     @Test
@@ -41,6 +43,40 @@ class ProviderResponseServiceTest {
         now = 1_600L
         assertEquals(listOf(album("changed")), service.albumList(provider, AlbumListType.Newest, 8, 300L))
         assertEquals(3, provider.albumListCalls)
+    }
+
+    @Test
+    fun unresolvedPlaylistRevalidationKeepsTheLastConfirmedListForOfflineFallback() = runTest {
+        var now = 1_000L
+        val provider = FakeSearchProvider()
+        val service = ProviderResponseService(ProviderResponseCacheService(MemoryProviderResponseStore(), { now }))
+        val confirmed = listOf(
+            playlist("smart").copy(isSmart = true, canManage = true),
+            playlist("unrelated"),
+        )
+        provider.playlistsResults = confirmed
+        assertEquals(confirmed, service.playlists(provider, limit = 50, maxAgeMillis = 0))
+
+        // The session lapses: the restricted result reaches this caller but is not stored.
+        val restricted = listOf(
+            playlist("smart").copy(canEdit = false, canManage = false, kindUnresolved = true),
+            playlist("unrelated"),
+        )
+        provider.playlistsResults = restricted
+        now = 2_000L
+        assertEquals(restricted, service.playlists(provider, limit = 50, maxAgeMillis = 0))
+
+        // Offline next: stale-on-error still serves the last confirmed list.
+        provider.playlistsFailure = true
+        now = 3_000L
+        assertEquals(confirmed, service.playlists(provider, limit = 50, maxAgeMillis = 0))
+
+        // The cache-first path never stores an unresolved list either.
+        provider.playlistsFailure = false
+        val cacheFirst = ProviderResponseService(ProviderResponseCacheService(MemoryProviderResponseStore(), { now }))
+        assertEquals(restricted, cacheFirst.playlists(provider, limit = 50))
+        provider.playlistsResults = confirmed
+        assertEquals(confirmed, cacheFirst.playlists(provider, limit = 50))
     }
 
     @Test
@@ -293,6 +329,38 @@ class ProviderResponseServiceTest {
     }
 
     @Test
+    fun cachedPlaylistsKeepManagePermissionSeparateFromTrackEditing() = runTest {
+        val cache = RecordingProviderResponseCacheRepository()
+        val provider = FakeSearchProvider()
+        val service = ProviderResponseService(cache)
+        val ownedSmart = Playlist(id = "smart", name = "Work Ambient", trackCount = 500, isSmart = true, canEdit = false, canManage = true)
+        val sharedSmart = Playlist(id = "shared", name = "Shared", trackCount = 10, isSmart = true, canEdit = false, canManage = false)
+        provider.playlistsResults = listOf(ownedSmart, sharedSmart)
+
+        service.playlists(provider, limit = 50)
+        provider.playlistsResults = emptyList()
+        val cached = service.playlists(provider, limit = 50)
+
+        assertEquals(1, provider.playlistsCalls)
+        assertEquals(listOf(ownedSmart, sharedSmart), cached)
+    }
+
+    @Test
+    fun playlistsCachedBeforeManagePermissionFallBackToEditPermission() = runTest {
+        val cache = RecordingProviderResponseCacheRepository()
+        val provider = FakeSearchProvider()
+        val service = ProviderResponseService(cache)
+        cache.values["provider-one:playlists-v2:50"] =
+            """[{"id":"editable","name":"Mix","trackCount":3,"canEdit":true},{"id":"readonly","name":"Shared","trackCount":4,"canEdit":false}]"""
+
+        val playlists = service.playlists(provider, limit = 50).associateBy(Playlist::id)
+
+        assertEquals(0, provider.playlistsCalls)
+        assertTrue(playlists.getValue("editable").canManage)
+        assertFalse(playlists.getValue("readonly").canManage)
+    }
+
+    @Test
     fun playlistTracksUsesCachedProviderResponseResourceKey() = runTest {
         val cache = RecordingProviderResponseCacheRepository()
         val provider = FakeSearchProvider()
@@ -410,12 +478,13 @@ class ProviderResponseServiceTest {
             decode: (String) -> T,
             encode: (T) -> String,
             fetch: suspend () -> T,
+            cacheable: (T) -> Boolean,
         ): T {
             val key = "${provider.cacheNamespace}:$resourceType:$resourceId"
             keys += key
             values[key]?.let { return decode(it) }
             val value = fetch()
-            values[key] = encode(value)
+            if (cacheable(value)) values[key] = encode(value)
             return value
         }
 
@@ -482,6 +551,7 @@ class ProviderResponseServiceTest {
         var albumListResults: List<Album>? = null
         var artistsResults: List<Artist>? = null
         var playlistsResults: List<Playlist>? = null
+        var playlistsFailure: Boolean = false
         var playlistTracksResults: List<Track>? = null
         var internetRadioStationsResults: List<InternetRadioStation>? = null
 
@@ -525,6 +595,7 @@ class ProviderResponseServiceTest {
 
         override suspend fun playlists(limit: Int): List<Playlist> {
             playlistsCalls += 1
+            if (playlistsFailure) error("Playlists are unavailable.")
             return playlistsResults ?: listOf(playlist("playlist-$limit"))
         }
 

@@ -858,6 +858,8 @@
     <string name="smart_playlist_operator">المعامل</string>
     <string name="smart_playlist_password_message_edit">يتطلب تعديل قائمة التشغيل الذكية هذه رمز API محدّثًا من Navidrome. أدخل كلمة المرور مرة واحدة وسيحفظ Naviamp الرمز الجديد.</string>
     <string name="smart_playlist_password_message_save">تتطلب تغييرات قائمة التشغيل الذكية رمز API من Navidrome. أدخل كلمة المرور مرة واحدة وسيحفظ Naviamp الرمز للتعديلات القادمة.</string>
+    <string name="smart_playlist_password_message_reconnect">يتطلب التحقق من قائمة التشغيل هذه رمز Navidrome API محدّثًا. أدخل كلمة المرور مرة واحدة وسيحفظ Naviamp الرمز الجديد.</string>
+    <string name="playlists_kind_unresolved">أعد الاتصال بـ Navidrome للتحقق مما إذا كانت هذه قائمة تشغيل ذكية.</string>
     <string name="smart_playlist_password_required">أدخل كلمة مرور Navidrome لتفعيل حفظ قوائم التشغيل الذكية.</string>
     <string name="smart_playlist_password_title">كلمة مرور Navidrome</string>
     <string name="smart_playlist_preview_failed">تعذّرت معاينة قائمة التشغيل الذكية هذه.</string>

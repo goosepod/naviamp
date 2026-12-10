@@ -947,6 +947,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Edycja tej inteligentnej playlisty wymaga odświeżonego tokenu API Navidrome. Wpisz hasło raz, a Naviamp zapisze nowy token.</string>
     <string name="smart_playlist_password_message_save">Zmiany w inteligentnych playlistach wymagają tokenu API Navidrome. Wpisz hasło raz, a Naviamp zapisze token na potrzeby kolejnych edycji.</string>
+    <string name="smart_playlist_password_message_reconnect">Sprawdzenie tej playlisty wymaga odświeżonego tokenu API Navidrome. Wpisz hasło raz, a Naviamp zapisze nowy token.</string>
+    <string name="playlists_kind_unresolved">Połącz się ponownie z Navidrome, aby sprawdzić, czy to inteligentna playlista.</string>
     <string name="smart_playlist_password_required">Wpisz hasło Navidrome, aby umożliwić zapisywanie inteligentnych playlist.</string>
     <string name="smart_playlist_password_title">Hasło Navidrome</string>
     <string name="smart_playlist_preview_failed">Nie można wyświetlić podglądu tej inteligentnej playlisty.</string>

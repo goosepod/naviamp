@@ -846,6 +846,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Voor het bewerken van deze slimme afspeellijst is een vernieuwd Navidrome-API-token nodig. Voer je wachtwoord één keer in, dan slaat Naviamp het nieuwe token op.</string>
     <string name="smart_playlist_password_message_save">Wijzigingen in slimme afspeellijsten vereisen een Navidrome-API-token. Voer je wachtwoord één keer in, dan slaat Naviamp het token op voor toekomstige bewerkingen.</string>
+    <string name="smart_playlist_password_message_reconnect">Voor het controleren van deze afspeellijst is een vernieuwd Navidrome-API-token nodig. Voer je wachtwoord één keer in en Naviamp bewaart het nieuwe token.</string>
+    <string name="playlists_kind_unresolved">Maak opnieuw verbinding met Navidrome om te controleren of dit een slimme afspeellijst is.</string>
     <string name="smart_playlist_password_required">Voer je Navidrome-wachtwoord in om slimme afspeellijsten te kunnen opslaan.</string>
     <string name="smart_playlist_password_title">Navidrome-wachtwoord</string>
     <string name="smart_playlist_preview_failed">Kan geen voorbeeld van deze slimme afspeellijst tonen.</string>

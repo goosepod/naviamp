@@ -843,6 +843,8 @@
     <string name="smart_playlist_operator">演算子</string>
     <string name="smart_playlist_password_message_edit">このスマートプレイリストを編集するには、更新された Navidrome API トークンが必要です。パスワードを一度入力すると、Naviamp が新しいトークンを保存します。</string>
     <string name="smart_playlist_password_message_save">スマートプレイリストの変更には Navidrome API トークンが必要です。パスワードを一度入力すると、Naviamp が今後の編集用にトークンを保存します。</string>
+    <string name="smart_playlist_password_message_reconnect">このプレイリストの確認には、更新された Navidrome API トークンが必要です。パスワードを一度入力すると、Naviamp が新しいトークンを保存します。</string>
+    <string name="playlists_kind_unresolved">スマートプレイリストかどうかを確認するには、Navidrome に再接続してください。</string>
     <string name="smart_playlist_password_required">スマートプレイリストを保存するには Navidrome のパスワードを入力してください。</string>
     <string name="smart_playlist_password_title">Navidrome のパスワード</string>
     <string name="smart_playlist_preview_failed">このスマートプレイリストをプレビューできませんでした。</string>
