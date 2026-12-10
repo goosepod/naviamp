@@ -69,8 +69,11 @@ jobs:
 
             evidence_dir="$RUNNER_TEMP/verification-${artifact_id}"
             mkdir -p "$evidence_dir"
-            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}/zip" > "$evidence_dir/evidence.zip"
-            unzip -q "$evidence_dir/evidence.zip" -d "$evidence_dir"
+            if ! gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}/zip" > "$evidence_dir/evidence.zip" || \
+               ! unzip -q "$evidence_dir/evidence.zip" -d "$evidence_dir"; then
+              echo "Verification evidence could not be read; require fresh verification unless another proof matches."
+              continue
+            fi
             evidence_file="$evidence_dir/evidence.txt"
             test -f "$evidence_file" || continue
             recorded_head="$(sed -n 's/^source_head_sha=//p' "$evidence_file")"
@@ -214,7 +217,12 @@ jobs:
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
 
-      - name: Set up JDK
+      - name: Install pinned Corretto 21
+        if: hashFiles('.github/actions/release-corretto/action.yml') != ''
+        uses: ./.github/actions/release-corretto
+
+      - name: Set up JDK for older release sources
+        if: hashFiles('.github/actions/release-corretto/action.yml') == ''
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -286,14 +294,19 @@ jobs:
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
 
-      - name: Set up JDK
+      - name: Install pinned Corretto 21
+        if: hashFiles('.github/actions/release-corretto/action.yml') != ''
+        uses: ./.github/actions/release-corretto
+
+      - name: Set up JDK for older release sources
+        if: hashFiles('.github/actions/release-corretto/action.yml') == ''
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Install Linux packaging and secure-storage tools
-        run: sudo apt-get update && sudo apt-get install -y fakeroot rpm libsecret-tools libx11-dev
+        run: sudo apt-get update && sudo apt-get install -y fakeroot rpm libsecret-tools libx11-dev libxrender-dev
 
       - name: Build Linux standalone zip and installers
         run: ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.bass.platform=linux-x64 :apps:desktop:stageReleaseArtifacts
@@ -311,7 +324,9 @@ jobs:
     needs:
       - version
     runs-on: macos-latest
-    timeout-minutes: 45
+    # v2.10.0 already used almost 45 minutes; allow cold optimized linking and upload margin.
+    # Functional/native assertion deadlines remain in the separate verification workflow.
+    timeout-minutes: 90
     steps:
       - name: Check out repository
         uses: actions/checkout@v7

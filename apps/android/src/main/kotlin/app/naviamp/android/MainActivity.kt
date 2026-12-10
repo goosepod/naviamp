@@ -7,14 +7,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -50,11 +49,13 @@ import app.naviamp.ui.naviampVoiceMessage
 class MainActivity : FragmentActivity() {
     private var openNowPlayingRequest by mutableIntStateOf(0)
     private var settingsImportRequest by mutableStateOf<String?>(null)
+    private var connectLinkRequest by mutableStateOf<String?>(null)
     private var mediaSearchIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleIntent(intent)
+        // A recreated activity still carries its launch intent; its Connect link was already used.
+        handleIntent(intent, acceptConnectLink = savedInstanceState == null)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -72,6 +73,12 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(runtime, openNowPlayingRequest) {
                 if (openNowPlayingRequest > 0) {
                     runtime.core.dispatch(NaviampCoreCommand.Navigation.OpenNowPlaying)
+                }
+            }
+            LaunchedEffect(runtime, connectLinkRequest) {
+                connectLinkRequest?.let { link ->
+                    runtime.core.openConnectLink(link)
+                    connectLinkRequest = null
                 }
             }
             LaunchedEffect(runtime, settingsImportRequest) {
@@ -105,21 +112,24 @@ class MainActivity : FragmentActivity() {
                 }
                 if (mediaSearchIntent === request) mediaSearchIntent = null
             }
-            AndroidNaviampPlaybackLifecycle(runtime.core)
+            AndroidNaviampPlaybackLifecycle(runtime.core, lifecycle)
             CompositionLocalProvider(LocalNaviampSystemBackDispatcher provides systemBackDispatcher) {
                 NaviampAndroidRasterHost {
                     Box {
                         NaviampCoreApp(
                             core = runtime.core,
-                            modifier = Modifier.safeDrawingPadding().imePadding(),
                             applicationSurface = naviampApplicationSurface(),
                             screenAwakeEffect = remember(window) { AndroidScreenAwakeEffect(window) },
                             applicationUpdateChecker = runtime.applicationUpdateChecker,
+                            qrScanner = remember { AndroidNaviampQrScanner(this@MainActivity) },
                         )
                         if (runtime.core.castAvailable) {
                             AndroidView(
                                 factory = { context ->
                                     MediaRouteButton(context).also { button ->
+                                        // Only a launcher for the Cast SDK picker; the shared Play on control is what users focus.
+                                        button.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                        button.isFocusable = false
                                         CastButtonFactory.setUpMediaRouteButton(context, button)
                                         AndroidNaviampCastRoutePickerEffect.attach(button)
                                     }
@@ -133,13 +143,23 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AndroidNaviampApplicationRuntime.get(applicationContext).core.onAppForegroundChanged(true)
+    }
+
+    override fun onStop() {
+        AndroidNaviampApplicationRuntime.get(applicationContext).core.onAppForegroundChanged(false)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
     }
 
-    private fun handleIntent(intent: Intent?) {
+    private fun handleIntent(intent: Intent?, acceptConnectLink: Boolean = true) {
         if (intent?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ||
             isAndroidNamedMediaAppAction(intent?.action)
         ) {
@@ -147,6 +167,12 @@ class MainActivity : FragmentActivity() {
         }
         if (intent?.getBooleanExtra(IntentExtraOpenNowPlaying, false) == true) {
             openNowPlayingRequest += 1
+        }
+        // A naviamp://connect link is handed to shared Connect; it is never a settings document.
+        val data = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "naviamp") {
+            if (acceptConnectLink) connectLinkRequest = data.toString()
+            return
         }
         settingsDocumentUri(intent)?.let { settingsImportRequest = it.toString() }
     }

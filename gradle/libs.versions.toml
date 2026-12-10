@@ -1,29 +1,35 @@
 [versions]
-kotlin = "2.3.21"
-agp = "8.13.2"
-compose = "1.11.0"
+# Recheck cold iOS Release link time when upgrading Kotlin (see #592).
+kotlin = "2.4.21"
+agp = "9.5.1"
+compose = "1.12.2"
 material3 = "1.9.0"
 activity-compose = "1.13.0"
-androidx-lifecycle = "2.9.6"
+androidx-fragment = "1.9.1"
+androidx-lifecycle = "2.11.0"
 androidx-media = "1.8.0"
 androidx-profileinstaller = "1.4.1"
 androidx-test = "1.7.0"
 androidx-test-junit = "1.3.0"
 kotlinx-coroutines = "1.11.0"
-kotlinx-serialization = "1.11.0"
-ktor = "3.5.2"
-sqldelight = "2.3.2"
+kotlinx-serialization = "1.13.0"
+ktor = "3.6.1"
+sqldelight = "2.4.1"
 jna = "5.19.1"
-kover = "0.9.9"
-bouncycastle = "1.85.2"
-jmdns = "3.6.3"
+kover = "0.9.11"
+bouncycastle = "1.87"
+jmdns = "3.6.5"
+dbus-java = "5.2.2"
 ksoup = "0.6.0"
+zxing = "3.5.4"
+zxing-android-embedded = "4.3.0"
 
 [libraries]
 ksoup-entities = { module = "com.mohamedrejeb.ksoup:ksoup-entities", version.ref = "ksoup" }
 androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "androidx-fragment" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "material3" }
 androidx-media = { module = "androidx.media:media", version.ref = "androidx-media" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "androidx-profileinstaller" }
@@ -34,7 +40,9 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
 sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
@@ -43,13 +51,17 @@ sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sq
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 bouncycastle-provider = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 jmdns = { module = "org.jmdns:jmdns", version.ref = "jmdns" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+zxing-android-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxing-android-embedded" }
+dbus-java-core = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbus-java" }
+dbus-java-transport-native-unixsocket = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbus-java" }
 
 [plugins]
+android-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

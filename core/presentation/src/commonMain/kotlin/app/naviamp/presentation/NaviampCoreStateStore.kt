@@ -12,18 +12,33 @@ data class NaviampCoreState(
     val shell: NaviampAppShellUiState = NaviampAppShellUiState(),
     val settingsSync: NaviampSettingsSyncUi = NaviampSettingsSyncUi(),
     val overlays: NaviampCoreOverlayState = NaviampCoreOverlayState(),
+    val sourceGeneration: Long = 0L,
+    val playbackSelectionGeneration: Long = 0L,
+    val readyPlaybackSelectionGeneration: Long = -1L,
+    val failedPlaybackSelectionGeneration: Long = -1L,
+    val playbackIntentGeneration: Long = 0L,
 )
 
 data class NaviampCoreOverlayState(
     val statsForNerdsVisible: Boolean = false,
-    val status: String? = null,
-    val busyMessage: String? = null,
+    /** The one owner of transient status messages; rendered by the shared bottom notice stack. */
+    val status: app.naviamp.ui.NaviampStatusNotice? = null,
+    val statusSequence: Long = 0L,
+    val busyMessage: app.naviamp.ui.NaviampLabel? = null,
+    val radioNotice: app.naviamp.domain.radio.RadioBuildDiagnostics? = null,
+    val queueUndo: app.naviamp.ui.NaviampQueueUndoUi? = null,
+    val somethingNewNotice: app.naviamp.ui.NaviampSomethingNewNotice? = null,
+    val debugReport: app.naviamp.ui.NaviampDebugReportUi? = null,
+    val crashNotice: app.naviamp.ui.NaviampCrashNoticeUi? = null,
 )
 
 /**
  * Single state owner for the product graph. Feature controllers update slices through this store;
  * hosts only collect [state].
  */
+/** Whether the session is offline; server-side changes such as playlist edits are not attempted then. */
+internal fun NaviampCoreStateStore.connectionOffline(): Boolean = state.value.shell.connectionSettings.connection.offline
+
 class NaviampCoreStateStore(initialState: NaviampCoreState = NaviampCoreState()) {
     private val mutableState = MutableStateFlow(initialState)
 

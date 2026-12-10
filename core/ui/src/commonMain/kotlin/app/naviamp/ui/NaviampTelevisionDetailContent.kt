@@ -1,4 +1,6 @@
 package app.naviamp.ui
+
+import app.naviamp.domain.media.AlbumReleaseSection
 import org.jetbrains.compose.resources.pluralStringResource
 import app.naviamp.ui.generated.resources.*
 
@@ -29,7 +31,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,9 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.naviamp.domain.settings.AlbumSortOrder
-import androidx.compose.ui.window.Dialog
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun TelevisionAlbumDetail(
@@ -63,7 +67,7 @@ internal fun TelevisionAlbumDetail(
     if (detail == null) {
         TelevisionDetailLoading(
             title = screen.selectedAlbum?.title ?: stringResource(Res.string.tv_album),
-            status = screen.status,
+            status = screen.status?.resolve(),
             colors = colors,
         )
         return
@@ -77,6 +81,7 @@ internal fun TelevisionAlbumDetail(
         item(key = "album-hero:${detail.album.id}") {
             TelevisionDetailHero(
                 title = detail.album.title,
+                mediaKind = SharedMediaItemKind.Album,
                 subtitle = detail.album.subtitle,
                 metadata = listOfNotNull(
                     detail.album.releaseYear?.toString(),
@@ -142,7 +147,7 @@ internal fun TelevisionArtistDetail(
     if (detail == null) {
         TelevisionDetailLoading(
             title = screen.selectedArtist?.title ?: stringResource(Res.string.tv_artist),
-            status = screen.status,
+            status = screen.status?.resolve(),
             colors = colors,
         )
         return
@@ -150,7 +155,11 @@ internal fun TelevisionArtistDetail(
     val listState = rememberLazyListState()
     val firstPopularTrackFocusRequester = remember(detail.artist.id) { FocusRequester() }
     val firstAlbumFocusRequester = remember(detail.artist.id) { FocusRequester() }
-    val popularTracksAvailable = detail.popularTracks.isNotEmpty()
+    val returningAlbumFocus = remember { FocusRequester() }
+    var returningAlbumId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Capture the saved target at mount. Opening an album sets the target for the next mount.
+    val restoreAlbumId = remember { returningAlbumId }?.takeIf { it == returningAlbumId }
+    val popularTracksAvailable = detail.popularTracksVisible && detail.popularTracks.isNotEmpty()
     val albumSections = detail.albumSectionsForDisplay(
         groupByReleaseType = groupAlbumsByReleaseType,
         sortOrder = albumSortOrder,
@@ -161,14 +170,14 @@ internal fun TelevisionArtistDetail(
         contentPadding = PaddingValues(bottom = 24.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "artist-hero:${detail.artist.id}") {
+        item(key = televisionArtistHeroKey(detail.artist.id)) {
             TelevisionDetailHero(
                 title = detail.artist.title,
-                subtitle = detail.artist.subtitle,
+                subtitle = detail.artist.displaySubtitle(),
                 metadata = televisionReleaseCountLabel(detail.albums.size),
                 coverArtUrl = detail.artist.coverArtUrl,
                 fallbackCoverArtUrl = detail.artist.fallbackCoverArtUrl,
-                circularArtwork = true,
+                mediaKind = SharedMediaItemKind.Artist,
                 colors = colors,
                 topNavigationFocusRequester = topNavigationFocusRequester,
                 initialActionDownFocusRequester = if (popularTracksAvailable) {
@@ -176,7 +185,7 @@ internal fun TelevisionArtistDetail(
                 } else {
                     firstAlbumFocusRequester
                 },
-                actions = listOf(
+                actions = listOfNotNull(
                     TelevisionHeroAction(stringResource(Res.string.transport_play), NaviampTransportIcons.Play, detail.albums.isNotEmpty()) {
                         actions.onArtistAction(
                             NaviampArtistDetailActionRequest(
@@ -195,14 +204,17 @@ internal fun TelevisionArtistDetail(
                             NaviampArtistDetailActionRequest(detail.artist, NaviampArtistDetailCommand.AddToQueue),
                         )
                     },
+                    detail.aurralSourceId?.let { source -> TelevisionHeroAction(stringResource(Res.string.discovery_find_in_aurral), NaviampIcons.Search, true) {
+                        actions.onFindInAurral(source, detail.artist.id)
+                    } },
                 ),
             )
         }
-        if (detail.popularTracks.isNotEmpty()) {
-            item(key = "popular-tracks-heading") {
+        if (popularTracksAvailable) {
+            item(key = TelevisionArtistPopularHeadingKey) {
                 TelevisionDetailSectionHeading(stringResource(Res.string.tv_popular_tracks), colors)
             }
-            itemsIndexed(detail.popularTracks, key = { _, track -> "popular:${track.id}" }) { index, track ->
+            itemsIndexed(detail.popularTracks, key = { _, track -> televisionArtistPopularTrackKey(track.id) }) { index, track ->
                 TelevisionTrackRow(
                     track = track,
                     leadingText = (index + 1).toString(),
@@ -235,11 +247,27 @@ internal fun TelevisionArtistDetail(
             }
         }
         albumSections.forEachIndexed { sectionIndex, section ->
-            item(key = "artist-albums-heading:${section.releaseSection}") {
+            item(key = televisionArtistAlbumsHeadingKey(section.releaseSection)) {
                 TelevisionDetailSectionHeading(albumReleaseSectionLabel(section.releaseSection), colors)
             }
-            item(key = "artist-albums:${section.releaseSection}") {
+            item(key = televisionArtistAlbumsRowKey(section.releaseSection)) {
+                val rowState = rememberLazyListState()
+                LaunchedEffect(restoreAlbumId, section.albums) {
+                    val albumIndex = section.albums.indexOfFirst { it.id == restoreAlbumId }
+                    if (albumIndex >= 0) {
+                        val visible = snapshotFlow { rowState.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+                        if (visible.none { it.index == albumIndex }) rowState.scrollToItem(albumIndex)
+                        repeat(5) {
+                            withFrameNanos { }
+                            if (returningAlbumFocus.requestFocus()) {
+                                returningAlbumId = null
+                                return@LaunchedEffect
+                            }
+                        }
+                    }
+                }
                 LazyRow(
+                    state = rowState,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     contentPadding = PaddingValues(
                         start = TelevisionDetailFocusedItemOverflow,
@@ -254,15 +282,17 @@ internal fun TelevisionArtistDetail(
                             colors = colors,
                             width = TelevisionDetailAlbumCardWidth,
                             onClick = {
+                                returningAlbumId = album.id
                                 onAlbumOpening()
                                 actions.onAlbumAction(
                                     NaviampArtistAlbumActionRequest(album, NaviampArtistAlbumCommand.Select),
                                 )
                             },
-                            modifier = if (sectionIndex == 0 && index == 0) {
-                                Modifier.focusRequester(firstAlbumFocusRequester)
-                            } else {
-                                Modifier
+                            modifier = when {
+                                album.id == restoreAlbumId -> Modifier.focusRequester(returningAlbumFocus)
+                                    .then(if (sectionIndex == 0 && index == 0) Modifier.focusRequester(firstAlbumFocusRequester) else Modifier)
+                                sectionIndex == 0 && index == 0 -> Modifier.focusRequester(firstAlbumFocusRequester)
+                                else -> Modifier
                             },
                         ) { focused ->
                             NaviampCoverArt(
@@ -273,8 +303,9 @@ internal fun TelevisionArtistDetail(
                                 Modifier.televisionMediaArtworkFocusEffect(
                                     focused,
                                     colors,
-                                    RoundedCornerShape(12.dp),
+                                    RoundedCornerShape(resolvedMediaArtworkCornerRadius(SharedMediaItemKind.Album, TelevisionDetailAlbumCardWidth, 12.dp)),
                                 ),
+                                mediaKind = SharedMediaItemKind.Album,
                             )
                             TelevisionCardLabels(
                                 album.title,
@@ -287,9 +318,44 @@ internal fun TelevisionArtistDetail(
             }
         }
     }
-    LaunchedEffect(detail.artist.id) {
-        repeat(3) { withFrameNanos { } }
-        listState.scrollToItem(0)
+    LaunchedEffect(restoreAlbumId, albumSections) {
+        if (restoreAlbumId == null) return@LaunchedEffect
+        val section = albumSections.firstOrNull { section -> section.albums.any { it.id == restoreAlbumId } }
+        if (section == null) {
+            // The album left this artist's catalog; do not keep restoring a missing card.
+            returningAlbumId = null
+            return@LaunchedEffect
+        }
+        val rowIndex = televisionArtistDetailItemKeys(detail.artist.id, popularTracksAvailable, detail.popularTracks, albumSections)
+            .indexOf(televisionArtistAlbumsRowKey(section.releaseSection))
+        val visible = snapshotFlow { listState.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+        if (rowIndex >= 0 && visible.none { it.index == rowIndex }) {
+            listState.scrollToItem(rowIndex)
+        }
+    }
+}
+
+private fun televisionArtistHeroKey(artistId: String) = "artist-hero:$artistId"
+private const val TelevisionArtistPopularHeadingKey = "popular-tracks-heading"
+private fun televisionArtistPopularTrackKey(trackId: String) = "popular:$trackId"
+private fun televisionArtistAlbumsHeadingKey(section: AlbumReleaseSection) = "artist-albums-heading:$section"
+private fun televisionArtistAlbumsRowKey(section: AlbumReleaseSection) = "artist-albums:$section"
+
+/** The artist LazyColumn's item keys in order, so restoration finds rows by key rather than position. */
+internal fun televisionArtistDetailItemKeys(
+    artistId: String,
+    popularTracksVisible: Boolean,
+    popularTracks: List<SharedTrackRowUi>,
+    albumSections: List<SharedAlbumSectionUi>,
+): List<String> = buildList {
+    add(televisionArtistHeroKey(artistId))
+    if (popularTracksVisible) {
+        add(TelevisionArtistPopularHeadingKey)
+        popularTracks.forEach { add(televisionArtistPopularTrackKey(it.id)) }
+    }
+    albumSections.forEach {
+        add(televisionArtistAlbumsHeadingKey(it.releaseSection))
+        add(televisionArtistAlbumsRowKey(it.releaseSection))
     }
 }
 
@@ -304,12 +370,15 @@ internal fun TelevisionPlaylistDetail(
     if (detail == null) {
         TelevisionDetailLoading(
             title = screen.selectedPlaylist?.title ?: stringResource(Res.string.tv_playlist),
-            status = screen.status,
+            status = screen.status?.resolve(),
             colors = colors,
         )
         return
     }
     val playlist = detail.playlist
+    val offline = playlist.offlineAvailability
+    val playableCount = offline?.availableCount ?: detail.tracks.size
+    val unavailableLabel = stringResource(Res.string.offline_playlist_track_unavailable)
     val listState = rememberLazyListState()
     val firstTrackFocusRequester = remember(playlist.id) { FocusRequester() }
     LazyColumn(
@@ -321,14 +390,15 @@ internal fun TelevisionPlaylistDetail(
         item(key = "playlist-hero:${playlist.id}") {
             TelevisionDetailHero(
                 title = playlist.title,
-                subtitle = playlist.subtitle,
-                metadata = televisionTrackCountLabel(detail.tracks.size),
+                mediaKind = SharedMediaItemKind.Playlist,
+                subtitle = "",
+                metadata = offline?.let { offlineAvailabilityLabel(it) } ?: televisionTrackCountLabel(detail.tracks.size),
                 coverArtUrl = playlist.coverArtUrl ?: playlist.coverArtUrls.firstOrNull(),
                 colors = colors,
                 topNavigationFocusRequester = topNavigationFocusRequester,
                 initialActionDownFocusRequester = firstTrackFocusRequester,
                 actions = listOf(
-                    TelevisionHeroAction(stringResource(Res.string.transport_play), NaviampTransportIcons.Play, detail.tracks.isNotEmpty()) {
+                    TelevisionHeroAction(stringResource(Res.string.transport_play), NaviampTransportIcons.Play, playableCount > 0) {
                         actions.onPlaylistAction(
                             NaviampPlaylistDetailActionRequest(
                                 playlist,
@@ -339,7 +409,7 @@ internal fun TelevisionPlaylistDetail(
                     TelevisionHeroAction(
                         stringResource(Res.string.transport_shuffle),
                         NaviampTransportIcons.Shuffle,
-                        televisionPlaylistSupportsShuffle(detail.tracks.size),
+                        televisionPlaylistSupportsShuffle(playableCount),
                     ) {
                         actions.onPlaylistAction(
                             NaviampPlaylistDetailActionRequest(
@@ -348,7 +418,7 @@ internal fun TelevisionPlaylistDetail(
                             ),
                         )
                     },
-                    TelevisionHeroAction(stringResource(Res.string.mix_add_to_queue), NaviampIcons.Queue, detail.tracks.isNotEmpty()) {
+                    TelevisionHeroAction(stringResource(Res.string.mix_add_to_queue), NaviampIcons.Queue, playableCount > 0) {
                         actions.onPlaylistAction(
                             NaviampPlaylistDetailActionRequest(playlist, NaviampPlaylistDetailCommand.AddToQueue),
                         )
@@ -359,23 +429,26 @@ internal fun TelevisionPlaylistDetail(
         item(key = "playlist-tracks-heading") {
             TelevisionDetailSectionHeading(stringResource(Res.string.tv_tracks), colors)
         }
-        itemsIndexed(detail.tracks, key = { _, track -> track.id }) { index, track ->
+        // Positions keep repeated playlist tracks distinct.
+        itemsIndexed(detail.tracks, key = { index, track -> "$index:${track.id}" }) { index, track ->
             TelevisionTrackRow(
                 track = track,
                 leadingText = (index + 1).toString(),
                 showArtwork = true,
                 colors = colors,
                 onAction = { action ->
-                    actions.onTrackAction(SharedTrackRowActionRequest(track, action))
+                    if (!track.unavailableOffline || action == SharedTrackRowAction.Select) {
+                        actions.onTrackAction(SharedTrackRowActionRequest(track, action))
+                    }
                 },
                 modifier = if (index == 0) Modifier.focusRequester(firstTrackFocusRequester) else Modifier,
                 artistContext = track.artistCredits.joinToString(", ") { it.name },
-                albumContext = track.albumTitle,
+                albumContext = if (track.unavailableOffline) unavailableLabel else track.albumTitle,
             )
         }
         screen.status?.let { status ->
             item(key = "playlist-status") {
-                Text(status, color = colors.secondaryText, fontSize = 16.sp)
+                Text(status.resolve(), color = colors.secondaryText, fontSize = 16.sp)
             }
         }
     }
@@ -407,7 +480,7 @@ private fun TelevisionDetailHero(
     metadata: String,
     coverArtUrl: String?,
     fallbackCoverArtUrl: String? = null,
-    circularArtwork: Boolean = false,
+    mediaKind: SharedMediaItemKind,
     colors: NaviampColors,
     actions: List<TelevisionHeroAction>,
     initialActionDownFocusRequester: FocusRequester? = null,
@@ -424,8 +497,9 @@ private fun TelevisionDetailHero(
                 coverArtUrl,
                 colors,
                 TelevisionDetailHeroArtworkSize,
-                if (circularArtwork) TelevisionDetailHeroArtworkSize / 2 else 16.dp,
+                resolvedMediaArtworkCornerRadius(mediaKind, TelevisionDetailHeroArtworkSize, 16.dp),
                 fallbackUrl = fallbackCoverArtUrl,
+                mediaKind = mediaKind,
             )
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -575,12 +649,12 @@ internal fun TelevisionTrackRow(
             modifier = Modifier.width(34.dp),
         )
         if (showArtwork) {
-            NaviampCoverArt(track.coverArtUrl, colors, 52.dp, 7.dp)
+            NaviampCoverArt(track.coverArtUrl, colors, 52.dp, 7.dp, mediaKind = SharedMediaItemKind.Track)
             Spacer(Modifier.width(14.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             Text(
-                track.title,
+                naviampMediaText(track.title),
                 color = colors.primaryText,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
@@ -589,7 +663,7 @@ internal fun TelevisionTrackRow(
             )
             if (track.subtitle.isNotBlank()) {
                 Text(
-                    track.subtitle,
+                    naviampMediaText(track.subtitle),
                     color = colors.secondaryText,
                     fontSize = 15.sp,
                     maxLines = 1,
@@ -598,7 +672,7 @@ internal fun TelevisionTrackRow(
             }
         }
         if (track.meta.isNotBlank()) {
-            Text(track.meta, color = colors.mutedText, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp))
+            Text(naviampMediaText(track.meta), color = colors.mutedText, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp))
         }
         if (track.durationLabel.isNotBlank()) {
             Text(
@@ -641,7 +715,7 @@ private fun TelevisionTrackActionsDialog(
 ) {
     val firstActionFocusRequester = remember { FocusRequester() }
     NaviampPopupPresence()
-    Dialog(
+    NaviampDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {

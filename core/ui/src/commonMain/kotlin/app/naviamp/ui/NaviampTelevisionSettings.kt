@@ -6,7 +6,9 @@ import app.naviamp.ui.generated.resources.settings_keep_screen_awake_failed
 
 import app.naviamp.ui.generated.resources.connect_setup_code_consent
 import app.naviamp.domain.settings.InterfaceLanguage
+import app.naviamp.domain.settings.InterfaceFontFamily
 import app.naviamp.domain.settings.InterfaceFontSize
+import app.naviamp.domain.settings.withBundledFontFamily
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import app.naviamp.ui.generated.resources.*
@@ -35,23 +37,28 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -93,20 +100,19 @@ internal enum class TelevisionSettingsCategory(
     Display(Res.string.tv_display, Res.string.tv_background_and_now_playing, NaviampIcons.Experience),
     Playback(Res.string.settings_category_playback_title, Res.string.tv_audio_and_queue_behavior, NaviampTransportIcons.Play),
     Lyrics(Res.string.settings_lyrics_title, Res.string.tv_sources_and_synchronization, NaviampTransportIcons.Lyrics),
-    Controllers(Res.string.tv_controllers, Res.string.tv_trusted_naviamp_remotes, NaviampIcons.Player),
+    Devices(Res.string.settings_devices_title, Res.string.settings_devices_subtitle, NaviampIcons.Player),
     Diagnostics(Res.string.tv_diagnostics, Res.string.tv_connection_and_local_health, NaviampIcons.Bug),
     About(Res.string.settings_category_about_title, Res.string.tv_version_and_build_information, NaviampIcons.AppMark),
 }
 
 internal fun televisionSettingsCategories(controllersAvailable: Boolean): List<TelevisionSettingsCategory> =
     TelevisionSettingsCategory.entries.filter { category ->
-        category != TelevisionSettingsCategory.Controllers || controllersAvailable
+        category != TelevisionSettingsCategory.Devices || controllersAvailable
     }
 
-private enum class TelevisionSettingsChoicePage {
+internal enum class TelevisionSettingsChoicePage {
     Language,
-    GeneralFontSize,
-    NowPlayingFontSize,
+    Font,
     Background,
     AlbumBlurAmount,
     SingleColor,
@@ -117,6 +123,7 @@ private enum class TelevisionSettingsChoicePage {
     ReplayGain,
     SampleRateMatching,
     Crossfade,
+    SleepTimerFade,
     WaveformDensity,
     LyricsDownloadTiming,
     LyricsDisplayTiming,
@@ -204,7 +211,7 @@ internal fun TelevisionSettingsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(0.43f)
+                    .fillMaxWidth(0.50f)
                     .widthIn(min = 430.dp)
                     .background(colors.background.copy(alpha = 0.98f))
                     .padding(horizontal = 22.dp, vertical = 20.dp),
@@ -269,6 +276,12 @@ internal fun TelevisionSettingsSheet(
                             firstFocusRequester = firstFocusRequester,
                         )
                         TelevisionSettingsChoicePage.SingleColor -> TelevisionSingleColorSettings(
+                            uiState = uiState,
+                            colors = colors,
+                            actions = actions.valueActions,
+                            firstFocusRequester = firstFocusRequester,
+                        )
+                        TelevisionSettingsChoicePage.Font -> TelevisionFontSettings(
                             uiState = uiState,
                             colors = colors,
                             actions = actions.valueActions,
@@ -372,6 +385,7 @@ private fun TelevisionSettingsCategoryPage(
             uiState,
             colors,
             actions.valueActions,
+            actions.maintenanceActions.onTestSimilarity,
             firstFocusRequester,
             returnFocusRequester,
             returnChoice,
@@ -402,7 +416,7 @@ private fun TelevisionSettingsCategoryPage(
             firstFocusRequester,
         )
         TelevisionSettingsCategory.About -> TelevisionAboutSettings(uiState, colors, firstFocusRequester)
-        TelevisionSettingsCategory.Controllers -> TelevisionControllersSettings(
+        TelevisionSettingsCategory.Devices -> TelevisionControllersSettings(
             connect = uiState.connect,
             actions = actions.connectActions,
             colors = colors,
@@ -412,7 +426,7 @@ private fun TelevisionSettingsCategoryPage(
 }
 
 @Composable
-private fun TelevisionControllersSettings(
+internal fun TelevisionControllersSettings(
     connect: NaviampConnectSettingsUi,
     actions: NaviampConnectSettingsActions?,
     colors: NaviampColors,
@@ -422,15 +436,25 @@ private fun TelevisionControllersSettings(
         TelevisionSettingsMessage(stringResource(Res.string.tv_naviamp_connect_is_unavailable_on_this_device), colors, firstFocusRequester)
         return
     }
+    // The code exists only while it is shown here; leaving this page ends the offer.
+    var codeShown by remember { mutableStateOf(false) }
+    if (codeShown) {
+        val start by rememberUpdatedState(actions.onStartPairingMode)
+        val stop by rememberUpdatedState(actions.onStopPairingMode)
+        NaviampWhileVisibleEffect(onVisible = { start() }, onHidden = { stop() })
+    }
+    NaviampConnectDevicesPresenceWatch(actions)
+    var managedDeviceId by remember { mutableStateOf<String?>(null) }
     var renameOpen by remember { mutableStateOf(false) }
     var deviceName by remember(connect.localDeviceName) { mutableStateOf(connect.localDeviceName) }
     if (renameOpen) {
         NaviampPopupPresence()
-        AlertDialog(
+        NaviampAlertDialog(
             onDismissRequest = { renameOpen = false },
             title = { Text(stringResource(Res.string.tv_name_this_device)) },
             text = {
                 OutlinedTextField(
+                    colors = naviampOutlinedTextFieldColors(colors),
                     value = deviceName,
                     onValueChange = { if (it.length <= 64) deviceName = it },
                     singleLine = true,
@@ -471,39 +495,23 @@ private fun TelevisionControllersSettings(
         if (connect.canAdvertise) {
             item(key = "pairing-mode") {
                 TelevisionSettingsRow(
-                    title = if (connect.pairingActive) stringResource(Res.string.tv_stop_pairing) else stringResource(Res.string.tv_pair_a_controller),
-                    subtitle = stringResource(Res.string.connect_setup_code_consent) +
-                        (connect.listeningPort?.let { port ->
-                            "\n" + stringResource(Res.string.connect_manual_port, port)
+                    title = stringResource(Res.string.connect_let_another_device_connect),
+                    subtitle = stringResource(if (codeShown && connect.pairingLink != null) Res.string.connect_show_code_or_scan_instructions
+                        else Res.string.connect_show_code_instructions) +
+                        (connect.listeningPort?.takeIf { codeShown }?.let { port ->
+                            "\n" + stringResource(Res.string.connect_port, port)
                         } ?: ""),
-                    value = connect.pairingCode?.let(::formatNaviampConnectPairingCode),
+                    value = connect.pairingCode?.takeIf { codeShown }?.let(::formatNaviampConnectPairingCode),
                     icon = NaviampIcons.Player,
-                    selected = connect.pairingActive,
+                    selected = codeShown,
                     colors = colors,
-                    onClick = if (connect.pairingActive) actions.onStopPairingMode else actions.onStartPairingMode,
+                    onClick = { codeShown = !codeShown },
                 )
             }
-            if (connect.pairingPhase == NaviampConnectPairingUiPhase.AwaitingApproval) {
-                item(key = "approve-controller") {
-                    TelevisionSettingsRow(
-                        title = stringResource(Res.string.tv_approve_named_controller, connect.pendingControllerName ?: stringResource(Res.string.tv_controller_fallback)),
-                        subtitle = stringResource(Res.string.tv_only_approve_if_you_started_pairing_on_this_device),
-                        value = stringResource(Res.string.tv_approve),
-                        icon = NaviampIcons.Player,
-                        disclosure = true,
-                        colors = colors,
-                        onClick = actions.onApproveController,
-                    )
-                }
-                item(key = "reject-controller") {
-                    TelevisionSettingsRow(
-                        title = stringResource(Res.string.tv_reject_request),
-                        subtitle = stringResource(Res.string.tv_close_this_connection_without_creating_trust),
-                        value = stringResource(Res.string.tv_reject),
-                        icon = NaviampIcons.Close,
-                        colors = colors,
-                        onClick = actions.onRejectController,
-                    )
+            connect.pairingLink?.takeIf { codeShown && connect.pairingCode != null }?.let { link ->
+                item(key = "pairing-qr") {
+                    NaviampConnectQrCode(link, stringResource(Res.string.connect_qr_description, connect.localDeviceName),
+                        modifier = Modifier.padding(vertical = 8.dp), size = 220.dp)
                 }
             }
         }
@@ -527,7 +535,7 @@ private fun TelevisionControllersSettings(
                     value = connect.discoveredTargets.size.takeIf { it > 0 }?.toString(),
                     icon = NaviampIcons.Refresh,
                     colors = colors,
-                    onClick = actions.onRefreshTargets,
+                    onClick = { actions.onConnectScreenVisibilityChanged(true) },
                 )
             }
             items(connect.discoveredTargets, key = { "target-${it.instanceId}" }) { target ->
@@ -543,42 +551,74 @@ private fun TelevisionControllersSettings(
                 )
             }
         }
-        if (connect.pendingProvisioningConnectionName != null) {
-            item(key = "approve-provisioning") {
-                TelevisionSettingsRow(
-                    title = stringResource(Res.string.tv_set_up_named_source, connect.pendingProvisioningConnectionName.orEmpty()),
-                    subtitle = stringResource(Res.string.tv_provisioning_requested_by, connect.pendingProvisioningControllerName ?: stringResource(Res.string.tv_paired_controller_fallback)),
-                    value = stringResource(Res.string.tv_approve),
-                    icon = NaviampIcons.Library,
-                    disclosure = true,
-                    colors = colors,
-                    onClick = actions.onApproveProvisioning,
-                )
-            }
-            item(key = "reject-provisioning") {
-                TelevisionSettingsRow(
-                    title = stringResource(Res.string.tv_reject_server_setup),
-                    subtitle = stringResource(Res.string.tv_discard_the_transferred_credential_without_saving_a_connection),
-                    value = stringResource(Res.string.tv_reject),
-                    icon = NaviampIcons.Close,
-                    colors = colors,
-                    onClick = actions.onRejectProvisioning,
-                )
-            }
-        }
+        // A TV never controls another device, so its rows carry no live status or reconnect action.
         items(connect.trustedDevices, key = { "trusted-${it.deviceId}" }) { device ->
             TelevisionSettingsRow(
                 title = device.displayName,
-                subtitle = stringResource(Res.string.tv_paired_device),
-                value = if (device.reconnectAvailable) stringResource(Res.string.common_reconnect) else stringResource(Res.string.tv_trusted),
+                subtitle = stringResource(
+                    if (device.playbackTarget) Res.string.connect_device_plays_music else Res.string.connect_device_remote,
+                ),
+                value = stringResource(Res.string.tv_trusted),
                 icon = NaviampIcons.Player,
-                enabled = device.reconnectAvailable,
-                disclosure = device.reconnectAvailable,
+                disclosure = true,
                 colors = colors,
-                onClick = { actions.onTrustedDeviceSelected(device) },
+                onClick = { managedDeviceId = device.deviceId },
             )
         }
     }
+    connect.trustedDevices.firstOrNull { it.deviceId == managedDeviceId }?.let { device ->
+        TelevisionTrustedDeviceDialog(device, colors, actions, onDismiss = { managedDeviceId = null })
+    }
+}
+
+/** Rename or forget one trusted device, with the remote. */
+@Composable
+private fun TelevisionTrustedDeviceDialog(
+    device: NaviampConnectTrustedDeviceUi,
+    colors: NaviampColors,
+    actions: NaviampConnectSettingsActions,
+    onDismiss: () -> Unit,
+) {
+    var alias by remember(device.deviceId, device.localAlias) { mutableStateOf(device.localAlias.orEmpty()) }
+    NaviampPopupPresence()
+    NaviampAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(device.displayName) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    colors = naviampOutlinedTextFieldColors(colors),
+                    value = alias,
+                    onValueChange = { if (it.length <= 64) alias = it },
+                    singleLine = true,
+                    label = { Text(stringResource(Res.string.connect_device_rename_label)) },
+                    modifier = Modifier.testTag("tv-trusted-alias"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = alias.trim() != device.localAlias.orEmpty(),
+                onClick = {
+                    actions.onTrustedDeviceAliasChanged(device.deviceId, alias)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("tv-trusted-save"),
+            ) { Text(stringResource(Res.string.common_save)) }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = {
+                        actions.onForgetTrustedDevice(device.deviceId)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("tv-trusted-forget"),
+                ) { Text(stringResource(Res.string.connect_forget)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_cancel)) }
+            }
+        },
+    )
 }
 
 internal fun formatNaviampConnectPairingCode(code: String): String =
@@ -767,9 +807,9 @@ private fun TelevisionSourcesSettings(
         items(saved, key = { it.id }) { source ->
             TelevisionSettingsRow(
                 title = source.displayName,
-                subtitle = listOf(source.providerId, source.username).filter(String::isNotBlank).joinToString(" • "),
+                subtitle = listOf(localizedProviderName(source.providerId), source.username).filter(String::isNotBlank).joinToString(" • "),
                 value = if (source.current) stringResource(Res.string.common_current) else source.selectedLibrarySummary,
-                icon = NaviampIcons.Library,
+                serviceProviderId = source.providerId,
                 selected = source.current,
                 colors = colors,
                 onClick = { if (!source.current) actions.onConnectSavedConnection(source) },
@@ -806,16 +846,17 @@ private fun TelevisionSourcesSettings(
             )
         }
         connection.status?.let { status ->
-            item(key = "source-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_status), status, colors) }
+            item(key = "source-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_status), status.text(), colors) }
         }
     }
 }
 
 @Composable
-private fun TelevisionPlaybackSettings(
+internal fun TelevisionPlaybackSettings(
     uiState: NaviampAppShellUiState,
     colors: NaviampColors,
     actions: NaviampSettingsValueActions,
+    onTestSimilarity: () -> Unit,
     firstFocusRequester: FocusRequester,
     returnFocusRequester: FocusRequester,
     returnChoice: TelevisionSettingsChoicePage?,
@@ -824,6 +865,15 @@ private fun TelevisionPlaybackSettings(
     val capability = uiState.playback
     val settings = capability.settings
     TelevisionSettingsList {
+        item(key = "radio-settings") {
+            Column {
+                SettingsSectionTitle(stringResource(Res.string.settings_experience_related_tracks_title), colors)
+                RadioSettingsSection(colors, settings, capability.sonicSimilarityAvailable,
+                    capability.similarityTest, capability.radioDiagnostics,
+                    onTestSimilarity.takeIf { capability.similarityDiagnosticsAvailable }, actions.onPlaybackSettingsChanged,
+                    verticalFocusNavigation = true)
+            }
+        }
         if (capability.replayGainAvailable) {
             item(key = "replay-gain") {
                 TelevisionSettingsRow(
@@ -878,6 +928,42 @@ private fun TelevisionPlaybackSettings(
                 )
             }
         }
+        item(key = "album-playback") {
+            var albumPlaybackOpen by remember { mutableStateOf(false) }
+            TelevisionSettingsRow(
+                stringResource(Res.string.settings_album_playback_title),
+                stringResource(Res.string.settings_album_playback_subtitle),
+                albumPlaybackDefaultsSummary(settings.albumDefaults),
+                NaviampIcons.Experience,
+                disclosure = true,
+                colors = colors,
+                onClick = { albumPlaybackOpen = true },
+            )
+            if (albumPlaybackOpen) {
+                AlbumPlaybackDefaultsDialog(
+                    colors = colors,
+                    playbackSettings = settings,
+                    onPlaybackSettingsChanged = actions.onPlaybackSettingsChanged,
+                    onDismissRequest = { albumPlaybackOpen = false },
+                )
+            }
+        }
+        item(key = "sleep-timer-fade") {
+            TelevisionSettingsRow(
+                stringResource(Res.string.settings_sleep_timer_fade_title),
+                stringResource(Res.string.settings_sleep_timer_fade_subtitle),
+                sleepTimerFadeLabel(settings.sleepTimerFadeMinutes),
+                NaviampIcons.Experience,
+                disclosure = true,
+                colors = colors,
+                onClick = { onChoiceSelected(TelevisionSettingsChoicePage.SleepTimerFade) },
+                modifier = if (returnChoice == TelevisionSettingsChoicePage.SleepTimerFade) {
+                    Modifier.focusRequester(returnFocusRequester)
+                } else {
+                    Modifier
+                },
+            )
+        }
         item(key = "sample-rate") {
             TelevisionSettingsRow(
                 stringResource(Res.string.tv_sample_rate_matching),
@@ -896,7 +982,7 @@ private fun TelevisionPlaybackSettings(
                 },
             )
         }
-        item(key = "downmix") {
+        if (capability.stereoDownmixAvailable) item(key = "downmix") {
             TelevisionSettingsToggleRow(
                 stringResource(Res.string.tv_stereo_downmix),
                 stringResource(Res.string.tv_mix_multichannel_audio_to_stereo),
@@ -979,7 +1065,7 @@ private fun TelevisionLyricsSettings(
 }
 
 @Composable
-private fun TelevisionDisplaySettings(
+internal fun TelevisionDisplaySettings(
     uiState: NaviampAppShellUiState,
     colors: NaviampColors,
     actions: NaviampSettingsValueActions,
@@ -1006,30 +1092,17 @@ private fun TelevisionDisplaySettings(
                 ),
             )
         }
-        item(key = "general-font-size") {
+        item(key = "font") {
             TelevisionSettingsRow(
-                stringResource(Res.string.settings_font_size_general_title),
-                stringResource(Res.string.settings_font_size_subtitle),
-                settings.generalFontSize.label(),
+                stringResource(Res.string.settings_font_title),
+                stringResource(Res.string.settings_font_subtitle),
+                settings.fontSummary(),
                 NaviampIcons.Experience,
                 disclosure = true,
                 colors = colors,
-                onClick = { onChoiceSelected(TelevisionSettingsChoicePage.GeneralFontSize) },
-                modifier = if (returnChoice == TelevisionSettingsChoicePage.GeneralFontSize) {
-                    Modifier.focusRequester(returnFocusRequester)
-                } else Modifier,
-            )
-        }
-        item(key = "now-playing-font-size") {
-            TelevisionSettingsRow(
-                stringResource(Res.string.settings_font_size_now_playing_title),
-                stringResource(Res.string.settings_font_size_subtitle),
-                settings.nowPlayingFontSize.label(),
-                NaviampIcons.Player,
-                disclosure = true,
-                colors = colors,
-                onClick = { onChoiceSelected(TelevisionSettingsChoicePage.NowPlayingFontSize) },
-                modifier = if (returnChoice == TelevisionSettingsChoicePage.NowPlayingFontSize) {
+                onClick = { onChoiceSelected(TelevisionSettingsChoicePage.Font) },
+                subtitleMaxLines = Int.MAX_VALUE,
+                modifier = if (returnChoice == TelevisionSettingsChoicePage.Font) {
                     Modifier.focusRequester(returnFocusRequester)
                 } else Modifier,
             )
@@ -1073,6 +1146,14 @@ private fun TelevisionDisplaySettings(
                 modifier = if (returnChoice == TelevisionSettingsChoicePage.AlbumSortOrder) {
                     Modifier.focusRequester(returnFocusRequester)
                 } else Modifier,
+            )
+        }
+        item(key = "square-album-artwork") {
+            TelevisionSettingsToggleRow(
+                stringResource(Res.string.settings_square_album_artwork),
+                stringResource(Res.string.settings_square_album_artwork_description),
+                settings.squareAlbumArtwork, colors,
+                { actions.onInterfaceSettingsChanged(settings.copy(squareAlbumArtwork = !settings.squareAlbumArtwork)) },
             )
         }
         item(key = "album-release-grouping") {
@@ -1156,6 +1237,23 @@ private fun TelevisionDisplaySettings(
                 },
             )
         }
+        item(key = "keep-controls-visible") {
+            TelevisionSettingsToggleRow(
+                stringResource(Res.string.tv_keep_now_playing_controls_visible),
+                stringResource(Res.string.tv_keep_now_playing_controls_visible_description),
+                nowPlaying.keepTelevisionControlsVisible,
+                colors,
+                {
+                    actions.onInterfaceSettingsChanged(
+                        settings.copy(
+                            nowPlaying = nowPlaying.copy(
+                                keepTelevisionControlsVisible = !nowPlaying.keepTelevisionControlsVisible,
+                            ),
+                        ),
+                    )
+                },
+            )
+        }
 
     }
 }
@@ -1192,13 +1290,13 @@ private fun TelevisionDiagnosticsSettings(
             item(key = "server-version") { TelevisionSettingsInfo(stringResource(Res.string.tv_server_version), version, colors) }
         }
         connection.status?.let { status ->
-            item(key = "connection-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_connection), status, colors) }
+            item(key = "connection-status") { TelevisionSettingsInfo(stringResource(Res.string.tv_connection), status.text(), colors) }
         }
         uiState.cache.diagnostics.sections.forEachIndexed { sectionIndex, section ->
-            items(section.rows, key = { row -> "$sectionIndex:${row.first}" }) { row ->
+            items(section.rows.indices.toList(), key = { index -> "$sectionIndex:${section.rows[index].first}" }) { index ->
                 TelevisionSettingsInfo(
-                    localizedDiagnosticText(row.first),
-                    localizedDiagnosticText(row.second),
+                    localizedDiagnosticLabel(section.rows[index].first),
+                    section.localizedValue(index),
                     colors,
                 )
             }
@@ -1207,7 +1305,7 @@ private fun TelevisionDiagnosticsSettings(
 }
 
 @Composable
-private fun TelevisionAboutSettings(
+internal fun TelevisionAboutSettings(
     uiState: NaviampAppShellUiState,
     colors: NaviampColors,
     firstFocusRequester: FocusRequester,
@@ -1229,6 +1327,21 @@ private fun TelevisionAboutSettings(
             item(key = "build") { TelevisionSettingsInfo(stringResource(Res.string.tv_build), about.buildNumber, colors) }
         }
         item(key = "libraries") { TelevisionSettingsInfo(stringResource(Res.string.tv_open_source_libraries), about.libraries.size.toString(), colors) }
+        item(key = "changelog-heading") {
+            SettingsSectionTitle(stringResource(Res.string.settings_about_latest_changes_title), colors)
+        }
+        if (about.changelog.isEmpty()) {
+            item(key = "changelog-empty") {
+                TelevisionSettingsRow(stringResource(Res.string.settings_about_empty_changelog), colors = colors, onClick = {})
+            }
+        }
+        about.changelog.forEachIndexed { sectionIndex, section ->
+            item(key = "changelog-section:$sectionIndex") { SettingsSectionTitle(section.title, colors) }
+            itemsIndexed(section.entries, key = { index, _ -> "changelog-entry:$sectionIndex:$index" }) { _, entry ->
+                // Each complete entry is focusable so D-pad movement brings it into view.
+                TelevisionSettingsRow(entry, colors = colors, onClick = {}, titleMaxLines = Int.MAX_VALUE)
+            }
+        }
     }
 }
 
@@ -1637,33 +1750,12 @@ private fun televisionSettingsChoices(
     return when (page) {
         TelevisionSettingsChoicePage.AlbumBlurAmount,
         TelevisionSettingsChoicePage.SingleColor,
+        TelevisionSettingsChoicePage.Font,
         -> emptyList()
         TelevisionSettingsChoicePage.Language -> InterfaceLanguage.entries.map { value ->
             val pack = naviampLanguagePack(interfaceSettings.language)
             TelevisionChoiceUi(pack.languageTitle(value), pack.languageSubtitle(value), value == interfaceSettings.language) {
                 actions.valueActions.onInterfaceSettingsChanged(interfaceSettings.copy(language = value).normalized())
-            }
-        }
-        TelevisionSettingsChoicePage.GeneralFontSize -> InterfaceFontSize.entries.map { value ->
-            TelevisionChoiceUi(
-                value.label(),
-                value.subtitle(),
-                value == interfaceSettings.generalFontSize,
-            ) {
-                actions.valueActions.onInterfaceSettingsChanged(
-                    interfaceSettings.copy(generalFontSize = value).normalized(),
-                )
-            }
-        }
-        TelevisionSettingsChoicePage.NowPlayingFontSize -> InterfaceFontSize.entries.map { value ->
-            TelevisionChoiceUi(
-                value.label(),
-                value.subtitle(),
-                value == interfaceSettings.nowPlayingFontSize,
-            ) {
-                actions.valueActions.onInterfaceSettingsChanged(
-                    interfaceSettings.copy(nowPlayingFontSize = value).normalized(),
-                )
             }
         }
         TelevisionSettingsChoicePage.Background -> AppBackgroundStyle.entries.map { value ->
@@ -1721,6 +1813,11 @@ private fun televisionSettingsChoices(
                 )
             }
         }
+        TelevisionSettingsChoicePage.SleepTimerFade -> app.naviamp.domain.playback.SleepTimerFadeMinuteOptions.map { minutes ->
+            TelevisionChoiceUi(sleepTimerFadeLabel(minutes), selected = minutes == playback.sleepTimerFadeMinutes) {
+                actions.valueActions.onPlaybackSettingsChanged(playback.copy(sleepTimerFadeMinutes = minutes))
+            }
+        }
         TelevisionSettingsChoicePage.WaveformDensity -> TelevisionWaveformBucketCountOptions.map { count ->
             TelevisionChoiceUi(
                 televisionWaveformDensityLabel(count),
@@ -1745,7 +1842,7 @@ private fun televisionSettingsChoices(
 }
 
 @Composable
-private fun TelevisionSettingsToggleRow(
+internal fun TelevisionSettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -1763,6 +1860,7 @@ private fun TelevisionSettingsToggleRow(
         colors = colors,
         onClick = onClick,
         modifier = modifier,
+        toggleState = checked,
     )
 }
 
@@ -1772,6 +1870,7 @@ private fun TelevisionSettingsRow(
     subtitle: String = "",
     value: String? = null,
     icon: ImageVector? = null,
+    serviceProviderId: String? = null,
     disclosure: Boolean = false,
     selected: Boolean = false,
     enabled: Boolean = true,
@@ -1779,7 +1878,11 @@ private fun TelevisionSettingsRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitleMaxLines: Int = 2,
+    titleMaxLines: Int = 2,
+    // Non-null for an on/off row: exposes switch semantics instead of a plain button.
+    toggleState: Boolean? = null,
 ) {
+    val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     Button(
@@ -1795,6 +1898,16 @@ private fun TelevisionSettingsRow(
         shape = shape,
         modifier = modifier
             .fillMaxWidth()
+            .then(if (toggleState != null) Modifier.naviampToggleSemantics(toggleState) else Modifier)
+            .onPreviewKeyEvent { event ->
+                val direction = when (event.key) {
+                    Key.DirectionUp -> FocusDirection.Up
+                    Key.DirectionDown -> FocusDirection.Down
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(direction)
+                true
+            }
             .onFocusChanged { focused = it.isFocused }
             .border(
                 width = if (focused) TelevisionSettingsFocusedBorderWidth else 0.dp,
@@ -1802,12 +1915,15 @@ private fun TelevisionSettingsRow(
                 shape = shape,
             ),
     ) {
-        icon?.let {
+        if (serviceProviderId != null) {
+            NaviampServiceIcon(serviceProviderId, colors.primaryText, size = 25.dp)
+            Spacer(Modifier.size(13.dp))
+        } else icon?.let {
             Icon(it, contentDescription = null, modifier = Modifier.size(25.dp))
             Spacer(Modifier.size(13.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
                 Text(
                     subtitle,
@@ -1819,7 +1935,9 @@ private fun TelevisionSettingsRow(
             }
         }
         value?.takeIf(String::isNotBlank)?.let {
-            Text(it, color = if (selected) colors.primaryText else colors.secondaryText, fontSize = 14.sp, maxLines = 1)
+            Text(it, color = if (selected) colors.primaryText else colors.secondaryText, fontSize = 14.sp, maxLines = 1, softWrap = false,
+                // The switch state already announces on/off.
+                modifier = if (toggleState != null) Modifier.clearAndSetSemantics {} else Modifier)
         }
         if (disclosure) {
             Spacer(Modifier.size(9.dp))
@@ -1856,7 +1974,7 @@ private fun televisionSettingsCategoryValue(
     }
     TelevisionSettingsCategory.Playback -> if (uiState.playback.settings.gaplessEnabled) stringResource(Res.string.settings_gapless_title) else null
     TelevisionSettingsCategory.Lyrics -> if (uiState.playback.settings.lrclibLyricsEnabled) stringResource(Res.string.tv_online_on) else stringResource(Res.string.tv_server_tags)
-    TelevisionSettingsCategory.Controllers -> when {
+    TelevisionSettingsCategory.Devices -> when {
         uiState.connect.pairingCode != null -> formatNaviampConnectPairingCode(uiState.connect.pairingCode)
         uiState.connect.trustedDevices.isNotEmpty() -> pluralStringResource(Res.plurals.tv_trusted_devices_count, uiState.connect.trustedDevices.size, uiState.connect.trustedDevices.size)
         else -> null
@@ -1872,8 +1990,7 @@ private fun televisionSettingsPageTitle(page: TelevisionSettingsPage): String = 
     is TelevisionSettingsPage.Category -> stringResource(page.category.label)
     is TelevisionSettingsPage.Choice -> when (page.choice) {
         TelevisionSettingsChoicePage.Language -> stringResource(Res.string.settings_language_title)
-        TelevisionSettingsChoicePage.GeneralFontSize -> stringResource(Res.string.settings_font_size_general_title)
-        TelevisionSettingsChoicePage.NowPlayingFontSize -> stringResource(Res.string.settings_font_size_now_playing_title)
+        TelevisionSettingsChoicePage.Font -> stringResource(Res.string.settings_font_title)
         TelevisionSettingsChoicePage.Background -> stringResource(Res.string.tv_background)
         TelevisionSettingsChoicePage.AlbumBlurAmount -> stringResource(Res.string.tv_blur_amount)
         TelevisionSettingsChoicePage.SingleColor -> stringResource(Res.string.tv_single_color)
@@ -1884,6 +2001,7 @@ private fun televisionSettingsPageTitle(page: TelevisionSettingsPage): String = 
         TelevisionSettingsChoicePage.ReplayGain -> stringResource(Res.string.tv_replaygain)
         TelevisionSettingsChoicePage.SampleRateMatching -> stringResource(Res.string.tv_sample_rate_matching)
         TelevisionSettingsChoicePage.Crossfade -> stringResource(Res.string.settings_crossfade_title)
+        TelevisionSettingsChoicePage.SleepTimerFade -> stringResource(Res.string.settings_sleep_timer_fade_title)
         TelevisionSettingsChoicePage.WaveformDensity -> stringResource(Res.string.tv_waveform_density)
         TelevisionSettingsChoicePage.LyricsDownloadTiming -> stringResource(Res.string.tv_preferred_lyrics)
         TelevisionSettingsChoicePage.LyricsDisplayTiming -> stringResource(Res.string.tv_lyrics_display)
@@ -1892,8 +2010,7 @@ private fun televisionSettingsPageTitle(page: TelevisionSettingsPage): String = 
 
 private fun televisionSettingsCategoryFor(page: TelevisionSettingsChoicePage): TelevisionSettingsCategory = when (page) {
     TelevisionSettingsChoicePage.Language,
-    TelevisionSettingsChoicePage.GeneralFontSize,
-    TelevisionSettingsChoicePage.NowPlayingFontSize,
+    TelevisionSettingsChoicePage.Font,
     TelevisionSettingsChoicePage.Background,
     TelevisionSettingsChoicePage.AlbumBlurAmount,
     TelevisionSettingsChoicePage.SingleColor,
@@ -1906,6 +2023,7 @@ private fun televisionSettingsCategoryFor(page: TelevisionSettingsChoicePage): T
     TelevisionSettingsChoicePage.ReplayGain,
     TelevisionSettingsChoicePage.SampleRateMatching,
     TelevisionSettingsChoicePage.Crossfade,
+    TelevisionSettingsChoicePage.SleepTimerFade,
         -> TelevisionSettingsCategory.Playback
     TelevisionSettingsChoicePage.LyricsDownloadTiming,
     TelevisionSettingsChoicePage.LyricsDisplayTiming,
@@ -1978,3 +2096,73 @@ internal fun televisionLyricsDisplayLabel(value: LyricsDisplayPreference): Strin
 private val TelevisionSettingsFocusOverflow = 12.dp
 private val TelevisionSettingsFocusedBorderWidth = 3.dp
 private val TelevisionSettingsFocusedBorderColor = Color(0xFFBDEBFF)
+
+/** The same choices as the Font page elsewhere: typeface, then each text size, with one preview. */
+@Composable
+internal fun TelevisionFontSettings(
+    uiState: NaviampAppShellUiState,
+    colors: NaviampColors,
+    actions: NaviampSettingsValueActions,
+    firstFocusRequester: FocusRequester,
+) {
+    val settings = uiState.general.interfaceSettings
+    NaviampFontPageScope(settings) {
+        val selection = rememberNaviampFontSelection(settings)
+        TelevisionSettingsList {
+            // On top, where remote focus starts, so it reserves room for the largest sizes.
+            item(key = "font-preview") { NaviampFontPreview(colors, selection, settings, reserveLargestSizes = true) }
+            itemsIndexed(InterfaceFontFamily.entries, key = { _, family -> "font-family:${family.name}" }) { index, family ->
+                val chosen = selection.installedFamily == null && selection.family == family
+                TelevisionSettingsRow(
+                    title = family.title(),
+                    subtitle = family.subtitle(),
+                    value = if (chosen) "✓" else null,
+                    selected = chosen,
+                    colors = colors,
+                    onClick = { actions.onInterfaceSettingsChanged(settings.withBundledFontFamily(family)) },
+                    modifier = if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier,
+                )
+            }
+            televisionFontSizeChoices(
+                key = "general-font-size",
+                title = { stringResource(Res.string.settings_font_size_general_title) },
+                value = settings.generalFontSize,
+                colors = colors,
+            ) { actions.onInterfaceSettingsChanged(settings.copy(generalFontSize = it).normalized()) }
+            televisionFontSizeChoices(
+                key = "now-playing-font-size",
+                title = { stringResource(Res.string.settings_font_size_now_playing_title) },
+                value = settings.nowPlayingFontSize,
+                colors = colors,
+            ) { actions.onInterfaceSettingsChanged(settings.copy(nowPlayingFontSize = it).normalized()) }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.televisionFontSizeChoices(
+    key: String,
+    title: @Composable () -> String,
+    value: InterfaceFontSize,
+    colors: NaviampColors,
+    onSelected: (InterfaceFontSize) -> Unit,
+) {
+    item(key = "$key-title") {
+        Text(
+            title(),
+            color = colors.primaryText,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
+        )
+    }
+    items(InterfaceFontSize.Steps, key = { "$key:${it.percent}" }) { size ->
+        val chosen = size == value.normalized()
+        TelevisionSettingsRow(
+            title = size.optionLabel(),
+            value = if (chosen) "✓" else null,
+            selected = chosen,
+            colors = colors,
+            onClick = { onSelected(size) },
+        )
+    }
+}

@@ -38,19 +38,21 @@ class StorageProviderIdentityMigrationStoreTest {
         try {
             val source = catalog.mediaSources.upsertProviderMediaSource(
                 ProviderMediaSourceConnection("Server", "https://example.test", "user", "token", "salt", "native"),
-                cacheNamespace = "navidrome:test",
+                cacheNamespace = "navidrome:https://example.test:user:folders=1",
                 providerId = "navidrome",
             )
             val oldTrack = "old-track"
             val oldArtist = "old-artist"
             val oldAlbum = "old-album"
             val oldCover = "old-cover"
+            val oldDiscCover = "old-disc-cover"
             val oldPlaylist = "old-playlist"
             val migrated = mapOf(
                 oldTrack to "new-track",
                 oldArtist to "new-artist",
                 oldAlbum to "new-album",
                 oldCover to "new-cover",
+                oldDiscCover to "new-disc-cover",
                 oldPlaylist to "new-playlist",
             )
             val transform: (String) -> String = { migrated[it] ?: it }
@@ -61,9 +63,9 @@ class StorageProviderIdentityMigrationStoreTest {
             queries.upsertDownloadedAudio(
                 source.id, oldTrack, "original", "/owned/download.flac", 20L, "audio/flac", "Track",
                 oldArtist, "Artist", oldAlbum, "Album", null, null, 120L, oldCover, "flac", null, "audio/flac",
-                null, null, null, null, 1L,
+                null, null, null, null, 1L, null, null, null, oldDiscCover,
             )
-            queries.upsertKeepDownloadedPolicy(source.id, "playlist", oldPlaylist, "Playlist", 0L, 1L)
+            queries.upsertKeepDownloadedPolicy(source.id, "playlist", oldPlaylist, "Playlist", 0L, "FullCatalog", 1L)
             queries.insertKeepDownloadedCollectionTrack(source.id, "playlist", oldPlaylist, oldTrack)
             queries.insertManagedKeepDownloadedTrack(source.id, oldTrack)
             queries.upsertCachedAudioWaveform(source.id, oldTrack, "original", "/owned/cache.flac", 1L, "[0.5]", 3L, 1L, 1L)
@@ -77,6 +79,7 @@ class StorageProviderIdentityMigrationStoreTest {
                 id = TrackId(oldTrack), title = "Track", artistId = ArtistId(oldArtist), artistName = "Artist",
                 albumId = app.naviamp.domain.AlbumId(oldAlbum), albumTitle = "Album", durationSeconds = 120,
                 coverArtId = oldCover, audioInfo = null, replayGain = null,
+                discCoverArtId = oldDiscCover,
                 artistCredits = listOf(ArtistCredit(ArtistId(oldArtist), "Artist")),
             )
             val albumTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, oldAlbum)
@@ -106,18 +109,30 @@ class StorageProviderIdentityMigrationStoreTest {
             queries.replaceAlbumCatalogSnapshot(source.id, "all", "[{\"id\":\"$oldAlbum\"}]", 2L)
             queries.upsertPlaybackHistory(
                 source.id, oldTrack, "Track", oldArtist, "Artist", oldAlbum, "Album", null, null, 120L, oldCover,
-                "flac", null, "audio/flac", null, null, null, null, 1L,
+                "flac", null, "audio/flac", null, null, null, null, 1L, null, null, null, oldDiscCover,
             )
             queries.insertPendingProviderAction(source.id, "favorite-track", oldTrack, 1L, null, 1L)
-            queries.upsertResponse("key", "navidrome", "track", oldTrack, "{}", 1L, 1L)
+            val namespace = source.cacheNamespace
+            queries.upsertResponse("$namespace:playlists-v2:50", namespace, "playlists-v2", "50", "[{\"id\":\"$oldPlaylist\"}]", 1L, 1L)
+            queries.upsertResponse("$namespace:playlistTracks:$oldPlaylist", namespace, "playlistTracks", oldPlaylist, "[]", 1L, 1L)
+            queries.upsertResponse("legacy", "navidrome", "track", oldTrack, "{}", 1L, 1L)
+            val otherNamespaces = listOf(
+                "navidrome:https://example.test:other-user:folders=1",
+                "navidrome:https://example.test:user:folders=2",
+                "navidrome:https://other.test:user:folders=1",
+                "jellyfin:https://example.test:user",
+            )
+            otherNamespaces.forEach { other ->
+                queries.upsertResponse("$other:playlists-v2:50", other, "playlists-v2", "50", "[]", 1L, 1L)
+            }
             queries.upsertImage("https://example.test/art/$oldCover", byteArrayOf(1), 1L, 1L, 1L)
 
             val probeState = ProviderIdentityProbeState(1L, "0.63.2 (old-build)")
             catalog.mediaSources.recordProviderIdentityProbeState(source.id, probeState)
             assertEquals(probeState, catalog.mediaSources.providerIdentityProbeState(source.id))
-            queries.markProviderIdentityVersion(1L, source.id)
+            queries.markProviderIdentityVersion(2L, source.id)
 
-            val result = catalog.mediaSources.migrateProviderIdentities(source.id, "navidrome", 2L, transform)
+            val result = catalog.mediaSources.migrateProviderIdentities(source.id, "navidrome", 3L, transform)
 
             assertTrue(result.migrated)
             assertTrue(result.transformedReferences > 0)
@@ -129,11 +144,13 @@ class StorageProviderIdentityMigrationStoreTest {
             assertEquals("new-artist", download.artist_id)
             assertEquals("new-album", download.album_id)
             assertEquals("new-cover", download.cover_art_id)
+            assertEquals("new-disc-cover", download.disc_cover_art_id)
             assertEquals(listOf("new-track"), queries.selectKeepDownloadedTrackIds(source.id, "playlist", "new-playlist").executeAsList())
             assertEquals(listOf("new-track"), queries.selectManagedKeepDownloadedTrackIds(source.id).executeAsList())
             val playbackSession = catalog.playbackSessions.loadPlaybackSession(source.id)
             assertEquals("new-track", playbackSession?.tracks?.single()?.id)
             assertEquals("new-artist", playbackSession?.tracks?.single()?.artistId)
+            assertEquals("new-disc-cover", playbackSession?.tracks?.single()?.discCoverArtId)
             assertEquals("new-album", playbackSession?.queueGroups?.single()?.target?.id)
             assertEquals("Album:new-album:after:0", playbackSession?.queueGroups?.single()?.id)
             assertEquals("new-playlist", playbackSession?.internetRadioStation?.id)
@@ -141,13 +158,23 @@ class StorageProviderIdentityMigrationStoreTest {
             assertEquals("Gapless", queries.selectPlaybackProfile(source.id, "Album", "new-album").executeAsOne().transition_mode)
             assertNull(queries.selectAlbumCatalogSnapshot(source.id, "all").executeAsOneOrNull())
             assertEquals("new-track", queries.selectPlaybackHistory(source.id, 1L).executeAsOne().remote_track_id)
+            assertEquals("new-disc-cover", queries.selectPlaybackHistory(source.id, 1L).executeAsOne().disc_cover_art_id)
             assertEquals("new-track", queries.selectPendingProviderActions(source.id, 1L).executeAsOne().entity_id)
-            assertEquals(0L, queries.responseCacheCount().executeAsOne())
+            assertNull(queries.selectResponse("$namespace:playlists-v2:50").executeAsOneOrNull())
+            assertNull(queries.selectResponse("$namespace:playlistTracks:$oldPlaylist").executeAsOneOrNull())
+            assertNull(queries.selectResponse("legacy").executeAsOneOrNull())
+            otherNamespaces.forEach { other ->
+                assertEquals("[]", queries.selectResponse("$other:playlists-v2:50").executeAsOne().payload)
+            }
+            assertEquals(otherNamespaces.size.toLong(), queries.responseCacheCount().executeAsOne())
+            assertEquals(3L, catalog.mediaSources.providerIdentityVersion(source.id))
             assertEquals(0L, queries.imageCacheCount().executeAsOne())
             assertNull(catalog.mediaSources.mediaSource(source.id)?.lastLibraryScanSignature)
             assertNull(catalog.mediaSources.providerIdentityProbeState(source.id))
 
-            assertFalse(catalog.mediaSources.migrateProviderIdentities(source.id, "navidrome", 2L, transform).migrated)
+            queries.upsertResponse("$namespace:playlists-v2:50", namespace, "playlists-v2", "50", "[]", 2L, 2L)
+            assertFalse(catalog.mediaSources.migrateProviderIdentities(source.id, "navidrome", 3L, transform).migrated)
+            assertEquals("[]", queries.selectResponse("$namespace:playlists-v2:50").executeAsOne().payload)
         } finally {
             driver.close()
         }
@@ -178,7 +205,7 @@ class StorageProviderIdentityMigrationStoreTest {
                 queries.upsertDownloadedAudio(
                     source.id, id, "transcoded:opus:128", path, 20L, "audio/ogg", "Track",
                     null, "Artist", null, "Album", null, null, 120L, cover, "opus", 128L, "audio/ogg",
-                    null, null, null, null, downloadedAt,
+                    null, null, null, null, downloadedAt, null, null, null, null,
                 )
             }
             download("old-track", "/owned/old.ogg", "old-cover", 1L)

@@ -12,6 +12,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class NavibeatHomeCardMapperTest {
+    @Test fun mixBuildersCarryTheirGeneratedArtworkInHomeAndCollectionGrids() {
+        val section = HomeContent().toSharedHomeUi(coverArtUrl = { null }).collectionSections
+            .single { it.id == app.naviamp.domain.settings.HomeSectionIds.MixBuilders }
+        assertEquals(listOf("artist", "album", "genre"), section.items.map { it.artworkKey })
+        section.items.forEach { assertEquals(SharedHomeCollectionArtwork.MixBuilderGenerated, it.artwork) }
+    }
+
     @Test
     fun favoriteArtistsBecomeASortedTranslatableHomeSection() {
         val home = HomeContent(
@@ -28,6 +35,41 @@ class NavibeatHomeCardMapperTest {
         assertEquals(SharedHomeCollectionTitleResource.FavoriteArtists, section.titleResource)
         assertEquals(listOf("alpha", "Zulu"), section.items.map { it.mediaItem.title })
         assertEquals(listOf(SharedHomeCollectionItemAction.OpenArtist, SharedHomeCollectionItemAction.OpenArtist), section.items.map { it.action })
+    }
+
+    @Test
+    fun mixesForYouTilesStartAnAlbumSeededMixInsteadOfPlayingTheAlbum() {
+        val home = HomeContent(
+            mixAlbums = listOf(app.naviamp.domain.Album(app.naviamp.domain.AlbumId("single"), "Single", "Seed Artist", null, null)),
+        )
+
+        val item = home.toSharedHomeUi(coverArtUrl = { null })
+            .collectionSections
+            .single { it.id == SharedHomeCollectionSectionIds.MixesForYou }
+            .items
+            .single()
+
+        assertEquals(SharedHomeCollectionItemAction.PlayAlbumMix, item.action)
+        assertEquals(SharedMediaItemKind.Album, item.mediaKind)
+        assertEquals("single", item.mediaItem.id)
+    }
+
+    @Test
+    fun mixTileDispatchRequestsTheSharedAlbumMixCommandForEveryHost() {
+        val requests = mutableListOf<NaviampMediaItemActionRequest>()
+        val item = SharedHomeCollectionItemUi(
+            mediaItem = SharedMediaItemUi("single", "Single", "Seed Artist"),
+            mediaKind = SharedMediaItemKind.Album,
+            action = SharedHomeCollectionItemAction.PlayAlbumMix,
+        )
+
+        dispatchHomeCollectionItem(
+            item,
+            NaviampHomeActions({}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }),
+            NaviampMediaActions(onTrackAction = {}, onMediaItemAction = { requests += it }),
+        )
+
+        assertEquals(listOf(NaviampMediaItemActionRequest(item.mediaItem, NaviampMediaItemCommand.PlayAlbumMix)), requests)
     }
 
     @Test
@@ -68,7 +110,7 @@ class NavibeatHomeCardMapperTest {
             .single { it.id == "stations" }
             .items
 
-        assertEquals(listOf("library", "random-album"), stations.map { it.artworkKey })
+        assertEquals(listOf("something-new", "library", "random-album"), stations.map { it.artworkKey })
         stations.forEach { station ->
             assertEquals(SharedHomeCollectionArtwork.StationGenerated, station.artwork)
             assertEquals(SharedHomeCollectionItemAction.SelectStation, station.action)

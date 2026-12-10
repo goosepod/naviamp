@@ -10,8 +10,58 @@ import app.naviamp.domain.queue.RepeatMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 class NaviampLivePlaybackControllerTest {
+    @Test
+    fun concurrentNativeProgressAndSeekCallbacksPreserveEverySeekGeneration() = runBlocking {
+        val controller = NaviampLivePlaybackController()
+        coroutineScope {
+            repeat(4) {
+                launch(Dispatchers.Default) {
+                    repeat(2_000) {
+                        controller.applySeekPlan(PlaybackProgress(5.0, 180.0), 5.0, 1000L)
+                    }
+                }
+            }
+            launch(Dispatchers.Default) {
+                repeat(8_000) { controller.updateProgress(PlaybackProgress(6.0, 180.0)) }
+                controller.updatePlaybackState(PlaybackState.Playing)
+            }
+        }
+        assertEquals(8_000L, controller.state.value.progress.seekGeneration)
+        assertEquals(PlaybackState.Playing, controller.state.value.playbackState)
+        assertEquals(controller.state.value.progress, controller.progress.value)
+    }
+
+    @Test
+    fun reentrantNativeCallbacksNotifyObserversInStateOrder() {
+        val controller = NaviampLivePlaybackController()
+        val observed = mutableListOf<PlaybackState>()
+        controller.observe {
+            if (it.playbackState == PlaybackState.Loading) controller.updatePlaybackState(PlaybackState.Playing)
+        }
+        controller.observe { observed += it.playbackState }
+        controller.updatePlaybackState(PlaybackState.Loading)
+        assertEquals(listOf(PlaybackState.Loading, PlaybackState.Playing), observed)
+        assertEquals(PlaybackState.Playing, controller.state.value.playbackState)
+    }
+
+    @Test
+    fun seeksAdvanceGenerationAndEngineProgressPreservesIt() {
+        val controller = NaviampLivePlaybackController()
+        controller.updateProgress(PlaybackProgress(10.0, 180.0))
+        controller.applySeekPlan(PlaybackProgress(10.5, 180.0), 10.5, 1000L)
+        assertEquals(1L, controller.progress.value.seekGeneration)
+        controller.updateProgress(PlaybackProgress(11.0, 180.0))
+        assertEquals(1L, controller.progress.value.seekGeneration)
+        controller.applySeekPlan(PlaybackProgress(11.5, 180.0), 11.5, 1001L)
+        assertEquals(2L, controller.progress.value.seekGeneration)
+    }
+
     @Test
     fun ordinaryTrackSelectionClearsAStaleInternetRadioStation() {
         val station = InternetRadioStation("station", "Station", "https://radio.example.test")

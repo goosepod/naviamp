@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -13,8 +14,14 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import kotlin.time.TimeMark
 
-/** Shared pixels and motion; hosts only present these declarative layers. Coordinates are pixels. */
+/**
+ * Shared sRGB pixels and motion; hosts only present these declarative layers. Coordinates are pixels
+ * measured from the window content's top-left, including when a native parent changes size.
+ * Native decoding must preserve these pixel values and alpha semantics. Display color matching
+ * belongs to the native presentation boundary, including its choice of premultiplied storage.
+ */
 internal data class NaviampRasterLayer(
     val image: ImageBitmap,
     val origin: Offset = Offset.Zero,
@@ -22,7 +29,14 @@ internal data class NaviampRasterLayer(
     val reveal: Float = 1f,
     val revealMotion: NaviampLayerMotion? = null,
     val clipFromStart: Boolean = false,
+    val revealStarted: TimeMark? = null,
 )
+
+internal fun NaviampRasterLayer.forPresentation(): NaviampRasterLayer {
+    val elapsed = revealStarted?.elapsedNow()?.inWholeMilliseconds ?: return this
+    val motion = revealMotion ?: return this
+    return copy(reveal = motion.valueAt(elapsed), revealMotion = motion.remainingAfter(elapsed), revealStarted = null)
+}
 
 internal interface NaviampRasterPresenter {
     /** True only when native pixels are intrinsically below the host's owned popup windows. */
@@ -33,22 +47,36 @@ internal interface NaviampRasterPresenter {
 }
 
 internal interface NaviampRasterRegion {
+    /** True when native presentation prepares changes that must be committed in a drawing pass. */
+    val requiresDrawSynchronization: Boolean get() = false
     /**
      * Bounds and clipping are in window pixels, including a non-zero window origin.
      * Adapters translate these into their native parent coordinate system and own the layers
      * they mutate; a host-owned parent is only an attachment point.
      */
     fun present(layers: List<NaviampRasterLayer>, bounds: Rect, clip: Rect, cornerRadius: Float): Boolean
-    /** Notify the shared owner when an asynchronous native attachment can replace its fallback. */
+    /**
+     * Reposition the most recently presented layers without changing pixels, size or motion.
+     * The shared owner calls this only when content, sizes and the bounds-to-clip offset are
+     * unchanged. Return false to request a complete [present].
+     */
+    fun move(bounds: Rect, clip: Rect): Boolean = false
+    /**
+     * Notify the shared owner after native attachment commits. This also requests one parent
+     * refresh when attachment changes its presentation, even if [present] already returned true.
+     */
     fun whenReady(callback: () -> Unit) {}
-    /** Commit prepared native changes with the shared content's actual drawing pass. */
+    /** Commit prepared native changes; only drawing-dependent regions defer this to a draw pass. */
     fun synchronizeDraw() {}
+    fun setOpacity(opacity: Float) {}
     fun translationX(layerIndex: Int): Float? = null
     fun close()
 }
 
 internal val LocalNaviampRasterPresenter = staticCompositionLocalOf<NaviampRasterPresenter?> { null }
+internal val LocalNaviampRasterOpacity = staticCompositionLocalOf<(() -> Float)?> { null }
 internal val LocalNaviampAnimationVisible = staticCompositionLocalOf { true }
+private val LocalNaviampWindowVisible = staticCompositionLocalOf { true }
 
 internal class NaviampRasterPosition {
     var translationX: () -> Float = { 0f }
@@ -57,28 +85,69 @@ internal class NaviampRasterPosition {
 private data class RasterSubmission(
     val layers: List<NaviampRasterLayer>, val bounds: Rect, val clip: Rect, val cornerRadius: Float,
 )
-private class RasterSubmissionState { var latest: RasterSubmission? = null }
+
+/** True when [next] only translates this submission, so presented pixels and motion still apply. */
+private fun RasterSubmission.isTranslatedTo(next: RasterSubmission): Boolean =
+    layers == next.layers && cornerRadius == next.cornerRadius &&
+        bounds.size == next.bounds.size && clip.size == next.clip.size &&
+        next.bounds.topLeft - bounds.topLeft == next.clip.topLeft - clip.topLeft
+private class RasterSubmissionState {
+    var latest: RasterSubmission? = null
+    var fallbackRevealOffsets = emptyList<Long>()
+}
+private class RasterContentState { var layers: List<NaviampRasterLayer> = emptyList() }
+
+/** Read changing shared values without subscribing the surrounding composition to them. */
+internal class NaviampRasterContent<T>(val value: () -> T, val render: (T) -> List<NaviampRasterLayer>)
 
 /** Compose retains all input/semantics. Presentation effects never install an input surface. */
 @Composable
 internal fun NaviampAnimatedRaster(layers: List<NaviampRasterLayer>, modifier: Modifier, cornerRadius: Float = 0f, position: NaviampRasterPosition? = null) {
+    val content = remember(layers) { NaviampRasterContent({ layers }, { it }) }
+    NaviampAnimatedRaster(content, modifier, cornerRadius, position)
+}
+
+@Composable
+internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifier: Modifier, cornerRadius: Float = 0f, position: NaviampRasterPosition? = null) {
     val visible = LocalNaviampAnimationVisible.current
+    val windowVisible = LocalNaviampWindowVisible.current
     val presenter = LocalNaviampRasterPresenter.current.takeIf { visible }
     val region = remember(presenter) { presenter?.create() }
+    val opacity by rememberUpdatedState(LocalNaviampRasterOpacity.current)
+    LaunchedEffect(region) {
+        if (region != null) snapshotFlow { opacity?.invoke() ?: 1f }.collect(region::setOpacity)
+    }
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var clip by remember { mutableStateOf(Rect.Zero) }
     var presented by remember(region) { mutableStateOf(false) }
-    var elapsed by remember(layers) { mutableLongStateOf(0L) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    // Pixels belong to the shared component, so changing its native binding must not discard
+    // the content needed by the very first fallback frame (for example when opening a popup).
+    val rasterContent = remember { RasterContentState() }
     val submission = remember(region) { RasterSubmissionState() }
     var readyRevision by remember(region) { mutableIntStateOf(0) }
+    var drawRevision by remember(region) { mutableIntStateOf(0) }
+    var fallbackRevision by remember(region) { mutableIntStateOf(0) }
+    val currentContent by rememberUpdatedState(content)
     SideEffect { position?.translationX = {
-        if (presented) region?.translationX(0) ?: 0f else layers.firstOrNull()?.translation?.valueAt(elapsed) ?: 0f
+        if (presented) region?.translationX(0) ?: 0f else rasterContent.layers.firstOrNull()?.translation?.valueAt(elapsed) ?: 0f
     } }
     val submit by rememberUpdatedState {
-        val next = RasterSubmission(layers, bounds, clip, cornerRadius)
-        if (submission.latest != next) {
+        val next = RasterSubmission(rasterContent.layers, bounds, clip, cornerRadius)
+        val previous = submission.latest
+        if (previous != next) {
             submission.latest = next
-            presented = region?.present(layers, bounds, clip, cornerRadius) == true
+            // Moving unchanged pixels (for example a TV pixel shift) must not re-decode them or
+            // restart native motion.
+            val moved = presented && previous?.isTranslatedTo(next) == true && region?.move(bounds, clip) == true
+            if (!moved) presented = region?.present(rasterContent.layers.map { it.forPresentation() }, bounds, clip, cornerRadius) == true
+            if (region?.requiresDrawSynchronization == true) drawRevision++
+            else region?.synchronizeDraw()
+            if (!presented) {
+                elapsed = 0L
+                submission.fallbackRevealOffsets = rasterContent.layers.map { it.revealStarted?.elapsedNow()?.inWholeMilliseconds ?: 0L }
+                fallbackRevision++
+            }
         }
     }
     DisposableEffect(region) {
@@ -86,7 +155,15 @@ internal fun NaviampAnimatedRaster(layers: List<NaviampRasterLayer>, modifier: M
         onDispose { region?.close() }
     }
     SideEffect { submit() }
-    Box(modifier.onGloballyPositioned {
+    LaunchedEffect(Unit) {
+        snapshotFlow { currentContent.let { it to it.value() } }.collect { (source, value) ->
+            // Rasterization happens outside snapshotFlow's read-only snapshot. Native updates
+            // do not change composition/drawing state unless a fallback or deferred commit needs it.
+            rasterContent.layers = source.render(value)
+            submit()
+        }
+    }
+    val presentationModifier = remember(region) { Modifier.onGloballyPositioned {
         bounds = Rect(it.positionInWindow(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))
         clip = it.boundsInWindow()
         // Layout must reach the presenter before this frame is drawn, not via a later coroutine.
@@ -94,27 +171,41 @@ internal fun NaviampAnimatedRaster(layers: List<NaviampRasterLayer>, modifier: M
     }.drawWithContent {
         // A native surface may become ready without changing pixels or layout.
         readyRevision
-        submit()
-        region?.synchronizeDraw()
+        drawRevision
+        // An immediate native update needs no parent repaint. Keep the callback stable and
+        // avoid observing its changing submission closure as drawing state. Deferred native
+        // backends explicitly request the drawing pass needed to commit their changes.
+        Snapshot.withoutReadObservation {
+            submit()
+            region?.synchronizeDraw()
+        }
         drawContent()
-    }) {
+    } }
+    Box(modifier.then(presentationModifier)) {
         if (region != null) presenter?.Content(region)
-        if (!presented) {
-            LaunchedEffect(layers, visible, clip.isEmpty) {
+        if (!presented && windowVisible) {
+            LaunchedEffect(fallbackRevision, visible, clip.isEmpty) {
                 if (!visible || clip.isEmpty) return@LaunchedEffect
-                val motions = layers.flatMap { listOfNotNull(it.translation, it.revealMotion) }
+                val motions = rasterContent.layers.flatMap { listOfNotNull(it.translation, it.revealMotion) }
                 if (motions.isEmpty()) return@LaunchedEffect
                 val start = withFrameNanos { it }
                 do {
                     elapsed = withFrameNanos { (it - start) / 1_000_000L }
-                } while (motions.any { it.repeat || elapsed < it.durationMillis })
+                } while (rasterContent.layers.withIndex().any { (index, layer) ->
+                    layer.translation?.let { it.repeat || elapsed < it.durationMillis } == true ||
+                        layer.revealMotion?.let {
+                            it.repeat || elapsed + submission.fallbackRevealOffsets.getOrElse(index) { 0L } < it.durationMillis
+                        } == true
+                })
             }
             Canvas(Modifier.fillMaxSize()) {
-                layers.forEach { layer ->
-                    val fraction = layer.revealMotion?.valueAt(elapsed) ?: layer.reveal
+                fallbackRevision
+                val frameElapsed = elapsed
+                rasterContent.layers.forEachIndexed { index, layer ->
+                    val fraction = layer.revealMotion?.valueAt(frameElapsed + submission.fallbackRevealOffsets.getOrElse(index) { 0L }) ?: layer.reveal
                     clipRect(left = if (layer.clipFromStart) size.width * fraction else 0f,
                         right = if (layer.clipFromStart) size.width else size.width * fraction) {
-                        drawImage(layer.image, topLeft = layer.origin + Offset(layer.translation?.valueAt(elapsed) ?: 0f, 0f))
+                        drawImage(layer.image, topLeft = layer.origin + Offset(layer.translation?.valueAt(frameElapsed) ?: 0f, 0f))
                     }
                 }
             }
@@ -127,13 +218,22 @@ internal fun NaviampAnimatedRaster(layers: List<NaviampRasterLayer>, modifier: M
 internal fun NaviampRasterEnvironment(
     presenter: NaviampRasterPresenter?, windowVisible: Boolean, overlayVisible: Boolean,
     content: @Composable () -> Unit,
+) = NaviampRasterEnvironment(presenter, windowVisible, overlayVisible, false, content)
+
+@Composable
+internal fun NaviampRasterEnvironment(
+    presenter: NaviampRasterPresenter?, windowVisible: Boolean, overlayVisible: Boolean,
+    popupsInOwnedWindows: Boolean,
+    content: @Composable () -> Unit,
 ) {
     val popups = remember { NaviampPopupRegistry() }
     CompositionLocalProvider(
         LocalNaviampPopupRegistry provides popups,
-        // Draw into Compose while a popup is open so its clipping, scrim, and input share one
-        // coordinate space. Motion continues through the existing shared raster fallback.
-        LocalNaviampRasterPresenter provides presenter.takeUnless { popups.visible },
+        LocalNaviampWindowVisible provides windowVisible,
+        LocalNaviampOwnedPopupWindows provides popupsInOwnedWindows,
+        // Same-canvas overlays require the shared fallback. Owned popup windows intrinsically
+        // stack above native pixels and draw their own scrim, so the original scene can continue.
+        LocalNaviampRasterPresenter provides presenter.takeUnless { popups.visible && !popupsInOwnedWindows },
         LocalNaviampAnimationVisible provides (windowVisible && (!overlayVisible || presenter?.contentBelowOwnedWindows == true)),
         content = content,
     )

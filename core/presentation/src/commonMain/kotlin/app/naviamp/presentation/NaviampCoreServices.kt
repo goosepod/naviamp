@@ -6,6 +6,7 @@ import app.naviamp.app.NaviampProviderActionController
 import app.naviamp.app.NaviampCastHttpServerEffect
 import app.naviamp.app.NaviampCastSecureTokenSource
 import app.naviamp.app.NaviampCastSessionEffect
+import app.naviamp.app.NaviampCastDiscoveryEffect
 import app.naviamp.domain.albummix.AlbumMixBuilderService
 import app.naviamp.domain.artistmix.ArtistMixBuilderService
 import app.naviamp.domain.cache.ProviderResponseService
@@ -15,6 +16,14 @@ import app.naviamp.domain.home.HomeLibraryRepository
 import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
 import app.naviamp.domain.playback.PlaybackProfileRepository
 import app.naviamp.domain.settings.RecentRadioStream
+import app.naviamp.ui.offlinePlaylistActionUnavailableMessage
+import app.naviamp.ui.offlinePlaylistNothingPlayableMessage
+import app.naviamp.ui.offlinePlaylistTrackNotDownloadedMessage
+import app.naviamp.ui.playlistAlreadyDownloadedMessage
+import app.naviamp.ui.playlistDownloadFailedMessage
+import app.naviamp.ui.playlistDownloadMobileDataMessage
+import app.naviamp.ui.playlistDownloadStorageLimitMessage
+import app.naviamp.ui.downloadStorageLimitReachedMessage
 
 /** Provider-backed product inputs that do not depend on an operating-system API. */
 data class NaviampCoreContentServices(
@@ -22,7 +31,7 @@ data class NaviampCoreContentServices(
     val homeDate: NaviampCoreHomeDateSource,
     val homeSupplement: NaviampCoreHomeSupplementSource,
     val playlistSupplement: NaviampCorePlaylistBrowseSupplementSource,
-    val artistDiscovery: NaviampCoreArtistDiscoveryServices,
+    val artistDiscovery: NaviampCoreArtistDiscoveryFactory,
     val providerResponses: ProviderResponseService? = null,
     val homeLibrary: HomeLibraryRepository? = null,
     val sonicHomeDiscovery: NaviampCoreSonicHomeDiscoverySource? = null,
@@ -30,10 +39,39 @@ data class NaviampCoreContentServices(
     val libraryGenreRefresh: NaviampCoreLibraryGenreRefreshPort = NaviampCoreLibraryGenreRefreshPort { },
     val libraryIndex: LocalLibraryIndexRepository? = null,
     val albumIndex: AlbumLibraryIndex? = null,
+    val artwork: NaviampCoreArtworkServices? = null,
+    val discoveryAcquisitions: app.naviamp.domain.provider.DiscoveryAcquisitionRepository = app.naviamp.domain.provider.MemoryDiscoveryAcquisitionRepository(),
 )
 
 fun interface NaviampCoreLibraryGenreRefreshPort {
     suspend fun refresh()
+}
+
+/**
+ * The provider source every runtime feature uses: the session's provider behind the offline guard,
+ * which queues actions and keeps discovery off the network while the shell is offline.
+ */
+fun naviampCoreRuntimeProviderSource(
+    services: NaviampCoreServices,
+    sourceId: () -> String?,
+    offline: () -> Boolean,
+): NaviampCoreMediaProviderSource = NaviampCoreMediaProviderSource {
+    services.content.providerSource.current()?.let { provider ->
+        services.providerActions.offlineCapable(provider = provider, sourceId = sourceId(), offline = offline)
+    }
+}
+
+/**
+ * Builds artist discovery from the provider source Core gives it: the runtime's offline-aware
+ * source, so discovery never reaches the server while the shell is offline.
+ */
+fun interface NaviampCoreArtistDiscoveryFactory {
+    fun create(providerSource: NaviampCoreMediaProviderSource): NaviampCoreArtistDiscoveryServices
+}
+
+/** Builds the standard mix services from the runtime's offline-aware provider source. */
+fun interface NaviampCoreMixServicesFactory {
+    fun create(providerSource: NaviampCoreMediaProviderSource): NaviampCoreMixServices
 }
 
 /** Common services used to construct the three standard mix feature controllers. */
@@ -47,9 +85,42 @@ data class NaviampCoreMixServices(
 data class NaviampCorePlaylistServices(
     val history: NaviampCorePlaylistHistoryPort,
     val preview: NaviampCoreSmartPlaylistPreviewPort = NaviampCoreSmartPlaylistPreviewPort {
-        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = "Preview is unavailable.")
+        app.naviamp.domain.smartplaylist.SmartPlaylistPreview(message = app.naviamp.ui.smartPlaylistPreviewUnavailableMessage())
     },
+    val messages: NaviampCorePlaylistMessages = NaviampCorePlaylistMessages(),
 )
+
+/** Translated playlist notices. Replaceable because resource loading needs a platform runtime in host tests. */
+data class NaviampCorePlaylistMessages(
+    val offlineActionUnavailable: suspend () -> String = ::offlinePlaylistActionUnavailableMessage,
+    val offlineNothingPlayable: suspend () -> String = ::offlinePlaylistNothingPlayableMessage,
+    val trackNotDownloaded: suspend () -> String = ::offlinePlaylistTrackNotDownloadedMessage,
+    val downloadFailed: suspend (String, NaviampCoreDownloadFailure) -> String = { name, reason ->
+        when (reason) {
+            NaviampCoreDownloadFailure.StorageLimit -> playlistDownloadStorageLimitMessage(name)
+            NaviampCoreDownloadFailure.MobileDataDisabled -> playlistDownloadMobileDataMessage(name)
+            NaviampCoreDownloadFailure.Other -> playlistDownloadFailedMessage(name)
+        }
+    },
+    val alreadyDownloaded: suspend (String) -> String = ::playlistAlreadyDownloadedMessage,
+    val storageLimitReached: suspend (String, Int, Int) -> String = ::downloadStorageLimitReachedMessage,
+)
+
+/**
+ * The notice a finished download of [name] leaves on the page it started from, or null when it ended
+ * without one. A save the storage limit stopped part way says how many tracks were saved.
+ */
+suspend fun NaviampCorePlaylistMessages.downloadResult(name: String, outcome: NaviampCoreDownloadOutcome): String? =
+    when (outcome) {
+        is NaviampCoreDownloadOutcome.Failed ->
+            if (outcome.reason == NaviampCoreDownloadFailure.StorageLimit && outcome.savedCount > 0) {
+                storageLimitReached(name, outcome.savedCount, outcome.totalCount)
+            } else {
+                downloadFailed(name, outcome.reason)
+            }
+        NaviampCoreDownloadOutcome.AlreadyDownloaded -> alreadyDownloaded(name)
+        NaviampCoreDownloadOutcome.Completed, NaviampCoreDownloadOutcome.Cancelled -> null
+    }
 
 /** Filesystem/network effects required by the Core-owned Downloads feature. */
 data class NaviampCoreDownloadServices(
@@ -57,6 +128,8 @@ data class NaviampCoreDownloadServices(
     val transfer: NaviampCoreDownloadTransferPort,
     val keepDownloaded: NaviampCoreKeepDownloadedPort,
     val network: NaviampCoreMobileNetworkPort,
+    val offlinePlaylists: app.naviamp.domain.cache.OfflinePlaylistRepository =
+        app.naviamp.domain.cache.EmptyOfflinePlaylistRepository,
 )
 
 /** Native audio and sidecar effects behind the shared playback product. */
@@ -67,6 +140,14 @@ data class NaviampCorePlaybackServices(
     val visualizerSettings: NaviampCoreVisualizerSettingsPort,
     val sessions: NaviampPlaybackSessionController,
     val profiles: PlaybackProfileRepository = EmptyPlaybackProfileRepository,
+    /**
+     * The host's network fact, shared by prefetch and connection recovery; absent when the host
+     * cannot observe one (Desktop). Every host already supplies it to the playback catalog.
+     */
+    val networkMetering: app.naviamp.domain.network.NetworkMeteringSource? = null,
+    val samples: NaviampCoreSamplePlaybackPort = UnavailableNaviampSamplePlayback,
+    /** The native engine's sleep-timer fade, applied after user volume and ReplayGain. */
+    val outputFade: (Float) -> Unit = {},
 )
 
 /** Settings stores and maintenance mechanisms; Core owns their ordering and presentation. */
@@ -75,6 +156,7 @@ data class NaviampCoreSettingsServices(
     val cacheSettings: NaviampCoreCacheSettingsPort,
     val maintenance: NaviampCoreMaintenancePort,
     val sync: NaviampCoreSettingsSyncServices,
+    val diagnostics: NaviampCoreDiagnosticLogServices = NaviampCoreDiagnosticLogServices(),
 )
 
 /** Live-radio playback and recent-station persistence effects. */
@@ -86,10 +168,21 @@ data class NaviampCoreRadioServices(
 
 /** Native Cast SDK, LAN socket, secure randomness, and route picker effects. */
 data class NaviampCoreCastServices(
-    val session: NaviampCastSessionEffect,
+    val mediaStore: app.naviamp.app.NaviampCastMediaStore,
+    val session: NaviampCastSessionEffect? = null,
     val server: NaviampCastHttpServerEffect,
     val tokens: NaviampCastSecureTokenSource,
-    val showRoutePicker: () -> Unit,
+    val showRoutePicker: (() -> Unit)? = null,
+    val discovery: NaviampCastDiscoveryEffect? = null,
+    val channel: NaviampCoreCastChannelServices? = null,
+) {
+    init { require((session == null) != (channel == null)) }
+}
+
+/** Native boundaries for the portable Cast channel sender; Core constructs its complete owner. */
+data class NaviampCoreCastChannelServices(
+    val transport: app.naviamp.app.NaviampCastTransportFactory,
+    val crypto: app.naviamp.app.NaviampCastCryptoEffect,
 )
 
 /** Portable persistence effects for Core-owned generated-radio recency policy. */
@@ -111,7 +204,7 @@ data class NaviampCoreServices(
     val downloads: NaviampCoreDownloadServices,
     val playlists: NaviampCorePlaylistServices,
     val radio: NaviampCoreRadioServices,
-    val mixes: NaviampCoreMixServices,
+    val mixes: NaviampCoreMixServicesFactory,
     val playback: NaviampCorePlaybackServices,
     val providerActions: NaviampProviderActionController,
     val clockEpochMillis: () -> Long,
@@ -119,4 +212,11 @@ data class NaviampCoreServices(
     val diagnostics: NaviampCoreDiagnosticsPort = emptyNaviampCoreDiagnosticsPort(),
     val connect: NaviampCoreConnectServices? = null,
     val cast: NaviampCoreCastServices? = null,
+    val certificateFiles: NaviampCoreCertificateFilePort? = null,
+)
+
+/** Shared authenticated artwork/cache dependencies; native hosts only supply initialized effects. */
+data class NaviampCoreArtworkServices(
+    val cache: app.naviamp.domain.cache.ImageCacheRepository,
+    val http: app.naviamp.domain.network.SharedHttpClient,
 )

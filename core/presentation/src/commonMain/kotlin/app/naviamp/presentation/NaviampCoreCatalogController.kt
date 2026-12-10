@@ -1,8 +1,11 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.diagnostics.NaviampLog as catalogLog
+import app.naviamp.domain.diagnostics.NaviampLogField as Field
 import app.naviamp.domain.Album
 import app.naviamp.domain.library.AlbumLibraryIndex
 import app.naviamp.domain.library.orderAlbumCatalog
+import app.naviamp.domain.library.syncLibraryIndexAndMarkScanChecked
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.domain.provider.MediaPageRequest
@@ -10,7 +13,8 @@ import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.MaximumMediaPageSize
-import app.naviamp.domain.provider.SearchDisconnectedStatus
+import app.naviamp.domain.provider.SearchStatus
+import app.naviamp.ui.NaviampLibraryStatus
 import app.naviamp.domain.provider.normalizedSearchQuery
 import app.naviamp.domain.provider.searchResultsUpdate
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
@@ -24,6 +28,8 @@ import app.naviamp.ui.toSharedMediaItemUi
 import app.naviamp.ui.toSharedSearchResultsUi
 import app.naviamp.ui.toSharedTrackRowUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Owns Search and Library state, provider transactions, paging, and stale-result rejection. */
 class NaviampCoreCatalogController(
@@ -41,19 +47,32 @@ class NaviampCoreCatalogController(
         updateLibraryCatalog(NaviampLibraryView.Albums) { it.copy(albumSortOrder = order) }
     }
 
+    private val fullIndexRefreshMutex = Mutex()
     private var searchGeneration = 0L
+    private data class LibraryBrowseSnapshot(
+        val catalog: NaviampLibraryCatalogUi,
+        val nextRequest: MediaPageRequest?,
+        val sourceKey: Pair<String, String>?,
+        val loadedSource: Pair<String, String>?,
+        val media: MediaSearchResults,
+    )
     private data class LibraryLoadState(
         var generation: Long = 0L,
         var nextRequest: MediaPageRequest? = null,
         var loadingGeneration: Long? = null,
         var loadedSource: Pair<String, String>? = null,
         var completeAlbumCatalog: Boolean = false,
+        var completeArtistCatalog: Boolean = false,
+        var browseSnapshot: LibraryBrowseSnapshot? = null,
     )
 
     private val libraryLoads = NaviampLibraryView.entries.associateWith {
         LibraryLoadState(nextRequest = MediaPageRequest(limit = libraryPageSize))
     }
     private var jumpGeneration = 0L
+    private var refreshGeneration = 0L
+    private var addedItemsGeneration = 0L
+    private val explicitRefreshes = mutableMapOf<NaviampLibraryView, Long>()
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
         is NaviampCoreCommand.Search.ChangeQuery -> {
@@ -71,6 +90,12 @@ class NaviampCoreCatalogController(
             NaviampCoreImmediateCommandResult.Deferred
         }
         is NaviampCoreCommand.Library.JumpToLetter -> NaviampCoreImmediateCommandResult.Deferred
+        is NaviampCoreCommand.Library.AcknowledgeAddedItems -> handled {
+            acknowledgeAddedItems(command.view, command.generation)
+        }
+        is NaviampCoreCommand.Library.MarkAddedItemsSeen -> handled {
+            markAddedItemsSeen(command.view, command.ids)
+        }
         is NaviampCoreCommand.Library.ChangeAlbumSortOrder -> handled {
             changeAlbumSortOrder(command.order)
         }
@@ -87,16 +112,22 @@ class NaviampCoreCatalogController(
             -> search()
             is NaviampCoreCommand.Library.ChangeView -> {
                 val provider = providerSource.current()
-                if (stateStore.state.value.shell.library.selectedView == command.view &&
-                    (command.view == NaviampLibraryView.Albums && albumIndex != null ||
-                        libraryLoads.getValue(command.view).loadedSource != provider?.let { it.id.value to it.cacheNamespace })) {
-                    refreshLibrary(command.view)
+                val library = stateStore.state.value.shell.library
+                if (library.selectedView == command.view) {
+                    val catalog = library.catalog(command.view)
+                    val loaded = libraryLoads.getValue(command.view).loadedSource ==
+                        provider?.let { it.id.value to it.cacheNamespace }
+                    if (catalog.query.isNotBlank()) {
+                        if (!loaded) searchLibrary(catalog.query)
+                    } else if (!loaded || command.view == NaviampLibraryView.Albums && albumIndex != null) {
+                        refreshLibrary(command.view)
+                    }
                 }
             }
             is NaviampCoreCommand.Library.ChangeQuery -> {
-                if (stateStore.state.value.shell.library.selectedView != NaviampLibraryView.Albums || albumIndex == null) refreshLibrary()
+                searchLibrary(command.query)
             }
-            NaviampCoreCommand.Library.Refresh -> refreshLibrary(forceAlbums = true)
+            NaviampCoreCommand.Library.Refresh -> refreshLibraryExplicitly()
             NaviampCoreCommand.Library.LoadMore -> loadMoreLibrary()
             is NaviampCoreCommand.Library.JumpToLetter -> jumpToLetter(command.letter)
             is NaviampCoreCommand.Library.ChangeAlbumSortOrder -> Unit
@@ -115,10 +146,10 @@ class NaviampCoreCatalogController(
             return
         }
         if (provider == null) {
-            publishSearch(MediaSearchResults(), SearchDisconnectedStatus, searching = false, provider = null)
+            publishSearch(MediaSearchResults(), SearchStatus.Disconnected, searching = false, provider = null)
             return
         }
-        updateSearchState { it.copy(searching = true, status = "Searching...") }
+        updateSearchState { it.copy(searching = true, status = SearchStatus.Searching) }
         val update = searchResultsUpdate(normalized) { searchQuery, limit ->
             provider.search(searchQuery, limit)
         }
@@ -126,36 +157,114 @@ class NaviampCoreCatalogController(
         publishSearch(update.results, update.status, searching = false, provider = provider)
     }
 
+    private suspend fun refreshLibraryExplicitly() {
+        val view = stateStore.state.value.shell.library.selectedView
+        val provider = providerSource.current()
+        val sourceId = activeLibrarySourceId()
+        val query = stateStore.state.value.shell.library.catalog(view).query
+        val expectedLoadGeneration = libraryLoads.getValue(view).generation + 1
+        val generation = ++refreshGeneration
+        explicitRefreshes[view] = generation
+        refreshLibrary(view, forceRefresh = true)
+        val refreshed = stateStore.state.value.shell.library.catalog(view)
+        if (query.isNotBlank() && refreshed.query == query && !refreshed.searching &&
+            stateStore.state.value.shell.library.selectedView == view &&
+            libraryLoads.getValue(view).generation == expectedLoadGeneration &&
+            !refreshed.syncStatus.isSyncing && refreshed.syncStatus.message == null &&
+            !refreshed.syncStatus.albumIndexFailed && activeLibrarySourceId() == sourceId &&
+            isSameProvider(provider)) {
+            // Explicit refresh replaces the browse snapshot too; clearing must not revive old data.
+            libraryLoads.getValue(view).browseSnapshot = captureBrowseSnapshot(view)
+            searchLibrary(query)
+        }
+        // Publish after the replacement data so keyed lists cannot anchor to an old first item.
+        if (explicitRefreshes[view] == generation && activeLibrarySourceId() == sourceId &&
+            isSameProvider(provider)
+        ) {
+            updateLibraryCatalog(view) { it.copy(refreshGeneration = generation) }
+        }
+    }
+
+    /** Ids shown from a complete catalog; a first load or a paged list cannot tell new from unloaded. */
+    private fun completeBrowseIds(view: NaviampLibraryView, complete: Boolean): Set<String>? =
+        stateStore.state.value.shell.library.catalog(view)
+            .takeIf { complete && it.query.isBlank() && it.items.isNotEmpty() }
+            ?.items?.mapTo(mutableSetOf()) { it.id }
+
+    /**
+     * Automatic syncs report additions too, since they otherwise arrive silently off-screen.
+     * Additions not yet acknowledged stay in the report so a later sync cannot hide them.
+     */
+    private fun publishAddedItems(view: NaviampLibraryView, before: Set<String>?) {
+        if (before == null) return
+        val catalog = stateStore.state.value.shell.library.catalog(view)
+        if (catalog.query.isNotBlank()) return
+        val current = catalog.items.map { it.id }
+        val added = current.filterNot(before::contains)
+        if (added.isEmpty()) return
+        val unseen = catalog.addedItemIds.toSet()
+        val report = current.filter { it in unseen || it !in before }
+        val generation = ++addedItemsGeneration
+        updateLibraryCatalog(view) { it.copy(addedItemIds = report, addedItemsGeneration = generation) }
+    }
+
+    /** A newer report still holds additions the viewer has not seen, so only its own generation clears. */
+    private fun acknowledgeAddedItems(view: NaviampLibraryView, generation: Long) {
+        updateLibraryCatalog(view) {
+            if (it.addedItemsGeneration == generation) it.copy(addedItemIds = emptyList()) else it
+        }
+    }
+
+    /** Additions leave the report as they are seen, so the notice counts only what is still unseen. */
+    private fun markAddedItemsSeen(view: NaviampLibraryView, ids: Set<String>) {
+        updateLibraryCatalog(view) { catalog ->
+            val unseen = catalog.addedItemIds.filterNot(ids::contains)
+            if (unseen.size == catalog.addedItemIds.size) catalog else catalog.copy(addedItemIds = unseen)
+        }
+    }
+
+    /** Decorators are recreated per lookup, so compare the server and library identity. */
+    private fun isSameProvider(provider: MediaProvider?): Boolean =
+        if (provider == null) providerSource.current() == null else providerSource.isCurrent(provider)
+
     private suspend fun refreshLibrary(
         view: NaviampLibraryView = stateStore.state.value.shell.library.selectedView,
-        forceAlbums: Boolean = false,
+        forceRefresh: Boolean = false,
     ) {
         if (view == NaviampLibraryView.Artists && libraryIndex != null &&
-            stateStore.state.value.shell.library.artists.query.isBlank() &&
+            (forceRefresh || stateStore.state.value.shell.library.artists.query.isBlank()) &&
             activeLibrarySourceId() != null && providerSource.current() != null
         ) {
             refreshArtistIndex()
             return
         }
         if (view == NaviampLibraryView.Albums && albumIndex != null) {
-            refreshAlbumIndex(forceAlbums)
+            refreshAlbumIndex(forceRefresh)
             return
         }
         val load = libraryLoads.getValue(view)
         val generation = ++load.generation
         load.loadedSource = null
+        load.completeArtistCatalog = false
         updateLibraryCatalog(view) { it.copy(pendingJump = null) }
         val request = MediaPageRequest(limit = libraryPageSize)
         load.nextRequest = request
-        loadLibraryPage(view, request, replace = true, generation = generation)
+        loadLibraryPage(view, request, replace = true, generation = generation,
+            queryOverride = if (forceRefresh) "" else null)
     }
 
     private suspend fun refreshAlbumIndex(force: Boolean) {
+        if (app.naviamp.domain.diagnostics.NaviampFaultInjection.consume(
+                app.naviamp.domain.diagnostics.NaviampFault.AlbumCatalogLoad,
+            )
+        ) {
+            throw IllegalStateException("Injected Albums fault")
+        }
         val index = albumIndex ?: return
         val provider = providerSource.current() ?: return
         val view = NaviampLibraryView.Albums
         val load = libraryLoads.getValue(view)
-        if (load.loadingGeneration == load.generation) return
+        if (!force && load.loadingGeneration == load.generation) return
         val generation = ++load.generation
         val sourceKey = provider.id.value to provider.cacheNamespace
         val scope = index.scope(provider)
@@ -167,7 +276,8 @@ class NaviampCoreCatalogController(
                 coverArtUrl = { id -> id?.let(provider::coverArtUrl) },
                 canFavorite = provider.capabilities.supportsAlbumFavorites,
             ) }
-            updateLibraryCatalog(view) { it.copy(items = items, albumSortOrder = currentAlbumSortOrder()) }
+            updateLibraryCatalog(view) { it.copy(items = items, resultsQuery = null, searching = false,
+                albumSortOrder = currentAlbumSortOrder()) }
         }
         val cached = index.snapshot(scope)
         load.completeAlbumCatalog = cached != null
@@ -188,7 +298,10 @@ class NaviampCoreCatalogController(
                 )) }
             } ?: return
             if (!current()) return
+            val before = completeBrowseIds(view, load.completeAlbumCatalog)
             publish(refreshed.albums)
+            catalogLog.info("library.albumIndex.loaded", "count" to Field.Count(refreshed.albums.size.toLong()))
+            publishAddedItems(view, before)
             load.completeAlbumCatalog = true
             updateLibraryCatalog(view) { it.copy(syncStatus = NaviampLibrarySyncStatusUi()) }
             stateStore.state.value.shell.library.albums.pendingJump?.let { letter ->
@@ -196,7 +309,12 @@ class NaviampCoreCatalogController(
             }
         } catch (cause: CancellationException) {
             throw cause
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            catalogLog.warn(
+                "library.albumIndex.failed",
+                "code" to Field.Code(app.naviamp.domain.diagnostics.NaviampDiagnosticCode.AlbumIndexRefreshFailed),
+                throwable = failure,
+            )
             if (current()) updateLibraryCatalog(view) { it.copy(
                 syncStatus = NaviampLibrarySyncStatusUi(albumIndexFailed = true),
             ) }
@@ -209,6 +327,7 @@ class NaviampCoreCatalogController(
     }
 
     fun resetForSourceChange() {
+        explicitRefreshes.clear()
         clearSearch()
         jumpGeneration++
         libraryLoads.values.forEach {
@@ -216,6 +335,8 @@ class NaviampCoreCatalogController(
             it.loadedSource = null
             it.loadingGeneration = null
             it.completeAlbumCatalog = false
+            it.completeArtistCatalog = false
+            it.browseSnapshot = null
             it.nextRequest = MediaPageRequest(limit = libraryPageSize)
         }
         stateStore.updateShell {
@@ -227,6 +348,53 @@ class NaviampCoreCatalogController(
         mediaRegistry.updateLibraryArtists(emptyList(), true)
         mediaRegistry.updateLibraryAlbums(emptyList(), true)
         mediaRegistry.updateLibraryTracks(emptyList(), true)
+    }
+
+    /** Keep metadata/database work off the render thread; the editor owns cancellation. */
+    suspend fun syncSmartPlaylistPreview(onProgress: suspend (app.naviamp.domain.library.LibrarySyncProgress) -> Unit) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            fullIndexRefreshMutex.withLock {
+                val provider = providerSource.current() ?: throw IllegalStateException(NoLibraryConnection)
+                val sourceId = activeLibrarySourceId() ?: throw IllegalStateException(NoLibraryConnection)
+                val repository = checkNotNull(libraryIndex)
+                app.naviamp.domain.library.syncSmartPlaylistPreviewTracks(sourceId, provider, repository) { progress ->
+                    if (!providerSource.isCurrent(provider) || activeLibrarySourceId() != sourceId) {
+                        throw CancellationException("Library source changed during preview sync")
+                    }
+                    onProgress(progress)
+                    if (!providerSource.isCurrent(provider) || activeLibrarySourceId() != sourceId) {
+                        throw CancellationException("Library source changed during preview sync")
+                    }
+                }
+                Unit
+            }
+        }
+
+    /** Explicit local-data refresh, including the tracks consumed by smart-playlist previews. */
+    suspend fun refreshLocalLibraryIndex() = fullIndexRefreshMutex.withLock {
+        val repository = libraryIndex
+        if (repository == null) {
+            refreshAfterConnection()
+            return@withLock
+        }
+        val provider = providerSource.current() ?: throw IllegalStateException(NoLibraryConnection)
+        val sourceId = activeLibrarySourceId() ?: throw IllegalStateException(NoLibraryConnection)
+        fun requireCurrentSource() {
+            if (!providerSource.isCurrent(provider) || activeLibrarySourceId() != sourceId) {
+                throw CancellationException("Library source changed during index refresh")
+            }
+        }
+        syncLibraryIndexAndMarkScanChecked(
+            sourceId = sourceId,
+            provider = provider,
+            libraryIndexRepository = repository,
+            artistLimit = Int.MAX_VALUE,
+            albumPageSize = MaximumMediaPageSize,
+            includeAlbumTracks = true,
+            onProgress = { requireCurrentSource() },
+        )
+        requireCurrentSource()
+        refreshAfterConnection()
     }
 
     suspend fun refreshAfterConnection() {
@@ -255,7 +423,12 @@ class NaviampCoreCatalogController(
             provider.libraryScanStatus()
         } catch (cause: CancellationException) {
             throw cause
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            catalogLog.warn(
+                "library.scanStatus.failed",
+                "code" to Field.Code(app.naviamp.domain.diagnostics.NaviampDiagnosticCode.LibraryScanStatusFailed),
+                throwable = failure,
+            )
             null
         }
         if (!isCurrentLibraryLoad(load, generation, sourceKey) || sourceId != activeLibrarySourceId()) return
@@ -264,7 +437,7 @@ class NaviampCoreCatalogController(
         when {
             scan?.scanning == true -> publishLibraryStatus(
                 NaviampLibraryView.Artists,
-                "Navidrome is scanning. Refresh library after the scan finishes.",
+                NaviampLibraryStatus.Scanning,
                 loading = false,
             )
             scanSignature != null && previousSignature == null -> {
@@ -290,12 +463,14 @@ class NaviampCoreCatalogController(
         val sourceKey = provider.id.value to provider.cacheNamespace
         fun current() = isCurrentLibraryLoad(load, generation, sourceKey) && sourceId == activeLibrarySourceId()
         load.loadingGeneration = generation
-        publishLibraryStatus(view, "Refreshing library…", loading = true)
+        publishLibraryStatus(view, NaviampLibraryStatus.Refreshing, loading = true)
         try {
             val artists = provider.loadCompleteArtistLibrary()
             if (!current()) return
             repository.replaceLibraryArtists(sourceId, artists)
+            val before = completeBrowseIds(view, load.completeArtistCatalog)
             publishLibraryArtists(artists, provider)
+            publishAddedItems(view, before)
             load.nextRequest = null
             load.loadedSource = sourceKey
             provider.libraryScanStatus()?.signature?.let { signature ->
@@ -305,7 +480,13 @@ class NaviampCoreCatalogController(
         } catch (cause: CancellationException) {
             throw cause
         } catch (cause: Exception) {
-            if (current()) publishLibraryStatus(view, cause.message ?: "Could not load library.", loading = false)
+            catalogLog.warn(
+                "library.load.failed",
+                "view" to Field.EnumName(view),
+                "code" to Field.Code(app.naviamp.domain.diagnostics.NaviampDiagnosticCode.LibraryLoadFailed),
+                throwable = cause,
+            )
+            if (current()) publishLibraryStatus(view, NaviampLibraryStatus.LoadFailed(cause.message), loading = false)
         } finally {
             if (current()) {
                 load.loadingGeneration = null
@@ -315,19 +496,21 @@ class NaviampCoreCatalogController(
     }
 
     private fun publishLibraryArtists(artists: List<Artist>, provider: MediaProvider) {
+        libraryLoads.getValue(NaviampLibraryView.Artists).completeArtistCatalog = true
         mediaRegistry.updateLibraryArtists(artists, replace = true)
         val mapped = artists.map { artist -> artist.toSharedMediaItemUi(
             coverArtUrl = { id -> id?.let(provider::coverArtUrl) },
             canFavorite = provider.capabilities.supportsArtistFavorites,
         ) }
         updateLibraryCatalog(NaviampLibraryView.Artists) {
-            it.copy(items = mapped, syncStatus = NaviampLibrarySyncStatusUi())
+            it.copy(items = mapped, resultsQuery = null, syncStatus = NaviampLibrarySyncStatusUi())
         }
     }
 
     private suspend fun loadMoreLibrary() {
         val view = stateStore.state.value.shell.library.selectedView
-        if (view == NaviampLibraryView.Albums && albumIndex != null) return
+        if (view == NaviampLibraryView.Albums && albumIndex != null &&
+            stateStore.state.value.shell.library.albums.query.isBlank()) return
         val load = libraryLoads.getValue(view)
         val request = load.nextRequest ?: return
         val generation = load.generation
@@ -335,22 +518,38 @@ class NaviampCoreCatalogController(
         loadLibraryPage(view, request, replace = request.offset == 0, generation = generation)
     }
 
+    /** Query lookups never refresh the index, genres or the unfiltered browse catalog. */
+    private suspend fun searchLibrary(query: String) {
+        val library = stateStore.state.value.shell.library
+        val view = library.selectedView
+        if (query.isBlank() || library.catalog(view).query != query) return
+        val load = libraryLoads.getValue(view)
+        if (load.loadingGeneration == load.generation) return
+        loadLibraryPage(view, MediaPageRequest(limit = libraryPageSize), replace = true,
+            generation = load.generation)
+    }
+
     private suspend fun loadLibraryPage(
         view: NaviampLibraryView,
         request: MediaPageRequest,
         replace: Boolean,
         generation: Long,
+        queryOverride: String? = null,
     ): Boolean {
         val provider = providerSource.current()
         if (provider == null) {
-            publishLibraryStatus(view, SearchDisconnectedStatus, loading = false)
+            publishLibraryStatus(view, NaviampLibraryStatus.Disconnected, loading = false)
             return false
         }
         val load = libraryLoads.getValue(view)
         val sourceKey = provider.id.value to provider.cacheNamespace
+        val query = queryOverride ?: stateStore.state.value.shell.library.catalog(view).query
         load.loadingGeneration = generation
-        publishLibraryStatus(view, "Loading library...", loading = true)
-        val query = stateStore.state.value.shell.library.catalog(view).query
+        if (query.isBlank()) {
+            publishLibraryStatus(view, NaviampLibraryStatus.Loading, loading = true)
+        } else {
+            updateLibraryCatalog(view) { it.copy(searching = true, syncStatus = NaviampLibrarySyncStatusUi()) }
+        }
         val result = runCatching {
             when (view) {
                 NaviampLibraryView.Artists -> {
@@ -368,7 +567,8 @@ class NaviampCoreCatalogController(
                         )
                     }
                     updateLibraryCatalog(view) { current ->
-                        current.copy(items = mergeItems(current.items, mapped, replace), syncStatus = NaviampLibrarySyncStatusUi())
+                        current.copy(items = mergeItems(current.items, mapped, replace), resultsQuery = query.takeIf { it.isNotBlank() },
+                            searching = false, syncStatus = NaviampLibrarySyncStatusUi())
                     }
                     true to page.nextRequest
                 }
@@ -387,7 +587,8 @@ class NaviampCoreCatalogController(
                         )
                     }
                     updateLibraryCatalog(view) { current ->
-                        current.copy(items = mergeItems(current.items, mapped, replace), syncStatus = NaviampLibrarySyncStatusUi())
+                        current.copy(items = mergeItems(current.items, mapped, replace), resultsQuery = query.takeIf { it.isNotBlank() },
+                            searching = false, syncStatus = NaviampLibrarySyncStatusUi())
                     }
                     true to page.nextRequest
                 }
@@ -419,7 +620,8 @@ class NaviampCoreCatalogController(
                         track.toSharedTrackRowUi(coverArtUrl = { id -> id?.let { provider.coverArtUrl(it) } })
                     }
                     updateLibraryCatalog(view) { current ->
-                        current.copy(tracks = mapped, syncStatus = NaviampLibrarySyncStatusUi())
+                        current.copy(tracks = mapped, resultsQuery = query.takeIf { it.isNotBlank() },
+                            searching = false, syncStatus = NaviampLibrarySyncStatusUi())
                     }
                     true to page.nextRequest
                 }
@@ -430,6 +632,7 @@ class NaviampCoreCatalogController(
                 runCatching { libraryGenreRefresh.refresh() }
             }
             if (accepted && isCurrentLibraryLoad(load, generation, sourceKey)) {
+                if (replace && query.isBlank()) load.completeArtistCatalog = false
                 load.nextRequest = nextRequest
                 load.loadedSource = sourceKey
             }
@@ -442,13 +645,13 @@ class NaviampCoreCatalogController(
                 throw cause
             }
             if (isCurrentLibraryLoad(load, generation, sourceKey)) {
-                publishLibraryStatus(view, cause.message ?: "Could not load library.", loading = false)
+                publishLibraryStatus(view, NaviampLibraryStatus.LoadFailed(cause.message), loading = false)
             }
         }
         if (generation == load.generation) {
             load.loadingGeneration = null
             val currentStatus = stateStore.state.value.shell.library.catalog(view).syncStatus.message
-            if (currentStatus == "Loading library...") publishLibraryStatus(view, null, loading = false)
+            if (currentStatus == NaviampLibraryStatus.Loading) publishLibraryStatus(view, null, loading = false)
         }
         return result.getOrNull()?.first == true && isCurrentLibraryLoad(load, generation, sourceKey)
     }
@@ -465,7 +668,7 @@ class NaviampCoreCatalogController(
 
     private fun publishSearch(
         results: MediaSearchResults,
-        status: String?,
+        status: SearchStatus?,
         searching: Boolean,
         provider: MediaProvider?,
     ) {
@@ -488,23 +691,64 @@ class NaviampCoreCatalogController(
 
     private fun updateLibraryQuery(query: String) {
         val view = stateStore.state.value.shell.library.selectedView
-        if (view == NaviampLibraryView.Albums && albumIndex != null) {
-            updateLibraryCatalog(view) { it.copy(query = query, pendingJump = null, jumpFailed = false) }
+        val catalog = stateStore.state.value.shell.library.catalog(view)
+        if (catalog.query == query) return
+        if (catalog.query.isBlank() && query.isBlank()) {
+            updateLibraryCatalog(view) { it.copy(query = query) }
             return
         }
         val load = libraryLoads.getValue(view)
+        val sourceKey = providerSource.current()?.let { it.id.value to it.cacheNamespace }
+        if (catalog.query.isBlank() && query.isNotBlank()) {
+            load.browseSnapshot = captureBrowseSnapshot(view)
+        }
         load.generation += 1
-        load.loadedSource = null
+        load.loadingGeneration = null
+        if (query.isBlank()) {
+            val snapshot = load.browseSnapshot
+            load.browseSnapshot = null
+            if (snapshot != null && snapshot.sourceKey == sourceKey) {
+                load.nextRequest = snapshot.nextRequest
+                load.loadedSource = snapshot.loadedSource
+                when (view) {
+                    NaviampLibraryView.Artists -> mediaRegistry.updateLibraryArtists(snapshot.media.artists, true)
+                    NaviampLibraryView.Albums -> mediaRegistry.updateLibraryAlbums(snapshot.media.albums, true)
+                    NaviampLibraryView.Songs -> mediaRegistry.updateLibraryTracks(snapshot.media.tracks, true)
+                }
+                updateLibraryCatalog(view) { snapshot.catalog.copy(query = query,
+                    refreshGeneration = it.refreshGeneration, addedItemIds = it.addedItemIds,
+                    addedItemsGeneration = it.addedItemsGeneration) }
+                return
+            }
+        }
         load.nextRequest = MediaPageRequest(limit = libraryPageSize)
-        updateLibraryCatalog(view) { it.copy(query = query, pendingJump = null, jumpFailed = false) }
+        load.loadedSource = null
+        updateLibraryCatalog(view) { it.copy(query = query, pendingJump = null, jumpFailed = false,
+            searching = query.isNotBlank(), syncStatus = NaviampLibrarySyncStatusUi()) }
+    }
+
+    private fun captureBrowseSnapshot(view: NaviampLibraryView): LibraryBrowseSnapshot {
+        val load = libraryLoads.getValue(view)
+        return LibraryBrowseSnapshot(
+            catalog = stateStore.state.value.shell.library.catalog(view).copy(query = "", pendingJump = null,
+                resultsQuery = null, searching = false, syncStatus = NaviampLibrarySyncStatusUi()),
+            nextRequest = load.nextRequest,
+            sourceKey = providerSource.current()?.let { it.id.value to it.cacheNamespace },
+            loadedSource = load.loadedSource,
+            media = MediaSearchResults(artists = mediaRegistry.libraryArtists,
+                albums = mediaRegistry.libraryAlbums, tracks = mediaRegistry.libraryTracks),
+        )
     }
 
     private fun selectLibraryView(view: NaviampLibraryView) {
         val previous = stateStore.state.value.shell.library.selectedView
         if (previous == view) return
-        libraryLoads.getValue(previous).generation += 1
-        updateLibraryCatalog(previous) { it.copy(pendingJump = null) }
+        val load = libraryLoads.getValue(previous)
+        if (stateStore.state.value.shell.library.catalog(previous).searching) load.loadedSource = null
+        load.generation += 1
+        updateLibraryCatalog(previous) { it.copy(pendingJump = null, searching = false) }
         stateStore.updateShell { shell -> shell.copy(library = shell.library.copy(selectedView = view)) }
+        catalogLog.info("library.view", "view" to Field.EnumName(view))
     }
 
     private fun currentAlbumSortOrder(): LibraryAlbumSortOrder =
@@ -541,9 +785,9 @@ class NaviampCoreCatalogController(
         }
     }
 
-    private fun publishLibraryStatus(view: NaviampLibraryView, message: String?, loading: Boolean) {
+    private fun publishLibraryStatus(view: NaviampLibraryView, message: NaviampLibraryStatus?, loading: Boolean) {
         updateLibraryCatalog(view) { catalog ->
-            catalog.copy(syncStatus = NaviampLibrarySyncStatusUi(message = message, isSyncing = loading))
+            catalog.copy(searching = false, syncStatus = NaviampLibrarySyncStatusUi(message = message, isSyncing = loading))
         }
     }
 
@@ -599,7 +843,8 @@ class NaviampCoreCatalogController(
         val normalized = letter.uppercaseChar()
         val library = stateStore.state.value.shell.library
         val view = library.selectedView
-        if (view == NaviampLibraryView.Albums && albumIndex != null) {
+        val query = library.catalog(view).query
+        if (view == NaviampLibraryView.Albums && albumIndex != null && query.isBlank()) {
             if (currentAlbumSortOrder() != LibraryAlbumSortOrder.Title) return
             val load = libraryLoads.getValue(view)
             if (load.loadingGeneration == load.generation && !load.completeAlbumCatalog) {
@@ -609,7 +854,6 @@ class NaviampCoreCatalogController(
             }
             return
         }
-        val query = library.catalog(view).query
         val provider = providerSource.current() ?: return
         val sourceKey = provider.id.value to provider.cacheNamespace
         val load = libraryLoads.getValue(view)
@@ -705,3 +949,6 @@ internal suspend fun MediaProvider.loadCompleteArtistLibrary(
 }
 
 private const val MaximumCachedLibraryArtists = 100_000
+
+/** Internal reason a library refresh cannot run; it is never shown to the user. */
+private const val NoLibraryConnection = "No active library connection."

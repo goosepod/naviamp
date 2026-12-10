@@ -59,8 +59,8 @@ fun NaviampCoreStoredSettings.withStorageBackedSettings(
             delegate.loadPlayback().copy(radioDjs = radioDjPresetRepository.radioDjPresets())
         },
         saveCache = { settings ->
-            onCacheSettingsSaved(settings)
             delegate.saveCache(settings)
+            onCacheSettingsSaved(settings)
         },
     )
 }
@@ -76,6 +76,7 @@ data class NaviampCoreStoredRepositories(
     val maintenance: CacheMaintenanceRepository<StorageCacheStats>,
     val pendingProviderActions: PendingProviderActionRepository,
     val updateAudioCacheLimit: (Long) -> Unit = {},
+    val discoveryAcquisitions: app.naviamp.domain.provider.DiscoveryAcquisitionRepository = app.naviamp.domain.provider.MemoryDiscoveryAcquisitionRepository(),
 )
 
 data class NaviampCoreStoredServiceCatalog(
@@ -108,6 +109,10 @@ fun naviampCoreStoredServiceCatalog(
     clockEpochMillis: () -> Long,
     favoritedAtIso8601: () -> String,
     diagnostics: NaviampCoreDiagnosticsPort = emptyNaviampCoreDiagnosticsPort(),
+    debugLog: NaviampCoreDiagnosticLogServices = NaviampCoreDiagnosticLogServices(),
+    certificateFiles: NaviampCoreCertificateFilePort? = null,
+    settingsPersistenceTransaction: (() -> Unit) -> Unit = { it() },
+    persistImportedPlayback: ((PlaybackSettings) -> Unit)? = null,
 ): NaviampCoreStoredServiceCatalog {
     val initialInterfaceSettings = settings.loadInterface()
     val initialPlaybackSettings = settings.loadPlayback()
@@ -122,6 +127,12 @@ fun naviampCoreStoredServiceCatalog(
             deviceId = settingsSyncDeviceId,
             state = settings.loadSyncRuntime,
             saveState = settings.saveSyncRuntime,
+            persistenceTransaction = settingsPersistenceTransaction,
+            afterDocumentApplied = {
+                if (persistImportedPlayback != null) {
+                    playback.settings.apply(settings.loadPlayback(), redownload = false)
+                }
+            },
             nowEpochMillis = clockEpochMillis,
             snapshot = {
                 SettingsSyncLocalSnapshot(
@@ -133,17 +144,21 @@ fun naviampCoreStoredServiceCatalog(
                     visualizer = settings.loadVisualizer(),
                     recentRadioStreams = settings.loadRecentRadioStreams(),
                     recentInternetRadioStations = settings.loadRecentInternetRadioStations(),
+                    cache = settings.loadCache(),
                 )
             },
             applyDocument = { document ->
                 val applied = applySettingsSyncDocument(
                     document = document,
-                    playbackEngine = playbackEngine,
                     mediaSourceRepository = repositories.providerMediaSources,
                     radioDjPresetRepository = repositories.radioDjPresets,
+                    localPlayback = settings.loadPlayback(),
+                    localCache = settings.loadCache(),
                 )
                 settings.saveInterface(applied.interfaceSettings)
-                playback.settings.apply(applied.playbackSettings, redownload = false)
+                settings.saveCache(applied.cacheSettings)
+                if (persistImportedPlayback == null) playback.settings.apply(applied.playbackSettings, redownload = false)
+                else persistImportedPlayback(applied.playbackSettings)
                 settings.saveVisualizer(applied.visualizer)
                 settings.saveRecentRadioStreams(applied.recentRadioStreams)
                 settings.saveRecentInternetRadioStations(applied.recentInternetRadioStations)
@@ -165,7 +180,9 @@ fun naviampCoreStoredServiceCatalog(
         favoritedAtIso8601 = favoritedAtIso8601,
     )
     val services = defaults.copy(
+        certificateFiles = certificateFiles,
         content = defaults.content.copy(
+            discoveryAcquisitions = repositories.discoveryAcquisitions,
             libraryGenreRefresh = NaviampCoreLibraryGenreRefreshPort {
                 val activeSourceId = sourceId() ?: return@NaviampCoreLibraryGenreRefreshPort
                 val provider = providerSource.current() ?: return@NaviampCoreLibraryGenreRefreshPort
@@ -182,12 +199,14 @@ fun naviampCoreStoredServiceCatalog(
                     recentInternetRadioStations = internetRadioRecents.current(),
                 )
             },
-            artistDiscovery = providerArtistDiscoveryServices(
-                providerSource = providerSource,
-                sourceId = sourceId,
-                libraryIndex = repositories.libraryIndex,
-                nowEpochMillis = clockEpochMillis,
-            ),
+            artistDiscovery = NaviampCoreArtistDiscoveryFactory { runtimeProviderSource ->
+                providerArtistDiscoveryServices(
+                    providerSource = runtimeProviderSource,
+                    sourceId = sourceId,
+                    libraryIndex = repositories.libraryIndex,
+                    nowEpochMillis = clockEpochMillis,
+                )
+            },
             providerResponses = ProviderResponseService(repositories.providerResponses),
             homeLibrary = localLibraryHomeRepository(repositories.libraryIndex),
             playlistSupplement = naviampCorePlaylistBrowseSupplementSource(
@@ -203,8 +222,8 @@ fun naviampCoreStoredServiceCatalog(
             interfaceSettings = NaviampCoreInterfaceSettingsStore(settings.saveInterface),
             cacheSettings = NaviampCoreCacheSettingsPort { requested ->
                 requested.normalized().also { effective ->
-                    repositories.updateAudioCacheLimit(effective.maxAudioCacheBytes)
                     settings.saveCache(effective)
+                    repositories.updateAudioCacheLimit(effective.maxAudioCacheBytes)
                 }
             },
             maintenance = naviampCoreRepositoryMaintenancePort(
@@ -213,6 +232,7 @@ fun naviampCoreStoredServiceCatalog(
                 sourceId = sourceId,
             ),
             sync = sync,
+            diagnostics = debugLog,
         ),
         downloads = downloads,
         playlists = defaults.playlists.copy(

@@ -15,6 +15,48 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class NaviampCoreOutputPlaybackEffectsTest {
+    @Test fun downloadedOnlyExecutionIsLocalAndDoesNotStartOnCast() {
+        val outputs = NaviampPlaybackOutputSelectionController()
+        var downloaded = 0
+        var existing = 0
+        val base = RecordingLocalEffects()
+        val local = object : NaviampCorePlaybackEffectPort by base {
+            override val capabilities = base.capabilities.copy(supportsDownloadedOnly = true)
+            override fun playDownloadedQueueSelection(queue: PlaybackQueue, index: Int) { downloaded++ }
+            override fun selectExistingQueueItem(queue: PlaybackQueue, index: Int) { existing++ }
+        }
+        val routed = NaviampCoreOutputPlaybackEffects(local, outputs)
+        var selected = 0
+        routed.onSelectionStarted = { selected++ }
+        assertTrue(routed.capabilities.supportsDownloadedOnly)
+        routed.playDownloadedQueueSelection(PlaybackQueue(), 0)
+        routed.selectExistingQueueItem(PlaybackQueue(), 0)
+        assertEquals(1, downloaded)
+        assertEquals(1, existing)
+        val remote = outputs.select(NaviampRemoteOutputTarget(NaviampRemoteOutputKind.Cast, "cast", "TV"))
+        outputs.connected(remote)
+        assertFalse(routed.capabilities.supportsDownloadedOnly)
+        routed.playDownloadedQueueSelection(PlaybackQueue(), 0)
+        assertEquals(1, downloaded)
+        assertEquals(2, selected)
+    }
+
+    @Test fun mainPlaybackRestartsStopSamplesButPausingMainDoesNotStopAnIndependentSample() {
+        val local = RecordingLocalEffects()
+        val routed = NaviampCoreOutputPlaybackEffects(local, NaviampPlaybackOutputSelectionController())
+        var stopped = 0
+        routed.beforeStart = { stopped++ }
+        routed.pause()
+        routed.setVolume(40)
+        assertEquals(0, stopped)
+        routed.resume()
+        routed.playQueueSelection(PlaybackQueue(), 0)
+        routed.startOrRestore()
+        routed.replayCurrent(0.0)
+        routed.stop()
+        assertEquals(5, stopped)
+    }
+
     @Test
     fun castSelectionRoutesQueueAndCommandsWithoutStartingLocalAudio() {
         val outputs = NaviampPlaybackOutputSelectionController()
@@ -43,6 +85,25 @@ class NaviampCoreOutputPlaybackEffectsTest {
         outputs.selectLocal()
         routed.playQueueSelection(queue, 0)
         assertEquals(1, local.queueSelections)
+    }
+
+    @Test
+    fun sleepTimerFadeReachesOnlyLocalAudioAndCastKeepsTheLocalEngineAtFullLevel() {
+        val outputs = NaviampPlaybackOutputSelectionController()
+        val fades = mutableListOf<Float>()
+        val cast = RecordingCastRoute()
+        val routed = NaviampCoreOutputPlaybackEffects(RecordingLocalEffects(), outputs, localOutputFade = { fades += it })
+        routed.cast = cast
+
+        routed.setOutputFadeFactor(0.5f)
+        val selection = outputs.select(NaviampRemoteOutputTarget(NaviampRemoteOutputKind.Cast, "tv", "TV"))
+        outputs.connected(selection)
+        routed.setOutputFadeFactor(0.25f)
+        outputs.selectLocal()
+        routed.setOutputFadeFactor(0.2f)
+
+        assertEquals(listOf(0.5f, 1f, 0.2f), fades)
+        assertEquals(emptyList<Int>(), cast.volumes)
     }
 
     @Test
@@ -75,7 +136,8 @@ class NaviampCoreOutputPlaybackEffectsTest {
         override fun resume() = Unit
         override fun seek(positionSeconds: Double) { seekPosition = positionSeconds }
         override fun stop() = Unit
-        override fun setVolume(percent: Int) = Unit
+        val volumes = mutableListOf<Int>()
+        override fun setVolume(percent: Int) { volumes += percent }
     }
 
     private class RecordingLocalEffects : NaviampCorePlaybackEffectPort {

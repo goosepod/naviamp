@@ -4,13 +4,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.window.WindowState
 import java.awt.AWTEvent
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.EventQueue
-import java.awt.Frame
 import java.awt.Toolkit
 import java.awt.Window
 import java.awt.event.AWTEventListener
@@ -21,19 +21,22 @@ import javax.swing.JWindow
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.RRect
 import org.jetbrains.skiko.SkiaLayer
+import org.jetbrains.skiko.GraphicsApi
 import org.jetbrains.skiko.SkikoRenderDelegate
 
-/** Popups share the main canvas; shared overlay ownership handles native raster stacking. */
+/** Compose Desktop owns native popup windows; Core owns their geometry and overlay behavior. */
 fun configureNaviampDesktopRasterLayers() {
     if (System.getProperty("compose.layers.type") == null) {
-        System.setProperty("compose.layers.type", "SAME_CANVAS")
+        System.setProperty("compose.layers.type", "WINDOW")
     }
 }
 
 /** AWT publishes visibility/owned-window facts; shared UI owns motion and fallback behavior. */
 @Composable
-fun NaviampDesktopRasterHost(window: Window, content: @Composable () -> Unit) {
+fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: @Composable () -> Unit) {
+    val presentation = remember(window) { NaviampSurfacePresentation() }
     val presenter = remember(window) {
+        configureNaviampDesktopPopupRenderer(window)
         val forceSkia = System.getenv("NAVIAMP_RASTER_FORCE_SKIA") == "true"
         val mac = System.getProperty("os.name").contains("Mac")
         val windows = System.getProperty("os.name").startsWith("Windows")
@@ -47,28 +50,66 @@ fun NaviampDesktopRasterHost(window: Window, content: @Composable () -> Unit) {
     }
     var visible by remember(window) { mutableStateOf(window.isShowing) }
     var overlay by remember(window) { mutableStateOf(false) }
+    SideEffect {
+        if (presentation.contentAttached(window.isShowing && !windowState.isMinimized)) {
+            requestNaviampDesktopSurfaceFrame(window)
+        }
+    }
     DisposableEffect(window) {
         fun update() {
-            visible = window.isShowing && (window !is Frame || window.extendedState and Frame.ICONIFIED == 0)
+            visible = window.isShowing
+            if (presentation.visibilityChanged(visible && !windowState.isMinimized)) {
+                requestNaviampDesktopSurfaceFrame(window)
+            }
             fun hasOverlay(owner: Window): Boolean = owner.ownedWindows.any {
                 it.name != RasterOverlayWindowName && (it.isShowing || hasOverlay(it))
             }
             overlay = hasOverlay(window)
             (presenter as? DesktopSkiaRasterPresenter)?.reposition()
+            (presenter as? LinuxRasterPresenter)?.reposition()
         }
         val listener = AWTEventListener { event ->
             val source = event.source as? Component
-            if (source is Window || source == window) EventQueue.invokeLater { update() }
+            if (source is Window || source == window) EventQueue.invokeLater {
+                update()
+            }
         }
-        Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.WINDOW_EVENT_MASK or AWTEvent.COMPONENT_EVENT_MASK)
+        Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.WINDOW_EVENT_MASK or
+            AWTEvent.WINDOW_STATE_EVENT_MASK or AWTEvent.WINDOW_FOCUS_EVENT_MASK or AWTEvent.COMPONENT_EVENT_MASK)
         update()
         onDispose { Toolkit.getDefaultToolkit().removeAWTEventListener(listener) }
     }
-    NaviampRasterEnvironment(presenter, visible, overlay, content)
+    // AWT does not always emit a deiconify event for programmatic Frame state changes.
+    // Compose Desktop's native WindowState reports those transitions as well as WM input.
+    val dialogSurface = remember(window) { DesktopOwnedDialogSurface(window) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalNaviampOwnedDialogSurface provides dialogSurface) {
+        NaviampRasterEnvironment(presenter, visible && !windowState.isMinimized, overlay,
+            System.getProperty("compose.layers.type") == "WINDOW", content)
+    }
+}
+
+/** AWT peer visibility and Skiko's native frame queue must be observed after the current commit. */
+private fun requestNaviampDesktopSurfaceFrame(window: Window) {
+    EventQueue.invokeLater {
+        if (window.isDisplayable && window.isShowing) findSkiaLayer(window)?.needRedraw()
+    }
+}
+
+/** Native Skiko/AWT boundary: the primary layer already captured its hardware renderer.
+ * Select the default for future transparent window constructors; never switch a live surface. */
+internal fun configureNaviampDesktopPopupRenderer(window: Window,
+    requestedApi: String? = System.getProperty("naviamp.desktop.popupRenderApi")) {
+    val requested = requestedApi?.trim()
+        ?.takeUnless { it.isEmpty() || it.equals("DEFAULT", ignoreCase = true) } ?: return
+    require(EventQueue.isDispatchThread()) { "Popup renderer initialization requires the AWT event thread" }
+    require(window.owner == null && window.isOpaque) { "Popup renderer initialization requires the primary AWT window" }
+    checkNotNull(findSkiaLayer(window)) { "Primary Skiko layer is unavailable" }
+    System.setProperty("skiko.renderApi", GraphicsApi.valueOf(requested).name)
 }
 
 /** Windows and Linux isolate animation in small transparent Skia hardware surfaces. */
 private class DesktopSkiaRasterPresenter(private val window: Window) : NaviampRasterPresenter {
+    override val contentBelowOwnedWindows = true
     private val regions = mutableSetOf<DesktopSkiaRasterRegion>()
     override fun create(): NaviampRasterRegion = DesktopSkiaRasterRegion(window) { regions.remove(it) }.also(regions::add)
     fun reposition() = regions.forEach(DesktopSkiaRasterRegion::reposition)
@@ -178,12 +219,13 @@ private class DesktopSkiaRasterRegion(
     fun reposition() {
         if (!window.isShowing || clip.isEmpty) return
         val location = window.locationOnScreen
-        overlay.setBounds(
+        val nextBounds = java.awt.Rectangle(
             location.x + window.insets.left + (clip.left / scale).toInt(),
             location.y + window.insets.top + (clip.top / scale).toInt(),
             (clip.width / scale).toInt().coerceAtLeast(1),
             (clip.height / scale).toInt().coerceAtLeast(1),
         )
+        if (overlay.bounds != nextBounds) overlay.bounds = nextBounds
     }
 
     private fun forward(event: MouseEvent) {
@@ -201,10 +243,12 @@ private class DesktopSkiaRasterRegion(
     }
 }
 
-private const val RasterOverlayWindowName = "naviamp-raster-overlay"
+internal const val RasterOverlayWindowName = "naviamp-raster-overlay"
 
 /** Only the JAWT/CALayer lifetime and image/JNI type conversions live here. */
 private class MacRasterPresenter(private val window: Window) : NaviampRasterPresenter {
+    // CALayers attached to the main AWT window remain below owned AppKit popup windows.
+    override val contentBelowOwnedWindows = true
     override fun create(): NaviampRasterRegion = object : NaviampRasterRegion {
         var handle = 0L
         var cachedImages = emptyList<ImageBitmap>()
@@ -228,7 +272,7 @@ private class MacRasterPresenter(private val window: Window) : NaviampRasterPres
                     cachedImages = images
                 }
                 val motions = layers.map { it.translation ?: it.revealMotion }
-                DesktopRasterNative.present(handle,
+                val accepted = DesktopRasterNative.presentNormalized(handle,
                     doubleArrayOf(bounds.left.toDouble(), bounds.top.toDouble(), clip.left.toDouble(), clip.top.toDouble(),
                         clip.width.toDouble(), clip.height.toDouble(), cornerRadius.toDouble(), layer.contentScale.toDouble(),
                         bounds.width.toDouble(), bounds.height.toDouble()), encoded,
@@ -239,6 +283,7 @@ private class MacRasterPresenter(private val window: Window) : NaviampRasterPres
                     motions.map { (it?.durationMillis ?: 1L) / 1000.0 }.toDoubleArray(),
                     layers.map { if (it.translation != null || (it.revealMotion == null && it.reveal == 1f && !it.clipFromStart)) 0 else 1 }.toIntArray(),
                     motions.map { it?.repeat ?: false }.toBooleanArray())
+                if (!accepted) { close(); return false }
                 presentedLayers = layers
                 startedAtNanos = System.nanoTime()
                 true
@@ -273,8 +318,8 @@ internal fun findSkiaLayer(component: Component): SkiaLayer? = when (component) 
 
 private object DesktopRasterNative {
     external fun create(component: Component): Long
-    external fun present(handle: Long, region: DoubleArray, pngs: Array<ByteArray>, geometry: Array<DoubleArray>,
-        values: Array<DoubleArray>, times: Array<DoubleArray>, durations: DoubleArray, kinds: IntArray, repeats: BooleanArray)
+    external fun presentNormalized(handle: Long, region: DoubleArray, pngs: Array<ByteArray>, geometry: Array<DoubleArray>,
+        values: Array<DoubleArray>, times: Array<DoubleArray>, durations: DoubleArray, kinds: IntArray, repeats: BooleanArray): Boolean
     external fun translationX(handle: Long, index: Int): Double
     external fun close(handle: Long)
 }

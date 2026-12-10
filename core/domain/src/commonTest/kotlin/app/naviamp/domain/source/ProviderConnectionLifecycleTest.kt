@@ -96,27 +96,25 @@ class ProviderConnectionLifecycleTest {
     }
 
     @Test
-    fun connectionFailureStatusUsesMessageOrFallback() {
-        assertEquals("No route", connectionFailureStatus(IllegalStateException("No route")))
-        assertEquals("Could not connect.", connectionFailureStatus(IllegalStateException(), "Could not connect."))
+    fun connectionFailureKeepsAPlainProviderMessageOrReportsUnknown() {
+        assertEquals(ConnectionFailure.ProviderMessage("No route"), connectionFailure(IllegalStateException("No route")))
+        assertEquals(ConnectionFailure.Unknown, connectionFailure(IllegalStateException()))
+        assertEquals(ConnectionFailure.Timeout, connectionFailure(IllegalStateException("Request timed out")))
+        assertEquals(ConnectionFailure.UnresolvedHost, connectionFailure(IllegalStateException("Unable to resolve host")))
     }
 
     @Test
-    fun connectionFailureStatusSanitizesNativeNetworkFailures() {
+    fun connectionFailureSanitizesNativeNetworkFailures() {
         val tlsFailure = IllegalStateException(
             "Exception in http request: Error Domain=NSURLErrorDomain Code=-1200 " +
                 "UserInfo={NSErrorFailingURLKey=https://server/rest/ping.view?u=user&t=secret}",
         )
-        assertEquals(
-            "TLS certificate verification failed. Enable \"Skip TLS certificate verification\" " +
-                "under Show Advanced only if you trust this server.",
-            connectionFailureStatus(tlsFailure),
-        )
+        assertEquals(ConnectionFailure.CertificateVerification, connectionFailure(tlsFailure))
 
         val unexpectedNativeFailure = IllegalStateException(
             "Error UserInfo={NSErrorFailingURLKey=https://server/path?token=secret}",
         )
-        assertEquals("Could not connect.", connectionFailureStatus(unexpectedNativeFailure, "Could not connect."))
+        assertEquals(ConnectionFailure.Unknown, connectionFailure(unexpectedNativeFailure))
     }
 
     @Test
@@ -128,6 +126,23 @@ class ProviderConnectionLifecycleTest {
         assertFalse(connectionFailureAllowsOfflineRestoration(IllegalStateException("HTTP 401")))
         assertFalse(connectionFailureAllowsOfflineRestoration(IllegalStateException("Check the username and password")))
         assertFalse(connectionFailureAllowsOfflineRestoration(IllegalStateException("TLS certificate verification failed")))
+    }
+
+    @Test
+    fun aTemporaryServerFailureDuringLoginIsAnOutageNotARejectedAccount() {
+        // Jellyfin wraps every login failure, including an outage, as "authentication failed".
+        for (status in listOf(408, 425, 429, 500, 502, 503, 504)) {
+            assertTrue(connectionFailureAllowsOfflineRestoration(
+                IllegalStateException("Jellyfin authentication failed (HTTP $status)")), "HTTP $status")
+        }
+        assertTrue(connectionFailureAllowsOfflineRestoration(
+            IllegalStateException("Login failed", IllegalStateException("Server returned HTTP 503 Service Unavailable"))))
+        for (status in listOf(401, 403)) {
+            assertFalse(connectionFailureAllowsOfflineRestoration(
+                IllegalStateException("Jellyfin authentication failed (HTTP $status)")), "HTTP $status")
+        }
+        assertFalse(connectionFailureAllowsOfflineRestoration(IllegalStateException("Jellyfin authentication failed")),
+            "Without a transient status, an authentication failure is still a rejection")
     }
 
     private data class FakeConnection(

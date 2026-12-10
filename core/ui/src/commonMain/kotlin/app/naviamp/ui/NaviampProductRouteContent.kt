@@ -1,5 +1,7 @@
 package app.naviamp.ui
 
+import app.naviamp.domain.settings.albumArtworkPreference
+
 import app.naviamp.domain.app.NaviampRoute
 
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 @Composable
 fun ColumnScope.NaviampProductRouteContent(
     shellState: NaviampAppShellUiState,
@@ -57,26 +62,36 @@ fun ColumnScope.NaviampProductRouteContent(
                 NaviampRoute.Home -> SharedHomeRoute(
                     colors = colors,
                     home = shellState.home,
+                    discoveryPlayback = shellState.home.samplePlayback,
                     actions = shellActions.homeActions,
                     mediaActions = shellActions.mediaActions,
                 )
                 NaviampRoute.AlbumDetail -> NaviampAlbumDetailContent(
                     colors = colors,
                     screen = shellState.albumDetail,
+                    albumPlaybackDefaults = shellState.playback.settings.albumDefaults,
+                    keptDownloaded = shellState.albumDetail.detail?.album?.id in shellState.downloads.keptAlbumIds,
                     actions = shellActions.albumDetailActions,
+                    albumArtworkPreference = shellState.general.interfaceSettings.albumArtworkPreference(
+                        shellState.connectionSettings.currentSourceId,
+                        shellState.albumDetail.selectedAlbum?.id,
+                    ),
                     playlistChoices = shellState.playlistChoices,
-                    playlistActionStatus = shellState.playlists.status,
+                    playlistActionStatus = shellState.playlists.status?.resolve(),
                 )
                 NaviampRoute.ArtistDetail -> NaviampArtistDetailContent(
                     colors = colors,
                     screen = shellState.artistDetail,
+                    keptDownloaded = shellState.artistDetail.detail?.artist?.id in shellState.downloads.keptArtistIds,
                     appearanceState = artistAppearanceState,
                     albumCollectionLayout = shellState.general.interfaceSettings.albumCollectionLayout,
+                    artistPlaylistLayout = shellState.general.interfaceSettings.artistPlaylistLayout,
+                    artistAppearanceAlbumLayout = shellState.general.interfaceSettings.artistAppearanceAlbumLayout,
                     albumSortOrder = shellState.general.interfaceSettings.albumSortOrder,
                     groupAlbumsByReleaseType = shellState.general.interfaceSettings.groupAlbumsByReleaseType,
                     actions = shellActions.artistDetailActions,
                     playlistChoices = shellState.playlistChoices,
-                    playlistActionStatus = shellState.playlists.status,
+                    playlistActionStatus = shellState.playlists.status?.resolve(),
                 )
                 NaviampRoute.Playlists -> NaviampPlaylistsContent(
                     colors = colors,
@@ -109,7 +124,7 @@ fun ColumnScope.NaviampProductRouteContent(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NaviampPageTitle("Artist Mix", colors)
+                    NaviampPageTitle(stringResource(Res.string.nav_artist_mix), colors)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -132,7 +147,7 @@ fun ColumnScope.NaviampProductRouteContent(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Play Mix")
+                            Text(stringResource(Res.string.mix_play_mix))
                         }
                     }
                 }
@@ -140,7 +155,7 @@ fun ColumnScope.NaviampProductRouteContent(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NaviampPageTitle("Album Mix", colors)
+                    NaviampPageTitle(stringResource(Res.string.nav_album_mix), colors)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -163,7 +178,7 @@ fun ColumnScope.NaviampProductRouteContent(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Play Mix")
+                            Text(stringResource(Res.string.mix_play_mix))
                         }
                     }
                 }
@@ -171,7 +186,7 @@ fun ColumnScope.NaviampProductRouteContent(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NaviampPageTitle("Genre Mix", colors)
+                    NaviampPageTitle(stringResource(Res.string.nav_genre_mix), colors)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -194,7 +209,7 @@ fun ColumnScope.NaviampProductRouteContent(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Play Mix")
+                            Text(stringResource(Res.string.mix_play_mix))
                         }
                     }
                 }
@@ -202,7 +217,7 @@ fun ColumnScope.NaviampProductRouteContent(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NaviampPageTitle("Sonic Path", colors)
+                    NaviampPageTitle(stringResource(Res.string.sonic_path_title), colors)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -229,19 +244,19 @@ fun ColumnScope.NaviampProductRouteContent(
                                 ),
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Play Path")
+                                Text(stringResource(Res.string.sonic_path_play))
                             }
                             Button(
                                 onClick = shellActions.sonicPathActions.onAddToQueue,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Add to Queue")
+                                Text(stringResource(Res.string.mix_add_to_queue))
                             }
                             Button(
                                 onClick = { saveSonicPathDialogOpen = true },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Save")
+                                Text(stringResource(Res.string.common_save))
                             }
                         }
                     }
@@ -250,7 +265,7 @@ fun ColumnScope.NaviampProductRouteContent(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NaviampPageTitle("Sonic Mix", colors)
+                    NaviampPageTitle(stringResource(Res.string.nav_sonic_mix), colors)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -277,19 +292,19 @@ fun ColumnScope.NaviampProductRouteContent(
                                 ),
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Play Mix")
+                                Text(stringResource(Res.string.mix_play_mix))
                             }
                             Button(
                                 onClick = shellActions.sonicMixActions.onAddToQueue,
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Add to Queue")
+                                Text(stringResource(Res.string.mix_add_to_queue))
                             }
                             Button(
                                 onClick = { saveSonicMixDialogOpen = true },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Save")
+                                Text(stringResource(Res.string.common_save))
                             }
                         }
                     }
@@ -304,7 +319,7 @@ fun ColumnScope.NaviampProductRouteContent(
                     screen = shellState.downloads,
                     actions = shellActions.downloadsActions,
                     playlistChoices = shellState.playlistChoices,
-                    playlistActionStatus = shellState.playlists.status,
+                    playlistActionStatus = shellState.playlists.status?.resolve(),
                 )
                 NaviampRoute.Settings -> settingsContent()
             }
@@ -314,8 +329,8 @@ fun ColumnScope.NaviampProductRouteContent(
         SaveQueueAsPlaylistDialog(
             colors = colors,
             status = null,
-            title = "Save path as playlist",
-            description = "Save this Sonic Path in order as a server playlist.",
+            title = stringResource(Res.string.misc2_save_path_as_playlist),
+            description = stringResource(Res.string.misc2_save_path_as_playlist_description),
             onDismissRequest = { saveSonicPathDialogOpen = false },
             onSave = { name ->
                 shellActions.sonicPathActions.onSaveAsPlaylist(name)
@@ -327,8 +342,8 @@ fun ColumnScope.NaviampProductRouteContent(
         SaveQueueAsPlaylistDialog(
             colors = colors,
             status = null,
-            title = "Save mix as playlist",
-            description = "Save this Sonic Mix in order as a server playlist.",
+            title = stringResource(Res.string.misc2_save_mix_as_playlist),
+            description = stringResource(Res.string.misc2_save_mix_as_playlist_description),
             onDismissRequest = { saveSonicMixDialogOpen = false },
             onSave = { name ->
                 shellActions.sonicMixActions.onSaveAsPlaylist(name)
@@ -336,6 +351,7 @@ fun ColumnScope.NaviampProductRouteContent(
             },
         )
     }
+    NaviampCollectionDownloadDialogs(shellState.downloads, shellActions.downloadsActions, colors)
 }
 
 internal fun naviampProductRouteUsesOuterVerticalScroll(route: NaviampRoute): Boolean = false

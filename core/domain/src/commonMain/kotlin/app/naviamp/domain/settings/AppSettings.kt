@@ -12,6 +12,7 @@ import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.EqualizerSettings
+import app.naviamp.domain.playback.MaxAudioPrefetchDepth
 import app.naviamp.domain.playback.PlaybackEngine
 import app.naviamp.domain.playback.ReplayGainPlaybackEngine
 import app.naviamp.domain.playback.ReplayGainMode
@@ -25,6 +26,8 @@ import app.naviamp.domain.provider.providerDescriptor
 import app.naviamp.domain.source.ConnectionHeaderDefinition
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.source.normalizedMusicFolderIds
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -63,12 +66,18 @@ data class ConnectionFormState(
     val selectedMusicFolderIds: List<String> = emptyList(),
     val apiKey: String = "",
     val authenticationMode: String = app.naviamp.domain.source.SubsonicAuthToken,
+    val aurralCompanion: app.naviamp.domain.source.AurralCompanion? = null,
 )
 
 fun ConnectionFormState.selectProvider(providerId: String): ConnectionFormState {
     val current = providerDescriptor(this.providerId)
     val selected = providerDescriptor(providerId)
     if (!selected.selectable || selected.id == current.id) return this
+    // An explicit reclassification of this same OpenSubsonic server retains its account/library scope.
+    if (setOf(current.id, selected.id) == setOf(
+            app.naviamp.domain.provider.ProviderIdSubsonic, app.naviamp.domain.provider.ProviderIdAurral,
+        ) && authenticationMode != app.naviamp.domain.source.SubsonicAuthApiKey
+    ) return copy(providerId = selected.id)
     val nextServerUrl = when {
         selected.fixedServerUrl != null -> selected.fixedServerUrl
         current.fixedServerUrl != null && serverUrl == current.fixedServerUrl -> ""
@@ -155,14 +164,9 @@ enum class ApplicationUpdateChannel {
     Beta,
 }
 
-@Serializable
-enum class InterfaceFontSize(val scale: Float) {
-    Small(0.9f),
-    Standard(1f),
-    Large(1.15f),
-}
-
-@Serializable
+@OptIn(ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = InterfaceSettingsSerializer::class)
 data class InterfaceSettings(
     val favoriteArtistSort: FavoriteArtistSort = FavoriteArtistSort.Name,
     val language: InterfaceLanguage = InterfaceLanguage.System,
@@ -172,7 +176,13 @@ data class InterfaceSettings(
     val keepScreenAwake: Boolean = false,
     val showDesktopTooltips: Boolean = true,
     val showArtistInformation: Boolean = true,
+    val showArtistPlaylists: Boolean = true,
+    val artistPlaylistLayout: AlbumCollectionLayout = AlbumCollectionLayout.List,
+    val artistAppearanceAlbumLayout: AlbumCollectionLayout = AlbumCollectionLayout.List,
+    val showArtistTopTracks: Boolean = true,
+    val artistTopTracksLimit: Int = DefaultArtistTopTracksLimit,
     val showAlbumInformation: Boolean = true,
+    val squareAlbumArtwork: Boolean = false,
     val appBackgroundStyle: AppBackgroundStyle = AppBackgroundStyle.Aurora,
     val auroraTone: AuroraTone = AuroraTone.Dark,
     val auroraColorSteps: Int = 3,
@@ -185,26 +195,40 @@ data class InterfaceSettings(
     val groupAlbumsByReleaseType: Boolean = true,
     val generalFontSize: InterfaceFontSize = InterfaceFontSize.Standard,
     val nowPlayingFontSize: InterfaceFontSize = InterfaceFontSize.Standard,
+    val fontFamily: InterfaceFontFamily = InterfaceFontFamily.NunitoSans,
+    /** An installed font family name; it syncs with the other font settings and falls back where missing. */
+    val installedFontFamily: String? = null,
     val homeSectionPresentations: Map<String, HomeSectionPresentationSettings> = emptyMap(),
     val homeSectionOrder: List<String> = emptyList(),
     val globalKeyboardShortcuts: GlobalKeyboardShortcutSettings = GlobalKeyboardShortcutSettings(),
     val nowPlaying: NowPlayingDisplaySettings = NowPlayingDisplaySettings(),
+    val albumArtworkOverrides: List<AlbumArtworkOverride> = emptyList(),
     val trackSwipes: TrackSwipeSettings = TrackSwipeSettings(),
 ) {
     fun normalized(): InterfaceSettings = copy(
+        artistTopTracksLimit = normalizedArtistTopTracksLimit(artistTopTracksLimit),
         auroraColorSteps = auroraColorSteps.coerceIn(2, 5),
         auroraAngleDegrees = auroraAngleDegrees.coerceIn(0, 180),
         albumBlurRadiusDp = albumBlurRadiusDp.coerceIn(MinAlbumBlurRadiusDp, MaxAlbumBlurRadiusDp),
         singleColorHex = normalizedSingleColorHex(singleColorHex),
         nowPlaying = nowPlaying.normalized(),
+        albumArtworkOverrides = albumArtworkOverrides.mapNotNull(AlbumArtworkOverride::normalized)
+            .distinctBy { it.sourceId to it.albumId },
         homeSectionPresentations = homeSectionPresentations
             .filterKeys { it.isNotBlank() }
             .map { (id, presentation) -> id.trim() to presentation.normalized(id.trim()) }
             .toMap(),
         homeSectionOrder = homeSectionOrder.map(String::trim).filter(String::isNotBlank).distinct(),
         globalKeyboardShortcuts = globalKeyboardShortcuts.normalized(),
+        generalFontSize = generalFontSize.normalized(),
+        nowPlayingFontSize = nowPlayingFontSize.normalized(),
+        installedFontFamily = normalizedInstalledFontFamily(installedFontFamily),
     )
 }
+
+const val DefaultArtistTopTracksLimit = 10
+val ArtistTopTracksLimits = (5..50 step 5).toList()
+fun normalizedArtistTopTracksLimit(value: Int): Int = ((value.coerceIn(5, 50) + 2) / 5) * 5
 
 @Serializable
 enum class HomeSectionLayout(val label: String) {
@@ -244,7 +268,10 @@ fun InterfaceSettings.homeSectionPresentation(sectionId: String): HomeSectionPre
 
 fun defaultHomeSectionPresentation(sectionId: String): HomeSectionPresentationSettings =
     HomeSectionPresentationSettings(
-        homeLayout = if (sectionId == HomeSectionIds.MixesForYou || sectionId == HomeSectionIds.NavibeatMixes) {
+        homeLayout = if (sectionId in setOf(
+            HomeSectionIds.FavoriteArtists, HomeSectionIds.MixesForYou, HomeSectionIds.MixBuilders,
+            HomeSectionIds.RecentlyAdded, HomeSectionIds.RecentPlaylists, HomeSectionIds.NavibeatMixes,
+        )) {
             HomeSectionLayout.Carousel
         } else {
             HomeSectionLayout.List
@@ -261,7 +288,11 @@ fun InterfaceSettings.withHomeSectionPresentation(
 
 fun InterfaceSettings.resolvedHomeSectionOrder(
     availableSectionIds: List<String> = DefaultHomeSectionOrder,
-): List<String> = (homeSectionOrder + availableSectionIds).distinct()
+): List<String> {
+    val newAurralEntry = if (HomeSectionIds.Aurral in availableSectionIds && HomeSectionIds.Aurral !in homeSectionOrder)
+        listOf(HomeSectionIds.Aurral) else emptyList()
+    return (newAurralEntry + homeSectionOrder + availableSectionIds).distinct()
+}
 
 fun InterfaceSettings.withHomeSectionOrder(order: List<String>): InterfaceSettings =
     copy(homeSectionOrder = order).normalized()
@@ -270,6 +301,7 @@ fun InterfaceSettings.withHomeSectionOrder(order: List<String>): InterfaceSettin
 enum class FavoriteArtistSort { Name, DateFavorited, LastRadioPlayed }
 
 object HomeSectionIds {
+    const val Aurral = "aurral"
     const val FavoriteArtists = "favorite-artists"
     const val MixesForYou = "mixes-for-you"
     const val NavibeatMixes = "navibeat-mixes"
@@ -291,6 +323,7 @@ object HomeSectionIds {
 }
 
 val DefaultHomeSectionOrder = listOf(
+    HomeSectionIds.Aurral,
     HomeSectionIds.FavoriteArtists,
     HomeSectionIds.MixesForYou,
     HomeSectionIds.NavibeatMixes,
@@ -414,6 +447,8 @@ data class NowPlayingDisplaySettings(
     val scrollTrackTitle: Boolean = true,
     val scrollArtistName: Boolean = false,
     val scrollAlbumName: Boolean = false,
+    val keepTelevisionControlsVisible: Boolean = false,
+    val fillArtworkArea: Boolean = false,
 ) {
     fun normalized(): NowPlayingDisplaySettings = copy(
         splitPaneBackgroundOpacityPercent = splitPaneBackgroundOpacityPercent.coerceIn(0, 100),
@@ -438,6 +473,21 @@ enum class InterfaceLanguage(
     System(languageTag = null),
     English(languageTag = "en"),
     Spanish(languageTag = "es"),
+    Arabic(languageTag = "ar"),
+    ChineseSimplified(languageTag = "zh-CN"),
+    Dutch(languageTag = "nl"),
+    French(languageTag = "fr"),
+    German(languageTag = "de"),
+    Hindi(languageTag = "hi"),
+    Indonesian(languageTag = "id"),
+    Italian(languageTag = "it"),
+    Japanese(languageTag = "ja"),
+    Korean(languageTag = "ko"),
+    Polish(languageTag = "pl"),
+    PortugueseBrazil(languageTag = "pt-BR"),
+    Russian(languageTag = "ru"),
+    Turkish(languageTag = "tr"),
+    Ukrainian(languageTag = "uk"),
 }
 
 @Serializable
@@ -462,9 +512,11 @@ data class PlaybackSettings(
     val preferWordSyncedLyrics: Boolean = false,
     val lyricsSearchOrder: List<LyricsSourcePreference> = DefaultLyricsSearchOrder,
     val sonicSimilarityEnabled: Boolean = false,
-    /** Distinguishes the old opt-in default from a user's explicit choice. */
-    val sonicSimilarityPreferenceConfigured: Boolean = false,
+    /** Retained for older clients; Radio always exports an explicit method choice. */
+    val sonicSimilarityPreferenceConfigured: Boolean = true,
     val sonicAutoplayEnabled: Boolean = false,
+    val radioMinimumTracks: Int = app.naviamp.domain.radio.DefaultRadioMinimumTracks,
+    val sonicAutoplayMinimumTracks: Int = app.naviamp.domain.radio.DefaultRadioMinimumTracks,
     val previousButtonBehavior: PreviousButtonBehavior = PreviousButtonBehavior.RestartThenPrevious,
     val upNextSelectionBehavior: UpNextSelectionBehavior = UpNextSelectionBehavior.MoveSelectedToCurrent,
     val removePlayedTracksFromQueue: Boolean = false,
@@ -481,10 +533,22 @@ data class PlaybackSettings(
     val downloadQuality: StreamQualityPreference = StreamQualityPreference(),
     val downloadedTrackPlayback: DownloadedTrackPlayback = DownloadedTrackPlayback.PreferDownloaded,
     val allowMobileDownloads: Boolean = false,
+    /** Minutes over which a duration sleep timer fades out; 0 stops without fading. */
+    val sleepTimerFadeMinutes: Int = 0,
+    /** Album playback defaults, between global settings and individual album profiles. */
+    val albumDefaults: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
 )
 
 fun PlaybackSettings.normalized(): PlaybackSettings =
     copy(
+        albumDefaults = albumDefaults.normalized(),
+        sleepTimerFadeMinutes = app.naviamp.domain.playback.normalizedSleepTimerFadeMinutes(sleepTimerFadeMinutes),
+        replayGainPreampDb = replayGainPreampDb.coerceIn(MinReplayGainPreampDb, MaxReplayGainPreampDb),
+        crossfadeDurationSeconds = crossfadeDurationSeconds.coerceIn(0, 12),
+        volumePercent = volumePercent.coerceIn(0, 100),
+        sonicSimilarityPreferenceConfigured = true,
+        radioMinimumTracks = app.naviamp.domain.radio.normalizedRadioMinimumTracks(radioMinimumTracks),
+        sonicAutoplayMinimumTracks = app.naviamp.domain.radio.normalizedRadioMinimumTracks(sonicAutoplayMinimumTracks),
         lyricsTimingPreference = effectiveLyricsTimingPreference(),
         preferSyncedLyrics = false,
         preferWordSyncedLyrics = false,
@@ -497,13 +561,9 @@ fun PlaybackSettings.normalized(): PlaybackSettings =
         downloadQuality = downloadQuality.normalized(),
     )
 
-/**
- * Sonic similarity is available by default once a server advertises it. Older settings documents
- * stored the original false default without recording whether the user chose it, so they remain
- * automatic until the user explicitly changes the preference.
- */
+/** The stored preference is explicit; unconfigured documents default to Instant Mix. */
 fun PlaybackSettings.effectiveSonicSimilarityEnabled(): Boolean =
-    sonicSimilarityEnabled || !sonicSimilarityPreferenceConfigured
+    sonicSimilarityEnabled
 
 @Serializable
 enum class DownloadedTrackPlayback(
@@ -628,6 +688,8 @@ data class PlaybackSettingsChange(
 fun PlaybackSettings.effectiveForEngine(playbackEngine: PlaybackEngine): PlaybackSettings {
     val effectiveGapless = playbackEngine.supportsGapless && gaplessEnabled
     return copy(
+        radioMinimumTracks = app.naviamp.domain.radio.normalizedRadioMinimumTracks(radioMinimumTracks),
+        sonicAutoplayMinimumTracks = app.naviamp.domain.radio.normalizedRadioMinimumTracks(sonicAutoplayMinimumTracks),
         replayGainMode = if (playbackEngine.supportsReplayGain) {
             replayGainMode
         } else {
@@ -640,6 +702,8 @@ fun PlaybackSettings.effectiveForEngine(playbackEngine: PlaybackEngine): Playbac
             0f
         },
         gaplessEnabled = effectiveGapless,
+        stereoDownmixEnabled = stereoDownmixEnabled &&
+            (playbackEngine as? app.naviamp.domain.playback.StereoDownmixPlaybackEngine)?.supportsStereoDownmix == true,
         crossfadeDurationSeconds = if (playbackEngine.supportsCrossfade) {
             if (effectiveGapless) 0 else crossfadeDurationSeconds.coerceIn(0, 12)
         } else {
@@ -790,11 +854,14 @@ enum class UpNextSelectionBehavior {
     SkipToSelected,
 }
 
-@Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = CacheSettingsSerializer::class)
 data class CacheSettings(
     val audioCachingEnabled: Boolean = true,
     val offlineModeEnabled: Boolean = false,
-    val audioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
+    val unmeteredAudioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
+    val meteredAudioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
     val waveformsEnabled: Boolean = true,
     val waveformBucketCount: Int = DefaultWaveformBucketCount,
     val maxAudioCacheBytes: Long = DefaultAudioCacheBytes,
@@ -804,7 +871,8 @@ data class CacheSettings(
 ) {
     fun normalized(): CacheSettings =
         copy(
-            audioPrefetchDepth = audioPrefetchDepth.coerceIn(0, 25),
+            unmeteredAudioPrefetchDepth = unmeteredAudioPrefetchDepth.coerceIn(0, MaxAudioPrefetchDepth),
+            meteredAudioPrefetchDepth = meteredAudioPrefetchDepth.coerceIn(0, MaxAudioPrefetchDepth),
             waveformBucketCount = waveformBucketCount.coerceIn(MinWaveformBucketCount, MaxWaveformBucketCount),
             maxAudioCacheBytes = maxAudioCacheBytes.coerceIn(DefaultAudioCacheBytes, 20L * 1024L * 1024L * 1024L),
             maxDownloadBytes = maxDownloadBytes.coerceIn(DefaultDownloadStorageBytes, 100L * 1024L * 1024L * 1024L),
@@ -853,10 +921,13 @@ data class RecentRadioStream(
     val coverArtIds: List<String> = emptyList(),
     /** The media source that generated this session. Null identifies legacy seed-only history. */
     val sourceId: String? = null,
-    /** Start time used to preserve repeated runs of the same radio seed as distinct sessions. */
+    /** Most recent successful start/replay, independent of the station identity. */
     val startedAtEpochMillis: Long? = null,
     /** The exact generated queue. Empty for history saved by older Naviamp versions. */
     val sessionTracks: List<SavedTrack> = emptyList(),
+    /** Explicit multi-seed membership; older composite IDs are retained conservatively. */
+    val stationSeedIds: List<String> = emptyList(),
+    val generationOptions: app.naviamp.domain.radio.RecentRadioGenerationOptions? = null,
 )
 
 @Serializable
@@ -1019,6 +1090,10 @@ data class SavedTrack(
     val playCount: Int? = null,
     val lastPlayedAtIso8601: String? = null,
     val musicFolderId: String? = null,
+    val discNumber: Int? = null,
+    val trackNumber: Int? = null,
+    val discTitle: String? = null,
+    val discCoverArtId: String? = null,
     val artistCredits: List<SavedArtistCredit> = emptyList(),
 ) {
     fun toTrack(): Track =
@@ -1043,6 +1118,10 @@ data class SavedTrack(
             playCount = playCount,
             lastPlayedAtIso8601 = lastPlayedAtIso8601,
             musicFolderId = musicFolderId,
+            discNumber = discNumber,
+            trackNumber = trackNumber,
+            discTitle = discTitle,
+            discCoverArtId = discCoverArtId,
             artistCredits = artistCredits.map { it.toArtistCredit() },
         )
 
@@ -1068,6 +1147,10 @@ data class SavedTrack(
                 playCount = track.playCount,
                 lastPlayedAtIso8601 = track.lastPlayedAtIso8601,
                 musicFolderId = track.musicFolderId,
+                discNumber = track.discNumber,
+                trackNumber = track.trackNumber,
+                discTitle = track.discTitle,
+                discCoverArtId = track.discCoverArtId,
                 artistCredits = track.artistCredits.map(SavedArtistCredit::fromArtistCredit),
             )
     }

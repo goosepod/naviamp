@@ -12,6 +12,36 @@ object NaviampIcons {
     private val IconSize = 24.dp
     private const val Viewport = 24f
 
+    val Fullscreen = icon("Fullscreen") {
+        moveTo(9f, 4f); lineTo(4f, 4f); lineTo(4f, 9f)
+        moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f)
+        moveTo(4f, 15f); lineTo(4f, 20f); lineTo(9f, 20f)
+        moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f)
+    }
+    val ExitFullscreen = icon("ExitFullscreen") {
+        moveTo(4f, 9f); lineTo(9f, 9f); lineTo(9f, 4f)
+        moveTo(20f, 9f); lineTo(15f, 9f); lineTo(15f, 4f)
+        moveTo(9f, 20f); lineTo(9f, 15f); lineTo(4f, 15f)
+        moveTo(15f, 20f); lineTo(15f, 15f); lineTo(20f, 15f)
+    }
+    val AccountCircle = icon("AccountCircle") {
+        moveTo(12f, 2f)
+        curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+        curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+        curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+        curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f)
+        close()
+        moveTo(12f, 6f)
+        curveTo(10.34f, 6f, 9f, 7.34f, 9f, 9f)
+        curveTo(9f, 10.66f, 10.34f, 12f, 12f, 12f)
+        curveTo(13.66f, 12f, 15f, 10.66f, 15f, 9f)
+        curveTo(15f, 7.34f, 13.66f, 6f, 12f, 6f)
+        close()
+        moveTo(5f, 19f)
+        curveTo(5.5f, 15.5f, 8.5f, 14f, 12f, 14f)
+        curveTo(15.5f, 14f, 18.5f, 15.5f, 19f, 19f)
+    }
+
     val Home = icon("Home") {
         moveTo(4f, 11f)
         lineTo(12f, 4f)
@@ -220,6 +250,11 @@ object NaviampIcons {
         moveTo(5f, 19.2f)
         lineTo(5f, 16f)
         lineTo(8.2f, 16f)
+    }
+    val Check = icon("Check") {
+        moveTo(5f, 12f)
+        lineTo(10f, 17f)
+        lineTo(19f, 7f)
     }
     val Plus = icon("Plus") {
         moveTo(12f, 5f)
@@ -465,6 +500,18 @@ object NaviampIcons {
         close()
         moveTo(13.8f, 7f)
         lineTo(17f, 10.2f)
+    }
+    val Duplicate = icon("Duplicate") {
+        moveTo(9f, 9f)
+        lineTo(19f, 9f)
+        lineTo(19f, 19f)
+        lineTo(9f, 19f)
+        close()
+        moveTo(15f, 9f)
+        lineTo(15f, 5f)
+        lineTo(5f, 5f)
+        lineTo(5f, 15f)
+        lineTo(9f, 15f)
     }
     val Alphabetical = icon("Alphabetical") {
         moveTo(5f, 18f)

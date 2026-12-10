@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,7 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.naviamp.domain.settings.WideNowPlayingLayout
+import app.naviamp.domain.settings.albumArtworkPreference
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.window.Dialog
 import app.naviamp.domain.settings.ConnectionFormHeader
 import app.naviamp.domain.settings.ConnectionFormMusicFolder
 import app.naviamp.domain.settings.ConnectionFormSecondaryUrl
@@ -67,9 +68,29 @@ import app.naviamp.ui.generated.resources.*
 import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.stringResource
 
+/** [playbackProgress] is the presented timeline for whichever output plays, including a remote target. */
 @Composable
 @NonRestartableComposable
 fun NaviampSharedAppShell(
+    modifier: Modifier = Modifier,
+    uiState: NaviampAppShellUiState,
+    settingsSync: NaviampSettingsSyncUi = NaviampSettingsSyncUi(),
+    playbackProgress: StateFlow<PlaybackProgress>? = null,
+    visualizerBandsProvider: () -> List<Float> = { uiState.nowPlaying?.visualizerFrame?.bands.orEmpty() },
+    actions: NaviampAppShellActions,
+    syncActions: NaviampSettingsSyncActions,
+    applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    castOutput: NaviampCastOutputUi = NaviampCastOutputUi(),
+    onCastPicker: () -> Unit = {},
+    onCastSelectLocal: () -> Unit = {},
+) {
+    NaviampBackNavigation(uiState, actions, modifier) { contentModifier ->
+        NaviampSharedAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions, applicationUpdateChecker = applicationUpdateChecker, castOutput = castOutput, onCastPicker = onCastPicker, onCastSelectLocal = onCastSelectLocal)
+    }
+}
+
+@Composable
+private fun NaviampSharedAppShellContent(
     modifier: Modifier = Modifier,
     uiState: NaviampAppShellUiState,
     settingsSync: NaviampSettingsSyncUi = NaviampSettingsSyncUi(),
@@ -123,27 +144,38 @@ fun NaviampSharedAppShell(
     val artistDetail = uiState.artistDetail
     val playlistDetail = uiState.playlistDetail
     val remoteNowPlaying = uiState.connect.remoteNowPlaying.takeUnless { castOutput.selected }
-    val nowPlaying = (remoteNowPlaying ?: uiState.nowPlaying)?.withSelectedRemoteOutput(uiState.connect)
+    var radioDjCreationOpen by remember { mutableStateOf(false) }
+    val nowPlaying = rememberEqualInstance((remoteNowPlaying ?: uiState.nowPlaying)?.withSelectedRemoteOutput(uiState.connect)
         ?.withCastOutput(
             castOutput,
             stringResource(Res.string.connect_remote_unavailable).takeIf { castOutput.unavailable },
         )
-        ?.withDisplaySettings(general.interfaceSettings.nowPlaying)
-    val nowPlayingActions = (if (remoteNowPlaying != null) {
+        ?.let { playing ->
+            playing.withDisplaySettings(
+                general.interfaceSettings.nowPlaying,
+                general.interfaceSettings.albumArtworkPreference(connectionSettings.currentSourceId, playing.albumId),
+            )
+        })
+    val nowPlayingActions = rememberEqualInstance((if (remoteNowPlaying != null) {
         connectActions?.remoteNowPlayingActions?.withLocalDisplayActions(actions.nowPlayingActions)
             ?: actions.nowPlayingActions
     } else {
         actions.nowPlayingActions
     }).withSelectedRemoteOutputAction(uiState.connect, connectActions)
         .withCastOutputActions(castOutput, onCastPicker, onCastSelectLocal)
-    val effectivePlaybackProgress = playbackProgress.takeIf { remoteNowPlaying == null }
+        .copy(onCreateRadioDj = { radioDjCreationOpen = true }))
+    // Opening and closing Now Playing must not recompose the browse screen, which does not
+    // read the open flag; it learns about the player layout through showFullNowPlaying.
+    val browseUiState = rememberEqualInstance(
+        uiState.copy(shellChrome = uiState.shellChrome.copy(nowPlayingOpen = false, playerDocked = false)),
+    )
     PreloadNaviampNowPlayingArtwork(nowPlaying)
     val supportsDownloads = shellChrome.supportsDownloads
     val supportsApplicationUpdates = shellChrome.supportsApplicationUpdates
     val selectedRoute = shellChrome.selectedRoute
     val nowPlayingOpen = shellChrome.nowPlayingOpen
     val connection = connectionSettings.connection
-    val status = connection.status.orEmpty()
+    val status = connection.status?.text().orEmpty()
     val serverVersion = connection.serverVersion
     val connected = connection.connected
     val editingConnection = connection.editingConnection
@@ -157,11 +189,11 @@ fun NaviampSharedAppShell(
     val savedConnections = connection.savedConnections
     val isConnectionFormOpen = connection.editingConnection
     val isConnecting = connection.isConnecting
-    val connectionStatus = connection.status
-    val settingsSyncStatus = settingsSync.status
+    val connectionStatus = connection.status?.text()
+    val settingsSyncStatus = settingsSync.statusText()
     val settingsSyncAutoExportEnabled = settingsSync.autoExportEnabled
     val availableMusicFolders = connection.availableMusicFolders
-    val musicFoldersStatus = connection.musicFoldersStatus
+    val musicFoldersStatus = if (connection.musicFoldersLoadFailed) stringResource(Res.string.connection_music_folders_failed) else null
     val hasSavedConnection = connection.hasSavedConnection
     val supportsReplayGain = playback.replayGainAvailable
     val supportsGapless = playback.gaplessAvailable
@@ -180,6 +212,7 @@ fun NaviampSharedAppShell(
         includeStandardScale = true,
     ) {
     CompositionLocalProvider(
+        LocalSquareAlbumArtwork provides interfaceSettings.squareAlbumArtwork,
         LocalTrackSwipeSettings provides interfaceSettings.trackSwipes,
         LocalNaviampTooltipsEnabled provides interfaceSettings.showDesktopTooltips,
     ) {
@@ -193,10 +226,9 @@ fun NaviampSharedAppShell(
         connected = connected,
         remoteNowPlayingAvailable = remoteNowPlaying != null,
     )
-    val showFullNowPlaying = canShowNowPlaying &&
+    val nowPlayingPresentable = canShowNowPlaying &&
         !editingConnection &&
         !restoringConnection &&
-        nowPlayingOpen &&
         nowPlaying != null
     val outerContentScrollState = rememberScrollState()
     LaunchedEffect(editingConnection) {
@@ -204,18 +236,17 @@ fun NaviampSharedAppShell(
             outerContentScrollState.scrollTo(0)
         }
     }
-    LaunchedEffect(connection.statusIsError, connection.status) {
-        if (connection.statusIsError && !connection.status.isNullOrBlank()) {
+    LaunchedEffect(connection.statusIsError, connection.status, connection.errorOccurrence) {
+        if (connection.statusIsError && connection.status != null) {
             outerContentScrollState.animateScrollTo(0)
         }
     }
-    val routeUsesOwnScroll = sharedRouteUsesOwnScroll(
+    val routeCanUseOwnScroll = sharedRouteUsesOwnScroll(
         connected = connected,
         editingConnection = editingConnection,
         selectedRoute = selectedRoute,
     ) &&
         !restoringConnection &&
-        !showFullNowPlaying &&
         (
             albumDetail.selectedAlbum != null ||
                 artistDetail.selectedArtist != null ||
@@ -241,16 +272,20 @@ fun NaviampSharedAppShell(
         colors = colors,
     )
     val nowPlayingPlayerColors = animatedNaviampPlayerColors(appBackground.targetPlayerColors)
-    MaterialTheme(
-        colorScheme = darkColorScheme(
+    // A new ColorScheme instance would recompose every Material component on each shell update.
+    val colorScheme = remember(colors) {
+        darkColorScheme(
             background = colors.background,
             surface = colors.controlSurface,
             primary = colors.accent,
             onPrimary = colors.onAccent,
             onBackground = colors.primaryText,
             onSurface = colors.primaryText,
-        ),
-        typography = rememberNaviampTypography(),
+        )
+    }
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = rememberNaviampTypography(interfaceSettings),
     ) {
         uiState.playlistMembership?.let { membership ->
             NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
@@ -265,7 +300,7 @@ fun NaviampSharedAppShell(
                 )
             }
         }
-        Box(
+        BoxWithConstraints(
             modifier = Modifier.fillMaxSize(),
         ) {
             NaviampAppBackground(
@@ -273,94 +308,159 @@ fun NaviampSharedAppShell(
                 colors = colors,
                 playerColors = nowPlayingPlayerColors,
             )
-            Column(
-                modifier
-                    .fillMaxSize(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (showFullNowPlaying || routeUsesOwnScroll) {
-                                Modifier
-                            } else {
-                                Modifier.verticalScroll(outerContentScrollState)
-                            },
-                        )
-                        .padding(
-                            horizontal = if (showFullNowPlaying || routeUsesOwnScroll) 0.dp else 12.dp,
-                            vertical = if (showFullNowPlaying || routeUsesOwnScroll) 0.dp else 12.dp,
-                        ),
-                    verticalArrangement = if (showFullNowPlaying) Arrangement.spacedBy(0.dp) else Arrangement.spacedBy(8.dp),
-                ) {
-                    val showingRouteConnectionForm = editingConnection && selectedRoute != SharedRoute.Settings
-                    if (!showFullNowPlaying && (restoringConnection || !connected || showingRouteConnectionForm)) {
-                        Text("Naviamp", color = colors.primaryText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        if (!connection.statusIsError) {
-                            Text(status, color = colors.secondaryText, fontSize = 13.sp)
-                        }
-                        serverVersion?.let {
-                            Text("Connected to Navidrome $it.", color = colors.secondaryText, fontSize = 13.sp)
-                        }
-                    }
-
-                    if (restoringConnection && !editingConnection) {
-                        RestoringConnectionCard(status = status, colors = colors)
-                    } else if (showingRouteConnectionForm || (!connected && selectedRoute != SharedRoute.Settings)) {
-                        NaviampConnectionForm(
-                            form = connectionForm,
-                            colors = colors,
-                            isReconnect = connection.editingSavedConnection,
-                            isConnecting = isConnecting,
-                            connectionStatus = connectionStatus,
-                            connectionStatusIsError = connection.statusIsError,
-                            availableMusicFolders = availableMusicFolders,
-                            musicFoldersStatus = musicFoldersStatus,
-                            capabilities = connectionCapabilities,
-                            settingsSyncStatus = settingsSyncStatus,
-                            onFormChanged = connectionActions.onFormChanged,
-                            onConnect = connectionActions.onConnect,
-                            onImportSettingsSyncFile = syncActions.onImportFile,
-                            onCancel = connectionActions.onCancelConnectionForm.takeIf { connected },
-                        )
-                    } else {
-                        ConnectedContent(
-                            colors = colors,
-                            uiState = uiState,
-                            playbackProgress = effectivePlaybackProgress,
-                            visualizerBandsProvider = visualizerBandsProvider,
-                            settingsSync = settingsSync,
-                            actions = actions,
-                            syncActions = syncActions,
-                            castOutput = castOutput,
-                            onCastPicker = onCastPicker,
-                            onCastSelectLocal = onCastSelectLocal,
-                        )
-                    }
-                }
-                if (!showFullNowPlaying) {
-                    if (canShowNowPlaying && !editingConnection && !restoringConnection && nowPlaying != null) {
+            // Phone-sized windows slide Now Playing over the browse screen; workspace layouts
+            // keep replacing the route content as before.
+            val sheetPresentation = !supportsPlayerWorkspace(maxWidth.value, maxHeight.value)
+            val showFullNowPlaying = nowPlayingPresentable && nowPlayingOpen && !sheetPresentation
+            val routeUsesOwnScroll = routeCanUseOwnScroll && !showFullNowPlaying
+            val sheetState = rememberNaviampNowPlayingSheetState(
+                open = nowPlayingPresentable && nowPlayingOpen && sheetPresentation,
+            )
+            NaviampNowPlayingSheetLayers(
+                state = sheetState,
+                onClose = navigationActions.onCloseNowPlaying,
+                sheet = {
+                    if (nowPlaying != null) {
                         NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
-                            NaviampMiniNowPlaying(
-                                nowPlaying = nowPlaying,
-                                colors = colors,
-                                onOpen = navigationActions.onOpenNowPlaying,
-                                actions = nowPlayingActions,
-                                modifier = Modifier.padding(vertical = 2.dp),
+                            FullNowPlaying(
+                                nowPlaying, playbackProgress, colors, nowPlayingPlayerColors, visualizerBandsProvider,
+                                shellChrome.selectedVisualizer, nowPlayingActions, interfaceSettings.nowPlaying,
                             )
                         }
                     }
-                    SharedBottomNavigationBar(
-                        colors = colors,
-                        selectedRoute = selectedRoute,
-                        supportsDownloads = supportsDownloads,
-                        onRouteSelected = {
-                            navigationActions.onCloseNowPlaying()
-                            navigationActions.onRouteSelected(it)
-                        },
-                    )
-                }
+                },
+                base = {
+                    Column(
+                        modifier
+                            .fillMaxSize()
+                            .naviampContentInsets(systemInsets = if (showFullNowPlaying) WindowInsets(0) else WindowInsets.safeDrawing),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (showFullNowPlaying || routeUsesOwnScroll) {
+                                        Modifier
+                                    } else {
+                                        Modifier.verticalScroll(outerContentScrollState)
+                                    },
+                                )
+                                .padding(
+                                    horizontal = if (showFullNowPlaying || routeUsesOwnScroll) 0.dp else 12.dp,
+                                    vertical = if (showFullNowPlaying || routeUsesOwnScroll) 0.dp else 12.dp,
+                                ),
+                            verticalArrangement = if (showFullNowPlaying) Arrangement.spacedBy(0.dp) else Arrangement.spacedBy(8.dp),
+                        ) {
+                            val showingRouteConnectionForm = editingConnection && selectedRoute != SharedRoute.Settings
+                            if (!showFullNowPlaying && (restoringConnection || !connected || showingRouteConnectionForm)) {
+                                Text("Naviamp", color = colors.primaryText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                if (!connection.statusIsError) {
+                                    Text(status, color = colors.secondaryText, fontSize = 13.sp)
+                                }
+                                serverVersion?.let {
+                                    Text(stringResource(Res.string.misc2_connected_to_navidrome, it), color = colors.secondaryText, fontSize = 13.sp)
+                                }
+                            }
+
+                            if (restoringConnection && !editingConnection) {
+                                RestoringConnectionCard(status = status, colors = colors)
+                            } else if (showingRouteConnectionForm || (!connected && selectedRoute != SharedRoute.Settings)) {
+                                NaviampConnectionForm(
+                                    form = connectionForm,
+                                    colors = colors,
+                                    isReconnect = connection.editingSavedConnection,
+                                    saveWithoutReconnect = connection.saveWithoutReconnect,
+                                    isConnecting = isConnecting,
+                                    connectionStatus = connectionStatus,
+                                    connectionStatusIsError = connection.statusIsError,
+                                    connectionErrorOccurrence = connection.errorOccurrence,
+                                    availableMusicFolders = availableMusicFolders,
+                                    musicFoldersStatus = musicFoldersStatus,
+                                    capabilities = connectionCapabilities,
+                                    settingsSyncStatus = settingsSyncStatus,
+                                    onFormChanged = connectionActions.onFormChanged,
+                                    onChooseServerCertificate = connectionActions.onChooseServerCertificate,
+                                    onChooseCompanionServerCertificate = connectionActions.onChooseCompanionServerCertificate,
+                                    onChooseCompanionClientCertificate = connectionActions.onChooseCompanionClientCertificate,
+                                    onChooseClientCertificate = connectionActions.onChooseClientCertificate,
+                                    onConnect = connectionActions.onConnect,
+                                    onImportSettingsSyncFile = syncActions.onImportFile,
+                                    onCancel = connectionActions.onCancelConnectionForm.takeIf { connected },
+                                )
+                            } else {
+                                ConnectedContent(
+                                    colors = colors,
+                                    uiState = browseUiState,
+                                    showFullNowPlaying = showFullNowPlaying,
+                                    playbackProgress = playbackProgress,
+                                    visualizerBandsProvider = visualizerBandsProvider,
+                                    settingsSync = settingsSync,
+                                    actions = actions,
+                                    syncActions = syncActions,
+                                    castOutput = castOutput,
+                                    onCastPicker = onCastPicker,
+                                    onCastSelectLocal = onCastSelectLocal,
+                                    onCreateRadioDj = { radioDjCreationOpen = true },
+                                )
+                            }
+                        }
+                        if (!showFullNowPlaying) {
+                            if (canShowNowPlaying && !editingConnection && !restoringConnection && nowPlaying != null) {
+                                NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
+                                    NaviampMiniNowPlaying(
+                                        nowPlaying = nowPlaying,
+                                        colors = colors,
+                                        onOpen = navigationActions.onOpenNowPlaying,
+                                        actions = nowPlayingActions,
+                                        modifier = Modifier
+                                            .then(
+                                                if (sheetPresentation) {
+                                                    Modifier.naviampNowPlayingOpenGesture(sheetState, navigationActions.onOpenNowPlaying)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .padding(vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            SharedBottomNavigationBar(
+                                colors = colors,
+                                selectedRoute = selectedRoute,
+                                supportsDownloads = supportsDownloads,
+                                onRouteSelected = {
+                                    navigationActions.onCloseNowPlaying()
+                                    navigationActions.onRouteSelected(it)
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        if (radioDjCreationOpen) {
+            NaviampRadioDjCreationDialog(
+                colors = colors,
+                playbackSettings = playbackSettings,
+                onPlaybackSettingsChanged = valueActions.onPlaybackSettingsChanged,
+                onDismissRequest = { radioDjCreationOpen = false },
+            )
+        }
+        uiState.connect.postConnect?.let { postConnect ->
+            connectActions?.let { actions ->
+                NaviampConnectPostConnectDialog(postConnect, colors, uiState.connect, actions)
             }
+        }
+        uiState.connect.linkConfirmationDeviceName?.let { deviceName ->
+            connectActions?.let { actions -> NaviampConnectLinkConfirmationDialog(deviceName, colors, actions) }
+        }
+        uiState.connect.linkStatus?.takeIf { uiState.connect.postConnect == null }?.let { status ->
+            connectActions?.let { actions ->
+                NaviampConnectLinkStatusDialog(status, uiState.connect.codeEntryBusy, colors, actions)
+            }
+        }
+        if (shouldShowConnectCredentialPrompt(uiState.connect)) connectActions?.let { actions ->
+            NaviampConnectCredentialDialog(uiState.connect, colors, actions)
         }
         uiState.connect.sourceMismatchRecovery?.let { recovery ->
             NaviampConnectSourceMismatchDialog(
@@ -375,6 +475,7 @@ fun NaviampSharedAppShell(
                 onDismiss = { connectActions?.onDismissSourceMismatchRecovery?.invoke() },
             )
         }
+        NaviampCollectionDownloadDialogs(downloads, downloadsActions, colors)
     }
 
     }
@@ -391,7 +492,7 @@ internal fun NaviampConnectSourceMismatchDialog(
 ) {
     val targetName = recovery.targetName ?: stringResource(Res.string.connect_source_mismatch_playback_device)
     NaviampPopupPresence()
-    AlertDialog(
+    NaviampAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.controlSurface,
         title = { Text(stringResource(Res.string.connect_source_mismatch_title), color = colors.primaryText) },
@@ -432,6 +533,16 @@ internal const val NaviampConnectSourceMismatchDialogTestTag = "connect-source-m
 internal const val NaviampConnectSourceMismatchProvisionTestTag = "connect-source-mismatch-provision"
 internal const val NaviampConnectSourceMismatchSettingsTestTag = "connect-source-mismatch-settings"
 
+private class EqualInstanceHolder<T>(var value: T)
+
+/** Keeps the previous instance while [value] equals it, so equal state does not recompose its readers. */
+@Composable
+internal fun <T> rememberEqualInstance(value: T): T {
+    val holder = remember { EqualInstanceHolder(value) }
+    if (holder.value != value) holder.value = value
+    return holder.value
+}
+
 internal fun sharedRouteCanUseOwnScroll(
     editingConnection: Boolean,
     selectedRoute: SharedRoute,
@@ -453,6 +564,7 @@ internal fun sharedRouteUsesOwnScroll(
 internal fun ConnectedContent(
     colors: NaviampColors,
     uiState: NaviampAppShellUiState,
+    showFullNowPlaying: Boolean,
     playbackProgress: StateFlow<PlaybackProgress>?,
     visualizerBandsProvider: () -> List<Float>,
     settingsSync: NaviampSettingsSyncUi,
@@ -461,6 +573,7 @@ internal fun ConnectedContent(
     castOutput: NaviampCastOutputUi = NaviampCastOutputUi(),
     onCastPicker: () -> Unit = {},
     onCastSelectLocal: () -> Unit = {},
+    onCreateRadioDj: () -> Unit = {},
 ) {
     val connectionActions = actions.connectionActions
     val valueActions = actions.valueActions
@@ -507,7 +620,12 @@ internal fun ConnectedContent(
             castOutput,
             stringResource(Res.string.connect_remote_unavailable).takeIf { castOutput.unavailable },
         )
-        ?.withDisplaySettings(general.interfaceSettings.nowPlaying)
+        ?.let { playing ->
+            playing.withDisplaySettings(
+                general.interfaceSettings.nowPlaying,
+                general.interfaceSettings.albumArtworkPreference(connectionSettings.currentSourceId, playing.albumId),
+            )
+        }
     val nowPlayingActions = (if (remoteNowPlaying != null) {
         connectActions?.remoteNowPlayingActions?.withLocalDisplayActions(actions.nowPlayingActions)
             ?: actions.nowPlayingActions
@@ -515,9 +633,8 @@ internal fun ConnectedContent(
         actions.nowPlayingActions
     }).withSelectedRemoteOutputAction(uiState.connect, connectActions)
         .withCastOutputActions(castOutput, onCastPicker, onCastSelectLocal)
-    val effectivePlaybackProgress = playbackProgress.takeIf { remoteNowPlaying == null }
+        .copy(onCreateRadioDj = onCreateRadioDj)
     val selectedRoute = shellChrome.selectedRoute
-    val nowPlayingOpen = shellChrome.nowPlayingOpen
     val selectedVisualizer = shellChrome.selectedVisualizer
     val onTrackAction = mediaActions.onTrackAction
     val onMediaItemAction = mediaActions.onMediaItemAction
@@ -575,19 +692,26 @@ internal fun ConnectedContent(
         albumDetail.selectedAlbum != null -> NaviampAlbumDetailContent(
             colors = colors,
             screen = albumDetail,
+            albumPlaybackDefaults = playback.settings.albumDefaults,
             actions = albumDetailActions,
+            albumArtworkPreference = general.interfaceSettings.albumArtworkPreference(
+                connectionSettings.currentSourceId,
+                albumDetail.selectedAlbum.id,
+            ),
             playlistChoices = playlistChoices,
-            playlistActionStatus = playlists.status,
+            playlistActionStatus = playlists.status?.resolve(),
         )
         artistDetail.selectedArtist != null -> NaviampArtistDetailContent(
             colors = colors,
             screen = artistDetail,
             albumCollectionLayout = interfaceSettings.albumCollectionLayout,
+            artistPlaylistLayout = interfaceSettings.artistPlaylistLayout,
+            artistAppearanceAlbumLayout = interfaceSettings.artistAppearanceAlbumLayout,
             albumSortOrder = interfaceSettings.albumSortOrder,
             groupAlbumsByReleaseType = interfaceSettings.groupAlbumsByReleaseType,
             actions = artistDetailActions,
             playlistChoices = playlistChoices,
-            playlistActionStatus = playlists.status,
+            playlistActionStatus = playlists.status?.resolve(),
             scrollState = artistDetailScrollState,
             appearanceState = artistAppearanceState,
         )
@@ -614,12 +738,14 @@ internal fun ConnectedContent(
                 maintenanceActions = maintenanceActions,
                 connect = uiState.connect,
                 connectActions = actions.connectActions,
+                debugLog = uiState.debugLog,
             )
         }
         else -> when (selectedRoute) {
             SharedRoute.Home -> SharedHomeRoute(
                 colors = colors,
                 home = home,
+                discoveryPlayback = home.samplePlayback,
                 actions = homeActions,
                 mediaActions = mediaActions,
                 scrollState = homeScrollState,
@@ -673,7 +799,7 @@ internal fun ConnectedContent(
                     )
                 }
                 if (artistMixBuilder.selectedArtists.isNotEmpty()) {
-                    PrimaryButton("Play Mix", colors, onClick = artistMixActions.onPlay)
+                    PrimaryButton(stringResource(Res.string.mix_play_mix), colors, onClick = artistMixActions.onPlay)
                 }
             }
             SharedRoute.AlbumMix -> Column(
@@ -695,7 +821,7 @@ internal fun ConnectedContent(
                     )
                 }
                 if (albumMixBuilder.selectedAlbums.isNotEmpty()) {
-                    PrimaryButton("Play Mix", colors, onClick = albumMixActions.onPlay)
+                    PrimaryButton(stringResource(Res.string.mix_play_mix), colors, onClick = albumMixActions.onPlay)
                 }
             }
             SharedRoute.GenreMix -> Column(
@@ -717,7 +843,7 @@ internal fun ConnectedContent(
                     )
                 }
                 if (genreMixBuilder.selectedGenres.isNotEmpty()) {
-                    PrimaryButton("Play Mix", colors, onClick = genreMixActions.onPlay)
+                    PrimaryButton(stringResource(Res.string.mix_play_mix), colors, onClick = genreMixActions.onPlay)
                 }
             }
             SharedRoute.SonicPath -> Column(
@@ -741,13 +867,13 @@ internal fun ConnectedContent(
                 if (sonicPathBuilder.hasPath) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = sonicPathActions.onPlay, modifier = Modifier.weight(1f)) {
-                            Text("Play Path")
+                            Text(stringResource(Res.string.sonic_path_play))
                         }
                         Button(onClick = sonicPathActions.onAddToQueue, modifier = Modifier.weight(1f)) {
-                            Text("Add to Queue")
+                            Text(stringResource(Res.string.mix_add_to_queue))
                         }
                         Button(onClick = { saveSonicPathDialogOpen = true }, modifier = Modifier.weight(1f)) {
-                            Text("Save")
+                            Text(stringResource(Res.string.common_save))
                         }
                     }
                 }
@@ -773,13 +899,13 @@ internal fun ConnectedContent(
                 if (sonicMixBuilder.hasMix) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = sonicMixActions.onPlay, modifier = Modifier.weight(1f)) {
-                            Text("Play Mix")
+                            Text(stringResource(Res.string.mix_play_mix))
                         }
                         Button(onClick = sonicMixActions.onAddToQueue, modifier = Modifier.weight(1f)) {
-                            Text("Add to Queue")
+                            Text(stringResource(Res.string.mix_add_to_queue))
                         }
                         Button(onClick = { saveSonicMixDialogOpen = true }, modifier = Modifier.weight(1f)) {
-                            Text("Save")
+                            Text(stringResource(Res.string.common_save))
                         }
                     }
                 }
@@ -800,7 +926,7 @@ internal fun ConnectedContent(
                 screen = downloads,
                 actions = downloadsActions,
                 playlistChoices = playlistChoices,
-                playlistActionStatus = playlists.status,
+                playlistActionStatus = playlists.status?.resolve(),
             )
         }
     }
@@ -812,14 +938,14 @@ internal fun ConnectedContent(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = supportsPlayerWorkspace(maxWidth.value, maxHeight.value)
         val layout = interfaceSettings.nowPlaying.wideLayout
-        val docked = nowPlayingOpen && nowPlaying != null && wide && layout == WideNowPlayingLayout.Split
+        val docked = showFullNowPlaying && nowPlaying != null && wide && layout == WideNowPlayingLayout.Split
         LaunchedEffect(docked) { actions.navigationActions.onPlayerDockedChanged(docked) }
-        if (nowPlayingOpen && nowPlaying != null) {
+        if (showFullNowPlaying && nowPlaying != null) {
             NaviampPlayerWorkspace(wide, layout, onLayoutChanged = {
                 valueActions.onInterfaceSettingsChanged(interfaceSettings.copy(nowPlaying = interfaceSettings.nowPlaying.copy(wideLayout = it)))
             }, player = { panelLayout ->
                 NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
-                    FullNowPlaying(nowPlaying, effectivePlaybackProgress, colors, nowPlayingPlayerColors,
+                    FullNowPlaying(nowPlaying, playbackProgress, colors, nowPlayingPlayerColors,
                         visualizerBandsProvider, selectedVisualizer, nowPlayingActions, interfaceSettings.nowPlaying, panelLayout)
                 }
             }, browser = {
@@ -833,7 +959,7 @@ internal fun ConnectedContent(
                         ) {
                             if (queueSelected) {
                                 NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
-                                    NaviampQueueContent(nowPlaying, effectivePlaybackProgress, colors, nowPlayingActions)
+                                    NaviampQueueContent(nowPlaying, playbackProgress, colors, nowPlayingActions)
                                 }
                             } else browseContent()
                         }
@@ -852,9 +978,9 @@ internal fun ConnectedContent(
     if (saveSonicPathDialogOpen) {
         SaveQueueAsPlaylistDialog(
             colors = colors,
-            status = playlists.status,
-            title = "Save path as playlist",
-            description = "Save this Sonic Path in order as a server playlist.",
+            status = playlists.status?.resolve(),
+            title = stringResource(Res.string.misc2_save_path_as_playlist),
+            description = stringResource(Res.string.misc2_save_path_as_playlist_description),
             onDismissRequest = { saveSonicPathDialogOpen = false },
             onSave = { name ->
                 sonicPathActions.onSaveAsPlaylist(name)
@@ -865,9 +991,9 @@ internal fun ConnectedContent(
     if (saveSonicMixDialogOpen) {
         SaveQueueAsPlaylistDialog(
             colors = colors,
-            status = playlists.status,
-            title = "Save mix as playlist",
-            description = "Save this Sonic Mix in order as a server playlist.",
+            status = playlists.status?.resolve(),
+            title = stringResource(Res.string.misc2_save_mix_as_playlist),
+            description = stringResource(Res.string.misc2_save_mix_as_playlist_description),
             onDismissRequest = { saveSonicMixDialogOpen = false },
             onSave = { name ->
                 sonicMixActions.onSaveAsPlaylist(name)
@@ -883,6 +1009,7 @@ internal fun NaviampNowPlayingActions.withLocalDisplayActions(
 
 internal fun NowPlayingUi.withSelectedRemoteOutput(connect: NaviampConnectSettingsUi): NowPlayingUi =
     connect.trustedDevices.filter { it.playbackTarget }.let { targets -> copy(
+        connectOutputsAvailable = connect.connectOutputsAvailable,
         remoteOutputDeviceName = connect.selectedPlaybackDeviceName.takeIf {
             connect.playbackDestinationStatus == NaviampConnectPlaybackDestinationUiStatus.Connected &&
                 connect.remotePlaybackAuthorityActive
@@ -928,6 +1055,7 @@ internal fun NowPlayingUi.withCastOutput(
     castSelected = cast.selected,
     remoteOutputDeviceName = if (cast.selected) cast.selectedTargetName else remoteOutputDeviceName,
     stateLabel = unavailableLabel ?: stateLabel,
+    playbackState = playbackState.takeIf { unavailableLabel == null },
     playbackOutputs = if (cast.selected) playbackOutputs.map { it.copy(selected = false) } else playbackOutputs,
 )
 
@@ -983,6 +1111,7 @@ private fun FullNowPlaying(
     Column(modifier = Modifier.fillMaxSize()) {
         NaviampNowPlayingPanel(
             panelLayout = panelLayout,
+            contentInsets = WindowInsets.safeDrawing,
             nowPlaying = nowPlaying,
             playbackProgress = playbackProgress,
             colors = colors,
@@ -1014,6 +1143,7 @@ fun NaviampSettingsContent(
     maintenanceActions: NaviampSettingsMaintenanceActions,
     connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     connectActions: NaviampConnectSettingsActions? = null,
+    debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
 ) {
     val connection = connectionSettings.connection
     NaviampSharedSettingsContent(
@@ -1030,20 +1160,31 @@ fun NaviampSettingsContent(
         isConnectionFormOpen = connection.editingConnection,
         editingSavedConnection = connection.editingSavedConnection,
         isConnecting = connection.isConnecting,
-        connectionStatus = connection.status,
+        connectionStatus = connection.status?.text(),
         connectionStatusIsError = connection.statusIsError,
-        settingsSyncStatus = settingsSync.status,
+        connectionErrorOccurrence = connection.errorOccurrence,
+        settingsSyncStatus = settingsSync.statusText(),
         availableMusicFolders = connection.availableMusicFolders,
-        musicFoldersStatus = connection.musicFoldersStatus,
+        musicFoldersStatus = if (connection.musicFoldersLoadFailed) stringResource(Res.string.connection_music_folders_failed) else null,
         connectionForm = connection.form,
+        saveWithoutReconnect = connection.saveWithoutReconnect,
         hasSavedConnection = connection.hasSavedConnection,
         supportsReplayGain = playback.replayGainAvailable,
         supportsGapless = playback.gaplessAvailable,
         supportsCrossfade = playback.crossfadeAvailable,
+        supportsStereoDownmix = playback.stereoDownmixAvailable,
         supportsEqualizer = playback.equalizerAvailable,
         supportsAudioOutputDeviceSelection = playback.audioOutputDeviceSelectionAvailable,
         audioOutputDevices = playback.audioOutputDevices,
         supportsSonicSimilarity = playback.sonicSimilarityAvailable,
+        similarityTest = playback.similarityTest.takeIf { it.sourceId == connectionSettings.currentSourceId }
+            ?: NaviampSimilarityTestUi(),
+        radioDiagnostics = playback.radioDiagnostics,
+        categoryRequest = general.categoryRequest,
+        onCategoryRequestShown = maintenanceActions.onCategoryRequestShown,
+        onTestSimilarity = maintenanceActions.onTestSimilarity.takeIf {
+            connectionSettings.currentSourceId != null && playback.similarityDiagnosticsAvailable
+        },
         connectionCapabilities = connectionSettings.capabilities,
         showMobileNetworkQuality = playback.showMobileNetworkQuality,
         downloadBytes = playback.downloadBytes,
@@ -1063,6 +1204,10 @@ fun NaviampSettingsContent(
         settingsSyncAutoExportEnabled = settingsSync.autoExportEnabled,
         onSettingsSyncAutoExportChanged = syncActions.onAutoExportChanged.takeIf { settingsSync.available },
         onConnectionFormChanged = connectionActions.onFormChanged,
+        onChooseServerCertificate = connectionActions.onChooseServerCertificate,
+                            onChooseCompanionServerCertificate = connectionActions.onChooseCompanionServerCertificate,
+                            onChooseCompanionClientCertificate = connectionActions.onChooseCompanionClientCertificate,
+        onChooseClientCertificate = connectionActions.onChooseClientCertificate,
         onConnect = connectionActions.onConnect,
         onCancelConnectionForm = connectionActions.onCancelConnectionForm,
         onInterfaceSettingsChanged = valueActions.onInterfaceSettingsChanged,
@@ -1076,6 +1221,9 @@ fun NaviampSettingsContent(
         onRefreshLibrary = maintenanceActions.onRefreshLibrary,
         onResetDatabase = maintenanceActions.onResetDatabase,
         onOpenStatsForNerds = maintenanceActions.onOpenStatsForNerds,
+        debugLog = debugLog,
+        onOpenDebugReport = maintenanceActions.onOpenDebugReport,
+        onClearDebugLog = maintenanceActions.onClearDebugLog,
         showSoftwareVolumePreference = playback.softwareVolumeControlAvailable,
         showTooltipPreference = playback.hoverTooltipsAvailable,
         desktopShortcutPlatform = desktopShortcutPlatform,
@@ -1088,7 +1236,7 @@ fun NaviampSettingsContent(
 @Composable
 private fun PlaceholderRoute(colors: NaviampColors, route: SharedRoute) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(route.label, color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(stringResource(route.label), color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         PlaceholderTile("This screen is wired into the shared shell and ready for the desktop panel extraction.", colors)
     }
 }
@@ -1116,17 +1264,17 @@ fun NaviampMiniNowPlaying(
                 .weight(1f)
                 .clickable(onClick = onOpen),
         ) {
-            NaviampCoverArt(nowPlaying.coverArtUrl, colors, 40.dp, 5.dp)
+            NaviampCoverArt(nowPlaying.coverArtUrl, colors, 40.dp, 5.dp, mediaKind = if (nowPlaying.isLive) SharedMediaItemKind.RadioStation else SharedMediaItemKind.Track)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
-                    nowPlaying.subtitle.ifBlank { "Nothing Playing" },
+                    naviampMediaText(nowPlaying.displaySubtitle()).ifBlank { stringResource(Res.string.misc2_nothing_playing) },
                     color = colors.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp,
                 )
                 Text(
-                    nowPlaying.title.ifBlank { "Queue is empty" },
+                    naviampMediaText(nowPlaying.displayTitle()).ifBlank { stringResource(Res.string.misc2_queue_is_empty) },
                     color = colors.primaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1135,18 +1283,19 @@ fun NaviampMiniNowPlaying(
                 )
             }
         }
+        NaviampPlaybackDirection { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(naviampTouchTargetGap(38.dp))) {
         MiniPlayerIconButton(
             colors = colors,
             enabled = nowPlaying.hasPrevious,
             icon = NaviampTransportIcons.Previous,
-            contentDescription = "Previous",
+            contentDescription = stringResource(Res.string.transport_previous),
             onClick = { actions.playback(NowPlayingPlaybackAction.Previous) },
         )
         MiniPlayerIconButton(
             colors = colors,
             enabled = nowPlaying.canPlayPause,
             icon = if (nowPlaying.isPlaying) NaviampTransportIcons.Pause else NaviampTransportIcons.Play,
-            contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
+            contentDescription = stringResource(if (nowPlaying.isPlaying) Res.string.transport_pause else Res.string.transport_play),
             onClick = {
                 if (nowPlaying.isPlaying) {
                     actions.playback(NowPlayingPlaybackAction.Pause)
@@ -1161,8 +1310,9 @@ fun NaviampMiniNowPlaying(
             colors = colors,
             enabled = nowPlaying.hasNext,
             icon = NaviampTransportIcons.Next,
-            contentDescription = "Next",
+            contentDescription = stringResource(Res.string.transport_next),
             onClick = { actions.playback(NowPlayingPlaybackAction.Next) },
         )
+        } }
     }
 }

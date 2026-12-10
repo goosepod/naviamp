@@ -2,6 +2,9 @@ package app.naviamp.domain.settings
 
 import app.naviamp.domain.playback.ReplayGainMode
 import app.naviamp.domain.radio.RadioDjPreset
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,6 +12,74 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SettingsSyncDocumentTest {
+    @Test fun everyInterfaceLanguageSurvivesExportImportAndOlderDefaultsRemainCompatible() {
+        for (language in InterfaceLanguage.entries) {
+            val settings = InterfaceSettings(language = language)
+            val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(interfaceSettings = settings), 1L, "test")
+            val restored = SettingsSyncJson.decode(SettingsSyncJson.encode(document)).preferences.interfaceSettings.normalized()
+            assertEquals(settings, restored)
+        }
+        for (name in listOf("English", "Spanish")) {
+            val restored = SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"language":"$name"}}}""")
+            assertEquals(name, restored.preferences.interfaceSettings.language.name)
+        }
+        assertEquals(InterfaceLanguage.System, SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{}}}""")
+            .preferences.interfaceSettings.language)
+        kotlin.test.assertFailsWith<kotlinx.serialization.SerializationException> {
+            SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"language":"Unknown"}}}""")
+        }
+    }
+    @Test
+    fun artistPlaylistVisibilityRoundTripsThroughSyncAndDefaultsOnForOlderExports() {
+        for (enabled in listOf(false, true)) {
+            val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(
+                interfaceSettings = InterfaceSettings(showArtistPlaylists = enabled)), 1L, "test")
+            val restored = SettingsSyncJson.decode(SettingsSyncJson.encode(document)).preferences.interfaceSettings.normalized()
+            assertEquals(enabled, restored.showArtistPlaylists)
+        }
+        assertTrue(SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{}}}""")
+            .preferences.interfaceSettings.normalized().showArtistPlaylists)
+        kotlin.test.assertFailsWith<kotlinx.serialization.SerializationException> {
+            SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"showArtistPlaylists":"invalid"}}}""")
+        }
+    }
+    @Test
+    fun independentRadioBatchSizesRoundTripWithOlderDefaultsAndImportedNormalization() {
+        val document = SettingsSyncDocument(preferences = SettingsSyncPreferences(
+            playback = PlaybackSettings(radioMinimumTracks = 40, sonicAutoplayMinimumTracks = 90)))
+        val restored = SettingsSyncJson.decode(SettingsSyncJson.encode(document)).preferences.playback
+        assertEquals(40, restored.radioMinimumTracks)
+        assertEquals(90, restored.sonicAutoplayMinimumTracks)
+        val older = SettingsSyncJson.decode("""{"preferences":{"playback":{"sonicAutoplayEnabled":true}}}""").preferences.playback
+        assertEquals(10, older.radioMinimumTracks)
+        assertEquals(10, older.sonicAutoplayMinimumTracks)
+        for ((raw, expected) in listOf(Int.MIN_VALUE to 10, 14 to 10, 15 to 20, 95 to 100, Int.MAX_VALUE to 100)) {
+            val imported = SettingsSyncJson.decode("""{"preferences":{"playback":{"radioMinimumTracks":$raw,"sonicAutoplayMinimumTracks":$raw}}}""").preferences.playback
+            assertEquals(expected, imported.radioMinimumTracks)
+            assertEquals(expected, imported.sonicAutoplayMinimumTracks)
+        }
+    }
+
+    @Test
+    fun decodesOlderPlaybackSettingsWithoutAlbumDefaults() {
+        assertEquals(
+            app.naviamp.domain.playback.PlaybackProfile(),
+            SettingsSyncJson.decode("""{"preferences":{"playback":{"gaplessEnabled":true}}}""").preferences.playback.albumDefaults,
+        )
+    }
+
+    @Test
+    fun normalizesImportedAlbumDefaults() {
+        val gapless = SettingsSyncJson.decode(
+            """{"preferences":{"playback":{"albumDefaults":{"transitionMode":"Gapless","crossfadeDurationSeconds":30}}}}""",
+        ).preferences.playback.albumDefaults
+        assertNull(gapless.crossfadeDurationSeconds)
+        val crossfade = SettingsSyncJson.decode(
+            """{"preferences":{"playback":{"albumDefaults":{"transitionMode":"Crossfade","crossfadeDurationSeconds":30}}}}""",
+        ).preferences.playback.albumDefaults
+        assertEquals(12, crossfade.crossfadeDurationSeconds)
+    }
+
     @Test
     fun cachedAudioUpgradeRoundTripsAndOlderExportsDefaultOff() {
         val document = buildSettingsSyncDocument(
@@ -28,8 +99,8 @@ class SettingsSyncDocumentTest {
     }
 
     @Test
-    fun everyFontSizeCombinationSurvivesExportNormalizationAndIndependentReset() {
-        for (general in InterfaceFontSize.entries) for (player in InterfaceFontSize.entries) {
+    fun everyFontSizeStepSurvivesExportNormalizationAndIndependentReset() {
+        for (general in InterfaceFontSize.Steps) for (player in listOf(InterfaceFontSize(80), InterfaceFontSize(150), general)) {
             val settings = InterfaceSettings(generalFontSize = general, nowPlayingFontSize = player)
             val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(interfaceSettings = settings), 1L, "test")
             val imported = SettingsSyncJson.decode(SettingsSyncJson.encode(document)).preferences.interfaceSettings.normalized()
@@ -37,31 +108,113 @@ class SettingsSyncDocumentTest {
             assertEquals(player, imported.copy(generalFontSize = InterfaceFontSize.Standard).normalized().nowPlayingFontSize)
             assertEquals(general, imported.copy(nowPlayingFontSize = InterfaceFontSize.Standard).normalized().generalFontSize)
         }
-        for (field in listOf("generalFontSize", "nowPlayingFontSize")) {
-            kotlin.test.assertFailsWith<kotlinx.serialization.SerializationException> {
-                SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"$field":"Unknown"}}}""")
-            }
-        }
+        assertEquals((80..150 step 5).toList(), InterfaceFontSize.Steps.map { it.percent })
     }
 
     @Test
     fun independentFontSizesRoundTripAndOlderExportsUseStandard() {
         val settings = InterfaceSettings(
-            generalFontSize = InterfaceFontSize.Large,
-            nowPlayingFontSize = InterfaceFontSize.Small,
+            generalFontSize = InterfaceFontSize(125),
+            nowPlayingFontSize = InterfaceFontSize(85),
         )
         val decoded = SettingsSyncJson.decode(SettingsSyncJson.encode(
             SettingsSyncDocument(preferences = SettingsSyncPreferences(interfaceSettings = settings)),
         )).preferences.interfaceSettings
 
-        assertEquals(InterfaceFontSize.Large, decoded.generalFontSize)
-        assertEquals(InterfaceFontSize.Small, decoded.nowPlayingFontSize)
+        assertEquals(InterfaceFontSize(125), decoded.generalFontSize)
+        assertEquals(InterfaceFontSize(85), decoded.nowPlayingFontSize)
 
         val older = SettingsSyncJson.decode(
             """{"preferences":{"interfaceSettings":{}}}""",
         ).preferences.interfaceSettings
         assertEquals(InterfaceFontSize.Standard, older.generalFontSize)
         assertEquals(InterfaceFontSize.Standard, older.nowPlayingFontSize)
+        assertEquals(InterfaceFontFamily.NunitoSans, older.fontFamily)
+        assertNull(older.installedFontFamily)
+    }
+
+    @Test
+    fun olderFontSizePresetsMapExactlyAndImportedPercentagesAreNormalized() {
+        for ((name, percent) in listOf("Small" to 90, "Standard" to 100, "Large" to 115)) {
+            val imported = SettingsSyncJson.decode(
+                """{"preferences":{"interfaceSettings":{"generalFontSize":"$name","nowPlayingFontSize":"$name"}}}""",
+            ).preferences.interfaceSettings
+            assertEquals(InterfaceFontSize(percent), imported.generalFontSize)
+            assertEquals(InterfaceFontSize(percent), imported.nowPlayingFontSize)
+        }
+        for ((raw, expected) in listOf(Int.MIN_VALUE to 80, 0 to 80, 82 to 80, 83 to 85, 112 to 110, 148 to 150, 400 to 150)) {
+            val imported = SettingsSyncJson.decode(
+                """{"preferences":{"interfaceSettings":{"generalFontSize":"Large","generalFontSizePercent":$raw,"nowPlayingFontSize":$raw}}}""",
+            ).preferences.interfaceSettings
+            assertEquals(InterfaceFontSize(expected), imported.nowPlayingFontSize, "raw $raw")
+            if (expected > 105) assertEquals(InterfaceFontSize(expected), imported.generalFontSize, "raw $raw")
+        }
+        for (field in listOf("generalFontSize", "nowPlayingFontSize")) {
+            val imported = SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"$field":"Unknown"}}}""")
+                .preferences.interfaceSettings
+            assertEquals(InterfaceSettings(), imported)
+        }
+    }
+
+    @Test
+    fun fontSizesStayReadableByOlderVersionsThatOnlyKnowThePresets() {
+        val encoded = SettingsSyncJson.encode(SettingsSyncDocument(preferences = SettingsSyncPreferences(
+            interfaceSettings = InterfaceSettings(generalFontSize = InterfaceFontSize(125), nowPlayingFontSize = InterfaceFontSize(95)),
+        )))
+        val section = SettingsSyncJson.format.parseToJsonElement(encoded).jsonObject["preferences"]!!
+            .jsonObject["interfaceSettings"]!!.jsonObject
+        assertEquals("Large", section["generalFontSize"]!!.jsonPrimitive.content)
+        assertEquals(125, section["generalFontSizePercent"]!!.jsonPrimitive.int)
+        assertEquals("Standard", section["nowPlayingFontSize"]!!.jsonPrimitive.content)
+        assertEquals(95, section["nowPlayingFontSizePercent"]!!.jsonPrimitive.int)
+
+        // An older device changed the preset and wrote back only the legacy keys.
+        val rewrittenByOlder = encoded.replace("\"generalFontSize\": \"Large\"", "\"generalFontSize\": \"Small\"")
+        assertTrue(rewrittenByOlder != encoded)
+        val restored = SettingsSyncJson.decode(rewrittenByOlder).preferences.interfaceSettings
+        assertEquals(InterfaceFontSize.Small, restored.generalFontSize)
+        assertEquals(InterfaceFontSize(95), restored.nowPlayingFontSize)
+    }
+
+    @Test
+    fun fontFamilyAndInstalledFamilyRoundTripThroughExportImportAndSync() {
+        for (family in InterfaceFontFamily.entries) for (installed in listOf(null, "Fira Sans")) {
+            val local = InterfaceSettings(fontFamily = family, installedFontFamily = installed)
+            val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(interfaceSettings = local), 1L, "test")
+            val decoded = SettingsSyncJson.decode(SettingsSyncJson.encode(document))
+            assertEquals(local, decoded.preferences.interfaceSettings)
+            val applied = applySettingsSyncDocument(decoded, NoopProviderMediaSources, NoopRadioDjPresets)
+            assertEquals(local, applied.interfaceSettings)
+        }
+        val older = SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"language":"System"}}}""")
+            .preferences.interfaceSettings
+        assertEquals(InterfaceFontFamily.NunitoSans, older.fontFamily)
+        assertNull(older.installedFontFamily)
+        val padded = SettingsSyncJson.decode(
+            """{"preferences":{"interfaceSettings":{"fontFamily":"Inter","installedFontFamily":"  Fira Sans  "}}}""",
+        ).preferences.interfaceSettings
+        assertEquals("Fira Sans", padded.installedFontFamily)
+        assertNull(SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"installedFontFamily":"   "}}}""")
+            .preferences.interfaceSettings.installedFontFamily)
+        assertEquals(256, SettingsSyncJson.decode(
+            """{"preferences":{"interfaceSettings":{"installedFontFamily":"${"x".repeat(400)}"}}}""",
+        ).preferences.interfaceSettings.installedFontFamily?.length)
+        kotlin.test.assertFailsWith<kotlinx.serialization.SerializationException> {
+            SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"fontFamily":"Comic Sans"}}}""")
+        }
+    }
+
+    @Test fun keepTelevisionControlsVisibleRoundTripsAndOlderExportsDefaultOff() {
+        for (enabled in listOf(false, true)) {
+            val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(
+                interfaceSettings = InterfaceSettings(
+                    nowPlaying = NowPlayingDisplaySettings(keepTelevisionControlsVisible = enabled),
+                )), 1L, "test")
+            val imported = SettingsSyncJson.decode(SettingsSyncJson.encode(document)).preferences.interfaceSettings.normalized()
+            assertEquals(enabled, imported.nowPlaying.keepTelevisionControlsVisible)
+        }
+        assertFalse(SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"nowPlaying":{}}}}""")
+            .preferences.interfaceSettings.nowPlaying.keepTelevisionControlsVisible)
     }
 
     @Test fun keepScreenAwakeRoundTripsAndOlderExportsDefaultOff() {
@@ -131,7 +284,7 @@ class SettingsSyncDocumentTest {
     }
 
     @Test
-    fun sonicSimilarityChoiceRoundTripsAndOlderExportsUseAutomaticSupport() {
+    fun sonicSimilarityChoiceRoundTripsAndOlderExportsUseStoredPreference() {
         val disabled = PlaybackSettings(
             sonicSimilarityEnabled = false,
             sonicSimilarityPreferenceConfigured = true,
@@ -148,8 +301,15 @@ class SettingsSyncDocumentTest {
         val older = SettingsSyncJson.decode(
             """{"preferences":{"playback":{"sonicSimilarityEnabled":false}}}""",
         ).preferences.playback
-        assertTrue(older.effectiveSonicSimilarityEnabled())
-        assertFalse(older.sonicSimilarityPreferenceConfigured)
+        assertFalse(older.effectiveSonicSimilarityEnabled())
+        assertTrue(older.sonicSimilarityPreferenceConfigured)
+
+        val legacyAutomatic = older.copy(sonicSimilarityEnabled = false, sonicSimilarityPreferenceConfigured = false)
+        val explicitExport = SettingsSyncJson.decode(SettingsSyncJson.encode(
+            SettingsSyncDocument(preferences = SettingsSyncPreferences(playback = legacyAutomatic))))
+            .preferences.playback
+        assertFalse(explicitExport.effectiveSonicSimilarityEnabled())
+        assertTrue(explicitExport.sonicSimilarityPreferenceConfigured)
     }
 
     @Test
@@ -318,6 +478,8 @@ class SettingsSyncDocumentTest {
                         kind = RecentRadioKind.Library,
                         sourceId = "goosepod",
                         startedAtEpochMillis = 123L,
+                        stationSeedIds = listOf("seed-a", "seed-b"),
+                        generationOptions = app.naviamp.domain.radio.RecentRadioGenerationOptions(minimumTracks = 30),
                         sessionTracks = listOf(
                             SavedTrack("track-1", "Track", artistName = "Artist"),
                         ),
@@ -359,6 +521,8 @@ class SettingsSyncDocumentTest {
         assertEquals("Road DJ", decoded.preferences.playback.radioDjs.single().name)
         assertEquals("Waveform", decoded.preferences.visualizer.selectedVisualizer)
         assertEquals("goosepod", decoded.preferences.recentRadioStreams.single().sourceId)
+        assertEquals(listOf("seed-a", "seed-b"), decoded.preferences.recentRadioStreams.single().stationSeedIds)
+        assertEquals(30, decoded.preferences.recentRadioStreams.single().generationOptions?.minimumTracks)
         assertEquals("track-1", decoded.preferences.recentRadioStreams.single().sessionTracks.single().id)
         assertEquals("goosepod", decoded.preferences.recentInternetRadioStations.single().sourceId)
         assertTrue(decoded.preferences.interfaceSettings.checkForUpdates)
@@ -491,5 +655,21 @@ class SettingsSyncDocumentTest {
         assertNull(secretHeader.value)
         assertTrue(secretHeader.valueIsSecret)
         assertFalse(SettingsSyncJson.encode(document).contains("Bearer secret"))
+    }
+
+    private object NoopProviderMediaSources : app.naviamp.domain.cache.ProviderMediaSourceRepository {
+        override fun upsertProviderMediaSource(
+            connection: app.naviamp.domain.cache.ProviderMediaSourceConnection,
+            cacheNamespace: String,
+            providerId: String,
+            preferredSourceId: String?,
+        ) = app.naviamp.domain.source.MediaSourceIdentity("source", cacheNamespace, connection.displayName)
+    }
+
+    private object NoopRadioDjPresets : app.naviamp.domain.radio.RadioDjPresetRepository {
+        override fun radioDjPresets(): List<RadioDjPreset> = emptyList()
+        override fun replaceRadioDjPresets(presets: List<RadioDjPreset>) = Unit
+        override fun upsertRadioDjPreset(preset: RadioDjPreset) = Unit
+        override fun deleteRadioDjPreset(id: String) = Unit
     }
 }

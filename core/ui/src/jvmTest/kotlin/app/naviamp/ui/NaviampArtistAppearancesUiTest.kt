@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
@@ -20,6 +22,63 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampArtistAppearancesUiTest {
+    @Test
+    fun appearancesSeparateAlbumsAndTracksAndOmitEmptyGroups() = runComposeUiTest {
+        lateinit var detail: MutableState<SharedArtistDetailUi>
+        setContent {
+            detail = remember { mutableStateOf(SharedArtistDetailUi(
+                artist = SharedMediaItemUi("artist", "Artist", ""),
+                albums = emptyList(),
+                appearanceAlbums = listOf(SharedMediaItemUi("album", "Anthems: 90s", "Various Artists")),
+                appearanceTracks = listOf(SharedTrackRowUi("track", "Mr. Vain", "Culture Beat")),
+            )) }
+            Box(Modifier.width(480.dp).height(640.dp)) {
+                NaviampArtistDetailContent(
+                    colors = NaviampColors(),
+                    screen = NaviampArtistDetailScreenUi(detail = detail.value),
+                    albumCollectionLayout = AlbumCollectionLayout.List,
+                    albumSortOrder = AlbumSortOrder.Title,
+                    groupAlbumsByReleaseType = true,
+                    actions = NaviampArtistDetailActions({}, {}, {}, {}),
+                )
+            }
+        }
+
+        onNodeWithTag("artist_appearance_albums_heading").assertExists()
+        onNodeWithTag("artist_appearance_tracks_heading").assertExists()
+        onNodeWithText("Anthems: 90s").assertExists()
+        onNodeWithText("Mr. Vain").assertExists()
+
+        assertEquals(
+            onNodeWithText("Anthems: 90s", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+            onNodeWithText("Mr. Vain", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+            "Appearance album and track titles must line up",
+        )
+        assertEquals(
+            onNodeWithText("Various Artists", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+            onNodeWithText("Culture Beat", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left,
+            "Appearance album and track subtitles must line up",
+        )
+        val menus = onAllNodesWithContentDescription("More actions").fetchSemanticsNodes()
+        assertEquals(2, menus.size)
+        assertEquals(
+            menus[0].boundsInRoot.center.x,
+            menus[1].boundsInRoot.center.x,
+            "Appearance album and track overflow controls must line up",
+        )
+
+        runOnIdle { detail.value = detail.value.copy(appearanceTracks = emptyList()) }
+        onNodeWithTag("artist_appearance_albums_heading").assertExists()
+        onNodeWithTag("artist_appearance_tracks_heading").assertDoesNotExist()
+
+        runOnIdle { detail.value = detail.value.copy(
+            appearanceAlbums = emptyList(),
+            appearanceTracks = listOf(SharedTrackRowUi("track", "Mr. Vain", "Culture Beat")),
+        ) }
+        onNodeWithTag("artist_appearance_albums_heading").assertDoesNotExist()
+        onNodeWithTag("artist_appearance_tracks_heading").assertExists()
+    }
+
     @Test
     fun largeAppearanceListsExpandWithoutResettingOnMetadataUpdates() = runComposeUiTest {
         lateinit var detail: MutableState<SharedArtistDetailUi>
@@ -37,7 +96,7 @@ class NaviampArtistAppearancesUiTest {
             Box(Modifier.width(360.dp).height(640.dp)) {
                 if (showingArtist.value) {
                     NaviampArtistDetailContent(
-                        NaviampColors(), NaviampArtistDetailScreenUi(detail = detail.value),
+                        NaviampColors(), NaviampArtistDetailScreenUi(detail = detail.value), false,
                         AlbumCollectionLayout.List, AlbumSortOrder.Title, true,
                         NaviampArtistDetailActions({}, {}, { selectedAlbum = it.album.id }, {}),
                         appearanceState = appearanceState,

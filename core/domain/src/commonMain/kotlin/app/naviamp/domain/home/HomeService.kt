@@ -125,6 +125,8 @@ interface HomeLibraryRepository : FavoriteArtistActivityRepository {
     fun albumYears(sourceId: String): List<HomeAlbumYear>
 
     fun recentlyPlayedTracks(sourceId: String, limit: Long = 12): List<Track> = emptyList()
+
+    fun recordPlayedTrack(sourceId: String, track: Track, playedAtEpochMillis: Long) = Unit
 }
 
 data class HomeAlbumYear(
@@ -166,7 +168,8 @@ class HomeService(
                     maxAgeMillis = if (forceRefreshRecentlyAdded) 0L else HomeRecentlyAddedMaximumAgeMillis,
                 )
             }.getOrDefault(emptyList()),
-            mixAlbums = randomPool.take(8),
+            // Mix tiles start similar-song radio; without track radio they would only replay albums.
+            mixAlbums = if (provider.capabilities.supportsTrackRadio) randomPool.take(8) else emptyList(),
             recentAlbums = runCatching { albumList(AlbumListType.Recent, limit = 6) }.getOrDefault(emptyList()),
             frequentAlbums = runCatching { albumList(AlbumListType.Frequent, limit = 6) }.getOrDefault(emptyList()),
             randomAlbums = randomPool.drop(8).ifEmpty { randomPool }.take(6),
@@ -265,7 +268,7 @@ class HomeService(
             ?: provider.artists(limit)
 
     private suspend fun playlists(limit: Int): List<Playlist> =
-        providerResponseService?.playlists(provider, limit)
+        providerResponseService?.playlists(provider, limit, maxAgeMillis = 0L)
             ?: provider.playlists(limit)
 
     private suspend fun internetRadioStations(): List<InternetRadioStation> =
@@ -275,25 +278,33 @@ class HomeService(
 
 private const val HomeRecentlyAddedMaximumAgeMillis = 5 * 60 * 1000L
 
+/** What a Home station plays; the shared UI words its title and subtitle in the selected language. */
+sealed interface HomeStationKind {
+    data object SomethingNew : HomeStationKind
+    data object Library : HomeStationKind
+    data object RandomAlbum : HomeStationKind
+    data class Genre(val name: String) : HomeStationKind
+    data class Decade(val label: String) : HomeStationKind
+}
+
 data class HomeStation(
     val id: String,
-    val title: String,
-    val subtitle: String,
+    val kind: HomeStationKind,
 )
 
 fun homeStations(homeContent: HomeContent): List<HomeStation> =
     buildList {
-        add(HomeStation(HomeStationLibrary, "Library Radio", "Random tracks from your full library"))
-        add(HomeStation(HomeStationRandomAlbum, "Random Album Radio", "Start from a random album"))
+        add(HomeStation(HomeStationSomethingNew, HomeStationKind.SomethingNew))
+        add(HomeStation(HomeStationLibrary, HomeStationKind.Library))
+        add(HomeStation(HomeStationRandomAlbum, HomeStationKind.RandomAlbum))
         homeContent.genres.take(3).forEach { genre ->
-            add(HomeStation(homeGenreStationId(genre.name), "${genre.name} Radio", "A random ${genre.name} station"))
+            add(HomeStation(homeGenreStationId(genre.name), HomeStationKind.Genre(genre.name)))
         }
         if (homeContent.decadeAlbums.isNotEmpty()) {
             add(
                 HomeStation(
                     homeDecadeStationId(homeContent.decadeFromYear, homeContent.decadeToYear),
-                    "${homeContent.decadeLabel} Radio",
-                    "Random songs from ${homeContent.decadeLabel}",
+                    HomeStationKind.Decade(homeContent.decadeLabel),
                 ),
             )
         }
@@ -373,6 +384,7 @@ private fun Int.floorMod(divisor: Int): Int =
 
 const val HomeStationLibrary = "library"
 const val HomeStationRandomAlbum = "random-album"
+const val HomeStationSomethingNew = "something-new"
 const val HomeDefaultArtistLimit = 50
 
 private const val HomeStationGenrePrefix = "genre:"

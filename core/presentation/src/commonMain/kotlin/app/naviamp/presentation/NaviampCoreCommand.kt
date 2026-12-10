@@ -53,6 +53,7 @@ sealed interface NaviampCoreCommand {
     }
 
     sealed interface Connection : NaviampCoreCommand {
+        data class ChooseCertificate(val kind: NaviampConnectionCertificateKind, val companion: Boolean = false) : Connection
         data class ChangeForm(val form: ConnectionFormState) : Connection
         data object Connect : Connection
         data object EditCurrent : Connection
@@ -60,7 +61,13 @@ sealed interface NaviampCoreCommand {
         data class Edit(val connection: NaviampSavedConnectionUi) : Connection
         data class Delete(val connection: NaviampSavedConnectionUi) : Connection
         data class ConnectSaved(val connection: NaviampSavedConnectionUi) : Connection
+        /** Uses stored credentials without opening or navigating a settings/account surface. */
+        data class SelectSavedSource(val id: String, val reconnect: Boolean = false) : Connection
         data object CancelForm : Connection
+        data object OpenAccounts : Connection
+        data object CloseAccounts : Connection
+        data class SwitchAccount(val connection: NaviampSavedConnectionUi) : Connection
+        data object AddAccount : Connection
     }
 
     sealed interface Settings : NaviampCoreCommand {
@@ -75,11 +82,25 @@ sealed interface NaviampCoreCommand {
         data class ChangeDownloadLocation(val location: NaviampStorageLocationUi) : Settings
         data class ChangeAudioCacheLocation(val location: NaviampStorageLocationUi) : Settings
         data object OpenStats : Settings
+        data class ShowCategory(val category: app.naviamp.ui.NaviampSettingsCategory) : Settings
+        data object CategoryShown : Settings
+        data object TestSimilarity : Settings
+        data object DismissRadioNotice : Settings
         data object CloseStats : Settings
         data object ClearCache : Settings
         data object ClearLibrary : Settings
         data object RefreshLibrary : Settings
         data object ResetDatabase : Settings
+    }
+
+    /** Local debug log, crash notice and shareable report. */
+    sealed interface Diagnostics : NaviampCoreCommand {
+        data object OpenReport : Diagnostics
+        data object CloseReport : Diagnostics
+        data class ShareReport(val snapshotId: Long) : Diagnostics
+        data object ClearLog : Diagnostics
+        data object OpenCrashNotice : Diagnostics
+        data object DismissCrashNotice : Diagnostics
     }
 
     sealed interface SettingsSync : NaviampCoreCommand {
@@ -114,9 +135,19 @@ sealed interface NaviampCoreCommand {
         data object SaveSources : Library
         data object CancelSources : Library
         data object RetrySources : Library
+        data class AcknowledgeAddedItems(val view: app.naviamp.ui.NaviampLibraryView, val generation: Long) : Library
+        data class MarkAddedItemsSeen(val view: app.naviamp.ui.NaviampLibraryView, val ids: Set<String>) : Library
     }
 
     sealed interface Downloads : NaviampCoreCommand {
+        data class PrepareAlbum(val id: String, val title: String) : Downloads
+        data class PrepareArtist(val id: String, val title: String) : Downloads
+        data class ChangeArtistScope(val scope: app.naviamp.domain.cache.ArtistAlbumScope) : Downloads
+        data object ConfirmCollection : Downloads
+        data class StopCollection(val removeUnneededFiles: Boolean) : Downloads
+        data object DismissCollection : Downloads
+        data object DownloadWhatFits : Downloads
+        data object DismissBudget : Downloads
         data class TrackAction(val request: DownloadedTrackActionRequest) : Downloads
         data class CancelJob(val id: String) : Downloads
         data class RetryJob(val id: String) : Downloads
@@ -129,10 +160,12 @@ sealed interface NaviampCoreCommand {
         data object Refresh : Playlists
         data class ChangeSort(val sortMode: SharedPlaylistSortMode) : Playlists
         data class Detail(val request: NaviampPlaylistDetailActionRequest) : Playlists
-        data class UpdateTracks(val playlist: SharedMediaItemUi, val tracks: List<SharedTrackRowUi>) : Playlists
+        data class UpdateTracks(val playlist: SharedMediaItemUi, val tracks: List<SharedTrackRowUi>, val expectedTrackIds: List<String>? = null) : Playlists
     }
 
     sealed interface SmartPlaylist : NaviampCoreCommand {
+        data class SyncLibrary(val onProgress: suspend (app.naviamp.domain.library.LibrarySyncProgress) -> Unit) : SmartPlaylist
+        data object References : SmartPlaylist
         data class Preview(val definition: SmartPlaylistDefinition) : SmartPlaylist
         data class Save(val definition: SmartPlaylistDefinition, val password: String? = null) : SmartPlaylist
         data class Update(
@@ -140,6 +173,7 @@ sealed interface NaviampCoreCommand {
             val definition: SmartPlaylistDefinition,
             val password: String? = null,
         ) : SmartPlaylist
+        data class Inspect(val playlist: SharedMediaItemUi, val password: String? = null) : SmartPlaylist
         data class Load(val playlist: SharedMediaItemUi, val password: String? = null) : SmartPlaylist
     }
 
@@ -150,6 +184,7 @@ sealed interface NaviampCoreCommand {
     }
 
     sealed interface Detail : NaviampCoreCommand {
+        data class RefreshArtistPlaylists(val artistId: String) : Detail
         data class Album(val request: NaviampAlbumDetailActionRequest) : Detail
         data class Artist(val request: NaviampArtistDetailActionRequest) : Detail
         data class ArtistAlbum(val request: NaviampArtistAlbumActionRequest) : Detail
@@ -164,11 +199,49 @@ sealed interface NaviampCoreCommand {
     }
 
     sealed interface Home : NaviampCoreCommand {
+        data class Browse(val action: app.naviamp.domain.provider.DiscoveryBrowseAction) : Home
+        data object ShowDiscoveryRequests : Home
+        data object DismissDiscoveryRequests : Home
+        data object RefreshDiscoveryRequests : Home
+        data class OpenDiscoveryRequest(val sourceId: String?, val generation: Long, val id: String) : Home
+        data class OpenDiscoveryRequestsExternal(val sourceId: String?, val generation: Long) : Home
         data object Refresh : Home
+        data class OpenDiscoveryArtist(val id: String) : Home
+        data class SelectDiscoveryArtist(val id: String) : Home
+        data class BrowseDiscoveryArtist(val sourceId: String?, val artist: app.naviamp.domain.provider.ProviderDiscoveryArtist) : Home
+        data class FindInAurral(val sourceId: String, val artistId: String? = null,
+            val radioId: String? = null, val radioMetadata: String? = null) : Home
+        data class SelectDiscoveryRelease(val id: String) : Home
+        data class OpenDiscoveryLibraryRelease(val sourceId: String?, val sourceGeneration: Long, val releaseId: String) : Home
+        data class DiscoveryReleaseAction(val sourceId: String?, val sourceGeneration: Long, val releaseId: String,
+            val action: app.naviamp.domain.provider.ProviderDiscoveryAction) : Home
+        data class DiscoveryViewport(val index: Int, val offset: Int, val section: app.naviamp.domain.media.AlbumReleaseSection?) : Home
+        data object DismissDiscoveryArtist : Home
+        data class DiscoveryAction(val id: String, val action: app.naviamp.domain.provider.ProviderDiscoveryAction) : Home
+        data class DiscoveryFeedback(val id: String, val action: app.naviamp.domain.provider.ProviderDiscoveryFeedbackAction) : Home
+        data class OpenDiscoveryLibraryArtist(val id: String) : Home
         data class SelectRecentRadio(val item: SharedMediaItemUi) : Home
         data class SelectInternetRadio(val item: SharedMediaItemUi) : Home
         data class SelectMixBuilder(val item: SharedMixBuilderUi) : Home
         data class SelectStation(val station: SharedHomeStationUi) : Home
+
+        /**
+         * A "Mixes for you" tile after Core resolved its seed track. It is issued through the full
+         * command handler so a remote Connect player receives seed-track radio, never the album.
+         */
+        data class StartAlbumMix(val album: app.naviamp.domain.Album, val seed: app.naviamp.domain.Track) : Home
+
+        /** Picks a never-played track from the current source, then issues [StartSomethingNewRadio]. */
+        data object PlaySomethingNew : Home
+
+        /**
+         * Issued through the full handler, like [StartAlbumMix], so Connect targets receive seed-track radio.
+         * An offline pick plays alone because no shared Radio method builds from downloads.
+         */
+        data class StartSomethingNewRadio(val seed: app.naviamp.domain.Track, val startRadio: Boolean = true) : Home
+        data object DismissSomethingNewNotice : Home
+        data class DismissStatusNotice(val id: Long) : Home
+        data class NoticeLifetime(val request: app.naviamp.ui.NaviampTimedNoticeRequest) : Home
         data class SonicTrackAction(val request: SharedHomeDiscoveryTrackActionRequest) : Home
         data class RecentTrackAction(val request: SharedTrackRowActionRequest) : Home
         data class OpenCollection(val sectionId: String) : Home
@@ -254,6 +327,7 @@ sealed interface NaviampCoreCommand {
         data class SleepTimer(val request: NowPlayingSleepTimerActionRequest) : NowPlaying
         data class Selection(val request: NowPlayingSelectionActionRequest) : NowPlaying
         data class QueueItem(val request: NowPlayingItemActionRequest) : NowPlaying
+        data class QueueUndo(val request: app.naviamp.ui.NaviampQueueUndoActionRequest) : NowPlaying
         data class TogglePlaylistMembership(val playlistId: String) : NowPlaying
         data class CreateMembershipPlaylist(val name: String) : NowPlaying
         data object RetryPlaylistMembership : NowPlaying
@@ -263,7 +337,14 @@ sealed interface NaviampCoreCommand {
 }
 
 sealed interface NaviampCoreCommandResult {
+    /** Explicit acknowledgement for asynchronous current-media mutations. */
+    data class PlaybackActionApplied(val applied: Boolean) : NaviampCoreCommandResult
+    data class SmartPlaylistReferencesLoaded(
+        val references: List<app.naviamp.domain.smartplaylist.SmartPlaylistReference>,
+    ) : NaviampCoreCommandResult
+    data class SavedSourceSelected(val selected: Boolean) : NaviampCoreCommandResult
     data object Completed : NaviampCoreCommandResult
+    data class SmartPlaylistInspected(val editing: app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult) : NaviampCoreCommandResult
     data class SmartPlaylistLoaded(val definition: SmartPlaylistDefinition) : NaviampCoreCommandResult
     data class SmartPlaylistPreviewed(
         val preview: app.naviamp.domain.smartplaylist.SmartPlaylistPreview,

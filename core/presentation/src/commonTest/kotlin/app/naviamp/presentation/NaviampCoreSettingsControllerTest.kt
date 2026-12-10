@@ -1,7 +1,10 @@
 package app.naviamp.presentation
 
 import app.naviamp.domain.settings.CacheSettings
+import app.naviamp.domain.settings.DefaultAudioPrefetchDepth
 import app.naviamp.domain.settings.InterfaceSettings
+import app.naviamp.domain.settings.AlbumArtworkPreference
+import app.naviamp.domain.settings.albumArtworkPreference
 import app.naviamp.domain.settings.HomeSectionPageLayout
 import app.naviamp.domain.settings.homeSectionPresentation
 import app.naviamp.domain.settings.PlaybackSettings
@@ -21,6 +24,37 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NaviampCoreSettingsControllerTest {
+    @Test
+    fun savesAlbumArtworkChoiceForTheCurrentSourceAndCanClearIt() {
+        val fixture = fixture()
+        fixture.store.updateShell { shell ->
+            shell.copy(connectionSettings = shell.connectionSettings.copy(currentSourceId = "source-a"))
+        }
+
+        fixture.controller.saveAlbumArtworkPreference("edition-1", AlbumArtworkPreference.Track)
+        assertEquals(AlbumArtworkPreference.Track,
+            fixture.savedInterface.last().albumArtworkPreference("source-a", "edition-1"))
+        fixture.controller.saveAlbumArtworkPreference("edition-1", AlbumArtworkPreference.Inherit)
+        assertEquals(AlbumArtworkPreference.Inherit,
+            fixture.savedInterface.last().albumArtworkPreference("source-a", "edition-1"))
+        assertTrue(fixture.savedInterface.last().albumArtworkOverrides.isEmpty())
+    }
+
+    @Test
+    fun onlyPortablePrefetchDepthChangesMarkCacheSettingsForSync() {
+        val fixture = fixture()
+
+        fixture.controller.dispatch(NaviampCoreCommand.Settings.ChangeCache(CacheSettings(maxAudioCacheBytes = 1L shl 31)))
+        assertEquals(0, fixture.localChanges.size, "Storage budgets are device-local")
+        fixture.controller.dispatch(NaviampCoreCommand.Settings.ChangeCache(
+            fixture.store.state.value.shell.cache.settings.copy(meteredAudioPrefetchDepth = 0),
+        ))
+
+        assertEquals(1, fixture.localChanges.size)
+        assertEquals(0, fixture.store.state.value.shell.cache.settings.meteredAudioPrefetchDepth)
+        assertEquals(DefaultAudioPrefetchDepth, fixture.savedCache.last().unmeteredAudioPrefetchDepth)
+    }
+
     @Test
     fun dedicatedHomeSectionPageLayoutIsPersistedInInterfaceSettings() {
         val fixture = fixture()
@@ -67,6 +101,8 @@ class NaviampCoreSettingsControllerTest {
     @Test
     fun changingPlaybackSettingsPublishesThePreviousAndSavedSettingsForImmediateSideEffects() {
         val fixture = fixture()
+        fixture.store.updateShell { it.copy(playback = it.playback.copy(settings =
+            it.playback.settings.copy(sonicSimilarityEnabled = true))) }
         val requested = PlaybackSettings(
             sonicSimilarityEnabled = false,
             sonicSimilarityPreferenceConfigured = true,
@@ -125,7 +161,7 @@ class NaviampCoreSettingsControllerTest {
         router.dispatch(NaviampCoreCommand.Settings.ClearLibrary)
         advanceUntilIdle()
 
-        assertEquals("Completed ClearLibrary", fixture.store.state.value.overlays.status)
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.LibraryIndexCleared, fixture.store.state.value.overlays.status?.message)
     }
 
     @Test
@@ -185,7 +221,7 @@ class NaviampCoreSettingsControllerTest {
 
         assertTrue(refreshed)
         assertFalse(maintenanceCalled)
-        assertEquals("Library refreshed.", fixture.store.state.value.overlays.status)
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.LibraryRefreshed, fixture.store.state.value.overlays.status?.message)
     }
 
     private fun fixture(
@@ -200,7 +236,9 @@ class NaviampCoreSettingsControllerTest {
         val savedPlayback = mutableListOf<PlaybackSettings>()
         val savedCache = mutableListOf<CacheSettings>()
         val playbackChanges = mutableListOf<Pair<PlaybackSettings, PlaybackSettings>>()
+        val localChanges = mutableListOf<Unit>()
         return SettingsFixture(
+            localChanges = localChanges,
             store = store,
             savedInterface = savedInterface,
             savedPlayback = savedPlayback,
@@ -218,6 +256,7 @@ class NaviampCoreSettingsControllerTest {
                 maintenancePort = NaviampCoreMaintenancePort(maintenance),
                 refreshLibrary = refreshLibrary,
                 onDatabaseReset = onDatabaseReset,
+                onLocalSettingsChanged = { localChanges += Unit },
                 onPlaybackSettingsChanged = { previous, current ->
                     playbackChanges += previous to current
                 },
@@ -233,4 +272,5 @@ private data class SettingsFixture(
     val savedCache: List<CacheSettings>,
     val playbackChanges: List<Pair<PlaybackSettings, PlaybackSettings>>,
     val controller: NaviampCoreSettingsController,
+    val localChanges: List<Unit>,
 )

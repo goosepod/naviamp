@@ -25,7 +25,6 @@ CREATE TABLE media_source (
   username TEXT NOT NULL,
   token TEXT NOT NULL,
   salt TEXT NOT NULL,
-  authentication_mode TEXT NOT NULL DEFAULT 'token',
   insecure_skip_tls_verification INTEGER NOT NULL DEFAULT 0,
   custom_certificate_path TEXT,
   client_certificate_keystore_path TEXT,
@@ -45,7 +44,9 @@ CREATE TABLE media_source (
   provider_identity_probe_target_version INTEGER,
   provider_identity_probe_server_version TEXT,
   selected_music_folder_ids_json TEXT,
-  password TEXT
+  password TEXT,
+  authentication_mode TEXT NOT NULL DEFAULT 'token',
+  aurral_companion TEXT
 );
 
 CREATE TABLE library_artist (
@@ -110,6 +111,11 @@ CREATE TABLE library_track (
   music_folder_id TEXT,
   album_release_year INTEGER,
   original_release_year INTEGER,
+  disc_number INTEGER,
+  track_number INTEGER,
+  disc_title TEXT,
+  disc_cover_art_id TEXT,
+  audio_size_bytes INTEGER,
   PRIMARY KEY(source_id, remote_track_id)
 );
 
@@ -211,6 +217,7 @@ CREATE TABLE cached_audio (
   content_type TEXT,
   created_at_epoch_millis INTEGER NOT NULL,
   last_accessed_epoch_millis INTEGER NOT NULL,
+  served_original_file INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(source_id, remote_track_id, quality_key)
 );
 
@@ -238,6 +245,10 @@ CREATE TABLE downloaded_audio (
   user_rating INTEGER,
   downloaded_at_epoch_millis INTEGER NOT NULL,
   original_release_year INTEGER,
+  disc_number INTEGER,
+  track_number INTEGER,
+  disc_title TEXT,
+  disc_cover_art_id TEXT,
   PRIMARY KEY(source_id, remote_track_id, quality_key)
 );
 
@@ -248,6 +259,7 @@ CREATE TABLE keep_downloaded_collection (
   name TEXT NOT NULL,
   remove_unneeded_files INTEGER NOT NULL DEFAULT 0,
   updated_at_epoch_millis INTEGER NOT NULL,
+  artist_album_scope TEXT NOT NULL DEFAULT 'FullCatalog',
   PRIMARY KEY(source_id, collection_kind, collection_id)
 );
 
@@ -266,6 +278,50 @@ CREATE TABLE keep_downloaded_managed_track (
   source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
   remote_track_id TEXT NOT NULL,
   PRIMARY KEY(source_id, remote_track_id)
+);
+
+-- A track may be retained for several independent reasons. The upgrade migration marks all
+-- existing downloads as manually retained because their original intent cannot be reconstructed.
+CREATE TABLE download_retention (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  remote_track_id TEXT NOT NULL,
+  retention_kind TEXT NOT NULL,
+  retention_id TEXT NOT NULL,
+  PRIMARY KEY(source_id, remote_track_id, retention_kind, retention_id)
+);
+
+CREATE TABLE download_job (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  job_id TEXT NOT NULL,
+  request_json TEXT NOT NULL,
+  PRIMARY KEY(source_id, job_id)
+);
+
+CREATE TABLE offline_playlist (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  playlist_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  cover_art_id TEXT,
+  duration_seconds INTEGER,
+  is_smart INTEGER NOT NULL DEFAULT 0,
+  comment TEXT,
+  owner TEXT,
+  retention TEXT NOT NULL,
+  saved_at_epoch_millis INTEGER NOT NULL,
+  PRIMARY KEY(source_id, playlist_id)
+);
+
+-- Rows are keyed by position so repeated tracks keep their saved order.
+CREATE TABLE offline_playlist_entry (
+  source_id TEXT NOT NULL,
+  playlist_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  remote_track_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY(source_id, playlist_id, position),
+  FOREIGN KEY(source_id, playlist_id)
+    REFERENCES offline_playlist(source_id, playlist_id)
+    ON DELETE CASCADE
 );
 
 CREATE TABLE cached_audio_waveform (
@@ -390,6 +446,10 @@ CREATE TABLE playback_history (
   user_rating INTEGER,
   played_at_epoch_millis INTEGER NOT NULL,
   original_release_year INTEGER,
+  disc_number INTEGER,
+  track_number INTEGER,
+  disc_title TEXT,
+  disc_cover_art_id TEXT,
   PRIMARY KEY(source_id, remote_track_id, played_at_epoch_millis)
 );
 
@@ -455,6 +515,12 @@ ON downloaded_audio(source_id, downloaded_at_epoch_millis);
 
 CREATE INDEX keep_downloaded_collection_track_remote
 ON keep_downloaded_collection_track(source_id, remote_track_id);
+
+CREATE INDEX download_retention_track
+ON download_retention(source_id, remote_track_id);
+
+CREATE INDEX offline_playlist_entry_track
+ON offline_playlist_entry(source_id, remote_track_id);
 
 CREATE INDEX cached_audio_waveform_access
 ON cached_audio_waveform(last_accessed_epoch_millis);
@@ -654,6 +720,12 @@ FROM playback_profile
 WHERE source_id = ?
 ORDER BY target_type, target_id;
 
+selectRecoveryPlaybackProfiles:
+SELECT * FROM playback_profile ORDER BY source_id, target_type, target_id;
+
+clearRecoveryPlaybackProfiles:
+DELETE FROM playback_profile;
+
 upsertPlaybackProfile:
 INSERT OR REPLACE INTO playback_profile(
   source_id,
@@ -815,8 +887,13 @@ INSERT OR REPLACE INTO library_track(
   user_rating,
   play_count,
   last_played_at_iso8601,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  updated_at_epoch_millis,
+  disc_number,
+  track_number,
+  disc_title,
+  disc_cover_art_id,
+  audio_size_bytes
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 clearLibraryTrackArtistCredits:
 DELETE FROM library_track_artist_credit
@@ -913,14 +990,6 @@ FROM library_track
 WHERE source_id = ?
 ORDER BY search_title
 LIMIT ? OFFSET ?;
-
-selectRecentlyPlayedLibraryTracks:
-SELECT *
-FROM library_track
-WHERE source_id = ?
-AND last_played_at_iso8601 IS NOT NULL
-ORDER BY last_played_at_iso8601 DESC, search_title
-LIMIT ?;
 
 selectLibraryTrackById:
 SELECT *
@@ -1046,6 +1115,10 @@ SELECT
   library_track.album_title,
   library_track.album_release_year,
   library_track.original_release_year,
+  library_track.disc_number,
+  library_track.track_number,
+  library_track.disc_title,
+  library_track.disc_cover_art_id,
   library_track.genre_names,
   library_track.search_title,
   library_track.search_artist_name,
@@ -1177,6 +1250,13 @@ INSERT OR REPLACE INTO cached_audio(
   last_accessed_epoch_millis
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
+setCachedAudioServedOriginalFile:
+UPDATE cached_audio
+SET served_original_file = ?
+WHERE source_id = ?
+AND remote_track_id = ?
+AND quality_key = ?;
+
 touchCachedAudio:
 UPDATE cached_audio
 SET last_accessed_epoch_millis = ?
@@ -1241,8 +1321,12 @@ INSERT OR REPLACE INTO downloaded_audio(
   audio_sampling_rate_hz,
   favorited_at_iso8601,
   user_rating,
-  downloaded_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  downloaded_at_epoch_millis,
+  disc_number,
+  track_number,
+  disc_title,
+  disc_cover_art_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteDownloadedAudio:
 DELETE FROM downloaded_audio
@@ -1263,11 +1347,33 @@ downloadedAudioSize:
 SELECT COALESCE(SUM(size_bytes), 0)
 FROM downloaded_audio;
 
+selectManualDownloadRetentionTrackIds:
+SELECT remote_track_id
+FROM download_retention
+WHERE source_id = ? AND retention_kind = 'Manual';
+
+insertManualDownloadRetention:
+INSERT OR IGNORE INTO download_retention(source_id, remote_track_id, retention_kind, retention_id)
+VALUES (?, ?, 'Manual', 'user');
+
+deleteDownloadRetentionForTrack:
+DELETE FROM download_retention
+WHERE source_id = ? AND remote_track_id = ?;
+
 selectKeepDownloadedPolicies:
 SELECT *
 FROM keep_downloaded_collection
 WHERE source_id = ?
 ORDER BY name COLLATE NOCASE;
+
+selectDownloadJobs:
+SELECT request_json FROM download_job WHERE source_id = ? ORDER BY job_id;
+
+upsertDownloadJob:
+INSERT OR REPLACE INTO download_job(source_id, job_id, request_json) VALUES (?, ?, ?);
+
+deleteDownloadJob:
+DELETE FROM download_job WHERE source_id = ? AND job_id = ?;
 
 selectKeepDownloadedPolicy:
 SELECT *
@@ -1283,8 +1389,9 @@ INSERT OR REPLACE INTO keep_downloaded_collection(
   collection_id,
   name,
   remove_unneeded_files,
+  artist_album_scope,
   updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 deleteKeepDownloadedPolicy:
 DELETE FROM keep_downloaded_collection
@@ -1332,6 +1439,89 @@ deleteManagedKeepDownloadedTrack:
 DELETE FROM keep_downloaded_managed_track
 WHERE source_id = ?
 AND remote_track_id = ?;
+
+selectOfflinePlaylists:
+SELECT *
+FROM offline_playlist
+WHERE source_id = ?
+ORDER BY name COLLATE NOCASE, playlist_id;
+
+selectOfflinePlaylist:
+SELECT *
+FROM offline_playlist
+WHERE source_id = ?
+AND playlist_id = ?;
+
+selectOfflinePlaylistTrackIds:
+SELECT playlist_id, remote_track_id
+FROM offline_playlist_entry
+WHERE source_id = ?
+ORDER BY playlist_id, position;
+
+selectOfflinePlaylistEntries:
+SELECT payload
+FROM offline_playlist_entry
+WHERE source_id = ?
+AND playlist_id = ?
+ORDER BY position;
+
+upsertOfflinePlaylist:
+INSERT OR REPLACE INTO offline_playlist(
+  source_id,
+  playlist_id,
+  name,
+  cover_art_id,
+  duration_seconds,
+  is_smart,
+  comment,
+  owner,
+  retention,
+  saved_at_epoch_millis
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateOfflinePlaylistDetails:
+UPDATE offline_playlist
+SET name = ?, cover_art_id = ?, duration_seconds = ?, is_smart = ?, comment = ?, owner = ?
+WHERE source_id = ?
+AND playlist_id = ?;
+
+deleteOfflinePlaylistEntries:
+DELETE FROM offline_playlist_entry
+WHERE source_id = ?
+AND playlist_id = ?;
+
+insertOfflinePlaylistEntry:
+INSERT INTO offline_playlist_entry(source_id, playlist_id, position, remote_track_id, payload)
+VALUES (?, ?, ?, ?, ?);
+
+deleteOfflinePlaylist:
+DELETE FROM offline_playlist
+WHERE source_id = ?
+AND playlist_id = ?;
+
+selectOrphanedManualOfflinePlaylistIds:
+SELECT playlist.playlist_id
+FROM offline_playlist AS playlist
+WHERE playlist.source_id = :sourceId
+AND playlist.retention = 'Manual'
+AND (:removedTrackId IS NULL OR EXISTS (
+  SELECT 1 FROM offline_playlist_entry AS removed
+  WHERE removed.source_id = playlist.source_id
+  AND removed.playlist_id = playlist.playlist_id
+  AND removed.remote_track_id = :removedTrackId
+))
+AND NOT EXISTS (
+  SELECT 1
+  FROM offline_playlist_entry AS entry
+  JOIN downloaded_audio AS audio
+    ON audio.source_id = entry.source_id
+    AND audio.remote_track_id = entry.remote_track_id
+  WHERE entry.source_id = playlist.source_id
+  AND entry.playlist_id = playlist.playlist_id
+);
+
+selectAllOfflinePlaylistSourceIds:
+SELECT DISTINCT source_id FROM offline_playlist;
 
 oldestCachedAudio:
 SELECT *
@@ -1399,6 +1589,16 @@ WHERE source_id = ?
 ORDER BY played_at_epoch_millis DESC
 LIMIT ?;
 
+selectRecentDistinctPlaybackTracks:
+SELECT * FROM playback_history AS history
+WHERE source_id = :sourceId
+AND played_at_epoch_millis = (
+  SELECT MAX(recent.played_at_epoch_millis) FROM playback_history AS recent
+  WHERE recent.source_id = history.source_id AND recent.remote_track_id = history.remote_track_id
+)
+ORDER BY played_at_epoch_millis DESC, remote_track_id
+LIMIT :limit;
+
 upsertPlaybackHistory:
 INSERT OR REPLACE INTO playback_history(
   source_id,
@@ -1419,8 +1619,12 @@ INSERT OR REPLACE INTO playback_history(
   audio_sampling_rate_hz,
   favorited_at_iso8601,
   user_rating,
-  played_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  played_at_epoch_millis,
+  disc_number,
+  track_number,
+  disc_title,
+  disc_cover_art_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertPendingProviderAction:
 INSERT INTO pending_provider_action(
@@ -1548,6 +1752,12 @@ selectTrackLyricsOffset:
 SELECT offset_millis
 FROM track_lyrics_offset
 WHERE source_id = ? AND remote_track_id = ?;
+
+selectRecoveryLyricsOffsets:
+SELECT * FROM track_lyrics_offset ORDER BY source_id, remote_track_id;
+
+clearRecoveryLyricsOffsets:
+DELETE FROM track_lyrics_offset;
 
 upsertTrackLyricsOffset:
 INSERT OR REPLACE INTO track_lyrics_offset(
@@ -1733,7 +1943,7 @@ WHERE source_id = ? AND remote_track_id = ? AND quality_key = ?;
 
 updateDownloadedAudioIdentity:
 UPDATE OR REPLACE downloaded_audio
-SET remote_track_id = ?, artist_id = ?, album_id = ?, cover_art_id = ?
+SET remote_track_id = ?, artist_id = ?, album_id = ?, cover_art_id = ?, disc_cover_art_id = ?
 WHERE source_id = ? AND remote_track_id = ? AND quality_key = ?;
 
 selectManagedKeepDownloadedTrackIdsForIdentityMigration:
@@ -1828,7 +2038,7 @@ WHERE source_id = ?;
 
 updatePlaybackHistoryIdentity:
 UPDATE OR REPLACE playback_history
-SET remote_track_id = ?, artist_id = ?, album_id = ?, cover_art_id = ?
+SET remote_track_id = ?, artist_id = ?, album_id = ?, cover_art_id = ?, disc_cover_art_id = ?
 WHERE source_id = ? AND remote_track_id = ? AND played_at_epoch_millis = ?;
 
 selectPlaybackHistoryForIdentityMigration:
@@ -1848,7 +2058,11 @@ WHERE id = ?;
 
 deleteResponsesForProviderIdentityMigration:
 DELETE FROM cached_response
-WHERE provider_id = ?;
+WHERE provider_id = :providerId
+   OR provider_id = (
+       SELECT cache_namespace FROM media_source
+       WHERE id = :sourceId AND provider_id = :providerId
+   );
 
 clearLibraryTracks:
 DELETE FROM library_track;
@@ -1990,3 +2204,59 @@ DELETE FROM album_catalog_snapshot;
 
 clearAlbumCatalogSnapshotsForSource:
 DELETE FROM album_catalog_snapshot WHERE source_id = ?;
+
+selectLibraryTrackIdsForSync:
+SELECT remote_track_id FROM library_track WHERE source_id = ?;
+
+deleteLibraryTrackForSync:
+DELETE FROM library_track WHERE source_id = ? AND remote_track_id = ?;
+
+CREATE TABLE discovery_acquisition (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  account_key TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at_epoch_millis INTEGER NOT NULL,
+  PRIMARY KEY (source_id, account_key, request_key)
+);
+
+selectDiscoveryAcquisitions:
+SELECT payload FROM discovery_acquisition
+WHERE source_id = ? AND account_key = ?
+ORDER BY created_at_epoch_millis DESC LIMIT 200;
+
+selectDiscoveryAcquisition:
+SELECT payload FROM discovery_acquisition
+WHERE source_id = ? AND account_key = ? AND request_key = ?;
+
+upsertDiscoveryAcquisition:
+INSERT OR REPLACE INTO discovery_acquisition(source_id, account_key, request_key, payload, created_at_epoch_millis)
+VALUES (?, ?, ?, ?, ?);
+
+updateAurralCompanion:
+UPDATE media_source SET aurral_companion = :payload WHERE id = :sourceId OR server_connection_key = :serverConnectionKey;
+
+-- A path that may hold an unfinished or superseded audio file. It is deleted unless a cache or
+-- download row references it, so a crash between file and database steps cannot leak or lose files.
+CREATE TABLE pending_audio_file (
+  file_path TEXT NOT NULL PRIMARY KEY,
+  store_kind TEXT NOT NULL,
+  created_at_epoch_millis INTEGER NOT NULL
+);
+
+insertPendingAudioFile:
+INSERT OR REPLACE INTO pending_audio_file(file_path, store_kind, created_at_epoch_millis)
+VALUES (?, ?, ?);
+
+selectPendingAudioFiles:
+SELECT * FROM pending_audio_file ORDER BY created_at_epoch_millis, file_path;
+
+selectPendingAudioFile:
+SELECT * FROM pending_audio_file WHERE file_path = ?;
+
+deletePendingAudioFile:
+DELETE FROM pending_audio_file WHERE file_path = ?;
+
+audioFileReferenceCount:
+SELECT (SELECT COUNT(*) FROM cached_audio WHERE cached_audio.file_path = :filePath) +
+  (SELECT COUNT(*) FROM downloaded_audio WHERE downloaded_audio.file_path = :filePath);

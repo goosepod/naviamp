@@ -58,34 +58,49 @@ import app.naviamp.domain.settings.AlbumSortOrder
 import app.naviamp.domain.settings.AppBackgroundStyle
 import app.naviamp.domain.settings.DefaultSingleColorHex
 import app.naviamp.domain.settings.toggleSelectedMusicFolderId
+import app.naviamp.domain.settings.AlbumArtworkPreference
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
+import app.naviamp.ui.generated.resources.album_settings
+import app.naviamp.ui.generated.resources.album_settings_description
+import app.naviamp.ui.generated.resources.album_disc_number
+import app.naviamp.ui.generated.resources.album_disc_number_title
+import app.naviamp.ui.generated.resources.download_keep_collection
+import app.naviamp.ui.generated.resources.download_stop_keeping_collection
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun NaviampAlbumDetailContent(
     colors: NaviampColors,
     screen: NaviampAlbumDetailScreenUi,
+    keptDownloaded: Boolean = false,
     actions: NaviampAlbumDetailActions,
     playlistChoices: List<NaviampPlaylistChoiceUi> = emptyList(),
     playlistActionStatus: String? = null,
+    albumArtworkPreference: AlbumArtworkPreference = AlbumArtworkPreference.Inherit,
+    albumPlaybackDefaults: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
 ) {
     val detail = screen.detail
     if (detail == null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             IconButton(onClick = actions.onBack, modifier = Modifier.size(36.dp)) {
-                Icon(NaviampIcons.Back, contentDescription = "Back", tint = colors.primaryText)
+                Icon(NaviampIcons.Back, contentDescription = stringResource(Res.string.common_back), tint = colors.primaryText)
             }
             Text(
-                screen.selectedAlbum?.title ?: "Album",
+                screen.selectedAlbum?.title ?: stringResource(Res.string.tv_album),
                 color = colors.primaryText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
-            screen.status?.let { Text(it, color = colors.secondaryText) }
+            screen.status?.let { Text(it.resolve(), color = colors.secondaryText) }
         }
         return
     }
     AlbumDetailContent(
         colors = colors,
         detail = detail,
+        albumPlaybackDefaults = albumPlaybackDefaults,
         onBack = actions.onBack,
         onPlayAlbum = {
             actions.onAlbumAction(
@@ -107,6 +122,8 @@ fun NaviampAlbumDetailContent(
                 NaviampAlbumDetailActionRequest(detail.album, NaviampAlbumDetailCommand.Download),
             )
         },
+        onKeepDownloaded = { actions.onKeepDownloaded(detail.album) },
+        keptDownloaded = keptDownloaded,
         onAlbumAddToQueue = {
             actions.onAlbumAction(
                 NaviampAlbumDetailActionRequest(detail.album, NaviampAlbumDetailCommand.AddToQueue),
@@ -133,7 +150,7 @@ fun NaviampAlbumDetailContent(
             )
         },
         playbackProfile = screen.playbackProfile,
-        playbackProfileStatus = screen.playbackProfileStatus,
+        playbackProfileStatus = screen.playbackProfileStatus?.resolve(),
         onPlaybackProfileSaved = { profile ->
             actions.onAlbumAction(
                 NaviampAlbumDetailActionRequest(
@@ -142,10 +159,20 @@ fun NaviampAlbumDetailContent(
                 ),
             )
         },
+        albumArtworkPreference = albumArtworkPreference,
+        onArtworkPreferenceSaved = { preference ->
+            actions.onAlbumAction(
+                NaviampAlbumDetailActionRequest(
+                    detail.album,
+                    NaviampAlbumDetailCommand.SaveArtworkPreference(preference),
+                ),
+            )
+        },
         onArtistSelected = actions.onArtistSelected,
         onTrackAction = actions.onTrackAction,
         playlistChoices = playlistChoices,
         playlistActionStatus = playlistActionStatus,
+        downloadStatus = screen.downloadStatus?.resolve(),
     )
 }
 
@@ -158,6 +185,8 @@ private fun AlbumDetailContent(
     onShuffleAlbum: () -> Unit,
     onAlbumRadio: () -> Unit,
     onAlbumDownload: () -> Unit,
+    onKeepDownloaded: () -> Unit,
+    keptDownloaded: Boolean,
     onAlbumAddToQueue: () -> Unit,
     onAlbumAddToPlaylist: (NaviampPlaylistChoiceUi?) -> Unit,
     onAlbumCreatePlaylistAndAdd: (String) -> Unit,
@@ -165,10 +194,14 @@ private fun AlbumDetailContent(
     playbackProfile: app.naviamp.domain.playback.PlaybackProfile,
     playbackProfileStatus: String?,
     onPlaybackProfileSaved: (app.naviamp.domain.playback.PlaybackProfile) -> Unit,
+    albumArtworkPreference: AlbumArtworkPreference,
+    onArtworkPreferenceSaved: (AlbumArtworkPreference) -> Unit,
     onArtistSelected: (SharedMediaItemUi) -> Unit,
     onTrackAction: (SharedTrackRowActionRequest) -> Unit,
     playlistChoices: List<NaviampPlaylistChoiceUi>,
     playlistActionStatus: String?,
+    downloadStatus: String? = null,
+    albumPlaybackDefaults: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
 ) {
     var addAlbumToPlaylistOpen by remember(detail.album.id) { mutableStateOf(false) }
     var albumImageOpen by remember(detail.album.id) { mutableStateOf(false) }
@@ -179,18 +212,18 @@ private fun AlbumDetailContent(
         modifier = Modifier.fillMaxSize(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            NaviampTooltip("Back", colors) {
+            NaviampTooltip(stringResource(Res.string.common_back), colors) {
                 IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
                     Icon(
                         NaviampIcons.Back,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(Res.string.common_back),
                         tint = colors.primaryText,
                         modifier = Modifier.size(18.dp),
                     )
                 }
             }
             Text(
-                detail.album.title,
+                naviampMediaText(detail.album.title),
                 color = colors.primaryText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
@@ -215,11 +248,12 @@ private fun AlbumDetailContent(
                     96.dp,
                     4.dp,
                     fallbackUrl = detail.album.fallbackCoverArtUrl,
+                    mediaKind = SharedMediaItemKind.Album,
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                 Text(
-                    detail.album.subtitle,
+                    naviampMediaText(detail.album.subtitle),
                     color = colors.primaryText,
                     fontSize = 14.sp,
                     maxLines = 1,
@@ -235,15 +269,20 @@ private fun AlbumDetailContent(
                 NaviampResponsiveActionRow(
                     colors = colors,
                     actions = listOf(
-                        NaviampDetailAction("Play album", NaviampTransportIcons.Play, onPlayAlbum, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Shuffle album", NaviampTransportIcons.Shuffle, onShuffleAlbum, detail.tracks.size > 1),
-                        NaviampDetailAction("Start album radio", NaviampTransportIcons.Radio, onAlbumRadio, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Download album", NaviampIcons.Downloads, onAlbumDownload, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Add album to queue", NaviampIcons.Queue, onAlbumAddToQueue, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Add album to playlist", NaviampIcons.Playlist, { addAlbumToPlaylistOpen = true }, detail.tracks.isNotEmpty()),
-                        NaviampDetailAction("Playback profile", NaviampIcons.Settings, { playbackProfileOpen = true }, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_play_album), NaviampTransportIcons.Play, onPlayAlbum, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_shuffle_album), NaviampTransportIcons.Shuffle, onShuffleAlbum, detail.tracks.size > 1),
+                        NaviampDetailAction(stringResource(Res.string.misc2_start_album_radio), NaviampTransportIcons.Radio, onAlbumRadio, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.action_download_album), NaviampIcons.Downloads, onAlbumDownload, detail.tracks.isNotEmpty()),
                         NaviampDetailAction(
-                            if (detail.album.favoriteActive) "Remove album favorite" else "Favorite album",
+                            stringResource(if (keptDownloaded) Res.string.download_stop_keeping_collection else Res.string.download_keep_collection),
+                            NaviampIcons.Downloads, onKeepDownloaded, detail.tracks.isNotEmpty() || keptDownloaded,
+                            selected = keptDownloaded,
+                        ),
+                        NaviampDetailAction(stringResource(Res.string.misc2_add_album_to_queue), NaviampIcons.Queue, onAlbumAddToQueue, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.misc2_add_album_to_playlist), NaviampIcons.Playlist, { addAlbumToPlaylistOpen = true }, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(stringResource(Res.string.album_settings), NaviampIcons.Settings, { playbackProfileOpen = true }, detail.tracks.isNotEmpty()),
+                        NaviampDetailAction(
+                            stringResource(if (detail.album.favoriteActive) Res.string.action_remove_album_favorite else Res.string.action_favorite_album),
                             if (detail.album.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                             onAlbumFavoriteToggled,
                             detail.album.canFavorite,
@@ -254,12 +293,15 @@ private fun AlbumDetailContent(
                 playbackProfileStatus?.let { status ->
                     Text(status, color = colors.secondaryText, fontSize = 11.sp)
                 }
+                downloadStatus?.let { status ->
+                    Text(status, color = colors.secondaryText, fontSize = 11.sp)
+                }
             }
         }
         Text(
             listOfNotNull(
-                "${detail.tracks.size} tracks",
-                detail.totalDurationLabel.takeIf { it.isNotBlank() }?.let { "Total $it" },
+                pluralStringResource(Res.plurals.tv_track_count, detail.tracks.size, detail.tracks.size),
+                detail.totalDurationLabel.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.misc2_total_duration, it) },
             ).joinToString(" - "),
             color = colors.secondaryText,
             modifier = Modifier.fillMaxWidth(),
@@ -272,25 +314,58 @@ private fun AlbumDetailContent(
         ) {
             NaviampProviderDescription(detail.information, detail.album.id, colors)
             val reservePopularIndicatorSpace = detail.tracks.any { it.popular }
-            val trackNumberWidth = trackNumberColumnWidth(detail.tracks.size)
-            detail.tracks.forEachIndexed { index, track ->
-                TrackRow(
-                    track,
-                    colors,
-                    onTrackAction = onTrackAction,
-                    canSelect = true,
-                    canStartRadio = false,
-                    canAddToQueue = true,
-                    canDownload = true,
-                    canAddToPlaylist = true,
-                    background = false,
-                    verticalPadding = 0.dp,
-                    showCoverArt = false,
-                    showMenu = true,
-                    reservePopularIndicatorSpace = reservePopularIndicatorSpace,
-                    trackNumber = index + 1,
-                    trackNumberWidth = trackNumberWidth,
-                )
+            val sections = detail.discSections.ifEmpty {
+                listOf(SharedAlbumDiscSectionUi(1, null, detail.tracks))
+            }
+            val trackNumberWidth = trackNumberColumnWidth(
+                maxOf(detail.tracks.size, detail.tracks.maxOfOrNull { it.trackNumber ?: 0 } ?: 0),
+            )
+            sections.forEach { section ->
+                if (sections.size > 1) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 3.dp),
+                    ) {
+                        NaviampCoverArt(
+                            url = section.coverArtUrl ?: detail.album.coverArtUrl,
+                            colors = colors,
+                            size = 40.dp,
+                            cornerRadius = resolvedMediaArtworkCornerRadius(SharedMediaItemKind.Album, 40.dp, 3.dp),
+                            fallbackUrl = section.fallbackCoverArtUrl ?: detail.album.fallbackCoverArtUrl,
+                            mediaKind = SharedMediaItemKind.Album,
+                        )
+                        Text(
+                            text = section.title?.let {
+                                stringResource(Res.string.album_disc_number_title, section.number, it)
+                            } ?: stringResource(Res.string.album_disc_number, section.number),
+                            color = colors.primaryText,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                section.tracks.forEachIndexed { index, track ->
+                    TrackRow(
+                        track,
+                        colors,
+                        onTrackAction = onTrackAction,
+                        canSelect = true,
+                        canStartRadio = track.canStartRadio,
+                        canAddToQueue = true,
+                        canDownload = true,
+                        canAddToPlaylist = true,
+                        background = false,
+                        verticalPadding = 0.dp,
+                        showCoverArt = false,
+                        showMenu = true,
+                        reservePopularIndicatorSpace = reservePopularIndicatorSpace,
+                        trackNumber = track.trackNumber ?: index + 1,
+                        trackNumberWidth = trackNumberWidth,
+                    )
+                }
             }
         }
     }
@@ -323,11 +398,15 @@ private fun AlbumDetailContent(
     }
     if (playbackProfileOpen) {
         PlaybackProfileDialog(
-            title = "${detail.album.title} playback profile",
+            title = stringResource(Res.string.album_settings),
+            description = stringResource(Res.string.album_settings_description),
             initialProfile = playbackProfile,
+            initialArtworkPreference = albumArtworkPreference,
             colors = colors,
             onDismissRequest = { playbackProfileOpen = false },
             onSave = onPlaybackProfileSaved,
+            onSaveArtworkPreference = onArtworkPreferenceSaved,
+            inheritedFrom = PlaybackProfileInheritance.AlbumDefaults(albumPlaybackDefaults),
         )
     }
 }

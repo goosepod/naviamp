@@ -35,6 +35,48 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NaviampCorePlaylistBrowseControllerTest {
+    @Test fun delayedLibraryNamesCannotLeakAcrossSourceReset() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun libraries(): List<app.naviamp.domain.provider.MediaLibrary> {
+                gate.await()
+                return listOf(app.naviamp.domain.provider.MediaLibrary("1", "Previous account"))
+            }
+        }
+        val (store, controller) = controller(provider)
+        val refresh = launch { controller.execute(NaviampCoreCommand.Playlists.Refresh) }
+        runCurrent()
+        controller.resetForSourceChange()
+        gate.complete(Unit)
+        refresh.join()
+        assertTrue(store.state.value.shell.playlists.availableLibraries.isEmpty())
+        assertTrue(store.state.value.shell.playlistDetail.availableLibraries.isEmpty())
+    }
+
+    @Test fun libraryNamesReachBothEditorsAndSurviveOptionalLookupFailure() = runTest {
+        var fail = false
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override val selectedMusicFolderIds = listOf("2")
+            override suspend fun libraries(): List<app.naviamp.domain.provider.MediaLibrary> {
+                if (fail) error("Offline")
+                return listOf(app.naviamp.domain.provider.MediaLibrary("2", "Music Archive"))
+            }
+        }
+        val (store, controller) = controller(provider)
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        val shell = store.state.value.shell
+        assertEquals("Music Archive", shell.playlists.availableLibraries.single().name)
+        assertEquals(shell.playlists.availableLibraries, shell.playlistDetail.availableLibraries)
+        assertEquals(listOf("2"), shell.playlists.selectedConnectionLibraryIds)
+        fail = true
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        assertEquals(shell.playlists.availableLibraries, store.state.value.shell.playlists.availableLibraries)
+        assertFalse(store.state.value.shell.playlists.refreshing)
+        controller.resetForSourceChange()
+        assertTrue(store.state.value.shell.playlists.availableLibraries.isEmpty())
+        assertTrue(store.state.value.shell.playlistDetail.availableLibraries.isEmpty())
+    }
+
     @Test
     fun membershipReconciliationRejectsOlderListSuccessAndFailure() = runTest {
         for (failRefresh in listOf(false, true)) {
@@ -66,7 +108,7 @@ class NaviampCorePlaylistBrowseControllerTest {
             val shell = store.state.value.shell
             assertEquals(0, shell.playlists.playlists.first().trackCount)
             assertEquals(unaffected, shell.playlists.playlists.last())
-            assertEquals("0 tracks", shell.playlistChoices.single().subtitle)
+            assertEquals(0, shell.playlistChoices.single().trackCount)
             assertEquals(0, registry.playlist("playlist-a")?.trackCount)
             assertFalse(shell.playlists.refreshing)
             assertNull(shell.playlists.status)
@@ -161,7 +203,22 @@ class NaviampCorePlaylistBrowseControllerTest {
         assertEquals(listOf("Track 1", "Track 2"), state.detail?.tracks?.map { it.title })
         assertEquals(listOf("Artist - Album", "Artist - Album"), state.detail?.tracks?.map { it.subtitle })
         assertEquals(2, state.detail?.playlist?.trackCount)
-        assertEquals("Connected.", state.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.Connected, state.status)
+    }
+
+    @Test
+    fun successfulDetailReconcilesTheReportedListCount() = runTest {
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun playlists(limit: Int) = listOf(Playlist("playlist-a", "Playlist A", 5))
+        }
+        val (store, controller) = controller(provider)
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        val card = store.state.value.shell.playlists.playlists.single()
+        assertEquals(5, card.trackCount)
+        controller.execute(NaviampCoreCommand.Media.ItemAction(card.playlistActionRequest(NaviampPlaylistMediaCommand.Select)))
+        val shell = store.state.value.shell
+        assertEquals(2, shell.playlists.playlists.single().trackCount)
+        assertEquals(2, shell.playlistDetail.detail?.playlist?.trackCount)
     }
 
     @Test
@@ -190,6 +247,33 @@ class NaviampCorePlaylistBrowseControllerTest {
     }
 
     @Test
+    fun detailLoadedAfterItsPlaylistWasDeselectedChangesNeitherListNorDetail() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        // The listed count differs from the loaded tracks, so a stale load would visibly reconcile it.
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider(gate) {
+            override suspend fun playlists(limit: Int) = listOf(Playlist("playlist-a", "Playlist A", 5))
+        }
+        val (store, controller) = controller(provider)
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        assertEquals(5, store.state.value.shell.playlists.playlists.single().trackCount)
+        val listBefore = store.state.value.shell.playlists.playlists
+        val opening = launch {
+            controller.execute(NaviampCoreCommand.Media.ItemAction(
+                SharedMediaItemUi("playlist-a", "Playlist A", "").playlistActionRequest(NaviampPlaylistMediaCommand.Select),
+            ))
+        }
+        runCurrent()
+        // Leaving the detail clears its selection without starting another detail load.
+        store.updateShell { it.copy(playlistDetail = it.playlistDetail.copy(selectedPlaylist = null, detail = null)) }
+        gate.complete(Unit)
+        opening.join()
+        val shell = store.state.value.shell
+        assertEquals(listBefore, shell.playlists.playlists)
+        assertNull(shell.playlistDetail.selectedPlaylist)
+        assertNull(shell.playlistDetail.detail)
+    }
+
+    @Test
     fun stalePlaylistDetailCannotOverwriteANewerSelection() = runTest {
         val firstGate = CompletableDeferred<Unit>()
         val provider = PlaylistBrowseTestProvider(firstGate)
@@ -215,6 +299,42 @@ class NaviampCorePlaylistBrowseControllerTest {
     }
 
     @Test
+    fun offlineWithNothingDownloadedNeverAsksTheServerForPlaylists() = runTest {
+        var serverCalls = 0
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun playlists(limit: Int): List<Playlist> { serverCalls++; error("Offline") }
+            override suspend fun playlistTracks(playlistId: String): List<app.naviamp.domain.Track> { serverCalls++; error("Offline") }
+            override suspend fun libraries(): List<app.naviamp.domain.provider.MediaLibrary> { serverCalls++; error("Offline") }
+        }
+        val (store, controller) = controller(provider)
+        store.updateShell { shell ->
+            shell.copy(
+                connectionSettings = shell.connectionSettings.copy(
+                    connection = shell.connectionSettings.connection.copy(offline = true),
+                ),
+                playlists = shell.playlists.copy(playlists = listOf(SharedMediaItemUi("stale", "Stale", ""))),
+            )
+        }
+
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        controller.execute(
+            NaviampCoreCommand.Media.ItemAction(
+                SharedMediaItemUi("playlist-a", "Playlist A", "").playlistActionRequest(NaviampPlaylistMediaCommand.Select),
+            ),
+        )
+
+        assertEquals(0, serverCalls)
+        assertEquals(emptyList(), store.state.value.shell.playlists.playlists)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.NoneDownloadedOffline, store.state.value.shell.playlists.status)
+        assertFalse(store.state.value.shell.playlists.refreshing)
+        assertNull(store.state.value.shell.playlistDetail.detail)
+        assertEquals(
+            app.naviamp.ui.NaviampPlaylistStatus.DetailNotDownloadedOffline,
+            store.state.value.shell.playlistDetail.status,
+        )
+    }
+
+    @Test
     fun disconnectedBrowsePublishesListAndDetailFailures() = runTest {
         val (store, controller) = controller(null)
 
@@ -225,10 +345,10 @@ class NaviampCorePlaylistBrowseControllerTest {
             ),
         )
 
-        assertEquals("Connect to Navidrome to load playlists.", store.state.value.shell.playlists.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.ListDisconnected, store.state.value.shell.playlists.status)
         assertNull(store.state.value.shell.playlistDetail.detail)
         assertEquals(
-            "Connect to Navidrome to load a playlist.",
+            app.naviamp.ui.NaviampPlaylistStatus.DetailDisconnected,
             store.state.value.shell.playlistDetail.status,
         )
     }

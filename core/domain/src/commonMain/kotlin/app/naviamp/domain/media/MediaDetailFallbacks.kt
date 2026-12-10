@@ -10,6 +10,7 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.popular.ArtistPopularTrackMatch
+import app.naviamp.domain.popular.ArtistPopularTracksLookup
 import app.naviamp.domain.popular.SimilarArtistMatch
 import app.naviamp.domain.provider.MediaProvider
 
@@ -19,14 +20,32 @@ const val ArtistDetailSimilarArtistsFetchLimit = 20
 const val ArtistDetailSimilarArtistsDisplayLimit = 10
 private const val LocalArtistAlbumIdMarker = ":local-album:"
 
+/** Why an artist page shows no popular tracks; [Failed] keeps the provider's own message. */
+sealed interface ArtistPopularTracksStatus {
+    data object NoSource : ArtistPopularTracksStatus
+    /** The source could not be asked (offline, or no popular-track support) and nothing is saved. */
+    data object Unavailable : ArtistPopularTracksStatus
+    /** The server returned no popular tracks for the artist. */
+    data object NoTopTracks : ArtistPopularTracksStatus
+    /** The server returned popular tracks, but none of them are in the library. */
+    data object NoMatches : ArtistPopularTracksStatus
+    data class Failed(val providerMessage: String? = null) : ArtistPopularTracksStatus
+}
+
+/** Why an artist page shows no similar artists; [Failed] keeps the provider's own message. */
+sealed interface SimilarArtistsStatus {
+    data object NoneFound : SimilarArtistsStatus
+    data class Failed(val providerMessage: String? = null) : SimilarArtistsStatus
+}
+
 data class ArtistPopularTracksUpdate(
     val tracks: List<Track>,
-    val status: String?,
+    val status: ArtistPopularTracksStatus?,
 )
 
 data class SimilarArtistsUpdate(
     val artists: List<SimilarArtistMatch>,
-    val status: String?,
+    val status: SimilarArtistsStatus?,
 )
 
 fun albumDetailsFromLibraryTracks(
@@ -83,19 +102,6 @@ fun artistDetailsFromLibraryTracks(
         info = null,
     )
 }
-
-fun artistDetailLoadingStatus(fallbackName: String?): String =
-    "Loading ${fallbackName ?: "artist"}..."
-
-fun artistDetailLoadedStatus(detail: ArtistDetails): String =
-    if (detail.albums.isEmpty()) {
-        "No albums found for ${detail.artist.name}."
-    } else {
-        "Connected."
-    }
-
-fun artistDetailLoadErrorStatus(error: Throwable): String =
-    error.message ?: "Could not load artist."
 
 suspend fun loadArtistDetails(
     libraryIndexRepository: LocalLibraryIndexRepository,
@@ -182,56 +188,46 @@ fun trackArtist(track: Track): Artist? =
         )
     }
 
-fun missingPopularTracksSourceStatus(): String =
-    "Popular tracks unavailable: no connected media source."
-
-fun loadingPopularTracksStatus(): String =
-    "Loading popular tracks..."
-
 fun artistPopularTracksUpdate(
-    matches: List<ArtistPopularTrackMatch>,
+    lookup: ArtistPopularTracksLookup,
     displayLimit: Int = ArtistDetailPopularTracksDisplayLimit,
 ): ArtistPopularTracksUpdate =
     ArtistPopularTracksUpdate(
-        tracks = matches
+        tracks = lookup.matches
             .map { it.matchedTrack }
             .take(displayLimit),
-        status = if (matches.isEmpty()) {
-            "No popular tracks matched songs in your library."
-        } else {
-            null
+        status = when {
+            lookup.matches.isNotEmpty() -> null
+            !lookup.sourceAvailable -> ArtistPopularTracksStatus.Unavailable
+            lookup.sourceReturnedTracks -> ArtistPopularTracksStatus.NoMatches
+            else -> ArtistPopularTracksStatus.NoTopTracks
         },
     )
-
-fun popularTracksUnavailableStatus(error: Throwable): String =
-    "Popular tracks unavailable: ${error.message ?: "unknown error"}"
 
 suspend fun loadArtistPopularTracksUpdate(
     sourceId: String?,
     artist: Artist,
     fetchLimit: Int = ArtistDetailPopularTracksFetchLimit,
     displayLimit: Int = ArtistDetailPopularTracksDisplayLimit,
-    loadPopularTracks: suspend (sourceId: String, artist: Artist, limit: Int) -> List<ArtistPopularTrackMatch>,
+    loadPopularTracks: suspend (sourceId: String, artist: Artist, limit: Int) -> ArtistPopularTracksLookup,
 ): ArtistPopularTracksUpdate {
     val activeSourceId = sourceId ?: return ArtistPopularTracksUpdate(
         tracks = emptyList(),
-        status = missingPopularTracksSourceStatus(),
+        status = ArtistPopularTracksStatus.NoSource,
     )
     return runCatching {
         artistPopularTracksUpdate(
-            matches = loadPopularTracks(activeSourceId, artist, fetchLimit),
+            lookup = loadPopularTracks(activeSourceId, artist, fetchLimit),
             displayLimit = displayLimit,
         )
     }.getOrElse { error ->
+        if (error is kotlinx.coroutines.CancellationException) throw error
         ArtistPopularTracksUpdate(
             tracks = emptyList(),
-            status = popularTracksUnavailableStatus(error),
+            status = ArtistPopularTracksStatus.Failed(error.message),
         )
     }
 }
-
-fun loadingSimilarArtistsStatus(): String =
-    "Finding similar artists..."
 
 fun similarArtistsUpdate(
     artists: List<SimilarArtistMatch>,
@@ -239,11 +235,8 @@ fun similarArtistsUpdate(
 ): SimilarArtistsUpdate =
     SimilarArtistsUpdate(
         artists = artists.take(displayLimit),
-        status = if (artists.isEmpty()) "No similar artists found." else null,
+        status = if (artists.isEmpty()) SimilarArtistsStatus.NoneFound else null,
     )
-
-fun similarArtistsUnavailableStatus(error: Throwable): String =
-    "Similar artists unavailable: ${error.message ?: "unknown error"}"
 
 suspend fun loadSimilarArtistsUpdate(
     artist: Artist,
@@ -259,18 +252,9 @@ suspend fun loadSimilarArtistsUpdate(
     }.getOrElse { error ->
         SimilarArtistsUpdate(
             artists = emptyList(),
-            status = similarArtistsUnavailableStatus(error),
+            status = SimilarArtistsStatus.Failed(error.message),
         )
     }
-
-fun albumDetailLoadingStatus(fallbackTitle: String?): String =
-    "Loading ${fallbackTitle ?: "album"}..."
-
-fun albumDetailLoadedStatus(): String =
-    "Connected."
-
-fun albumDetailLoadErrorStatus(error: Throwable): String =
-    error.message ?: "Could not load album."
 
 suspend fun loadAlbumDetails(
     libraryIndexRepository: LocalLibraryIndexRepository,
@@ -315,7 +299,7 @@ suspend fun loadAlbumDetails(
             )
         }
         fallbackDetail ?: throw error
-    }.getOrThrow()
+    }.getOrThrow().let { it.copy(tracks = it.tracks.inAlbumOrder()) }
 
 private fun LocalLibraryIndexRepository.albumDetailFallbackTracks(
     sourceId: String,

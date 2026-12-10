@@ -22,9 +22,38 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import app.naviamp.domain.isOriginalFileLength
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class StorageCriticalStoresTest {
+    @Test
+    fun theLibraryIndexKeepsTheOriginalFileSize() = withStorage { fixture ->
+        val track = testTrack("sized", "Sized").let { it.copy(audioInfo = it.audioInfo?.copy(sizeBytes = 7_577_186)) }
+        fixture.library.upsertLibraryTracks(fixture.sourceId, listOf(track))
+        val stored = fixture.library.libraryTracksForAlbum(fixture.sourceId, AlbumId("album"), 100).single()
+        assertEquals(7_577_186L, stored.audioInfo?.sizeBytes)
+        assertTrue(stored.isOriginalFileLength(7_577_186L))
+        assertFalse(stored.isOriginalFileLength(4_924_801L))
+    }
+
+    @Test
+    fun libraryAndHistoryPreserveDiscMetadata() = withStorage { fixture ->
+        val track = testTrack("disc-two", "Bonus").copy(discNumber = 2, trackNumber = 3, discTitle = "Bonus disc", discCoverArtId = "disc-cover")
+        fixture.library.upsertLibraryTracks(fixture.sourceId, listOf(track))
+        val stored = fixture.library.libraryTracksForAlbum(fixture.sourceId, AlbumId("album"), 100).single()
+        assertEquals(2, stored.discNumber)
+        assertEquals(3, stored.trackNumber)
+        assertEquals("Bonus disc", stored.discTitle)
+        assertEquals("disc-cover", stored.discCoverArtId)
+        val history = StoragePlaybackHistoryStore(fixture.queries)
+        history.recordPlaybackHistory(fixture.sourceId, track, 42L)
+        assertEquals(2, history.playbackHistory(fixture.sourceId, 10).single().track.discNumber)
+        assertEquals(3, history.playbackHistory(fixture.sourceId, 10).single().track.trackNumber)
+        assertEquals("Bonus disc", history.playbackHistory(fixture.sourceId, 10).single().track.discTitle)
+        assertEquals("disc-cover", history.playbackHistory(fixture.sourceId, 10).single().track.discCoverArtId)
+    }
+
     @Test
     fun albumCatalogSurvivesClosingAndReopeningTheDatabase() {
         val file = java.nio.file.Files.createTempFile("naviamp-album-index", ".db")
@@ -174,6 +203,9 @@ class StorageCriticalStoresTest {
         assertEquals(track, store.librarySnapshot(fixture.sourceId, 10, 0).tracks.single())
         assertEquals(album, store.librarySnapshot(fixture.sourceId, 10, 0).albums.single())
         assertEquals("track", store.searchLibrary(fixture.sourceId, "behav", 10, 0).tracks.single().id.value)
+        assertTrue(store.recentlyPlayedLibraryTracks(fixture.sourceId, 10).isEmpty(),
+            "Catalog last-played metadata is not an actual local listening event")
+        store.recordLibraryTrackPlayed(fixture.sourceId, track, 100L)
         assertEquals("track", store.recentlyPlayedLibraryTracks(fixture.sourceId, 10).single().id.value)
         assertEquals(listOf(1993), store.libraryAlbumYears(fixture.sourceId).map { it.year })
         assertEquals(1L, store.libraryIndexStats(fixture.sourceId).trackCount)
@@ -245,7 +277,15 @@ class StorageCriticalStoresTest {
         history.recordPlaybackHistory(fixture.sourceId, track, 100L)
         history.recordPlaybackHistory(fixture.sourceId, track.copy(title = "History Again"), 200L)
 
-        val rows = history.playbackHistory(fixture.sourceId, 10)
+        history.recordPlaybackHistory(fixture.sourceId, track.copy(id = app.naviamp.domain.TrackId("newest")), 300L)
+        // Import/write completion order must not override the actual play timestamp.
+        history.recordPlaybackHistory(fixture.sourceId, track.copy(title = "Earlier"), 50L)
+        assertEquals(listOf("newest", "history"), history.recentlyPlayedTracks(fixture.sourceId, 10).map { it.id.value })
+        assertEquals("History Again", history.recentlyPlayedTracks(fixture.sourceId, 10).last().title)
+        assertEquals(listOf("newest"), history.recentlyPlayedTracks(fixture.sourceId, 1).map { it.id.value })
+        assertTrue(history.recentlyPlayedTracks("another-source", 10).isEmpty())
+
+        val rows = history.playbackHistory(fixture.sourceId, 10).filter { it.track.id == track.id && it.playedAtEpochMillis >= 100L }
         assertEquals(listOf(200L, 100L), rows.map { it.playedAtEpochMillis })
         assertEquals("History Again", rows.first().track.title)
         assertEquals("flac", rows.first().track.audioInfo?.codec)

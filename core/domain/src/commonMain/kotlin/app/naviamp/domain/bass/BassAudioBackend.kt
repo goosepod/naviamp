@@ -116,6 +116,17 @@ data class BassPluginDiagnostic(
     val errorCode: Int? = null,
 )
 
+/** BASS_PluginLoad's BASS_ERROR_ALREADY: the plugin is already registered in this process. */
+const val BassErrorAlready: Int = 14
+
+/**
+ * Interprets one BASS_PluginLoad attempt. BASS registers plugins per process, so a plugin that an
+ * earlier engine already loaded reports BASS_ERROR_ALREADY but remains usable.
+ */
+fun bassPluginLoadDiagnostic(stem: String, loaded: Boolean, errorCode: Int?): BassPluginDiagnostic =
+    if (loaded || errorCode == BassErrorAlready) BassPluginDiagnostic(stem, loaded = true)
+    else BassPluginDiagnostic(stem, loaded = false, errorCode = errorCode)
+
 /**
  * BASS add-ons that extend the standard stream creation APIs through BASS_PluginLoad.
  *
@@ -149,13 +160,14 @@ data class BassCreatedPlayback(
 )
 
 /** Raw BASS file-position modes; unavailable native values are represented as null. */
-enum class BassFilePosition(val nativeValue: Int) { Download(1), End(2), Start(3), Connected(4), Size(8) }
+enum class BassFilePosition(val nativeValue: Int) { Current(0), Download(1), End(2), Start(3), Connected(4), Size(8) }
 
 data class BassPlaybackSnapshot(
     val activeState: Int,
     val sourceActiveState: Int?,
     val progress: PlaybackProgress,
     val metadata: PlaybackStreamMetadata,
+    val bufferedOutputSeconds: Double? = null,
 )
 
 /** Core-owned native buffering policy translated by each BASS host adapter. */
@@ -203,6 +215,12 @@ interface BassAudioBackend {
 
     fun init(deviceId: String?, sampleRateHz: Int): Result<Unit> = init(deviceId)
 
+    /** Reopens only this channel's native output device, retaining all existing channels. */
+    fun reinitializeOutput(stream: BassStreamHandle): Result<Unit> = unsupportedBassOperation("BASS init")
+
+    /** Duration already queued for this output, queried without consuming any audio. */
+    fun bufferedOutputSeconds(stream: BassStreamHandle): Double? = null
+
     fun free(): Result<Unit> = unsupportedBassOperation("BASS free")
 
     fun outputDevices(): List<AudioOutputDevice> = emptyList()
@@ -217,7 +235,9 @@ interface BassAudioBackend {
 
     fun setVerifyNet(verify: Boolean): Result<Unit> = Result.success(Unit)
 
-    fun configureInternetStreams(): Result<Unit> = Result.success(Unit)
+    fun configureInternetStreams(): Result<Unit> = configureInternetStreams(BassInternetStreamPolicy())
+
+    fun configureInternetStreams(policy: BassInternetStreamPolicy): Result<Unit> = Result.success(Unit)
 
     fun setSampleRateConverterQuality(quality: Int): Result<Unit> =
         unsupportedBassOperation("BASS sample-rate converter quality")
@@ -227,6 +247,9 @@ interface BassAudioBackend {
 
     fun createUrlStream(url: String): Result<BassStreamHandle> =
         unsupportedBassOperation("BASS URL stream creation")
+
+    fun createRandomAccessStream(source: app.naviamp.domain.playback.PlaybackRandomAccessSource, decode: Boolean): Result<BassStreamHandle> =
+        unsupportedBassOperation("BASS random-access stream creation")
 
     fun createFileDecodeStream(path: String): Result<BassStreamHandle>
 
@@ -295,12 +318,26 @@ interface BassAudioBackend {
     fun seek(stream: BassStreamHandle, seconds: Double): Result<Unit> =
         unsupportedBassOperation("BASS seek")
 
+    /** BASS_POS_BYTE cursor: playback for direct outputs, decoding for decode-only sources. */
     fun positionSeconds(stream: BassStreamHandle): Double? = null
+
+    /** Native mixer history only; direct-output buffering and fallback decisions belong below. */
+    fun mixerSourcePositionSeconds(stream: BassStreamHandle): Double? = null
 
     fun audiblePositionSeconds(
         playbackStream: BassStreamHandle,
         sourceStream: BassStreamHandle,
-    ): Double? = positionSeconds(sourceStream.takeIf { it.value != 0 } ?: playbackStream)
+    ): Double? {
+        val progressStream = sourceStream.takeIf { it.value != 0 } ?: playbackStream
+        val mixerSource = progressStream != playbackStream
+        if (mixerSource) {
+            mixerSourcePositionSeconds(progressStream)
+                ?.takeIf { it.isFinite() && it >= 0.0 }?.let { return it }
+        }
+        // A direct channel's native cursor already accounts for its playback buffer. Subtracting
+        // that buffer again makes it jump forward on pause and backward when playback resumes.
+        return positionSeconds(progressStream)?.takeIf { it.isFinite() && it >= 0.0 }
+    }
 
     fun durationSeconds(stream: BassStreamHandle): Double? = null
 
@@ -308,8 +345,20 @@ interface BassAudioBackend {
 
     fun lengthBytes(stream: BassStreamHandle): Long?
 
-    fun waveformLevels(stream: BassStreamHandle, bucketCount: Int): Result<FloatArray> =
-        unsupportedBassOperation("BASS waveform level analysis")
+    /** Consumes one mono RMS window from a decoder; the common waveform owner chooses its size. */
+    fun readMonoRmsLevel(stream: BassStreamHandle, seconds: Float): Result<Float> =
+        unsupportedBassOperation("BASS mono RMS read")
+
+    fun waveformLevels(stream: BassStreamHandle, bucketCount: Int): Result<FloatArray> {
+        val duration = durationSeconds(stream)
+            ?: return Result.failure(IllegalStateException(bassFailureMessage("BASS waveform duration failed")))
+        return analyzeBassWaveformLevels(
+            durationSeconds = duration,
+            bucketCount = bucketCount,
+            rewind = { seek(stream, 0.0) },
+            readRms = { seconds -> readMonoRmsLevel(stream, seconds) },
+        )
+    }
 
     fun readFloatData(stream: BassStreamHandle, buffer: FloatArray): Result<Int>
 
@@ -328,7 +377,7 @@ fun bassStreamHandlesForRelease(vararg handles: Int): List<BassStreamHandle> =
         .map(::BassStreamHandle)
 
 fun BassAudioBackend.releaseBassStream(stream: BassStreamHandle): Result<Unit> {
-    removeMixerChannel(stream)
+    if (supportsMixer) removeMixerChannel(stream)
     return freeStream(stream)
 }
 
@@ -445,8 +494,11 @@ fun BassAudioBackend.createPlaybackStream(
     url: String,
     decode: Boolean,
     playbackDecode: Boolean = false,
+    randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null,
 ): Result<BassStreamHandle> =
-    if (localPath != null) {
+    if (randomAccess != null) {
+        createRandomAccessStream(randomAccess, decode)
+    } else if (localPath != null) {
         when {
             decode && playbackDecode -> createFilePlaybackDecodeStream(localPath)
             decode -> createFileDecodeStream(localPath)
@@ -460,23 +512,27 @@ fun BassAudioBackend.createQueuedBassSource(
     localPath: String?,
     url: String,
     playbackDecode: Boolean = false,
+    randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null,
 ): Result<Int> =
     createPlaybackStream(
         localPath = localPath,
         url = url,
         decode = true,
         playbackDecode = playbackDecode,
+        randomAccess = randomAccess,
     ).map { it.value }
 
 fun BassAudioBackend.createDirectBassPlayback(
     localPath: String?,
     url: String,
     replayGainFactor: Float,
+    randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null,
 ): Result<BassCreatedPlayback> =
     createPlaybackStream(
         localPath = localPath,
         url = url,
         decode = false,
+        randomAccess = randomAccess,
     ).map { handle ->
         BassCreatedPlayback(
             playbackHandle = handle.value,
@@ -492,6 +548,7 @@ fun BassAudioBackend.createMixerBassPlayback(
     replayGainFactor: Float,
     stereoDownmixEnabled: Boolean = false,
     playbackDecode: Boolean = false,
+    randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null,
 ): Result<BassCreatedPlayback> {
     var source: BassStreamHandle? = null
     var mixer: BassStreamHandle? = null
@@ -501,6 +558,7 @@ fun BassAudioBackend.createMixerBassPlayback(
             url = url,
             decode = true,
             playbackDecode = playbackDecode,
+            randomAccess = randomAccess,
         ).getOrThrow().also { source = it }
         val sourceInfo = channelInfo(createdSource).getOrThrow()
         val mixerPlan = planBassMixerCreation(
@@ -539,6 +597,7 @@ fun BassAudioBackend.createBassPlayback(
     replayGainFactor: Float,
     stereoDownmixEnabled: Boolean = false,
     playbackDecode: Boolean = false,
+    randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null,
 ): Result<BassCreatedPlayback> =
     if (useMixer) {
         createMixerBassPlayback(
@@ -548,12 +607,14 @@ fun BassAudioBackend.createBassPlayback(
             replayGainFactor = replayGainFactor,
             stereoDownmixEnabled = stereoDownmixEnabled,
             playbackDecode = playbackDecode,
+            randomAccess = randomAccess,
         )
     } else {
         createDirectBassPlayback(
             localPath = localPath,
             url = url,
             replayGainFactor = replayGainFactor,
+            randomAccess = randomAccess,
         )
     }
 
@@ -567,6 +628,7 @@ fun BassAudioBackend.prepareNextBassMixerSource(
     replayGainFactor: Float,
     stereoDownmixEnabled: Boolean = false,
     playbackDecode: Boolean = false,
+    randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null,
 ): Result<BassPreparedSource> {
     var source: Int = 0
     return runCatching {
@@ -574,6 +636,7 @@ fun BassAudioBackend.prepareNextBassMixerSource(
             localPath = localPath,
             url = url,
             playbackDecode = playbackDecode,
+            randomAccess = randomAccess,
         ).getOrThrow().also { source = it }
         val sourceChannels = channelInfo(createdSource).getOrThrow().channels
         val transition = planPreparedMixerTransition(crossfadeDurationSeconds, replayGainFactor)
@@ -672,6 +735,9 @@ fun BassAudioBackend.bassPlaybackSnapshot(
             decodedPositionSeconds = decodedPositionSeconds,
         ),
         metadata = PlaybackStreamMetadata.fromProperties(streamMetadata(progressHandle)),
+        bufferedOutputSeconds = if (playbackActiveState == BassActiveState.Playing) {
+            bufferedOutputSeconds(BassStreamHandle(playbackHandle))
+        } else null,
     )
 }
 

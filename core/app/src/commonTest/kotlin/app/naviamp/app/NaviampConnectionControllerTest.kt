@@ -1,5 +1,8 @@
 package app.naviamp.app
 
+import app.naviamp.domain.source.ConnectionFailure
+import app.naviamp.domain.source.NaviampConnectionStatus
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,9 +37,10 @@ class NaviampConnectionControllerTest {
         assertTrue(fresh.clearProviderData)
         assertTrue(fresh.runFullLibraryRefresh)
         assertTrue(controller.state.value.isConnecting)
+        assertEquals(NaviampConnectionStatus.Connecting, controller.state.value.status)
         assertFalse(controller.state.value.restoringConnection)
 
-        controller.connected("source", "1.0", "Connected.")
+        controller.connected("source", "1.0", NaviampConnectionStatus.Connected("Home"))
         assertTrue(controller.state.value.connected)
         val restored = controller.begin(restoreSavedSession = true)!!
         assertFalse(restored.clearExistingPlayback)
@@ -50,7 +54,7 @@ class NaviampConnectionControllerTest {
     fun offlineConnectionKeepsTheLocalApplicationUsable() {
         val controller = NaviampConnectionController()
 
-        controller.offline("source", "Offline. Downloaded music remains available.")
+        controller.offline("source", NaviampConnectionStatus.Offline)
 
         assertEquals(NaviampConnectionPhase.Offline, controller.state.value.phase)
         assertTrue(controller.state.value.connected)
@@ -60,17 +64,13 @@ class NaviampConnectionControllerTest {
 
     @Test
     fun duplicateConnectAttemptsAreRejectedUntilTheFirstCompletes() {
-        val applicationStatus = NaviampApplicationStatusController()
-        val controller = NaviampConnectionController(applicationStatus = applicationStatus)
+        val controller = NaviampConnectionController()
 
         controller.begin(restoreSavedSession = false)
 
         assertNull(controller.begin(restoreSavedSession = false))
-        controller.failed("No route")
+        controller.failed(NaviampConnectionStatus.Failed(ConnectionFailure.ProviderMessage("No route")))
         assertEquals(NaviampConnectionPhase.Failed, controller.state.value.phase)
-        assertEquals("No route", controller.state.value.status)
-        assertEquals(NaviampApplicationStatusArea.Connection, applicationStatus.state.value?.area)
-        assertEquals(NaviampApplicationStatusLevel.Error, applicationStatus.state.value?.level)
-        assertEquals("No route", applicationStatus.state.value?.message)
+        assertEquals(NaviampConnectionStatus.Failed(ConnectionFailure.ProviderMessage("No route")), controller.state.value.status)
     }
 }

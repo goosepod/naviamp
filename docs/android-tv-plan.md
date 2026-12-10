@@ -1,5 +1,13 @@
 # Naviamp TV Plan
 
+November 2026 Connect one-flow update (#713): the TV setup screen shows its code immediately, and
+TV Settings → Devices → *Let another device connect* shows a code only while that page is open.
+There are no approval prompts: a displayed code is the consent, and trusted devices may set the TV
+up again without approval. Statements below that a TV advertises only on its pairing screen, that
+every new controller needs visible TV approval, or that later source replacement needs approval are
+superseded; see `docs/naviamp-connect-protocol.md`. TV rename/forget of trusted devices is tracked
+in #716.
+
 September 10 Connect setup update: the empty-TV flow now completes pairing, validated source
 provisioning, and portable settings after code entry, with a one-time password prompt only when
 needed. The [follow-up acceptance record](ANDROID_TV_FOLLOW_UP.md#initial-connect-setup) contains
@@ -1324,9 +1332,9 @@ The emulator and automated checks below do not close those physical-device findi
 
 ### 2026-09-09
 
-- Resumed `feature/android-tv` and merged the released v2.4.0 main baseline. The current integration,
-  validation, environment, and next-work status is recorded in
-  [`android-tv-status-2026-09-09.md`](android-tv-status-2026-09-09.md).
+- Resumed `feature/android-tv` and merged the released v2.4.0 main baseline. The
+  [September 9 integration checkpoint](https://github.com/goosepod/naviamp/blob/40d2bd5c203c1b522802583095128269014554aa/docs/android-tv-status-2026-09-09.md)
+  remains in Git history; use this plan's preview gates for current acceptance requirements.
 - Added the shared TV Artists/Albums/Songs presentation, per-view search and viewport retention,
   stable-identity focus restoration after details, A–Z/loading/empty states, paging, and song
   playback/queue/radio actions. Selector and toolbar D-pad paths are explicit, and page appends

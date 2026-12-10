@@ -4,7 +4,8 @@ import app.naviamp.app.NaviampPlaybackSessionController
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.audio.AudioMetadataSidecarService
-import app.naviamp.domain.audio.AudioTagReader
+import app.naviamp.audiotags.AudioFileByteSourceOpener
+import app.naviamp.domain.audio.LocalAudioFileTagReader
 import app.naviamp.domain.cache.AudioWaveformStorageRepository
 import app.naviamp.domain.cache.LyricsOffsetRepository
 import app.naviamp.domain.cache.LyricsSidecarRepository
@@ -13,6 +14,7 @@ import app.naviamp.domain.cache.SidecarStatusRepository
 import app.naviamp.domain.lyrics.LyricsOffsetController
 import app.naviamp.domain.lyrics.LyricsSidecarService
 import app.naviamp.domain.playback.PlaybackAudioAssetRepository
+import app.naviamp.domain.playback.OutputFadePlaybackEngine
 import app.naviamp.domain.playback.PlaybackEngine
 import app.naviamp.domain.playback.PlaybackLocalAudio
 import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
@@ -27,6 +29,7 @@ import app.naviamp.domain.settings.VisualizerSettings
 import app.naviamp.domain.waveform.AudioWaveformAnalyzer
 import app.naviamp.domain.waveform.AudioWaveformService
 import app.naviamp.ui.NaviampVisualizer
+import app.naviamp.domain.network.NetworkMeteringSource
 import kotlinx.coroutines.CoroutineScope
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -45,13 +48,14 @@ fun naviampCorePlaybackServiceCatalog(
     persistPlaybackSettings: (PlaybackSettings) -> Unit,
     cacheSettings: () -> CacheSettings,
     isMobileData: () -> Boolean = { false },
+    networkMetering: NetworkMeteringSource? = null,
     activeSourceId: () -> String?,
     verifyProviderNetworkCertificates: () -> Boolean = { true },
     audioAssets: PlaybackAudioAssetRepository,
     cacheAudio: suspend (String, MediaProvider, Track, StreamQuality) -> PlaybackLocalAudio?,
     waveformRepository: AudioWaveformStorageRepository,
     waveformAnalyzer: AudioWaveformAnalyzer,
-    audioTagReader: AudioTagReader,
+    audioFiles: AudioFileByteSourceOpener,
     lyricsRepository: LyricsSidecarRepository,
     lyricsOffsetRepository: LyricsOffsetRepository,
     sidecarStatusRepository: SidecarStatusRepository,
@@ -77,7 +81,7 @@ fun naviampCorePlaybackServiceCatalog(
         workContext = waveformWorkContext,
         cacheAudioForWaveform = cacheAudio,
     )
-    val metadataService = AudioMetadataSidecarService(audioAssets, audioTagReader)
+    val metadataService = AudioMetadataSidecarService(audioAssets, LocalAudioFileTagReader(audioFiles))
     val lyricsService = LyricsSidecarService(lyricsRepository, audioAssets, metadataService)
     val sidecarService = PlaybackSidecarService(
         waveformService = waveformService,
@@ -90,6 +94,7 @@ fun naviampCorePlaybackServiceCatalog(
         providerSource = providerSource,
         settings = settings::current,
         isMobileData = isMobileData,
+        networkMetering = networkMetering,
         activeSourceId = activeSourceId,
         verifyProviderNetworkCertificates = verifyProviderNetworkCertificates,
         cacheSettings = cacheSettings,
@@ -111,7 +116,10 @@ fun naviampCorePlaybackServiceCatalog(
             )
         },
     )
+    settings.activeProfile = effects
     return NaviampCorePlaybackServices(
+        samples = NaviampCoreEngineSamplePlayback(scope, engine, providerSource,
+            verifyProviderNetworkCertificates, { settings.current().volumePercent }),
         effects = effects,
         settings = settings,
         sidecars = NaviampCoreProviderNowPlayingSidecars(
@@ -124,6 +132,7 @@ fun naviampCorePlaybackServiceCatalog(
             audioMetadataSidecarService = metadataService,
             lyricsSidecarService = lyricsService,
             lyricsOffsetController = LyricsOffsetController(lyricsOffsetRepository),
+            offline = { app.naviamp.domain.network.OfflineSessionGate.offline },
         ),
         visualizerSettings = object : NaviampCoreVisualizerSettingsPort {
             override fun save(visualizer: NaviampVisualizer) {
@@ -131,6 +140,8 @@ fun naviampCorePlaybackServiceCatalog(
             }
         },
         sessions = NaviampPlaybackSessionController(playbackSessionRepository),
+        outputFade = { factor -> (engine as? OutputFadePlaybackEngine)?.setOutputFadeFactor(factor) },
         profiles = playbackProfileRepository,
+        networkMetering = networkMetering,
     )
 }

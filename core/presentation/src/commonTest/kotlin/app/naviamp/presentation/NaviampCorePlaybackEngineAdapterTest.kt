@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.network.NetworkMetering
+import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.playback.PlaybackEngine
 import app.naviamp.domain.playback.DownloadFallbackAwarePlaybackEngine
 import app.naviamp.domain.playback.PlaybackProgress
@@ -12,7 +14,7 @@ import app.naviamp.domain.playback.QueueAwarePlaybackEngine
 import app.naviamp.domain.playback.NetworkCertificateVerificationPlaybackEngine
 import app.naviamp.domain.playback.StereoDownmixPlaybackEngine
 import app.naviamp.domain.playback.VisualizerPlaybackEngine
-import app.naviamp.domain.playback.lyricsLoadingStatus
+import app.naviamp.ui.NaviampLyricsStatus
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.AudioCodec
@@ -34,6 +36,8 @@ import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.PlaybackQueueGroup
 import app.naviamp.domain.playback.PlaybackProfile
+import app.naviamp.domain.playback.PlaybackReplayGainMode
+import app.naviamp.domain.playback.ReplayGainMode
 import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackTransitionMode
@@ -53,16 +57,646 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NaviampCorePlaybackEngineAdapterTest {
+    private fun localAssets(available: Set<String>) = object : PlaybackAudioAssetRepository {
+        override suspend fun downloadedAudio(sourceId: String, trackId: TrackId) =
+            if (trackId.value in available) PlaybackLocalAudio("/downloads/${trackId.value}", "file:///downloads/${trackId.value}", quality = StreamQuality.Original) else null
+        override suspend fun downloadedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) = downloadedAudio(sourceId, trackId)
+        override suspend fun cachedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality): PlaybackLocalAudio? = error("Local-only intent read the audio cache")
+    }
+
+    @Test fun downloadedOnlyQueueIgnoresServerPreferenceAndRetainsLocalIntentAcrossNextAndPreparedAudio() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val tracks = listOf(provider.track, provider.track.copy(id = TrackId("next")))
+        val engine = RecordingPlaybackEngine()
+        var caching = true
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { provider },
+            { PlaybackSettings(downloadedTrackPlayback = DownloadedTrackPlayback.PreferServer, gaplessEnabled = true) },
+            activeSourceId = { "source" }, audioAssets = localAssets(tracks.map { it.id.value }.toSet()),
+            cacheSettings = { CacheSettings(audioCachingEnabled = caching, unmeteredAudioPrefetchDepth = 4, meteredAudioPrefetchDepth = 4) },
+            cacheAudio = { _, _, _, _ -> error("Downloaded-only queue started network prefetch") })
+        adapter.playDownloadedQueueSelection(PlaybackQueue(tracks, 0), 0)
+        runCurrent()
+        assertEquals("file:///downloads/core-track", engine.request?.url)
+        engine.emitProgress(PlaybackProgress(175.0, 180.0))
+        runCurrent()
+        assertEquals("file:///downloads/next", engine.preparedRequest?.url)
+        adapter.selectExistingQueueItem(PlaybackQueue(tracks, 1), 1)
+        runCurrent()
+        assertEquals("file:///downloads/next", engine.request?.url)
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Previous)
+        runCurrent()
+        assertEquals("file:///downloads/core-track", engine.request?.url)
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+        assertEquals("file:///downloads/next", engine.request?.url)
+        assertEquals(PlaybackSource.DownloadedFile, adapter.playbackSource)
+        assertTrue(provider.streamRequests.isEmpty())
+        // An ordinary new selection restores the saved streaming preference.
+        caching = false
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        runCurrent()
+        assertEquals("https://example.test/core-track", engine.request?.url)
+        assertEquals(1, provider.streamRequests.size)
+    }
+
+    @Test fun offlineModePlaysOnlySavedFilesEvenFromAnOrdinaryQueueAndAppliesWithoutANewSelection() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val saved = provider.track.copy(id = TrackId("saved"))
+        val notSaved = provider.track.copy(id = TrackId("not-saved"))
+        val engine = RecordingPlaybackEngine()
+        val states = mutableListOf<PlaybackState>()
+        var offlineMode = false
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { provider },
+            { PlaybackSettings(downloadedTrackPlayback = DownloadedTrackPlayback.PreferServer, gaplessEnabled = true) },
+            activeSourceId = { "source" }, audioAssets = localAssets(setOf(saved.id.value)),
+            cacheSettings = { CacheSettings(audioCachingEnabled = false, offlineModeEnabled = offlineMode,
+                unmeteredAudioPrefetchDepth = 4, meteredAudioPrefetchDepth = 4) },
+            cacheAudio = { _, _, _, _ -> if (offlineMode) error("Offline Mode started network prefetch") else null })
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onProgressChanged(progress: PlaybackProgress) = Unit
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+            override fun onSourceChanged(source: PlaybackSource, quality: StreamQuality?) = Unit
+        })
+        val queue = PlaybackQueue(listOf(notSaved, saved), 0)
+        adapter.playQueueSelection(queue, 0)
+        runCurrent()
+        assertEquals("https://example.test/not-saved", engine.request?.url, "Online, the server streams it")
+        val streamed = provider.streamRequests.size
+
+        // Turned on mid-session: the ordinary queue now plays only what is saved.
+        offlineMode = true
+        adapter.playQueueSelection(queue, 0)
+        runCurrent()
+        assertEquals(
+            PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded),
+            states.last(),
+            "A track that is not saved does not stream",
+        )
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+        assertEquals("file:///downloads/saved", engine.request?.url)
+        assertEquals(PlaybackSource.DownloadedFile, adapter.playbackSource)
+        assertEquals(streamed, provider.streamRequests.size, "No server request while Offline Mode is on")
+        assertFalse(adapter.downloadedOnlyQueue, "The queue itself is unchanged; turning it off streams again")
+    }
+
+    @Test fun downloadedOnlyMissingFileAndUnsupportedCodecNeverRequestServerFallbackOrTranscoding() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val missing = provider.track.copy(id = TrackId("missing"))
+        val engine = RecordingPlaybackEngine()
+        val states = mutableListOf<PlaybackState>()
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { provider },
+            { PlaybackSettings(downloadedTrackPlayback = DownloadedTrackPlayback.PreferServer) },
+            activeSourceId = { "source" }, audioAssets = localAssets(setOf(provider.track.id.value)))
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onProgressChanged(progress: PlaybackProgress) = Unit
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+            override fun onSourceChanged(source: PlaybackSource, quality: StreamQuality?) = Unit
+        })
+        adapter.playDownloadedQueueSelection(PlaybackQueue(listOf(provider.track, missing), 0), 0)
+        runCurrent()
+        engine.emitState(PlaybackState.Error("Unsupported", app.naviamp.domain.playback.PlaybackFailureReason.UnsupportedFormat))
+        runCurrent()
+        assertEquals(1, engine.requests.size)
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+        assertEquals(1, engine.requests.size)
+        assertTrue(states.last() is PlaybackState.Error)
+        assertTrue(provider.streamRequests.isEmpty())
+    }
+
+    @Test fun downloadedOnlyPlaybackNeedsNoProviderAndDoesNotChangeSavedPlaybackSettings() = runTest {
+        val track = FakeCoreMediaProvider().track
+        val engine = RecordingPlaybackEngine()
+        val saved = PlaybackSettings(downloadedTrackPlayback = DownloadedTrackPlayback.PreferServer)
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { null }, { saved },
+            activeSourceId = { "source" }, audioAssets = localAssets(setOf(track.id.value)))
+        adapter.playDownloadedQueueSelection(PlaybackQueue(listOf(track), 0), 0)
+        runCurrent()
+        assertEquals("file:///downloads/core-track", engine.request?.url)
+        assertEquals(DownloadedTrackPlayback.PreferServer, saved.downloadedTrackPlayback)
+        assertEquals(null, engine.request?.fallbackUrl)
+    }
+
+    @Test fun explicitProviderQueueIntentReleasesLocalOnlyModeWithoutRestartingThePlayingSeed() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val next = provider.track.copy(id = TrackId("next"))
+        val queue = PlaybackQueue(listOf(provider.track, next), 0)
+        val engine = RecordingPlaybackEngine()
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { provider },
+            { PlaybackSettings(downloadedTrackPlayback = DownloadedTrackPlayback.PreferServer) },
+            activeSourceId = { "source" }, audioAssets = localAssets(setOf(provider.track.id.value, next.id.value)))
+        adapter.playDownloadedQueueSelection(queue, 0)
+        runCurrent()
+        assertTrue(adapter.downloadedOnlyQueue)
+        assertEquals(1, engine.requests.size)
+        adapter.applyProviderQueue(queue, clearPreparedNext = true)
+        runCurrent()
+        assertTrue(!adapter.downloadedOnlyQueue)
+        assertEquals(1, engine.requests.size, "Changing upcoming intent must not restart the retained seed")
+        assertTrue(provider.streamRequests.isEmpty())
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+        assertEquals("https://example.test/next", engine.request?.url)
+    }
+
+    @Test fun restoredSeeksWaitForExplicitPlayOnEveryEngine() = runTest {
+        for (restartOnSeek in listOf(false, true)) {
+            val provider = FakeCoreMediaProvider()
+            val engine = RecordingPlaybackEngine()
+            val native: PlaybackEngine = if (restartOnSeek) engine else object : PlaybackEngine by engine {}
+            val adapter = NaviampCorePlaybackEngineAdapter(this, native,
+                NaviampCoreMediaProviderSource { provider }, settings = { PlaybackSettings() })
+            adapter.restoreQueue(PlaybackQueue(listOf(provider.track), 0), 37.0)
+            adapter.seek(60.0)
+            adapter.seek(90.0)
+            advanceUntilIdle()
+            assertEquals(emptyList(), engine.requests, "A restored seek must not open an audio stream")
+            assertEquals(emptyList(), engine.seeks, "No native stream exists to seek yet")
+            adapter.startOrRestore()
+            advanceUntilIdle()
+            assertEquals(90.0, engine.request?.startPositionSeconds)
+            adapter.stop()
+        }
+    }
+
+    @Test fun restoredReplaySeekWaitsForExplicitResume() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine()
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine,
+            NaviampCoreMediaProviderSource { provider }, settings = { PlaybackSettings() })
+        adapter.restoreQueue(PlaybackQueue(listOf(provider.track), 0), 37.0)
+        adapter.replayCurrent(95.0)
+        advanceUntilIdle()
+        assertEquals(emptyList(), engine.requests)
+        adapter.resume()
+        advanceUntilIdle()
+        assertEquals(95.0, engine.request?.startPositionSeconds)
+        adapter.stop()
+    }
+
+    @Test fun previewCancelsNativeLoadingAndRestartsOnlyOnExplicitResume() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine()
+        val adapter = NaviampCorePlaybackEngineAdapter(this, engine,
+            NaviampCoreMediaProviderSource { provider }, settings = { PlaybackSettings() })
+        val states = mutableListOf<PlaybackState>()
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onProgressChanged(progress: PlaybackProgress) = Unit
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+        })
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        runCurrent()
+        engine.emitProgress(PlaybackProgress(37.0, 180.0))
+        engine.emitState(PlaybackState.Loading)
+        adapter.prepareForPreview()
+        assertEquals(1, engine.stopCalls, "Cancel the native open before preview starts")
+        assertEquals(PlaybackState.Paused, states.last())
+        engine.emitState(PlaybackState.Playing)
+        engine.emitProgress(PlaybackProgress(0.0, 180.0))
+        assertEquals(PlaybackState.Paused, states.last(), "Ignore the canceled native open")
+        assertEquals(1, engine.requests.size)
+        adapter.resume()
+        runCurrent()
+        assertEquals(2, engine.requests.size)
+        assertEquals(37.0, engine.request?.startPositionSeconds)
+        assertEquals(PlaybackState.Playing, states.last())
+        adapter.stop()
+    }
+
+    @Test fun discoverySamplesReachTheSharedEngineWithoutAudioCacheWrites() = runTest {
+        val base = FakeCoreMediaProvider()
+        val preview = app.naviamp.domain.provider.ProviderDiscoverySample("42", "Sample").playbackTrack("Artist")
+        val provider = object : MediaProvider by base {
+            override suspend fun streamUrl(request: app.naviamp.domain.StreamRequest): String {
+                assertEquals(preview.id, request.trackId)
+                return "https://sample.test/audio.mp3"
+            }
+        }
+        val engine = RecordingPlaybackEngine()
+        var writes = 0
+        val adapter = NaviampCorePlaybackEngineAdapter(scope = this, engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider }, settings = { PlaybackSettings() },
+            activeSourceId = { "source" }, cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 2, meteredAudioPrefetchDepth = 2) },
+            cacheAudio = { _, _, _, _ -> writes++; error("Samples must not be cached as owned tracks") })
+        adapter.playQueueSelection(PlaybackQueue(listOf(preview), 0), 0)
+        advanceUntilIdle()
+        assertEquals("https://sample.test/audio.mp3", engine.request?.url)
+        assertEquals(0, writes)
+        adapter.stop()
+    }
+
+    @Test
+    fun explicitPauseSurvivesLatePlayingCallbacksAndRestartedSeekUntilResume() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine()
+        val adapter = NaviampCorePlaybackEngineAdapter(scope = this, engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider }, settings = { PlaybackSettings() })
+        val states = mutableListOf<PlaybackState>()
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+            override fun onProgressChanged(progress: PlaybackProgress) = Unit
+        })
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        advanceUntilIdle()
+        adapter.pause()
+        engine.emitState(PlaybackState.Playing)
+        assertEquals(PlaybackState.Paused, states.last(), "A stale native poll must not undo explicit pause")
+        adapter.seek(30.0)
+        advanceUntilIdle()
+        assertEquals(30.0, engine.request?.startPositionSeconds)
+        assertEquals(PlaybackState.Paused, states.last())
+        engine.emitState(PlaybackState.Playing)
+        assertEquals(PlaybackState.Paused, states.last(), "Pause survives duplicate startup/poll callbacks")
+        adapter.replayCurrent(45.0)
+        advanceUntilIdle()
+        assertEquals(45.0, engine.request?.startPositionSeconds)
+        assertEquals(PlaybackState.Paused, states.last(), "Provider-offset replay seeks retain pause intent too")
+        adapter.resume()
+        engine.emitState(PlaybackState.Playing)
+        assertEquals(PlaybackState.Playing, states.last())
+        adapter.pause()
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        advanceUntilIdle()
+        assertEquals(PlaybackState.Playing, states.last(), "A new explicit play clears the previous pause intent")
+    }
+
+    @Test
+    fun aTranscodeBelowTheRequestedBitRateShowsTheMeasuredBitRate() = runTest {
+        // (bytes per second delivered, badge bit rate) — a server player cap lowers a 320 kbps request.
+        for ((bytesPerSecond, shownKbps) in listOf(16_000L to 128, 40_000L to 320)) {
+            val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val engine = RecordingPlaybackEngine()
+            val adapter = NaviampCorePlaybackEngineAdapter(scope = this, engine = engine,
+                providerSource = NaviampCoreMediaProviderSource { provider },
+                settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                    mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                    codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+                isMobileData = { false },
+                cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) })
+            // A FLAC source can only arrive as a server transcode, which is encoded at a constant rate.
+            val flac = provider.track.copy(audioInfo = app.naviamp.domain.AudioInfo(codec = "FLAC", bitrateKbps = 900, contentType = "audio/flac"))
+            adapter.playQueueSelection(PlaybackQueue(listOf(flac), 0), 0)
+            advanceUntilIdle()
+            engine.emitState(PlaybackState.Playing)
+            val requested = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+            assertEquals(requested, adapter.playbackQuality)
+            // Three agreeing eight-second windows settle the measurement.
+            for (second in 0..25) {
+                // The decoder starts 2 KB in, past tags, and the timeline runs from a server offset.
+                engine.byteSample = app.naviamp.domain.playback.PlaybackStreamByteSample(
+                    fileBytePosition = 2_048L + bytesPerSecond * second, decodedSeconds = second.toDouble())
+                engine.emitProgress(PlaybackProgress(90.0 + second, 180.0))
+            }
+            assertEquals(StreamQuality.Transcoded(AudioCodec.Mp3, shownKbps), adapter.playbackQuality)
+            adapter.stop()
+        }
+    }
+
+    @Test
+    fun finishedExecutionRejectsLateNativeStateAndProgressUntilANewPlayOrExplicitStop() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine()
+        val adapter = NaviampCorePlaybackEngineAdapter(scope = this, engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider }, settings = { PlaybackSettings() })
+        val states = mutableListOf<PlaybackState>()
+        val progress = mutableListOf<PlaybackProgress>()
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+            override fun onProgressChanged(value: PlaybackProgress) { progress += value }
+        })
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        advanceUntilIdle()
+        engine.emitProgress(PlaybackProgress(180.0, 180.0))
+        engine.emitState(PlaybackState.Finished)
+        val completedStates = states.toList()
+        val completedProgress = progress.toList()
+        // Native end-sync and polling can deliver overlapping callbacks for one execution.
+        engine.emitState(PlaybackState.Playing)
+        engine.emitState(PlaybackState.Loading)
+        engine.emitState(PlaybackState.Finished)
+        engine.emitProgress(PlaybackProgress.Unknown)
+        assertEquals(completedStates, states)
+        assertEquals(completedProgress, progress)
+        adapter.startOrRestore()
+        advanceUntilIdle()
+        engine.emitState(PlaybackState.Playing)
+        assertEquals(PlaybackState.Playing, states.last())
+        adapter.stop()
+        assertEquals(PlaybackState.Stopped, states.last())
+    }
+    @Test
+    fun predictedOriginalFileKeepsTheLocalSeekUnlessTheProbeEstablishesATranscode() = runTest {
+        // (probe response, server transcodes) — an HTTP server or proxy may ignore the range for an original file.
+        // A 206 whose total is the original size confirms the original file; the badge must then show the
+        // file's own quality. A server can also serve a stored transcode with ranges: that one keeps the
+        // local seek but is not the original.
+        val confirmedOriginal = app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes")
+        val storedTranscode = app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/600", "bytes")
+        val cases = listOf(
+            confirmedOriginal to false,
+            storedTranscode to false,
+            app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, "bytes") to false,
+            app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", 1_000, null, null) to false,
+            app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none") to true,
+        )
+        for ((probe, transcodes) in cases) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+                val byteRequests = mutableListOf<app.naviamp.domain.StreamRequest>()
+                val provider = object : MediaProvider by fixture {
+                    override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                    override val supportsPlaybackByteTransport = true
+                    override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                    override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                        onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                        writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                        byteRequests += request
+                        onResponse(probe)
+                        return true
+                    }
+                }
+                val engine = RecordingPlaybackEngine()
+                val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+                val adapter = NaviampCorePlaybackEngineAdapter(
+                    scope = this,
+                    engine = engine,
+                    providerSource = NaviampCoreMediaProviderSource { provider },
+                    settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                        mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                        codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+                    isMobileData = { false },
+                    cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+                )
+                try {
+                    val track = fixture.track.copy(audioInfo = app.naviamp.domain.AudioInfo(
+                        codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg", sizeBytes = 1_000))
+                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 90.0)
+                    adapter.startOrRestore()
+                    kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                    val probed = byteRequests.first()
+                    assertEquals(mp3At320, probed.quality, "The probe keeps the requested format and bit rate")
+                    assertTrue(probed.expectsOriginalFile)
+                    assertEquals(if (probe == confirmedOriginal) StreamQuality.Original else mp3At320, adapter.playbackQuality,
+                        "Only a confirmed original file shows its own codec and bit rate")
+                    if (transcodes) {
+                        assertEquals(90.0, fixture.streamRequests.single().startPositionSeconds,
+                            "An established transcode lets the server apply the offset")
+                        assertEquals(mp3At320, fixture.streamRequests.single().quality)
+                        assertEquals(null, engine.request?.startPositionSeconds)
+                    } else {
+                        assertEquals(90.0, engine.request?.startPositionSeconds,
+                            "An inconclusive probe must keep the local seek, or an ignored offset restarts at zero")
+                        assertTrue(fixture.streamRequests.none { it.startPositionSeconds != null })
+                    }
+                } finally { adapter.stop() }
+            }
+        }
+    }
+
+    @Test
+    fun aTrackWithoutAKnownSizeLooksUpTheOriginalSizeOnce() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val original = app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes")
+            val audio = app.naviamp.domain.AudioInfo(codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg")
+            var lookups = 0
+            val provider = object : MediaProvider by fixture {
+                override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                override val supportsPlaybackByteTransport = true
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                override suspend fun track(trackId: app.naviamp.domain.TrackId): app.naviamp.domain.Track? {
+                    lookups += 1
+                    return fixture.track.copy(audioInfo = audio.copy(sizeBytes = 1_000))
+                }
+                override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                    onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                    writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                    onResponse(original)
+                    return true
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val adapter = mp3At320Adapter(this, engine, provider)
+            try {
+                // Index, history and saved-queue entries from before sizes were kept have no size.
+                val track = fixture.track.copy(audioInfo = audio)
+                repeat(2) {
+                    engine.request = null
+                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 30.0)
+                    adapter.startOrRestore()
+                    kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                    // The lookup runs after playback starts and then updates the badge.
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        while (adapter.playbackQuality != StreamQuality.Original) kotlinx.coroutines.delay(10)
+                    }
+                }
+                assertEquals(1, lookups, "The looked-up size is reused for the session")
+            } finally { adapter.stop() }
+        }
+    }
+
+    @Test
+    fun anEstablishedTranscodeSkipsTheProbeForSourcesAtOrAboveItsBitRate() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val probes = mutableListOf<app.naviamp.domain.TrackId>()
+            val provider = object : MediaProvider by fixture {
+                override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                override val supportsPlaybackByteTransport = true
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                    onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                    writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                    probes += request.trackId
+                    // A player bit-rate cap: the server transcodes and answers like a live transcode.
+                    onResponse(app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none"))
+                    return true
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val adapter = mp3At320Adapter(this, engine, provider)
+            fun at(id: String, kbps: Int) = fixture.track.copy(id = app.naviamp.domain.TrackId(id),
+                audioInfo = app.naviamp.domain.AudioInfo(codec = "MP3", bitrateKbps = kbps, contentType = "audio/mpeg", sizeBytes = 1_000))
+            try {
+                // (track, start position): a start position always probes, because the cap may have been
+                // removed and an ignored offset would restart an original file at zero.
+                for ((track, start) in listOf(at("first", 192) to 60.0, at("higher", 256) to 0.0,
+                    at("resumed", 256) to 60.0, at("lower", 160) to 0.0)) {
+                    engine.request = null
+                    adapter.restoreQueue(PlaybackQueue(listOf(track), 0), start)
+                    adapter.startOrRestore()
+                    kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                    if (start > 0.0) {
+                        assertEquals(start, fixture.streamRequests.last().startPositionSeconds, "The server applies the offset")
+                    }
+                    assertEquals(track.id, fixture.streamRequests.last().trackId)
+                    assertEquals(null, engine.request?.startPositionSeconds?.takeIf { it > 0.0 })
+                }
+                assertEquals(listOf("first", "resumed", "lower"), probes.map { it.value },
+                    "A source at or above a transcoded rate starting at zero is not probed again")
+            } finally { adapter.stop() }
+        }
+    }
+
+    @Test
+    fun aLocalCopyStartsWithoutWaitingForTheOriginalSizeLookup() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+            val serverAnswers = kotlinx.coroutines.CompletableDeferred<app.naviamp.domain.Track?>()
+            val provider = object : MediaProvider by fixture {
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                // An unreachable server: the lookup does not answer until the test lets it.
+                override suspend fun track(trackId: app.naviamp.domain.TrackId) = serverAnswers.await()
+            }
+            val engine = RecordingPlaybackEngine()
+            val local = app.naviamp.domain.playback.PlaybackLocalAudio("/cache/a.mp3", "file:///cache/a.mp3", 1_000, mp3At320)
+            val adapter = NaviampCorePlaybackEngineAdapter(
+                scope = this,
+                engine = engine,
+                providerSource = NaviampCoreMediaProviderSource { provider },
+                settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                    mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                    codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+                isMobileData = { false },
+                cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+                audioAssets = object : app.naviamp.domain.playback.PlaybackAudioAssetRepository {
+                    override suspend fun downloadedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId) = null
+                    override suspend fun downloadedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId, quality: StreamQuality) = null
+                    override suspend fun cachedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId, quality: StreamQuality) = local
+                    override suspend fun cachedAudio(sourceId: String, trackId: app.naviamp.domain.TrackId) = local
+                },
+                activeSourceId = { "source" },
+            )
+            try {
+                val track = fixture.track.copy(audioInfo = app.naviamp.domain.AudioInfo(
+                    codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg"))
+                adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 0.0)
+                adapter.startOrRestore()
+                kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                assertEquals("file:///cache/a.mp3", engine.request?.url)
+                assertEquals(mp3At320, adapter.playbackQuality)
+                serverAnswers.complete(track.copy(audioInfo = track.audioInfo?.copy(sizeBytes = 1_000)))
+                kotlinx.coroutines.withTimeout(5_000) {
+                    while (adapter.playbackQuality != StreamQuality.Original) kotlinx.coroutines.delay(10)
+                }
+            } finally { adapter.stop() }
+        }
+    }
+
+    @Test
+    fun aPossiblyOriginalVariableRateMp3IsNeverMeasured() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val provider = object : MediaProvider by fixture {
+                override val capabilities = fixture.capabilities.copy(supportsAudioStreamOffset = true)
+                override val supportsPlaybackByteTransport = true
+                override fun sendsOriginalFile(track: app.naviamp.domain.Track, quality: StreamQuality) = true
+                // The original size cannot be found, so the original file is never confirmed.
+                override suspend fun track(trackId: app.naviamp.domain.TrackId): app.naviamp.domain.Track? = null
+                override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                    onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                    writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                    onResponse(app.naviamp.domain.provider.ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes"))
+                    return true
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            val adapter = mp3At320Adapter(this, engine, provider)
+            val mp3At320 = StreamQuality.Transcoded(AudioCodec.Mp3, 320)
+            try {
+                val track = fixture.track.copy(audioInfo = app.naviamp.domain.AudioInfo(
+                    codec = "MP3", bitrateKbps = 192, contentType = "audio/mpeg"))
+                adapter.restoreQueue(PlaybackQueue(listOf(track), 0), 0.0)
+                adapter.startOrRestore()
+                kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
+                engine.emitState(PlaybackState.Playing)
+                // A sustained quiet passage of a VBR original reads a steady 37 kbps.
+                for (second in 0..40) {
+                    engine.byteSample = app.naviamp.domain.playback.PlaybackStreamByteSample(
+                        fileBytePosition = 4_600L * second, decodedSeconds = second.toDouble())
+                    engine.emitProgress(PlaybackProgress(second.toDouble(), 180.0))
+                }
+                kotlinx.coroutines.delay(200)
+                assertEquals(mp3At320, adapter.playbackQuality, "A possibly original file keeps the requested quality")
+            } finally { adapter.stop() }
+        }
+    }
+
+    private fun mp3At320Adapter(scope: kotlinx.coroutines.CoroutineScope, engine: RecordingPlaybackEngine, provider: MediaProvider) =
+        NaviampCorePlaybackEngineAdapter(
+            scope = scope,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+            isMobileData = { false },
+            cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+        )
+
+    @Test
+    fun providerBytePlaybackAndSeekUseTheSharedRelayWithoutCachingAudio() = runTest {
+        for (authenticated in listOf(true, false)) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val fixture = FakeCoreMediaProvider()
+                val provider = object : MediaProvider by fixture {
+                    override val requiresAuthenticatedPlaybackTransport = authenticated
+                    override val supportsPlaybackByteTransport = true
+                    override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                        onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                        writeChunk: suspend (ByteArray, Int) -> Unit): Boolean = false
+                }
+                val engine = RecordingPlaybackEngine()
+                val requests = kotlinx.coroutines.channels.Channel<PlaybackRequest>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+                val adapter = NaviampCorePlaybackEngineAdapter(
+                    scope = this,
+                    engine = engine,
+                    providerSource = NaviampCoreMediaProviderSource { provider },
+                    settings = { PlaybackSettings() },
+                    cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+                    cacheAudio = { _, _, _, _ -> error("Authenticated playback must not wait for a full download") },
+                )
+                adapter.attach(object : NaviampCorePlaybackObserver {
+                    override fun onStateChanged(state: PlaybackState) {
+                        if (state == PlaybackState.Playing) engine.request?.let { requests.trySend(it) }
+                    }
+                    override fun onProgressChanged(progress: PlaybackProgress) = Unit
+                    override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+                })
+                try {
+                    adapter.playQueueSelection(PlaybackQueue(listOf(fixture.track), 0), 0)
+                    val initial = kotlinx.coroutines.withTimeout(5_000) { requests.receive() }
+                    assertTrue(initial.url.startsWith("http://127.0.0.1:"))
+                    assertTrue(fixture.streamRequests.isEmpty())
+                    adapter.seek(12.0)
+                    val resumed = kotlinx.coroutines.withTimeout(5_000) { requests.receive() }
+                    assertTrue(resumed.url.startsWith("http://127.0.0.1:"))
+                    assertTrue(initial.url != resumed.url, "A restarted seek must revoke the previous native reader")
+                    assertEquals(PlaybackSource.ProviderStreamCacheDisabled, adapter.playbackSource)
+                } finally { adapter.stop(); requests.close() }
+            }
+        }
+    }
+
     @Test
     fun wifiUpgradePreservesCurrentTrackAndUsesCachedFallbackAfterFailure() = runTest {
         val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
@@ -82,7 +716,7 @@ class NaviampCorePlaybackEngineAdapterTest {
             providerSource = NaviampCoreMediaProviderSource { provider },
             settings = { PlaybackSettings(upgradeCachedAudioOnWifi = true) },
             activeSourceId = { "source" }, isMobileData = { mobile }, audioAssets = assets,
-            cacheSettings = { CacheSettings(audioCachingEnabled = true, audioPrefetchDepth = 2) },
+            cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 2, meteredAudioPrefetchDepth = 2) },
             cacheAudio = { _, _, _, quality -> writes += quality; error("Upgrade interrupted") },
         )
         val next = provider.track.copy(id = TrackId("next"))
@@ -546,7 +1180,7 @@ class NaviampCorePlaybackEngineAdapterTest {
             providerSource = NaviampCoreMediaProviderSource { provider },
             settings = { PlaybackSettings() },
             activeSourceId = { "source" },
-            cacheSettings = { CacheSettings(audioCachingEnabled = true, audioPrefetchDepth = 2) },
+            cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 2, meteredAudioPrefetchDepth = 2) },
             cacheAudio = { _, _, track, _ ->
                 cachedTrackIds += track.id.value
                 PlaybackLocalAudio("/cache/${track.id.value}", "file:///cache/${track.id.value}")
@@ -568,6 +1202,109 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun prefetchDepthFollowsTheNetworkAndSwitchesWhenTheNetworkChanges() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine()
+        val cachedTrackIds = mutableListOf<String>()
+        var network = NetworkMetering.Unmetered
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+            networkMetering = NetworkMeteringSource { network },
+            activeSourceId = { "source" },
+            cacheSettings = { CacheSettings(unmeteredAudioPrefetchDepth = 2, meteredAudioPrefetchDepth = 0) },
+            cacheAudio = { _, _, track, _ ->
+                cachedTrackIds += track.id.value
+                PlaybackLocalAudio("/cache/${track.id.value}", "file:///cache/${track.id.value}")
+            },
+        )
+        val queue = PlaybackQueue(
+            listOf(provider.track) + (1..3).map { provider.track.copy(id = TrackId("next-$it")) },
+            0,
+        )
+
+        adapter.playQueueSelection(queue, 0)
+        advanceUntilIdle()
+        assertEquals(listOf("next-1", "next-2"), cachedTrackIds)
+
+        network = NetworkMetering.Metered
+        adapter.applyAutomaticNavigation(PlaybackQueueNavigationCommand.Next)
+        advanceUntilIdle()
+        assertEquals(listOf("next-1", "next-2"), cachedTrackIds, "Mobile depth 0 starts no new prefetch work")
+        assertEquals("next-1", engine.request?.mediaId, "Playback continues after leaving Wi-Fi")
+        assertEquals(0, engine.stopCalls)
+
+        network = NetworkMetering.Unmetered
+        adapter.applyAutomaticNavigation(PlaybackQueueNavigationCommand.Next)
+        advanceUntilIdle()
+        assertEquals(listOf("next-1", "next-2", "next-3"), cachedTrackIds)
+    }
+
+    @Test
+    fun hostWithoutMeteringUsesTheWifiDepthAndObservedUnknownUsesTheMobileDepth() = runTest {
+        suspend fun cachedWith(source: NetworkMeteringSource?): List<String> {
+            val provider = FakeCoreMediaProvider()
+            val cached = mutableListOf<String>()
+            val adapter = NaviampCorePlaybackEngineAdapter(
+                scope = this,
+                engine = RecordingPlaybackEngine(),
+                providerSource = NaviampCoreMediaProviderSource { provider },
+                settings = { PlaybackSettings() },
+                networkMetering = source,
+                activeSourceId = { "source" },
+                cacheSettings = { CacheSettings(unmeteredAudioPrefetchDepth = 2, meteredAudioPrefetchDepth = 1) },
+                cacheAudio = { _, _, track, _ ->
+                    cached += track.id.value
+                    PlaybackLocalAudio("/cache/${track.id.value}", "file:///cache/${track.id.value}")
+                },
+            )
+            adapter.playQueueSelection(
+                PlaybackQueue(listOf(provider.track) + (1..3).map { provider.track.copy(id = TrackId("next-$it")) }, 0),
+                0,
+            )
+            advanceUntilIdle()
+            return cached
+        }
+
+        assertEquals(listOf("next-1", "next-2"), cachedWith(null))
+        assertEquals(listOf("next-1"), cachedWith(NetworkMeteringSource { NetworkMetering.Unknown }))
+    }
+
+    @Test
+    fun leavingWifiDuringPrefetchKeepsTheInFlightTrackAndStopsWorkBeyondTheMobileDepth() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine()
+        val cachedTrackIds = mutableListOf<String>()
+        var network = NetworkMetering.Unmetered
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+            networkMetering = NetworkMeteringSource { network },
+            activeSourceId = { "source" },
+            cacheSettings = { CacheSettings(unmeteredAudioPrefetchDepth = 10, meteredAudioPrefetchDepth = 1) },
+            cacheAudio = { _, _, track, _ ->
+                network = NetworkMetering.Metered
+                cachedTrackIds += track.id.value
+                PlaybackLocalAudio("/cache/${track.id.value}", "file:///cache/${track.id.value}")
+            },
+        )
+        val queue = PlaybackQueue(
+            listOf(provider.track) + (1..3).map { provider.track.copy(id = TrackId("next-$it")) },
+            0,
+        )
+
+        adapter.playQueueSelection(queue, 0)
+        advanceUntilIdle()
+
+        assertEquals(listOf("next-1"), cachedTrackIds)
+        assertEquals(provider.track.id.value, engine.request?.mediaId)
+    }
+
+    @Test
     fun automaticTransitionsReusePrefetchedAudioAndAdvanceTheSidecarHorizon() = runTest {
         val provider = FakeCoreMediaProvider()
         val engine = RecordingPlaybackEngine()
@@ -579,7 +1316,7 @@ class NaviampCorePlaybackEngineAdapterTest {
             providerSource = NaviampCoreMediaProviderSource { provider },
             settings = { PlaybackSettings() },
             activeSourceId = { "source" },
-            cacheSettings = { CacheSettings(audioCachingEnabled = true, audioPrefetchDepth = 2) },
+            cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 2, meteredAudioPrefetchDepth = 2) },
             cacheAudio = { _, _, track, _ ->
                 cachedTrackIds += track.id.value
                 PlaybackLocalAudio("/cache/${track.id.value}", "file:///cache/${track.id.value}")
@@ -616,7 +1353,7 @@ class NaviampCorePlaybackEngineAdapterTest {
             providerSource = NaviampCoreMediaProviderSource { provider },
             settings = { PlaybackSettings(gaplessEnabled = true) },
             activeSourceId = { "source" },
-            cacheSettings = { CacheSettings(audioCachingEnabled = true, audioPrefetchDepth = 1) },
+            cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 1, meteredAudioPrefetchDepth = 1) },
             cacheAudio = { _, _, _, _ ->
                 prefetchStarted = true
                 try {
@@ -658,7 +1395,7 @@ class NaviampCorePlaybackEngineAdapterTest {
             providerSource = NaviampCoreMediaProviderSource { provider },
             settings = { PlaybackSettings() },
             activeSourceId = { "source" },
-            cacheSettings = { CacheSettings(audioCachingEnabled = true, audioPrefetchDepth = 1) },
+            cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 1, meteredAudioPrefetchDepth = 1) },
             cacheAudio = { _, _, track, _ ->
                 cachedTrackIds += track.id.value
                 if (track.id.value == "obsolete-next") awaitCancellation()
@@ -992,6 +1729,39 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun stopAfterCurrentPreventsGaplessAndCrossfadeIntoTheNextTrack() = runTest {
+        for (settings in listOf(
+            PlaybackSettings(gaplessEnabled = true),
+            PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8),
+        )) {
+            val provider = FakeCoreMediaProvider()
+            val engine = RecordingPlaybackEngine().apply { emittedProgress = PlaybackProgress(173.0, 180.0) }
+            val adapter = NaviampCorePlaybackEngineAdapter(
+                scope = this,
+                engine = engine,
+                providerSource = NaviampCoreMediaProviderSource { provider },
+                settings = { settings },
+            )
+            val next = provider.track.copy(id = TrackId("next"), title = "Next")
+            adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, next), 0), 0)
+            advanceUntilIdle()
+            assertEquals("next", engine.preparedRequest?.mediaId)
+
+            adapter.setStopAfterCurrent(true)
+            advanceUntilIdle()
+            assertEquals(null, engine.preparedRequest)
+            engine.emitProgress(PlaybackProgress(176.0, 180.0))
+            advanceUntilIdle()
+            assertEquals(null, engine.preparedRequest)
+
+            adapter.setStopAfterCurrent(false)
+            engine.emitProgress(PlaybackProgress(177.0, 180.0))
+            advanceUntilIdle()
+            assertEquals("next", engine.preparedRequest?.mediaId)
+        }
+    }
+
+    @Test
     fun pausedNearEndSeekDoesNotReprepareNextUntilPlaybackResumes() = runTest {
         val provider = FakeCoreMediaProvider()
         val engine = RecordingPlaybackEngine().apply {
@@ -1092,6 +1862,85 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 
     @Test
+    fun immediateNextResolutionIsNotStoppedAfterItStarts() = runTest(UnconfinedTestDispatcher()) {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine().apply { recordStopEvents = true }
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this, engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+        )
+        val next = provider.track.copy(id = TrackId("next"), title = "Next")
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, next), 0), 0)
+        advanceUntilIdle()
+        engine.events.clear()
+
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        advanceUntilIdle()
+
+        assertEquals(listOf("clear", "stop", "play:next"), engine.events)
+        adapter.stop()
+    }
+
+    @Test
+    fun rapidDoubleNextWithSlowStreamResolutionPlaysOnlyTheLastTrack() = runTest {
+        val base = FakeCoreMediaProvider()
+        val provider = object : MediaProvider by base {
+            override suspend fun streamUrl(request: app.naviamp.domain.StreamRequest): String {
+                if (request.trackId.value != "core-track") kotlinx.coroutines.delay(5_000)
+                return base.streamUrl(request)
+            }
+        }
+        val engine = RecordingPlaybackEngine()
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this, engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+        )
+        val b = base.track.copy(id = TrackId("b"), title = "B")
+        val c = base.track.copy(id = TrackId("c"), title = "C")
+        adapter.playQueueSelection(PlaybackQueue(listOf(base.track, b, c), 0), 0)
+        advanceUntilIdle()
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        advanceUntilIdle()
+
+        assertEquals(listOf("core-track", "c"), engine.requests.map { it.mediaId })
+        adapter.stop()
+    }
+
+    @Test
+    fun manualNextSilencesTheOldStreamBeforeASlowNextStreamResolves() = runTest {
+        val base = FakeCoreMediaProvider()
+        val provider = object : MediaProvider by base {
+            override suspend fun streamUrl(request: app.naviamp.domain.StreamRequest): String {
+                if (request.trackId.value == "b") kotlinx.coroutines.delay(5_000)
+                return base.streamUrl(request)
+            }
+        }
+        val engine = RecordingPlaybackEngine()
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this, engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+        )
+        val b = base.track.copy(id = TrackId("b"), title = "B")
+        adapter.playQueueSelection(PlaybackQueue(listOf(base.track, b), 0), 0)
+        advanceUntilIdle()
+        val stopsBefore = engine.stopCalls
+
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+
+        assertEquals(stopsBefore + 1, engine.stopCalls, "old stream must be silenced while B resolves")
+        assertEquals(listOf("core-track"), engine.requests.map { it.mediaId })
+        advanceUntilIdle()
+        assertEquals("b", engine.request?.mediaId)
+        adapter.stop()
+    }
+
+    @Test
     fun coreAppliesEffectiveSettingsToEveryEngine() {
         val engine = RecordingPlaybackEngine()
         val settings = NaviampCorePlaybackEngineSettings(engine)
@@ -1104,6 +1953,251 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(100, effective.volumePercent)
         assertEquals(100, engine.appliedVolume)
         assertTrue(engine.appliedStereoDownmixEnabled)
+    }
+
+    @Test
+    fun failedSettingsPersistenceDoesNotChangeNativeEffectsOrCurrentPreferences() {
+        val engine = RecordingPlaybackEngine()
+        val initial = PlaybackSettings(volumePercent = 40, gaplessEnabled = true)
+        val settings = NaviampCorePlaybackEngineSettings(engine, initial) { error("storage rejected") }
+        kotlin.test.assertFailsWith<IllegalStateException> {
+            settings.apply(initial.copy(volumePercent = 90, gaplessEnabled = false), redownload = false)
+        }
+        assertEquals(initial, settings.current())
+        assertEquals(40, engine.appliedVolume)
+        assertEquals(emptyList(), engine.events)
+    }
+
+    @Test
+    fun changingGlobalCrossfadeInsideAProfileGroupKeepsTheNextTrackPrepared() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine().apply { emittedProgress = PlaybackProgress(173.0, 180.0) }
+        val settings = NaviampCorePlaybackEngineSettings(engine, PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 6))
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        val queue = PlaybackQueue(
+            tracks = listOf(provider.track, second),
+            currentIndex = 0,
+            groups = listOf(PlaybackQueueGroup(
+                id = "album",
+                target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"),
+                label = "Album",
+                startIndex = 0,
+                endIndexExclusive = 2,
+                profile = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless),
+            )),
+        )
+        adapter.playQueueSelection(queue, 0)
+        advanceUntilIdle()
+        assertEquals("second", engine.preparedRequest?.mediaId)
+
+        settings.apply(settings.current().copy(crossfadeDurationSeconds = 10), redownload = false)
+        advanceUntilIdle()
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        // The album's Gapless profile still decides this transition, so the next track must stay ready.
+        assertEquals("second", engine.preparedRequest?.mediaId)
+        assertEquals(0, engine.crossfadeSeconds)
+    }
+
+    @Test
+    fun changingGlobalCrossfadeMidTrackPreparesTheNextTrackAgainWithTheNewSetting() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine().apply { emittedProgress = PlaybackProgress(173.0, 180.0) }
+        val settings = NaviampCorePlaybackEngineSettings(engine, PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8))
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val next = provider.track.copy(id = TrackId("next"), title = "Next")
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, next), 0), 0)
+        advanceUntilIdle()
+        assertEquals("next", engine.preparedRequest?.mediaId)
+        engine.events.clear()
+
+        settings.apply(settings.current().copy(crossfadeDurationSeconds = 10), redownload = false)
+        advanceUntilIdle()
+        assertEquals(null, engine.preparedRequest, "The stream prepared for the old crossfade is discarded")
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        assertEquals("next", engine.preparedRequest?.mediaId)
+        assertEquals(10, engine.crossfadeSeconds)
+        assertEquals(listOf("clear", "prepare:next"), engine.events)
+    }
+
+    @Test
+    fun albumDefaultGaplessAppliesInsideAlbumGroup() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine().apply { emittedProgress = PlaybackProgress(173.0, 180.0) }
+        val settings = NaviampCorePlaybackEngineSettings(
+            engine,
+            PlaybackSettings(
+                gaplessEnabled = false,
+                crossfadeDurationSeconds = 6,
+                albumDefaults = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless),
+            ),
+        )
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        val after = provider.track.copy(id = TrackId("after"), title = "After")
+        val queue = PlaybackQueue(
+            tracks = listOf(provider.track, second, after),
+            currentIndex = 0,
+            groups = listOf(PlaybackQueueGroup(
+                id = "album",
+                target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"),
+                label = "Album",
+                startIndex = 0,
+                endIndexExclusive = 2,
+            )),
+        )
+        adapter.playQueueSelection(queue, 0)
+        advanceUntilIdle()
+        assertEquals(0, engine.crossfadeSeconds, "The album default keeps the in-album transition gapless")
+
+        adapter.playQueueSelection(queue.copy(currentIndex = 1), 1)
+        advanceUntilIdle()
+        assertEquals(6, engine.crossfadeSeconds, "Leaving the album uses the global crossfade")
+    }
+
+    @Test
+    fun albumDefaultsChangeInvalidatesPreparedTransition() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine().apply { emittedProgress = PlaybackProgress(173.0, 180.0) }
+        val settings = NaviampCorePlaybackEngineSettings(engine, PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8))
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        adapter.playQueueSelection(
+            PlaybackQueue(
+                tracks = listOf(provider.track, second),
+                currentIndex = 0,
+                groups = listOf(PlaybackQueueGroup(
+                    id = "album",
+                    target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"),
+                    label = "Album",
+                    startIndex = 0,
+                    endIndexExclusive = 2,
+                )),
+            ),
+            0,
+        )
+        advanceUntilIdle()
+        assertEquals("second", engine.preparedRequest?.mediaId, "prepared before change")
+        assertEquals(8, engine.crossfadeSeconds)
+
+        settings.apply(
+            settings.current().copy(albumDefaults = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless)),
+            redownload = false,
+        )
+        advanceUntilIdle()
+        assertEquals(null, engine.preparedRequest, "The stream prepared for the old transition is discarded")
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        assertEquals("second", engine.preparedRequest?.mediaId, "prepared again after change")
+        assertEquals(0, engine.crossfadeSeconds)
+    }
+
+    @Test
+    fun albumReplayGainDefaultChangeReplacesPreparedNextGain() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine(supportsReplayGain = true).apply {
+            emittedProgress = PlaybackProgress(173.0, 180.0)
+        }
+        val settings = NaviampCorePlaybackEngineSettings(
+            engine,
+            PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8, replayGainMode = ReplayGainMode.Track),
+        )
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        adapter.playQueueSelection(
+            PlaybackQueue(
+                tracks = listOf(provider.track, second),
+                currentIndex = 0,
+                groups = listOf(PlaybackQueueGroup(
+                    id = "album",
+                    target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"),
+                    label = "Album",
+                    startIndex = 0,
+                    endIndexExclusive = 2,
+                )),
+            ),
+            0,
+        )
+        advanceUntilIdle()
+        assertEquals(ReplayGainMode.Track, engine.preparedRequest?.replayGainMode, "prepared with the old gain")
+
+        settings.apply(
+            settings.current().copy(albumDefaults = PlaybackProfile(replayGainMode = PlaybackReplayGainMode.Album)),
+            redownload = false,
+        )
+        advanceUntilIdle()
+        assertEquals(null, engine.preparedRequest, "The stream prepared with the old gain is discarded")
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        assertEquals("second", engine.preparedRequest?.mediaId)
+        assertEquals(ReplayGainMode.Album, engine.preparedRequest?.replayGainMode, "prepared again with the new gain")
+    }
+
+    @Test
+    fun globalReplayGainChangeReplacesPreparedNextGain() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine(supportsReplayGain = true).apply {
+            emittedProgress = PlaybackProgress(173.0, 180.0)
+        }
+        val settings = NaviampCorePlaybackEngineSettings(
+            engine,
+            PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8, replayGainMode = ReplayGainMode.Track),
+        )
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = settings::current,
+        )
+        settings.activeProfile = adapter
+        val second = provider.track.copy(id = TrackId("second"), title = "Second")
+        adapter.playQueueSelection(PlaybackQueue(tracks = listOf(provider.track, second), currentIndex = 0), 0)
+        advanceUntilIdle()
+        assertEquals(ReplayGainMode.Track, engine.preparedRequest?.replayGainMode)
+
+        settings.apply(settings.current().copy(replayGainPreampDb = 3f), redownload = false)
+        advanceUntilIdle()
+        assertEquals(null, engine.preparedRequest)
+        engine.emitProgress(PlaybackProgress(174.0, 180.0))
+        advanceUntilIdle()
+
+        assertEquals(3f, engine.preparedRequest?.replayGainPreampDb)
     }
 
     @Test
@@ -1120,6 +2214,30 @@ class NaviampCorePlaybackEngineAdapterTest {
         )
 
         assertEquals(listOf("clear"), engine.events)
+    }
+
+    @Test
+    fun unavailableMixerPreferencesSurviveEditsPersistenceAndACapableEngineRestart() {
+        val recorder = RecordingPlaybackEngine()
+        val direct = object : QueueAwarePlaybackEngine by recorder, StereoDownmixPlaybackEngine {
+            override val supportsGapless = false
+            override val supportsCrossfade = false
+            override val supportsStereoDownmix = false
+            override fun setStereoDownmixEnabled(enabled: Boolean) = recorder.setStereoDownmixEnabled(enabled)
+        }
+        val saved = PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8, stereoDownmixEnabled = true)
+        var persisted: PlaybackSettings? = null
+        val settings = NaviampCorePlaybackEngineSettings(direct, saved) { persisted = it }
+        assertEquals(8, settings.current().crossfadeDurationSeconds)
+        assertEquals(0, recorder.crossfadeSeconds)
+        assertFalse(recorder.appliedStereoDownmixEnabled)
+        val edited = settings.apply(settings.current().copy(volumePercent = 55), redownload = false)
+        assertEquals(8, edited.crossfadeDurationSeconds)
+        assertTrue(edited.stereoDownmixEnabled)
+        assertEquals(edited, persisted)
+        NaviampCorePlaybackEngineSettings(recorder, edited)
+        assertEquals(8, recorder.crossfadeSeconds)
+        assertTrue(recorder.appliedStereoDownmixEnabled)
     }
 
     @Test
@@ -1161,6 +2279,54 @@ class NaviampCorePlaybackEngineAdapterTest {
             NaviampCoreRelatedTracksStatus.Unsupported,
             loadCoreRelatedTracks(FakeCoreMediaProvider(), supported.track, sonicSimilarityEnabled = true).status,
         )
+    }
+
+    @Test
+    fun offlineNowPlayingDetailsDoNotAskTheServerForTheAlbumOrSimilarTracks() = runTest {
+        val supported = FakeCoreMediaProvider(supportsSonicSimilarity = true)
+        var serverCalls = 0
+        val provider = object : MediaProvider by supported {
+            override suspend fun album(albumId: app.naviamp.domain.AlbumId): app.naviamp.domain.AlbumDetails {
+                serverCalls++
+                return supported.album(albumId)
+            }
+            override suspend fun sonicSimilarTrackMatches(trackId: TrackId, count: Int): List<app.naviamp.domain.provider.SonicSimilarTrack> {
+                serverCalls++
+                return supported.sonicSimilarTrackMatches(trackId, count)
+            }
+        }
+        val noAudio = object : PlaybackAudioAssetRepository {
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId) = null
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) = null
+            override suspend fun cachedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) = null
+        }
+        val noWaveforms = object : AudioWaveformStorageRepository {
+            override suspend fun cachedAudioWaveform(sourceId: String, trackId: TrackId, quality: StreamQuality, bucketCount: Int): AudioWaveform? = null
+            override suspend fun storeAudioWaveform(sourceId: String, trackId: TrackId, quality: StreamQuality, audioFilePath: String?, waveform: AudioWaveform) = waveform
+        }
+        var offline = true
+        val sidecars = NaviampCoreProviderNowPlayingSidecars(
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            waveformService = AudioWaveformService(
+                waveformRepository = noWaveforms,
+                audioAssets = noAudio,
+                analyzer = object : AudioWaveformAnalyzer {
+                    override suspend fun analyze(source: AudioWaveformAnalysisSource) = null
+                },
+            ),
+            playbackSettings = { PlaybackSettings(sonicSimilarityEnabled = true) },
+            audioCachingEnabled = { false },
+            offline = { offline },
+        )
+
+        sidecars.loadForTrack(supported.track)
+        assertEquals(0, serverCalls, "Offline, now-playing details stay off the server")
+        assertEquals(null, sidecars.snapshot().album)
+
+        offline = false
+        sidecars.loadForTrack(supported.track)
+        assertEquals(2, serverCalls, "Online, the album and similar tracks are loaded as before")
+        assertEquals(supported.album.id, sidecars.snapshot().album?.id)
     }
 
     @Test
@@ -1276,7 +2442,7 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(null, sidecars.snapshot().lyricsStatus)
         advanceTimeBy(151L)
         runCurrent()
-        assertEquals(lyricsLoadingStatus(onlineLyricsEnabled = true), sidecars.snapshot().lyricsStatus)
+        assertEquals(NaviampLyricsStatus.Loading(online = true), sidecars.snapshot().lyricsStatus)
         lyricsLoad.join()
         assertEquals("Core lyric", sidecars.snapshot().lyrics?.lines?.single()?.text)
         assertEquals(125, sidecars.snapshot().lyrics?.offsetMillis)
@@ -1294,7 +2460,7 @@ class NaviampCorePlaybackEngineAdapterTest {
         advanceTimeBy(151L)
         runCurrent()
         assertEquals(null, sidecars.snapshot().lyrics)
-        assertEquals(lyricsLoadingStatus(onlineLyricsEnabled = true), sidecars.snapshot().lyricsStatus)
+        assertEquals(NaviampLyricsStatus.Loading(online = true), sidecars.snapshot().lyricsStatus)
         lyricsReload.join()
         assertEquals("Core lyric", sidecars.snapshot().lyrics?.lines?.single()?.text)
 
@@ -1305,19 +2471,21 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 }
 
-private class RecordingPlaybackEngine :
+private class RecordingPlaybackEngine(override val supportsReplayGain: Boolean = false) :
     app.naviamp.domain.playback.RestartOnSeekPlaybackEngine,
     QueueAwarePlaybackEngine,
     VisualizerPlaybackEngine,
     StereoDownmixPlaybackEngine,
     NetworkCertificateVerificationPlaybackEngine,
-    DownloadFallbackAwarePlaybackEngine {
+    DownloadFallbackAwarePlaybackEngine,
+    app.naviamp.domain.playback.StreamByteSamplingPlaybackEngine {
     override val name = "Recording"
+    var byteSample: app.naviamp.domain.playback.PlaybackStreamByteSample? = null
+    override fun currentStreamByteSample() = byteSample
     override val supportsPause = true
     override val supportsSeek = true
     override val supportsGapless = true
     override val supportsCrossfade = true
-    override val supportsReplayGain = false
     override val supportsSoftwareVolume = true
     override val prefersOriginalStream = true
     override val supportsVisualizer = true
@@ -1330,11 +2498,13 @@ private class RecordingPlaybackEngine :
     var appliedStereoDownmixEnabled = false
     val seeks = mutableListOf<Double>()
     var pauseCalls = 0
+    var stopCalls = 0
     private var stateCallback: ((PlaybackState) -> Unit)? = null
     private var progressCallback: ((PlaybackProgress) -> Unit)? = null
     private var downloadFallbackListener: (() -> Unit)? = null
     var visualizerReads = 0
     var recordCertificatePolicy = false
+    var recordStopEvents = false
     val events = mutableListOf<String>()
 
     override fun play(
@@ -1362,7 +2532,10 @@ private class RecordingPlaybackEngine :
     override fun resume() = Unit
     override fun seek(positionSeconds: Double) { seeks += positionSeconds }
     override fun setVolume(percent: Int) { appliedVolume = percent }
-    override fun stop() = Unit
+    override fun stop() {
+        stopCalls++
+        if (recordStopEvents) events += "stop"
+    }
     override fun setNetworkCertificateVerification(enabled: Boolean) {
         if (recordCertificatePolicy) events += "verify:$enabled"
     }

@@ -23,6 +23,76 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
 class JellyfinProviderTest {
+    @Test fun artworkResolutionDependsOnItsPresentation() {
+        val provider = fixture().provider
+        assertTrue(provider.coverArtUrl("cover").contains("maxWidth=512"))
+        assertTrue(provider.coverArtUrl("cover", app.naviamp.domain.provider.CoverArtSize.Hero)
+            .contains("maxWidth=2048"))
+    }
+
+    @Test fun creatorOwnershipUsesOwnerOnlyEndpointAndDoesNotTreatFailuresAsOwnership() = runTest {
+        val playlist = app.naviamp.domain.Playlist("playlist", "Playlist", 0)
+        val owner = fixture(responses = mapOf("/Playlists/playlist/Users" to "[]"))
+        assertTrue(owner.provider.playlistOwnedByCurrentUser(playlist))
+        val shared = fixture(responses = mapOf("/Playlists/playlist/Users" to "Forbidden"), responseStatus = 403)
+        assertFalse(shared.provider.playlistOwnedByCurrentUser(playlist))
+        for (status in listOf(401, 404, 500)) {
+            val failed = fixture(responses = mapOf("/Playlists/playlist/Users" to "Unavailable"), responseStatus = status)
+            assertFailsWith<JellyfinException> { failed.provider.playlistOwnedByCurrentUser(playlist) }
+        }
+    }
+
+    @Test fun playlistLookupEnumeratesBeyondFirstPageWithoutMusicFolderRestrictions() = runTest {
+        fun page(start: Int, count: Int) = """{"Items":[${(start until start + count).joinToString(",") { """{"Id":"p-$it","Name":"List $it"}""" }}],"TotalRecordCount":501}"""
+        val fixture = fixture(responses = mapOf("startIndex=0" to page(0, 200),
+            "startIndex=200" to page(200, 200), "startIndex=400" to page(400, 101)), selectedMusicFolderIds = listOf("folder"))
+        assertEquals(501, fixture.provider.playlists(501).size)
+        assertEquals(3, fixture.http.requestedUrls.size)
+        assertTrue(fixture.http.requestedUrls.none { "parentId=" in it })
+    }
+    @Test
+    fun favoriteTrackPagesUseServerFilterAndPreserveContinuationAndFolderScope() = runTest {
+        val fixture = fixture(responses = mapOf(
+            "includeItemTypes=Audio" to """{"Items":[{"Id":"track","Name":"Track"}],"TotalRecordCount":4}""",
+        ), selectedMusicFolderIds = listOf("folder"))
+        val page = fixture.provider.favoriteTracksPage(MediaPageRequest(offset = 2, limit = 1))
+        assertEquals("track", page.items.single().id.value)
+        assertEquals(3, page.nextRequest?.offset)
+        val url = fixture.http.requestedUrls.single()
+        assertTrue("isFavorite=true" in url)
+        assertTrue("startIndex=2" in url && "limit=1" in url && "parentId=folder" in url)
+    }
+
+    @Test
+    fun favoriteDownloadPagesRequestFilteredAlbumsAndArtists() = runTest {
+        val fixture = fixture(responses = mapOf(
+            "includeItemTypes=MusicAlbum" to """{"Items":[{"Id":"album","Name":"Album"}],"TotalRecordCount":1}""",
+            "includeItemTypes=MusicArtist" to """{"Items":[{"Id":"artist","Name":"Artist"}],"TotalRecordCount":1}""",
+        ))
+
+        assertEquals("album", fixture.provider.favoriteAlbumsPage(MediaPageRequest(limit = 2)).items.single().id.value)
+        assertEquals("artist", fixture.provider.favoriteArtistsPage(MediaPageRequest(limit = 2)).items.single().id.value)
+        assertTrue(fixture.http.requestedUrls.all { "isFavorite=true" in it })
+    }
+
+    @Test
+    fun downloadMemberPagesUseAlbumAndArtistFiltersWithoutDetailLimits() = runTest {
+        val fixture = fixture(responses = mapOf(
+            "includeItemTypes=Audio" to """{"Items":[{"Id":"track","Name":"Track"}],"TotalRecordCount":401}""",
+            "includeItemTypes=MusicAlbum" to """{"Items":[{"Id":"album","Name":"Album"}],"TotalRecordCount":301}""",
+        ))
+
+        val tracks = fixture.provider.albumTracksPage(AlbumId("album"), MediaPageRequest(offset = 200, limit = 200))
+        val albums = fixture.provider.artistAlbumsPage(ArtistId("artist"), MediaPageRequest(offset = 200, limit = 200))
+
+        assertEquals("track", tracks.items.single().id.value)
+        assertTrue(tracks.hasMore)
+        assertEquals("album", albums.items.single().id.value)
+        assertTrue(albums.hasMore)
+        assertTrue(fixture.http.requestedUrls.any { "parentId=album" in it && "startIndex=200" in it })
+        assertTrue(fixture.http.requestedUrls.any { "albumArtistIds=artist" in it && "startIndex=200" in it })
+    }
+
     @Test
     fun appearanceQueryFailureKeepsPrimaryDiscographyAvailable() = runTest {
         val fixture = fixture(responses = mapOf(
@@ -102,6 +172,25 @@ class JellyfinProviderTest {
     }
 
     @Test
+    fun randomSongsSampleOnlyTheSelectedLibrariesAndKeepPlayCounts() = runTest {
+        val fixture = fixture(
+            responses = mapOf(
+                "parentId=library-1" to """{"Items":[{"Id":"one","Name":"One","UserData":{"PlayCount":2}}]}""",
+                "parentId=library-2" to """{"Items":[{"Id":"two","Name":"Two","UserData":{"PlayCount":0}}]}""",
+            ),
+            selectedMusicFolderIds = listOf("library-1", "library-2"),
+        )
+
+        val tracks = fixture.provider.randomSongs(limit = 50)
+
+        assertEquals(mapOf("one" to 2, "two" to 0), tracks.associate { it.id.value to it.playCount })
+        assertEquals(2, fixture.http.requestedUrls.size)
+        fixture.http.requestedUrls.forEach { url ->
+            assertTrue("sortBy=Random" in url && "parentId=library-" in url, url)
+        }
+    }
+
+    @Test
     fun requestFailuresAndMalformedPayloadsAreActionable() = runTest {
         val rejected = fixture(
             responses = mapOf("includeItemTypes=MusicAlbum" to "{}"),
@@ -159,6 +248,7 @@ class JellyfinProviderTest {
             {"Items":[{
               "Id":"track-1","Name":"So What","AlbumId":"album-1","Album":"Kind of Blue",
               "ProductionYear":1959,"RunTimeTicks":5450000000,"AlbumPrimaryImageTag":"tag",
+              "ParentIndexNumber":2,"IndexNumber":7,
               "Artists":["Miles Davis"],"ArtistItems":[{"Id":"artist-1","Name":"Miles Davis"}],
               "Genres":["Jazz"],"ParentId":"disc-1",
               "MediaSources":[{"Container":"flac","Bitrate":1411000}],
@@ -181,6 +271,8 @@ class JellyfinProviderTest {
 
         assertEquals("Kind of Blue", details.album.title)
         assertEquals("So What", track.title)
+        assertEquals(2, track.discNumber)
+        assertEquals(7, track.trackNumber)
         assertEquals(545, track.durationSeconds)
         assertEquals("artist-1", track.artistId?.value)
         assertEquals("flac", track.audioInfo?.codec)
@@ -258,7 +350,9 @@ class JellyfinProviderTest {
         val artworkUrl = fixture.provider.coverArtUrl("album-1")
 
         assertTrue(streamUrl.contains("Audio/track-1/stream"))
-        assertTrue(streamUrl.contains("api_key=access-token"))
+        // Jellyfin 12 ignores the legacy api_key parameter unless legacy authorization is re-enabled (#730).
+        assertTrue(streamUrl.contains("ApiKey=access-token"))
+        assertFalse(streamUrl.contains("api_key="))
         assertFalse(artworkUrl.contains("access-token"))
         assertEquals(listOf<Byte>(1, 2, 3), fixture.provider.bytesForOwnedUrl(artworkUrl)?.toList())
         assertTrue(fixture.http.lastBinaryHeaders.getValue("Authorization").contains("Token=\"access-token\""))
@@ -334,6 +428,8 @@ class JellyfinProviderTest {
             assertTrue(url.contains("audioBitRate=128000"))
             assertTrue(url.contains("enableRedirection=false"))
             assertTrue(url.contains("userId=user-id"))
+            assertTrue(url.contains("ApiKey=access-token"))
+            assertFalse(url.contains("api_key="))
             assertTrue(url.contains("startTimeTicks=958000000"))
         }
     }

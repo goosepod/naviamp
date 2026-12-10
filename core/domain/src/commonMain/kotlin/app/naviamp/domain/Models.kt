@@ -14,6 +14,7 @@ value class ArtistId(val value: String)
 @JvmInline
 value class AlbumId(val value: String)
 
+@Serializable
 @JvmInline
 value class TrackId(val value: String)
 
@@ -80,6 +81,7 @@ data class AlbumInfo(
     val largeImageUrl: String? = null,
 )
 
+@Serializable
 data class Track(
     val id: TrackId,
     val title: String,
@@ -102,6 +104,10 @@ data class Track(
     val lastPlayedAtIso8601: String? = null,
     val musicFolderId: String? = null,
     val artistCredits: List<ArtistCredit> = emptyList(),
+    val discNumber: Int? = null,
+    val trackNumber: Int? = null,
+    val discTitle: String? = null,
+    val discCoverArtId: String? = null,
 )
 
 /** The earliest available year, used to place a recording in its original musical era. */
@@ -157,14 +163,27 @@ fun Album.resolvedArtistCredits(): List<ArtistCredit> =
             )
         }
 
+@Serializable
 data class AudioInfo(
     val codec: String?,
     val bitrateKbps: Int?,
     val contentType: String?,
     val bitDepth: Int? = null,
     val samplingRateHz: Int? = null,
+    /** Size of the original file on the server, when the provider reports it. */
+    val sizeBytes: Long? = null,
 )
 
+/**
+ * Whether a served file of [lengthBytes] is this track's original file. A server can also serve a
+ * stored transcode with byte ranges, so only a length equal to the original size confirms it.
+ */
+fun Track.isOriginalFileLength(lengthBytes: Long?): Boolean {
+    val original = audioInfo?.sizeBytes?.takeIf { it > 0L } ?: return false
+    return lengthBytes == original
+}
+
+@Serializable
 data class ReplayGain(
     val trackGainDb: Double?,
     val albumGainDb: Double?,
@@ -237,6 +256,7 @@ data class Playlist(
     val owner: String? = null,
     val public: Boolean? = null,
     val canEdit: Boolean = true,
+    val canManage: Boolean = canEdit,
 )
 
 data class Genre(
@@ -250,13 +270,24 @@ data class InternetRadioStation(
     val name: String,
     val streamUrl: String,
     val homePageUrl: String? = null,
+    /** Server artwork URL. Not persisted: it may carry provider credentials. */
+    val coverArtUrl: String? = null,
 )
 
 data class StreamRequest(
     val trackId: TrackId,
     val quality: StreamQuality,
     val startPositionSeconds: Double? = null,
-)
+    /**
+     * The provider predicts that the server answers this [quality] with the original file. The
+     * request keeps its format and bit rate, so server-side player limits still apply, but playback
+     * may try random access and local seeking.
+     */
+    val expectsOriginalFile: Boolean = false,
+) {
+    /** Whether the response should be the original file, which supports byte-range random access. */
+    val requestsOriginalFile: Boolean get() = quality == StreamQuality.Original || expectsOriginalFile
+}
 
 sealed interface StreamQuality {
     data object Original : StreamQuality

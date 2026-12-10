@@ -1,12 +1,22 @@
 package app.naviamp.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toArgb
 import app.naviamp.domain.network.NaviampAppBuildNumber
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,12 +43,51 @@ class NaviampAboutUiTest {
                 ),
                 typography = rememberNaviampTypography(),
             ) {
-                NaviampAboutSettingsSection(colors = colors, about = NaviampAboutUi())
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    NaviampAboutSettingsSection(colors = colors, about = NaviampAboutUi())
+                }
             }
         }
 
+        onNodeWithText("v2.13.1", substring = true).assertIsDisplayed()
         onNodeWithText("Changelog").assertIsDisplayed().performClick()
         onNodeWithText("Latest Changes").assertIsDisplayed()
-        onNodeWithText("Cast online music from Android to a Google Cast receiver, control playback from your phone, and return to local listening at the current position.").assertIsDisplayed()
+        onNodeWithText(NaviampAboutUi().changelog.first().entries.first()).assertIsDisplayed()
+        val roots = onAllNodes(isRoot())
+        var rendered: androidx.compose.ui.graphics.ImageBitmap? = null
+        waitUntil(timeoutMillis = 5_000) {
+            val image = roots[roots.fetchSemanticsNodes().lastIndex].captureToImage()
+            val body = onNodeWithText(NaviampAboutUi().changelog.first().entries.first()).captureToImage()
+            if (changelogBodyHasPainted(body)) {
+                rendered = image
+                true
+            } else false
+        }
+        writeAboutReleaseImage(requireNotNull(rendered))
+        onNodeWithText(NaviampAboutUi().changelog.single { it.title == "Known issues" }.entries.last()).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Known issues").performScrollTo().assertIsDisplayed()
     }
+}
+
+private fun changelogBodyHasPainted(image: androidx.compose.ui.graphics.ImageBitmap): Boolean {
+    val pixels = image.toPixelMap()
+    var paintedPixels = 0
+    // Semantics can update before the desktop frame paints. Require real text pixels
+    // in the actual fix entry, independent of how many changes this release contains.
+    for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+        val pixel = pixels[x, y]
+        if (pixel.alpha > 0.5f && maxOf(pixel.red, pixel.green, pixel.blue) > 0.2f) {
+            if (++paintedPixels >= 100) return true
+        }
+    }
+    return false
+}
+
+private fun writeAboutReleaseImage(image: androidx.compose.ui.graphics.ImageBitmap) {
+    val pixels = image.toPixelMap()
+    val output = java.awt.image.BufferedImage(pixels.width, pixels.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+    for (y in 0 until pixels.height) for (x in 0 until pixels.width) output.setRGB(x, y, pixels[x, y].toArgb())
+    val file = java.io.File("build/reports/release-2.13.1/about-changelog.png")
+    file.parentFile.mkdirs()
+    javax.imageio.ImageIO.write(output, "png", file)
 }

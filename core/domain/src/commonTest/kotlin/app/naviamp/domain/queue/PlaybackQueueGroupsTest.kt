@@ -9,9 +9,86 @@ import app.naviamp.domain.playback.PlaybackTransitionMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PlaybackQueueGroupsTest {
+    @Test
+    fun groupsAreNormalizedOncePerQueue() {
+        val queue = PlaybackQueue(
+            tracks = (0 until 4).map { track(it.toString()) },
+            currentIndex = 0,
+            groups = listOf(albumGroup("a", 0, 2), albumGroup("b", 2, 4)),
+        )
+
+        assertSame(queue.normalizedGroups(), queue.normalizedGroups())
+    }
+
+    @Test
+    fun groupLookupFindsEachRunOfAManyTimesSplitQueue() {
+        val count = 2_000
+        val groups = (0 until count).map { index ->
+            albumGroup("album-${index % 7}:reordered:$index", index, index + 1)
+        }
+        // Overlapping and empty groups are dropped by normalization, as before.
+        val queue = PlaybackQueue(
+            tracks = (0 until count).map { track(it.toString()) },
+            currentIndex = 0,
+            groups = groups.asReversed() + albumGroup("overlap", 10, 12) + albumGroup("empty", 5, 5),
+        )
+
+        assertEquals(count, queue.normalizedGroups().size)
+        (0 until count).forEach { index ->
+            assertEquals("album-${index % 7}:reordered:$index", queue.groupAt(index)?.id)
+        }
+        assertNull(queue.groupAt(count))
+        assertNull(queue.groupAt(-1))
+    }
+
+    @Test
+    fun radioRegenerationKeepsTheGroupOnTheCurrentAndRetainedTracks() {
+        // History "one", current "two", album group over one..four; Radio replaces "three", "four".
+        val queue = PlaybackQueue(
+            tracks = listOf(track("one"), track("two"), track("three"), track("four")),
+            currentIndex = 1,
+            groups = listOf(albumGroup(start = 0, end = 4)),
+        )
+
+        val regenerated = queue.replaceUpcomingTracks(track("two"), listOf(track("radio-a"), track("radio-b")))
+
+        assertEquals(listOf("one", "two", "radio-a", "radio-b"), regenerated.tracks.map { it.id.value })
+        val group = regenerated.groupAt()
+        assertEquals("album", group?.id, "The current track keeps its album group")
+        assertEquals(PlaybackTransitionMode.Gapless, group?.profile?.transitionMode)
+        assertEquals(0 until 2, group!!.startIndex until group.endIndexExclusive, "Only retained tracks stay in it")
+        assertNull(regenerated.groupForTransition(toIndex = 2), "Radio tracks leave the album, so its profile ends")
+    }
+
+    @Test
+    fun radioRegenerationKeepsPlayNextGroupsAndPrunesHistoryLikeOtherEdits() {
+        val queue = PlaybackQueue(
+            tracks = listOf(track("old"), track("current"), track("next-1"), track("next-2"), track("ctx")),
+            currentIndex = 1,
+            playNextCount = 2,
+            groups = listOf(albumGroup(id = "queued", start = 2, end = 4), albumGroup(id = "context", start = 4, end = 5)),
+        )
+
+        val regenerated = queue.replaceUpcomingTracks(track("current"), listOf(track("radio")), maxHistory = 0)
+
+        assertEquals(listOf("current", "next-1", "next-2", "radio"), regenerated.tracks.map { it.id.value })
+        assertEquals(listOf("queued" to (1 until 3)),
+            regenerated.normalizedGroups().map { it.id to (it.startIndex until it.endIndexExclusive) },
+            "The play-next album survives; the replaced context track's group is dropped")
+    }
+
+    @Test
+    fun radioRegenerationOfAnUngroupedQueueStaysUngrouped() {
+        val queue = PlaybackQueue(listOf(track("one"), track("two"), track("three")), currentIndex = 0)
+        val regenerated = queue.replaceUpcomingTracks(track("one"), listOf(track("radio")))
+        assertEquals(listOf("one", "radio"), regenerated.tracks.map { it.id.value })
+        assertTrue(regenerated.groups.isEmpty())
+    }
+
     @Test
     fun resolvesTheGroupContainingTheCurrentOccurrence() {
         val queue = PlaybackQueue(
@@ -273,7 +350,33 @@ class PlaybackQueueGroupsTest {
 
         assertTrue(queue.removeAt(2).groups.isEmpty())
         assertTrue(queue.moveToNext(2).groups.isEmpty())
-        assertTrue(queue.shuffleUpcoming()!!.first.groups.isEmpty())
+    }
+
+    @Test
+    fun playNextDuringShuffledAlbumPlaysRightAfterTheCurrentTrack() {
+        val queue = PlaybackQueue(
+            tracks = listOf(track("one"), track("two"), track("three"), track("four")),
+            currentIndex = 0,
+            groups = listOf(albumGroup(start = 0, end = 4).copy(shuffled = true)),
+        )
+
+        val updated = queue.playNextTracks(listOf(track("next")))
+
+        assertEquals("next", updated.tracks[1].id.value)
+    }
+
+    @Test
+    fun shufflingKeepsGroupsMarkedShuffled() {
+        val queue = PlaybackQueue(
+            tracks = listOf(track("one"), track("two"), track("three")),
+            currentIndex = 0,
+            groups = listOf(albumGroup(start = 0, end = 3)),
+        )
+
+        val shuffled = queue.shuffleUpcoming()!!.first
+        assertTrue(shuffled.groups.isNotEmpty())
+        assertTrue(shuffled.groupAt(1)!!.shuffled)
+        assertTrue(shuffled.groupAt(2)!!.shuffled)
     }
 
     @Test

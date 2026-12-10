@@ -4,9 +4,12 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.RepeatMode
+import app.naviamp.domain.queue.UpcomingShufflePolicy
 import app.naviamp.domain.settings.PreviousButtonBehavior
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 class PlaybackQueueManagerTest {
     @Test
@@ -85,6 +88,7 @@ class PlaybackQueueManagerTest {
                 queue = PlaybackQueue(tracks = listOf(one), currentIndex = 0),
                 tracksChanged = true,
                 status = "Added 1 track to queue.",
+                outcome = PlaybackQueueAddOutcome.AddedToQueue,
             ),
             PlaybackQueueManager().appendTracks(
                 currentQueue = PlaybackQueue(),
@@ -103,6 +107,7 @@ class PlaybackQueueManagerTest {
                 queue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 0),
                 tracksChanged = true,
                 status = "Added 1 track to queue.",
+                outcome = PlaybackQueueAddOutcome.AddedToQueue,
             ),
             PlaybackQueueManager().appendTracks(
                 currentQueue = PlaybackQueue(tracks = listOf(one), currentIndex = 0),
@@ -122,6 +127,7 @@ class PlaybackQueueManagerTest {
                 queue = PlaybackQueue(tracks = listOf(one, three, two), currentIndex = 0, playNextCount = 1),
                 tracksChanged = true,
                 status = "Added 1 track to play next.",
+                outcome = PlaybackQueueAddOutcome.AddedToPlayNext,
             ),
             PlaybackQueueManager().playNextTracks(
                 currentQueue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 0),
@@ -139,6 +145,7 @@ class PlaybackQueueManagerTest {
                 queue = PlaybackQueue(tracks = listOf(one), currentIndex = 0),
                 tracksChanged = true,
                 status = "Added 1 track to play next.",
+                outcome = PlaybackQueueAddOutcome.AddedToPlayNext,
             ),
             PlaybackQueueManager().playNextTracks(
                 currentQueue = PlaybackQueue(),
@@ -157,6 +164,7 @@ class PlaybackQueueManagerTest {
                 queue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 0),
                 tracksChanged = true,
                 status = "Added 1 popular tracks to queue.",
+                outcome = PlaybackQueueAddOutcome.AddedToQueue,
             ),
             PlaybackQueueManager().appendTracks(
                 currentQueue = PlaybackQueue(tracks = listOf(one), currentIndex = 0),
@@ -178,6 +186,7 @@ class PlaybackQueueManagerTest {
                 queue = currentQueue,
                 tracksChanged = false,
                 status = "No tracks found.",
+                outcome = PlaybackQueueAddOutcome.NothingFound,
             ),
             PlaybackQueueManager().appendTracks(
                 currentQueue = currentQueue,
@@ -189,6 +198,7 @@ class PlaybackQueueManagerTest {
                 queue = currentQueue,
                 tracksChanged = false,
                 status = "Popular tracks are already in the queue.",
+                outcome = PlaybackQueueAddOutcome.AlreadyQueued,
             ),
             PlaybackQueueManager().appendTracks(
                 currentQueue = currentQueue,
@@ -241,6 +251,7 @@ class PlaybackQueueManagerTest {
                     queue = nextQueue,
                     tracksChanged = true,
                     status = "Added 1 track to queue.",
+                outcome = PlaybackQueueAddOutcome.AddedToQueue,
                 ),
                 setStatus = statuses::add,
                 replaceQueue = replacements::add,
@@ -256,6 +267,7 @@ class PlaybackQueueManagerTest {
                     queue = currentQueue,
                     tracksChanged = false,
                     status = "No tracks found.",
+                outcome = PlaybackQueueAddOutcome.NothingFound,
                 ),
                 setStatus = statuses::add,
                 replaceQueue = replacements::add,
@@ -327,7 +339,7 @@ class PlaybackQueueManagerTest {
         val shuffled = manager.toggleUpcomingShuffle(queue, shuffledSnapshot = null)
 
         assertEquals(true, shuffled.changed)
-        assertEquals(listOf(two, three), shuffled.shuffledSnapshot)
+        assertEquals(listOf(two, three), shuffled.shuffledSnapshot?.tracks)
         assertEquals(one, shuffled.queue.tracks.first())
 
         assertEquals(
@@ -338,6 +350,37 @@ class PlaybackQueueManagerTest {
             ),
             manager.toggleUpcomingShuffle(shuffled.queue, shuffledSnapshot = shuffled.shuffledSnapshot),
         )
+    }
+
+    @Test
+    fun repeatedShuffleEnablesVaryWhileOffRestoresAndPriorityStaysPinned() {
+        val history = track("history")
+        val current = track("current")
+        val priority = track("priority")
+        val upcoming = (1..5).map { track(it.toString()) }
+        val original = PlaybackQueue(listOf(history, current, priority) + upcoming, currentIndex = 1, playNextCount = 1)
+        val manager = PlaybackQueueManager(mutation = PlaybackQueueMutationManager(
+            UpcomingShufflePolicy(object : Random() {
+                override fun nextBits(bitCount: Int): Int = 0
+                override fun nextInt(until: Int): Int = until - 1
+            }),
+        ))
+        var previous = upcoming
+        repeat(6) {
+            val enabled = manager.toggleUpcomingShuffle(original, shuffledSnapshot = null)
+            assertEquals(true, enabled.changed)
+            assertEquals(upcoming, enabled.shuffledSnapshot?.tracks)
+            assertEquals(listOf(history, current, priority), enabled.queue.tracks.take(3))
+            assertEquals(1, enabled.queue.currentIndex)
+            assertEquals(1, enabled.queue.playNextCount)
+            assertEquals(upcoming.toSet(), enabled.queue.contextUpNext().toSet())
+            assertNotEquals(upcoming, enabled.queue.contextUpNext())
+            assertNotEquals(previous, enabled.queue.contextUpNext())
+            previous = enabled.queue.contextUpNext()
+            val disabled = manager.toggleUpcomingShuffle(enabled.queue, enabled.shuffledSnapshot)
+            assertEquals(original, disabled.queue)
+            assertEquals(null, disabled.shuffledSnapshot)
+        }
     }
 
     @Test

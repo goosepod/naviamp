@@ -63,15 +63,6 @@ sealed interface TrackRadioLoadResult {
     data class Failed(val error: Throwable) : TrackRadioLoadResult
 }
 
-fun trackRadioLoadingStatus(): String = "Loading track radio..."
-
-fun trackRadioLoadStatus(result: TrackRadioLoadResult): String? =
-    when (result) {
-        is TrackRadioLoadResult.Ready -> null
-        TrackRadioLoadResult.Empty -> "Track radio did not return any tracks."
-        is TrackRadioLoadResult.Failed -> result.error.message ?: "Could not load track radio."
-    }
-
 suspend fun trackRadioLoadResult(
     seedTrack: Track,
     radioService: RadioService,
@@ -198,7 +189,7 @@ fun genreMixRadioRequest(genres: List<Genre>): RadioRequest {
     val distinctGenres = genres.distinctBy { it.name.lowercase() }
     val label = genreMixRadioLabel(distinctGenres)
     val recentStream = distinctGenres.firstOrNull()
-        ?.let { genreRecentRadioStream(it).copy(id = "genre-mix:${distinctGenres.joinToString(":") { genre -> genre.name }}", label = label) }
+        ?.let { genreRecentRadioStream(it).copy(id = "genre-mix:${distinctGenres.joinToString(":") { genre -> genre.name }}", label = label, stationSeedIds = distinctGenres.map { genre -> genre.name }) }
         ?: libraryRecentRadioStream()
     return RadioRequest(
         label = label,
@@ -264,7 +255,7 @@ fun artistMixSeededRadioRequest(
     val distinctArtists = artists.distinctBy { it.id }
     val label = artistMixRadioLabel(distinctArtists)
     val recentStream = distinctArtists.firstOrNull()
-        ?.let { artistRecentRadioStream(it).copy(id = "artist-mix:${distinctArtists.joinToString(":") { artist -> artist.id.value }}", label = label) }
+        ?.let { artistRecentRadioStream(it).copy(id = "artist-mix:${distinctArtists.joinToString(":") { artist -> artist.id.value }}", label = label, stationSeedIds = distinctArtists.map { artist -> artist.id.value }) }
         ?: libraryRecentRadioStream()
     return SeededRadioRequest(
         label = label,
@@ -295,6 +286,31 @@ fun albumSeededRadioRequest(
         loadRest = { radioService -> radioService.albumRadio(album.id, loadedAlbumTracks) },
     )
 
+/**
+ * Home "Mixes for you" request: a similar-songs station seeded from one track of the tile's
+ * album. A mix never falls back to queueing the album's own tracks: when similar songs are
+ * unsupported or empty, the shared seeded-radio path reports the failure exactly as Start Radio.
+ *
+ * The station is remembered as the seed track's station, so a Recent Radio rebuild replays it
+ * through track radio (similar songs) and never through album radio or its album fallback. This
+ * is also exactly what a Connect target plays for the same mix (seed track with `startRadio`).
+ */
+fun albumHomeMixSeededRadioRequest(
+    album: Album,
+    seedTrack: Track,
+    preferSonicSimilarity: Boolean = false,
+): SeededRadioRequest =
+    SeededRadioRequest(
+        label = "${album.title} radio",
+        seedTrack = seedTrack,
+        recentRadioStream = trackRecentRadioStream(seedTrack),
+        loadRest = { radioService ->
+            // Artist-run tuning can widen track radio with the seed artist's catalog; a mix must
+            // still never turn into the seed album, so its own tracks are excluded.
+            radioService.trackRadio(seedTrack, preferSonicSimilarity).filterNot { it.albumId == album.id }
+        },
+    )
+
 fun albumMixSeededRadioRequest(
     albums: List<Album>,
     seedTrack: Track,
@@ -303,7 +319,7 @@ fun albumMixSeededRadioRequest(
     val distinctAlbums = albums.distinctBy { it.id }
     val label = albumMixRadioLabel(distinctAlbums)
     val recentStream = distinctAlbums.firstOrNull()
-        ?.let { albumRecentRadioStream(it).copy(id = "album-mix:${distinctAlbums.joinToString(":") { album -> album.id.value }}", label = label) }
+        ?.let { albumRecentRadioStream(it).copy(id = "album-mix:${distinctAlbums.joinToString(":") { album -> album.id.value }}", label = label, stationSeedIds = distinctAlbums.map { album -> album.id.value }) }
         ?: libraryRecentRadioStream()
     return SeededRadioRequest(
         label = label,
@@ -333,7 +349,7 @@ fun popularTracksRadioRequest(
     return SeededRadioRequest(
         label = "${seedTrack.artistName} popular tracks radio",
         seedTrack = seedTrack,
-        recentRadioStream = popularTracksRecentRadioStream(seedTrack),
+        recentRadioStream = popularTracksRecentRadioStream(seedTrack).copy(stationSeedIds = popularTracks.map { it.id.value }),
         loadRest = { radioService ->
             coroutineScope {
                 val radioTracks = popularTracks

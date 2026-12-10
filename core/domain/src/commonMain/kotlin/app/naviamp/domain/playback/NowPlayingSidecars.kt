@@ -18,9 +18,6 @@ const val SidecarTypeEmbeddedLyrics = "embedded_lyrics"
 const val SidecarTypeOnlineLyrics = "online_lyrics"
 const val SidecarTypeLyrics = "lyrics"
 
-fun lyricsLoadingStatus(onlineLyricsEnabled: Boolean): String =
-    if (onlineLyricsEnabled) "Grabbing lyrics..." else "Loading lyrics..."
-
 fun lyricsUnavailableStatus(error: Throwable): String =
     error.message ?: "Lyrics unavailable"
 

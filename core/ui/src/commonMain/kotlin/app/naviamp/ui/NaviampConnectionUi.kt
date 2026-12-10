@@ -20,8 +20,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -48,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -72,14 +79,18 @@ import app.naviamp.domain.settings.ConnectionFormMusicFolder
 import app.naviamp.domain.settings.ConnectionFormSecondaryUrl
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.selectProvider
+import app.naviamp.domain.source.toConnectionForm
+import app.naviamp.domain.source.withForm
+import app.naviamp.domain.source.ConnectionFailure
 import app.naviamp.domain.source.ConnectionPasswordRequiredStatus
+import app.naviamp.domain.source.NaviampConnectionStatus
+import org.jetbrains.compose.resources.StringResource
 import app.naviamp.domain.settings.AlbumCollectionLayout
 import app.naviamp.domain.settings.AlbumSortOrder
 import app.naviamp.domain.settings.AppBackgroundStyle
 import app.naviamp.domain.settings.DefaultSingleColorHex
 import app.naviamp.domain.provider.NaviampProviderCatalog
 import app.naviamp.domain.provider.ProviderAvailability
-import app.naviamp.domain.provider.ProviderConnectionIcon
 import app.naviamp.domain.provider.ProviderDescriptor
 import app.naviamp.domain.provider.providerDescriptor
 import app.naviamp.domain.provider.ProviderIdNavidrome
@@ -87,16 +98,65 @@ import app.naviamp.domain.provider.ProviderIdSubsonic
 import app.naviamp.domain.source.SubsonicAuthApiKey
 import app.naviamp.domain.source.SubsonicAuthToken
 
+/** A connection status outside the editor, such as on the Source page, localized like the editor shows it. */
 @Composable
-private fun localizedConnectionStatus(status: String): String =
-    when (status) {
-        ConnectionPasswordRequiredStatus -> stringResource(Res.string.connection_password_required)
-        "connection_api_key_required" -> stringResource(Res.string.connection_api_key_required)
-        "connection_api_key_unsupported" -> stringResource(Res.string.connection_api_key_unsupported)
-        "connection_api_key_invalid" -> stringResource(Res.string.connection_api_key_invalid)
-        "connection_server_url_required" -> stringResource(Res.string.connection_server_url_required)
-        else -> status
+internal fun NaviampConnectionStatusText(status: String, colors: NaviampColors) {
+    Text(localizedConnectionStatus(status), color = colors.secondaryText, fontSize = 11.sp)
+}
+
+@Composable
+internal fun localizedConnectionStatus(status: String): String =
+    connectionStatusKeyResource(status)?.let { stringResource(it) } ?: status
+
+/** The string resource a shared connection status identity names, or null for a provider's own message. */
+private fun connectionStatusKeyResource(key: String): StringResource? =
+    when (key) {
+        "connection_aurral_companion_save_failed" -> Res.string.connection_aurral_companion_save_failed
+        "connection_aurral_companion_invalid" -> Res.string.connection_aurral_companion_invalid
+        "connection_aurral_companion_sign_in_failed" -> Res.string.connection_aurral_companion_sign_in_failed
+        "connection_aurral_companion_unreachable" -> Res.string.connection_aurral_companion_unreachable
+        "connection_aurral_companion_unsupported" -> Res.string.connection_aurral_companion_unsupported
+        "connection_aurral_companion_forbidden" -> Res.string.connection_aurral_companion_forbidden
+        "connection_save_failed" -> Res.string.connection_save_failed
+        ConnectionPasswordRequiredStatus -> Res.string.connection_password_required
+        "connection_aurral_guidance" -> Res.string.connection_aurral_guidance
+        "connection_api_key_required" -> Res.string.connection_api_key_required
+        "connection_api_key_unsupported" -> Res.string.connection_api_key_unsupported
+        "connection_api_key_invalid" -> Res.string.connection_api_key_invalid
+        "connection_server_url_required" -> Res.string.connection_server_url_required
+        "connection_server_url_username_required" -> Res.string.connection_server_url_username_required
+        "connection_password_first_time_required" -> Res.string.connection_password_first_time_required
+        "connection_provider_unavailable" -> Res.string.connection_provider_unavailable
+        "connection_certificate_import_failed" -> Res.string.connection_certificate_import_failed
+        else -> null
     }
+
+private fun connectionKeyLabel(key: String): NaviampLabel =
+    connectionStatusKeyResource(key)?.let { naviampLabel(it) } ?: NaviampLabel.Resolved(key)
+
+/** The connection status Core publishes, in the selected language. A provider's own message is shown as it is. */
+fun NaviampConnectionStatus.label(): NaviampLabel = when (this) {
+    NaviampConnectionStatus.Connecting -> naviampLabel(Res.string.connection_status_connecting)
+    is NaviampConnectionStatus.Connected -> naviampLabel(Res.string.connection_status_connected, name)
+    NaviampConnectionStatus.Offline -> naviampLabel(Res.string.connection_status_offline)
+    NaviampConnectionStatus.DatabaseReset -> naviampLabel(Res.string.connection_status_database_reset)
+    is NaviampConnectionStatus.Deleted -> naviampLabel(Res.string.status_deleted_name, name)
+    is NaviampConnectionStatus.DeleteFailed ->
+        providerMessageOr(providerMessage) { naviampLabel(Res.string.connection_status_delete_failed, name) }
+    NaviampConnectionStatus.NoActiveConnection -> naviampLabel(Res.string.connection_status_no_active)
+    is NaviampConnectionStatus.NotFound -> providerMessageOr(providerMessage) { naviampLabel(Res.string.connection_status_not_found) }
+    is NaviampConnectionStatus.Failed -> when (val cause = failure) {
+        ConnectionFailure.CertificateVerification -> naviampLabel(Res.string.connection_status_tls_failed)
+        ConnectionFailure.Timeout -> naviampLabel(Res.string.connection_status_timeout)
+        ConnectionFailure.UnresolvedHost -> naviampLabel(Res.string.connection_status_unresolved_host)
+        ConnectionFailure.Unknown -> naviampLabel(Res.string.connection_status_unreachable)
+        is ConnectionFailure.ProviderMessage -> connectionKeyLabel(cause.text)
+    }
+    is NaviampConnectionStatus.Key -> connectionKeyLabel(key)
+}
+
+@Composable
+internal fun NaviampConnectionStatus.text(): String = label().resolve()
 
 @Composable
 internal fun RestoringConnectionCard(
@@ -124,6 +184,8 @@ fun NaviampConnectionForm(
     isConnecting: Boolean = false,
     connectionStatus: String? = null,
     connectionStatusIsError: Boolean = false,
+    /** Changes on every failure, so a repeated identical error is brought into view again. */
+    connectionErrorOccurrence: Long = 0L,
     settingsSyncStatus: String? = null,
     availableMusicFolders: List<ConnectionFormMusicFolder> = emptyList(),
     musicFoldersStatus: String? = null,
@@ -134,8 +196,16 @@ fun NaviampConnectionForm(
     onFormChanged: (ConnectionFormState) -> Unit,
     onConnect: () -> Unit,
     onImportSettingsSyncFile: (() -> Unit)? = null,
+    onChooseServerCertificate: (() -> Unit)? = null,
+    onChooseClientCertificate: (() -> Unit)? = null,
     onCancel: (() -> Unit)?,
+    companionMode: Boolean = false,
+    onChooseCompanionServerCertificate: (() -> Unit)? = null,
+    onChooseCompanionClientCertificate: (() -> Unit)? = null,
+    saveWithoutReconnect: Boolean = false,
 ) {
+    val fieldTagPrefix = if (companionMode) "aurral-companion-" else ""
+    val hasCompanionSection = !companionMode && form.providerId != app.naviamp.domain.provider.ProviderIdAurral
     var advancedVisible by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
@@ -152,13 +222,14 @@ fun NaviampConnectionForm(
                 label = stringResource(Res.string.common_back),
                 colors = colors,
                 enabled = !isConnecting,
-                modifier = Modifier.testTag(ConnectionBackButtonTestTag),
+                modifier = Modifier.testTag(fieldTagPrefix + ConnectionBackButtonTestTag),
                 onClick = cancel,
             )
         }
         if (connectionStatusIsError && !connectionStatus.isNullOrBlank()) {
-            ConnectionErrorCard(localizedConnectionStatus(connectionStatus))
+            ConnectionErrorCard(localizedConnectionStatus(connectionStatus), connectionErrorOccurrence)
         }
+        if (!companionMode) {
         SettingsSectionTitle(stringResource(Res.string.connection_connection_details), colors)
         ProviderSelector(
             selectedProviderId = form.providerId,
@@ -167,10 +238,11 @@ fun NaviampConnectionForm(
             onProviderSelected = { providerId -> onFormChanged(form.selectProvider(providerId)) },
         )
         Text(
-            providerDescriptor(form.providerId).connectionGuidance,
+            localizedConnectionStatus(providerDescriptor(form.providerId).connectionGuidance),
             color = colors.mutedText,
             fontSize = 11.sp,
         )
+        }
         if (form.providerId == ProviderIdNavidrome || form.providerId == ProviderIdSubsonic) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConnectionFormTextAction(
@@ -194,7 +266,7 @@ fun NaviampConnectionForm(
                 fontSize = 11.sp,
             )
         }
-        if (isReconnect && form.authenticationMode != SubsonicAuthApiKey) {
+        if (!companionMode && isReconnect && form.authenticationMode != SubsonicAuthApiKey) {
             Text(
                 stringResource(Res.string.connection_saved_credentials_loaded_leave_password_blank_to_reuse_them),
                 color = colors.mutedText,
@@ -212,14 +284,14 @@ fun NaviampConnectionForm(
                 Text(it, color = colors.secondaryText, fontSize = 12.sp)
             }
         }
-        NaviampTextField(
+        if (!companionMode) NaviampTextField(
             value = form.displayName,
             onValueChange = { onFormChanged(form.copy(displayName = it)) },
             label = stringResource(Res.string.connection_connection_name_optional),
             colors = colors,
             imeAction = ImeAction.Next,
             onImeAction = focusNext,
-            modifier = Modifier.testTag(ConnectionNameFieldTestTag),
+            modifier = Modifier.testTag(fieldTagPrefix + ConnectionNameFieldTestTag),
         )
         NaviampTextField(
             value = form.serverUrl,
@@ -229,7 +301,7 @@ fun NaviampConnectionForm(
             inputKind = NaviampTextInputKind.Url,
             imeAction = ImeAction.Next,
             onImeAction = focusNext,
-            modifier = Modifier.testTag(ConnectionServerUrlFieldTestTag),
+            modifier = Modifier.testTag(fieldTagPrefix + ConnectionServerUrlFieldTestTag),
         )
         if (form.authenticationMode == SubsonicAuthApiKey) {
             NaviampTextField(
@@ -239,11 +311,11 @@ fun NaviampConnectionForm(
                 colors = colors,
                 isPassword = true,
                 forceFloatingLabel = isReconnect,
-                modifier = Modifier.testTag(ConnectionApiKeyFieldTestTag),
+                modifier = Modifier.testTag(fieldTagPrefix + ConnectionApiKeyFieldTestTag),
                 imeAction = ImeAction.Done,
                 onImeAction = {
                     softwareKeyboardController?.hide()
-                    connectFocusRequester.requestFocus()
+                    if (companionMode) focusNext() else connectFocusRequester.requestFocus()
                 },
             )
         } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -253,7 +325,7 @@ fun NaviampConnectionForm(
                 label = stringResource(Res.string.connection_username),
                 colors = colors,
                 inputKind = NaviampTextInputKind.Technical,
-                modifier = Modifier.weight(1f).testTag(ConnectionUsernameFieldTestTag),
+                modifier = Modifier.weight(1f).testTag(fieldTagPrefix + ConnectionUsernameFieldTestTag),
                 imeAction = ImeAction.Next,
                 onImeAction = focusNext,
             )
@@ -264,11 +336,11 @@ fun NaviampConnectionForm(
                 colors = colors,
                 isPassword = true,
                 forceFloatingLabel = isReconnect,
-                modifier = Modifier.weight(1f).testTag(ConnectionPasswordFieldTestTag),
+                modifier = Modifier.weight(1f).testTag(fieldTagPrefix + ConnectionPasswordFieldTestTag),
                 imeAction = ImeAction.Done,
                 onImeAction = {
                     softwareKeyboardController?.hide()
-                    connectFocusRequester.requestFocus()
+                    if (companionMode) focusNext() else connectFocusRequester.requestFocus()
                 },
             )
         }
@@ -278,14 +350,14 @@ fun NaviampConnectionForm(
             modifier = Modifier
                 .focusRequester(advancedFocusRequester)
                 .onPreviewKeyEvent { event ->
-                    if (!advancedVisible && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                        connectFocusRequester.requestFocus()
+                    if (!companionMode && !advancedVisible && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                        if (hasCompanionSection) focusNext() else connectFocusRequester.requestFocus()
                         true
                     } else {
                         false
                     }
                 }
-                .testTag(ConnectionAdvancedActionTestTag),
+                .testTag(fieldTagPrefix + ConnectionAdvancedActionTestTag),
             onClick = { advancedVisible = !advancedVisible },
         )
         if (advancedVisible) {
@@ -296,13 +368,17 @@ fun NaviampConnectionForm(
             }
             if (capabilities.insecureServerVerification) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().toggleable(
+                        value = form.skipTlsVerification,
+                        role = Role.Checkbox,
+                        onValueChange = { onFormChanged(form.copy(skipTlsVerification = it)) },
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Checkbox(
                         checked = form.skipTlsVerification,
-                        onCheckedChange = { onFormChanged(form.copy(skipTlsVerification = it)) },
+                        onCheckedChange = null,
                     )
                     Text(stringResource(Res.string.connection_skip_tls_certificate_verification), color = colors.secondaryText, fontSize = 13.sp)
                 }
@@ -316,6 +392,11 @@ fun NaviampConnectionForm(
                     enabled = !form.skipTlsVerification,
                     inputKind = NaviampTextInputKind.Technical,
                 )
+                onChooseServerCertificate?.let { choose ->
+                    TextButton(onClick = choose, enabled = !isConnecting && !form.skipTlsVerification) {
+                        Text(stringResource(Res.string.common_choose))
+                    }
+                }
             }
             if (clientCertificatesVisible) {
                 SettingsSectionTitle("mTLS", colors)
@@ -326,6 +407,11 @@ fun NaviampConnectionForm(
                     colors = colors,
                     inputKind = NaviampTextInputKind.Technical,
                 )
+                onChooseClientCertificate?.let { choose ->
+                    TextButton(onClick = choose, enabled = !isConnecting) {
+                        Text(stringResource(Res.string.common_choose))
+                    }
+                }
                 NaviampTextField(
                     value = form.clientCertificatePassword,
                     onValueChange = { onFormChanged(form.copy(clientCertificatePassword = it)) },
@@ -418,15 +504,13 @@ fun NaviampConnectionForm(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Checkbox(
-                            checked = header.valueIsSecret,
-                            onCheckedChange = { checked ->
+                        modifier = Modifier.naviampToggleRow(checked = header.valueIsSecret, role = Role.Checkbox, onCheckedChange = { checked ->
                                 onFormChanged(form.copy(
                                     customHeaders = form.customHeaders.updateAt(index, header.copy(valueIsSecret = checked)),
                                 ))
-                            },
-                        )
+                            }),
+                    ) {
+                        Checkbox(checked = header.valueIsSecret, onCheckedChange = null)
                         Text(stringResource(Res.string.connection_treat_value_as_secret_do_not_sync_it), color = colors.secondaryText, fontSize = 12.sp)
                     }
                 }
@@ -439,32 +523,64 @@ fun NaviampConnectionForm(
                 },
             )
         }
+        if (hasCompanionSection) {
+            val companion = form.aurralCompanion ?: app.naviamp.domain.source.AurralCompanion()
+            Row(modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) false
+                else when (event.key) {
+                    Key.DirectionDown -> { focusNext(); true }
+                    Key.DirectionUp -> { focusManager.moveFocus(FocusDirection.Previous); true }
+                    else -> false
+                }
+            }.toggleable(value = companion.enabled,
+                enabled = !isConnecting, role = Role.Checkbox,
+                onValueChange = { onFormChanged(form.copy(aurralCompanion = companion.copy(enabled = it))) }),
+                verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = companion.enabled, onCheckedChange = null)
+                Text(stringResource(Res.string.connection_aurral_companion), color = colors.primaryText)
+            }
+            if (companion.enabled) {
+                Text(stringResource(Res.string.connection_aurral_companion_guidance), color = colors.secondaryText, fontSize = 12.sp)
+                NaviampConnectionForm(
+                    form = companion.toConnectionForm(), colors = colors, isReconnect = isReconnect,
+                    isConnecting = isConnecting, capabilities = capabilities,
+                    allowLocalFileInputs = allowLocalFileInputs, allowFallbackUrls = false,
+                    onFormChanged = { onFormChanged(form.copy(aurralCompanion = companion.withForm(it))) },
+                    onConnect = {}, onCancel = null, companionMode = true,
+                    onChooseServerCertificate = onChooseCompanionServerCertificate,
+                    onChooseClientCertificate = onChooseCompanionClientCertificate,
+                )
+            }
+        }
         connectionStatus?.takeUnless { connectionStatusIsError }?.let {
             Text(localizedConnectionStatus(it), color = colors.secondaryText, fontSize = 11.sp)
         }
-        Row(
+        if (!companionMode) Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PrimaryButton(
-                label = if (isConnecting) stringResource(Res.string.common_connecting) else if (isReconnect) stringResource(Res.string.connection_save_and_connect) else stringResource(Res.string.common_connect),
+                label = if (isConnecting) stringResource(Res.string.common_connecting) else if (saveWithoutReconnect) stringResource(Res.string.common_save) else if (isReconnect) stringResource(Res.string.connection_save_and_connect) else stringResource(Res.string.common_connect),
                 colors = colors,
                 enabled = !isConnecting,
+                // PrimaryButton fills its width; weighting it leaves Cancel its own room in this row.
                 modifier = Modifier
+                    .weight(1f)
                     .focusRequester(connectFocusRequester)
                     .onPreviewKeyEvent { event ->
                         if (!advancedVisible && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                            advancedFocusRequester.requestFocus()
+                            if (hasCompanionSection) focusManager.moveFocus(FocusDirection.Previous)
+                            else advancedFocusRequester.requestFocus()
                             true
                         } else {
                             false
                         }
                     }
-                    .testTag(ConnectionConnectButtonTestTag),
+                    .testTag(fieldTagPrefix + ConnectionConnectButtonTestTag),
                 onClick = onConnect,
             )
             onCancel?.let {
-                TextButton(enabled = !isConnecting, onClick = it) {
+                TextButton(enabled = !isConnecting, onClick = it, modifier = Modifier.testTag(fieldTagPrefix + ConnectionCancelButtonTestTag)) {
                     Text(stringResource(Res.string.common_cancel), color = colors.secondaryText)
                 }
             }
@@ -474,6 +590,8 @@ fun NaviampConnectionForm(
 
 internal const val ConnectionNameFieldTestTag = "connection-name"
 internal const val ConnectionBackButtonTestTag = "connection-back"
+internal const val ConnectionErrorCardTestTag = "connection-error"
+internal const val ConnectionCancelButtonTestTag = "connection-cancel"
 internal const val ConnectionServerUrlFieldTestTag = "connection-server-url"
 internal const val ConnectionUsernameFieldTestTag = "connection-username"
 internal const val ConnectionPasswordFieldTestTag = "connection-password"
@@ -514,8 +632,11 @@ private fun ProviderSelectionTile(
     colors: NaviampColors,
     onClick: () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val showFocus = enabled && focused &&
+        LocalNaviampApplicationSurface.current == NaviampApplicationSurface.Television
     val contentColor = when {
-        selected -> colors.primaryText
+        showFocus || selected -> colors.primaryText
         enabled -> colors.secondaryText
         else -> colors.mutedText
     }
@@ -531,10 +652,19 @@ private fun ProviderSelectionTile(
                 else colors.controlSurface.copy(alpha = 0.45f),
             )
             .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) colors.accent else colors.border.copy(alpha = 0.7f),
+                width = when {
+                    showFocus -> 3.dp
+                    selected -> 2.dp
+                    else -> 1.dp
+                },
+                color = when {
+                    showFocus -> colors.primaryText
+                    selected -> colors.accent
+                    else -> colors.border.copy(alpha = 0.7f)
+                },
                 shape = shape,
             )
+            .onFocusChanged { focused = it.isFocused }
             .selectable(
                 selected = selected,
                 enabled = enabled,
@@ -543,14 +673,9 @@ private fun ProviderSelectionTile(
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Icon(
-            imageVector = provider.icon.toImageVector(),
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(24.dp),
-        )
+        NaviampServiceIcon(provider.id, contentColor)
         Text(
-            provider.displayName,
+            localizedProviderName(provider.id),
             color = contentColor,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -562,17 +687,21 @@ private fun ProviderSelectionTile(
     }
 }
 
-private fun ProviderConnectionIcon.toImageVector() = when (this) {
-    ProviderConnectionIcon.Navidrome -> NaviampIcons.Turntable
-    ProviderConnectionIcon.Subsonic -> NaviampIcons.Globe
-    ProviderConnectionIcon.Jellyfin -> NaviampIcons.Player
-    ProviderConnectionIcon.Bandcamp -> NaviampIcons.Library
-}
-
 @Composable
-private fun ConnectionErrorCard(message: String) {
+private fun ConnectionErrorCard(message: String, occurrence: Long = 0L) {
+    // The form is usually scrolled down to its Save button when an error arrives: bring the
+    // error into view and announce it, on every failure.
+    val bringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(message, occurrence) {
+        // A newly shown card has no position until its first layout pass completes.
+        androidx.compose.runtime.withFrameNanos { }
+        bringIntoView.bringIntoView()
+    }
     Column(
         modifier = Modifier
+            .testTag(ConnectionErrorCardTestTag)
+            .bringIntoViewRequester(bringIntoView)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive }
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.errorContainer)

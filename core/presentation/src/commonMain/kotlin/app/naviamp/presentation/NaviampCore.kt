@@ -1,4 +1,6 @@
 package app.naviamp.presentation
+import app.naviamp.ui.toSharedRoute
+import app.naviamp.domain.isInternetRadioTrack
 
 import app.naviamp.app.NaviampConnectionController
 import app.naviamp.app.NaviampConnectionRuntimeState
@@ -20,6 +22,7 @@ import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.playback.NamedMediaRequest
+import app.naviamp.domain.settings.hasStoredCredentials
 import app.naviamp.domain.settings.toConnectionFormState
 import app.naviamp.domain.settings.toSettingsSyncServerProfile
 import app.naviamp.domain.settings.GlobalShortcutAction
@@ -29,9 +32,17 @@ import app.naviamp.ui.NowPlayingPlaybackAction
 import app.naviamp.ui.NowPlayingPlaybackActionRequest
 import app.naviamp.ui.NaviampShellCapabilitiesUi
 import app.naviamp.ui.SharedRoute
+import app.naviamp.ui.toSharedMediaItemUi
+import app.naviamp.ui.toCacheSettingsUi
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -62,6 +73,7 @@ fun NaviampCoreInitialState.withShellCapabilities(
                 replayGainAvailable = capabilities.replayGain,
                 gaplessAvailable = capabilities.gapless,
                 crossfadeAvailable = capabilities.crossfade,
+                stereoDownmixAvailable = capabilities.stereoDownmix,
                 equalizerAvailable = capabilities.equalizer,
                 audioOutputDeviceSelectionAvailable = audioOutputDeviceSelectionAvailable,
                 audioOutputDevices = audioOutputDevices,
@@ -92,20 +104,43 @@ class NaviampCore private constructor(
     val playbackProgress: StateFlow<PlaybackProgress>,
     val actions: NaviampCoreActions,
     val commands: NaviampCoreCommandHandler,
+    private val closeCommands: () -> Unit,
     private val playbackController: NaviampCorePlaybackController,
     private val nowPlayingController: NaviampCoreNowPlayingMediaController,
     private val nowPlayingPresenter: NaviampCoreNowPlayingPresenter,
     private val providerSessionLifecycle: NaviampCoreProviderSessionLifecycle,
+    private val connectionAttemptLog: NaviampConnectionAttemptLog,
+    /** Starts offline reconnection on the runtime scope; runtime-owned like provider-session renewal. */
+    private val startConnectionRecovery: (CoroutineScope) -> Unit = {},
+    private val runtimeScope: CoroutineScope,
+    private val homeController: NaviampCoreHomeController,
     private val providerSource: NaviampCoreMediaProviderSource,
     private val namedMedia: NaviampCoreNamedMediaController,
     private val sidecars: NaviampCoreNowPlayingSidecarPort,
+    private val samplePlayback: NaviampCoreSamplePlaybackController,
     private val diagnostics: NaviampCoreDiagnosticsPort,
     private val connectController: NaviampCoreConnectController?,
     private val castController: NaviampCoreCastController?,
+    private val castPicker: NaviampCoreCastPickerController?,
     private val showCastRoutePicker: (() -> Unit)?,
     internal val playbackOutputs: NaviampPlaybackOutputSelectionController,
+    internal val vehicleArtwork: NaviampVehicleArtworkSource?,
+    internal val vehicleCollections: NaviampVehicleCollectionAccess,
+    internal val vehicleLibrary: (app.naviamp.ui.NaviampVehicleLibraryLabels) -> NaviampVehicleLibraryAccess,
+    internal val vehicleDownloads: (app.naviamp.ui.NaviampVehicleLibraryLabels, app.naviamp.ui.NaviampVehicleDownloadsLabels) -> NaviampVehicleDownloadsAccess,
 ) {
     val state: StateFlow<NaviampCoreState> = stateStore.state
+
+    /**
+     * The progress timeline every host's shared Now Playing UI presents: local engine progress, or
+     * the attached Connect target's reported position extrapolated while it plays.
+     * [playbackProgress] remains the local engine's progress.
+     */
+    val presentedPlaybackProgress: StateFlow<PlaybackProgress> = naviampPresentedPlaybackProgress(
+        scope = runtimeScope,
+        local = playbackProgress,
+        remote = state.map { it.shell.connect.remoteNowPlaying }.remoteProgressReports(),
+    )
 
     fun dispatch(command: NaviampCoreCommand) = commands.dispatch(command)
 
@@ -170,9 +205,30 @@ class NaviampCore private constructor(
         provider = providerSource.current(),
         sidecars = sidecars.snapshot(),
         playbackEngineRows = playbackDiagnostics(),
-        playbackProfileRows = playbackController.playbackProfileDiagnostics(),
+        playbackProfile = playbackController.playbackProfileDiagnostics(),
         external = diagnostics.snapshot(),
+        connectionAttemptRows = connectionAttemptLog.diagnosticRows(),
     )
+
+    /** Uses the same storage facts as Stats for Nerds, only while Settings is mounted. */
+    internal suspend fun maintainSettingsStorage() {
+        while (currentCoroutineContext().isActive) {
+            val stats = runCatching { diagnostics.snapshot().storage }.getOrNull()
+            if (stats != null) {
+                stateStore.updateShell { shell ->
+                    val refreshed = shell.cache.settings.toCacheSettingsUi(stats, shell.capabilities)
+                    shell.copy(
+                        cache = shell.cache.copy(
+                            audioCacheDiagnostics = refreshed.audioCacheDiagnostics,
+                            downloadsDiagnostics = refreshed.downloadsDiagnostics,
+                        ),
+                        playback = shell.playback.copy(downloadBytes = stats.downloadBytes),
+                    )
+                }
+            }
+            delay(2_000L)
+        }
+    }
 
     fun tickSleepTimer(nowEpochMillis: Long) {
         playbackController.tickSleepTimer(nowEpochMillis)
@@ -182,21 +238,95 @@ class NaviampCore private constructor(
         playbackController.expireSleepTimer()
     }
 
+    private var closed = false
+
+    suspend fun shutdown() {
+        if (closed) return
+        castPicker?.close()
+        try { castController?.shutdown() } finally { close() }
+    }
+
     fun close() {
-        castController?.close()
-        connectController?.close()
+        if (closed) return
+        closed = true
+        app.naviamp.domain.network.OfflineSessionGate.offline = false
+        closeCommands()
+        try {
+            providerSessionLifecycle.close()
+            samplePlayback.close()
+            castPicker?.close()
+            castController?.close()
+            connectController?.close()
+        } finally { runtimeScope.cancel() }
     }
 
-    val castAvailable: Boolean get() = showCastRoutePicker != null
+    val castAvailable: Boolean get() = showCastRoutePicker != null || castPicker != null
+    val castPickerState: StateFlow<app.naviamp.ui.NaviampCastPickerUi>? get() = castPicker?.state
 
-    fun showCastPicker() { showCastRoutePicker?.invoke() }
+    /** The shared "Play on" picker: This device, trusted Connect devices and Cast. */
+    internal val outputPicker = NaviampCorePlaybackOutputPicker(
+        scope = runtimeScope,
+        coreState = stateStore.state,
+        connect = connectController,
+        castPicker = castPicker,
+        showCastRoutePicker = showCastRoutePicker,
+        outputs = playbackOutputs,
+        selectCastTarget = { id, onAccepted -> selectCastTarget(id, onAccepted) },
+        selectLocalCast = { selectLocalPlayback() },
+    )
+    val outputPickerState: StateFlow<app.naviamp.ui.NaviampPlaybackOutputPickerUi> get() = outputPicker.state
 
-    fun selectLocalPlayback() { castController?.selectLocal() }
+    /**
+     * The Now Playing cast button: opens the shared picker when there are Connect devices or in-app
+     * Cast discovery; otherwise the system Cast chooser, as before.
+     */
+    fun showCastPicker() { if (!closed) outputPicker.open() }
+    fun dismissCastPicker() { outputPicker.dismiss() }
+    fun retryCastDiscovery() { castPicker?.retry() }
+    fun selectCastTarget(id: String, onAccepted: () -> Unit = {}) {
+        if (closed) return
+        stateStore.update { it.copy(playbackIntentGeneration = it.playbackIntentGeneration + 1L) }
+        castPicker?.select(id, onAccepted)
+    }
 
-    /** Runs the shared sliding-session heartbeat until the mounted Core application is disposed. */
+    fun selectLocalPlayback() {
+        if (closed) return
+        stateStore.update { it.copy(playbackIntentGeneration = it.playbackIntentGeneration + 1L) }
+        if (castPicker != null) castPicker.selectLocal() else castController?.selectLocal()
+    }
+
+    /**
+     * A `naviamp://connect` link the OS delivered, for example from the system camera (#715). The
+     * shared Connect controller validates it and connects exactly as an in-app scan does.
+     */
+    fun openConnectLink(link: String) {
+        if (closed) return
+        connectController?.openConnectLink(link, fromOutsideApp = true)
+    }
+
+    /**
+     * The host's app is (or is no longer) in front of the user. Connect advertises this device on the
+     * network only while it is in use; hosts without a background state never call this.
+     */
+    fun onAppForegroundChanged(foreground: Boolean) {
+        if (closed) return
+        connectController?.onAppForegroundChanged(foreground)
+    }
+
+    /** Starts runtime-owned work once, including when an external surface launches without phone UI. */
+    fun startRuntimeServices() {
+        if (closed) return
+        providerSessionLifecycle.start(runtimeScope)
+        startConnectionRecovery(runtimeScope)
+    }
+
+    /** A mounted surface may await renewal without owning or cancelling the runtime's job. */
     suspend fun maintainProviderSession() {
-        providerSessionLifecycle.maintainWhileMounted()
+        if (closed) return
+        startConnectionRecovery(runtimeScope)
+        providerSessionLifecycle.start(runtimeScope).join()
     }
+    suspend fun maintainDiscoveryAcquisitions() = homeController.maintainDiscoveryAcquisitions()
 
     companion object {
         fun create(
@@ -208,31 +338,64 @@ class NaviampCore private constructor(
                 throw IllegalStateException("Core command failed: $command", cause)
             },
         ): NaviampCore {
+            val runtimeScope = CoroutineScope(scope.coroutineContext + kotlinx.coroutines.SupervisorJob(scope.coroutineContext[kotlinx.coroutines.Job]))
+            return try { createRuntime(runtimeScope, services, initialState, actionAvailability, onAsyncFailure) }
+            catch (failure: Throwable) { runtimeScope.cancel(); throw failure }
+        }
+
+        private fun createRuntime(
+            scope: CoroutineScope,
+            services: NaviampCoreServices,
+            initialState: NaviampCoreInitialState,
+            actionAvailability: NaviampCoreActionAvailability,
+            onAsyncFailure: (NaviampCoreCommand, Throwable) -> Unit,
+        ): NaviampCore {
             val stateStore = NaviampCoreStateStore(initialState.product)
+            // Native media services may publish text before, or without, any application composition.
+            app.naviamp.ui.NaviampResourceLanguage.follow(
+                scope,
+                stateStore.state.map { it.shell.general.interfaceSettings.language }.distinctUntilChanged(),
+            )
             val playbackProfiles = NaviampCorePlaybackProfileController(
                 stateStore = stateStore,
                 repository = services.playback.profiles,
             )
             val busyIndicator = NaviampCoreBusyIndicator(stateStore)
-            val providerSource = NaviampCoreMediaProviderSource {
-                services.content.providerSource.current()?.let { provider ->
-                    services.providerActions.offlineCapable(
-                        provider = provider,
-                        sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId,
-                    )
-                }
-            }
+            val providerSource = naviampCoreRuntimeProviderSource(
+                services = services,
+                sourceId = { stateStore.state.value.shell.connectionSettings.currentSourceId },
+                offline = { stateStore.state.value.shell.connectionSettings.connection.offline },
+            )
             val navigationState = NaviampNavigationController(initialState.navigation)
             val livePlayback = NaviampLivePlaybackController(initialState.playback)
             val queue = NaviampPlaybackQueueCoordinator(livePlayback)
             val playbackOutputs = NaviampPlaybackOutputSelectionController()
-            val routedPlaybackEffects = NaviampCoreOutputPlaybackEffects(services.playback.effects, playbackOutputs)
+            val routedPlaybackEffects = NaviampCoreOutputPlaybackEffects(services.playback.effects, playbackOutputs,
+                services.playback.outputFade)
+            var pauseMainForSample: () -> Unit = routedPlaybackEffects::pause
+            val samplePlayback = NaviampCoreSamplePlaybackController(scope, services.playback.samples,
+                providerSource, {
+                    stateStore.state.value.shell.connect.remoteNowPlaying?.let {
+                        if (it.isPlaying) app.naviamp.domain.playback.PlaybackState.Playing else app.naviamp.domain.playback.PlaybackState.Paused
+                    } ?: livePlayback.state.value.playbackState
+                }, { pauseMainForSample() }, publish = { sample ->
+                    stateStore.updateShell { shell -> shell.copy(home = shell.home.copy(samplePlayback = sample)) }
+                }, prepareMain = routedPlaybackEffects::prepareForPreview)
+            routedPlaybackEffects.beforeStart = samplePlayback::stop
+            val selectionStarted = {
+                stateStore.update { it.copy(playbackSelectionGeneration = it.playbackSelectionGeneration + 1L) }
+            }
+            routedPlaybackEffects.onSelectionStarted = selectionStarted
             val deferredArtistNavigator = DeferredArtistNavigator()
             val mediaRegistry = NaviampCoreMediaRegistry()
+            // The connection editor belongs to the route it was opened on; it is created below.
+            var routeSelected: (app.naviamp.ui.SharedRoute) -> Unit = {}
             val navigation = NaviampCoreNavigationController(
                 navigationState,
                 stateStore,
                 deferredArtistNavigator,
+                onLeaveDiscovery = samplePlayback::stop,
+                onRouteSelected = { route -> routeSelected(route.toSharedRoute()) },
                 persistNowPlayingOpen = { open ->
                     val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
                     services.playback.sessions.updateNowPlayingOpen(open, sourceId)
@@ -243,7 +406,8 @@ class NaviampCore private constructor(
                 providerSource,
                 navigation,
                 scope,
-                services.content.artistDiscovery,
+                // Discovery is built from the offline-aware source, never the raw session provider.
+                services.content.artistDiscovery.create(providerSource),
                 mediaRegistry,
                 playbackProfiles,
             )
@@ -273,14 +437,29 @@ class NaviampCore private constructor(
                 services.content.sonicHomeDiscovery,
                 mediaRegistry = mediaRegistry,
                 observedAtIso8601 = services.favoritedAtIso8601,
+                externalUri = services.content.externalUri,
+                openLibraryArtist = { mediaDetails.selectArtist(it.toSharedMediaItemUi()) },
+                openLibraryAlbum = { album -> mediaDetails.selectAlbum(album.toSharedMediaItemUi(coverArtUrl = { id ->
+                    id?.let { providerSource.current()?.coverArtUrl(it) }
+                })) },
+                playDiscoverySample = { samplePlayback.toggle(it) },
+                stopDiscoverySample = samplePlayback::stop,
+                acquisitionRepository = services.content.discoveryAcquisitions,
+                nowMillis = services.clockEpochMillis,
             )
+            val similarity = NaviampCoreSimilarityController(stateStore, providerSource) { provider ->
+                livePlayback.state.value.currentTrack?.takeUnless { it.isInternetRadioTrack() }
+                    ?: mediaRegistry.tracks().firstOrNull { !it.isInternetRadioTrack() }
+                    ?: provider.tracks(limit = 1).firstOrNull { !it.isInternetRadioTrack() }
+            }
             val settings = NaviampCoreSettingsController(
                 stateStore,
                 services.settings.interfaceSettings,
                 services.playback.settings,
                 services.settings.cacheSettings,
                 services.settings.maintenance,
-                refreshLibrary = catalog::refreshAfterConnection,
+                refreshLibrary = catalog::refreshLocalLibraryIndex,
+                testSimilarity = similarity::test,
                 onDatabaseReset = { completeDatabaseReset() },
                 onLocalSettingsChanged = { notifyLocalSettingsChanged() },
                 onInterfaceSettingsChanged = { interfaceSettings ->
@@ -306,6 +485,10 @@ class NaviampCore private constructor(
                 services.content.playlistSupplement,
                 mediaRegistry = mediaRegistry,
                 playbackProfiles = playbackProfiles,
+                offlinePlaylists = NaviampCoreOfflinePlaylistSource(services.downloads.offlinePlaylists) { sourceId ->
+                    services.downloads.storage.availableDownloads(sourceId)
+                        ?.filter { it.sizeBytes > 0L }?.mapTo(mutableSetOf()) { it.track.id.value }
+                },
             )
             val radio = NaviampCoreInternetRadioController(
                 stateStore,
@@ -313,6 +496,8 @@ class NaviampCore private constructor(
                 services.radio.playback,
                 services.radio.recents,
                 onPlaybackStarted = { station ->
+                    selectionStarted()
+                    samplePlayback.stop()
                     val track = app.naviamp.domain.radio.internetRadioTrack(station)
                     queue.startQueue(listOf(track), 0)
                     livePlayback.updateCurrentTrack(track)
@@ -337,6 +522,15 @@ class NaviampCore private constructor(
                 services.downloads.network,
                 radio::stations,
             )
+            val queueUndo = NaviampCoreQueueUndoController(
+                scope = scope,
+                stateStore = stateStore,
+                playback = livePlayback,
+                queue = queue,
+                effects = routedPlaybackEffects,
+                playbackOutput = { playbackOutputs.state.value },
+                publishNowPlaying = nowPlayingPresenter::publish,
+            )
             val queuePlayback = NaviampCoreQueuePlaybackController(
                 playback = livePlayback,
                 queue = queue,
@@ -345,6 +539,7 @@ class NaviampCore private constructor(
                 openNowPlaying = navigation::openNowPlaying,
                 activeSourceId = { stateStore.state.value.shell.connectionSettings.currentSourceId },
                 profiles = services.playback.profiles,
+                undo = queueUndo,
             )
             val downloads = NaviampCoreDownloadsController(
                 scope,
@@ -355,6 +550,7 @@ class NaviampCore private constructor(
                 services.downloads.keepDownloaded,
                 NaviampCoreDownloadedPlaybackPort { tracks, index -> queuePlayback.play(tracks, index) },
                 services.downloads.network,
+                services.downloads.offlinePlaylists,
             )
             val publishPlaylistQueueUpdate: () -> Unit = nowPlayingPresenter::publish
             val playlistTransactions = NaviampCorePlaylistTransactionController(
@@ -393,6 +589,8 @@ class NaviampCore private constructor(
                 navigation::openNowPlaying,
                 downloads::playlistTracksChanged,
                 playbackProfiles,
+                syncLibrary = catalog::syncSmartPlaylistPreview,
+                messages = services.playlists.messages,
             )
             val playback = NaviampCorePlaybackController(
                 scope,
@@ -406,6 +604,10 @@ class NaviampCore private constructor(
                 services.playback.sessions,
                 nowPlayingPresenter,
                 services.clockEpochMillis,
+                onTrackPlayed = { sourceId, track, playedAt ->
+                    scope.launch { home.recordPlayedTrack(sourceId, track, playedAt) }
+                },
+                queueUndo = queueUndo,
             )
             notifyPlaybackSettingsChanged = playback::playbackSettingsChanged
             val generatedRadioRecents = NaviampRecentRadioStreamController(
@@ -434,6 +636,13 @@ class NaviampCore private constructor(
                 favoriteArtistActivity = services.content.homeLibrary,
                 onFavoriteArtistActivityChanged = { scope.launch { home.refreshAfterConnection() } },
                 onAlbumUpdated = { provider, album -> services.content.albumIndex?.updateAlbum(provider, album) },
+                queueUndo = queueUndo,
+                onAlbumDownloadFinished = { album, outcome ->
+                    scope.launch {
+                        val result = services.playlists.messages.downloadResult(album.title, outcome)
+                        mediaDetails.showAlbumDownloadResult(album.id.value, result?.let(app.naviamp.ui.NaviampLabel::Resolved))
+                    }
+                },
             )
             val namedMedia = NaviampCoreNamedMediaController(
                 currentProvider = providerSource::current,
@@ -468,6 +677,7 @@ class NaviampCore private constructor(
                 onPlaylistChanged = downloads::playlistTracksChanged,
                 onContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
+                offline = stateStore::connectionOffline,
             )
             val nowPlaying = NaviampCoreNowPlayingMediaController(
                 stateStore,
@@ -490,6 +700,7 @@ class NaviampCore private constructor(
                 onPlaylistContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 membershipCoordinator = playlistMembership,
+                queueUndo = queueUndo,
             )
             val connectCatalog = NaviampCoreConnectCatalogController(
                 providerSource = providerSource,
@@ -501,12 +712,13 @@ class NaviampCore private constructor(
                 recents = generatedRadioRecents,
                 media = mediaTransactions,
             )
+            val mixServices = services.mixes.create(providerSource)
             val standardMixes = NaviampCoreStandardMixController(
                 stateStore,
                 providerSource,
-                services.mixes.artist,
-                services.mixes.album,
-                services.mixes.genre,
+                mixServices.artist,
+                mixServices.album,
+                mixServices.genre,
                 playback = object : NaviampCoreStandardMixPlaybackPort {
                     override suspend fun playArtistMix(artists: List<app.naviamp.domain.Artist>, seedTracks: List<app.naviamp.domain.Track>) {
                         mediaTransactions.startArtistMix(artists, seedTracks)
@@ -533,42 +745,62 @@ class NaviampCore private constructor(
                 queue = NaviampCoreSonicQueuePort { tracks, _ -> mediaTransactions.addToQueue(tracks) },
             )
             playback.attachNativePlayback()
-            val trackActions = NaviampCoreTrackActionController(mediaRegistry, mediaTransactions, playlistMembership::open)
+            val trackActions = NaviampCoreTrackActionController(mediaRegistry, mediaTransactions,
+                isUnavailableOfflinePlaylistTrack = playlistBrowse::isUnavailableOffline,
+                notDownloadedMessage = services.playlists.messages.trackNotDownloaded,
+                publishPlaylistNotice = playlistBrowse::publishDetailNotice,
+                openPlaylistMembership = playlistMembership::open)
+            // Resolved mix commands re-enter the Connect-aware handler created below.
+            var resolvedCommandHandler: NaviampCoreCommandHandler? = null
             val collectionActions = NaviampCoreCollectionActionController(
                 providerSource,
                 mediaRegistry,
                 mediaTransactions,
                 mediaDetails,
                 playbackProfiles,
+                settings,
+                issueResolvedCommand = { command -> checkNotNull(resolvedCommandHandler).execute(command) },
             )
+            val somethingNew = NaviampCoreSomethingNewController(
+                stateStore = stateStore,
+                providerSource = providerSource,
+                downloadedTracks = { sourceId ->
+                    services.downloads.storage.availableDownloads(sourceId).orEmpty()
+                        .filter { it.sizeBytes > 0 }.map { it.track }
+                },
+                pendingListens = services.providerActions::pendingListenTrackIds,
+                currentTrack = { livePlayback.state.value.currentTrack ?: livePlayback.state.value.queue.current },
+                radio = mediaTransactions,
+                playTrack = { track -> mediaTransactions.play(listOf(track)) },
+                issueResolvedCommand = { command -> checkNotNull(resolvedCommandHandler).execute(command) },
+            )
+            val noticeLifetimes = NaviampCoreNoticeLifetimeController(scope, stateStore).also { it.start() }
             val providerSessionLifecycle = NaviampCoreProviderSessionLifecycle(
                 sessionPort = services.connection,
+                paused = { stateStore.state.value.shell.connectionSettings.connection.offline },
             )
-            val restoreLocalSession: (String) -> Unit = { sourceId ->
-                scope.launch {
+            // Offline, or with Offline Mode on before the saved session is restored, artwork and
+            // now-playing details come from the cache only instead of asking the server.
+            val sessionOffline: (NaviampCoreState) -> Boolean = { state ->
+                state.shell.connectionSettings.connection.offline || state.shell.cache.settings.offlineModeEnabled
+            }
+            app.naviamp.domain.network.OfflineSessionGate.offline = sessionOffline(stateStore.state.value)
+            scope.launch {
+                stateStore.state.map(sessionOffline).distinctUntilChanged()
+                    .collect { app.naviamp.domain.network.OfflineSessionGate.offline = it }
+            }
+            var connectionRestore: kotlinx.coroutines.Job? = null
+            val restoreLocalSession: (String, Boolean) -> Unit = { sourceId, reconcileDownloads ->
+                connectionRestore?.cancel()
+                connectionRestore = scope.launch {
                     val reopenNowPlaying = services.playback.sessions.load(sourceId)?.nowPlayingOpen == true
                     if (playback.restoreSession(sourceId) && reopenNowPlaying) {
                         navigation.restoreNowPlayingOpen()
                     }
                 }
-                scope.launch { downloads.refresh(reconcile = false) }
+                scope.launch { downloads.refresh(reconcile = reconcileDownloads) }
             }
-            val connection = NaviampCoreConnectionController(
-                NaviampConnectionController(initialState.connection),
-                stateStore,
-                services.connection,
-                initialState.connectionInventory,
-                  onSourceChanging = { previousSourceId, newSourceId ->
-                    playback.resetForSourceChange(previousSourceId, newSourceId)
-                    playlistMembership.reset()
-                    downloads.resetForSourceChange()
-                    radio.resetForSourceChange()
-                    home.resetForSourceChange()
-                    catalog.resetForSourceChange()
-                    playlistBrowse.resetForSourceChange()
-                    mediaDetails.resetForSourceChange()
-                },
-                onConnected = { sourceId ->
+            val refreshConnectedSource: (String, Boolean, Boolean) -> Unit = { sourceId, restorePlayback, restorePhoneUi ->
                     scope.launch { providerSessionLifecycle.refreshNow() }
                     scope.launch {
                         services.content.providerSource.current()?.let { provider ->
@@ -584,11 +816,17 @@ class NaviampCore private constructor(
                                 capabilities = capabilities,
                                 playback = shell.playback.copy(
                                     sonicSimilarityAvailable = capabilities.sonicSimilarity,
+                                    similarityDiagnosticsAvailable = providerCapabilities.supportsSimilarityDiagnostics,
                                 ),
                             )
                         }
                     }
-                    restoreLocalSession(sourceId)
+                    if (restorePlayback && restorePhoneUi) restoreLocalSession(sourceId, true)
+                    else {
+                        connectionRestore?.cancel()
+                        connectionRestore = if (restorePlayback) scope.launch { playback.restoreSession(sourceId, allowAutoPlay = false) } else null
+                        scope.launch { downloads.refresh(reconcile = true) }
+                    }
                     scope.launch {
                         home.refreshAfterConnection()
                         home.restoreRecentRadioStreams(generatedRadioRecents.current())
@@ -596,15 +834,71 @@ class NaviampCore private constructor(
                     scope.launch { catalog.refreshAfterConnection() }
                     scope.launch { playlistBrowse.refreshAfterConnection() }
                     scope.launch { radio.refreshAfterConnection() }
+                }
+            val connection = NaviampCoreConnectionController(
+                NaviampConnectionController(initialState.connection),
+                stateStore,
+                services.connection,
+                initialState.connectionInventory,
+                certificateFiles = services.certificateFiles,
+                  onSourceChanging = { previousSourceId, newSourceId ->
+                    connectionRestore?.cancel()
+                    connectionRestore = null
+                    stateStore.update { it.copy(sourceGeneration = it.sourceGeneration + 1L) }
+                    similarity.resetForSourceChange()
+                    stateStore.updateShell { shell -> shell.copy(playback = shell.playback.copy(
+                        similarityTest = app.naviamp.ui.NaviampSimilarityTestUi(), radioDiagnostics = null,
+                        similarityDiagnosticsAvailable = false,
+                    )) }
+                    stateStore.update { it.copy(overlays = it.overlays.copy(radioNotice = null, somethingNewNotice = null)) }
+                    playback.resetForSourceChange(previousSourceId, newSourceId)
+                    playlistMembership.reset()
+                    downloads.resetForSourceChange()
+                    radio.resetForSourceChange()
+                    home.resetForSourceChange()
+                    catalog.resetForSourceChange()
+                    playlistBrowse.resetForSourceChange()
+                    mediaDetails.resetForSourceChange()
+                    standardMixes.resetForSourceChange()
+                    sonicBuilders.resetForSourceChange()
                 },
+                onCompanionChanged = { sourceId ->
+                    notifyLocalSettingsChanged()
+                    if (sourceId == services.connection.currentSourceId()) {
+                        samplePlayback.stop()
+                        nowPlayingPresenter.publish()
+                        stateStore.updateShell { shell -> shell.copy(artistDetail = shell.artistDetail.copy(
+                            detail = shell.artistDetail.detail?.copy(aurralSourceId = sourceId.takeIf {
+                                services.connection.currentProvider()?.discovery != null
+                            }))) }
+                        scope.launch { home.refreshAfterCompanionChange() }
+                    }
+                },
+                onConnected = { sourceId -> refreshConnectedSource(sourceId, true, true) },
+                onSavedSourceSelected = { sourceId, changed -> refreshConnectedSource(sourceId, changed, false) },
                 onUserConnected = {
                     navigation.dispatch(NaviampCoreCommand.Navigation.SelectRoute(app.naviamp.ui.SharedRoute.Home))
                 },
-                onOfflineRestored = restoreLocalSession,
+                onOfflineRestored = { sourceId ->
+                    restoreLocalSession(sourceId, false)
+                    scope.launch { playlistBrowse.refreshAfterConnection() }
+                },
+                networkMetering = services.playback.networkMetering,
+                offlineModeEnabled = { stateStore.state.value.shell.cache.settings.offlineModeEnabled },
+                // Refresh what offline hid (library, playlists, Home, Keep downloaded) and keep playing.
+                onReconnected = { sourceId -> refreshConnectedSource(sourceId, false, false) },
+                onOfflineModeEntered = {
+                    scope.launch { downloads.refresh(reconcile = false) }
+                    scope.launch { home.refreshAfterConnection() }
+                    scope.launch { catalog.refreshAfterConnection() }
+                    scope.launch { playlistBrowse.refreshAfterConnection() }
+                    scope.launch { radio.refreshAfterConnection() }
+                },
             )
             if (initialState.connectionInventory.currentSourceId != null) {
                 scope.launch { providerSessionLifecycle.refreshNow() }
             }
+            routeSelected = connection::routeSelected
             completeDatabaseReset = {
                 playback.resetAfterDatabaseClear()
                 connection.resetAfterDatabaseClear()
@@ -613,7 +907,7 @@ class NaviampCore private constructor(
             val settingsSync = NaviampCoreSettingsSyncController(
                 stateStore = stateStore,
                 services = services.settings.sync,
-                onDocumentApplied = { snapshot ->
+                onDocumentApplied = { snapshot, imported ->
                     connection.replaceSavedConnections(
                         snapshot.serverProfiles.map { source ->
                             NaviampCoreSavedConnectionRecord(
@@ -626,20 +920,18 @@ class NaviampCore private constructor(
                             )
                         },
                     )
-                    snapshot.serverProfiles.firstOrNull()?.let { source ->
-                        val form = source.toSettingsSyncServerProfile().toConnectionFormState()
-                        stateStore.updateShell { shell ->
-                            shell.copy(
-                                connectionSettings = shell.connectionSettings.copy(
-                                    connection = shell.connectionSettings.connection.copy(
-                                        editingConnection = true,
-                                        editingSavedConnection = false,
-                                        form = form,
-                                    ),
-                                ),
+                    imported?.let { source ->
+                        // A matched connection that already holds credentials reconnects as is;
+                        // only a missing or rejected credential opens its password form.
+                        val reconnected = source.hasStoredCredentials() &&
+                            connection.reconnectImportedConnection(source.id)
+                        if (!reconnected) {
+                            connection.editImportedConnection(
+                                id = source.id,
+                                form = source.toSettingsSyncServerProfile().toConnectionFormState(),
                             )
+                            navigation.dispatch(NaviampCoreCommand.Navigation.SelectRoute(SharedRoute.Settings))
                         }
-                        navigation.dispatch(NaviampCoreCommand.Navigation.SelectRoute(SharedRoute.Settings))
                     }
                     mediaDetails.interfaceSettingsChanged(snapshot.interfaceSettings)
                     home.refreshAfterConnection()
@@ -648,9 +940,18 @@ class NaviampCore private constructor(
             notifyLocalSettingsChanged = {
                 scope.launch { settingsSync.localSettingsChanged() }
             }
+            val diagnosticLog = NaviampCoreDiagnosticLog(
+                scope = scope,
+                stateStore = stateStore,
+                services = services.settings.diagnostics,
+                providerInfo = {
+                    services.content.providerSource.current()?.let { it.displayName to it.cacheNamespace }
+                },
+            )
             val router = NaviampCoreCommandRouter(
                 scope = scope,
                 controllers = listOf(
+                    diagnosticLog,
                     navigation,
                     connection,
                     settings,
@@ -667,11 +968,15 @@ class NaviampCore private constructor(
                     downloads,
                     playback,
                     nowPlaying,
+                    queueUndo,
                     trackActions,
                     collectionActions,
+                    somethingNew,
+                    noticeLifetimes,
                 ),
                 onAsyncFailure = onAsyncFailure,
             )
+            diagnosticLog.start()
             val connect = services.connect?.let { connectServices ->
                 val supportsRemotePlayback = NaviampConnectDeviceCapability.PlaybackTarget in
                     connectServices.deviceCapabilities
@@ -692,12 +997,32 @@ class NaviampCore private constructor(
                     targetSettings = settings.takeIf { supportsRemotePlayback },
                     revealTargetNowPlaying = navigation::openNowPlaying,
                     playbackOutputs = playbackOutputs,
+                    trackSelectionContext = mediaRegistry::connectTrackSelectionContext,
+                savedPlaybackProfile = playbackProfiles::profile,
+                    localSettingsSnapshot = { runCatching { services.settings.sync.controller.localSnapshot() }.getOrNull() },
+                    applyTransferredPreferences = settingsSync::applyTransferredPreferences,
                 )
             }
-            val cast = services.cast?.let { castServices ->
+            val castEffect = services.cast?.let { castServices ->
+                castServices.session ?: checkNotNull(castServices.channel).let { native ->
+                    app.naviamp.app.NaviampCastChannelSessionEffect(scope, native.transport,
+                        app.naviamp.app.NaviampCastDeviceAuthentication(native.crypto, services.clockEpochMillis),
+                        services.clockEpochMillis)
+                }
+            }
+            val castSessions = castEffect?.let {
+                NaviampCastSessionController(it, playbackOutputs).takeIf { sessions -> sessions.start() }
+            }
+            val availableCast = services.cast?.takeIf { castSessions != null }
+            val castPicker = availableCast?.discovery?.let { effect ->
+                NaviampCoreCastPickerController(scope,
+                    app.naviamp.app.NaviampCastDiscoveryController(effect, services.clockEpochMillis),
+                    checkNotNull(castSessions), playbackOutputs)
+            }
+            val cast = availableCast?.let { castServices ->
                 NaviampCoreCastController(
                     scope = scope,
-                    sessions = NaviampCastSessionController(castServices.session, playbackOutputs),
+                    sessions = checkNotNull(castSessions),
                     outputs = playbackOutputs,
                     endpoint = NaviampCastMediaEndpointController(
                         server = castServices.server,
@@ -705,7 +1030,8 @@ class NaviampCore private constructor(
                             tokens = castServices.tokens,
                             nowEpochMillis = services.clockEpochMillis,
                         ),
-                        source = NaviampCoreCastMediaByteSource(providerSource),
+                        source = NaviampCoreCastMediaByteSource(providerSource, castServices.mediaStore),
+                        localAddress = { castEffect.localAddress },
                     ),
                     providers = providerSource,
                     playback = livePlayback,
@@ -717,27 +1043,51 @@ class NaviampCore private constructor(
                     controller.start()
                 }
             }
-            val commandHandler = NaviampCoreConnectCommandHandler(router, connect)
+            val commandHandler = NaviampCoreConnectCommandHandler(router, connect, samplePlayback::stop,
+                onPlaybackIntent = { stateStore.update { it.copy(playbackIntentGeneration = it.playbackIntentGeneration + 1L) } },
+                closeDelegate = router::close)
+            resolvedCommandHandler = commandHandler
+            pauseMainForSample = { commandHandler.dispatch(NaviampCoreCommand.NowPlaying.Playback(
+                NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.Pause))) }
             livePlayback.observe { live -> connect?.onLocalPlaybackChanged(live) }
             nowPlayingPresenter.publish()
             scope.launch { connection.restoreInitialConnection() }
             return NaviampCore(
                 stateStore = stateStore,
                 playbackProgress = livePlayback.progress,
-                actions = createNaviampCoreActions(commandHandler, actionAvailability, connect?.actions),
+                actions = createNaviampCoreActions(commandHandler,
+                    actionAvailability.copy(chooseCertificate = services.certificateFiles != null), connect?.actions),
                 commands = commandHandler,
+                closeCommands = commandHandler::close,
                 playbackController = playback,
                 nowPlayingController = nowPlaying,
                 nowPlayingPresenter = nowPlayingPresenter,
                 providerSessionLifecycle = providerSessionLifecycle,
+                connectionAttemptLog = connection.attemptLog,
+                startConnectionRecovery = connection::startRecovery,
+                runtimeScope = scope,
+                homeController = home,
                 providerSource = providerSource,
                 namedMedia = namedMedia,
                 sidecars = services.playback.sidecars,
+                samplePlayback = samplePlayback,
                 diagnostics = services.diagnostics,
                 connectController = connect,
                 castController = cast,
-                showCastRoutePicker = services.cast?.showRoutePicker,
+                castPicker = castPicker,
+                showCastRoutePicker = availableCast?.showRoutePicker,
                 playbackOutputs = playbackOutputs,
+                vehicleCollections = NaviampCoreVehicleCollectionAccess(stateStore.state, providerSource, queuePlayback),
+                vehicleArtwork = services.content.artwork?.let { NaviampCoreVehicleArtworkSource(stateStore.state, providerSource, it) },
+                vehicleLibrary = { labels -> NaviampCoreVehicleLibraryAccess(stateStore.state, providerSource,
+                    { track -> queuePlayback.play(listOf(track)) }, labels) },
+                vehicleDownloads = { labels, downloadsLabels -> NaviampVehicleDownloadsAccess(stateStore.state,
+                    services.downloads.storage, { routedPlaybackEffects.capabilities.supportsDownloadedOnly },
+                    { tracks, index, shuffle, reference -> queuePlayback.play(tracks, index, shuffle,
+                        groupTarget = if (reference.kind == NaviampVehicleLibraryKind.DownloadedAlbumTracks)
+                            app.naviamp.domain.playback.PlaybackProfileTarget(app.naviamp.domain.playback.PlaybackProfileTargetType.Album, reference.id) else null,
+                        groupLabel = reference.title, downloadedOnly = true) },
+                    labels, downloadsLabels, { routedPlaybackEffects.downloadedOnlyQueue }) },
             )
         }
     }

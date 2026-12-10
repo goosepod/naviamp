@@ -95,17 +95,27 @@ internal fun naviampCoreSettingsValueCatalogWithoutMigration(
     return NaviampCoreSettingsValueCatalog(
         savePlayback = { write(values, json, KeyPlayback, it.normalized()) },
         storedSettings = NaviampCoreStoredSettings(
-            loadInterface = { read(values, json, KeyInterface, InterfaceSettings()).normalized() },
-            saveInterface = { write(values, json, KeyInterface, it.normalized()) },
+            // An explicit serializer: a reflective lookup could resolve a different serializer than
+            // the one that wrote the value, and a failed decode would reset every interface setting.
+            loadInterface = {
+                values.read(KeyInterface)
+                    ?.let { encoded -> runCatching { json.decodeFromString(InterfaceSettings.serializer(), encoded) }.getOrNull() }
+                    ?.normalized()
+                    ?: InterfaceSettings()
+            },
+            saveInterface = { values.write(KeyInterface, json.encodeToString(InterfaceSettings.serializer(), it.normalized())) },
             loadPlayback = { read(values, json, KeyPlayback, PlaybackSettings()).normalized() },
             loadCache = { read(values, json, KeyCache, CacheSettings()).normalized() },
             saveCache = { write(values, json, KeyCache, it.normalized()) },
             loadVisualizer = { read(values, json, KeyVisualizer, VisualizerSettings()) },
             saveVisualizer = { write(values, json, KeyVisualizer, it) },
             loadRecentRadioStreams = {
-                read(values, json, KeyRecentRadio, emptyList<RecentRadioStream>())
+                val stored = read(values, json, KeyRecentRadio, emptyList<RecentRadioStream>())
+                val reconciled = app.naviamp.domain.radio.reconciledRecentRadioStreams(stored)
+                if (stored != reconciled) write(values, json, KeyRecentRadio, reconciled)
+                reconciled
             },
-            saveRecentRadioStreams = { write(values, json, KeyRecentRadio, it.take(MaxRecentRadioStreams)) },
+            saveRecentRadioStreams = { write(values, json, KeyRecentRadio, app.naviamp.domain.radio.reconciledRecentRadioStreams(it)) },
             loadRecentInternetRadioStations = {
                 read(values, json, KeyRecentInternetRadio, emptyList<SavedInternetRadioStation>())
             },

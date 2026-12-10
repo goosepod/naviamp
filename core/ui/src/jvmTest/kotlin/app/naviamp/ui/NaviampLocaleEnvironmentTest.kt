@@ -18,7 +18,7 @@ import org.jetbrains.compose.resources.stringResource
 class NaviampLocaleEnvironmentTest {
     @Test fun switchingRestoresSystemWithoutRecreatingRememberedUiOrLosingFocus() {
         val original = Locale.getDefault()
-        Locale.setDefault(Locale.FRENCH) // Unsupported system language falls back to English resources.
+        Locale.setDefault(Locale.FRENCH) // System follows the device language, which is French here.
         try {
             runComposeUiTest {
                 var language by mutableStateOf(InterfaceLanguage.Spanish)
@@ -39,7 +39,7 @@ class NaviampLocaleEnvironmentTest {
                 onNodeWithText("Language").assertExists()
                 onNodeWithText("focus anchor").assertIsFocused()
                 runOnIdle { language = InterfaceLanguage.System }
-                onNodeWithText("Language").assertExists()
+                onNodeWithText("Langue").assertExists()
                 runOnIdle {
                     assertEquals(Locale.FRENCH, Locale.getDefault())
                     assertEquals(1, creations)

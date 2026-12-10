@@ -1,4 +1,7 @@
 package app.naviamp.presentation
+import app.naviamp.domain.radio.radioDiagnostics
+import app.naviamp.domain.radio.whileOffline
+import app.naviamp.domain.radio.radioSimilarityMethod
 
 import app.naviamp.app.NaviampLivePlaybackController
 import app.naviamp.app.NaviampPlaybackQueueCoordinator
@@ -22,6 +25,7 @@ import app.naviamp.domain.media.resolveTrackArtistNavigation
 import app.naviamp.domain.radio.RadioService
 import app.naviamp.domain.radio.SeededRadioBuildResult
 import app.naviamp.domain.radio.SeededRadioRequest
+import app.naviamp.domain.radio.albumHomeMixSeededRadioRequest
 import app.naviamp.domain.radio.albumMixSeededRadioRequest
 import app.naviamp.domain.radio.albumSeededRadioRequest
 import app.naviamp.domain.radio.artistMixSeededRadioRequest
@@ -35,13 +39,18 @@ import app.naviamp.domain.radio.seededRadioBuildResult
 import app.naviamp.domain.radio.trackRadioRequest
 import app.naviamp.domain.radio.withRadioCoverArtIds
 import app.naviamp.domain.radio.sessionSubtitle
+import app.naviamp.ui.sessionSubtitleLabel
 import app.naviamp.domain.Genre
 import app.naviamp.domain.settings.RecentRadioStream
 import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
 import app.naviamp.ui.NaviampPlaylistChoiceUi
+import app.naviamp.ui.NaviampQueueUndoKind
+import app.naviamp.ui.NaviampStatusMessage
 import app.naviamp.ui.SharedMediaItemUi
 import app.naviamp.ui.withRecentRadioStreams
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
 
 fun interface NaviampCoreExternalUriPort {
     fun open(uri: String)
@@ -56,6 +65,7 @@ class NaviampCoreQueuePlaybackController(
     private val openNowPlaying: () -> Unit,
     private val activeSourceId: () -> String? = { null },
     private val profiles: PlaybackProfileRepository = EmptyPlaybackProfileRepository,
+    private val undo: NaviampCoreQueueUndoController? = null,
 ) {
     fun play(
         tracks: List<Track>,
@@ -63,11 +73,16 @@ class NaviampCoreQueuePlaybackController(
         shuffle: Boolean = false,
         groupTarget: PlaybackProfileTarget? = null,
         groupLabel: String = "",
+        downloadedOnly: Boolean = false,
+        /** A profile chosen elsewhere (a Connect controller's) that replaces this device's saved one. */
+        groupProfile: PlaybackProfile? = null,
     ): Boolean {
+        if (downloadedOnly && !effects.capabilities.supportsDownloadedOnly) return false
         val selected = if (shuffle) tracks.shuffled() else tracks
         if (selected.isEmpty()) return false
         val profile = groupTarget?.let { target ->
-            activeSourceId()?.let { sourceId -> profiles.playbackProfile(sourceId, target) }
+            groupProfile?.normalized()
+                ?: activeSourceId()?.let { sourceId -> profiles.playbackProfile(sourceId, target) }
         }
         val group = if (groupTarget != null) {
             PlaybackQueueGroup(
@@ -76,7 +91,8 @@ class NaviampCoreQueuePlaybackController(
                 label = groupLabel,
                 startIndex = 0,
                 endIndexExclusive = selected.size,
-                profile = if (shuffle) PlaybackProfile() else profile ?: PlaybackProfile(),
+                profile = profile ?: PlaybackProfile(),
+                shuffled = shuffle,
             )
         } else {
             null
@@ -86,10 +102,17 @@ class NaviampCoreQueuePlaybackController(
             currentIndex = index.coerceIn(selected.indices),
             groups = listOfNotNull(group),
         )
+        val capture = undo?.capture()
         val update = queue.replaceQueue(requestedQueue)
-        if (update.changed) effects.applyQueue(update.queue, update.clearPreparedNext)
-        playback.updateCurrentTrack(update.queue.current)
-        effects.playQueueSelection(update.queue, update.queue.currentIndex)
+        undo?.record(capture, NaviampQueueUndoKind.ReplacedQueue, update.queue, capture?.state?.queue?.current?.title)
+        if (downloadedOnly) {
+            playback.updateCurrentTrack(update.queue.current)
+            effects.playDownloadedQueueSelection(update.queue, update.queue.currentIndex)
+        } else {
+            if (update.changed) effects.applyQueue(update.queue, update.clearPreparedNext)
+            playback.updateCurrentTrack(update.queue.current)
+            effects.playQueueSelection(update.queue, update.queue.currentIndex)
+        }
         publishNowPlaying()
         openNowPlaying()
         return true
@@ -99,27 +122,30 @@ class NaviampCoreQueuePlaybackController(
         tracks: List<Track>,
         groupTarget: PlaybackProfileTarget,
         groupLabel: String,
+        groupProfile: PlaybackProfile? = null,
     ) = queue.appendTracks(
         tracksToAdd = tracks,
         label = "tracks",
-        group = savedProfileGroup(groupTarget, groupLabel),
+        group = savedProfileGroup(groupTarget, groupLabel, groupProfile),
     )
 
     fun playNext(
         tracks: List<Track>,
         groupTarget: PlaybackProfileTarget,
         groupLabel: String,
+        groupProfile: PlaybackProfile? = null,
     ) = queue.playNextTracks(
         tracksToAdd = tracks,
         label = "tracks",
-        group = savedProfileGroup(groupTarget, groupLabel),
+        group = savedProfileGroup(groupTarget, groupLabel, groupProfile),
     )
 
     private fun savedProfileGroup(
         target: PlaybackProfileTarget,
         label: String,
+        override: PlaybackProfile? = null,
     ): PlaybackQueueGroup? {
-        val profile = activeSourceId()?.let { profiles.playbackProfile(it, target) }
+        val profile = override?.normalized() ?: activeSourceId()?.let { profiles.playbackProfile(it, target) }
         return PlaybackQueueGroup(
             id = "${target.type}:${target.id}",
             target = target,
@@ -133,7 +159,7 @@ class NaviampCoreQueuePlaybackController(
 
 /** Shared media transactions used by every route; only final audio/URI effects cross the host boundary. */
 interface NaviampCoreTrackRadioTransactions {
-    suspend fun startTrackRadio(seed: Track)
+    suspend fun startTrackRadio(seed: Track): Boolean
     suspend fun addTrackRadio(seed: Track, playNext: Boolean)
 }
 
@@ -157,20 +183,59 @@ class NaviampCoreMediaTransactions(
     private val favoriteArtistActivity: FavoriteArtistActivityRepository? = null,
     private val onFavoriteArtistActivityChanged: () -> Unit = {},
     private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
+    private val queueUndo: NaviampCoreQueueUndoController? = null,
+    private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
 ) : NaviampCoreTrackRadioTransactions {
+    private val trackRadioBuild = Mutex()
     fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) {
-        if (!queuePlayback.play(tracks, index, shuffle)) publish("No tracks are available.")
+        if (!queuePlayback.play(tracks, index, shuffle)) publish(NaviampStatusMessage.NoTracksAvailable)
     }
 
-    fun playAlbum(album: Album, tracks: List<Track>, shuffle: Boolean = false) {
+    suspend fun replayRecentRadio(stream: RecentRadioStream) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (!queuePlayback.play(stream.sessionTracks.map { it.toTrack() })) return
+        publishRecentRadio(recentRadioStreams.remember(stream))
+    }
+
+    fun playAlbum(
+        album: Album,
+        tracks: List<Track>,
+        shuffle: Boolean = false,
+        index: Int = 0,
+        profile: PlaybackProfile? = null,
+    ) {
         if (!queuePlayback.play(
                 tracks = tracks,
+                index = index,
                 shuffle = shuffle,
                 groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, album.id.value),
                 groupLabel = album.title,
+                groupProfile = profile,
             )
         ) {
-            publish("No tracks are available.")
+            publish(NaviampStatusMessage.NoTracksAvailable)
+        }
+    }
+
+    /** Plays a playlist as one profile group, like [playAlbum]; the same path serves local and Connect starts. */
+    fun playPlaylist(
+        playlistId: String,
+        playlistName: String,
+        tracks: List<Track>,
+        shuffle: Boolean = false,
+        index: Int = 0,
+        profile: PlaybackProfile? = null,
+    ) {
+        if (!queuePlayback.play(
+                tracks = tracks,
+                index = index,
+                shuffle = shuffle,
+                groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, playlistId),
+                groupLabel = playlistName,
+                groupProfile = profile,
+            )
+        ) {
+            publish(NaviampStatusMessage.NoTracksAvailable)
         }
     }
 
@@ -178,59 +243,102 @@ class NaviampCoreMediaTransactions(
     fun playNextTrack(track: Track) = apply(queue.playNextTrack(track))
     fun addToQueue(tracks: List<Track>) = apply(queue.appendTracks(tracks, "tracks"))
 
-    fun addAlbumToQueue(album: Album, tracks: List<Track>) = apply(
+    fun addAlbumToQueue(album: Album, tracks: List<Track>, profile: PlaybackProfile? = null) = apply(
         queuePlayback.addToQueue(
             tracks = tracks,
             groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, album.id.value),
             groupLabel = album.title,
+            groupProfile = profile,
         ),
     )
 
-    fun addPlaylistToQueue(playlistId: String, playlistName: String, tracks: List<Track>) = apply(
+    /** Plays a whole album next as one album group, so its profile and album defaults apply. */
+    fun playAlbumNext(album: Album, tracks: List<Track>, profile: PlaybackProfile? = null) = apply(
+        queuePlayback.playNext(
+            tracks = tracks,
+            groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, album.id.value),
+            groupLabel = album.title,
+            groupProfile = profile,
+        ),
+    )
+
+    fun addPlaylistToQueue(
+        playlistId: String,
+        playlistName: String,
+        tracks: List<Track>,
+        profile: PlaybackProfile? = null,
+    ) = apply(
         queuePlayback.addToQueue(
             tracks = tracks,
             groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, playlistId),
             groupLabel = playlistName,
+            groupProfile = profile,
         ),
     )
 
-    override suspend fun startTrackRadio(seed: Track) {
-        val settings = stateStore.state.value.shell.playback.settings
-        startSeededMix(
-            trackRadioRequest(seed, settings.effectiveSonicSimilarityEnabled()),
-            preserveCurrentSeed = true,
-        ) { recordTrackArtistRadioPlayed(seed) }
-    }
-
-    override suspend fun addTrackRadio(seed: Track, playNext: Boolean) {
-        val provider = providerOrPublish() ?: return
-        busyIndicator.during("Loading track radio...") {
-            runCatching {
-                val settings = stateStore.state.value.shell.playback.settings
-                RadioService(provider, tuning = settings.radioTuning)
-                    .trackRadio(seed, settings.effectiveSonicSimilarityEnabled())
-            }.onSuccess { if (playNext) playNext(it) else addToQueue(it) }
-                .onFailure { publish(it.message ?: "Could not load track radio.") }
+    override suspend fun startTrackRadio(seed: Track): Boolean {
+        if (stateStore.state.value.shell.connect.remotePlaybackAuthorityActive) return false
+        if (!trackRadioBuild.tryLock()) return false
+        return try {
+            val settings = stateStore.state.value.shell.playback.settings
+            startSeededMix(
+                trackRadioRequest(seed, settings.effectiveSonicSimilarityEnabled()),
+                preserveCurrentSeed = true,
+            ) { recordTrackArtistRadioPlayed(seed) }
+        } finally {
+            trackRadioBuild.unlock()
         }
     }
 
-    suspend fun startAlbumRadio(album: Album) {
+    override suspend fun addTrackRadio(seed: Track, playNext: Boolean) {
+        val provider = radioProviderOrPublish() ?: return
+        busyIndicator.during(app.naviamp.ui.NaviampBusyMessage.LoadingTrackRadio.label) {
+            runCatching {
+                val settings = stateStore.state.value.shell.playback.settings
+                RadioService(provider, count = settings.radioMinimumTracks, tuning = settings.radioTuning,
+                    onSimilarityResult = { recordRadioDiagnostics(it.radioDiagnostics()) })
+                    .trackRadio(seed, settings.effectiveSonicSimilarityEnabled())
+            }.onSuccess { if (playNext) playNext(it) else addToQueue(it) }
+                .onFailure { publish(NaviampStatusMessage.RadioFailed) }
+        }
+    }
+
+    suspend fun startAlbumRadio(album: Album, recentStream: RecentRadioStream? = null) {
+        val (seed, loadedTracks) = albumRadioSeed(album) ?: return
+        val request = albumSeededRadioRequest(album, seed, loadedTracks)
+        startSeededMix(if (recentStream == null) request else request.copy(recentRadioStream = recentStream))
+    }
+
+    /**
+     * Resolves the seed track of a Home "Mixes for you" tile, or publishes why there is none.
+     * The seed is resolved before playback is routed so a Connect target receives seed-track radio.
+     */
+    suspend fun albumMixSeed(album: Album): Track? = albumRadioSeed(album)?.first
+
+    /** Plays a Home "Mixes for you" tile locally as a similar-songs station seeded from [seed]. */
+    suspend fun startAlbumMix(album: Album, seed: Track) {
+        startSeededMix(
+            albumHomeMixSeededRadioRequest(
+                album,
+                seed,
+                stateStore.state.value.shell.playback.settings.effectiveSonicSimilarityEnabled(),
+            ),
+        )
+    }
+
+    private suspend fun albumRadioSeed(album: Album): Pair<Track, List<Track>>? {
         val cachedTracks = registry.albumDetails?.takeIf { it.album.id == album.id }?.tracks.orEmpty()
             .ifEmpty { registry.tracks().filter { it.albumId == album.id } }
         val loadedTracks = if (cachedTracks.isNotEmpty()) {
             cachedTracks
         } else {
-            val provider = providerOrPublish() ?: return
-            publish("Finding a track from ${album.title}…")
+            val provider = radioProviderOrPublish() ?: return null
             runCatching { provider.album(album.id).tracks }
-                .getOrElse { return publish(it.message ?: "Could not load ${album.title}.") }
+                .getOrElse { publish(NaviampStatusMessage.RadioFailed); return null }
         }
         val seed = selectRadioSeed(loadedTracks)
-        if (seed != null) {
-            startSeededMix(albumSeededRadioRequest(album, seed, loadedTracks))
-        } else {
-            publish("${album.title} has no tracks to play.")
-        }
+        if (seed == null) publish(NaviampStatusMessage.NoTracksToPlay(album.title))
+        return seed?.let { it to loadedTracks }
     }
 
     suspend fun startArtistRadio(artist: Artist): Boolean {
@@ -240,33 +348,30 @@ class NaviampCoreMediaTransactions(
         val popularTracks = if (cachedPopularTracks.isNotEmpty()) {
             cachedPopularTracks
         } else {
-            val provider = providerOrPublish() ?: return false
-            publish("Finding a track by ${artist.name}…")
+            val provider = radioProviderOrPublish() ?: return false
             runCatching {
                 val albums = provider.artist(artist.id).albums
                 val album = albums.randomOrNull() ?: return@runCatching emptyList()
                 provider.album(album.id).tracks
             }.getOrElse {
-                publish(it.message ?: "Could not load tracks by ${artist.name}.")
+                publish(NaviampStatusMessage.RadioFailed)
                 return false
             }
         }
         val seed = selectRadioSeed(popularTracks)
-        if (seed != null) {
-            startSeededMix(artistSeededRadioRequest(artist, seed)) { recordArtistRadioPlayed(artist) }
-            return true
-        } else {
-            publish("${artist.name} has no tracks to play.")
+        if (seed == null) {
+            publish(NaviampStatusMessage.NoTracksToPlay(artist.name))
             return false
         }
+        // The seeded-mix transaction reports whether a queue was actually started.
+        return startSeededMix(artistSeededRadioRequest(artist, seed)) { recordArtistRadioPlayed(artist) }
     }
 
     suspend fun startLibraryRadio() {
-        val provider = providerOrPublish() ?: return
-        publish("Finding something to play…")
+        val provider = radioProviderOrPublish() ?: return
         val seed = runCatching { selectRadioSeed(provider.tracks(limit = 50)) }
-            .getOrElse { return publish(it.message ?: "Could not load Library Radio.") }
-            ?: return publish("No library tracks are available.")
+            .getOrElse { return publish(NaviampStatusMessage.RadioFailed) }
+            ?: return publish(NaviampStatusMessage.NoTracksAvailable)
         startSeededMix(
             SeededRadioRequest(
                 label = "Library Radio",
@@ -278,14 +383,13 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startGenreRadio(genre: String) {
-        val provider = providerOrPublish() ?: return
-        publish("Finding a $genre track…")
+        val provider = radioProviderOrPublish() ?: return
         val seed = runCatching {
             val album = provider.albumsByGenre(genre, limit = 10).randomOrNull()
                 ?: return@runCatching null
             selectRadioSeed(provider.album(album.id).tracks)
-        }.getOrElse { return publish(it.message ?: "Could not load $genre radio.") }
-            ?: return publish("No $genre tracks are available.")
+        }.getOrElse { return publish(NaviampStatusMessage.RadioFailed) }
+            ?: return publish(NaviampStatusMessage.NoTracksAvailable)
         startSeededMix(
             SeededRadioRequest(
                 label = "$genre radio",
@@ -297,15 +401,14 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startDecadeRadio(fromYear: Int, toYear: Int) {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         val label = "$fromYear–$toYear radio"
-        publish("Finding something from $fromYear–$toYear…")
         val seed = runCatching {
             val album = provider.albumsByYear(fromYear, toYear, limit = 10).randomOrNull()
                 ?: return@runCatching null
             selectRadioSeed(provider.album(album.id).tracks)
-        }.getOrElse { return publish(it.message ?: "Could not load $label.") }
-            ?: return publish("No tracks from $fromYear–$toYear are available.")
+        }.getOrElse { return publish(NaviampStatusMessage.RadioFailed) }
+            ?: return publish(NaviampStatusMessage.NoTracksAvailable)
         startSeededMix(
             SeededRadioRequest(
                 label = label,
@@ -317,7 +420,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startArtistMix(artists: List<Artist>, seedTracks: List<Track>) {
-        val seed = seedTracks.firstOrNull() ?: return publish("Select artists with matched songs first.")
+        val seed = seedTracks.firstOrNull() ?: return publish(NaviampStatusMessage.MatchedSeedsRequired)
         startSeededMix(artistMixSeededRadioRequest(artists, seed, seedTracks))
     }
 
@@ -327,26 +430,25 @@ class NaviampCoreMediaTransactions(
         val orderedTracks = selectedSeed?.let { seed -> listOf(seed) + distinctTracks.filterNot { it.id == seed.id } }
             ?: distinctTracks
         val request = popularTracksRadioRequest(orderedTracks)
-            ?: return publish("No popular tracks are available.")
+            ?: return publish(NaviampStatusMessage.NoTracksAvailable)
         startSeededMix(request)
     }
 
     suspend fun startAlbumMix(albums: List<Album>, seedTracks: List<Track>) {
-        val seed = seedTracks.firstOrNull() ?: return publish("Select albums with matched songs first.")
+        val seed = seedTracks.firstOrNull() ?: return publish(NaviampStatusMessage.MatchedSeedsRequired)
         startSeededMix(albumMixSeededRadioRequest(albums, seed, seedTracks))
     }
 
     suspend fun startGenreMix(genres: List<Genre>) {
-        val provider = providerOrPublish() ?: return
+        val provider = radioProviderOrPublish() ?: return
         val request = genreMixRadioRequest(genres)
-        publish("Finding a track for ${request.label}…")
         val seed = runCatching {
             val genre = genres.randomOrNull()?.name ?: return@runCatching null
             val album = provider.albumsByGenre(genre, limit = 10).randomOrNull()
                 ?: return@runCatching null
             selectRadioSeed(provider.album(album.id).tracks)
-        }.getOrElse { return publish(it.message ?: "Could not build ${request.label}.") }
-            ?: return publish("${request.label} did not return any tracks.")
+        }.getOrElse { return publish(NaviampStatusMessage.RadioFailed) }
+            ?: return publish(NaviampStatusMessage.NoTracksAvailable)
         startSeededMix(
             SeededRadioRequest(
                 label = request.label,
@@ -358,45 +460,50 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun startRandomAlbumRadio() {
-        val provider = providerOrPublish() ?: return
-        publish("Finding a random album…")
+        val provider = radioProviderOrPublish() ?: return
         val albumAndTracks = runCatching {
             val album = provider.albumList(app.naviamp.domain.provider.AlbumListType.Random, 1).firstOrNull()
                 ?: return@runCatching null
             album to provider.album(album.id).tracks
-        }.getOrElse { return publish(it.message ?: "Could not start random album radio.") }
-            ?: return publish("No random album is available.")
+        }.getOrElse { return publish(NaviampStatusMessage.RadioFailed) }
+            ?: return publish(NaviampStatusMessage.NoTracksAvailable)
         val (album, tracks) = albumAndTracks
-        val seed = selectRadioSeed(tracks) ?: return publish("${album.title} has no tracks to play.")
+        val seed = selectRadioSeed(tracks) ?: return publish(NaviampStatusMessage.NoTracksToPlay(album.title))
         startSeededMix(app.naviamp.domain.radio.randomAlbumSeededRadioRequest(album, seed))
     }
 
     fun download(label: String, tracks: List<Track>) {
-        downloads.downloadTracks(label, tracks, includeCompletedCount = false)
+        downloads.requestDownload(label, tracks)
+    }
+
+    /** Downloads [album] from its page; how it ends is reported back to that album's page. */
+    fun downloadAlbum(album: Album, tracks: List<Track>) {
+        mediaDetails.showAlbumDownloadResult(album.id.value, null)
+        downloads.requestDownload(album.title, tracks) { outcome -> onAlbumDownloadFinished(album, outcome) }
     }
 
     suspend fun addToPlaylist(tracks: List<Track>, choice: NaviampPlaylistChoiceUi) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         runCatching { provider.addTracksToPlaylist(choice.id, tracks.map(Track::id)) }
             .onSuccess {
                 downloads.playlistTracksChanged(choice.id)
-                publish("Added ${tracks.size} tracks to ${choice.name}.")
+                publish(NaviampStatusMessage.AddedToPlaylist(choice.name))
             }
-            .onFailure { publish(it.message ?: "Could not add tracks to playlist.") }
+            .onFailure { publish(NaviampStatusMessage.PlaylistFailed) }
     }
 
     suspend fun createPlaylist(tracks: List<Track>, requestedName: String) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         val name = requestedName.trim()
-        if (name.isEmpty()) return publish("Playlist name cannot be blank.")
+        if (name.isEmpty()) return publish(NaviampStatusMessage.PlaylistNameBlank)
         runCatching { provider.createPlaylist(name, tracks.map(Track::id)) }
-            .onSuccess { publish("Created $name.") }
-            .onFailure { publish(it.message ?: "Could not create playlist.") }
+            .onSuccess { publish(NaviampStatusMessage.PlaylistCreated(name)) }
+            .onFailure { publish(NaviampStatusMessage.PlaylistFailed) }
     }
 
     suspend fun toggleFavorite(track: Track) {
         val provider = providerOrPublish() ?: return
-        mutate("Track favorites are not supported.", { favoriteTrackUpdate(provider, track, favoritedAtIso8601()) }) {
+        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteTrackUpdate(provider, track, favoritedAtIso8601()) }) {
             registry.updateTrack(it)
             val update = queue.updateTrack(it)
             if (update.changed) effects.applyQueue(update.queue, update.clearPreparedNext)
@@ -409,7 +516,7 @@ class NaviampCoreMediaTransactions(
     suspend fun toggleFavorite(album: Album) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        mutate("Album favorites are not supported.", { favoriteAlbumUpdate(provider, album, favoritedAtIso8601()) }) {
+        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteAlbumUpdate(provider, album, favoritedAtIso8601()) }) {
             if (sourceId != activeSourceId()) return@mutate
             registry.updateAlbum(it)
             updateAlbumFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
@@ -420,7 +527,7 @@ class NaviampCoreMediaTransactions(
     suspend fun toggleFavorite(artist: Artist) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        mutate("Artist favorites are not supported.", { favoriteArtistUpdate(provider, artist, favoritedAtIso8601()) }) {
+        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteArtistUpdate(provider, artist, favoritedAtIso8601()) }) {
             if (sourceId != activeSourceId()) return@mutate
             registry.updateArtist(it)
             activeSourceId()?.let { sourceId ->
@@ -438,7 +545,7 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun openAlbum(track: Track) {
-        val id = track.albumId ?: return publish("Album is not available for this track.")
+        val id = track.albumId ?: return publish(NaviampStatusMessage.AlbumUnavailable)
         mediaDetails.execute(
             NaviampCoreCommand.Media.ItemAction(
                 app.naviamp.ui.NaviampMediaItemActionRequest(
@@ -452,7 +559,7 @@ class NaviampCoreMediaTransactions(
     suspend fun openArtist(track: Track, artistId: String?, artistName: String?) {
         val artist = resolveTrackArtistNavigation(track, artistId, artistName) { query, limit ->
             providerSource.current()?.search(query, limit)?.artists.orEmpty()
-        } ?: return publish("Artist is not available for this track.")
+        } ?: return publish(NaviampStatusMessage.ArtistUnavailable)
         mediaDetails.execute(
             NaviampCoreCommand.Media.ItemAction(
                 app.naviamp.ui.NaviampMediaItemActionRequest(
@@ -464,7 +571,7 @@ class NaviampCoreMediaTransactions(
     }
 
     fun openExternal(uri: String) {
-        if (uri.isBlank()) publish("Artist link is missing.") else externalUri.open(uri)
+        if (uri.isBlank()) publish(NaviampStatusMessage.ItemUnavailable) else externalUri.open(uri)
     }
 
     private fun recordArtistRadioPlayed(artist: Artist) {
@@ -504,48 +611,112 @@ class NaviampCoreMediaTransactions(
         request: app.naviamp.domain.radio.SeededRadioRequest,
         preserveCurrentSeed: Boolean = false,
         onStarted: () -> Unit = {},
-    ) {
-        val provider = providerOrPublish() ?: return
+    ): Boolean {
+        val provider = providerOrPublish() ?: return false
         val sourceId = activeSourceId()
+        val remoteAuthority = stateStore.state.value.shell.connect.remotePlaybackAuthorityActive
         val currentPlayback = playback.state.value
         val retainCurrent = preserveCurrentSeed &&
             currentPlayback.playbackState in setOf(PlaybackState.Playing, PlaybackState.Paused, PlaybackState.Loading) &&
             currentPlayback.currentTrack?.id == request.seedTrack.id &&
             currentPlayback.queue.current?.id == request.seedTrack.id
+        if (connectionOffline() && currentPlayback.currentTrack?.id == request.seedTrack.id) {
+            // Offline the mix cannot grow past its seed, so keep the queue that already holds it.
+            recordRadioDiagnostics(app.naviamp.domain.radio.RadioBuildDiagnostics(app.naviamp.domain.radio.RadioBuildOutcome.Offline))
+            return true
+        }
+        val priorUndoId = queueUndo?.pendingId()
         if (!retainCurrent) play(listOf(request.seedTrack))
-        publish("Playing ${request.label} while the queue builds.")
-        when (val result = seededRadioBuildResult(request, RadioService(provider, tuning = radioTuning()))) {
+        val seedUndoId = queueUndo?.pendingId()?.takeIf { !retainCurrent && it != priorUndoId }
+        if (connectionOffline()) {
+            // The seed plays from its download; the rest of the mix needs the server.
+            recordRadioDiagnostics(app.naviamp.domain.radio.RadioBuildDiagnostics(app.naviamp.domain.radio.RadioBuildOutcome.Offline))
+            return true
+        }
+        var diagnostics: app.naviamp.domain.radio.RadioBuildDiagnostics? = null
+        val radioSettings = stateStore.state.value.shell.playback.settings
+        val radioService = RadioService(
+            provider, count = radioSettings.radioMinimumTracks,
+            tuning = radioSettings.radioTuning,
+            similarityMethod = radioSettings.radioSimilarityMethod(),
+            onSimilarityResult = { result -> result.radioDiagnostics()?.let { diagnostics = it } },
+        )
+        fun currentRadioSettings() = stateStore.state.value.shell.connect.remotePlaybackAuthorityActive == remoteAuthority &&
+            stateStore.state.value.shell.playback.settings.let {
+            it.radioSimilarityMethod() == radioSettings.radioSimilarityMethod() &&
+                it.radioMinimumTracks == radioSettings.radioMinimumTracks &&
+                it.radioTuning == radioSettings.radioTuning
+        }
+        stateStore.update { it.copy(overlays = it.overlays.copy(radioNotice = null)) }
+        when (val result = seededRadioBuildResult(request, radioService)) {
             is SeededRadioBuildResult.Ready -> {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val stillPlayingSeed = playback.state.value.currentTrack?.id == request.seedTrack.id &&
-                    playback.state.value.queue.current?.id == request.seedTrack.id
-                if (!stillPlayingSeed || sourceId != activeSourceId() || !providerSource.isCurrent(provider)) return
-                val update = queue.replaceGeneratedRadioUpcomingTracks(
-                    currentTrack = request.seedTrack,
-                    fetchedTracks = result.queue.filterNot { it.id == request.seedTrack.id },
-                    requestIsCurrent = true,
-                )
-                if (update.changed) {
-                    effects.applyQueue(update.queue, update.clearPreparedNext)
+                    playback.state.value.queue.current?.id == request.seedTrack.id &&
+                    (!retainCurrent || playback.state.value.queue === currentPlayback.queue)
+                if (!stillPlayingSeed || sourceId != activeSourceId() || !providerSource.isCurrent(provider) || !currentRadioSettings()) return false
+                if (result.queue.size <= 1) {
+                    recordRadioDiagnostics(diagnostics ?: app.naviamp.domain.radio.RadioBuildDiagnostics(
+                        app.naviamp.domain.radio.RadioBuildOutcome.Empty,
+                    ))
+                    return false
+                }
+                val upcomingCapture = if (retainCurrent) queueUndo?.capture() else null
+                val refill = {
+                    queue.replaceGeneratedRadioUpcomingTracks(
+                        currentTrack = request.seedTrack,
+                        fetchedTracks = result.queue.filterNot { it.id == request.seedTrack.id },
+                        requestIsCurrent = true,
+                    )
+                }
+                val update = queueUndo?.continueTransaction(seedUndoId, refill) ?: refill()
+                queueUndo?.record(upcomingCapture, NaviampQueueUndoKind.ReplacedUpcoming, update.queue)
+                if (update.changed || effects.downloadedOnlyQueue) {
+                    effects.applyProviderQueue(update.queue, update.clearPreparedNext)
                     publishNowPlaying()
                 }
-                rememberRecentRadio(result.recentRadioStream, result.queue)
+                rememberRecentRadio(result.recentRadioStream?.copy(
+                    generationOptions = app.naviamp.domain.radio.RecentRadioGenerationOptions(
+                        minimumTracks = radioSettings.radioMinimumTracks,
+                        tuning = radioSettings.radioTuning,
+                        sonicSimilarity = radioSettings.radioSimilarityMethod() == app.naviamp.domain.radio.RadioSimilarityMethod.SonicSimilarity,
+                    ).normalized(),
+                ), result.queue, sourceId)
                 onStarted()
-                publish("Playing ${request.label}.")
+                recordRadioDiagnostics(diagnostics?.takeUnless { it.outcome == app.naviamp.domain.radio.RadioBuildOutcome.Empty })
+                return true
             }
             is SeededRadioBuildResult.Failed -> {
                 if (result.error is CancellationException) throw result.error
-                if (sourceId == activeSourceId() && providerSource.isCurrent(provider)) {
-                    publish("Playing ${request.label}; the rest of the queue could not be built.")
+                if (sourceId == activeSourceId() && providerSource.isCurrent(provider) && currentRadioSettings() &&
+                    playback.state.value.currentTrack?.id == request.seedTrack.id &&
+                    (!retainCurrent || playback.state.value.queue === currentPlayback.queue)) {
+                    recordRadioDiagnostics(diagnostics ?: app.naviamp.domain.radio.RadioBuildDiagnostics(
+                        app.naviamp.domain.radio.RadioBuildOutcome.Failed,
+                    ))
                 }
             }
         }
+        return false
     }
 
-    private fun radioTuning() = stateStore.state.value.shell.playback.settings.radioTuning
+    private fun recordRadioDiagnostics(result: app.naviamp.domain.radio.RadioBuildDiagnostics?) {
+        stateStore.update { state ->
+            val diagnostics = result?.whileOffline(state.shell.connectionSettings.connection.offline)
+            state.copy(
+                shell = state.shell.copy(playback = state.shell.playback.copy(radioDiagnostics = diagnostics)),
+                overlays = state.overlays.copy(radioNotice = diagnostics),
+            )
+        }
+    }
 
-    private fun rememberRecentRadio(stream: RecentRadioStream?, tracks: List<Track>) {
+    private suspend fun rememberRecentRadio(stream: RecentRadioStream?, tracks: List<Track>, sourceId: String?) {
         if (stream == null) return
-        val updated = recentRadioStreams.remember(stream.withRadioCoverArtIds(tracks), tracks)
+        val updated = recentRadioStreams.remember(stream.withRadioCoverArtIds(tracks), tracks, sourceId)
+        publishRecentRadio(updated)
+    }
+
+    private fun publishRecentRadio(updated: List<RecentRadioStream>) {
         val provider = providerSource.current()
         stateStore.updateShell { shell ->
             val recentItems = updated.map { recent ->
@@ -557,6 +728,7 @@ class NaviampCoreMediaTransactions(
                     id = recent.id,
                     title = recent.label,
                     subtitle = recent.sessionSubtitle(),
+                    subtitleLabel = recent.sessionSubtitleLabel(),
                     coverArtUrl = coverArtUrls.firstOrNull(),
                     coverArtUrls = coverArtUrls,
                 )
@@ -579,13 +751,13 @@ class NaviampCoreMediaTransactions(
         }
     }
 
-    private suspend fun <T> mutate(unsupported: String, mutation: suspend () -> T?, apply: (T) -> Unit) {
+    private suspend fun <T> mutate(unsupported: NaviampStatusMessage, mutation: suspend () -> T?, apply: (T) -> Unit) {
         runCatching { mutation() }.onSuccess { if (it == null) publish(unsupported) else apply(it) }
-            .onFailure { publish(it.message ?: "Could not update favorite.") }
+            .onFailure { publish(NaviampStatusMessage.FavoriteFailed) }
     }
 
     private fun apply(update: app.naviamp.domain.playback.PlaybackQueueUpdate) {
-        publish(update.status)
+        update.outcome?.let { publish(it.statusMessage()) }
         if (update.tracksChanged) {
             effects.applyQueue(update.queue, clearPreparedNext = true)
             publishNowPlaying()
@@ -593,12 +765,25 @@ class NaviampCoreMediaTransactions(
     }
 
     private fun providerOrPublish() = providerSource.current().also {
-        if (it == null) publish("Connect to Navidrome to use this action.")
+        if (it == null) publish(NaviampStatusMessage.ConnectionRequired)
     }
 
-    fun publish(message: String) {
-        stateStore.update { it.copy(overlays = it.overlays.copy(status = message)) }
+    private fun connectionOffline(): Boolean = stateStore.connectionOffline()
+
+    /** Playlist changes are made on the server: while offline, say so instead of calling it. */
+    private fun playlistEditProviderOrPublish(): app.naviamp.domain.provider.MediaProvider? =
+        if (connectionOffline()) null.also { publish(NaviampStatusMessage.ConnectionRequired) } else providerOrPublish()
+
+    /** Radio and mixes are built by the server: while offline, say so instead of calling it. */
+    private fun radioProviderOrPublish(): app.naviamp.domain.provider.MediaProvider? {
+        if (connectionOffline()) {
+            recordRadioDiagnostics(app.naviamp.domain.radio.RadioBuildDiagnostics(app.naviamp.domain.radio.RadioBuildOutcome.Offline))
+            return null
+        }
+        return providerOrPublish()
     }
+
+    fun publish(message: NaviampStatusMessage) = stateStore.publishStatus(message)
 
     private fun updateAlbumFavoriteUi(id: String, active: Boolean) {
         fun List<SharedMediaItemUi>.updated() = map { if (it.id == id) it.copy(favoriteActive = active) else it }

@@ -1,30 +1,32 @@
 package app.naviamp.presentation
 
+import androidx.compose.runtime.State
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import app.naviamp.ui.NaviampLocaleEnvironment
-import app.naviamp.ui.createNaviampLocaleEffect
 import app.naviamp.ui.NaviampApplicationUpdateChecker
 import app.naviamp.ui.NaviampApplicationSurface
 import app.naviamp.ui.LocalNaviampApplicationSurface
 import app.naviamp.ui.NaviampBusyDialog
+import app.naviamp.ui.resolve
 import app.naviamp.ui.NaviampCastOutputUi
 import app.naviamp.ui.defaultNaviampApplicationUpdateChecker
 import app.naviamp.ui.NaviampDiagnosticsUi
 import app.naviamp.ui.NaviampSharedAppShell
 import app.naviamp.ui.NaviampStatsForNerdsDialog
 import app.naviamp.ui.NaviampTelevisionAppShell
+import app.naviamp.ui.SharedRoute
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import app.naviamp.app.NaviampPlaybackOutputSelection
 import app.naviamp.app.NaviampRemoteOutputKind
 import app.naviamp.app.NaviampRemoteOutputPhase
@@ -63,6 +65,7 @@ fun rememberNaviampCore(
     services: NaviampCoreServices,
     initialState: NaviampCoreInitialState = NaviampCoreInitialState(),
     actionAvailability: NaviampCoreActionAvailability = NaviampCoreActionAvailability(),
+    lifecycle: NaviampCoreLifecycleController? = null,
     onAsyncFailure: (NaviampCoreCommand, Throwable) -> Unit = { command, cause ->
         throw IllegalStateException("Core command failed: $command", cause)
     },
@@ -77,8 +80,9 @@ fun rememberNaviampCore(
             onAsyncFailure = onAsyncFailure,
         )
     }
-    DisposableEffect(core) {
-        onDispose(core::close)
+    DisposableEffect(core, lifecycle) {
+        val detach = lifecycle?.attach(core::shutdown)
+        onDispose { detach?.invoke(); core.close() }
     }
     return core
 }
@@ -89,16 +93,24 @@ fun NaviampCoreApp(
     core: NaviampCore,
     modifier: Modifier = Modifier,
     applicationSurface: NaviampApplicationSurface = NaviampApplicationSurface.Standard,
+    windowController: app.naviamp.ui.NaviampWindowController? = null,
     screenAwakeEffect: app.naviamp.app.NaviampScreenAwakeEffect? = null,
     visualizerBandsProvider: () -> List<Float> = {
         core.state.value.shell.nowPlaying?.visualizerFrame?.bands.orEmpty()
     },
     applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
-    statsForNerdsPresenter: @Composable (NaviampDiagnosticsUi, () -> Unit) -> Unit = { diagnostics, close ->
-        NaviampStatsForNerdsDialog(diagnostics, close)
+    /** The host's camera scanner for Connect QR codes (#715); null where there is no camera. */
+    qrScanner: app.naviamp.ui.NaviampQrScanner? = null,
+    statsForNerdsPresenter: @Composable (State<NaviampDiagnosticsUi>, () -> Unit) -> Unit = { diagnostics, close ->
+        NaviampStatsForNerdsDialog(diagnostics.value, close)
     },
 ) {
     val state by core.state.collectAsState()
+    NaviampDiscoveryAcquisitionRefresh(core, state)
+    NaviampCoreSettingsStorageRefresh(
+        core = core,
+        visible = state.shell.shellChrome.selectedRoute == SharedRoute.Settings,
+    )
     val playbackOutput by core.playbackOutputs.state.collectAsState()
     val selectedCast = (playbackOutput as? NaviampPlaybackOutputSelection.Remote)
         ?.takeIf { it.target.kind == NaviampRemoteOutputKind.Cast }
@@ -109,56 +121,101 @@ fun NaviampCoreApp(
         playbackActive = selectedCast?.playbackAuthorityActive == true,
         unavailable = selectedCast?.phase == NaviampRemoteOutputPhase.Unavailable,
     )
-    var diagnosticsRefreshTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(core, state.shell.connectionSettings.currentSourceId) {
         if (state.shell.connectionSettings.currentSourceId != null) {
             core.maintainProviderSession()
         }
     }
-    NaviampLocaleEnvironment(state.shell.general.interfaceSettings.language, remember { createNaviampLocaleEffect() }) {
+    NaviampLocaleEnvironment {
         NaviampScreenAwakeEnvironment(screenAwakeEffect, state.shell.general.interfaceSettings.keepScreenAwake) {
-            CompositionLocalProvider(LocalNaviampApplicationSurface provides applicationSurface) {
-                when (applicationSurface) {
-                    NaviampApplicationSurface.Standard -> NaviampSharedAppShell(
-                        modifier = modifier,
-                        uiState = state.shell,
-                        settingsSync = state.settingsSync,
-                        playbackProgress = core.playbackProgress,
-                        visualizerBandsProvider = visualizerBandsProvider,
-                        actions = core.actions.shell,
-                        syncActions = core.actions.settingsSync,
-                        applicationUpdateChecker = applicationUpdateChecker,
-                        castOutput = castOutput,
-                        onCastPicker = core::showCastPicker,
-                        onCastSelectLocal = core::selectLocalPlayback,
-                    )
-                    NaviampApplicationSurface.Television -> NaviampTelevisionAppShell(
-                        modifier = modifier,
-                        uiState = state.shell,
-                        settingsSync = state.settingsSync,
-                        playbackProgress = core.playbackProgress,
-                        visualizerBandsProvider = visualizerBandsProvider,
-                        actions = core.actions.shell,
-                        syncActions = core.actions.settingsSync,
-                    )
-                }
-                state.overlays.busyMessage?.let { message ->
-                    NaviampBusyDialog(message)
-                }
-                if (state.overlays.statsForNerdsVisible) {
-                    LaunchedEffect(core) {
-                        while (true) {
-                            delay(1_000)
-                            diagnosticsRefreshTick += 1
-                        }
+            val noticeAnchor = remember { app.naviamp.ui.NaviampNowPlayingNoticeAnchor() }
+            CompositionLocalProvider(
+                LocalNaviampApplicationSurface provides applicationSurface,
+                app.naviamp.ui.LocalNaviampNowPlayingNoticeAnchor provides noticeAnchor,
+                app.naviamp.ui.LocalNaviampQrScanner provides qrScanner,
+            ) {
+              Box(Modifier.fillMaxSize()) {
+                app.naviamp.ui.NaviampWindowEnvironment(
+                    controller = windowController,
+                    platform = state.shell.capabilities.desktopShortcutPlatform,
+                    overlayVisible = state.overlays.busyMessage != null || state.overlays.statsForNerdsVisible ||
+                        state.overlays.debugReport != null,
+                ) {
+                    when (applicationSurface) {
+                        NaviampApplicationSurface.Standard -> NaviampSharedAppShell(
+                            modifier = modifier,
+                            uiState = state.shell,
+                            settingsSync = state.settingsSync,
+                            playbackProgress = core.presentedPlaybackProgress,
+                            visualizerBandsProvider = visualizerBandsProvider,
+                            actions = core.actions.shell,
+                            syncActions = core.actions.settingsSync,
+                            applicationUpdateChecker = applicationUpdateChecker,
+                            castOutput = castOutput,
+                            onCastPicker = core::showCastPicker,
+                            onCastSelectLocal = core::selectLocalPlayback,
+                        )
+                        NaviampApplicationSurface.Television -> NaviampTelevisionAppShell(
+                            modifier = modifier,
+                            uiState = state.shell,
+                            settingsSync = state.settingsSync,
+                            playbackProgress = core.presentedPlaybackProgress,
+                            visualizerBandsProvider = visualizerBandsProvider,
+                            actions = core.actions.shell,
+                            syncActions = core.actions.settingsSync,
+                        )
                     }
-                    statsForNerdsPresenter(
-                        diagnosticsRefreshTick.let { core.statsForNerdsDiagnostics() },
-                        { core.dispatch(NaviampCoreCommand.Settings.CloseStats) },
-                    )
                 }
+                app.naviamp.ui.NaviampTypographyScope(state.shell.general.interfaceSettings) {
+                    state.overlays.busyMessage?.let { message ->
+                        NaviampBusyDialog(message.resolve())
+                    }
+                    NaviampCoreBottomNotices(
+                        overlays = state.overlays,
+                        nowPlayingOpen = state.shell.shellChrome.nowPlayingOpen,
+                        nowPlayingControlsTop = noticeAnchor.controlsTop,
+                        dispatch = { core.dispatch(it) },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                    val outputPicker by core.outputPickerState.collectAsState()
+                    if (outputPicker.visible) app.naviamp.ui.NaviampPlaybackOutputPickerDialog(
+                        outputPicker, core.outputPicker.actions,
+                        interfaceSettings = state.shell.general.interfaceSettings,
+                    )
+                    if (state.overlays.statsForNerdsVisible) {
+                        NaviampCoreDiagnosticsPresentation(core, statsForNerdsPresenter)
+                    }
+                    state.overlays.debugReport?.let { report ->
+                        app.naviamp.ui.NaviampDebugReportContent(
+                            app.naviamp.ui.NaviampColors.Dark, report,
+                            app.naviamp.ui.NaviampDebugReportActions(
+                                onClose = { core.dispatch(NaviampCoreCommand.Diagnostics.CloseReport) },
+                                onShare = { id -> core.dispatch(NaviampCoreCommand.Diagnostics.ShareReport(id)) },
+                            ),
+                        )
+                    }
+                }
+              }
             }
         }
+    }
+}
+
+/** Pass unread state so an independent presentation reads updates in its own surface. */
+@Composable
+internal fun NaviampCoreDiagnosticsPresentation(
+    core: NaviampCore,
+    presenter: @Composable (State<NaviampDiagnosticsUi>, () -> Unit) -> Unit,
+) {
+    val updates = remember(core) { naviampCoreDiagnosticsUpdates(core::statsForNerdsDiagnostics) }
+    val diagnostics = updates.collectAsState(remember(core) { core.statsForNerdsDiagnostics() })
+    presenter(diagnostics, remember(core) { { core.dispatch(NaviampCoreCommand.Settings.CloseStats) } })
+}
+
+@Composable
+internal fun NaviampCoreSettingsStorageRefresh(core: NaviampCore, visible: Boolean) {
+    LaunchedEffect(core, visible) {
+        if (visible) core.maintainSettingsStorage()
     }
 }
 
@@ -167,8 +224,8 @@ fun NaviampCoreApp(
 fun NaviampCoreHost(
     environment: NaviampCoreEnvironment,
     modifier: Modifier = Modifier,
-    statsForNerdsPresenter: @Composable (NaviampDiagnosticsUi, () -> Unit) -> Unit = { diagnostics, close ->
-        NaviampStatsForNerdsDialog(diagnostics, close)
+    statsForNerdsPresenter: @Composable (State<NaviampDiagnosticsUi>, () -> Unit) -> Unit = { diagnostics, close ->
+        NaviampStatsForNerdsDialog(diagnostics.value, close)
     },
 ) {
     val core = rememberNaviampCore(

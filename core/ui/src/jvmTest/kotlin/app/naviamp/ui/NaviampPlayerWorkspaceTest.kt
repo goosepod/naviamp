@@ -2,6 +2,7 @@ package app.naviamp.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -24,6 +25,37 @@ import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampPlayerWorkspaceTest {
+    @Test fun fullscreenControlRemainsAvailableOnceAcrossPlayerLayouts() = runDesktopComposeUiTest(1000, 740) {
+        val layout = mutableStateOf(WideNowPlayingLayout.Split)
+        val controller = NaviampWindowController({ true }, NaviampWindowSnapshot())
+        setContent {
+            NaviampWindowEnvironment(controller, app.naviamp.domain.settings.DesktopShortcutPlatform.Linux) {
+                NaviampPlayerWorkspace(true, layout.value, { layout.value = it }, player = { panelLayout ->
+                    NaviampNowPlayingPanel(
+                        nowPlaying = NowPlayingUi(id = "song", title = "Song", subtitle = "Artist", stateLabel = "Paused"),
+                        colors = NaviampColors(),
+                        actions = NaviampNowPlayingActions({}, {}, {}, {}, {}, {}, {}),
+                        panelLayout = panelLayout,
+                    )
+                }, browser = {
+                    Column(Modifier.fillMaxSize()) {
+                        Spacer(Modifier.weight(1f))
+                        SharedBottomNavigationBar(NaviampColors(), SharedRoute.Home, onRouteSelected = {})
+                    }
+                })
+            }
+        }
+        onAllNodesWithTag("window-fullscreen").assertCountEquals(1)
+        onNodeWithContentDescription("Enter fullscreen").assertIsDisplayed().performClick()
+        onNodeWithContentDescription("Exit fullscreen").performClick()
+        onNodeWithText("Full player").performClick()
+        onAllNodesWithTag("window-fullscreen").assertCountEquals(1)
+        onNodeWithContentDescription("Enter fullscreen").assertIsDisplayed().performClick()
+        onNodeWithContentDescription("Exit fullscreen").assertIsDisplayed().performClick()
+        onNodeWithText("Split view").performClick()
+        onAllNodesWithTag("window-fullscreen").assertCountEquals(1)
+    }
+
     @Test fun playlistContextUpdatesAndDisappearsInTheRenderedPlayer() = runDesktopComposeUiTest(420, 800) {
         val context = mutableStateOf<NowPlayingQueueContextUi?>(
             NowPlayingQueueContextUi(PlaybackProfileTargetType.Playlist, "Road Trip"),
@@ -442,7 +474,11 @@ class NaviampPlayerWorkspaceTest {
     }
 
     @Test fun equalizerLabelsFitMinimumWidth() = runDesktopComposeUiTest(258, 360) {
-        setContent { EqualizerCurvePanel(NaviampColors(), EqualizerSettings(), false) { _, _ -> } }
+        setContent {
+            MaterialTheme(typography = rememberNaviampTypography()) {
+                EqualizerCurvePanel(NaviampColors(), EqualizerSettings(), false) { _, _ -> }
+            }
+        }
         for (label in listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")) {
             val layouts = mutableListOf<TextLayoutResult>()
             onNodeWithText(label).assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

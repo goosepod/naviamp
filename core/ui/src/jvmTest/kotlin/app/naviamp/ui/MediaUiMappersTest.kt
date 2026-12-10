@@ -21,7 +21,11 @@ import app.naviamp.domain.cache.DownloadJobItemStatus
 import app.naviamp.domain.cache.DownloadJobStatus
 import app.naviamp.domain.home.HomeContent
 import app.naviamp.domain.home.HomeDate
+import app.naviamp.domain.navibeat.NavibeatMixStatus
 import app.naviamp.domain.navibeat.navibeatMixOrNull
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.now_playing_related_tab
+import app.naviamp.ui.generated.resources.now_playing_sonic_tab
 import app.naviamp.domain.media.RelatedTracksSource
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.RepeatMode
@@ -30,6 +34,7 @@ import app.naviamp.domain.settings.HomeSectionLayout
 import app.naviamp.domain.settings.HomeSectionPageLayout
 import app.naviamp.domain.settings.HomeSectionIds
 import app.naviamp.domain.settings.InterfaceSettings
+import app.naviamp.domain.settings.AlbumArtworkPreference
 import app.naviamp.domain.settings.NowPlayingAlbumYearPreference
 import app.naviamp.domain.settings.NowPlayingDisplaySettings
 import app.naviamp.domain.settings.HomeSectionPresentationSettings
@@ -137,7 +142,7 @@ class MediaUiMappersTest {
         assertEquals("🟠 Evening", mix.playlist.title)
         assertEquals("timeofday", mix.kind)
         assertEquals("Evening mix", mix.description)
-        assertEquals("Still learning you", mix.statusLabel)
+        assertEquals(NavibeatMixStatus.StillLearning.label(), mix.statusLabel)
         val section = HomeContent(
             date = HomeDate(2026, 220, 20),
             navibeatMixes = listOf(playlist.navibeatMixOrNull()!!),
@@ -199,7 +204,7 @@ class MediaUiMappersTest {
 
     @Test
     fun connectionSettingsCarryConnectionAndTlsCapabilities() {
-        val connection = NaviampShellConnectionUi(status = "Ready")
+        val connection = NaviampShellConnectionUi(status = app.naviamp.domain.source.NaviampConnectionStatus.Connecting)
         val ui = connection.toConnectionSettingsUi(
             capabilities = NaviampShellCapabilitiesUi(
                 connection = NaviampConnectionCapabilitiesUi(clientCertificates = true),
@@ -217,13 +222,13 @@ class MediaUiMappersTest {
         val withoutPicker = settingsSyncUi(
             directoryPath = "sync",
             autoExportEnabled = true,
-            status = "Ready",
+            status = NaviampSettingsSyncStatus.MissingLocation,
             capabilities = NaviampShellCapabilitiesUi(settingsImportExport = true),
         )
         val available = settingsSyncUi(
             directoryPath = "sync",
             autoExportEnabled = true,
-            status = "Ready",
+            status = NaviampSettingsSyncStatus.MissingLocation,
             capabilities = NaviampShellCapabilitiesUi(
                 settingsImportExport = true,
                 fileSelection = true,
@@ -234,7 +239,7 @@ class MediaUiMappersTest {
         assertTrue(available.available)
         assertEquals("sync", available.directoryPath)
         assertTrue(available.autoExportEnabled)
-        assertEquals("Ready", available.status)
+        assertEquals(NaviampSettingsSyncStatus.MissingLocation, available.status)
     }
 
     @Test
@@ -357,12 +362,13 @@ class MediaUiMappersTest {
         val ui = job.toDownloadJobUi()
 
         assertEquals("job-1", ui.id)
-        assertEquals("1 of 2", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Running, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertEquals(0.5f, ui.progress)
         assertTrue(ui.canCancel)
         assertFalse(ui.canRetry)
-        assertEquals("Downloading two", ui.activeItemLabel)
-        assertNull(ui.failedItemLabel)
+        assertEquals("two", ui.activeTrackTitle)
+        assertNull(ui.failedTrackTitle)
     }
 
     @Test
@@ -383,15 +389,17 @@ class MediaUiMappersTest {
 
         val ui = job.toDownloadJobUi()
 
-        assertEquals("Failed - 1 of 2 saved", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Failed, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertFalse(ui.canCancel)
         assertTrue(ui.canRetry)
-        assertEquals("two: Network unavailable", ui.failedItemLabel)
+        assertEquals("two" to "Network unavailable", ui.failedTrackTitle to ui.failureMessage)
     }
 
     @Test
     fun playlistUiCarriesTrackCountAndKeepDownloadedState() {
-        val playlist = Playlist("playlist", "Playlist", trackCount = 3, durationSeconds = 180)
+        val playlist = Playlist("playlist", "Playlist", trackCount = 3, durationSeconds = 180,
+            isSmart = true, canEdit = false, canManage = true)
 
         val item = playlist.toSharedMediaItemUi(
             coverArtUrl = { null },
@@ -401,6 +409,8 @@ class MediaUiMappersTest {
 
         assertEquals(3, item.trackCount)
         assertTrue(item.keepDownloadedActive)
+        assertFalse(item.canEditPlaylist)
+        assertTrue(item.canManagePlaylist)
         assertEquals("3 tracks", item.subtitle)
     }
 
@@ -534,6 +544,7 @@ class MediaUiMappersTest {
             listOf(false, true).forEach { showAlbum ->
                 val albumUi = albumDetails.toSharedAlbumDetailUi(
                     coverArtUrl = { "cover://$it" },
+                    heroCoverArtUrl = { "hero://$it" },
                     showAlbumInformation = showAlbum,
                 )
                 val artistUi = artistDetails.toSharedArtistDetailUi(
@@ -545,10 +556,10 @@ class MediaUiMappersTest {
                 assertEquals("artist-1", albumUi.artist?.id)
                 assertEquals("Artist", albumUi.artist?.title)
                 assertEquals(
-                    if (showAlbum) "https://images.test/album.jpg" else "cover://cover-1",
+                    "hero://cover-1",
                     albumUi.album.coverArtUrl,
                 )
-                assertEquals(if (showAlbum) "cover://cover-1" else null, albumUi.album.fallbackCoverArtUrl)
+                assertEquals(if (showAlbum) "https://images.test/album.jpg" else null, albumUi.album.fallbackCoverArtUrl)
                 assertEquals(if (showArtist) "Artist biography" else null, artistUi.biography)
                 assertEquals(
                     if (showArtist) "https://images.test/artist.jpg" else "cover://artist-1",
@@ -593,7 +604,7 @@ class MediaUiMappersTest {
             ui.albumSections.map { it.releaseSection },
         )
         assertEquals("2026", ui.albumSections.first().albums.single().meta)
-        assertEquals("2 albums, EPs, and singles", ui.localLibraryLabel)
+        assertEquals(2, ui.albums.size)
         assertEquals("", ui.sourceContextLabel)
     }
 
@@ -840,7 +851,7 @@ class MediaUiMappersTest {
         assertEquals(true, sections.hasPrevious)
         assertEquals(true, sections.hasNext)
         assertEquals(false, sections.shuffleEnabled)
-        assertEquals("RELATED", sections.relatedLabels.tabLabel)
+        assertEquals(naviampLabel(Res.string.now_playing_related_tab), sections.relatedLabels.tabLabel)
     }
 
     @Test
@@ -864,8 +875,8 @@ class MediaUiMappersTest {
         assertEquals(true, sections.hasPrevious)
         assertEquals(true, sections.hasNext)
         assertEquals(false, sections.shuffleEnabled)
-        assertEquals("SONIC", sections.relatedLabels.tabLabel)
-        assertEquals("92% match", sections.related.single().meta)
+        assertEquals(naviampLabel(Res.string.now_playing_sonic_tab), sections.relatedLabels.tabLabel)
+        assertEquals(92, sections.related.single().matchPercent)
     }
 
     @Test
@@ -938,7 +949,7 @@ class MediaUiMappersTest {
             repeatMode = RepeatMode.Queue,
         )
 
-        assertEquals("RELATED", sections.relatedLabels.tabLabel)
+        assertEquals(naviampLabel(Res.string.now_playing_related_tab), sections.relatedLabels.tabLabel)
         assertEquals("", sections.related.single().meta)
     }
 
@@ -987,6 +998,30 @@ class MediaUiMappersTest {
     }
 
     @Test
+    fun perAlbumArtworkChoiceOverridesGlobalAndFallsBackWhenArtworkIsMissing() {
+        val playing = NowPlayingUi(
+            albumId = "edition-1",
+            title = "Song",
+            subtitle = "Artist",
+            stateLabel = "Playing",
+            trackCoverArtUrl = "cover://track",
+            albumCoverArtUrl = "cover://album",
+        )
+        assertEquals("cover://track", playing.withDisplaySettings(
+            NowPlayingDisplaySettings(showTrackCover = false), AlbumArtworkPreference.Track,
+        ).coverArtUrl)
+        assertEquals("cover://album", playing.withDisplaySettings(
+            NowPlayingDisplaySettings(showTrackCover = true), AlbumArtworkPreference.Album,
+        ).coverArtUrl)
+        assertEquals("cover://track", playing.copy(albumCoverArtUrl = null).withDisplaySettings(
+            NowPlayingDisplaySettings(), AlbumArtworkPreference.Album,
+        ).coverArtUrl)
+        assertEquals("cover://album", playing.copy(trackCoverArtUrl = null).withDisplaySettings(
+            NowPlayingDisplaySettings(), AlbumArtworkPreference.Track,
+        ).coverArtUrl)
+    }
+
+    @Test
     fun nowPlayingEditionYearPrefersTheQueuedTrackOverAlbumSidecarData() {
         val ui = Track(
             id = TrackId("groove"),
@@ -1000,7 +1035,7 @@ class MediaUiMappersTest {
             replayGain = null,
         ).toNowPlayingUi(
             NowPlayingTrackUiConfig(
-                stateLabel = "Paused",
+                playbackState = app.naviamp.domain.playback.PlaybackState.Paused,
                 coverArtUrl = "cover://track",
                 albumCoverArtUrl = "cover://album",
                 albumReleaseYear = 1990,

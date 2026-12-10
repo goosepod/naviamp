@@ -1,5 +1,8 @@
 package app.naviamp.provider.navidrome
 
+import app.naviamp.domain.provider.isDiscoveryPreview
+import app.naviamp.domain.provider.DiscoveryPreviewTrackPrefix
+
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumDetails
 import app.naviamp.domain.AlbumExplicitStatus
@@ -30,15 +33,20 @@ import app.naviamp.domain.TrackId
 import app.naviamp.domain.provider.AlbumListType
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.ConnectionValidation
+import app.naviamp.domain.provider.OfflineSaveEndpoint
+import app.naviamp.domain.provider.offlineSaveEndpoint
+import app.naviamp.domain.provider.withAccountMediaRoles
 import app.naviamp.domain.provider.CoverArtSize
 import app.naviamp.domain.provider.LibraryScanStatus
 import app.naviamp.domain.provider.MediaPage
 import app.naviamp.domain.provider.MediaPageRequest
+import app.naviamp.domain.provider.toMediaPage
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.ProviderCapabilities
+import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.effectiveStreamingQuality
 import app.naviamp.domain.provider.ProviderApiCallDiagnostic
 import app.naviamp.domain.provider.SonicSimilarTrack
@@ -63,6 +71,10 @@ import app.naviamp.domain.smartplaylist.SmartPlaylistValue
 import app.naviamp.domain.source.normalizedMusicFolderIds
 import app.naviamp.domain.source.ConnectionPasswordRequiredStatus
 import app.naviamp.domain.source.SubsonicAuthApiKey
+import app.naviamp.domain.radio.SimilarityAdminDiagnostics
+import app.naviamp.domain.radio.SimilarityAdminStatus
+import app.naviamp.domain.radio.SimilarityPluginInfo
+import app.naviamp.domain.radio.isSimilarityTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -95,13 +107,35 @@ private data class NavidromeArtistCatalog(
 @OptIn(ExperimentalAtomicApi::class)
 class NavidromeProvider(
     private val connection: NavidromeConnection,
-    private val httpClient: NavidromeHttpClient = createDefaultNavidromeHttpClient(connection.tlsSettings),
+    httpClient: NavidromeHttpClient = createDefaultNavidromeHttpClient(connection.tlsSettings),
 ) : MediaProvider,
     ArtistPopularTracksClient,
     SimilarArtistsClient {
+    private val httpClient: NavidromeHttpClient = (httpClient as? KtorNavidromeHttpClient)
+        ?.withConnectionHeaderNames(connection.customHeaders.mapNotNull { header ->
+            header.normalized()?.takeIf { !it.value.isNullOrBlank() }?.name
+        }.toSet()) ?: httpClient
     private val profile = subsonicProviderProfile(connection.providerId)
+    private val aurralDiscovery =
+        if (profile.providerId == app.naviamp.domain.provider.ProviderIdAurral) {
+            app.naviamp.provider.aurral.AurralDiscoveryClient(connection, this.httpClient,
+                resolveLibraryArtist = { identityKey, mbid ->
+                    val candidateId = "artist:${identityKey.urlEncode().replace("%3A", ":", ignoreCase = true)}"
+                    val raw = get("getArtist.view", mapOf("id" to candidateId)).subsonicResponse()["artist"] as? JsonObject
+                    raw?.takeIf { it.stringValue("musicBrainzId").equals(mbid, ignoreCase = true) }?.toArtist()
+                }, resolveLibraryAlbum = { identityKey, mbid ->
+                    val candidateId = "album:${identityKey.urlEncode().replace("%3A", ":", ignoreCase = true)}"
+                    val raw = get("getAlbum.view", mapOf("id" to candidateId)).subsonicResponse()["album"] as? JsonObject
+                    raw?.takeIf { it.stringValue("id") == candidateId && it.stringValue("musicBrainzId").equals(mbid, ignoreCase = true) &&
+                        (it["song"] as? JsonArray)?.isNotEmpty() == true }?.toAlbum()
+                })
+        } else null
+    override val discovery: app.naviamp.domain.provider.ProviderDiscovery? get() = aurralDiscovery
     override val id: ProviderId = ProviderId(profile.providerId)
     override val displayName: String = profile.displayName
+    override val supportsPlaybackByteTransport: Boolean = true
+    override val requiresAuthenticatedPlaybackTransport: Boolean
+        get() = connection.tlsSettings != NavidromeTlsSettings() || customHeaders.isNotEmpty()
     override val source: String = NavidromeAgentMetadataSource
     override val selectedMusicFolderIds: List<String> =
         normalizedMusicFolderIds(connection.selectedMusicFolderIds)
@@ -113,6 +147,7 @@ class NavidromeProvider(
                 append(selectedMusicFolderIds.joinToString(","))
             }
         }
+    override val discoveryAccountScope: String = "${id.value}:${connection.normalizedBaseUrl}:${connection.username}"
     private val customHeaders: Map<String, String> =
         connection.customHeaders
             .mapNotNull { header ->
@@ -127,6 +162,7 @@ class NavidromeProvider(
         connection.copy(nativeToken = nativeToken)
     private val baseCapabilities: ProviderCapabilities =
         ProviderCapabilities(
+            supportsSimilarityDiagnostics = profile.generatedRadio,
             supportsStreamingTranscode = profile.streamingTranscode,
             supportsDownloadTranscode = profile.downloadTranscode,
             supportsArtistRadio = profile.generatedRadio,
@@ -157,6 +193,8 @@ class NavidromeProvider(
         }
     private var supportsSongLyrics: Boolean? = null
     private var supportsFormPost: Boolean = false
+    /** Navidrome-specific response rules apply to a Navidrome server, whichever profile connected it. */
+    private var isNavidromeServer: Boolean = profile.providerId == ProviderIdNavidrome
     private var supportsTopSongsByArtistId: Boolean = false
     private var supportsEnhancedSongLyrics: Boolean = false
     private var supportsPlaybackReport: Boolean = false
@@ -182,6 +220,9 @@ class NavidromeProvider(
     override suspend fun validateConnection(): ConnectionValidation {
         val response = get("ping.view")
         val root = response.subsonicResponse()
+        root.stringValue("type")?.takeIf(String::isNotBlank)?.let { type ->
+            isNavidromeServer = type.equals("navidrome", ignoreCase = true)
+        }
         bulkMetadataEnumeration = profile.nativeAuthentication || root.booleanValue("openSubsonic") == true
         val extensions = openSubsonicExtensionVersions()
         val extensionVersions = extensions.versions
@@ -220,7 +261,10 @@ class NavidromeProvider(
             try {
                 val user = get("getUser.view", mapOf("username" to connection.username))
                     .subsonicResponse()["user"] as? JsonObject
-                capabilities = capabilities.copy(supportsDownloads = user?.booleanValue("downloadRole") ?: true)
+                capabilities = capabilities.withAccountMediaRoles(
+                    downloadRole = user?.booleanValue("downloadRole"),
+                    streamRole = user?.booleanValue("streamRole"),
+                )
                 authenticatedUsername = user?.stringValue("username")?.takeIf { it.isNotBlank() } ?: connection.username
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Optional account metadata must not prevent a connection. */ }
@@ -251,6 +295,9 @@ class NavidromeProvider(
             folderCount = scanStatus.intValue("folderCount"),
         )
     }
+
+    override suspend fun libraries(): List<app.naviamp.domain.provider.MediaLibrary> =
+        musicFolders().map { app.naviamp.domain.provider.MediaLibrary(it.id, it.name) }
 
     suspend fun musicFolders(): List<NavidromeMusicFolder> {
         val response = get("getMusicFolders.view")
@@ -337,10 +384,21 @@ class NavidromeProvider(
             ?: throw NavidromeException("Album was not found.")
         val songs = album["song"] as? JsonArray ?: JsonArray(emptyList())
         val mappedAlbum = album.toAlbum()
+        val discs = (album["discTitles"] as? JsonArray).orEmpty()
+            .mapNotNull { value ->
+                val disc = value as? JsonObject ?: return@mapNotNull null
+                val number = disc.intValue("disc")?.takeIf { it > 0 } ?: return@mapNotNull null
+                number to disc
+            }.toMap()
         return AlbumDetails(
             album = mappedAlbum,
             tracks = songs.mapNotNull { song ->
                 (song as? JsonObject)?.toTrack()?.let { track ->
+                    val disc = discs[track.discNumber]
+                    val track = track.copy(
+                        discTitle = disc?.stringValue("title")?.trim()?.takeIf(String::isNotEmpty) ?: track.discTitle,
+                        discCoverArtId = disc?.stringValue("coverArt")?.trim()?.takeIf(String::isNotEmpty),
+                    )
                     if (track.originalReleaseYear != null) {
                         track
                     } else {
@@ -360,8 +418,14 @@ class NavidromeProvider(
         )
     }
 
+    override suspend fun albumTracksPage(albumId: AlbumId, request: MediaPageRequest): MediaPage<Track> =
+        request.toMediaPage(album(albumId).tracks.drop(request.offset).take(request.limit))
+
     override suspend fun artist(artistId: ArtistId): ArtistDetails =
         loadArtistCatalog(artistId).primary
+
+    override suspend fun artistAlbumsPage(artistId: ArtistId, request: MediaPageRequest): MediaPage<Album> =
+        request.toMediaPage(artist(artistId).albums.drop(request.offset).take(request.limit))
 
     override suspend fun artistDiscography(artistId: ArtistId): ArtistDiscography {
         val catalog = loadArtistCatalog(artistId)
@@ -458,11 +522,25 @@ class NavidromeProvider(
             .also { libraryArtistsCache = it }
     }
 
+    /**
+     * Navidrome answers "not found" (70) with this exact message instead of an empty index when a
+     * library has no album artists yet, for example on a new server or during the first scan. A
+     * missing or inaccessible library uses a different message and must still fail.
+     */
+    private fun NavidromeException.isNavidromeEmptyArtistIndex(): Boolean =
+        isNavidromeServer && subsonicErrorCode == 70 &&
+            message?.trim()?.equals(NavidromeEmptyArtistIndexMessage, ignoreCase = true) == true
+
     private suspend fun artistsForMusicFolder(musicFolderId: String?): List<Artist> {
-        val response = get(
-            endpoint = "getArtists.view",
-            params = musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty(),
-        )
+        val response = try {
+            get(
+                endpoint = "getArtists.view",
+                params = musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty(),
+            )
+        } catch (error: NavidromeException) {
+            if (error.isNavidromeEmptyArtistIndex()) return emptyList()
+            throw error
+        }
         val artistsRoot = response.subsonicResponse()["artists"]?.jsonObject
             ?: return emptyList()
         val indexes = artistsRoot.arrayValue("index")
@@ -530,8 +608,16 @@ class NavidromeProvider(
     override suspend fun track(trackId: TrackId): Track? = song(trackId)
 
     override suspend fun libraryTracksPage(request: MediaPageRequest): MediaPage<Track>? =
-        if (!bulkMetadataEnumeration) null else pageAcrossSelectedMusicFolders(request, { it: Track -> it.id.value }) { folder, limit, offset ->
+        if (!bulkMetadataEnumeration) null else nativeAlphabeticalPage(
+            kind = AlphabeticalLibraryKind.Tracks,
+            request = request,
+            mapper = { it.toNativeTrack() },
+        ) ?: pageAcrossSelectedMusicFolders(request, { it: Track -> it.id.value }) { folder, limit, offset ->
             searchForMusicFolder(query = "", songCount = limit, songOffset = offset, musicFolderId = folder).tracks
+                .map { track ->
+                    if (track.musicFolderId == null && folder != null) track.copy(musicFolderId = folder)
+                    else track
+                }
         }
 
     override suspend fun tracksPage(request: MediaPageRequest): MediaPage<Track> =
@@ -911,6 +997,9 @@ class NavidromeProvider(
         return playlistsForMusicFolder(limit, musicFolderId = null)
     }
 
+    override suspend fun playlistOwnedByCurrentUser(playlist: Playlist): Boolean? =
+        playlist.owner?.takeIf { it.isNotBlank() }?.let { it == authenticatedUsername }
+
     private suspend fun playlistsForMusicFolder(limit: Int, musicFolderId: String?): List<Playlist> {
         val response = get(
             endpoint = "getPlaylists.view",
@@ -923,10 +1012,21 @@ class NavidromeProvider(
         val smartPlaylistIds = if (nativeToken.isNullOrBlank()) emptySet() else smartPlaylistIds()
 
         return playlists
-            .mapNotNull { playlist ->
-                (playlist as? JsonObject)?.toPlaylist(forceSmart = smartPlaylistIds.contains(playlist.stringValue("id")))
-            }
             .take(limit)
+            .mapNotNull { element ->
+                val playlist = element as? JsonObject ?: return@mapNotNull null
+                val id = playlist.stringValue("id") ?: return@mapNotNull null
+                val forceSmart = id in smartPlaylistIds || playlist.isSmartPlaylistObject() ||
+                    (playlist.booleanValue("readonly") == true &&
+                        playlist.intValue("songCount") == 0 &&
+                        playlist.stringValue("owner")?.let { it == authenticatedUsername } != false &&
+                        !nativeToken.isNullOrBlank() &&
+                        runCatching {
+                            getNativeJson("playlist/${id.urlEncode()}")
+                                .toNativeDataObject().isSmartPlaylistObject()
+                        }.getOrDefault(false))
+                playlist.toPlaylist(forceSmart = forceSmart)
+            }
     }
 
     override suspend fun playlistTracks(playlistId: String): List<Track> {
@@ -941,6 +1041,27 @@ class NavidromeProvider(
     override suspend fun favoriteArtists(limit: Int): List<Artist> =
         starredSnapshot().flatMap { it.arrayValue("artist") }
             .mapNotNull { (it as? JsonObject)?.toArtist() }.distinctBy { it.id }.take(limit)
+
+    override suspend fun favoriteTracksPage(request: MediaPageRequest): MediaPage<Track> =
+        request.toMediaPage(
+            starredSnapshot().flatMap { it.arrayValue("song") }
+                .mapNotNull { (it as? JsonObject)?.toTrack() }.distinctBy { it.id }
+                .drop(request.offset).take(request.limit),
+        )
+
+    override suspend fun favoriteArtistsPage(request: MediaPageRequest): MediaPage<Artist> =
+        request.toMediaPage(
+            starredSnapshot().flatMap { it.arrayValue("artist") }
+                .mapNotNull { (it as? JsonObject)?.toArtist() }.distinctBy { it.id }
+                .drop(request.offset).take(request.limit),
+        )
+
+    override suspend fun favoriteAlbumsPage(request: MediaPageRequest): MediaPage<Album> =
+        request.toMediaPage(
+            starredSnapshot().flatMap { it.arrayValue("album") }
+                .mapNotNull { (it as? JsonObject)?.toAlbum() }.distinctBy { it.id }
+                .drop(request.offset).take(request.limit),
+        )
     private suspend fun playlistTracksForMusicFolder(playlistId: String, musicFolderId: String?): List<Track> {
         val response = get(
             endpoint = "getPlaylist.view",
@@ -992,7 +1113,10 @@ class NavidromeProvider(
             endpoint = "playlist",
             body = json.encodeToString(JsonObject.serializer(), body),
         )
-        return response.toNativeDataObject().toPlaylist(forceSmart = true)
+        val created = response.toNativeDataObject()
+        return created.toPlaylist(forceSmart = true).copy(
+            name = created.stringValue("name")?.takeIf(String::isNotBlank) ?: definition.name,
+        )
     }
 
     override suspend fun updateSmartPlaylist(playlistId: String, definition: SmartPlaylistDefinition) {
@@ -1002,6 +1126,23 @@ class NavidromeProvider(
             endpoint = "playlist/${playlistId.urlEncode()}",
             body = json.encodeToString(JsonObject.serializer(), body),
         )
+    }
+
+    override suspend fun inspectSmartPlaylist(playlistId: String): app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult {
+        requireNativeSmartPlaylists()
+        val original = try {
+            getNativeJson("playlist/${playlistId.urlEncode()}").toNativeDataObject()
+        } catch (error: NavidromeHttpException) {
+            return when (error.statusCode) {
+                403 -> app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult.Unavailable(
+                    app.naviamp.domain.smartplaylist.SmartPlaylistDefinitionUnavailable.PermissionDenied)
+                404 -> app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult.Unavailable(
+                    app.naviamp.domain.smartplaylist.SmartPlaylistDefinitionUnavailable.NotFound)
+                else -> throw error
+            }
+        }
+        return app.naviamp.domain.smartplaylist.inspectSmartPlaylistObject(original,
+            mapDefinition = { it.withoutLibraryScopeForEditing() })
     }
 
     override suspend fun smartPlaylistDefinition(playlistId: String): SmartPlaylistDefinition {
@@ -1256,7 +1397,7 @@ class NavidromeProvider(
             params = listOf("id" to station.id) + internetRadioParams(
                 name = trimmedName,
                 streamUrl = trimmedStreamUrl,
-                homePageUrl = station.homePageUrl,
+                homePageUrl = station.homePageUrl.orEmpty(),
             ),
         )
     }
@@ -1268,37 +1409,127 @@ class NavidromeProvider(
         )
     }
 
-    override suspend fun artistRadio(artistId: ArtistId, count: Int): List<Track> =
-        similarSongs(
-            endpoint = "getSimilarSongs2.view",
-            responseKey = "similarSongs2",
-            id = artistId.value,
-            count = count,
-        ).ifEmpty {
-            artistRadioFallback(artistId, count)
-        }
+    override suspend fun artistRadio(artistId: ArtistId, count: Int): List<Track> {
+        val similar = similarSongs("getSimilarSongs2.view", "similarSongs2", artistId.value, count)
+        if (profile.providerId != app.naviamp.domain.provider.ProviderIdAurral)
+            return similar.ifEmpty { artistRadioFallback(artistId, count) }
+        val seed = knownTracks.load().values.firstOrNull { it.artistId == artistId }
+            ?: artistRadioFallback(artistId, 1).firstOrNull()
+        return seed?.let { aurralLibraryRadioFallback(it.id, count, similar) }.orEmpty()
+    }
 
-    override suspend fun albumRadio(albumId: AlbumId, count: Int): List<Track> =
-        similarSongs(
-            endpoint = "getSimilarSongs.view",
-            responseKey = "similarSongs",
-            id = albumId.value,
-            count = count,
-        ).ifEmpty {
-            albumRadioFallback(albumId, count)
-        }
+    override suspend fun albumRadio(albumId: AlbumId, count: Int): List<Track> {
+        val similar = similarSongs("getSimilarSongs.view", "similarSongs", albumId.value, count)
+        if (profile.providerId != app.naviamp.domain.provider.ProviderIdAurral)
+            return similar.ifEmpty { albumRadioFallback(albumId, count) }
+        val seed = knownTracks.load().values.firstOrNull { it.albumId == albumId }
+            ?: albumRadioFallback(albumId, 1).firstOrNull()
+        return seed?.let { aurralLibraryRadioFallback(it.id, count, similar) }.orEmpty()
+    }
 
-    override suspend fun trackRadio(trackId: TrackId, count: Int): List<Track> =
-        similarSongs(
-            endpoint = "getSimilarSongs.view",
-            responseKey = "similarSongs",
-            id = trackId.value,
-            count = count,
-        )
+    override suspend fun instantMixTracks(trackId: TrackId, count: Int): List<Track> =
+        if (profile.providerId == app.naviamp.domain.provider.ProviderIdAurral) trackRadio(trackId, count)
+        else similarSongs("getSimilarSongs.view", "similarSongs", trackId.value, count)
             .filterNot { it.id == trackId }
-            .ifEmpty {
-                trackRadioFallback(trackId, count)
+
+    override suspend fun trackRadio(trackId: TrackId, count: Int): List<Track> {
+        val similar = similarSongs("getSimilarSongs.view", "similarSongs", trackId.value, count)
+            .filterNot { it.id == trackId }
+        return if (profile.providerId == app.naviamp.domain.provider.ProviderIdAurral)
+            aurralLibraryRadioFallback(trackId, count, similar)
+        else similar.ifEmpty { trackRadioFallback(trackId, count) }
+    }
+
+    override suspend fun similarityAdminDiagnostics(): SimilarityAdminDiagnostics {
+        if (!profile.nativeAuthentication) return SimilarityAdminDiagnostics(SimilarityAdminStatus.Unavailable)
+        if (nativeToken.isNullOrBlank()) return SimilarityAdminDiagnostics(SimilarityAdminStatus.NativeLoginRequired)
+        var details = SimilarityAdminDiagnostics(SimilarityAdminStatus.Available)
+        try {
+            val config = try {
+                json.parseToJsonElement(nativeHttpResponse("config/").body).jsonObject["config"] as? JsonObject
+                    ?: throw NavidromeException("Invalid admin configuration response")
+            } catch (failure: NavidromeHttpException) {
+                if (failure.statusCode != 404) throw failure
+                null // Older servers may expose plugin inventory without configuration inspection.
             }
+            details = details.copy(
+                pluginsEnabled = (config?.get("Plugins") as? JsonObject)?.get("Enabled")?.jsonPrimitive?.booleanOrNull,
+                externalServicesEnabled = config?.get("EnableExternalServices")?.jsonPrimitive?.booleanOrNull,
+                agents = config?.get("Agents")?.let { value ->
+                    when (value) {
+                        is JsonArray -> value.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        else -> value.jsonPrimitive.contentOrNull?.split(',')
+                    }?.map { it.trim() }?.filter { it.isNotEmpty() }
+                },
+            )
+            if (details.pluginsEnabled == false) return details
+            val inventory = json.parseToJsonElement(nativeHttpResponse("plugin/").body)
+            val rows = (inventory as? JsonArray) ?: (inventory as? JsonObject)?.get("data") as? JsonArray
+                ?: throw NavidromeException("Invalid plugin inventory response")
+            val plugins = rows.map { value ->
+                val plugin = value as? JsonObject ?: throw NavidromeException("Invalid plugin row")
+                val id = plugin.stringValue("id")?.takeIf { it.isNotBlank() }
+                    ?: throw NavidromeException("Missing plugin ID")
+                val manifest = (plugin["manifest"] as? JsonObject) ?: plugin.stringValue("manifest")?.let {
+                    runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull()
+                }
+                SimilarityPluginInfo(
+                    id = id, name = manifest?.stringValue("name") ?: id,
+                    version = manifest?.stringValue("version"),
+                    enabled = plugin["enabled"]?.jsonPrimitive?.booleanOrNull,
+                    hasError = !plugin.stringValue("lastError").isNullOrBlank(),
+                )
+            }
+            return details.copy(plugins = plugins)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: NavidromeHttpException) {
+            return details.copy(status = when (failure.statusCode) {
+                401 -> SimilarityAdminStatus.NativeLoginRequired
+                403 -> SimilarityAdminStatus.NotAdmin
+                404 -> SimilarityAdminStatus.Unavailable
+                else -> SimilarityAdminStatus.Failed
+            }, httpStatus = failure.statusCode)
+        } catch (failure: Exception) {
+            return details.copy(status = if (failure.isSimilarityTimeout()) SimilarityAdminStatus.TimedOut else SimilarityAdminStatus.Failed)
+        }
+    }
+
+    override suspend fun similaritySupport(): app.naviamp.domain.radio.SimilaritySupport = diagnosticRequest {
+        val versions = openSubsonicExtensionVersions(failOnError = true).versions
+        if (versions.supportsOpenSubsonicExtension("sonicSimilarity", 1)) {
+            app.naviamp.domain.radio.SimilaritySupport.Advertised
+        } else app.naviamp.domain.radio.SimilaritySupport.Missing
+    }
+
+    override suspend fun similarityEndpointTracks(
+        trackId: TrackId,
+        endpoint: app.naviamp.domain.radio.SimilarityEndpoint,
+        count: Int,
+    ): List<Track> = diagnosticRequest {
+        val response = when (endpoint) {
+            app.naviamp.domain.radio.SimilarityEndpoint.Regular -> get(
+                "getSimilarSongs.view", mapOf("id" to trackId.value, "count" to count.toString()),
+            ).subsonicResponse()["similarSongs"]?.jsonObject?.arrayValue("song").orEmpty()
+                .mapNotNull { (it as? JsonObject)?.toTrack() }
+            app.naviamp.domain.radio.SimilarityEndpoint.Sonic -> get(
+                "getSonicSimilarTracks.view", mapOf("id" to trackId.value, "count" to count.toString()),
+            ).subsonicResponse().arrayValue("sonicMatch")
+                .mapNotNull { (it as? JsonObject)?.get("entry")?.jsonObject?.toTrack() }
+        }
+        response
+    }
+
+    private suspend fun <T> diagnosticRequest(request: suspend () -> T): T = try {
+        request()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: NavidromeException) {
+        throw app.naviamp.domain.radio.SimilarityRequestException(
+            httpStatus = (failure as? NavidromeHttpException)?.statusCode,
+            serverCode = failure.subsonicErrorCode,
+        )
+    }
 
     override suspend fun sonicSimilarTracks(trackId: TrackId, count: Int): List<Track> =
         sonicSimilarTrackMatches(trackId, count).map { match -> match.track }
@@ -1329,7 +1560,7 @@ class NavidromeProvider(
                 .filterNot { it.track.id == trackId }
         }.getOrElse { cause ->
             if (cause is NavidromeException && (cause.subsonicErrorCode == 70 ||
-                    cause is NavidromeHttpException && cause.statusCode in listOf(404, 501))) emptyList()
+                    cause is NavidromeHttpException && cause.statusCode in listOf(404, 501))) throw UnsupportedOperationException()
             else throw cause
         }
 
@@ -1368,6 +1599,7 @@ class NavidromeProvider(
         }
 
     override suspend fun lyrics(trackId: TrackId): Lyrics? {
+        if (trackId.isDiscoveryPreview()) return null
         val structured = if (supportsSongLyrics != false) {
             try {
                 get("getLyricsBySongId.view", buildMap {
@@ -1395,6 +1627,7 @@ class NavidromeProvider(
             displayArtist = legacy.stringValue("artist"), displayTitle = legacy.stringValue("title"))
     }
     override suspend fun reportNowPlaying(trackId: TrackId) {
+        if (trackId.isDiscoveryPreview()) return
         if (!supportsPlaybackReport) {
             if (capabilities.supportsPlayReporting) get("scrobble.view", mapOf("id" to trackId.value, "submission" to "false"))
             return
@@ -1408,12 +1641,14 @@ class NavidromeProvider(
     }
 
     override suspend fun reportLegacyNowPlaying(trackId: TrackId) {
+        if (trackId.isDiscoveryPreview()) return
         if (capabilities.supportsPlayReporting) {
             get("scrobble.view", mapOf("id" to trackId.value, "submission" to "false"))
         }
     }
 
     override suspend fun submitListen(trackId: TrackId, startedAtEpochMillis: Long) {
+        if (trackId.isDiscoveryPreview()) return
         if (capabilities.supportsPlayReporting) get("scrobble.view", mapOf(
             "id" to trackId.value, "submission" to "true", "time" to startedAtEpochMillis.toString(),
         ))
@@ -1424,7 +1659,7 @@ class NavidromeProvider(
         state: PlaybackReportState,
         positionSeconds: Double?,
     ) {
-        if (!supportsPlaybackReport) return
+        if (trackId.isDiscoveryPreview() || !supportsPlaybackReport) return
         reportPlayback(
             trackId = trackId,
             state = state,
@@ -1434,6 +1669,12 @@ class NavidromeProvider(
     }
 
     override suspend fun streamUrl(request: StreamRequest): String {
+        if (request.trackId.isDiscoveryPreview()) {
+            require(aurralDiscovery != null)
+            val id = request.trackId.value.removePrefix(DiscoveryPreviewTrackPrefix)
+            require(id.toLongOrNull()?.let { it > 0 } == true)
+            return "${connection.normalizedBaseUrl}/api/deezer/preview/$id.mp3"
+        }
         val params = when (val quality = capabilities.effectiveStreamingQuality(request.quality)) {
             StreamQuality.Original -> mapOf("id" to request.trackId.value, "format" to "raw")
             is StreamQuality.Transcoded -> {
@@ -1446,16 +1687,36 @@ class NavidromeProvider(
             }
         } + request.startPositionSeconds
             ?.takeIf { it.isFinite() && it > 0.0 && capabilities.supportsAudioStreamOffset }
+            // The server ignores timeOffset for an original file; playback seeks it locally.
+            ?.takeIf { request.quality is StreamQuality.Transcoded }
             ?.let { mapOf("timeOffset" to it.toInt().toString()) }
             .orEmpty()
 
         return url("stream.view", params)
     }
 
+    /**
+     * Navidrome sends the original file, and ignores timeOffset, when the requested format is the
+     * source's file type and the source bit rate is within maxBitRate. Other servers may transcode
+     * such a request, so the rule applies only to a Navidrome server.
+     */
+    override fun sendsOriginalFile(track: Track, quality: StreamQuality): Boolean {
+        val transcoded = capabilities.effectiveStreamingQuality(quality) as? StreamQuality.Transcoded
+            ?: return true
+        if (!isNavidromeServer) return false
+        val audio = track.audioInfo ?: return false
+        val sourceSuffix = audio.codec ?: return false
+        return sourceSuffix.equals(transcoded.codec.toNavidromeFormat(), ignoreCase = true) &&
+            (audio.bitrateKbps ?: 0) <= transcoded.bitrateKbps
+    }
+
     override suspend fun downloadUrl(request: StreamRequest): String {
-        if (!capabilities.supportsDownloads) throw NavidromeException("Navidrome request failed.", 50)
-        return if (request.quality == StreamQuality.Original && !profile.originalDownloadsUseStream) url("download.view", mapOf("id" to request.trackId.value))
-        else streamUrl(request.copy(startPositionSeconds = null))
+        require(!request.trackId.isDiscoveryPreview()) { "Samples cannot be downloaded as Library tracks" }
+        return when (capabilities.offlineSaveEndpoint(request.quality, profile.originalDownloadsUseStream)) {
+            OfflineSaveEndpoint.Download -> url("download.view", mapOf("id" to request.trackId.value))
+            OfflineSaveEndpoint.Stream -> streamUrl(request.copy(startPositionSeconds = null))
+            null -> throw NavidromeException("Navidrome request failed.", 50)
+        }
     }
 
     override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) {
@@ -1497,7 +1758,7 @@ class NavidromeProvider(
         coverArtUrl(coverArtId, CoverArtSize.Thumbnail)
 
     override fun coverArtUrl(coverArtId: String, size: CoverArtSize): String =
-        url(
+        if (aurralDiscovery != null && (coverArtId.startsWith("https://") || coverArtId.startsWith("http://"))) coverArtId else url(
             "getCoverArt.view",
             mapOf(
                 "id" to coverArtId,
@@ -1521,6 +1782,18 @@ class NavidromeProvider(
         return "${url.substring(0, queryStart)}?$stableQuery"
     }
 
+    /** The same cover at every `size`; only this server's artwork URLs are reduced. */
+    override fun artworkIdentityKey(url: String): String {
+        val key = artworkCacheKey(url)
+        if (!ownsUrl(key)) return key
+        val queryStart = key.indexOf('?')
+        if (queryStart < 0) return key
+        val query = key.substring(queryStart + 1).split('&')
+            .filterNot { parameter -> parameter.substringBefore('=').equals("size", ignoreCase = true) }
+            .joinToString("&")
+        return "${key.substring(0, queryStart)}?$query"
+    }
+
     fun ownsUrl(url: String): Boolean =
         url.startsWith("${connection.normalizedBaseUrl}/", ignoreCase = true)
 
@@ -1528,7 +1801,9 @@ class NavidromeProvider(
         httpClient.getBytes(url, headers = customHeaders)
 
     override suspend fun bytesForOwnedUrl(url: String): ByteArray? =
-        if (ownsUrl(url)) bytes(url) else null
+        if (!ownsUrl(url)) null
+        else if (aurralDiscovery?.ownsDiscoveryCoverUrl(url) == true) aurralDiscovery.discoveryCoverBytes(url)
+        else bytes(url)
 
     suspend fun download(url: String, writeChunk: suspend (bytes: ByteArray, count: Int) -> Unit): Boolean =
         httpClient.download(url, headers = customHeaders, writeChunk = writeChunk)
@@ -1584,6 +1859,45 @@ class NavidromeProvider(
 
     private suspend fun albumRadioFallback(albumId: AlbumId, count: Int): List<Track> =
         album(albumId).tracks.shuffled().take(count.coerceAtLeast(1))
+
+    private suspend fun aurralLibraryRadioFallback(trackId: TrackId, count: Int, similar: List<Track> = emptyList()): List<Track> {
+        val known = knownTracks.load()[trackId]
+        val seed = if (known == null || known.genres.isEmpty()) {
+            try { song(trackId) ?: known } catch (failure: NavidromeException) {
+                if (!failure.isUnsupportedRadioCatalog()) throw failure
+                known
+            }
+        } else known
+        seed ?: return emptyList()
+        val target = count.coerceIn(1, 300)
+        val fetchCount = (target * 6).coerceIn(80, 300)
+        val genreMatches = similar.toMutableList()
+        val recommended = app.naviamp.domain.radio.libraryRadioMixTracks(seed, genreMatches, count = target)
+        if (!app.naviamp.domain.radio.libraryRadioMixNeedsMoreCandidates(seed, recommended, target)) return recommended
+        for (genre in seed.genres.map(String::trim).filter(String::isNotEmpty).distinctBy(String::lowercase).take(3)) {
+            genreMatches += optionalRadioCatalog { randomSongs(fetchCount, genre = genre) }
+                // Guard servers ignoring the filter when returned tags explicitly disagree.
+                .filter { it.genres.isEmpty() || it.genres.any { tag -> tag.equals(genre, ignoreCase = true) } }
+                .shuffled()
+        }
+        val matched = app.naviamp.domain.radio.libraryRadioMixTracks(seed, genreMatches, count = target)
+        if (!app.naviamp.domain.radio.libraryRadioMixNeedsMoreCandidates(seed, matched, target)) return matched
+        // Missing/sparse tags must not trap Radio on the seed artist. Fill from the same selected
+        // Library scope, still applying the shared artist cap and retaining genre priority.
+        val library = optionalRadioCatalog { randomSongs(fetchCount) }.shuffled()
+        val mixed = app.naviamp.domain.radio.libraryRadioMixTracks(seed, genreMatches, library, count = target)
+        if (mixed.size >= target) return mixed
+        return app.naviamp.domain.radio.libraryRadioMixTracks(seed, genreMatches, library,
+            fallbackTracks = trackRadioFallback(trackId, target), count = target)
+    }
+
+    private suspend fun optionalRadioCatalog(load: suspend () -> List<Track>): List<Track> =
+        try { load() } catch (failure: NavidromeException) {
+            if (failure.isUnsupportedRadioCatalog()) emptyList() else throw failure
+        }
+
+    private fun NavidromeException.isUnsupportedRadioCatalog(): Boolean =
+        subsonicErrorCode == 70 || this is NavidromeHttpException && statusCode in listOf(404, 501)
 
     private suspend fun trackRadioFallback(trackId: TrackId, count: Int): List<Track> {
         val seed = knownTracks.load()[trackId] ?: song(trackId) ?: return emptyList()
@@ -1956,8 +2270,10 @@ class NavidromeProvider(
         buildList {
             add("name" to name)
             add("streamUrl" to streamUrl)
-            homePageUrl?.trim()?.takeIf { it.isNotBlank() }?.let {
-                add("homePageUrl" to it)
+            // Subsonic requests use homepageUrl; responses use homePageUrl.
+            // An explicit empty value clears the homepage when editing a station.
+            homePageUrl?.trim()?.let {
+                add("homepageUrl" to it)
             }
         }
 
@@ -2066,8 +2382,19 @@ class NavidromeProvider(
             public = booleanValue("public"),
             // OpenSubsonic supplies per-playlist edit permission. The legacy user
             // playlistRole describes creation, not editing existing playlists.
-            canEdit = booleanValue("readonly")?.not()
-                ?: (stringValue("owner")?.let { it == authenticatedUsername } ?: true),
+            canEdit = if (forceSmart || isSmartPlaylistObject()) false else {
+                booleanValue("readonly")?.not()
+                    ?: (stringValue("owner")?.let { it == authenticatedUsername } ?: true)
+            },
+            // Generated smart-playlist tracks are read-only through OpenSubsonic,
+            // while their owner can still manage rules and delete the playlist.
+            canManage = if (forceSmart || isSmartPlaylistObject()) {
+                stringValue("owner")?.let { it == authenticatedUsername }
+                    ?: (booleanValue("readonly")?.not() ?: true)
+            } else {
+                booleanValue("readonly")?.not()
+                    ?: (stringValue("owner")?.let { it == authenticatedUsername } ?: true)
+            },
         )
 
     private fun JsonObject.toInternetRadioStation(): InternetRadioStation =
@@ -2075,7 +2402,8 @@ class NavidromeProvider(
             id = stringValue("id") ?: throw NavidromeException("Internet radio station is missing an id."),
             name = stringValue("name") ?: "Internet Radio",
             streamUrl = stringValue("streamUrl") ?: throw NavidromeException("Internet radio station is missing a stream URL."),
-            homePageUrl = stringValue("homePageUrl"),
+            homePageUrl = stringValue("homePageUrl")?.trim()?.takeIf { it.isNotBlank() },
+            coverArtUrl = stringValue("coverArt")?.takeIf(String::isNotBlank)?.let { coverArtUrl(it) },
         )
 
     private fun JsonObject.toTrack(): Track =
@@ -2096,6 +2424,7 @@ class NavidromeProvider(
                 contentType = stringValue("contentType"),
                 bitDepth = intValue("bitDepth"),
                 samplingRateHz = intValue("samplingRate"),
+                sizeBytes = longValue("size"),
             ),
             replayGain = replayGainValue(),
             favoritedAtIso8601 = stringValue("starred"),
@@ -2109,6 +2438,9 @@ class NavidromeProvider(
                 ?: stringValue("lastPlayedAt"),
             musicFolderId = stringValue("musicFolderId"),
             artistCredits = structuredArtistCredits(),
+            discNumber = intValue("discNumber")?.takeIf { it > 0 },
+            trackNumber = (intValue("track") ?: intValue("trackNumber"))?.takeIf { it > 0 },
+            discTitle = stringValue("discSubtitle")?.trim()?.takeIf(String::isNotEmpty),
         ).also { track ->
             while (true) {
                 val current = knownTracks.load()
@@ -2254,6 +2586,8 @@ class NavidromeProvider(
 
 
 interface NavidromeHttpClient {
+    suspend fun deleteJson(url: String, headers: Map<String, String> = emptyMap()): String =
+        throw UnsupportedOperationException()
     suspend fun postForm(url: String, body: String, headers: Map<String, String> = emptyMap()): String =
         throw UnsupportedOperationException()
     suspend fun get(url: String): String
@@ -2298,6 +2632,7 @@ interface NavidromeHttpClient {
 data class NavidromeHttpResponse(
     val body: String,
     val headers: Map<String, String> = emptyMap(),
+    val statusCode: Int = 200,
 ) {
     fun header(name: String): String? =
         headers.entries.firstOrNull { (key, _) -> key.equals(name, ignoreCase = true) }?.value
@@ -2340,6 +2675,7 @@ fun recordNavidromeApiCall(
     success: Boolean,
     errorMessage: String?,
 ) {
+    app.naviamp.domain.diagnostics.NaviampLog.log(navidromeCallEvent(url, method, success, durationMillis))
     NavidromeApiCallHistory.record(
         NavidromeApiCall(
             method = method,
@@ -2386,7 +2722,9 @@ open class NavidromeException(
 class NavidromePasswordRequiredException :
     NavidromeException(ConnectionPasswordRequiredStatus, 41)
 
-class NavidromeHttpException(val statusCode: Int) :
+private const val NavidromeEmptyArtistIndexMessage = "Library not found or empty"
+
+class NavidromeHttpException(val statusCode: Int, val responseBody: String? = null) :
     NavidromeException("Navidrome returned HTTP $statusCode.")
 
 class NavidromeRateLimitException(

@@ -54,7 +54,7 @@ class NaviampApplicationControllersTest {
         val controllers = NaviampApplicationControllers(pendingProviderActions = EmptyPendingProviderActions)
 
         assertEquals(NaviampConnectionPhase.Disconnected, controllers.connection.state.value.phase)
-        controllers.connection.failed("Unavailable")
-        assertEquals("Unavailable", controllers.status.state.value?.message)
+        controllers.connection.failed(app.naviamp.domain.source.NaviampConnectionStatus.Failed(app.naviamp.domain.source.ConnectionFailure.Unknown))
+        assertEquals(NaviampConnectionPhase.Failed, controllers.connection.state.value.phase)
     }
 }

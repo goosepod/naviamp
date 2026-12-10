@@ -19,10 +19,23 @@ data class ArtistPopularTrackMatch(
     val fetchedAtEpochMillis: Long,
 )
 
+/**
+ * A popular-track lookup: the [matches] in the library, whether the source returned any popular
+ * tracks at all, and whether the source could be asked. "None in your library", "the server has
+ * none" and "the server could not be asked" stay distinct.
+ */
+data class ArtistPopularTracksLookup(
+    val matches: List<ArtistPopularTrackMatch> = emptyList(),
+    val sourceReturnedTracks: Boolean = matches.isNotEmpty(),
+    val sourceAvailable: Boolean = true,
+)
+
 data class ArtistPopularTracksResult(
     val source: String,
     val candidates: List<ArtistPopularTrackCandidate> = emptyList(),
     val matchedTracksBySourceTrackId: Map<String, Track> = emptyMap(),
+    /** False when no request ran (offline, or no popular-track capability), unlike an empty response. */
+    val lookedUp: Boolean = true,
 )
 
 data class SimilarArtistCandidate(
@@ -102,19 +115,42 @@ class ArtistPopularTracksService(
     private val client: ArtistPopularTracksClient,
     private val nowMillis: () -> Long = { currentTimeMillis() },
 ) {
+    private val requestedLimits = mutableMapOf<SessionPopularTracksKey, Int>()
+
     suspend fun popularTracks(
         sourceId: String,
         artist: Artist,
         limit: Int = 10,
         forceRefresh: Boolean = false,
-    ): List<ArtistPopularTrackMatch> {
+        ensureRequestedLimit: Boolean = false,
+    ): List<ArtistPopularTrackMatch> =
+        lookupPopularTracks(sourceId, artist, limit, forceRefresh, ensureRequestedLimit).matches
+
+    suspend fun lookupPopularTracks(
+        sourceId: String,
+        artist: Artist,
+        limit: Int = 10,
+        forceRefresh: Boolean = false,
+        ensureRequestedLimit: Boolean = false,
+    ): ArtistPopularTracksLookup {
         val source = client.source
         val cached = repository.artistPopularTracks(sourceId, artist.id, source)
-        if (!forceRefresh && cached.isNotEmpty()) return cached.take(limit)
+        val key = SessionPopularTracksKey(sourceId, artist.id, source)
+        if (!forceRefresh && cached.isNotEmpty() && (!ensureRequestedLimit ||
+                cached.size >= limit || (requestedLimits[key] ?: 0) >= limit)) {
+            return ArtistPopularTracksLookup(cached.take(limit))
+        }
 
         val result = client.popularTracks(artist, limit)
+        if (!result.lookedUp) {
+            // Keep the requested limit unrecorded, so the next lookup with a source asks it again.
+            return ArtistPopularTracksLookup(cached.take(limit), sourceAvailable = cached.isNotEmpty())
+        }
         val candidates = result.candidates
-        if (candidates.isEmpty()) return cached.take(limit)
+        if (candidates.isEmpty()) {
+            requestedLimits[key] = limit
+            return ArtistPopularTracksLookup(cached.take(limit))
+        }
 
         val matchedTracks = result.matchedTracksBySourceTrackId.ifEmpty {
             val libraryTracks = libraryTracksForArtist(artist, 5_000)
@@ -128,7 +164,11 @@ class ArtistPopularTracksService(
             matchedTracksBySourceTrackId = matchedTracks,
             fetchedAtEpochMillis = nowMillis(),
         )
-        return repository.artistPopularTracks(sourceId, artist.id, result.source).take(limit)
+        requestedLimits[key] = limit
+        return ArtistPopularTracksLookup(
+            matches = repository.artistPopularTracks(sourceId, artist.id, result.source).take(limit),
+            sourceReturnedTracks = true,
+        )
     }
 }
 

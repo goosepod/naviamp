@@ -11,13 +11,93 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class CoreBassPlaybackEngineTest {
+    @Test fun authenticatedSourceFailureCannotBeMisclassifiedAsANativeCodecFailure() = runTest {
+        for (failedTransport in listOf(true, false)) {
+            val source = object : PlaybackRandomAccessSource {
+                override val lengthBytes = 1_000L
+                override val failure = if (failedTransport) IllegalStateException("Authenticated range failed") else null
+                override suspend fun read(offset: Long, count: Int) = byteArrayOf()
+            }
+            val backend = object : BassAudioBackend by RecordingPlaybackBackend() {
+                override val lastErrorCode = 41
+                override fun createRandomAccessStream(source: PlaybackRandomAccessSource, decode: Boolean): Result<BassStreamHandle> =
+                    Result.failure(IllegalStateException("Native decoder could not open the source"))
+            }
+            val engine = CoreBassPlaybackEngine(Result.success(backend), FakeBassPlaybackEngineRuntime)
+            val states = mutableListOf<PlaybackState>()
+            try {
+                engine.play(this, PlaybackRequest("http://127.0.0.1/fixture", randomAccess = source), states::add, {})
+                advanceUntilIdle()
+                val error = states.last() as PlaybackState.Error
+                if (failedTransport) {
+                    assertEquals("Authenticated range failed", error.message)
+                    assertNull(error.reason, "A failed range must not trigger codec/transcode recovery")
+                } else assertEquals(PlaybackFailureReason.UnsupportedFormat, error.reason)
+                assertFalse(PlaybackState.Playing in states || PlaybackState.Finished in states)
+            } finally { engine.release() }
+        }
+    }
+
+    @Test
+    fun mixerFreeBackendRetainsDirectPlaybackAndOnlyAdvertisesAvailableFeatures() = runTest {
+        val backend = RecordingPlaybackBackend()
+        val engine = CoreBassPlaybackEngine(Result.success(backend), FakeBassPlaybackEngineRuntime)
+        assertFalse(engine.supportsGapless)
+        assertFalse(engine.supportsCrossfade)
+        assertFalse(engine.supportsStereoDownmix)
+        assertTrue(engine.supportsReplayGain)
+        assertTrue(engine.supportsEqualizer)
+        val states = mutableListOf<PlaybackState>()
+        engine.play(this, PlaybackRequest("file:///fixture.wav"), states::add, {})
+        advanceUntilIdle()
+        assertTrue(PlaybackState.Playing in states)
+        assertTrue(PlaybackState.Finished in states)
+        assertEquals(1, backend.playCalls)
+        engine.release()
+        assertEquals(listOf(BassStreamHandle(41)), backend.releasedHandles)
+    }
+
+    @Test
+    fun failedAuthenticatedReadsNeverPublishFinishedFromSyncOrPolling() = runTest {
+        for (sync in listOf(false, true)) {
+            var transportFailure: Throwable? = null
+            val source = object : PlaybackRandomAccessSource {
+                override val lengthBytes = 1_000L
+                override val failure: Throwable? get() = transportFailure
+                override suspend fun read(offset: Long, count: Int) = byteArrayOf()
+            }
+            val delegate = RecordingPlaybackBackend(emitEndSync = sync)
+            val backend = object : BassAudioBackend by delegate {
+                override fun createRandomAccessStream(source: PlaybackRandomAccessSource, decode: Boolean) =
+                    delegate.createFileStream("fixture")
+                override fun setEndSync(stream: BassStreamHandle, callback: (BassStreamHandle) -> Unit) =
+                    delegate.setEndSync(stream) { channel ->
+                        transportFailure = IllegalStateException("Authenticated range failed")
+                        callback(channel)
+                    }
+                override fun activeState(stream: BassStreamHandle): Int = delegate.activeState(stream).also {
+                    if (!sync && it == BassActiveState.Stopped) transportFailure = IllegalStateException("Authenticated range failed")
+                }
+            }
+            val engine = CoreBassPlaybackEngine(Result.success(backend), FakeBassPlaybackEngineRuntime)
+            val states = mutableListOf<PlaybackState>()
+            engine.play(this, PlaybackRequest("http://127.0.0.1/fixture", randomAccess = source), states::add, {})
+            advanceUntilIdle()
+            assertTrue(states.any { it is PlaybackState.Error && it.message == "Authenticated range failed" })
+            assertFalse(PlaybackState.Finished in states)
+            engine.release()
+        }
+    }
+
     @Test
     fun classifiesUnstreamableNativeUrlFailuresForCoreRecovery() = runTest {
         val engine = CoreBassPlaybackEngine(
@@ -105,6 +185,33 @@ class CoreBassPlaybackEngineTest {
 
         assertEquals(listOf<PlaybackState>(PlaybackState.Stopped), states)
         assertEquals(listOf(PlaybackProgress.Unknown), progress)
+    }
+
+    @Test
+    fun outputFadeScalesTheUserVolumeAndCarriesIntoTheNextTrack() = runTest {
+        val backend = SteadyPlaybackBackend()
+        val engine = CoreBassPlaybackEngine(
+            backendResult = Result.success(backend),
+            runtime = FakeBassPlaybackEngineRuntime,
+        )
+        engine.setVolume(50)
+        val states = mutableListOf<PlaybackState>()
+        engine.play(this, PlaybackRequest(url = "file:///music/one.flac", mediaId = "one"), states::add, {})
+        runCurrent()
+        assertEquals(0.5f, backend.volumes.lastOrNull(), states.toString())
+
+        engine.setOutputFadeFactor(0.5f)
+        assertEquals(0.25f, backend.volumes.last())
+        engine.setVolume(80)
+        assertEquals(0.4f, backend.volumes.last())
+
+        engine.play(this, PlaybackRequest(url = "file:///music/two.flac", mediaId = "two"), {}, {})
+        runCurrent()
+        assertEquals(0.4f, backend.volumes.last())
+
+        engine.setOutputFadeFactor(1f)
+        assertEquals(0.8f, backend.volumes.last())
+        engine.stop()
     }
 
     @Test
@@ -305,6 +412,7 @@ private class RecordingPlaybackBackend(
             BassFilePosition.Size -> 1044L
             BassFilePosition.Start -> 44L
             BassFilePosition.Connected -> 0L
+            BassFilePosition.Current -> 64L
         }
 
     var openedPath: String? = null
@@ -380,4 +488,29 @@ private class RecordingPlaybackBackend(
         releasedHandles += stream
         return Result.success(Unit)
     }
+}
+
+private class SteadyPlaybackBackend : BassAudioBackend {
+    val volumes = mutableListOf<Float>()
+    override fun init(): Result<Unit> = Result.success(Unit)
+    override fun init(deviceId: String?): Result<Unit> = Result.success(Unit)
+    override fun init(deviceId: String?, sampleRateHz: Int): Result<Unit> = Result.success(Unit)
+    override fun configurePlaybackBuffers(policy: BassPlaybackBufferPolicy): Result<Unit> = Result.success(Unit)
+    override fun configureInternetStreams(): Result<Unit> = Result.success(Unit)
+    override fun setSampleRateConverterQuality(quality: Int): Result<Unit> = Result.success(Unit)
+    override fun createFileStream(path: String): Result<BassStreamHandle> = Result.success(BassStreamHandle(41))
+    override fun createFileDecodeStream(path: String): Result<BassStreamHandle> = Result.success(BassStreamHandle(42))
+    override fun createUrlDecodeStream(url: String): Result<BassStreamHandle> = Result.success(BassStreamHandle(42))
+    override fun play(stream: BassStreamHandle): Result<Unit> = Result.success(Unit)
+    override fun stop(stream: BassStreamHandle): Result<Unit> = Result.success(Unit)
+    override fun activeState(stream: BassStreamHandle): Int = BassActiveState.Playing
+    override fun setVolume(stream: BassStreamHandle, volume: Float): Result<Unit> {
+        volumes += volume
+        return Result.success(Unit)
+    }
+    override fun positionSeconds(stream: BassStreamHandle): Double = 1.0
+    override fun durationSeconds(stream: BassStreamHandle): Double = 180.0
+    override fun lengthBytes(stream: BassStreamHandle): Long = 0L
+    override fun readFloatData(stream: BassStreamHandle, buffer: FloatArray): Result<Int> = Result.success(0)
+    override fun freeStream(stream: BassStreamHandle): Result<Unit> = Result.success(Unit)
 }

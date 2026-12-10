@@ -32,6 +32,10 @@ Every new user-facing string must be defined in the project's string resource fi
 `strings.xml` and each maintained translation. Do not hardcode new UI copy in Kotlin or
 platform-specific source files.
 
+Release changelog content is the exception: it is published in English in the shared About UI and
+must never be added to `strings.xml` or any translation file. Keep the About page's general
+navigation and control labels translatable.
+
 ## Settings Export and Import
 
 Every new or changed setting that is usable across platforms must be included in shared settings
@@ -39,6 +43,11 @@ export/import and sync. Verify round-trip preservation, defaults for older expor
 of imported values. Keep only genuinely device-specific settings local.
 
 ## Release Announcements
+
+GitHub release names must be exactly `Naviamp vX.Y.Z` (for example, `Naviamp v2.9.0`).
+Never append a subtitle, feature description, codename, colon, or other suffix. Put feature
+highlights in the release body and announcement text. Verify the exact release name before
+publishing and after publication. This is an explicit owner requirement.
 
 Whenever a new Naviamp release is pushed, create a GitHub Discussion in the **Announcements**
 category that explains what is new, what changed, important fixes, and any upgrade or compatibility
@@ -48,8 +57,41 @@ Release notes must compare the release with the previous public release, not nar
 the release branch. A platform or feature shipping for the first time is one complete new
 capability; prerelease implementation fixes are not separate public changes.
 
-Order announcements by product significance. Major launches lead the title, summary, and
-highlights. Improvements and fixes to previously released behavior follow.
+Order announcement content by product significance. Major launches lead the summary and
+highlights; GitHub release names retain the exact format above. Improvements and fixes to
+previously released behavior follow.
+
+## Release Documentation Audit
+
+Every release must include an audit of README.md and the public Naviamp website, including
+related feature, compatibility, download, and installation pages. Verify claims against the
+accepted release source and actual distribution status. Correct stale versions, links, feature
+coverage, platform requirements, and known limitations; do not advertise unreleased behavior or
+store availability based only on submission. Record the audit, corrections, and verification in
+the release readiness document before publication.
+
+## Release Contributor Acknowledgments
+
+For each GitHub release-note change involving a community contributor, credit the contributor by
+GitHub handle and state their role accurately (for example, reported by, fixed by, or translated by).
+Link the GitHub release-note entry directly to the originating issue and implementation PR; use a
+commit link when there is no issue or PR. Use absolute links in GitHub release notes.
+
+Track contributors across releases and explicitly welcome first-time contributors. Verify first-time
+status against earlier releases and repository contribution history, including issue reports,
+testing, documentation, and translations; do not rely only on commit authors or GitHub's generated
+first-PR list. A first-time contributor is someone receiving their first release acknowledgment for
+a contribution to Naviamp. Do not announce credits for work that has not shipped.
+
+Include a deduplicated **Thanks** section in the GitHub release notes, shared About-page release
+changelog, Discord announcement, and release Announcements Discussion whenever a release has
+community contributions. Thank everyone who contributed to that release, including reporters and
+testers, and identify first-time contributors. Use public handles or the contributor's preferred
+public attribution; honor requests to remain anonymous. Keep attribution consistent across channels.
+The About-page changelog, Discord posts, and similar announcements retain their existing plain
+bulleted change lists, without issue, PR, or commit references or per-change contributor credits.
+Only add the Thanks section to those formats; detailed links and per-change credits belong in the
+GitHub release notes. When forwarding release notes to Discord, prepare this plain-list version.
 
 ## In-App Release Changelog
 
@@ -67,10 +109,12 @@ Follow [`docs/development-workflow.md`](docs/development-workflow.md). GitHub is
 home for source, issues, pull requests, checks, tags, and releases. Forgejo is a manually maintained
 secondary mirror and must not be used to merge changes or publish releases.
 
-Use a GitHub issue and a dedicated short-lived branch for each feature, bug fix, or meaningful
-update. Merge completed work into `main` through a linked pull request, use milestones to select
-release scope, and cut a short-lived release branch from an accepted `main` commit for final
-stabilization.
+Use one GitHub issue, short-lived branch, and linked pull request for each independently scoped
+change. Fix problems within a feature's scope on its existing branch and include them in the same
+pull request. Track unrelated bugs separately. Keep iteration and testing local, and squash local
+work-in-progress commits before pushing ready work to GitHub. Merge completed work into `main`, use
+milestones to select release scope, and cut a short-lived release branch from an accepted `main`
+commit for final stabilization.
 
 ## GitHub CLI Authentication on Windows
 

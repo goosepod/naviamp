@@ -12,7 +12,9 @@ import app.naviamp.domain.source.ConnectionTlsSettings
 import app.naviamp.domain.source.MediaSourceIdentity
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.source.normalizedMusicFolderIds
+import app.naviamp.domain.source.visibleServerConnections
 import app.naviamp.domain.source.stableMediaSourceId
+import app.naviamp.domain.source.effectiveServerConnectionKey
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -39,12 +41,29 @@ class StorageMediaSourceStore(
     private val nowMillis: () -> Long,
     private val credentialProtector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val recovery: StorageRecoveryState? = null,
 ) : MediaSourceRepository,
     ProviderMediaSourceRepository,
     ProviderIdentityMigrationRepository {
     private val identityMigrations = StorageProviderIdentityMigrationStore(queries, json)
     init {
+        recovery?.restoreConnections(queries)
         migrateStoredCredentials()
+    }
+
+    override fun updateAurralCompanion(sourceId: String, companion: app.naviamp.domain.source.AurralCompanion) = mutate<Unit> {
+        val saved = requireNotNull(mediaSource(sourceId))
+        require(saved.providerId != app.naviamp.domain.provider.ProviderIdAurral)
+        val key = saved.effectiveServerConnectionKey()
+        val normalized = companion.normalized()
+        fun sameAccount(previous: app.naviamp.domain.source.AurralCompanion): Boolean =
+            previous.baseUrl == normalized.baseUrl && previous.username == normalized.username
+        val previous = saved.aurralCompanion?.normalized()?.takeIf(::sameAccount)
+            ?: mediaSources().asSequence().filter { it.effectiveServerConnectionKey() == key }
+                .mapNotNull { it.aurralCompanion?.normalized() }.firstOrNull(::sameAccount)
+        val value = normalized.retainingSecretsFrom(previous)
+        val payload = protectRequiredCredential(json.encodeToString(app.naviamp.domain.source.AurralCompanion.serializer(), value), "Aurral companion")
+        queries.updateAurralCompanion(payload, sourceId, key)
     }
 
     override fun latestMediaSource(): SavedMediaSource? =
@@ -56,7 +75,7 @@ class StorageMediaSourceStore(
     override fun mediaSource(sourceId: String): SavedMediaSource? =
         queries.selectMediaSourceById(sourceId).executeAsOneOrNull()?.toSavedMediaSource()
 
-    override fun deleteMediaSource(sourceId: String) {
+    override fun deleteMediaSource(sourceId: String) = mutate<Unit> {
         queries.deleteMediaSource(sourceId)
     }
 
@@ -65,12 +84,12 @@ class StorageMediaSourceStore(
         providerId: String,
         targetVersion: Long,
         transform: (String) -> String,
-    ): ProviderIdentityMigrationResult = identityMigrations.migrate(
+    ): ProviderIdentityMigrationResult = mutate { identityMigrations.migrate(
         sourceId = sourceId,
         providerId = providerId,
         targetVersion = targetVersion,
         transform = transform,
-    )
+    ) }
 
     override fun providerIdentityVersion(sourceId: String): Long? =
         queries.selectProviderIdentityVersion(sourceId).executeAsOneOrNull()
@@ -95,7 +114,7 @@ class StorageMediaSourceStore(
         cacheNamespace: String,
         providerId: String,
         preferredSourceId: String?,
-    ): MediaSourceIdentity {
+    ): MediaSourceIdentity = mutate {
         val now = nowMillis()
         val existingForNamespace = queries.selectMediaSourceByCacheNamespace(cacheNamespace).executeAsOneOrNull()
         val preferred = preferredSourceId?.let { sourceId ->
@@ -166,7 +185,8 @@ class StorageMediaSourceStore(
             last_library_scan_signature = existing?.last_library_scan_signature,
             last_library_scan_checked_at_epoch_millis = existing?.last_library_scan_checked_at_epoch_millis,
         )
-        return MediaSourceIdentity(
+        connection.aurralCompanion?.let { updateAurralCompanion(id, it) }
+        MediaSourceIdentity(
             id = id,
             cacheNamespace = cacheNamespace,
             displayName = connection.displayName,
@@ -182,24 +202,27 @@ class StorageMediaSourceStore(
         deleteKnownAudioCacheFile: (String) -> Boolean,
         deleteKnownDownloadFile: (String) -> Boolean,
     ): Int {
+        // A configured account is not an obsolete cache scope, even when it has not been used
+        // recently. Only superseded library scopes may expire automatically.
+        val configuredSourceIds = mediaSources().visibleServerConnections().map { it.id }.toSet()
         val candidateIds = queries.selectPrunableMediaSources(
             lastConnectedBeforeEpochMillis,
             limit,
-        ).executeAsList().filterNot { it in activeSourceIds }
+        ).executeAsList().filterNot { it in activeSourceIds || it in configuredSourceIds }
         return candidateIds.count { sourceId ->
             val cachedAudio = queries.selectCachedAudioForSource(sourceId).executeAsList()
             val downloadedAudio = queries.selectDownloadedAudio(sourceId).executeAsList()
             val cacheFilesDeleted = cachedAudio.all { row -> deleteKnownAudioCacheFile(row.file_path) }
             val downloadFilesDeleted = downloadedAudio.all { row -> deleteKnownDownloadFile(row.file_path) }
             if (cacheFilesDeleted && downloadFilesDeleted) {
-                queries.transaction {
+                mutate {
                     cachedAudio.forEach { row ->
                         queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
                     }
                     downloadedAudio.forEach { row ->
                         queries.deleteDownloadedAudio(row.source_id, row.remote_track_id, row.quality_key)
                     }
-                    queries.deleteMediaSource(sourceId)
+                    deleteMediaSource(sourceId)
                 }
                 true
             } else {
@@ -310,9 +333,21 @@ class StorageMediaSourceStore(
             }.getOrDefault(emptyList())
         }.orEmpty()
 
+    /** A broken optional account must remain repairable without breaking the primary source. */
+    private fun decodeAurralCompanion(payload: String?): app.naviamp.domain.source.AurralCompanion? {
+        if (payload == null) return null
+        return try {
+            credentialProtector.reveal(payload)?.let {
+                json.decodeFromString(app.naviamp.domain.source.AurralCompanion.serializer(), it)
+            } ?: app.naviamp.domain.source.AurralCompanion(enabled = true)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { app.naviamp.domain.source.AurralCompanion(enabled = true) }
+    }
+
     private fun Media_source.toSavedMediaSource(): SavedMediaSource =
         SavedMediaSource(
             id = id,
+            aurralCompanion = decodeAurralCompanion(aurral_companion),
             providerId = provider_id,
             cacheNamespace = cache_namespace,
             displayName = display_name.takeUnless { it == "Navidrome" } ?: base_url,
@@ -351,6 +386,11 @@ class StorageMediaSourceStore(
     private fun migrateStoredCredentials() {
         if (credentialProtector === PassthroughStorageCredentialProtector) return
         queries.selectMediaSources().executeAsList().forEach { source ->
+            source.aurral_companion?.takeIf { !credentialProtector.isProtected(it) }?.let { payload ->
+                queries.updateAurralCompanion(protectRequiredCredential(payload, "Aurral companion"), source.id,
+                    source.server_connection_key?.takeIf { it.isNotBlank() }
+                        ?: app.naviamp.domain.source.stableServerConnectionKey(source.provider_id, source.base_url, source.username))
+            }
             val customHeaders = source.custom_headers_json?.let {
                 runCatching {
                     json.decodeFromString(ListSerializer(ConnectionHeaderDefinition.serializer()), it)
@@ -398,6 +438,16 @@ class StorageMediaSourceStore(
                 last_library_scan_checked_at_epoch_millis = source.last_library_scan_checked_at_epoch_millis,
                 id = source.id,
             )
+        }
+    }
+
+    private fun <T> mutate(block: () -> T): T {
+        val state = recovery ?: return queries.transactionWithResult { block() }
+        return state.transaction(queries) {
+            val result = block()
+            state.replaceConnections(queries.selectMediaSources().executeAsList().map { it.recoveryConnection() })
+            state.captureUserConfiguration(queries)
+            result
         }
     }
 

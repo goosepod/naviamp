@@ -1,5 +1,6 @@
 package app.naviamp.presentation
 
+import app.naviamp.ui.NaviampLabel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
@@ -16,8 +17,8 @@ class NaviampCoreBusyIndicatorTest {
         val store = NaviampCoreStateStore()
         val indicator = NaviampCoreBusyIndicator(store)
 
-        indicator.during("Loading albums...") {
-            assertEquals("Loading albums...", store.state.value.overlays.busyMessage)
+        indicator.during(label("Loading albums...")) {
+            assertEquals(label("Loading albums..."), store.state.value.overlays.busyMessage)
         }
 
         assertNull(store.state.value.overlays.busyMessage)
@@ -29,7 +30,7 @@ class NaviampCoreBusyIndicatorTest {
         val indicator = NaviampCoreBusyIndicator(store)
 
         assertFailsWith<IllegalStateException> {
-            indicator.during("Loading...") { error("failed") }
+            indicator.during(label("Loading...")) { error("failed") }
         }
 
         assertNull(store.state.value.overlays.busyMessage)
@@ -41,15 +42,15 @@ class NaviampCoreBusyIndicatorTest {
         val indicator = NaviampCoreBusyIndicator(store)
         val firstCanFinish = CompletableDeferred<Unit>()
         val first = async {
-            indicator.during("First operation") { firstCanFinish.await() }
+            indicator.during(label("First operation")) { firstCanFinish.await() }
         }
 
         testScheduler.runCurrent()
-        val second = indicator.begin("Second operation")
-        assertEquals("Second operation", store.state.value.overlays.busyMessage)
+        val second = indicator.begin(label("Second operation"))
+        assertEquals(label("Second operation"), store.state.value.overlays.busyMessage)
 
         indicator.finish(second)
-        assertEquals("First operation", store.state.value.overlays.busyMessage)
+        assertEquals(label("First operation"), store.state.value.overlays.busyMessage)
 
         firstCanFinish.complete(Unit)
         first.await()
@@ -61,13 +62,15 @@ class NaviampCoreBusyIndicatorTest {
         val store = NaviampCoreStateStore()
         val indicator = NaviampCoreBusyIndicator(store)
         val operation = async {
-            indicator.during("Loading...") { awaitCancellation() }
+            indicator.during(label("Loading...")) { awaitCancellation() }
         }
 
         testScheduler.runCurrent()
-        assertEquals("Loading...", store.state.value.overlays.busyMessage)
+        assertEquals(label("Loading..."), store.state.value.overlays.busyMessage)
 
         operation.cancelAndJoin()
         assertNull(store.state.value.overlays.busyMessage)
     }
+
+    private fun label(text: String): NaviampLabel = NaviampLabel.Resolved(text)
 }

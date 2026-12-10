@@ -1,9 +1,34 @@
 package app.naviamp.ui
 
+import app.naviamp.ui.generated.resources.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class NaviampActionCatalogTest {
+    @Test
+    fun currentTrackMenuOffersRadioOnlyForAnEligibleTrack() {
+        fun actions(available: Boolean, live: Boolean = false) = nowPlayingTrackMenuActions(
+            visualizerAvailable = false, isLive = live, hasDetails = false,
+            canAddToPlaylist = false, canSaveQueueAsPlaylist = false, canEmptyQueue = false,
+            sleepTimerLabel = "Sleep timer", canStartRadio = available,
+        ).map { it.action }
+        assertEquals(true, NaviampAction.StartTrackRadio in actions(true))
+        assertEquals(false, NaviampAction.StartTrackRadio in actions(false))
+        assertEquals(false, NaviampAction.StartTrackRadio in actions(true, live = true))
+    }
+
+    @Test
+    fun currentTrackMenuOffersPlaySomethingNewOnlyWhereItCanStart() {
+        fun actions(available: Boolean, live: Boolean = false) = nowPlayingTrackMenuActions(
+            visualizerAvailable = false, isLive = live, hasDetails = false,
+            canAddToPlaylist = false, canSaveQueueAsPlaylist = false, canEmptyQueue = false,
+            sleepTimerLabel = "Sleep timer", canPlaySomethingNew = available,
+        ).map { it.action }
+        assertEquals(true, NaviampAction.PlaySomethingNew in actions(true))
+        assertEquals(true, NaviampAction.PlaySomethingNew in actions(true, live = true))
+        assertEquals(false, NaviampAction.PlaySomethingNew in actions(false))
+    }
+
     @Test
     fun sharedMediaBaselineIncludesEveryCrossPlatformProductAction() {
         assertEquals(true, NaviampSharedMediaCapabilities.album.canAddToPlaylist)
@@ -35,7 +60,7 @@ class NaviampActionCatalogTest {
             ),
             actions.map { it.action },
         )
-        assertEquals("Start Radio", actions.first { it.action == NaviampAction.StartTrackRadio }.label)
+        assertEquals(NaviampLabel.Resource(Res.string.tv_start_radio), actions.first { it.action == NaviampAction.StartTrackRadio }.label)
     }
 
     @Test
@@ -49,7 +74,7 @@ class NaviampActionCatalogTest {
             listOf(NaviampAction.StartAlbumRadio, NaviampAction.ToggleFavorite),
             actions.map { it.action },
         )
-        assertEquals("Start Radio", actions.first().label)
+        assertEquals(NaviampLabel.Resource(Res.string.tv_start_radio), actions.first().label)
     }
 
     @Test
@@ -74,7 +99,7 @@ class NaviampActionCatalogTest {
             ),
             actions.map { it.action },
         )
-        assertEquals("Unfavorite", actions.first { it.action == NaviampAction.ToggleFavorite }.label)
+        assertEquals(NaviampLabel.Resource(Res.string.playlist_item_unfavorite), actions.first { it.action == NaviampAction.ToggleFavorite }.label)
     }
 
     @Test
@@ -103,6 +128,7 @@ class NaviampActionCatalogTest {
             canAddToPlaylist = true,
             canRename = true,
             canEditSmartPlaylist = true,
+            canDuplicateSmartPlaylist = true,
             canDelete = true,
         )
 
@@ -113,6 +139,7 @@ class NaviampActionCatalogTest {
                 NaviampAction.AddPlaylistToPlaylist,
                 NaviampAction.RenamePlaylist,
                 NaviampAction.EditSmartPlaylist,
+                NaviampAction.DuplicateSmartPlaylist,
                 NaviampAction.DeletePlaylist,
             ),
             actions.map { it.action },
@@ -134,7 +161,7 @@ class NaviampActionCatalogTest {
         val inactive = playlistRowActions(canKeepDownloaded = true).single()
         val active = playlistRowActions(canKeepDownloaded = true, keepDownloadedActive = true).single()
 
-        assertEquals("Keep downloaded", inactive.label)
-        assertEquals("Stop keeping downloaded", active.label)
+        assertEquals(NaviampLabel.Resource(Res.string.download_keep_collection), inactive.label)
+        assertEquals(NaviampLabel.Resource(Res.string.download_stop_keeping_collection), active.label)
     }
 }

@@ -28,6 +28,16 @@ import kotlin.test.assertTrue
 
 class NaviampNowPlayingPresentationTest {
     @Test
+    fun fileSampleRateAndDepthUseThePlayerFormatWhileDetailsKeepBitrate() {
+        val enriched = track("aurral").copy(audioInfo = AudioInfo("FLAC", 350, "audio/flac", 16, 44100))
+        assertEquals("FLAC  44.1 / 16", enriched.nowPlayingAudioInfoLabel())
+        val file = enriched.toNowPlayingDetailSections().first { it.title == "File" }
+        assertTrue("Bitrate" to "350 kbps" in file.rows)
+        assertTrue("Sample rate" to "44100 Hz" in file.rows)
+        assertTrue("Bit depth" to "16 bit" in file.rows)
+    }
+
+    @Test
     fun waveformSeekFractionUsesTheVisibleScrubberBounds() {
         assertEquals(0f, waveformSeekFraction(x = -20f, width = 200))
         assertEquals(0.5f, waveformSeekFraction(x = 100f, width = 200))
@@ -129,8 +139,8 @@ class NaviampNowPlayingPresentationTest {
     fun emptyQueueInvitesPlaybackWithoutClaimingTheSourceIsDisconnected() {
         val presentation = input(track = null).toPresentationUi()
 
-        assertEquals("Choose something to play", presentation.nowPlaying.title)
-        assertEquals("Nothing Playing", presentation.nowPlaying.subtitle)
+        assertTrue(presentation.nowPlaying.queueEmpty)
+        assertEquals(null, presentation.nowPlaying.subtitleLabel)
     }
 
     @Test
@@ -178,13 +188,13 @@ class NaviampNowPlayingPresentationTest {
             content = base.content.copy(
                 durationSeconds = 360.0,
                 playlistChoices = listOf(NaviampPlaylistChoiceUi("playlist", "Road Trip")),
-                playlistActionStatus = "Ready",
+                playlistActionStatus = NaviampLabel.Resolved("Ready"),
             ),
         ).toPresentationUi()
 
         assertEquals(360.0, presentation.nowPlaying.durationSeconds)
         assertEquals(listOf("Road Trip"), presentation.nowPlaying.playlistChoices.map { it.name })
-        assertEquals("Ready", presentation.nowPlaying.playlistActionStatus)
+        assertEquals(NaviampLabel.Resolved("Ready"), presentation.nowPlaying.playlistActionStatus)
     }
 
     private fun input(
@@ -196,7 +206,6 @@ class NaviampNowPlayingPresentationTest {
         playbackState: PlaybackState = PlaybackState.Paused,
     ): NaviampNowPlayingPresentationInput = NaviampNowPlayingPresentationInput(
         content = NaviampNowPlayingContentInput(
-            stateLabel = playbackState.toString(),
             playbackEngineName = "Test engine",
             capabilities = nowPlayingTrackCapabilities(
                 isLiveStream = currentStationId != null,

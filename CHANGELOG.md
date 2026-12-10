@@ -2,9 +2,455 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
-## Unreleased
+## v2.13.1
 
-No changes yet.
+Naviamp 2.13.1 brings back artist top tracks and similar artists, which 2.13.0 stopped showing, and tidies the Now Playing buttons on narrow screens.
+
+### Bug fixes
+
+- Artist pages show the artist's top tracks from Navidrome and Jellyfin again, and similar artists and artist mixes use your server's suggestions. Offline, top tracks you already loaded still appear, and the page says when they are unavailable instead of reporting that none matched your library. (#794)
+- In a narrow Now Playing screen, such as a phone or a phone-width desktop window, the bottom buttons sit closer together and lower, and no longer crowd the collapse button. (#793)
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- Known issues from 2.13.0 still apply: Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta; on some devices, opening Library → Albums can close Naviamp.
+
+## v2.13.0
+
+Naviamp 2.13.0 rebuilds Naviamp Connect around one code or QR code that links your devices, signs them in with all your accounts, and shows which ones are ready to play. Downloaded playlists now work offline, Naviamp starts straight into offline listening and reconnects by itself, and the whole interface follows the language you choose. Queue Undo, Play something new, a sleep timer fade-out, font choices and smart playlist duplication round it out.
+
+### Highlights
+
+- Connect a phone, computer or TV with one code or QR code, sign it in with all your accounts and settings, and play or continue on any of your devices (beta).
+- Browse and play downloaded playlists without a connection; Naviamp opens offline right away and reconnects when the network returns.
+- Every menu, control, notification and message follows the language you select, including Android Auto.
+- Undo queue changes, play a track you have never heard with Play something new, and fade out at the end of a sleep timer.
+
+### Features
+
+- Naviamp Connect (beta) is now one flow on Android, Android TV and desktop. Open **Settings → Devices → Let another device connect** and type its six-digit code, or scan its QR code on Android, from the other device; showing the code replaces approval prompts. Afterwards you can sign the other device in with all your saved accounts (passwords, API keys and Aurral companions) and, if you choose, your settings, in either direction. Trusted devices show Available, Playing, Paused or Offline, the new **Play on** picker lists your devices next to Cast, **Continue on** moves the queue and position, and Forget works from either side. (#713, #714, #715, #716)
+- Browse and play downloaded playlists offline, including right after launch. They keep their order and show how many tracks are available, such as "18 of 20 tracks available offline", and Play and Shuffle use only the downloaded tracks. (#620)
+- Undo removing a track, clearing or replacing the queue, or starting Radio. Undo restores the order, Play Next items and playback profiles. (#354)
+- **Play something new** plays a random track you have never played and starts Radio from it, from Home → Stations or the Now Playing menu. Offline, it picks from your downloads. (#631)
+- Fade out gradually over 1, 3, 5 or 10 minutes at the end of a sleep timer, without changing your volume setting. (#627)
+- Choose Nunito Sans, Inter or the system font, or any installed font on desktop, and set general and Now Playing text sizes from 80% to 150% with a live preview. Requested by @TowedJam. (#625)
+- Swipe Now Playing down to minimize it, and swipe the mini player up to open it, on Android and iPhone. Requested by @TowedJam. (#626)
+- Duplicate a smart playlist with its rules, sort, limit and refresh settings. (#213)
+
+### Improvements
+
+- The whole interface follows the language you select: menus, navigation, player controls, Downloads, dialogs, editors, Settings, and status, download and sync messages, and screen readers announce them in that language. On Android, Android Auto, the media notification and the media session use it even while the app is closed. German labels for repeat modes, ReplayGain and Retry are corrected. (#706, #669, #521, #694)
+- With no network, or with Offline Mode on, Naviamp opens offline immediately instead of waiting for the server, and reconnects by itself when the network returns. (#702)
+- Before a download that won't fit your storage limit, Naviamp offers Download what fits, Free up space, Change limit or Cancel, and the Downloads totals update as soon as a download stops at the limit. (#703, #756)
+- Downloads are checked before they are marked complete: error pages, empty files and cut-off transfers are rejected, and a failed re-download no longer replaces a good copy. (#501)
+- When a Navidrome or other Subsonic server turns off downloads but allows streaming, you can still save tracks for offline listening. (#514)
+- Set album playback defaults, such as gapless and album ReplayGain, between your global settings and individual album profiles. (#522)
+- Set separate prefetch depths for Wi-Fi or Ethernet and for mobile data. Android and iPhone follow the system's metered or Low Data Mode state; your current depth carries over to both. (#628)
+- Smart playlist rule and sort fields are searchable and grouped, and rule values use star ratings, choices, units and date presets instead of free text. (#209, #210)
+- Library refresh returns to the top again, and a "new albums" pill jumps to newly added albums and artists. (#707)
+- Embedded lyrics and ReplayGain are read from M4A (AAC and ALAC), WavPack and Monkey's Audio files, and tag reading no longer reads a fixed 2 MiB per file. (#699)
+- Stable Android releases are published to an F-Droid repository. (#782)
+
+### Bug fixes
+
+- Sleep timers stop playback again when they end, for timed, end-of-track, end-of-album and end-of-queue timers. Reported by @mgonzalezm. (#709)
+- Seeking or resuming no longer restarts from 0:00 when Navidrome sends the original file, and the quality badge shows what actually played. (#776)
+- Navidrome no longer registers a new player every time Naviamp updates, and streams and library requests share one player. (#775)
+- Downloaded music shows its cover art offline in the full player and album headers instead of a blank placeholder. (eab8ba9)
+- Offline Mode takes effect as soon as you turn it on, plays only downloaded tracks, and skips tracks that aren't downloaded with a notice instead of stopping. (3fa8935, afc459f, d6e5327, 9cef6bc)
+- While offline, radio, mixes, playlists, cover art, and track details no longer try to reach your server, playlist changes ask you to reconnect, and plays and favorites are sent once you reconnect. (fa41c4b, c52836c, 0224f6c)
+- Home playlists no longer show stale artwork or "playlist not found" after a Navidrome upgrade. Fixed by @tamlok. (#676)
+- A Navidrome library with no album artists yet, such as during a first scan, shows an empty artist list instead of an error. (#777)
+- An album's Gapless or crossfade setting is kept when you start it with the album Play button. (#520)
+- Changing crossfade or gapless during playback no longer leaves a gap before the next track. (#665)
+- Playlists keep their playback profile when started through Naviamp Connect or by tapping a song, and Radio refills keep the current album or playlist profile. (#666, #667)
+- Adding or editing an Aurral companion checks its sign-in and shows what is wrong, and saving the current connection keeps your queue and Library. (#722)
+- A reconnect no longer closes an open connection editor or discards your edits. (#727)
+- The smart playlist editor asks before discarding unsaved changes. (#693)
+- On Android, notices sit above the system navigation bar so Close can be tapped. Reported by @theeasternfurry. (#651, #761)
+- Settings rows no longer cut off their descriptions at larger text sizes. (#768)
+- Settings switches are announced as on/off toggles by TalkBack and VoiceOver, and status messages such as "Library refreshed." are shown and announced. (#704, #705)
+- On Linux, file and folder names with non-ASCII characters work under a non-UTF-8 locale. (#700)
+- On iPhone and iPad, a moved or renamed Settings Sync folder keeps syncing; if it is gone, Naviamp asks you to choose it again. (#701)
+
+### Upgrade notes
+
+- Update all your devices to 2.13 to use the new Connect flow, QR codes and device status. Connect now listens on TCP port 42430 by default; allow it through firewalls if you connect by address or over Tailscale. (#716)
+- Navidrome lists Naviamp as one more player, named "Naviamp", after this update. Reapply any transcoding or scrobbling settings to that player; older version-named Naviamp players can be removed. API-key sign-ins are unaffected. (#775)
+- Playlists you downloaded once before 2.13 appear offline after you download them again; playlists set to keep downloaded get their offline copy on the next refresh. (#620)
+- Font, text size, prefetch depths, sleep timer fade and album defaults are included in settings export, import and sync. Older exports keep this device's prefetch depths and use the defaults for the rest. Update all devices before syncing settings.
+- The local database upgrades automatically. Existing downloads, connections and settings are kept.
+- Store, beta channel, F-Droid and Flatpak updates may arrive separately from this GitHub release.
+
+### Known issues
+
+- Naviamp Connect is beta and is not included on iPhone, iPad or Apple TV. In-app QR scanning is Android only. A device reached only by address shows no live status, and Forget on it is local only.
+- When the network is up but the server cannot be reached, startup still waits for the server timeout before going offline. Desktop cannot detect a missing network, so it always tries to connect first.
+- Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release.
+- On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report from **Settings → Debugging** in a [GitHub issue](https://github.com/goosepod/naviamp/issues/new/choose).
+- On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.
+- Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.
+
+### Thanks
+
+- @TowedJam requested font choices and swipe to minimize the player.
+- @mgonzalezm reported the sleep timer not stopping playback.
+- @tamlok fixed stale Home playlists after a Navidrome upgrade.
+- @theeasternfurry reported notices hidden behind the Android navigation bar.
+
+Welcome to all four, and thank you for your first contributions to Naviamp!
+
+## v2.12.2
+
+Naviamp 2.12.2 helps get crashes fixed: if Naviamp closes unexpectedly, it tells you the next time you open it and lets you review and share a crash report.
+
+### Improvements
+
+- If Naviamp closes unexpectedly, the next launch says so and offers to view the crash report. On Android 11 and later this also covers native crashes, freezes (ANRs), and Android closing Naviamp for memory while it was in use; closing it in the background does not prompt. (#763)
+- Settings → Debugging → Debug log shows the last unexpected close, with Preview, Copy, Share (Save on desktop), and Clear. The preview is the exact text that is shared. (#763)
+- Debug logging now records a bounded, rotating log on the device: library loading, navigation, artwork and playback problems, failed actions (by name), and Navidrome and Jellyfin requests (endpoint, status, and timing). Warnings and errors are kept even when Debug logging is off. Reports never include server addresses, usernames, passwords, tokens, query strings, IP addresses, or error message text; they include music titles and library IDs. (#763)
+
+### Upgrade notes
+
+- Crash reports stay on your device until you share them; nothing is sent automatically.
+- Debug logging stays off unless you turn it on. Crashes are recorded either way.
+
+### Known issues
+
+- On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report so the cause can be fixed.
+
+## v2.12.1
+
+Naviamp 2.12.1 keeps Jellyfin signed in on every device you use, and restores Jellyfin 12 playback when tracks are converted for streaming.
+
+### Bug fixes
+
+- Signing in to Jellyfin on a second device, such as a phone and an Android TV, no longer signs out the first. Every installation on a platform sent the same Jellyfin DeviceId (for example `naviamp-android`), and Jellyfin revokes a user's earlier tokens for that DeviceId on each sign-in. Each installation now creates its own device-local identifier, excluded from settings export, sync, and Android backup. Reported by @tobycell12-beep (#730).
+- Play converted (transcoded) tracks from Jellyfin 12 servers again. Jellyfin 12 disables the legacy `api_key` streaming parameter by default, so the server rejected those streams with "Invalid token." Streaming links now use the `ApiKey` parameter, which earlier Jellyfin releases also accept. Reported by @tobycell12-beep (#730).
+
+### Upgrade notes
+
+- Jellyfin connections that are still signed in keep working after the update.
+- If Jellyfin already signed out one of your devices, open Connections on that device, edit the Jellyfin connection, enter your password, and save. You do not need to add the connection again.
+
+### Thanks
+
+- @tobycell12-beep (first-time contributor) for reporting the Jellyfin sign-out and playback failures.
+
+## v2.12.0
+
+Naviamp 2.12.0 lets you add an Aurral account to your music server, brings Apple CarPlay as a beta, and puts playlists, recent listening, and radio first in Android Auto. Apple TV support is available as a beta for builds from source. Aurral connections now require Aurral 3.
+
+### Highlights
+
+- Use Aurral recommendations, catalog search, samples, and requests alongside the library on your primary music server.
+- Browse, play, and manage Up Next from Apple CarPlay (beta).
+- Reach playlists, Recently Played, and saved radio first in Android Auto, and start Radio from the current song.
+
+### Features
+
+- Add an Aurral account as a companion to your primary music server. Aurral recommendations, catalog search, samples, monitoring, and requests open alongside your library without switching servers or interrupting playback. Standalone Aurral connections remain available. ([Issue #587](https://github.com/goosepod/naviamp/issues/587), [PR #605](https://github.com/goosepod/naviamp/pull/605), [PR #636](https://github.com/goosepod/naviamp/pull/636))
+- Apple CarPlay (beta): browse your library, playlists, downloads, and radio, search on supported iOS versions, switch saved sources, and control playback and Up Next. CarPlay shares the iPhone's playback session. ([Issue #43](https://github.com/goosepod/naviamp/issues/43), [PR #621](https://github.com/goosepod/naviamp/pull/621))
+- Apple TV (beta): build Naviamp for Apple TV from source with the shared TV interface, connection setup including Aurral companions, remote and media keys, system Now Playing, and background playback. No Apple TV download is published with this release. ([Issue #590](https://github.com/goosepod/naviamp/issues/590), [PR #610](https://github.com/goosepod/naviamp/pull/610))
+
+### Improvements
+
+- Android Auto leads with Playlists, Recently Played, and Radio, offers the full saved Internet Radio catalog, and adds Start Radio for the current song. Live stations hide unsupported track controls, Repeat shows distinct Off, Queue, and Track states, and current-track artwork is sharper. ([Issue #350](https://github.com/goosepod/naviamp/issues/350), [PR #597](https://github.com/goosepod/naviamp/pull/597))
+- Android TV and Google TV are no longer beta.
+- Show recently played tracks on Home and in Android Auto as soon as you listen to them. ([Issue #350](https://github.com/goosepod/naviamp/issues/350), [PR #597](https://github.com/goosepod/naviamp/pull/597))
+- Hide or reorder the Aurral section on Home like other Home sections. ([Issue #587](https://github.com/goosepod/naviamp/issues/587), [PR #605](https://github.com/goosepod/naviamp/pull/605))
+- Setting up Android TV from your phone also transfers an attached Aurral account. ([Issue #587](https://github.com/goosepod/naviamp/issues/587), [PR #605](https://github.com/goosepod/naviamp/pull/605))
+- Show a recovery screen with Retry on iPhone and iPad if Naviamp cannot start, instead of closing. ([Issue #590](https://github.com/goosepod/naviamp/issues/590), [PR #610](https://github.com/goosepod/naviamp/pull/610))
+
+### Bug fixes
+
+- Linux media controls show album artwork from a private local file instead of a server link that contained your sign-in details. ([Issue #655](https://github.com/goosepod/naviamp/issues/655), [PR #656](https://github.com/goosepod/naviamp/pull/656))
+- Mixes for you start a radio station seeded from the mix instead of playing the seed album. ([Issue #642](https://github.com/goosepod/naviamp/issues/642), [PR #645](https://github.com/goosepod/naviamp/pull/645))
+- Choosing a track in an album or playlist while controlling another device with Naviamp Connect queues the album or playlist from that track instead of sending only that track. ([Issue #643](https://github.com/goosepod/naviamp/issues/643), [PR #646](https://github.com/goosepod/naviamp/pull/646))
+- Elapsed time keeps advancing while you control another device with Naviamp Connect instead of staying at 0:00. ([Issue #644](https://github.com/goosepod/naviamp/issues/644), [PR #647](https://github.com/goosepod/naviamp/pull/647))
+- On Linux, the first launch opens its window without waiting for the system keyring. If secure storage is unavailable, Naviamp Connect settings show the problem with Retry instead of the app closing. ([Issue #657](https://github.com/goosepod/naviamp/issues/657), [PR #658](https://github.com/goosepod/naviamp/pull/658))
+- Reconnect after importing settings restores the imported server instead of failing with a duplicate-connection error. ([Issue #639](https://github.com/goosepod/naviamp/issues/639), [PR #640](https://github.com/goosepod/naviamp/pull/640))
+- Importing settings keeps this device's volume, output device, debug logging, and mobile-download settings. ([Issue #639](https://github.com/goosepod/naviamp/issues/639), [PR #640](https://github.com/goosepod/naviamp/pull/640))
+
+### Upgrade notes
+
+- Aurral connections now require Aurral 3.x. Aurral 2.x servers are no longer supported. ([Issue #587](https://github.com/goosepod/naviamp/issues/587), [PR #636](https://github.com/goosepod/naviamp/pull/636))
+- The local database upgrades automatically to store Aurral companion accounts. Existing connections and settings are retained. ([PR #605](https://github.com/goosepod/naviamp/pull/605))
+
+### Known issues
+
+- Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release.
+- On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.
+- Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.
+
+## v2.11.3
+
+Naviamp 2.11.3 fixes Java4Shell on Windows and Linux and corrects the Microsoft Store taskbar icon.
+
+### Bug fixes
+
+- Update the bundled Java runtime on Windows and Linux to fix Java4Shell (CVE-2026-114938).
+- Remove the blue background behind the taskbar icon in the Microsoft Store build.
+
+### Upgrade notes
+
+- Install the updated Naviamp package to replace its bundled Java runtime.
+- Store and Flatpak updates may arrive separately.
+
+### Known issues
+
+- No new known issues.
+
+## v2.11.2
+
+Naviamp 2.11.2 fixes white bands at the top and bottom of the Android app.
+
+### Bug fixes
+
+- Extend the selected app background and filled Now Playing artwork behind Android system bars while keeping controls safely inset and preserving keyboard handling.
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- No new known issues. Existing playback, presentation, performance, and platform acceptance investigations continue.
+
+## v2.11.1
+
+Naviamp 2.11.1 adds live Stream Details and improves internet-radio artwork, station editing, and audio information. It also fixes repeated shuffle orders and duplicate generated stations in Recently Played Radio.
+
+### Highlights
+
+- Inspect the metadata and audio quality supplied by an internet-radio stream.
+- See more station logos and stream-provided song artwork.
+- Get fresh shuffle orders and cleaner Recently Played Radio history.
+
+### Features
+
+- Open Stream Details from the Now Playing menu for internet radio to inspect available station, broadcast, audio quality, artwork, and additional metadata. Details update while the stream plays and support copying text. ([Issue #586](https://github.com/goosepod/naviamp/issues/586), [PR #588](https://github.com/goosepod/naviamp/pull/588))
+
+### Improvements
+
+- Show per-song artwork when a radio stream supplies a supported image URL, and use official SomaFM catalog logos for more stations. ([Issue #583](https://github.com/goosepod/naviamp/issues/583), [PR #585](https://github.com/goosepod/naviamp/pull/585))
+- Show internet-radio codec and bitrate in Now Playing when the existing audio-information setting is enabled. Stream Details remains available with that setting off. ([Issue #583](https://github.com/goosepod/naviamp/issues/583), [PR #585](https://github.com/goosepod/naviamp/pull/585))
+
+### Bug fixes
+
+- Keep station logos visible when the music server returns a blank artwork identifier. ([Issue #578](https://github.com/goosepod/naviamp/issues/578), [PR #579](https://github.com/goosepod/naviamp/pull/579))
+- Save internet-radio homepage edits correctly, including clearing an existing homepage. ([Issue #583](https://github.com/goosepod/naviamp/issues/583), [PR #585](https://github.com/goosepod/naviamp/pull/585))
+- Choose a fresh queue order when shuffle is enabled again, while restoring the original upcoming order when shuffle is turned off. ([Issue #580](https://github.com/goosepod/naviamp/issues/580), [PR #581](https://github.com/goosepod/naviamp/pull/581))
+- Reuse equivalent generated Radio stations in Recently Played Radio, refresh recency on replay, and consolidate existing duplicate entries while preserving distinct stations. ([Issue #416](https://github.com/goosepod/naviamp/issues/416), [PR #582](https://github.com/goosepod/naviamp/pull/582))
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+- Existing generated Radio history is reconciled automatically. Historical tuning differences that were never saved cannot be reconstructed. ([Issue #416](https://github.com/goosepod/naviamp/issues/416), [PR #582](https://github.com/goosepod/naviamp/pull/582))
+- The signed Flatpak currently contains v2.10.0; newer updates await signing. Use the direct Linux downloads for this release. Store and beta channel versions may differ from GitHub. ([Flatpak status](https://github.com/goosepod/naviamp/issues/569))
+
+### Known issues
+
+- No new known issues. Existing playback, presentation, performance, and platform acceptance investigations continue. ([Existing limitations](https://github.com/goosepod/naviamp/releases/tag/v2.11.0))
+- Radio metadata, artwork, and reported audio quality depend on what the station supplies; some streams provide only a title or station information.
+- Android TV and Naviamp Connect remain beta. Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.
+
+### Downloads and details
+
+- [Download Naviamp v2.11.1](https://github.com/goosepod/naviamp/releases/tag/v2.11.1)
+- [See every change since v2.11.0](https://github.com/goosepod/naviamp/compare/v2.11.0...v2.11.1)
+- [View the release milestone](https://github.com/goosepod/naviamp/milestone/11?closed=1)
+
+## v2.11.0
+
+Naviamp 2.11.0 expands Aurral discovery into a complete browsing and request hub, adds signed Flatpak installation and updates for Linux, and improves playback, internet radio and Android TV controls.
+
+### Highlights
+
+- Explore full Aurral recommendations, catalog search, artist and release pages, Trending charts and persistent request status from one discovery hub.
+- Install and update the Linux app through the official signed Flatpak repository.
+- Keep TV controls visible, choose new artwork layouts, and get more reliable playback and internet-radio metadata.
+
+### Features
+
+- Browse a dedicated Aurral hub with full Recommendations and Search pages, related artists, releases and editions, track previews, Trending charts and genre blocking. Track requests through waiting-for-release, acquisition and validated Library availability, including after reconnecting. ([Issue #383](https://github.com/goosepod/naviamp/issues/383), [PR #527](https://github.com/goosepod/naviamp/pull/527), [Issue #502](https://github.com/goosepod/naviamp/issues/502), [PR #508](https://github.com/goosepod/naviamp/pull/508))
+- Install the Linux app as an official signed x86_64 Flatpak, with repository-managed updates and private application storage. ([Issue #292](https://github.com/goosepod/naviamp/issues/292), [PR #550](https://github.com/goosepod/naviamp/pull/550))
+- Choose square album artwork corners and an artwork layout that fills the Now Playing artwork area. The shared settings follow export, import and sync. ([Issue #417](https://github.com/goosepod/naviamp/issues/417), [PR #480](https://github.com/goosepod/naviamp/pull/480), [Issue #418](https://github.com/goosepod/naviamp/issues/418), [PR #481](https://github.com/goosepod/naviamp/pull/481))
+- Optionally keep Android TV Now Playing controls visible, preserving focus instead of hiding the controls after inactivity. Implemented and tested by @crsthn-slv. ([Issue #459](https://github.com/goosepod/naviamp/issues/459), [PR #463](https://github.com/goosepod/naviamp/pull/463))
+
+### Improvements
+
+- Show internet-radio station artwork supplied by the server in station lists and Now Playing. Implemented and tested by @crsthn-slv. ([Issue #458](https://github.com/goosepod/naviamp/issues/458), [PR #462](https://github.com/goosepod/naviamp/pull/462))
+- Offer supported Radio methods and more varied Library mixes on Aurral, with artist-diversity limits and clearer capability handling. ([Issue #383](https://github.com/goosepod/naviamp/issues/383), [PR #527](https://github.com/goosepod/naviamp/pull/527))
+- Distinguish Repeat Off, All and One with a clearly muted Off state and continuous-loop icons that remain legible at small sizes. ([Issue #557](https://github.com/goosepod/naviamp/issues/557), [PR #558](https://github.com/goosepod/naviamp/pull/558))
+- Update Brazilian Portuguese and German translations, while removing obsolete strings from translation catalogs. Brazilian Portuguese translated by @crsthn-slv. ([Issue #484](https://github.com/goosepod/naviamp/issues/484), [PR #485](https://github.com/goosepod/naviamp/pull/485), [Issue #523](https://github.com/goosepod/naviamp/issues/523), [PR #524](https://github.com/goosepod/naviamp/pull/524), [Issue #568](https://github.com/goosepod/naviamp/issues/568), [PR #567](https://github.com/goosepod/naviamp/pull/567), [Issue #560](https://github.com/goosepod/naviamp/issues/560), [PR #562](https://github.com/goosepod/naviamp/pull/562))
+
+### Bug fixes
+
+- Stop the old stream immediately when manually skipping to a track that takes time to load. Reported, fixed and tested by @crsthn-slv. ([Issue #465](https://github.com/goosepod/naviamp/issues/465), [PR #467](https://github.com/goosepod/naviamp/pull/467))
+- Retry lyrics that were unavailable on the first lookup when you reopen them, without restarting the app. Reported, fixed and tested by @crsthn-slv. ([Issue #466](https://github.com/goosepod/naviamp/issues/466), [PR #468](https://github.com/goosepod/naviamp/pull/468))
+- Start on Android systems where the Google Cast sender module is unavailable, including affected LineageOS/MicroG installations. Reported by @sewnie. ([Issue #391](https://github.com/goosepod/naviamp/issues/391), [PR #479](https://github.com/goosepod/naviamp/pull/479))
+- Preserve an album’s saved playback profile when starting playback by selecting one of its tracks. ([Issue #532](https://github.com/goosepod/naviamp/issues/532), [PR #529](https://github.com/goosepod/naviamp/pull/529))
+- Save the final paused playback position so a later restart restores the current checkpoint. ([Issue #438](https://github.com/goosepod/naviamp/issues/438), [PR #530](https://github.com/goosepod/naviamp/pull/530))
+- Recover native output that appears started but whose audible clock stalls during playback startup. ([Issue #497](https://github.com/goosepod/naviamp/issues/497), [PR #554](https://github.com/goosepod/naviamp/pull/554))
+- Prevent concurrent native callbacks from overwriting newer playback state or leaving Now Playing stuck at Loading. ([Issue #497](https://github.com/goosepod/naviamp/issues/497), [PR #527](https://github.com/goosepod/naviamp/pull/527))
+- Display the initial announced internet-radio song title without waiting for the next title change, and keep titles scoped to the current playback session. Reported, fixed and tested by @crsthn-slv. ([Issue #455](https://github.com/goosepod/naviamp/issues/455), [PR #456](https://github.com/goosepod/naviamp/pull/456))
+- Match internet-radio song artwork to the announced song instead of choosing another song by the same artist. Reported, fixed and tested by @crsthn-slv. ([Issue #457](https://github.com/goosepod/naviamp/issues/457), [PR #461](https://github.com/goosepod/naviamp/pull/461))
+- Show only applicable Android TV live-radio controls, so every visible action is useful for the stream. Reported, fixed and tested by @crsthn-slv. ([Issue #460](https://github.com/goosepod/naviamp/issues/460), [PR #464](https://github.com/goosepod/naviamp/pull/464))
+- Restore Start Radio in album-track and current-track menus when supported by the server. ([Issue #519](https://github.com/goosepod/naviamp/issues/519), [PR #528](https://github.com/goosepod/naviamp/pull/528))
+- Keep dropdown menus close to their anchors and position tooltips correctly before their first visible frame. ([Issue #547](https://github.com/goosepod/naviamp/issues/547), [PR #548](https://github.com/goosepod/naviamp/pull/548), [Issue #559](https://github.com/goosepod/naviamp/issues/559), [PR #561](https://github.com/goosepod/naviamp/pull/561))
+- Keep connection fields clear of system bars when the on-screen keyboard opens. ([Issue #482](https://github.com/goosepod/naviamp/issues/482), [PR #483](https://github.com/goosepod/naviamp/pull/483))
+- Attach Android native visualizers without waiting for an unrelated window redraw. ([Issue #544](https://github.com/goosepod/naviamp/issues/544), [PR #545](https://github.com/goosepod/naviamp/pull/545))
+
+### Upgrade notes
+
+- The local database upgrades automatically to store Aurral request history. Existing connections, settings and album playback profiles are retained. ([Issue #383](https://github.com/goosepod/naviamp/issues/383), [PR #527](https://github.com/goosepod/naviamp/pull/527))
+- Aurral features follow server capabilities and account permissions; newer discovery and chart actions require a compatible Aurral API. Acquisition cancel/retry remains available through Aurral itself. ([Issue #502](https://github.com/goosepod/naviamp/issues/502), [PR #508](https://github.com/goosepod/naviamp/pull/508), [Issue #383](https://github.com/goosepod/naviamp/issues/383), [PR #527](https://github.com/goosepod/naviamp/pull/527))
+- Update other devices to v2.11.0 before relying on synchronization of the new artwork and TV control settings. ([Issue #417](https://github.com/goosepod/naviamp/issues/417), [PR #480](https://github.com/goosepod/naviamp/pull/480), [Issue #418](https://github.com/goosepod/naviamp/issues/418), [PR #481](https://github.com/goosepod/naviamp/pull/481), [Issue #459](https://github.com/goosepod/naviamp/issues/459), [PR #463](https://github.com/goosepod/naviamp/pull/463))
+- Flatpak updates are managed by Flatpak; close and reopen the app after an update. Existing non-Flatpak data is not imported automatically. ([Issue #292](https://github.com/goosepod/naviamp/issues/292), [PR #550](https://github.com/goosepod/naviamp/pull/550))
+- The signed Flatpak currently packages v2.10.0. Its v2.11.0 update is pending access to the existing signing environment; use the direct Linux download for v2.11.0 until that update is published. ([Issue #569](https://github.com/goosepod/naviamp/issues/569))
+
+### Known issues
+
+- The reported album Play-button Gapless override and Android TV queue-end Autoplay stop remain under investigation; related fixes do not establish their original causes. ([Issue #520](https://github.com/goosepod/naviamp/issues/520))
+- Android TV playback can restart after a stream failure or Wi-Fi interruption. Authenticated streams without finite byte ranges or provider time offsets retain buffered-seeking limitations.
+- Google Cast requires online provider media and a reachable local network. Physical macOS Cast verification and broader offline, lyrics and audio-effect support remain follow-ups. ([Issue #221](https://github.com/goosepod/naviamp/issues/221), [Issue #223](https://github.com/goosepod/naviamp/issues/223))
+- Intermittent Android 15 native-raster initial visibility and Windows initial-window presentation remain under investigation. Recent passing controls do not establish their original causes. ([Issue #330](https://github.com/goosepod/naviamp/issues/330), [Issue #493](https://github.com/goosepod/naviamp/issues/493))
+- Further macOS and Linux presentation, performance and accessibility acceptance continues. Flatpak physical GNOME/KDE and hardware-GPU acceptance is still outstanding. ([Issue #342](https://github.com/goosepod/naviamp/issues/342), [Issue #552](https://github.com/goosepod/naviamp/issues/552), [Issue #203](https://github.com/goosepod/naviamp/issues/203), [Issue #220](https://github.com/goosepod/naviamp/issues/220))
+- Android scrolling and progress animations can still use elevated CPU; the broader visualizer performance work remains separate. ([Issue #414](https://github.com/goosepod/naviamp/issues/414), [Issue #241](https://github.com/goosepod/naviamp/issues/241))
+- Android TV and Naviamp Connect remain beta. Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading. ([Issue #128](https://github.com/goosepod/naviamp/issues/128))
+
+### Downloads and details
+
+- [Download Naviamp v2.11.0](https://github.com/goosepod/naviamp/releases/tag/v2.11.0)
+- [See every change since v2.10.0](https://github.com/goosepod/naviamp/compare/v2.10.0...v2.11.0)
+- [View the release milestone](https://github.com/goosepod/naviamp/milestone/10?closed=1)
+
+### Thanks
+
+- Welcome first-time contributor @crsthn-slv for radio, TV, playback and lyrics improvements, testing, and the Brazilian Portuguese translation.
+- Welcome first-time contributor @sewnie for reporting the Android startup failure when the Cast module is unavailable.
+
+## v2.10.0
+
+Naviamp 2.10.0 adds dedicated Aurral connections with native music discovery, sample playback and library requests, and completes certificate-protected server connections across Android, iOS, Windows, macOS and Linux. Artist pages, smart playlists, Library search and playback recovery receive improvements throughout the shared application.
+
+### Highlights
+
+- Discover recommended and trending artists on Aurral, listen to samples, and request tracks or albums with your account's permissions.
+- Import client certificates and private server authorities, then browse and play uncached music through the authenticated connection on every platform.
+
+### Features
+
+- Connect to Aurral directly and discover recommended and trending artists, open artist details, filter release covers by type, play or pause samples, give discovery feedback, request tracks or albums, and manage artist monitoring when your account permits it. Samples preserve your main queue and position and do not count as library listens. ([Issue #359](https://github.com/goosepod/naviamp/issues/359), [PR #360](https://github.com/goosepod/naviamp/pull/360))
+- Connect to certificate-protected servers on every platform: import password-protected PKCS12 client identities and private server authorities into app storage for browsing, artwork and uncached playback, including seeking on range-capable streams. ([Issue #294](https://github.com/goosepod/naviamp/issues/294), [PR #296](https://github.com/goosepod/naviamp/pull/296), [Issue #297](https://github.com/goosepod/naviamp/issues/297), [PR #298](https://github.com/goosepod/naviamp/pull/298))
+- Find playlists you created that contain an artist directly on the artist page, with an optional section controlled in Experience settings. ([Issue #302](https://github.com/goosepod/naviamp/issues/302), [PR #303](https://github.com/goosepod/naviamp/pull/303))
+
+### Improvements
+
+- Browse primary Home sections as carousels by default; explicitly saved layout choices remain preserved. ([Issue #363](https://github.com/goosepod/naviamp/issues/363), [PR #364](https://github.com/goosepod/naviamp/pull/364))
+- Move smart-playlist filters, groups and sort priorities up or down without rebuilding their values; movement stays within the current logical group and retains keyboard focus. ([Issue #212](https://github.com/goosepod/naviamp/issues/212), [PR #345](https://github.com/goosepod/naviamp/pull/345))
+- Select regular and smart playlist references by name, with search, duplicate-name context, preserved IDs and self-reference protection. ([Issue #211](https://github.com/goosepod/naviamp/issues/211), [PR #281](https://github.com/goosepod/naviamp/pull/281))
+- Read summaries of ALL/ANY rules, exclusions, named playlist references, values, sort priority and limits without JSON syntax. Understand owner-specific rules and local preview coverage, with library options and JSON tools available in simpler collapsible sections. ([Issue #214](https://github.com/goosepod/naviamp/issues/214), [PR #282](https://github.com/goosepod/naviamp/pull/282), [Issue #299](https://github.com/goosepod/naviamp/issues/299), [PR #300](https://github.com/goosepod/naviamp/pull/300))
+- Preview example matches from the full synced library, sync directly from the builder, and choose calendar dates with format guidance. Samples are explicitly separate from the final server ordering. ([Issue #261](https://github.com/goosepod/naviamp/issues/261), [Issue #263](https://github.com/goosepod/naviamp/issues/263), [Issue #267](https://github.com/goosepod/naviamp/issues/267), [PR #270](https://github.com/goosepod/naviamp/pull/270))
+- Choose Radio and Sonic similarity explicitly, configure their initial batch sizes independently, and keep regular Radio supplied with new tracks. Similarity diagnostics help explain server failures and empty results. ([Issue #253](https://github.com/goosepod/naviamp/issues/253), [PR #254](https://github.com/goosepod/naviamp/pull/254), [Issue #255](https://github.com/goosepod/naviamp/issues/255), [PR #256](https://github.com/goosepod/naviamp/pull/256), [Issue #273](https://github.com/goosepod/naviamp/issues/273), [PR #274](https://github.com/goosepod/naviamp/pull/274))
+- Find playlist actions first in track menus, with controls that respect smart-playlist membership. ([Issue #244](https://github.com/goosepod/naviamp/issues/244), [PR #245](https://github.com/goosepod/naviamp/pull/245))
+- Recognize connected services by their official icons and see clearer connection labels and updated German wording. ([Issue #271](https://github.com/goosepod/naviamp/issues/271), [PR #272](https://github.com/goosepod/naviamp/pull/272), [Issue #275](https://github.com/goosepod/naviamp/issues/275), [PR #276](https://github.com/goosepod/naviamp/pull/276), [Issue #277](https://github.com/goosepod/naviamp/issues/277), [PR #278](https://github.com/goosepod/naviamp/pull/278), [PR #252](https://github.com/goosepod/naviamp/pull/252))
+
+- Show or hide Top Tracks on artist pages and choose a maximum of 5–50 tracks in steps of five. The default remains 10 tracks. Choose separate List/Grid layouts for playlists and Appears on albums; appearance tracks stay in a list. ([Issue #308](https://github.com/goosepod/naviamp/issues/308), [PR #309](https://github.com/goosepod/naviamp/pull/309), [Issue #312](https://github.com/goosepod/naviamp/issues/312), [PR #313](https://github.com/goosepod/naviamp/pull/313))
+
+### Bug fixes
+
+- Edit and reconnect imported saved connections immediately, without restarting the app. ([Issue #373](https://github.com/goosepod/naviamp/issues/373), [PR #374](https://github.com/goosepod/naviamp/pull/374))
+- Keep Sonic and other server capabilities available immediately after refreshing a Navidrome native login. ([Issue #331](https://github.com/goosepod/naviamp/issues/331), [PR #334](https://github.com/goosepod/naviamp/pull/334))
+- Ignore late callbacks from a completed playback request so they cannot cancel pending Autoplay or process completion twice. ([Issue #333](https://github.com/goosepod/naviamp/issues/333), [PR #335](https://github.com/goosepod/naviamp/pull/335))
+- Keep playback paused when seeking, even if a late native state callback arrives. Seek beyond the downloaded buffer on original Navidrome and Jellyfin streams when the server supports finite byte ranges. ([Issue #346](https://github.com/goosepod/naviamp/issues/346), [PR #347](https://github.com/goosepod/naviamp/pull/347), [Issue #386](https://github.com/goosepod/naviamp/issues/386), [PR #387](https://github.com/goosepod/naviamp/pull/387))
+- Keep the main Windows window visible when opening menus and remove black tooltip padding while preserving hardware rendering for the main surface. ([Issue #325](https://github.com/goosepod/naviamp/issues/325), [PR #326](https://github.com/goosepod/naviamp/pull/326))
+- Preserve secure credentials on first launch of the Windows Store package and retain compatibility with existing saved connections. ([Issue #337](https://github.com/goosepod/naviamp/issues/337), [PR #338](https://github.com/goosepod/naviamp/pull/338))
+- Navigate out of TV Radio sliders with Up/Down, adjust values with Left/Right, and read the complete shared release changelog in TV About. ([Issue #332](https://github.com/goosepod/naviamp/issues/332), [PR #336](https://github.com/goosepod/naviamp/pull/336))
+- Prevent Android playback recovery from crashing when foreground-service startup races with a stopped track or is rejected in the background. Accepted starts are acknowledged promptly; rejected starts wait for the app to become visible again. ([Issue #243](https://github.com/goosepod/naviamp/issues/243), [PR #279](https://github.com/goosepod/naviamp/pull/279))
+- Prevent incomplete smart-playlist rules from disappearing on save, preserve sort, unlimited/percentage limits and decimal semantics, and keep unsupported definitions inspectable without destructive editing. ([Issue #205](https://github.com/goosepod/naviamp/issues/205), [Issue #206](https://github.com/goosepod/naviamp/issues/206), [Issue #207](https://github.com/goosepod/naviamp/issues/207), [PR #270](https://github.com/goosepod/naviamp/pull/270))
+- Keep Library search controls stationary and preserve server matches for accented names, aliases and metadata across Artists, Albums and Songs without refreshing the library. Clearing a search restores the previous browse list. ([Issue #304](https://github.com/goosepod/naviamp/issues/304), [PR #305](https://github.com/goosepod/naviamp/pull/305), [Issue #306](https://github.com/goosepod/naviamp/issues/306), [PR #307](https://github.com/goosepod/naviamp/pull/307))
+- Keep owned desktop popups behind other apps when Naviamp loses activation, and make text-entry cursors easier to see. ([Issue #246](https://github.com/goosepod/naviamp/issues/246), [PR #247](https://github.com/goosepod/naviamp/pull/247), [Issue #269](https://github.com/goosepod/naviamp/issues/269), [PR #270](https://github.com/goosepod/naviamp/pull/270))
+
+- Expose translated playback-position and volume slider labels to assistive technology, and let keyboard users focus and adjust the volume bar. ([Issue #431](https://github.com/goosepod/naviamp/issues/431), [PR #432](https://github.com/goosepod/naviamp/pull/432))
+- Keep Audio Cache and Downloads storage totals current while Settings is open. ([Issue #357](https://github.com/goosepod/naviamp/issues/357), [PR #358](https://github.com/goosepod/naviamp/pull/358))
+- Choose any of the 17 bundled interface languages in Settings, including regional Portuguese and Chinese. Text without a translation falls back to English. ([Issue #444](https://github.com/goosepod/naviamp/issues/444), [PR #445](https://github.com/goosepod/naviamp/pull/445))
+
+### Upgrade notes
+
+- No database schema migration is introduced in this release.
+- Upgrade other devices to v2.10.0 or later before syncing settings that select one of the newly available interface languages.
+- Existing generic Subsonic connections can be explicitly changed to Aurral while preserving their source identity, credentials, TLS preferences and selected folders. Native discovery requires a compatible Aurral API and password login; requests and monitoring follow server capabilities and account permissions. ([Issue #359](https://github.com/goosepod/naviamp/issues/359), [PR #360](https://github.com/goosepod/naviamp/pull/360))
+- Certificate-protected connections require the appropriate server authority and/or client identity to be imported on each device; the client identity password is required when the PKCS12 file is protected. These private files are device-local. ([Issue #297](https://github.com/goosepod/naviamp/issues/297), [PR #298](https://github.com/goosepod/naviamp/pull/298))
+- Radio method selection is explicit; choose another method if Sonic fails. Sonic similarity still requires support from your server and its configured services or plugins. ([Issue #273](https://github.com/goosepod/naviamp/issues/273), [PR #274](https://github.com/goosepod/naviamp/pull/274))
+
+### Known issues
+
+- Android TV playback can restart from the beginning after a stream failure or Wi-Fi interruption. A cold restart can also restore a paused position a few seconds earlier. These findings are deferred to a future release. ([Issue #434](https://github.com/goosepod/naviamp/issues/434), [Issue #438](https://github.com/goosepod/naviamp/issues/438))
+- Android scrolling and progress animations can use elevated CPU. Further Android performance work and current-source visible macOS testing are deferred to a future release; automated checks and packaging do not establish those manual results. ([Issue #414](https://github.com/goosepod/naviamp/issues/414), [Issue #342](https://github.com/goosepod/naviamp/issues/342))
+- The reported Android TV queue-end Autoplay stop remains under investigation; the completed-request callback fix does not establish that its original cause is resolved. ([Issue #333](https://github.com/goosepod/naviamp/issues/333))
+- Authenticated streams from servers without finite byte-range support or provider time offsets retain buffered-seeking limitations. ([PR #296](https://github.com/goosepod/naviamp/pull/296), [Verification and limits](https://github.com/goosepod/naviamp/blob/main/docs/verification/mtls-all-platforms-2026-10-15.md))
+- Existing Google Cast limitations remain: online provider media and a reachable local network are required; physical macOS Cast verification and broader offline, lyrics and audio-effect support remain follow-ups. ([Issue #221](https://github.com/goosepod/naviamp/issues/221), [Issue #223](https://github.com/goosepod/naviamp/issues/223))
+- Further Linux popup performance and accessibility checks remain open, including the full-app CPU budget. ([Issue #220](https://github.com/goosepod/naviamp/issues/220), [Issue #203](https://github.com/goosepod/naviamp/issues/203))
+- Android TV and Naviamp Connect remain beta. Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading. ([Signing follow-up](https://github.com/goosepod/naviamp/issues/128), [iOS sideloading guide](https://github.com/goosepod/naviamp/blob/main/docs/ios-sideloading.md))
+
+## v2.9.0
+
+Naviamp 2.9.0 brings Google Cast to desktop, extends Keep downloaded to albums and artists,
+and adds desktop fullscreen, Linux media controls and an Android TV account switcher.
+
+### Features
+
+- Cast online music from desktop to a Google Cast receiver, control playback and seeking,
+  and return to local listening at the current position. Closing the Windows sender ends Cast.
+- Keep albums and artists downloaded, preview storage needs, and reuse tracks already saved
+  by another collection. New artist subscriptions default to favorite albums, with an explicit
+  all-albums choice.
+- Use fullscreen mode on desktop and restore the previous window size when leaving fullscreen.
+  Wide views show a fullscreen button; compact players keep it in the actions menu.
+- Control Linux playback through desktop media controls and MPRIS-compatible tools.
+- Switch saved accounts on Android TV with a remote-friendly account chooser.
+- Choose track or album artwork for individual albums while keeping the global default for
+  everything else.
+
+### Improvements
+
+- Browse multi-disc albums in disc sections and see separate album and track groups under
+  artist appearances.
+- Create DJs from Now Playing and select newly saved DJs without reopening the picker.
+- See favorite hearts beside album titles and more complete German interface translations.
+- Keep track actions focused on the current track, with device choices in the Cast picker and
+  Connect controls rather than extra menu rows during local playback.
+
+### Bug fixes
+
+- Return the Library to the top after an explicit refresh and keep artist appearance tracks aligned.
+- Allow owners to delete Smart Playlists whose track editing is read-only.
+- Restore transparent animation surfaces on Linux X11 and improve Windows menu and dialog
+  stability during animated playback.
+- Keep macOS animation layers aligned after resize and prevent Stats for Nerds from redrawing
+  the main window; improve playback-control accessibility.
+
+### Upgrade notes
+
+- Existing downloads are retained during the automatic database upgrade. Returning to v2.8.0
+  requires a pre-upgrade database backup; keep the downloaded audio files.
+
+### Known issues
+
+- Google Cast requires online provider media and a reachable local network. Physical macOS
+  verification and broader offline, lyrics and audio-effect support remain follow-ups (#221, #223).
+- Further Linux popup performance and accessibility checks remain open (#220), including the
+  full-app CPU budget (#203).
+- Android TV and Naviamp Connect remain beta. The iOS artifact is unsigned, and Windows and
+  macOS packages are not publisher-signed.
+
+See [release notes](.github/releases/v2.9.0.md) for issue links and compatibility details.
 
 ## v2.8.0
 

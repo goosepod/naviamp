@@ -30,8 +30,11 @@ internal interface NaviampCoreCastPlaybackRoute {
 internal class NaviampCoreOutputPlaybackEffects(
     private val local: NaviampCorePlaybackEffectPort,
     private val outputs: NaviampPlaybackOutputSelectionController,
+    private val localOutputFade: (Float) -> Unit = local::setOutputFadeFactor,
 ) : NaviampCorePlaybackEffectPort {
     var cast: NaviampCoreCastPlaybackRoute? = null
+    var beforeStart: () -> Unit = {}
+    var onSelectionStarted: () -> Unit = {}
 
     private val castSelected: Boolean get() =
         (outputs.state.value as? NaviampPlaybackOutputSelection.Remote)?.target?.kind == NaviampRemoteOutputKind.Cast
@@ -39,8 +42,10 @@ internal class NaviampCoreOutputPlaybackEffects(
     override val capabilities: NaviampCorePlaybackCapabilities get() =
         if (castSelected) local.capabilities.copy(
             supportsVisualizer = false,
+            supportsDownloadedOnly = false,
             supportsSoftwareVolume = true,
         ) else local.capabilities
+    override val downloadedOnlyQueue: Boolean get() = !castSelected && local.downloadedOnlyQueue
     override val playbackSource: PlaybackSource get() = local.playbackSource
     override val playbackQuality: StreamQuality? get() = local.playbackQuality
 
@@ -67,6 +72,10 @@ internal class NaviampCoreOutputPlaybackEffects(
     override fun setVisualizerFramesEnabled(enabled: Boolean) =
         local.setVisualizerFramesEnabled(enabled && !castSelected)
 
+    override fun applyProviderQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) {
+        if (!castSelected) local.applyProviderQueue(queue, clearPreparedNext)
+    }
+
     override fun applyQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) {
         if (!castSelected) local.applyQueue(queue, clearPreparedNext)
     }
@@ -80,10 +89,12 @@ internal class NaviampCoreOutputPlaybackEffects(
     }
 
     override fun applyNavigation(command: PlaybackQueueNavigationCommand) {
+        beforeStart()
         if (castSelected) cast?.navigate(command) else local.applyNavigation(command)
     }
 
     override fun applyAutomaticNavigation(command: PlaybackQueueNavigationCommand) {
+        beforeStart()
         if (castSelected) cast?.navigate(command) else local.applyAutomaticNavigation(command)
     }
 
@@ -91,26 +102,47 @@ internal class NaviampCoreOutputPlaybackEffects(
         if (!castSelected) local.applyRepeatMode(mode)
     }
 
+    override fun playDownloadedQueueSelection(queue: PlaybackQueue, index: Int) {
+        if (castSelected || !local.capabilities.supportsDownloadedOnly) return
+        onSelectionStarted()
+        beforeStart()
+        local.playDownloadedQueueSelection(queue, index)
+    }
+
+    override fun selectExistingQueueItem(queue: PlaybackQueue, index: Int) {
+        onSelectionStarted()
+        beforeStart()
+        if (castSelected) cast?.loadCurrent() else local.selectExistingQueueItem(queue, index)
+    }
+
     override fun playQueueSelection(queue: PlaybackQueue, index: Int) {
+        onSelectionStarted()
+        beforeStart()
         if (castSelected) cast?.loadCurrent() else local.playQueueSelection(queue, index)
     }
+
+    override fun prepareForPreview() = local.prepareForPreview()
 
     override fun pause() {
         if (castSelected) cast?.pause() else local.pause()
     }
 
     override fun resume() {
+        beforeStart()
         if (castSelected) cast?.resume() else local.resume()
     }
 
-    override fun startOrRestore(): Boolean =
-        if (castSelected) cast?.loadCurrent() == true else local.startOrRestore()
+    override fun startOrRestore(): Boolean {
+        beforeStart()
+        return if (castSelected) cast?.loadCurrent() == true else local.startOrRestore()
+    }
 
     override fun seek(positionSeconds: Double) {
         if (castSelected) cast?.seek(positionSeconds) else local.seek(positionSeconds)
     }
 
     override fun replayCurrent(positionSeconds: Double) {
+        beforeStart()
         if (castSelected) cast?.loadCurrent(positionSeconds) else local.replayCurrent(positionSeconds)
     }
 
@@ -118,7 +150,14 @@ internal class NaviampCoreOutputPlaybackEffects(
         if (castSelected) cast?.setVolume(percent) else local.setVolume(percent)
     }
 
+    // A Cast receiver's volume is the listener's device volume, and stepping it over the network
+    // could strand it low if the session drops, so Cast is not faded and only pauses at the end.
+    override fun setOutputFadeFactor(factor: Float) = localOutputFade(if (castSelected) 1f else factor)
+
+    override fun setStopAfterCurrent(enabled: Boolean) = local.setStopAfterCurrent(enabled)
+
     override fun stop() {
+        beforeStart()
         if (castSelected) cast?.stop() else local.stop()
     }
 

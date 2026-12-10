@@ -36,12 +36,14 @@ data class SettingsSyncServerProfile(
     val customHeaders: List<SettingsSyncHeaderDefinition> = emptyList(),
     val selectedMusicFolderIds: List<String> = emptyList(),
     val authenticationMode: String = app.naviamp.domain.source.SubsonicAuthToken,
+    val aurralCompanion: app.naviamp.domain.source.AurralCompanion? = null,
 ) {
     fun normalized(): SettingsSyncServerProfile? {
         val normalizedId = id.trim()
         val normalizedPrimaryUrl = normalizeSyncUrl(primaryUrl)
         if (normalizedId.isEmpty() || normalizedPrimaryUrl == null) return null
         return copy(
+            aurralCompanion = aurralCompanion?.withoutSecrets()?.takeUnless { providerId.trim() == app.naviamp.domain.provider.ProviderIdAurral },
             id = normalizedId,
             providerId = providerId.trim().ifEmpty { ProviderIdNavidrome },
             displayName = displayName.trim().ifEmpty { normalizedPrimaryUrl },
@@ -115,12 +117,15 @@ data class SettingsSyncPreferences(
     val visualizer: VisualizerSettings = VisualizerSettings(),
     val recentRadioStreams: List<RecentRadioStream> = emptyList(),
     val recentInternetRadioStations: List<SavedInternetRadioStation> = emptyList(),
+    /** Absent in exports made before per-network prefetch depths; the importer keeps its own. */
+    val audioPrefetch: SettingsSyncAudioPrefetch? = null,
 ) {
     fun normalized(): SettingsSyncPreferences =
         copy(
             interfaceSettings = interfaceSettings.normalized(),
             playback = playback.normalized(),
-            recentRadioStreams = recentRadioStreams.take(MaxSyncedRecentItems),
+            audioPrefetch = audioPrefetch?.normalized(),
+            recentRadioStreams = app.naviamp.domain.radio.reconciledRecentRadioStreams(recentRadioStreams, MaxSyncedRecentItems),
             recentInternetRadioStations = recentInternetRadioStations.take(MaxSyncedRecentItems),
         )
 }

@@ -30,26 +30,35 @@ val generateNaviampVersion by tasks.registering {
 }
 
 plugins {
-    alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.multiplatform.library)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kover)
 }
 
 kotlin {
-    androidTarget {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_17)
-        }
+    android {
+        namespace = "app.naviamp.domain"
+        compileSdk = 37
+        minSdk = 26
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+        withHostTest {}
     }
     jvm()
     iosArm64()
     iosSimulatorArm64()
+    val tvosEnabled = providers.gradleProperty("naviamp.tvos.enabled").orNull == "true"
+    if (tvosEnabled) {
+        tvosArm64()
+        tvosSimulatorArm64()
+        applyDefaultHierarchyTemplate()
+    }
 
     sourceSets {
         commonMain {
             kotlin.srcDir(generatedNaviampVersionSources)
             dependencies {
+                api(project(":core:audio-tags"))
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.ktor.client.core)
@@ -57,6 +66,7 @@ kotlin {
         }
 
         commonTest.dependencies {
+            implementation(project(":core:audio-tags-fixtures"))
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
@@ -72,18 +82,9 @@ kotlin {
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
-    }
-}
-
-android {
-    namespace = "app.naviamp.domain"
-    compileSdk = 36
-    defaultConfig {
-        minSdk = 26
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        if (tvosEnabled) getByName("tvosMain").dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
     }
 }
 

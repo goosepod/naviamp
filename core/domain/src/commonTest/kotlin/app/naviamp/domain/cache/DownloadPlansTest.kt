@@ -79,26 +79,19 @@ class DownloadPlansTest {
     }
 
     @Test
-    fun downloadStatusMessagesMatchSharedUiCopy() {
-        assertEquals("Connect to Navidrome before downloading.", downloadConnectionRequiredStatus())
-        assertEquals("Album did not return any tracks.", emptyDownloadStatus("Album"))
-        assertEquals("Downloads over mobile data are disabled.", downloadMobileDataDisabledStatus())
-        assertEquals("Downloading Album...", downloadStartingStatus("Album"))
-        assertEquals("Downloading Album (2/4)...", downloadProgressStatus("Album", index = 1, total = 4))
-        assertEquals("Downloaded Album.", downloadCompletedStatus("Album"))
-        assertEquals("Downloaded Album (4 tracks).", downloadCompletedStatus("Album", completed = 4))
-        assertEquals("network failed", downloadErrorStatus("Album", IllegalStateException("network failed")))
-        assertEquals("Could not download Album.", downloadErrorStatus("Album", RuntimeException()))
-        assertEquals("Removed One.", downloadedTrackRemovedStatus("One"))
-        assertEquals("Could not remove download.", downloadRemoveErrorStatus(RuntimeException()))
-    }
+    fun anEmptyDownloadReportsItsReasonAndLabel() = runTest {
+        val statuses = mutableListOf<DownloadProgressStatus>()
 
-    @Test
-    fun blockedStatusMapsReasonToMessage() {
-        assertEquals(
-            "Album did not return any tracks.",
-            downloadBlockedStatus(DownloadBlockReason.EmptyTracks, "Album"),
+        downloadTracksWithStatus(
+            label = "Album",
+            tracks = emptyList(),
+            hasProvider = true,
+            hasSource = true,
+            setStatus = statuses::add,
+            downloadTrack = {},
         )
+
+        assertEquals(listOf<DownloadProgressStatus>(DownloadProgressStatus.Blocked(DownloadBlockReason.EmptyTracks, "Album")), statuses)
     }
 
     @Test
@@ -116,7 +109,7 @@ class DownloadPlansTest {
 
     @Test
     fun downloadTracksWithStatusRunsDeduplicatedTracksWithProgress() = runTest {
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
         val downloaded = mutableListOf<TrackId>()
 
         val result = downloadTracksWithStatus(
@@ -133,10 +126,10 @@ class DownloadPlansTest {
         assertEquals(listOf(TrackId("one"), TrackId("two")), downloaded)
         assertEquals(
             listOf(
-                "Downloading Playlist...",
-                "Downloading Playlist (1/2)...",
-                "Downloading Playlist (2/2)...",
-                "Downloaded Playlist (2 tracks).",
+                DownloadProgressStatus.Starting("Playlist"),
+                DownloadProgressStatus.Progress("Playlist", position = 1, total = 2),
+                DownloadProgressStatus.Progress("Playlist", position = 2, total = 2),
+                DownloadProgressStatus.Completed("Playlist", completedTracks = 2),
             ),
             statuses,
         )
@@ -194,7 +187,7 @@ class DownloadPlansTest {
 
     @Test
     fun downloadTracksWithStatusCanOmitCompletedCount() = runTest {
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
 
         val result = downloadTracksWithStatus(
             label = "Track One",
@@ -207,12 +200,15 @@ class DownloadPlansTest {
         )
 
         assertIs<DownloadTracksResult.Completed>(result)
-        assertEquals(listOf("Downloading Track One...", "Downloaded Track One."), statuses)
+        assertEquals(
+            listOf(DownloadProgressStatus.Starting("Track One"), DownloadProgressStatus.Completed("Track One", completedTracks = null)),
+            statuses,
+        )
     }
 
     @Test
     fun downloadTracksWithStatusReportsFailureAfterCompletedTracks() = runTest {
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
 
         val result = downloadTracksWithStatus(
             label = "Album",
@@ -229,10 +225,10 @@ class DownloadPlansTest {
         assertEquals(1, failed.completed)
         assertEquals(
             listOf(
-                "Downloading Album...",
-                "Downloading Album (1/2)...",
-                "Downloading Album (2/2)...",
-                "network failed",
+                DownloadProgressStatus.Starting("Album"),
+                DownloadProgressStatus.Progress("Album", position = 1, total = 2),
+                DownloadProgressStatus.Progress("Album", position = 2, total = 2),
+                DownloadProgressStatus.Failed("Album", "network failed", completed = 1, total = 2),
             ),
             statuses,
         )
@@ -240,7 +236,7 @@ class DownloadPlansTest {
 
     @Test
     fun downloadTracksWithStatusReportsBlockedReason() = runTest {
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
 
         val result = downloadTracksWithStatus(
             label = "Album",
@@ -253,12 +249,12 @@ class DownloadPlansTest {
 
         val blocked = assertIs<DownloadTracksResult.Blocked>(result)
         assertEquals(DownloadBlockReason.MissingConnection, blocked.reason)
-        assertEquals(listOf("Connect to Navidrome before downloading."), statuses)
+        assertEquals(listOf<DownloadProgressStatus>(DownloadProgressStatus.Blocked(DownloadBlockReason.MissingConnection, "Album")), statuses)
     }
 
     @Test
     fun redownloadTracksWithStatusUsesSharedDownloadStatusFlow() = runTest {
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
         val replaced = mutableListOf<TrackId>()
 
         val result = redownloadTracksWithStatus(
@@ -274,10 +270,10 @@ class DownloadPlansTest {
         assertEquals(listOf(TrackId("one"), TrackId("two")), replaced)
         assertEquals(
             listOf(
-                "Downloading downloads...",
-                "Downloading downloads (1/2)...",
-                "Downloading downloads (2/2)...",
-                "Downloaded downloads (2 tracks).",
+                DownloadProgressStatus.Starting(null),
+                DownloadProgressStatus.Progress(null, position = 1, total = 2),
+                DownloadProgressStatus.Progress(null, position = 2, total = 2),
+                DownloadProgressStatus.Completed(null, completedTracks = 2),
             ),
             statuses,
         )
@@ -286,7 +282,7 @@ class DownloadPlansTest {
 
     @Test
     fun downloadServiceRedownloadsThroughReplacementRepository() = runTest {
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
         val repository = RecordingDownloadRepository()
         val provider = FakeMediaProvider()
 
@@ -308,13 +304,13 @@ class DownloadPlansTest {
             ),
             repository.replacementCalls,
         )
-        assertEquals("Downloaded downloads (2 tracks).", statuses.last())
+        assertEquals(DownloadProgressStatus.Completed(null, completedTracks = 2), statuses.last())
     }
 
     @Test
     fun downloadServiceBlocksWhenProviderOrSourceIsMissing() = runTest {
         val repository = RecordingDownloadRepository()
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
 
         val result = DownloadService(repository, repository).redownloadTracksWithStatus(
             sourceId = null,
@@ -329,12 +325,12 @@ class DownloadPlansTest {
         assertEquals(DownloadBlockReason.MissingConnection, blocked.reason)
         assertTrue(repository.downloadCalls.isEmpty())
         assertTrue(repository.replacementCalls.isEmpty())
-        assertEquals(listOf("Connect to Navidrome before downloading."), statuses)
+        assertEquals(listOf<DownloadProgressStatus>(DownloadProgressStatus.Blocked(DownloadBlockReason.MissingConnection, null)), statuses)
     }
 
     @Test
     fun downloadServiceDownloadsThroughDownloadRepository() = runTest {
-        val statuses = mutableListOf<String>()
+        val statuses = mutableListOf<DownloadProgressStatus>()
         val repository = RecordingDownloadRepository()
         val provider = FakeMediaProvider()
 
@@ -357,7 +353,7 @@ class DownloadPlansTest {
             ),
             repository.downloadCalls,
         )
-        assertEquals("Downloaded Playlist (2 tracks).", statuses.last())
+        assertEquals(DownloadProgressStatus.Completed("Playlist", completedTracks = 2), statuses.last())
     }
 
     @Test
