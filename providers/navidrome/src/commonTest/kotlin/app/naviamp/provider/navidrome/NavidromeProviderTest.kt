@@ -1247,12 +1247,10 @@ class NavidromeProviderTest {
         assertTrue(provider.artist(ArtistId("a")).albums.isEmpty())
     }
 
-    private fun pressingsClient() = libraryScopedArtistClient(
-        artistAlbums = """
-            {"id":"press-1","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
-            {"id":"press-2","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
-            {"id":"press-1-copy","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400}
-        """,
+    private fun pressingsClient(pressingOrder: List<String> = listOf("press-1", "press-2")) = libraryScopedArtistClient(
+        artistAlbums = (pressingOrder + "press-1-copy").joinToString(",\n") { id ->
+            """{"id":"$id","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400}"""
+        },
         nativePages = listOf("""[
             {"id":"press-1","libraryId":1},{"id":"press-2","libraryId":1},{"id":"press-1-copy","libraryId":2}
         ]"""),
@@ -1271,15 +1269,19 @@ class NavidromeProviderTest {
     }
 
     @Test
-    fun unmatchedPressingInALowerRankedLibrarySurvives() = runTest {
-        val provider = NavidromeProvider(
-            connection = connection("https://music.example.test", nativeToken = "native-token")
-                .copy(selectedMusicFolderIds = listOf("2", "1")),
-            httpClient = pressingsClient(),
-        )
+    fun ambiguousPressingsInALowerRankedLibraryAreAllKept() = runTest {
+        // Library 2 has one copy and library 1 has two indistinguishable pressings, so nothing
+        // says which pressing the copy matches. Keep both pressings in either response order.
+        for (order in listOf(listOf("press-1", "press-2"), listOf("press-2", "press-1"))) {
+            val provider = NavidromeProvider(
+                connection = connection("https://music.example.test", nativeToken = "native-token")
+                    .copy(selectedMusicFolderIds = listOf("2", "1")),
+                httpClient = pressingsClient(order),
+            )
 
-        assertEquals(listOf("press-2", "press-1-copy"), provider.artist(ArtistId("a")).albums.map { it.id.value },
-            "The preferred library supplies one copy; the second pressing has no match there and stays.")
+            assertEquals(order + "press-1-copy", provider.artist(ArtistId("a")).albums.map { it.id.value },
+                "Response order $order must not decide which pressing is hidden.")
+        }
     }
 
     @Test

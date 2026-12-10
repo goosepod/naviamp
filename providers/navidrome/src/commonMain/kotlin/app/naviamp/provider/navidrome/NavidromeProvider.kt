@@ -508,17 +508,21 @@ class NavidromeProvider(
             .values
             .flatMap { copies ->
                 if (copies.size == 1) return@flatMap copies
-                // Matching copies pair one-to-one across libraries, best-ranked library first:
-                // each library keeps only the pressings with no counterpart already kept. Copies
-                // with no known library are indistinguishable, so at most one of them is kept.
+                // Walk libraries best-ranked first. A library whose pressings are all matched by
+                // copies already kept adds nothing. When it has more pressings than that, nothing
+                // says which one is the copy, so all are kept rather than hiding an edition by
+                // response order. Copies with no known library collapse to at most one.
                 var kept = 0
                 copies
                     .groupBy { libraryOf(it.value.second) }
                     .entries
                     .sortedBy { (library, _) -> selectionRank(library) }
                     .flatMap { (library, members) ->
-                        val surviving = if (library == null) members.take((1 - kept).coerceAtLeast(0))
-                            else members.drop(kept)
+                        val surviving = when {
+                            library == null -> members.take((1 - kept).coerceAtLeast(0))
+                            members.size <= kept -> emptyList()
+                            else -> members
+                        }
                         kept = maxOf(kept, if (library == null) kept + surviving.size else members.size)
                         surviving
                     }
