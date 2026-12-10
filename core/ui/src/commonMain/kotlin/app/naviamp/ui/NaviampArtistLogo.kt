@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,7 +82,8 @@ private fun ImageBitmap.visibleBounds(): LogoVisibleBounds {
  * aspect ratio. The whole image is drawn offset so those visible pixels fill the box: placing the
  * box at the bottom start lines the visible logo up with the page edge, while the transparent
  * margin simply extends past the box. A soft dark shadow is drawn behind the visible logo for
- * contrast. While the logo loads, or if it fails, [fallback] is shown instead.
+ * contrast; it reaches at most [shadowReachBelow] under the logo, so it can fade out before the
+ * hero ends. While the logo loads, or if it fails, [fallback] is shown instead.
  */
 @Composable
 internal fun NaviampArtistLogo(
@@ -90,6 +92,7 @@ internal fun NaviampArtistLogo(
     maxWidth: Dp,
     maxHeight: Dp,
     modifier: Modifier = Modifier,
+    shadowReachBelow: Dp = 0.dp,
     fallback: @Composable () -> Unit,
 ) {
     val sidePx = with(LocalDensity.current) { naviampCoverArtDecodeSidePx(maxOf(maxWidth, maxHeight).toPx()) }
@@ -119,9 +122,9 @@ internal fun NaviampArtistLogo(
             .drawBehind {
                 // A separate draw under the logo; the logo's own pixels are never touched. A circle
                 // stretched into an ellipse fades fully to transparent at its edge, so the shadow
-                // has no visible boundary.
-                val radius = size.height
-                if (radius > 0f) {
+                // has no visible boundary. Vertically it ends [shadowReachBelow] under the logo.
+                val radius = size.height / 2f + shadowReachBelow.toPx()
+                if (size.height > 0f) {
                     scale(scaleX = size.width * 0.75f / radius, scaleY = 1f, pivot = center) {
                         drawCircle(
                             brush = Brush.radialGradient(

@@ -48,10 +48,11 @@ internal val ArtistHeroBleed = 12.dp
 internal val ArtistHeroMinHeight = 220.dp
 internal val ArtistHeroMaxHeight = 420.dp
 
-// On light pages the dark scrim turns into a page-colour wash between these points around the
-// hero bottom: the name (16 dp up) stays on dark, the release count (6 dp down) on light.
-private val LightWashLead = 12.dp
+// On light pages the dark scrim eases into a page-colour wash between these points around the
+// hero bottom, so the release count (6 dp down) sits on light without a visible seam.
+private val LightWashLead = 40.dp
 private val LightWashTail = 4.dp
+private const val LightWashSteps = 8
 
 internal fun artistHeroHeight(width: Dp): Dp = (width * 9f / 16f).coerceIn(ArtistHeroMinHeight, ArtistHeroMaxHeight)
 
@@ -77,6 +78,8 @@ internal fun artistLogoMaxWidth(heroWidth: Dp): Dp = heroWidth * 0.7f
 internal fun artistLogoMaxHeight(heroWidth: Dp): Dp = if (heroWidth >= 600.dp) 128.dp else 96.dp
 
 private val ArtistHeroFocusInset = 4.dp
+/** The name or logo sits this far above the hero bottom; the logo shadow fades out within it. */
+private val ArtistHeroNameBottomInset = 16.dp
 private val ArtistHeroFocusWidth = 2.dp
 
 /** Widens content by [bleed] on each side so it reaches the edges of the padded reading column. */
@@ -121,8 +124,7 @@ internal fun NaviampArtistImmersiveHeader(
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0f),
                     heroFraction * 0.45f to Color.Black.copy(alpha = 0.15f),
-                    darkUntil to Color.Black.copy(alpha = 0.6f),
-                    washFrom to colors.background.copy(alpha = 0.8f),
+                    *easedStops(darkUntil, washFrom, Color.Black.copy(alpha = 0.6f), colors.background.copy(alpha = 0.8f)),
                     1f to colors.background.copy(alpha = 0.8f),
                 )
             } else {
@@ -185,6 +187,14 @@ internal fun NaviampArtistImmersiveHeader(
     }
 }
 
+/** Colour stops from [start] to [end] along a smoothstep curve, so the change has no hard edge. */
+private fun easedStops(from: Float, to: Float, start: Color, end: Color): Array<Pair<Float, Color>> =
+    Array(LightWashSteps + 1) { step ->
+        val t = step.toFloat() / LightWashSteps
+        val eased = t * t * (3f - 2f * t)
+        (from + (to - from) * t) to androidx.compose.ui.graphics.lerp(start, end, eased)
+    }
+
 @Composable
 private fun ArtistHero(
     heroHeight: Dp,
@@ -244,7 +254,7 @@ private fun ArtistHero(
             }
             val nameModifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = ArtistHeroNameBottomInset)
             val logoUrl = artwork.logoUrl?.takeIf { showLogo }
             if (logoUrl == null) {
                 ArtistHeroName(title, nameModifier)
@@ -255,6 +265,7 @@ private fun ArtistHero(
                     maxWidth = artistLogoMaxWidth(heroWidth),
                     maxHeight = artistLogoMaxHeight(heroWidth),
                     modifier = nameModifier,
+                    shadowReachBelow = ArtistHeroNameBottomInset,
                     fallback = { ArtistHeroName(title, nameModifier) },
                 )
             }
