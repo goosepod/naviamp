@@ -36,7 +36,7 @@ class NaviampVehicleHostVocabularyTest {
             SharedMediaItemKind.Unknown to "Track", SharedMediaItemKind.Album to "Album",
             SharedMediaItemKind.Artist to "Artist", SharedMediaItemKind.Playlist to "Playlist",
             SharedMediaItemKind.RadioStation to "Radio", SharedMediaItemKind.MixBuilder to "Track",
-            SharedMediaItemKind.Track to "Track",
+            SharedMediaItemKind.Track to "Track", SharedMediaItemKind.ArtistBackdrop to "Track",
         ), placeholders)
         owner.close()
     }
