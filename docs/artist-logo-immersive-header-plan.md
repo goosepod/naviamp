@@ -1,7 +1,8 @@
 # Artist Logos and Immersive Artist Header Plan
 
 Design research for [#740](https://github.com/goosepod/naviamp/issues/740). Status: phases 1
-to 3 are implemented; phase 4 (TheAudioDB) is not started.
+to 3 are implemented. A TheAudioDB fallback is not planned for this issue; it is kept as possible future
+work in [#810](https://github.com/goosepod/naviamp/issues/810).
 
 ## Goal
 
@@ -102,6 +103,8 @@ requesting it.
   - Only the official API endpoints may be used; no website scraping.
   - Whoever holds the key is responsible for third parties using it, so a shared Naviamp key would be
     Naviamp's responsibility.
+- Not planned for #740 (owner decision, December 2026): fanart.tv coverage is good enough. Possible
+  future work is tracked in [#810](https://github.com/goosepod/naviamp/issues/810).
 - Options if TheAudioDB is wanted later:
   1. Naviamp pays for a subscription, ships that key, and credits TheAudioDB as a source.
   2. Users enter their own paid key in settings, and TheAudioDB is disabled without one. The
@@ -209,8 +212,8 @@ requesting it.
    without a key skip fanart.tv lookups silently. Lookups run only on the Immersive page, only when the
    provider left a logo or backdrop missing, and only by MusicBrainz ID. Hits are cached for 14 days and
    misses for 3 days; failures are not cached. Requests are limited to 5 per 10 seconds.
-4. **Optional: TheAudioDB fallback**, only with a paid key (Naviamp's or the user's) and visible
-   source credit.
+Not planned: a TheAudioDB fallback, only with a paid key and visible source credit, is possible
+future work in [#810](https://github.com/goosepod/naviamp/issues/810).
 
 ## Acceptance criteria
 
@@ -219,7 +222,7 @@ requesting it.
   name as large text, and the page still looks complete.
 - Logos are found by MusicBrainz ID or provider image only, never by name.
 - Logos are drawn exactly as served, with no recoloring or reshaping.
-- TheAudioDB is never called without a paid key, and its images are credited when shown.
+- fanart.tv is credited in the app, as its API terms require.
 - Logo and backdrop lookups are cached, including misses, and stay within source rate limits.
 - The new settings round-trip through export, import and sync, with defaults for older exports.
 - All new strings are translatable.
