@@ -1132,11 +1132,12 @@ class NavidromeProviderTest {
         ]}}}"""
 
     private fun multiLibraryArtistClient(
-        nativeAlbums: String? = """{"data":[
+        // Navidrome's native REST list is a bare JSON array.
+        nativeAlbums: String? = """[
             {"id":"life2-main","libraryId":1},{"id":"life2-aurral","libraryId":2},
             {"id":"city-aurral","libraryId":2},{"id":"city-main","libraryId":1},
             {"id":"aurral-only","libraryId":2},{"id":"portal","libraryId":1}
-        ]}""",
+        ]""",
     ) = object : NavidromeHttpClient {
         val urls = mutableListOf<String>()
         override suspend fun get(url: String): String {
