@@ -1948,6 +1948,99 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun nativePlaylistListIsReadAsBareArray() = runTest {
+        // Navidrome's GET /api/playlist serializes the collection directly as [...].
+        val urls = mutableListOf<String>()
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String {
+                urls += url
+                return when {
+                    "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                        {"id":"work","name":"Work Ambient","songCount":500,"readonly":true,"owner":"demo"}
+                    ]}}}"""
+                    url.endsWith("/api/playlist") -> """[{"id":"work","name":"Work Ambient","rules":{"all":[]}}]"""
+                    else -> error("Unexpected URL: $url")
+                }
+            }
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = httpClient,
+        )
+
+        val playlist = provider.playlists().single()
+
+        assertTrue(playlist.isSmart)
+        assertTrue(playlist.canManage)
+        assertFalse(urls.any { it.endsWith("/api/playlist/work") }, "The native list answers without a detail probe.")
+    }
+
+    @Test
+    fun ownedReadonlyPlaylistStaysEditableWhenTheFirstNativeRequestIsUnauthorized() = runTest {
+        var nativeSessionValid = false
+        val urls = mutableListOf<String>()
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String {
+                urls += url
+                return when {
+                    "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                        {"id":"synced","name":"Synced M3U","songCount":40,"readonly":true,"owner":"demo"}
+                    ]}}}"""
+                    "/api/" in url && !nativeSessionValid -> throw NavidromeHttpException(401)
+                    url.endsWith("/api/playlist") -> "[]"
+                    url.endsWith("/api/playlist/synced") -> """{"data":{"id":"synced","rules":null,"sync":true}}"""
+                    else -> error("Unexpected URL: $url")
+                }
+            }
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "expired-token"),
+            httpClient = httpClient,
+        )
+
+        // Unresolved without native access: keep the owner's Edit path, which renews the session.
+        val unresolved = provider.playlists().single()
+        assertTrue(unresolved.isSmart)
+        assertTrue(unresolved.canManage)
+        assertNull(provider.connectionWithCurrentNativeToken().nativeToken)
+
+        // Once native access recovers, the unconfirmed presentation is not reused.
+        nativeSessionValid = true
+        val recovered = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "renewed-token"),
+            httpClient = httpClient,
+        ).playlists().single()
+        assertFalse(recovered.isSmart)
+    }
+
+    @Test
+    fun confirmedSharedSmartPlaylistStaysSmartWhenTheNativeListFails() = runTest {
+        var nativeListAvailable = true
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String = when {
+                "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                    {"id":"shared","name":"Shared Smart","songCount":25,"readonly":true,"owner":"someone-else","public":true}
+                ]}}}"""
+                url.endsWith("/api/playlist") && !nativeListAvailable -> throw NavidromeHttpException(500)
+                url.endsWith("/api/playlist") -> """[{"id":"shared","rules":{"all":[]}}]"""
+                else -> error("Unexpected URL: $url")
+            }
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = httpClient,
+        )
+        assertTrue(provider.playlists().single().isSmart)
+
+        nativeListAvailable = false
+        val refreshed = provider.playlists().single()
+
+        assertTrue(refreshed.isSmart)
+        assertFalse(refreshed.canEdit)
+        assertFalse(refreshed.canManage)
+    }
+
+    @Test
     fun playlistsAreFetchedOnceAcrossSelectedMusicFolders() = runTest {
         val http = SequencedHttpClient(listOf(playlistsResponse("playlist-1", "Classical")))
         val provider = NavidromeProvider(connection("https://music.example.test").copy(selectedMusicFolderIds = listOf("2", "4")), http)

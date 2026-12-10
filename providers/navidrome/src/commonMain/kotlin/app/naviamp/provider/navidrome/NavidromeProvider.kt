@@ -1020,9 +1020,20 @@ class NavidromeProvider(
             .mapNotNull { element ->
                 val playlist = element as? JsonObject ?: return@mapNotNull null
                 val id = playlist.stringValue("id") ?: return@mapNotNull null
-                val isSmart = id in nativeSmartIds.orEmpty() || playlist.isSmartPlaylistObject() ||
-                    (playlist.isOwnedReadonly() && ownedReadonlyPlaylistIsSmart(id))
-                if (isSmart) knownSmartPlaylistIds = knownSmartPlaylistIds + id
+                val isSmart = when {
+                    id in nativeSmartIds.orEmpty() || playlist.isSmartPlaylistObject() -> {
+                        knownSmartPlaylistIds = knownSmartPlaylistIds + id
+                        true
+                    }
+                    playlist.isOwnedReadonly() -> ownedReadonlyPlaylistIsSmart(id)
+                    // A shared smart playlist confirmed earlier keeps its kind while the native
+                    // list cannot answer; manage permission still follows ownership.
+                    nativeSmartIds == null -> id in knownSmartPlaylistIds
+                    else -> {
+                        knownSmartPlaylistIds = knownSmartPlaylistIds - id
+                        false
+                    }
+                }
                 playlist.toPlaylist(forceSmart = isSmart)
             }
     }
@@ -1037,15 +1048,18 @@ class NavidromeProvider(
             stringValue("owner")?.let { it == authenticatedUsername } != false
 
     /**
-     * Resolves an owned read-only playlist through its native detail, once per session. When the
-     * native session is unavailable, a playlist this session already identified as smart stays smart.
+     * Resolves an owned read-only playlist through its native detail, once per session.
+     *
+     * Without native access the kind is unresolved. A confirmed answer from earlier in the session
+     * is reused; otherwise the playlist is presented as smart so its owner keeps the Edit path, whose
+     * password prompt renews native access. That presentation is not remembered as confirmed.
      */
     private suspend fun ownedReadonlyPlaylistIsSmart(id: String): Boolean {
         nativeSmartProbeResults[id]?.let { return it }
         val probed = (if (canQueryNativeSmartPlaylists()) nativePlaylistIsSmart(id) else null)
-            ?: return id in knownSmartPlaylistIds
+            ?: return id in knownSmartPlaylistIds || profile.nativeSmartPlaylists
         nativeSmartProbeResults = nativeSmartProbeResults + (id to probed)
-        if (!probed) knownSmartPlaylistIds = knownSmartPlaylistIds - id
+        knownSmartPlaylistIds = if (probed) knownSmartPlaylistIds + id else knownSmartPlaylistIds - id
         return probed
     }
 
@@ -2137,7 +2151,11 @@ class NavidromeProvider(
 
     private fun nativeJsonResponse(response: NavidromeHttpResponse): JsonObject {
         retainNativeToken(response)
-        return json.parseToJsonElement(response.body).jsonObject
+        // Native collection endpoints such as GET /api/playlist return a bare JSON array.
+        return when (val body = json.parseToJsonElement(response.body)) {
+            is JsonArray -> JsonObject(mapOf("data" to body))
+            else -> body.jsonObject
+        }
     }
 
     private fun retainNativeToken(response: NavidromeHttpResponse) {
