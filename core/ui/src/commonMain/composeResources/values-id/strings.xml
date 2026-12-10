@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">Tidak ada daftar putar Anda yang memuat artis ini.</string>
     <string name="settings_show_artist_playlists">Tampilkan daftar putar di halaman artis</string>
     <string name="settings_show_artist_playlists_subtitle">Tampilkan daftar putar buatan Anda yang memuat lagu artis ini.</string>
+    <string name="settings_artist_page_style">Gaya halaman artis</string>
+    <string name="settings_artist_page_style_subtitle">Imersif menampilkan gambar artis berukuran besar dan logonya di bagian atas halaman artis.</string>
+    <string name="settings_artist_page_style_standard">Standar</string>
+    <string name="settings_artist_page_style_immersive">Imersif</string>
+    <string name="settings_show_artist_logos">Tampilkan logo artis</string>
     <string name="settings_show_artist_top_tracks">Tampilkan Lagu Teratas di halaman artis</string>
     <string name="settings_show_artist_top_tracks_subtitle">Tampilkan lagu artis yang paling populer.</string>
     <string name="settings_artist_top_tracks_limit">Maksimum Lagu Teratas</string>

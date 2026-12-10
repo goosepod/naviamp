@@ -1038,6 +1038,42 @@ private fun ArtistExperienceSettings(
         modifier = Modifier.testTag("artist_appearance_album_layout"),
         onChanged = { onInterfaceSettingsChanged(interfaceSettings.copy(artistAppearanceAlbumLayout = it).normalized()) },
     )
+    ArtistPageStyleSettings(colors, interfaceSettings, onInterfaceSettingsChanged)
+}
+
+@Composable
+private fun ArtistPageStyleSettings(
+    colors: NaviampColors,
+    interfaceSettings: InterfaceSettings,
+    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
+) {
+    val artistPage = interfaceSettings.artistPage
+    fun update(value: app.naviamp.domain.settings.ArtistPageDisplaySettings) =
+        onInterfaceSettingsChanged(interfaceSettings.copy(artistPage = value).normalized())
+    Column(Modifier.fillMaxWidth().testTag("artist_page_style")) {
+        Text(stringResource(Res.string.settings_artist_page_style), color = colors.primaryText, fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, top = 8.dp))
+        Text(stringResource(Res.string.settings_artist_page_style_subtitle), color = colors.mutedText,
+            fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+            modifier = Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp))
+        app.naviamp.domain.settings.ArtistPageStyle.entries.forEach { style ->
+            SelectableSettingsRow(colors = colors,
+                title = stringResource(when (style) {
+                    app.naviamp.domain.settings.ArtistPageStyle.Standard -> Res.string.settings_artist_page_style_standard
+                    app.naviamp.domain.settings.ArtistPageStyle.Immersive -> Res.string.settings_artist_page_style_immersive
+                }),
+                selected = style == artistPage.style,
+                onClick = { update(artistPage.copy(style = style)) })
+        }
+    }
+    SettingsCheckboxRow(
+        colors = colors,
+        checked = artistPage.showArtistLogos,
+        enabled = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive,
+        label = stringResource(Res.string.settings_show_artist_logos),
+        onCheckedChange = { enabled -> update(artistPage.copy(showArtistLogos = enabled)) },
+    )
 }
 
 @Composable

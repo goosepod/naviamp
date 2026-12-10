@@ -1224,6 +1224,11 @@
     <string name="artist_playlists_empty">None of your playlists contain this artist.</string>
     <string name="settings_show_artist_playlists">Show playlists on artist pages</string>
     <string name="settings_show_artist_playlists_subtitle">Show playlists you created that contain tracks by the artist.</string>
+    <string name="settings_artist_page_style">Artist page style</string>
+    <string name="settings_artist_page_style_subtitle">Immersive shows a large artist image and logo at the top of artist pages.</string>
+    <string name="settings_artist_page_style_standard">Standard</string>
+    <string name="settings_artist_page_style_immersive">Immersive</string>
+    <string name="settings_show_artist_logos">Show artist logos</string>
     <string name="settings_show_artist_top_tracks">Show Top Tracks on artist pages</string>
     <string name="settings_show_artist_top_tracks_subtitle">Show the artist’s most popular tracks.</string>
     <string name="settings_artist_top_tracks_limit">Maximum Top Tracks</string>

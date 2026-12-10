@@ -1980,6 +1980,7 @@ class NavidromeProvider(
             smallImageUrl = info.stringValue("smallImageUrl"),
             mediumImageUrl = info.stringValue("mediumImageUrl"),
             largeImageUrl = info.stringValue("largeImageUrl"),
+            musicBrainzId = info.metadataStringValue("musicBrainzId"),
         )
     }
 

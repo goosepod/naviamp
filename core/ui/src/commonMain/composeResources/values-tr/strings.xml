@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">Oluşturduğunuz listelerde bu sanatçı yok.</string>
     <string name="settings_show_artist_playlists">Sanatçı sayfalarında çalma listelerini göster</string>
     <string name="settings_show_artist_playlists_subtitle">Bu sanatçının parçalarını içeren kendi oluşturduğunuz listeleri gösterir.</string>
+    <string name="settings_artist_page_style">Sanatçı sayfası stili</string>
+    <string name="settings_artist_page_style_subtitle">Sürükleyici stil, sanatçı sayfalarının üstünde büyük bir sanatçı görseli ve logosu gösterir.</string>
+    <string name="settings_artist_page_style_standard">Standart</string>
+    <string name="settings_artist_page_style_immersive">Sürükleyici</string>
+    <string name="settings_show_artist_logos">Sanatçı logolarını göster</string>
     <string name="settings_show_artist_top_tracks">Sanatçı sayfalarında popüler parçaları göster</string>
     <string name="settings_show_artist_top_tracks_subtitle">Sanatçının en popüler parçalarını göster.</string>
     <string name="settings_artist_top_tracks_limit">En fazla popüler parça sayısı</string>

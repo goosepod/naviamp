@@ -41,6 +41,11 @@ data class ArtistInfo(
     val smallImageUrl: String?,
     val mediumImageUrl: String?,
     val largeImageUrl: String?,
+    val musicBrainzId: String? = null,
+    /** A transparent wordmark served by the provider, drawn exactly as served. */
+    val logoUrl: String? = null,
+    /** Wide artist images (usually 16:9), best first. */
+    val backdropUrls: List<String> = emptyList(),
 )
 
 @Serializable

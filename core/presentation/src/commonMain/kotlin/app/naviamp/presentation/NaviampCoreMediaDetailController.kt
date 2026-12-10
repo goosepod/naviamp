@@ -327,9 +327,13 @@ class NaviampCoreMediaDetailController(
                 val artistCoverArtUrl = { id: String? ->
                     id?.takeUnless { nameOnlyCredit && it == details.artist.id.value }?.let(provider::coverArtUrl)
                 }
+                val artistHeroCoverArtUrl = { id: String? ->
+                    id?.takeUnless { nameOnlyCredit && it == details.artist.id.value }?.let(heroCoverArtUrl)
+                }
                 shell.artistDetail.copy(
                     detail = details.toSharedArtistDetailUi(
                         coverArtUrl = artistCoverArtUrl,
+                        heroCoverArtUrl = artistHeroCoverArtUrl,
                         appearanceAlbums = mediaRegistry.artistAppearanceAlbums,
                         appearanceTracks = mediaRegistry.artistAppearanceTracks,
                         appearanceLoadFailed = current?.appearanceLoadFailed == true,
@@ -344,6 +348,7 @@ class NaviampCoreMediaDetailController(
                         canFavoriteArtist = provider.capabilities.supportsArtistFavorites && !nameOnlyCredit,
                         canFavoriteAlbums = provider.capabilities.supportsAlbumFavorites,
                         showArtistInformation = settings.showArtistInformation,
+                        showArtistLogos = settings.artistPage.showArtistLogos,
                     ).copy(
                         playlistsVisible = settings.showArtistPlaylists,
                         playlists = if (settings.showArtistPlaylists) current?.playlists ?: SharedArtistPlaylistsUi() else SharedArtistPlaylistsUi(),
@@ -554,6 +559,10 @@ class NaviampCoreMediaDetailController(
         val coverArtUrl = { id: String? ->
             id?.takeUnless { nameOnlyCredit && it == artist.id.value }?.let(provider::coverArtUrl)
         }
+        val heroCoverArtUrl = { id: String? ->
+            id?.takeUnless { nameOnlyCredit && it == artist.id.value }
+                ?.let { provider.coverArtUrl(it, app.naviamp.domain.provider.CoverArtSize.Hero) }
+        }
         runCatching {
             if (nameOnlyCredit) {
                 app.naviamp.domain.media.ArtistDiscography(primary = loadNameOnlyArtistCreditDetails(provider, artist))
@@ -607,6 +616,7 @@ class NaviampCoreMediaDetailController(
                             ),
                             detail = detail.toSharedArtistDetailUi(
                                 coverArtUrl = coverArtUrl,
+                                heroCoverArtUrl = heroCoverArtUrl,
                                 appearanceAlbums = discography.appearanceAlbums,
                                 appearanceTracks = discography.appearanceTracks,
                                 appearanceLoadFailed = discography.appearanceLoadFailed,
@@ -621,6 +631,7 @@ class NaviampCoreMediaDetailController(
                                 canFavoriteArtist = provider.capabilities.supportsArtistFavorites && !nameOnlyCredit,
                                 canFavoriteAlbums = provider.capabilities.supportsAlbumFavorites,
                                 showArtistInformation = shell.general.interfaceSettings.showArtistInformation,
+                                showArtistLogos = shell.general.interfaceSettings.artistPage.showArtistLogos,
                             ).copy(playlistsVisible = shell.general.interfaceSettings.showArtistPlaylists,
                                 aurralSourceId = shell.connectionSettings.currentSourceId.takeIf { provider.discovery != null }),
                             status = if (detail.albums.isEmpty()) {

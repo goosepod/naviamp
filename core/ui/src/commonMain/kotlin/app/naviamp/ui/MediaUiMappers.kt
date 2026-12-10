@@ -1,5 +1,6 @@
 package app.naviamp.ui
 
+import app.naviamp.domain.artwork.resolveArtistArtwork
 import app.naviamp.domain.media.albumDiscSections
 
 import app.naviamp.domain.home.sortedFavoriteArtists
@@ -1697,6 +1698,7 @@ private fun SharedTrackRowUi.toHomeCollectionMediaItem(): SharedMediaItemUi = Sh
 
 fun ArtistDetails.toSharedArtistDetailUi(
     coverArtUrl: (String?) -> String?,
+    heroCoverArtUrl: (String?) -> String? = coverArtUrl,
     appearanceAlbums: List<Album> = emptyList(),
     appearanceTracks: List<Track> = emptyList(),
     appearanceLoadFailed: Boolean = false,
@@ -1711,19 +1713,28 @@ fun ArtistDetails.toSharedArtistDetailUi(
     canFavoriteArtist: Boolean = false,
     canFavoriteAlbums: Boolean = false,
     showArtistInformation: Boolean = true,
-): SharedArtistDetailUi =
-    SharedArtistDetailUi(
-        artist = artist.toSharedMediaItemUi(coverArtUrl, canFavoriteArtist).let { item ->
-            val informationImageUrl = if (showArtistInformation) {
-                info?.largeImageUrl
-                    ?: info?.mediumImageUrl
-                    ?: info?.smallImageUrl
-            } else null
-            if (informationImageUrl == null) item else item.copy(
-                coverArtUrl = informationImageUrl,
-                fallbackCoverArtUrl = item.coverArtUrl.takeIf { it != informationImageUrl },
-            )
-        },
+    showArtistLogos: Boolean = true,
+): SharedArtistDetailUi {
+    val serverItem = artist.toSharedMediaItemUi(coverArtUrl, canFavoriteArtist)
+    val informationImageUrl = if (showArtistInformation) {
+        info?.largeImageUrl
+            ?: info?.mediumImageUrl
+            ?: info?.smallImageUrl
+    } else null
+    // The backdrop spans the reading column, so the server cover is requested at hero size there;
+    // the round portrait keeps the thumbnail.
+    val heroServerCoverUrl = heroCoverArtUrl(artist.id.value)
+    val artwork = resolveArtistArtwork(info, informationImageUrl, heroServerCoverUrl, showArtistLogos)
+    return SharedArtistDetailUi(
+        artist = if (informationImageUrl == null) serverItem else serverItem.copy(
+            coverArtUrl = informationImageUrl,
+            fallbackCoverArtUrl = serverItem.coverArtUrl.takeIf { it != informationImageUrl },
+        ),
+        artwork = SharedArtistArtworkUi(
+            logoUrl = artwork.logoUrl,
+            backdropUrl = artwork.backdropUrl,
+            backdropFallbackUrl = artwork.backdropFallbackUrl,
+        ),
         albums = albums.map { it.toSharedMediaItemUi(coverArtUrl, canFavoriteAlbums) },
         albumSections = albums.groupedByReleaseSection().map { group ->
             SharedAlbumSectionUi(
@@ -1745,6 +1756,7 @@ fun ArtistDetails.toSharedArtistDetailUi(
         similarArtistsStatus = similarArtistsStatus,
         similarArtistsExpanded = similarArtistsExpanded,
     )
+}
 
 
 

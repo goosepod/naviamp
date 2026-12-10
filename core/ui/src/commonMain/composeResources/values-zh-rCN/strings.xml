@@ -332,6 +332,11 @@
     <string name="artist_playlists_empty">你创建的播放列表中没有此艺人。</string>
     <string name="settings_show_artist_playlists">在艺人页面显示播放列表</string>
     <string name="settings_show_artist_playlists_subtitle">显示你创建且包含该艺人歌曲的播放列表。</string>
+    <string name="settings_artist_page_style">艺人页面样式</string>
+    <string name="settings_artist_page_style_subtitle">沉浸式会在艺人页面顶部显示大幅艺人图片和标志。</string>
+    <string name="settings_artist_page_style_standard">标准</string>
+    <string name="settings_artist_page_style_immersive">沉浸式</string>
+    <string name="settings_show_artist_logos">显示艺人标志</string>
     <string name="settings_show_artist_top_tracks">在艺人页面显示热门曲目</string>
     <string name="settings_show_artist_top_tracks_subtitle">显示艺人最受欢迎的曲目。</string>
     <string name="settings_artist_top_tracks_limit">热门曲目数量上限</string>
