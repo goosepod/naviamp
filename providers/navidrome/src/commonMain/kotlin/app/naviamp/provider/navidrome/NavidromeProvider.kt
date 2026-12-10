@@ -205,6 +205,10 @@ class NavidromeProvider(
     private var favoriteSnapshot: Pair<Long, List<JsonObject>>? = null
     private val knownTracks = AtomicReference<Map<TrackId, Track>>(emptyMap())
     private var authenticatedUsername = connection.username
+    // Smart playlists identified this session, kept when a lapsed native session cannot confirm them.
+    private var knownSmartPlaylistIds: Set<String> = emptySet()
+    // Native-detail answers for owned read-only playlists; Navidrome cannot change a playlist's kind.
+    private var nativeSmartProbeResults: Map<String, Boolean> = emptyMap()
     private var bulkMetadataEnumeration = profile.nativeAuthentication
 
     private suspend fun starredSnapshot(): List<JsonObject> = favoritesMutex.withLock {
@@ -1009,25 +1013,50 @@ class NavidromeProvider(
             ?.jsonObject
             ?.arrayValue("playlist")
             .orEmpty()
-        val smartPlaylistIds = if (nativeToken.isNullOrBlank()) emptySet() else smartPlaylistIds()
+        val nativeSmartIds = if (canQueryNativeSmartPlaylists()) smartPlaylistIds() else null
 
         return playlists
             .take(limit)
             .mapNotNull { element ->
                 val playlist = element as? JsonObject ?: return@mapNotNull null
                 val id = playlist.stringValue("id") ?: return@mapNotNull null
-                val forceSmart = id in smartPlaylistIds || playlist.isSmartPlaylistObject() ||
-                    (playlist.booleanValue("readonly") == true &&
-                        playlist.intValue("songCount") == 0 &&
-                        playlist.stringValue("owner")?.let { it == authenticatedUsername } != false &&
-                        !nativeToken.isNullOrBlank() &&
-                        runCatching {
-                            getNativeJson("playlist/${id.urlEncode()}")
-                                .toNativeDataObject().isSmartPlaylistObject()
-                        }.getOrDefault(false))
-                playlist.toPlaylist(forceSmart = forceSmart)
+                val isSmart = id in nativeSmartIds.orEmpty() || playlist.isSmartPlaylistObject() ||
+                    (playlist.isOwnedReadonly() && ownedReadonlyPlaylistIsSmart(id))
+                if (isSmart) knownSmartPlaylistIds = knownSmartPlaylistIds + id
+                playlist.toPlaylist(forceSmart = isSmart)
             }
     }
+
+    private fun canQueryNativeSmartPlaylists(): Boolean =
+        profile.nativeSmartPlaylists && !nativeToken.isNullOrBlank()
+
+    // Navidrome omits validUntil until a smart playlist is evaluated, and marks a file-synced
+    // playlist read-only for its owner too, so an owned read-only playlist is ambiguous.
+    private fun JsonObject.isOwnedReadonly(): Boolean =
+        booleanValue("readonly") == true &&
+            stringValue("owner")?.let { it == authenticatedUsername } != false
+
+    /**
+     * Resolves an owned read-only playlist through its native detail, once per session. When the
+     * native session is unavailable, a playlist this session already identified as smart stays smart.
+     */
+    private suspend fun ownedReadonlyPlaylistIsSmart(id: String): Boolean {
+        nativeSmartProbeResults[id]?.let { return it }
+        val probed = (if (canQueryNativeSmartPlaylists()) nativePlaylistIsSmart(id) else null)
+            ?: return id in knownSmartPlaylistIds
+        nativeSmartProbeResults = nativeSmartProbeResults + (id to probed)
+        if (!probed) knownSmartPlaylistIds = knownSmartPlaylistIds - id
+        return probed
+    }
+
+    private suspend fun nativePlaylistIsSmart(id: String): Boolean? =
+        try {
+            getNativeJson("playlist/${id.urlEncode()}").toNativeDataObject().isSmartPlaylistObject()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
     override suspend fun playlistTracks(playlistId: String): List<Track> {
         // Catalog folder selection must never change playlist occurrence positions.
@@ -1116,7 +1145,7 @@ class NavidromeProvider(
         val created = response.toNativeDataObject()
         return created.toPlaylist(forceSmart = true).copy(
             name = created.stringValue("name")?.takeIf(String::isNotBlank) ?: definition.name,
-        )
+        ).also { playlist -> knownSmartPlaylistIds = knownSmartPlaylistIds + playlist.id }
     }
 
     override suspend fun updateSmartPlaylist(playlistId: String, definition: SmartPlaylistDefinition) {
@@ -2337,13 +2366,18 @@ class NavidromeProvider(
             favoritedAtIso8601 = stringValue("starred"),
         )
 
-    private suspend fun smartPlaylistIds(): Set<String> =
-        runCatching {
+    /** The native list's smart playlist ids, or null when the native API could not answer. */
+    private suspend fun smartPlaylistIds(): Set<String>? =
+        try {
             nativePlaylistObjects(getNativeJson("playlist"))
                 .filter { it.isSmartPlaylistObject() }
                 .mapNotNull { it.stringValue("id") }
                 .toSet()
-        }.getOrDefault(emptySet())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
     private fun nativePlaylistObjects(response: JsonObject): List<JsonObject> {
         fun JsonObject.playlistArray(key: String): List<JsonObject>? =

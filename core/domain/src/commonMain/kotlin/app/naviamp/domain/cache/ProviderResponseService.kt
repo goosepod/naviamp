@@ -430,6 +430,8 @@ private data class PlaylistDto(
     val owner: String? = null,
     val public: Boolean? = null,
     val canEdit: Boolean = true,
+    // Absent in entries cached before this field existed; those fall back to canEdit.
+    val canManage: Boolean? = null,
 ) {
     fun toPlaylist(): Playlist =
         Playlist(
@@ -441,6 +443,7 @@ private data class PlaylistDto(
             isSmart = isSmart,
             comment = comment,
             owner = owner, public = public, canEdit = canEdit,
+            canManage = canManage ?: canEdit,
         )
 
     companion object {
@@ -454,6 +457,7 @@ private data class PlaylistDto(
                 isSmart = playlist.isSmart,
                 comment = playlist.comment,
                 owner = playlist.owner, public = playlist.public, canEdit = playlist.canEdit,
+                canManage = playlist.canManage,
             )
     }
 }

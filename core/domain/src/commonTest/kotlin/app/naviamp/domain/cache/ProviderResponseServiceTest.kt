@@ -22,6 +22,8 @@ import app.naviamp.domain.provider.ProviderCapabilities
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ProviderResponseServiceTest {
     @Test
@@ -334,6 +336,38 @@ class ProviderResponseServiceTest {
 
         assertEquals(1, provider.playlistsCalls)
         assertEquals(listOf(playlist("playlist-50")), playlists)
+    }
+
+    @Test
+    fun cachedPlaylistsKeepManagePermissionSeparateFromTrackEditing() = runTest {
+        val cache = RecordingProviderResponseCacheRepository()
+        val provider = FakeSearchProvider()
+        val service = ProviderResponseService(cache)
+        val ownedSmart = Playlist(id = "smart", name = "Work Ambient", trackCount = 500, isSmart = true, canEdit = false, canManage = true)
+        val sharedSmart = Playlist(id = "shared", name = "Shared", trackCount = 10, isSmart = true, canEdit = false, canManage = false)
+        provider.playlistsResults = listOf(ownedSmart, sharedSmart)
+
+        service.playlists(provider, limit = 50)
+        provider.playlistsResults = emptyList()
+        val cached = service.playlists(provider, limit = 50)
+
+        assertEquals(1, provider.playlistsCalls)
+        assertEquals(listOf(ownedSmart, sharedSmart), cached)
+    }
+
+    @Test
+    fun playlistsCachedBeforeManagePermissionFallBackToEditPermission() = runTest {
+        val cache = RecordingProviderResponseCacheRepository()
+        val provider = FakeSearchProvider()
+        val service = ProviderResponseService(cache)
+        cache.values["provider-one:playlists-v2:50"] =
+            """[{"id":"editable","name":"Mix","trackCount":3,"canEdit":true},{"id":"readonly","name":"Shared","trackCount":4,"canEdit":false}]"""
+
+        val playlists = service.playlists(provider, limit = 50).associateBy(Playlist::id)
+
+        assertEquals(0, provider.playlistsCalls)
+        assertTrue(playlists.getValue("editable").canManage)
+        assertFalse(playlists.getValue("readonly").canManage)
     }
 
     @Test
