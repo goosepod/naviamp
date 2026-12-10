@@ -77,6 +77,28 @@ class NaviampCoreMediaDetailControllerTest {
         assertEquals("https://fanart.example/logo.png", store.state.value.shell.artistDetail.detail!!.artwork.logoUrl)
     }
 
+    @Test fun arrivingFanartTvArtworkKeepsFindInAurral() = runTest {
+        val lookup = app.naviamp.domain.artwork.ExternalArtistArtworkLookup { _, _ ->
+            app.naviamp.domain.artwork.ExternalArtistArtwork("https://fanart.example/logo.png")
+        }
+        val immersive = InterfaceSettings(artistPage = app.naviamp.domain.settings.ArtistPageDisplaySettings(
+            style = app.naviamp.domain.settings.ArtistPageStyle.Immersive))
+        val (store, controllers) = controller(
+            MediaDetailTestProvider(artistMusicBrainzId = "f4a31f0a-51dd-4fa7-986d-3095c40c5ed9", withDiscovery = true),
+            settings = immersive, externalArtwork = lookup)
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source-1")) }
+        controllers.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("artist-a", "Artist A")
+            .artistActionRequest(NaviampArtistMediaCommand.Select)))
+        runCurrent()
+        val detail = store.state.value.shell.artistDetail.detail!!
+        assertEquals("https://fanart.example/logo.png", detail.artwork.logoUrl)
+        assertEquals("source-1", detail.aurralSourceId)
+
+        controllers.media.interfaceSettingsChanged(immersive.copy(showArtistTopTracks = false))
+        runCurrent()
+        assertEquals("source-1", store.state.value.shell.artistDetail.detail!!.aurralSourceId)
+    }
+
     @Test fun standardArtistPageAndArtistsWithoutMusicBrainzIdNeverQueryFanartTv() = runTest {
         val mbid = "f4a31f0a-51dd-4fa7-986d-3095c40c5ed9"
         var lookups = 0
@@ -630,7 +652,10 @@ private class MediaDetailTestProvider(
     private val trackRadioSupported: Boolean = false,
     private val playlistGate: CompletableDeferred<Unit>? = null,
     private val artistMusicBrainzId: String? = null,
+    private val withDiscovery: Boolean = false,
 ) : MediaProvider {
+    override val discovery: app.naviamp.domain.provider.ProviderDiscovery?
+        get() = if (withDiscovery) app.naviamp.domain.provider.ProviderDiscovery { error("unused") } else null
     var playlistReads = 0
     var cancelledPlaylistReads = 0
     override suspend fun playlists(limit: Int) = listOf(app.naviamp.domain.Playlist("mine", "My playlist", 1))

@@ -1,13 +1,19 @@
 package app.naviamp.domain.artwork
 
 import app.naviamp.domain.cache.ProviderResponseCacheRepository
+import app.naviamp.domain.cache.sha256
+import app.naviamp.domain.network.OfflineSessionGate
 import app.naviamp.domain.network.KtorSharedHttpClient
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.network.urlEncodedParameter
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -117,24 +123,37 @@ class RequestRateLimiter(
     }
 }
 
-/** fanart.tv's v3.2 music endpoint. Without a project key nothing is requested. */
+/**
+ * fanart.tv's v3.2 music endpoint. Without a project key nothing is requested, and nothing is sent
+ * while Offline Mode is on. Only a 404 or a successful answer with no images is a confirmed miss;
+ * rate limiting, server errors and network failures are temporary failures.
+ */
 class FanartTvClient(
     private val httpClient: SharedHttpClient,
     private val projectKey: String?,
     private val rateLimiter: RequestRateLimiter,
+    private val isOffline: () -> Boolean = { OfflineSessionGate.offline },
 ) {
     val isConfigured: Boolean get() = normalizedFanartTvKey(projectKey) != null
 
     suspend fun music(musicBrainzId: String, personalKey: String?): FanartTvLookupResult {
         val key = normalizedFanartTvKey(projectKey) ?: return FanartTvLookupResult.Failed
+        if (isOffline()) return FanartTvLookupResult.Failed
         rateLimiter.acquire()
+        // Offline Mode may have been turned on while this request waited for a slot.
+        if (isOffline()) return FanartTvLookupResult.Failed
         val response = try {
-            httpClient.getResponse(fanartTvMusicUrl(musicBrainzId, key, normalizedFanartTvKey(personalKey)))
+            httpClient.getResponseWithAnyStatus(fanartTvMusicUrl(musicBrainzId, key, normalizedFanartTvKey(personalKey)))
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             return FanartTvLookupResult.Failed
-        } ?: return FanartTvLookupResult.NotFound // fanart.tv answers unknown IDs with 404; cached as a miss.
+        } ?: return FanartTvLookupResult.Failed
+        when (response.statusCode) {
+            in 200..299 -> Unit
+            404 -> return FanartTvLookupResult.NotFound // fanart.tv answers unknown IDs with 404.
+            else -> return FanartTvLookupResult.Failed
+        }
         val artwork = parseFanartTvMusicResponse(response.bodyText(), musicBrainzId)
             ?: return FanartTvLookupResult.Failed
         return if (artwork.isEmpty) FanartTvLookupResult.NotFound else FanartTvLookupResult.Found(artwork)
@@ -153,18 +172,38 @@ const val FanartTvCacheNamespace = "fanart.tv"
 const val FanartTvCacheResourceType = "music-artist"
 
 /**
- * Cached fanart.tv artwork keyed by MusicBrainz ID. Hits and misses are both stored on disk; failures
- * are not, so a later visit retries. Lookups are skipped silently without a project key.
+ * The cache identifier for one artist under one credential configuration. fanart.tv can serve newer
+ * images to a personal key, so a result fetched with a personal key is kept apart from one fetched
+ * without it, and adding or changing the key looks the artist up again. The key itself never appears:
+ * only a short SHA-256 fingerprint of it does.
+ */
+internal fun fanartTvCacheResourceId(musicBrainzId: String, personalKey: String?): String {
+    val key = normalizedFanartTvKey(personalKey) ?: return musicBrainzId
+    val fingerprint = sha256(key.encodeToByteArray()).take(8)
+        .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+    return "$musicBrainzId:personal-$fingerprint"
+}
+
+/**
+ * Cached fanart.tv artwork keyed by MusicBrainz ID and credential configuration. Hits and misses are
+ * both stored on disk; failures are not, so a later visit retries. Lookups are skipped silently
+ * without a project key. Cache storage runs on [ioContext], never on the caller's UI thread.
  */
 class FanartTvArtistArtworkService(
     private val client: FanartTvClient,
     private val cache: ProviderResponseCacheRepository,
     private val nowMillis: () -> Long,
+    private val ioContext: CoroutineContext = Dispatchers.IO,
 ) : ExternalArtistArtworkLookup {
     override suspend fun artwork(musicBrainzId: String, personalKey: String?): ExternalArtistArtwork? {
         if (!client.isConfigured) return null
         val id = normalizedMusicBrainzId(musicBrainzId) ?: return null
-        cache.cachedExternalResponse(FanartTvCacheNamespace, FanartTvCacheResourceType, id)?.let { cached ->
+        return withContext(ioContext) { lookUp(id, personalKey) }
+    }
+
+    private suspend fun lookUp(id: String, personalKey: String?): ExternalArtistArtwork? {
+        val resourceId = fanartTvCacheResourceId(id, personalKey)
+        cache.cachedExternalResponse(FanartTvCacheNamespace, FanartTvCacheResourceType, resourceId)?.let { cached ->
             val entry = runCatching { FanartTvJson.decodeFromString<CachedFanartTvArtwork>(cached.payload) }.getOrNull()
             val lifetime = if (entry?.found == true) FanartTvHitLifetimeMillis else FanartTvMissLifetimeMillis
             if (entry != null && nowMillis() - cached.createdAtEpochMillis in 0 until lifetime) {
@@ -176,7 +215,7 @@ class FanartTvArtistArtworkService(
             FanartTvLookupResult.NotFound -> CachedFanartTvArtwork(found = false)
             FanartTvLookupResult.Failed -> return null
         }
-        cache.storeExternalResponse(FanartTvCacheNamespace, FanartTvCacheResourceType, id,
+        cache.storeExternalResponse(FanartTvCacheNamespace, FanartTvCacheResourceType, resourceId,
             FanartTvJson.encodeToString(CachedFanartTvArtwork.serializer(), entry))
         return entry.artwork.takeIf { entry.found }
     }

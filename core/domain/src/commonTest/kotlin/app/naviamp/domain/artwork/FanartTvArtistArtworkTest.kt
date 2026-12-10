@@ -6,6 +6,10 @@ import app.naviamp.domain.cache.ProviderResponseCacheService
 import app.naviamp.domain.cache.ProviderResponseStore
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.network.SharedHttpResponse
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -15,6 +19,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val Mbid = "f4a31f0a-51dd-4fa7-986d-3095c40c5ed9"
+private const val OtherMbid = "a74b1b7f-71a5-4011-9441-d0b5e4122711"
 private const val ProjectKey = "projectkey123"
 
 class FanartTvArtistArtworkTest {
@@ -85,6 +90,10 @@ class FanartTvArtistArtworkTest {
         assertEquals("https://webservice.fanart.tv/v3.2/music/$Mbid?api_key=$ProjectKey&client_key=personal", http.urls.single())
 
         assertEquals(FanartTvLookupResult.NotFound, FanartTvClient(FakeHttp { null }, ProjectKey, unlimited()).music(Mbid, null))
+        for (temporary in listOf(429, 500, 503, 401)) {
+            assertEquals(FanartTvLookupResult.Failed,
+                FanartTvClient(FakeHttp(status = { temporary }) { "{}" }, ProjectKey, unlimited()).music(Mbid, null), "HTTP $temporary")
+        }
         assertEquals(FanartTvLookupResult.NotFound, FanartTvClient(FakeHttp { "{}" }, ProjectKey, unlimited()).music(Mbid, null))
         assertEquals(FanartTvLookupResult.Failed, FanartTvClient(FakeHttp { "<html>" }, ProjectKey, unlimited()).music(Mbid, null))
         assertEquals(FanartTvLookupResult.Failed,
@@ -125,6 +134,64 @@ class FanartTvArtistArtworkTest {
         fail = false
         assertTrue(service.artwork(Mbid, null)!!.logoUrl!!.endsWith("top.png"))
         assertEquals(2, http.urls.size)
+    }
+
+    @Test fun anOutageIsRetriedInsteadOfCachedAsAMiss() = runTest {
+        var status = 503
+        val http = FakeHttp(status = { status }) { musicJson }
+        val service = service(http) { 5L }
+        assertNull(service.artwork(Mbid, null))
+        status = 200
+        assertTrue(service.artwork(Mbid, null)!!.logoUrl!!.endsWith("top.png"))
+        assertEquals(2, http.urls.size)
+    }
+
+    @Test fun offlineModeSendsNothingButKeepsCachedArtwork() = runTest {
+        var offline = false
+        val http = FakeHttp { musicJson }
+        val store = MemoryResponseStore()
+        val client = FanartTvClient(http, ProjectKey, unlimited(), isOffline = { offline })
+        val service = FanartTvArtistArtworkService(client, ProviderResponseCacheService(store) { 5L }, { 5L }, EmptyCoroutineContext)
+        assertTrue(service.artwork(Mbid, null) != null)
+        offline = true
+        assertTrue(service.artwork(Mbid, null) != null, "cached artwork stays available offline")
+        assertNull(service.artwork(OtherMbid, null))
+        assertEquals(1, http.urls.size)
+    }
+
+    @Test fun offlineModeTurnedOnWhileWaitingForTheRateLimitSendsNothing() = runTest {
+        var offline = false
+        var now = 0L
+        val http = FakeHttp { musicJson }
+        val limiter = RequestRateLimiter(1, 1_000, { now }, sleep = { offline = true; now += it })
+        val client = FanartTvClient(http, ProjectKey, limiter, isOffline = { offline })
+        assertTrue(client.music(Mbid, null) is FanartTvLookupResult.Found)
+        assertEquals(FanartTvLookupResult.Failed, client.music(OtherMbid, null))
+        assertEquals(1, http.urls.size)
+    }
+
+    @Test fun addingOrChangingThePersonalKeyLooksTheArtistUpAgain() = runTest {
+        val http = FakeHttp { musicJson }
+        val store = MemoryResponseStore()
+        val service = service(http, store) { 5L }
+        service.artwork(Mbid, null)
+        service.artwork(Mbid, "first-personal-key")
+        service.artwork(Mbid, " first-personal-key ")
+        service.artwork(Mbid, "second-personal-key")
+        service.artwork(Mbid, "")
+        assertEquals(3, http.urls.size)
+        assertEquals(3, store.keys.size)
+        assertTrue(store.keys.none { it.contains("personal-key") }, "raw key in cache identifiers: ${store.keys}")
+    }
+
+    @Test fun cacheStorageRunsOnTheBackgroundContext() = runTest {
+        val io = RecordingDispatcher()
+        val store = MemoryResponseStore(onAccess = { assertTrue(io.running, "cache touched outside the background context") })
+        val service = FanartTvArtistArtworkService(
+            FanartTvClient(FakeHttp { musicJson }, ProjectKey, unlimited()), ProviderResponseCacheService(store) { 5L }, { 5L }, io)
+        service.artwork(Mbid, null)
+        service.artwork(Mbid, null)
+        assertTrue(io.dispatches > 0)
     }
 
     @Test fun cacheIsSharedAcrossServiceInstancesThroughTheDiskStore() = runTest {
@@ -233,16 +300,38 @@ class FanartTvArtistArtworkTest {
         client = FanartTvClient(http, projectKey, unlimited()),
         cache = ProviderResponseCacheService(store, now),
         nowMillis = now,
+        ioContext = EmptyCoroutineContext,
     )
 }
 
-private class FakeHttp(private val body: () -> String?) : SharedHttpClient {
+/** Runs work immediately while recording that it is inside this dispatcher. */
+private class RecordingDispatcher : CoroutineDispatcher() {
+    var running = false
+    var dispatches = 0
+    override fun isDispatchNeeded(context: CoroutineContext) = true
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        dispatches++
+        val outer = running
+        running = true
+        try { block.run() } finally { running = outer }
+    }
+}
+
+/** Answers with [status] and [body]; no body and no explicit status means fanart.tv's 404 for an unknown ID. */
+private class FakeHttp(
+    private val status: () -> Int? = { null },
+    private val body: () -> String?,
+) : SharedHttpClient {
     val urls = mutableListOf<String>()
     override suspend fun get(url: String, headers: Map<String, String>): String? = error("unused")
     override suspend fun getBytes(url: String, headers: Map<String, String>): ByteArray? = error("unused")
-    override suspend fun getResponse(url: String, headers: Map<String, String>): SharedHttpResponse? {
+    override suspend fun getResponse(url: String, headers: Map<String, String>): SharedHttpResponse? =
+        error("fanart.tv lookups must see every status")
+    override suspend fun getResponseWithAnyStatus(url: String, headers: Map<String, String>): SharedHttpResponse? {
         urls += url
-        return body()?.let { SharedHttpResponse(url, url, 200, "application/json", it.encodeToByteArray()) }
+        val text = body()
+        val code = status() ?: if (text == null) 404 else 200
+        return SharedHttpResponse(url, url, code, "application/json", (text ?: "").encodeToByteArray())
     }
     override suspend fun download(
         url: String,
@@ -251,10 +340,10 @@ private class FakeHttp(private val body: () -> String?) : SharedHttpClient {
     ): Boolean = error("unused")
 }
 
-private class MemoryResponseStore : ProviderResponseStore {
+private class MemoryResponseStore(private val onAccess: () -> Unit = {}) : ProviderResponseStore {
     private val rows = mutableMapOf<String, CachedProviderResponse>()
     val keys: Set<String> get() = rows.keys
-    override fun cachedResponse(cacheKey: String) = rows[cacheKey]
+    override fun cachedResponse(cacheKey: String) = onAccess().let { rows[cacheKey] }
     override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
     override fun upsertResponse(
         cacheKey: String,
@@ -265,6 +354,7 @@ private class MemoryResponseStore : ProviderResponseStore {
         createdAtEpochMillis: Long,
         lastAccessedEpochMillis: Long,
     ) {
+        onAccess()
         rows[cacheKey] = CachedProviderResponse(payload, createdAtEpochMillis)
     }
     override fun deleteResponsesByProviderAndType(providerId: String, resourceType: String) = Unit

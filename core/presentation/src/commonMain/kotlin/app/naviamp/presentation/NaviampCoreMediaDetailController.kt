@@ -28,6 +28,7 @@ import app.naviamp.ui.NaviampPlaylistDetailScreenUi
 import app.naviamp.ui.SharedMediaItemUi
 import app.naviamp.ui.toSharedAlbumDetailUi
 import app.naviamp.ui.toSharedArtistDetailUi
+import app.naviamp.ui.toSharedArtistArtworkUi
 import app.naviamp.ui.toSharedMediaItemUi
 import app.naviamp.ui.toSharedSimilarArtistUi
 import app.naviamp.domain.artwork.ExternalArtistArtwork
@@ -160,7 +161,29 @@ class NaviampCoreMediaDetailController(
             } ?: return@launch
             if (generation != artistGeneration || !providerSource.isCurrent(provider)) return@launch
             externalArtwork = artistId to artwork
-            interfaceSettingsChanged(stateStore.state.value.shell.general.interfaceSettings)
+            // Refresh only the header artwork: the rest of the page, including its loaded sections and
+            // actions such as Find in Aurral, stays exactly as it is.
+            val settings = stateStore.state.value.shell.general.interfaceSettings
+            val nameOnlyCredit = details.artist.isNameOnlyArtistCredit()
+            val heroCoverArtUrl = { id: String? ->
+                id?.takeUnless { nameOnlyCredit && it == artistId }
+                    ?.let { provider.coverArtUrl(it, app.naviamp.domain.provider.CoverArtSize.Hero) }
+            }
+            stateStore.updateShell { shell ->
+                val current = shell.artistDetail.detail?.takeIf { it.artist.id == artistId } ?: return@updateShell shell
+                shell.copy(
+                    artistDetail = shell.artistDetail.copy(
+                        detail = current.copy(
+                            artwork = details.toSharedArtistArtworkUi(
+                                heroCoverArtUrl = heroCoverArtUrl,
+                                showArtistInformation = settings.showArtistInformation,
+                                showArtistLogos = settings.artistPage.showArtistLogos,
+                                fanartTv = artwork,
+                            ),
+                        ),
+                    ),
+                )
+            }
         }
     }
 
@@ -404,6 +427,7 @@ class NaviampCoreMediaDetailController(
                     ).copy(
                         playlistsVisible = settings.showArtistPlaylists,
                         playlists = if (settings.showArtistPlaylists) current?.playlists ?: SharedArtistPlaylistsUi() else SharedArtistPlaylistsUi(),
+                        aurralSourceId = current?.aurralSourceId,
                     ),
                 )
             } ?: shell.artistDetail

@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import app.naviamp.domain.settings.AlbumCollectionLayout
@@ -78,6 +80,27 @@ class NaviampArtistImmersiveDesktopTest {
         }
         val width = onNodeWithContentDescription("Enlarged image").fetchSemanticsNode().size.width / density.density
         assertTrue(width > 800f, "enlarged backdrop is only $width dp wide")
+    }
+
+    @Test fun keyboardFocusOnTheBackdropDrawsAnOutline() = runDesktopComposeUiTest(1100, 900) {
+        showArtist(NaviampColors.Dark)
+        waitForIdle()
+        Thread.sleep(500)
+        waitForIdle()
+        val hero = onNodeWithTag("artist-immersive-hero")
+        val node = hero.fetchSemanticsNode()
+        // The bottom edge is always on screen; the hero bleeds past the window at the top and sides.
+        val x = (node.positionInRoot.x + node.size.width / 2).toInt()
+        val y = (node.positionInRoot.y + node.size.height - 4 * density.density).toInt()
+        val before = Color(onRoot().captureToImage().toAwtImage().getRGB(x, y))
+
+        hero.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        waitForIdle()
+        hero.assertIsFocused()
+        val focused = Color(onRoot().captureToImage().toAwtImage().getRGB(x, y))
+
+        assertEquals(Color.WHITE, Color(focused.red, focused.green, focused.blue), "no focus outline; was $before")
+        assertTrue(before.red < 250 || before.green < 250 || before.blue < 250, "the outline must not be there before focus")
     }
 
     @Test fun hoveringTheBackdropDrawsNoOverlay() = runDesktopComposeUiTest(1100, 900) {

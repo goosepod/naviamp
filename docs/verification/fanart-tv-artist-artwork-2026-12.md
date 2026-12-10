@@ -67,6 +67,30 @@ New tests:
   exactly what is beneath, and a fully transparent logo keeps its whole frame.
 - `NaviampArtistImmersiveDesktopTest` (`:core:ui`): hovering the backdrop leaves its pixels unchanged.
 
+## Review fixes
+
+- Only a 404 or an empty answer is cached as a miss. Rate limiting, server errors, rejected keys and
+  network failures are not cached, so a later visit retries; the shared HTTP client gained
+  `getResponseWithAnyStatus` so the status reaches the caller.
+- Offline Mode is checked before and after waiting for a rate-limit slot, so nothing is sent while
+  it is on; cached artwork stays available.
+- Results fetched with a personal key are cached apart from those fetched without one, under a short
+  SHA-256 fingerprint of the key, so adding or changing the key looks the artist up again. The key
+  itself never appears in cache identifiers.
+- Cache reads and writes run on `Dispatchers.IO`, not the controller's UI-thread scope.
+- Arriving artwork refreshes only the header artwork, so Find in Aurral and other loaded state
+  survive; settings-driven rebuilds also keep Find in Aurral.
+- The immersive backdrop keeps a visible keyboard-focus outline while drawing no hover or press
+  overlay.
+
+Regression tests: an outage followed by success, 429 / 5xx / 401 not cached, Offline Mode before and
+during the rate-limit wait with cached artwork still served, key changes re-querying without the raw
+key in cache identifiers, cache storage on the background context, Find in Aurral surviving arriving
+artwork and settings changes, and the focus outline. `:core:domain` 1,448, `:core:presentation`
+1,172 and `:core:ui` 1,034 JVM tests pass; `:core:domain`, `:core:presentation` and `:core:ui` compile
+for `iosSimulatorArm64`; `verifyCoreFirstArchitecture --no-configuration-cache` passes. The owner
+checked the result on Windows and Android.
+
 ## Platform diff
 
 No Android, Desktop or iOS host production file changed. The lookup is created in the common
