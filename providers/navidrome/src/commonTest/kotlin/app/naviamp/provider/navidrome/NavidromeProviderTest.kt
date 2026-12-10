@@ -1210,6 +1210,115 @@ class NavidromeProviderTest {
             provider.artist(ArtistId("a")).albums.map { it.id.value })
     }
 
+    private fun libraryScopedArtistClient(
+        artistAlbums: String,
+        nativePages: List<String>,
+        pageSize: Int = 500,
+    ) = object : NavidromeHttpClient {
+        val nativeUrls = mutableListOf<String>()
+        override suspend fun get(url: String): String = when {
+            "/rest/getArtist.view" in url ->
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[$artistAlbums]}}}"""
+            "/rest/getArtistInfo2.view" in url -> """{"subsonic-response":{"status":"ok","artistInfo2":{}}}"""
+            "/api/album?" in url -> {
+                nativeUrls += url
+                val start = Regex("_start=(\\d+)").find(url)!!.groupValues[1].toInt()
+                assertEquals("_end=${start + pageSize}", Regex("_end=\\d+").find(url)!!.value)
+                nativePages.getOrElse(start / pageSize) { "[]" }
+            }
+            else -> error("Unexpected URL: $url")
+        }
+    }
+
+    @Test
+    fun singleArtistAlbumFromAnUnselectedLibraryIsHidden() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = libraryScopedArtistClient(
+                artistAlbums = """{"id":"elsewhere","name":"Only Copy","artist":"A","artistId":"a","year":2020,"songCount":5,"duration":1200}""",
+                nativePages = listOf("""[{"id":"elsewhere","libraryId":2}]"""),
+            ),
+        )
+
+        assertTrue(provider.artist(ArtistId("a")).albums.isEmpty())
+    }
+
+    @Test
+    fun matchingEditionsInTheSameLibraryAreBothKept() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1", "2")),
+            httpClient = libraryScopedArtistClient(
+                artistAlbums = """
+                    {"id":"press-1","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
+                    {"id":"press-2","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
+                    {"id":"press-1-copy","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400}
+                """,
+                nativePages = listOf("""[
+                    {"id":"press-1","libraryId":1},{"id":"press-2","libraryId":1},{"id":"press-1-copy","libraryId":2}
+                ]"""),
+            ),
+        )
+
+        assertEquals(listOf("press-1", "press-2"), provider.artist(ArtistId("a")).albums.map { it.id.value },
+            "Both pressings in the first library stay; only the other library's copy is dropped.")
+    }
+
+    @Test
+    fun conflictingReleaseIdentifiersAreNotCollapsed() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[
+                    {"id":"uk","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400,"musicBrainzId":"release-uk"},
+                    {"id":"us","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400,"musicBrainzId":"release-us"}
+                ]}}}""",
+            ),
+        )
+
+        assertEquals(listOf("uk", "us"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+    }
+
+    @Test
+    fun albumsWithoutDurationAreNotMatchedAsCopies() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[
+                    {"id":"first","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10},
+                    {"id":"second","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10}
+                ]}}}""",
+            ),
+        )
+
+        assertEquals(listOf("first", "second"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+    }
+
+    @Test
+    fun nativeLibraryLookupReadsLaterPages() = runTest {
+        val client = libraryScopedArtistClient(
+            artistAlbums = """
+                {"id":"kept","name":"Kept","artist":"A","artistId":"a","year":2020,"songCount":5,"duration":1200},
+                {"id":"late-out-of-scope","name":"Late","artist":"A","artistId":"a","year":2021,"songCount":5,"duration":1300}
+            """,
+            nativePages = listOf(
+                """[{"id":"kept","libraryId":1},{"id":"filler","libraryId":1}]""",
+                """[{"id":"late-out-of-scope","libraryId":2}]""",
+            ),
+            pageSize = 2,
+        )
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = client,
+            nativeAlbumPageSize = 2,
+        )
+
+        assertEquals(listOf("kept"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+        assertEquals(2, client.nativeUrls.size, "Paging stops once every requested album is resolved.")
+    }
+
     @Test
     fun searchMapsArtistsAlbumsAndTracks() = runTest {
         val provider = NavidromeProvider(
