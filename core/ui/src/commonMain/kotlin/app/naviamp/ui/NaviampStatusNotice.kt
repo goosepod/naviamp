@@ -74,6 +74,10 @@ sealed class NaviampStatusMessage(internal val text: StringResource) : NaviampLa
     data object LibraryIndexCleared : NaviampStatusMessage(Res.string.status_library_index_cleared)
     data object DatabaseReset : NaviampStatusMessage(Res.string.status_database_reset)
     data object HomeFailed : NaviampStatusMessage(Res.string.status_home_failed)
+
+    /** A hands-free request that played nothing; the same sentence the media session reports. */
+    data class VoiceRequestFailed(val failure: NaviampVoiceFailure) :
+        NaviampStatusMessage(naviampVoiceMessageResource(failure))
 }
 
 /** One published status; [id] distinguishes a repeat of the same message so it is shown and timed again. */

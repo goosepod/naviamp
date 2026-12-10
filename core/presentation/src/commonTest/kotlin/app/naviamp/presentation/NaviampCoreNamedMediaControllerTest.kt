@@ -1,78 +1,365 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumDetails
+import app.naviamp.domain.AlbumId
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistDetails
+import app.naviamp.domain.ArtistId
+import app.naviamp.domain.Genre
+import app.naviamp.domain.InternetRadioStation
+import app.naviamp.domain.Playlist
+import app.naviamp.domain.ProviderId
+import app.naviamp.domain.StreamRequest
+import app.naviamp.domain.Track
+import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.NamedMediaKind
 import app.naviamp.domain.playback.NamedMediaRequest
+import app.naviamp.domain.playback.VoicePlayRequest
+import app.naviamp.domain.provider.ConnectionValidation
+import app.naviamp.domain.provider.MediaProvider
+import app.naviamp.domain.provider.MediaSearchResults
+import app.naviamp.domain.provider.ProviderCapabilities
+import app.naviamp.ui.NaviampMediaItemCommand
+import app.naviamp.ui.NaviampVoiceFailure
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class NaviampCoreNamedMediaControllerTest {
-    @Test fun namedRequestsUseProviderCatalogAndDistinctActions() = runTest {
-        val provider = FakeCoreMediaProvider(supportsArtistRadio = true)
+    private class Harness(
+        var provider: MediaProvider?,
+        start: NaviampNamedMediaStart = NaviampNamedMediaStart.Started,
+        resumes: Boolean = true,
+    ) {
         val played = mutableListOf<NaviampNamedMediaSelection>()
+        val failures = mutableListOf<NaviampVoiceFailure>()
+        var resumed = 0
+        var current = true
+        var awaitSource: CompletableDeferred<MediaProvider?>? = null
         val controller = NaviampCoreNamedMediaController(
-            currentProvider = { provider },
-            isCurrent = { it === provider },
-            playback = NaviampNamedMediaPlayback { played += it; true },
+            awaitProvider = { provider ?: awaitSource?.await() },
+            isCurrent = { current },
+            playback = NaviampNamedMediaPlayback { played += it; start },
+            resume = { resumed++; resumes },
+            publishFailure = { failures += it },
         )
-        for ((kind, name) in listOf(
-            NamedMediaKind.ArtistRadio to "Core Artist",
-            NamedMediaKind.Artist to "Core Artist",
-            NamedMediaKind.Album to "Core Album",
-            NamedMediaKind.Playlist to "Core Playlist",
-        )) {
-            assertEquals(NaviampNamedMediaStatus.Started, controller.play(NamedMediaRequest(kind, name)).status)
+
+        suspend fun say(query: String) = controller.play(VoicePlayRequest(query))
+    }
+
+    @Test fun everyNamedKindStartsItsOwnSharedAction() = runTest {
+        val harness = Harness(VoiceCatalog(supportsArtistRadio = true))
+        val expectations = listOf(
+            "play the station KEXP" to NaviampNamedMediaSelection.Station::class,
+            "play CamelPhat radio" to NaviampNamedMediaSelection.ArtistRadio::class,
+            "play the artist CamelPhat" to NaviampNamedMediaSelection.ArtistCatalog::class,
+            "play the album Dark Matter" to NaviampNamedMediaSelection.AlbumCatalog::class,
+            "start the playlist Road Trip" to NaviampNamedMediaSelection.PlaylistCatalog::class,
+            "play the playlist Recently Rated" to NaviampNamedMediaSelection.PlaylistCatalog::class,
+            "play the song Cola" to NaviampNamedMediaSelection.SingleTrack::class,
+            "play genre House" to NaviampNamedMediaSelection.GenreRadio::class,
+            "play Road Trip" to NaviampNamedMediaSelection.PlaylistCatalog::class,
+        )
+        for ((query, kind) in expectations) {
+            assertEquals(NaviampNamedMediaStatus.Started, harness.say(query).status, query)
+            assertTrue(kind.isInstance(harness.played.last()), "$query played ${harness.played.last()}")
         }
-        assertIs<NaviampNamedMediaSelection.ArtistRadio>(played[0])
-        assertIs<NaviampNamedMediaSelection.ArtistCatalog>(played[1])
-        assertIs<NaviampNamedMediaSelection.AlbumCatalog>(played[2])
-        assertIs<NaviampNamedMediaSelection.PlaylistCatalog>(played[3])
+        assertEquals("CamelPhat", (harness.played[1] as NaviampNamedMediaSelection.ArtistRadio).artist.name)
+        assertEquals(3, (harness.played[2] as NaviampNamedMediaSelection.ArtistCatalog).tracks.size)
+        assertTrue(harness.failures.isEmpty())
     }
 
-    @Test fun unresolvedRequestsDoNotStartPlayback() = runTest {
-        val provider = FakeCoreMediaProvider()
-        var starts = 0
-        val controller = NaviampCoreNamedMediaController(
-            currentProvider = { provider },
-            isCurrent = { true },
-            playback = NaviampNamedMediaPlayback { starts++; true },
-        )
+    @Test fun artistPlaybackAndArtistRadioRemainDistinct() = runTest {
+        val harness = Harness(VoiceCatalog(supportsArtistRadio = true))
+        harness.controller.play(VoicePlayRequest("CamelPhat", structuredKind = NamedMediaKind.Artist))
+        harness.controller.play(VoicePlayRequest("CamelPhat", structuredKind = NamedMediaKind.ArtistRadio))
+        assertIs<NaviampNamedMediaSelection.ArtistCatalog>(harness.played[0])
+        assertIs<NaviampNamedMediaSelection.ArtistRadio>(harness.played[1])
+    }
+
+    @Test fun unqualifiedRequestsFollowTheDocumentedPriority() = runTest {
+        val harness = Harness(VoiceCatalog())
+        // "Cola" is both an exact album and an exact track by the same artist: albums outrank tracks.
+        harness.say("play Cola")
+        assertIs<NaviampNamedMediaSelection.AlbumCatalog>(harness.played.last())
+        // An exact artist outranks everything else of equal quality.
+        harness.say("play CamelPhat")
+        assertIs<NaviampNamedMediaSelection.ArtistCatalog>(harness.played.last())
+        // An exact album beats an artist whose name merely starts with the request.
+        harness.say("play Dark Matter")
+        assertIs<NaviampNamedMediaSelection.AlbumCatalog>(harness.played.last())
+        // Genres and stations are claimed only by their whole name.
+        harness.say("play house")
+        assertIs<NaviampNamedMediaSelection.GenreRadio>(harness.played.last())
+        assertEquals(NaviampNamedMediaStatus.NoMatch, harness.say("play hous").status)
+        harness.say("play KEXP")
+        assertIs<NaviampNamedMediaSelection.Station>(harness.played.last())
+        assertEquals(listOf(NamedMediaKind.Artist, NamedMediaKind.Album, NamedMediaKind.Track, NamedMediaKind.Playlist,
+            NamedMediaKind.Station, NamedMediaKind.Genre), NaviampCoreNamedMediaController.UnqualifiedPriority)
+    }
+
+    @Test fun radioRequestsFallBackToGenresAndSavedStations() = runTest {
+        val harness = Harness(VoiceCatalog(supportsArtistRadio = true))
+        harness.say("play house radio")
+        assertIs<NaviampNamedMediaSelection.GenreRadio>(harness.played.last())
+        harness.say("play KEXP radio")
+        assertEquals("KEXP", (harness.played.last() as NaviampNamedMediaSelection.Station).station.name)
+        harness.say("play Jazz Radio")
+        assertEquals("Jazz Radio Paris", (harness.played.last() as NaviampNamedMediaSelection.Station).station.name)
+    }
+
+    @Test fun typeWordsInsideNamesStillFindTheNamedItem() = runTest {
+        val harness = Harness(VoiceCatalog())
+        harness.say("play The Album Leaf")
+        assertEquals("The Album Leaf", (harness.played.last() as NaviampNamedMediaSelection.ArtistCatalog).artist.name)
+    }
+
+    @Test fun titleAndArtistNarrowSongsAndAlbums() = runTest {
+        val harness = Harness(VoiceCatalog())
+        // Two different songs called "Home" by different artists are ambiguous until the artist is named.
+        assertEquals(NaviampNamedMediaStatus.Ambiguous, harness.say("play the song Home").status)
+        harness.say("play the song Home by Justice")
+        assertEquals("Justice", (harness.played.last() as NaviampNamedMediaSelection.SingleTrack).track.artistName)
+        assertEquals(listOf(NaviampVoiceFailure.Ambiguous), harness.failures)
+    }
+
+    @Test fun unresolvedRequestsReportWithoutStartingAnything() = runTest {
+        val harness = Harness(VoiceCatalog(supportsArtistRadio = false))
+        assertEquals(NaviampNamedMediaStatus.NoMatch, harness.say("play the album Nothing Like This").status)
+        assertEquals(NaviampNamedMediaStatus.NoMatch, harness.say("play Zzzzz").status)
+        assertEquals(NaviampNamedMediaStatus.Unsupported, harness.say("play CamelPhat radio").status)
+        assertEquals(NaviampNamedMediaStatus.Empty, harness.say("play the album Silence").status)
         assertEquals(NaviampNamedMediaStatus.NoMatch,
-            controller.play(NamedMediaRequest(NamedMediaKind.Album, "Unknown")).status)
-        assertEquals(NaviampNamedMediaStatus.Unsupported,
-            controller.play(NamedMediaRequest(NamedMediaKind.ArtistRadio, "Core Artist")).status)
-        assertEquals(0, starts)
+            harness.controller.play(VoicePlayRequest("", structuredKind = NamedMediaKind.Playlist)).status)
+        assertTrue(harness.played.isEmpty())
+        assertEquals(
+            listOf(NaviampVoiceFailure.NoMatch, NaviampVoiceFailure.NoMatch, NaviampVoiceFailure.Unsupported,
+                NaviampVoiceFailure.PlaybackFailed, NaviampVoiceFailure.NoMatch),
+            harness.failures,
+        )
     }
 
-    @Test fun sourceChangePreventsStalePlayback() = runTest {
-        val provider = FakeCoreMediaProvider()
-        var starts = 0
-        val controller = NaviampCoreNamedMediaController(
-            currentProvider = { provider },
-            isCurrent = { false },
-            playback = NaviampNamedMediaPlayback { starts++; true },
-        )
-        assertEquals(NaviampNamedMediaStatus.SourceChanged,
-            controller.play(NamedMediaRequest(NamedMediaKind.Album, "Core Album")).status)
-        assertEquals(0, starts)
+    @Test fun missingSourceOfflineCatalogAndSourceChangesFailSafely() = runTest {
+        val signedOut = Harness(provider = null)
+        assertEquals(NaviampNamedMediaStatus.NoSource, signedOut.say("play CamelPhat").status)
+        val offline = Harness(VoiceCatalog(failing = true))
+        assertEquals(NaviampNamedMediaStatus.CatalogUnavailable, offline.say("play the album Dark Matter").status)
+        assertEquals(listOf(NaviampVoiceFailure.CatalogUnavailable), offline.failures)
+        val changed = Harness(VoiceCatalog()).apply { current = false }
+        assertEquals(NaviampNamedMediaStatus.SourceChanged, changed.say("play the album Dark Matter").status)
+        assertTrue(signedOut.played.isEmpty() && offline.played.isEmpty() && changed.played.isEmpty())
     }
 
-    @Test fun missingSourceAndRejectedPlaybackReportFailure() = runTest {
-        val provider = FakeCoreMediaProvider()
-        val noSource = NaviampCoreNamedMediaController(
-            currentProvider = { null },
-            isCurrent = { false },
-            playback = NaviampNamedMediaPlayback { error("Must not play") },
-        )
-        assertEquals(NaviampNamedMediaStatus.NoSource,
-            noSource.play(NamedMediaRequest(NamedMediaKind.Artist, "Core Artist")).status)
-        val rejected = NaviampCoreNamedMediaController(
-            currentProvider = { provider },
+    @Test fun coldStartWaitsForTheSavedSourceBeforeResolving() = runTest {
+        val harness = Harness(provider = null)
+        val source = CompletableDeferred<MediaProvider?>()
+        harness.awaitSource = source
+        val result = async { harness.say("play the album Dark Matter") }
+        runCurrent()
+        assertTrue(harness.played.isEmpty())
+        source.complete(VoiceCatalog())
+        assertEquals(NaviampNamedMediaStatus.Started, result.await().status)
+        assertIs<NaviampNamedMediaSelection.AlbumCatalog>(harness.played.single())
+    }
+
+    @Test fun playbackOutcomesAreReportedTruthfully() = runTest {
+        for ((start, status) in listOf(
+            NaviampNamedMediaStart.Failed to NaviampNamedMediaStatus.Failed,
+            NaviampNamedMediaStart.RemoteUnavailable to NaviampNamedMediaStatus.RemoteUnavailable,
+            NaviampNamedMediaStart.Superseded to NaviampNamedMediaStatus.Superseded,
+        )) {
+            val harness = Harness(VoiceCatalog(), start = start)
+            assertEquals(status, harness.say("play the album Dark Matter").status)
+            assertEquals(listOfNotNull(status.voiceFailure()), harness.failures)
+        }
+        val throwing = NaviampCoreNamedMediaController(
+            awaitProvider = { VoiceCatalog() },
             isCurrent = { true },
-            playback = NaviampNamedMediaPlayback { false },
+            playback = NaviampNamedMediaPlayback { error("engine") },
         )
         assertEquals(NaviampNamedMediaStatus.Failed,
-            rejected.play(NamedMediaRequest(NamedMediaKind.Artist, "Core Artist")).status)
+            throwing.play(NamedMediaRequest(NamedMediaKind.Album, "Dark Matter")).status)
     }
+
+    @Test fun unnamedRequestsResumeTheCurrentQueue() = runTest {
+        val harness = Harness(VoiceCatalog())
+        assertEquals(NaviampNamedMediaStatus.Resumed, harness.say("play music on Naviamp").status)
+        assertEquals(NaviampNamedMediaStatus.Resumed, harness.say("").status)
+        assertEquals(2, harness.resumed)
+        val nothingToResume = Harness(VoiceCatalog(), resumes = false)
+        assertEquals(NaviampNamedMediaStatus.NoMatch, nothingToResume.say("play").status)
+        assertTrue(harness.played.isEmpty())
+    }
+
+    @Test fun anOvertakenRequestNeitherPlaysNorSpeaks() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val catalog = VoiceCatalog(searchGate = gate)
+        val harness = Harness(catalog)
+        val first = async { harness.say("play the album Dark Matter") }
+        runCurrent()
+        catalog.searchGate = null
+        assertEquals(NaviampNamedMediaStatus.Started, harness.say("play the playlist Road Trip").status)
+        gate.complete(Unit)
+        assertEquals(NaviampNamedMediaStatus.Superseded, first.await().status)
+        assertIs<NaviampNamedMediaSelection.PlaylistCatalog>(harness.played.single())
+        assertTrue(harness.failures.isEmpty())
+    }
+
+    @Test fun startIsConfirmedOnlyByTheEngine() = runTest {
+        val state = MutableStateFlow(NaviampCoreState(playbackSelectionGeneration = 4L))
+        // The transaction accepted the request without a new engine selection.
+        assertEquals(NaviampNamedMediaStart.Started, state.awaitNamedMediaStart(before = 4L))
+        state.value = NaviampCoreState(playbackSelectionGeneration = 5L)
+        val ready = async { state.awaitNamedMediaStart(before = 4L) }
+        runCurrent()
+        state.value = state.value.copy(readyPlaybackSelectionGeneration = 5L)
+        assertEquals(NaviampNamedMediaStart.Started, ready.await())
+
+        state.value = NaviampCoreState(playbackSelectionGeneration = 6L)
+        val failed = async { state.awaitNamedMediaStart(before = 5L) }
+        runCurrent()
+        state.value = state.value.copy(failedPlaybackSelectionGeneration = 6L)
+        assertEquals(NaviampNamedMediaStart.Failed, failed.await())
+
+        state.value = NaviampCoreState(playbackSelectionGeneration = 7L)
+        val replaced = async { state.awaitNamedMediaStart(before = 6L) }
+        runCurrent()
+        state.value = NaviampCoreState(playbackSelectionGeneration = 8L)
+        assertEquals(NaviampNamedMediaStart.Superseded, replaced.await())
+
+        val silent = async { state.awaitNamedMediaStart(before = 7L, timeoutMillis = 1_000L) }
+        assertEquals(NaviampNamedMediaStart.Failed, silent.await())
+    }
+
+    @Test fun hostsReceiveASentenceOnlyWhenNothingPlayed() = runTest {
+        var status = NaviampNamedMediaStatus.NoMatch
+        val bridge = NaviampCoreExternalPlaybackBridge(
+            MutableStateFlow(NaviampCoreState()),
+            dispatch = {},
+            playVoice = { NaviampNamedMediaResult(status, NamedMediaKind.Any, it.query) },
+            voiceMessage = { "message for $it" },
+        )
+        assertEquals("message for NoMatch", bridge.playVoiceRequest(VoicePlayRequest("x")).errorMessage)
+        status = NaviampNamedMediaStatus.CatalogUnavailable
+        assertEquals("message for CatalogUnavailable", bridge.playVoiceRequest(VoicePlayRequest("x")).errorMessage)
+        for (silent in listOf(NaviampNamedMediaStatus.Started, NaviampNamedMediaStatus.Resumed, NaviampNamedMediaStatus.Superseded)) {
+            status = silent
+            assertNull(bridge.playVoiceRequest(VoicePlayRequest("x")).errorMessage)
+        }
+    }
+
+    @Test fun remoteDestinationsReceiveTheSameCommandAsATap() {
+        val catalog = VoiceCatalog()
+        val album = catalog.albums.first { it.title == "Dark Matter" }
+        val command = NaviampNamedMediaSelection.AlbumCatalog(album, emptyList()).destinationCommand()
+        val selection = assertIs<NaviampCoreCommand.Media.ItemAction>(command)
+        assertEquals(NaviampMediaItemCommand.PlayAlbum, selection.request.command)
+        assertEquals(album.id.value, command.connectMediaSelectionOrNull()?.id)
+        val station = NaviampNamedMediaSelection.Station(catalog.stations.first()).destinationCommand()
+        assertEquals(catalog.stations.first().id, station?.connectMediaSelectionOrNull()?.id)
+        val radio = NaviampNamedMediaSelection.ArtistRadio(catalog.artists.first()).destinationCommand()
+        assertEquals(true, radio?.connectMediaSelectionOrNull()?.startRadio)
+        val track = NaviampNamedMediaSelection.SingleTrack(catalog.tracks.first()).destinationCommand()
+        assertEquals(catalog.tracks.first().id.value, track?.connectMediaSelectionOrNull()?.id)
+        val playlist = NaviampNamedMediaSelection.PlaylistCatalog(catalog.playlists.first(), emptyList()).destinationCommand()
+        assertEquals(catalog.playlists.first().id, playlist?.connectMediaSelectionOrNull()?.id)
+        val artist = NaviampNamedMediaSelection.ArtistCatalog(catalog.artists.first(), emptyList()).destinationCommand()
+        assertEquals(catalog.artists.first().id.value, artist?.connectMediaSelectionOrNull()?.id)
+        assertNull(NaviampNamedMediaSelection.GenreRadio(Genre("House")).destinationCommand())
+    }
+}
+
+/** A small catalog whose search behaves like a server's: case-insensitive substring matching. */
+private class VoiceCatalog(
+    supportsArtistRadio: Boolean = false,
+    private val failing: Boolean = false,
+    var searchGate: CompletableDeferred<Unit>? = null,
+) : MediaProvider {
+    private fun artist(id: String, name: String) = Artist(ArtistId(id), name)
+    private fun album(id: String, title: String, artist: Artist) =
+        Album(AlbumId(id), title, artist.name, coverArtId = null, recentlyAddedAtIso8601 = null)
+    private fun track(id: String, title: String, album: Album) = Track(
+        id = TrackId(id), title = title, artistId = ArtistId(album.artistName), artistName = album.artistName,
+        albumId = album.id, albumTitle = album.title, durationSeconds = 200, coverArtId = null,
+        audioInfo = null, replayGain = null,
+    )
+
+    private val camelPhat = artist("camelphat", "CamelPhat")
+    private val darkMatterBand = artist("dark-matter-band", "Dark Matter Collective")
+    private val albumLeaf = artist("album-leaf", "The Album Leaf")
+    private val justice = artist("justice", "Justice")
+    private val cola = album("cola", "Cola", camelPhat)
+    private val darkMatter = album("dark-matter", "Dark Matter", camelPhat)
+    private val silence = album("silence", "Silence", justice)
+    private val woven = album("woven", "Woven", justice)
+    private val leafAlbum = album("in-a-safe-place", "In a Safe Place", albumLeaf)
+    val artists = listOf(camelPhat, darkMatterBand, albumLeaf, justice)
+    val albums = listOf(cola, darkMatter, silence, woven, leafAlbum)
+    private val albumTracks = mapOf(
+        cola.id to listOf(track("cola-track", "Cola", cola)),
+        darkMatter.id to listOf(track("dark-matter-1", "Hypnotized", darkMatter), track("home-camelphat", "Home", darkMatter)),
+        silence.id to emptyList(),
+        woven.id to listOf(track("home-justice", "Home", woven)),
+        leafAlbum.id to listOf(track("twentytwofourteen", "Twentytwofourteen", leafAlbum)),
+    )
+    val tracks = albumTracks.values.flatten()
+    val playlists = listOf(
+        Playlist("road-trip", "Road Trip", 2),
+        Playlist("recently-rated", "Recently Rated", 1, isSmart = true),
+    )
+    val stations = listOf(
+        InternetRadioStation("kexp", "KEXP", "https://example.test/kexp"),
+        InternetRadioStation("jazz-paris", "Jazz Radio Paris", "https://example.test/jazz"),
+    )
+    private val genreList = listOf(Genre("House"), Genre("Techno"))
+
+    override val id = ProviderId("voice-catalog")
+    override val displayName = "Voice catalog"
+    override val capabilities = ProviderCapabilities(
+        supportsStreamingTranscode = false,
+        supportsDownloadTranscode = false,
+        supportsArtistRadio = supportsArtistRadio,
+        supportsAlbumRadio = false,
+        supportsTrackRadio = false,
+    )
+
+    private fun checkOnline() { if (failing) error("offline") }
+    private fun String.has(query: String) = contains(query, ignoreCase = true)
+
+    override suspend fun validateConnection() = ConnectionValidation(null, null)
+    override suspend fun recentlyAddedAlbums(limit: Int) = albums
+    override suspend fun album(albumId: AlbumId): AlbumDetails {
+        checkOnline()
+        return AlbumDetails(albums.first { it.id == albumId }, albumTracks.getValue(albumId))
+    }
+    override suspend fun artist(artistId: ArtistId): ArtistDetails {
+        checkOnline()
+        val artist = artists.first { it.id == artistId }
+        return ArtistDetails(artist, albums.filter { it.artistName == artist.name })
+    }
+    override suspend fun artists(limit: Int) = artists
+    override suspend fun tracks(limit: Int) = tracks
+    override suspend fun search(query: String, limit: Int): MediaSearchResults {
+        searchGate?.await()
+        checkOnline()
+        return MediaSearchResults(
+            artists = artists.filter { it.name.has(query) },
+            albums = albums.filter { it.title.has(query) },
+            tracks = tracks.filter { it.title.has(query) },
+        )
+    }
+    override suspend fun playlists(limit: Int): List<Playlist> { checkOnline(); return playlists }
+    override suspend fun playlistTracks(playlistId: String): List<Track> { checkOnline(); return tracks.take(2) }
+    override suspend fun internetRadioStations(): List<InternetRadioStation> { checkOnline(); return stations }
+    override suspend fun genres(limit: Int): List<Genre> { checkOnline(); return genreList }
+    override suspend fun streamUrl(request: StreamRequest) = "https://example.test/${request.trackId.value}"
+    override fun coverArtUrl(coverArtId: String) = "https://example.test/art/$coverArtId"
 }

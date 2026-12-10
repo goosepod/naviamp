@@ -21,7 +21,7 @@ import app.naviamp.domain.playback.AudioOutputDevice
 import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackProgress
-import app.naviamp.domain.playback.NamedMediaRequest
+import app.naviamp.domain.playback.VoicePlayRequest
 import app.naviamp.domain.settings.hasStoredCredentials
 import app.naviamp.domain.settings.toConnectionFormState
 import app.naviamp.domain.settings.toSettingsSyncServerProfile
@@ -179,11 +179,18 @@ class NaviampCore private constructor(
     suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult =
         commands.execute(command)
 
-    suspend fun playNamedMedia(request: NamedMediaRequest): NaviampNamedMediaResult {
-        if (providerSource.current() == null) {
-            withTimeoutOrNull(6_000L) { state.first { providerSource.current() != null } }
-        }
-        return namedMedia.play(request)
+    /**
+     * Plays what a listener asked for by voice. Every host's assistant, media-session search and
+     * structured action enters here; the result is ready to report without further interpretation.
+     */
+    suspend fun playVoiceRequest(request: VoicePlayRequest): NaviampNamedMediaResult = namedMedia.play(request)
+
+    /**
+     * Starts a voice request on the runtime scope, for hosts whose entry point (an Activity intent)
+     * may be destroyed before playback starts. A failure is shown through the shared status notice.
+     */
+    fun startVoiceRequest(request: VoicePlayRequest) {
+        runtimeScope.launch { namedMedia.play(request) }
     }
 
     fun updateLivePlayback(transform: (NaviampLivePlaybackState) -> NaviampLivePlaybackState) {
@@ -644,32 +651,6 @@ class NaviampCore private constructor(
                     }
                 },
             )
-            val namedMedia = NaviampCoreNamedMediaController(
-                currentProvider = providerSource::current,
-                isCurrent = providerSource::isCurrent,
-                playback = NaviampNamedMediaPlayback { selection ->
-                    when (selection) {
-                        is NaviampNamedMediaSelection.ArtistRadio ->
-                            mediaTransactions.startArtistRadio(selection.artist)
-                        is NaviampNamedMediaSelection.ArtistCatalog ->
-                            queuePlayback.play(selection.tracks)
-                        is NaviampNamedMediaSelection.AlbumCatalog ->
-                            queuePlayback.play(
-                                tracks = selection.tracks,
-                                groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, selection.album.id.value),
-                                groupLabel = selection.album.title,
-                            )
-                        is NaviampNamedMediaSelection.PlaylistCatalog ->
-                            queuePlayback.play(
-                                tracks = selection.tracks,
-                                groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, selection.playlist.id),
-                                groupLabel = selection.playlist.name,
-                            ).also { started ->
-                                if (started) playlistTransactions.recordPlayed(selection.playlist.id)
-                            }
-                    }
-                },
-            )
             val playlistMembership = NaviampCorePlaylistMembershipCoordinator(
                 providerSource = providerSource,
                 currentEditor = { stateStore.state.value.shell.playlistMembership },
@@ -1047,6 +1028,75 @@ class NaviampCore private constructor(
                 onPlaybackIntent = { stateStore.update { it.copy(playbackIntentGeneration = it.playbackIntentGeneration + 1L) } },
                 closeDelegate = router::close)
             resolvedCommandHandler = commandHandler
+            val externalBridge = NaviampCoreExternalPlaybackBridge(stateStore.state, commandHandler::dispatch, livePlayback.progress)
+            val namedMedia = NaviampCoreNamedMediaController(
+                awaitProvider = {
+                    val settings = { stateStore.state.value.shell.connectionSettings }
+                    val reconnecting = { settings().connection.let { it.isConnecting || it.restoringConnection } }
+                    // A request can arrive with the process: give the saved source time to reconnect.
+                    providerSource.current() ?: if (settings().currentSourceId == null && !reconnecting()) null
+                    else withTimeoutOrNull(NamedMediaSourceReadyTimeoutMillis) {
+                        stateStore.state.first { providerSource.current() != null || (it.shell.connectionSettings.currentSourceId == null && !reconnecting()) }
+                        providerSource.current()
+                    }
+                },
+                isCurrent = providerSource::isCurrent,
+                playback = NaviampNamedMediaPlayback { selection ->
+                    val remoteCommand = selection.destinationCommand()
+                    val route = if (remoteCommand == null) NaviampCoreConnectMediaStartRoute.Local
+                    else connect?.mediaStartRoute() ?: NaviampCoreConnectMediaStartRoute.Local
+                    when (route) {
+                        // The target resolves and reports its own playback; its acceptance is the result.
+                        NaviampCoreConnectMediaStartRoute.Remote -> {
+                            commandHandler.execute(checkNotNull(remoteCommand))
+                            NaviampNamedMediaStart.Started
+                        }
+                        NaviampCoreConnectMediaStartRoute.RemoteUnavailable -> {
+                            // Publishes the shared "device unavailable" notice, as a tap would.
+                            commandHandler.dispatch(checkNotNull(remoteCommand))
+                            NaviampNamedMediaStart.RemoteUnavailable
+                        }
+                        NaviampCoreConnectMediaStartRoute.Local -> {
+                            val before = stateStore.state.value.playbackSelectionGeneration
+                            val accepted = when (selection) {
+                                is NaviampNamedMediaSelection.ArtistRadio ->
+                                    mediaTransactions.startArtistRadio(selection.artist)
+                                is NaviampNamedMediaSelection.GenreRadio ->
+                                    mediaTransactions.startGenreRadio(selection.genre.name)
+                                is NaviampNamedMediaSelection.ArtistCatalog -> queuePlayback.play(selection.tracks)
+                                is NaviampNamedMediaSelection.SingleTrack -> queuePlayback.play(listOf(selection.track))
+                                is NaviampNamedMediaSelection.AlbumCatalog -> queuePlayback.play(
+                                    tracks = selection.tracks,
+                                    groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, selection.album.id.value),
+                                    groupLabel = selection.album.title,
+                                )
+                                is NaviampNamedMediaSelection.PlaylistCatalog -> queuePlayback.play(
+                                    tracks = selection.tracks,
+                                    groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, selection.playlist.id),
+                                    groupLabel = selection.playlist.name,
+                                ).also { started -> if (started) playlistTransactions.recordPlayed(selection.playlist.id) }
+                                is NaviampNamedMediaSelection.Station -> radio.startStation(selection.station)
+                            }
+                            when {
+                                !accepted -> NaviampNamedMediaStart.Failed
+                                // A live stream reports through its own port, which has already answered.
+                                selection is NaviampNamedMediaSelection.Station -> NaviampNamedMediaStart.Started
+                                else -> stateStore.state.awaitNamedMediaStart(before)
+                            }
+                        }
+                    }
+                },
+                resume = {
+                    val before = externalBridge.snapshot()
+                    when {
+                        before.state == NaviampExternalPlaybackState.Playing -> true
+                        before.current != null && before.canPlayPause -> { externalBridge.play(); true }
+                        // Nothing is loaded: start the first recent or saved item, as a bare "play" did before.
+                        else -> externalBridge.playSearch("")
+                    }
+                },
+                publishFailure = { stateStore.publishStatus(app.naviamp.ui.NaviampStatusMessage.VoiceRequestFailed(it)) },
+            )
             pauseMainForSample = { commandHandler.dispatch(NaviampCoreCommand.NowPlaying.Playback(
                 NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.Pause))) }
             livePlayback.observe { live -> connect?.onLocalPlaybackChanged(live) }

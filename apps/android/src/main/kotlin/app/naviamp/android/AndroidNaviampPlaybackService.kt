@@ -37,7 +37,6 @@ import app.naviamp.ui.NaviampExternalPlaybackAction
 import app.naviamp.ui.NaviampExternalPlaybackLabels
 import app.naviamp.ui.NaviampExternalTransportLabel
 import app.naviamp.ui.naviampExternalPlaybackLabelUpdates
-import app.naviamp.ui.naviampVoiceMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -284,29 +283,29 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         override fun onPlayFromMediaId(mediaId: String, extras: Bundle?) {
             bridge?.playMediaId(mediaId)
         }
-        override fun onPlayFromSearch(query: String, extras: Bundle?) {
+        // Assistant and Android Auto voice requests. Core interprets, resolves and plays; this
+        // callback only reports Core's failure sentence through the MediaSession error state.
+        override fun onPlayFromSearch(query: String?, extras: Bundle?) {
             val available = bridge ?: return
-            val named = androidNamedMediaRequest(query, extras)
-            if (named == null) {
-                if (query.isBlank()) available.play() else available.playSearch(query)
-            } else {
-                scope.launch {
-                    val result = available.playNamedMedia(named)
-                    result.status.voiceFailure()?.let { failure ->
-                        val message = naviampVoiceMessage(failure)
-                        session.setPlaybackState(
-                            PlaybackStateCompat.Builder(playbackState(snapshot))
-                                .setErrorMessage(message)
-                                .build(),
-                        )
-                        session.sendSessionEvent(
-                            NamedMediaErrorEvent,
-                            Bundle().apply { putString(NamedMediaErrorMessage, message) },
-                        )
-                    }
-                }
+            scope.launch {
+                val outcome = available.playVoiceRequest(androidVoicePlayRequest(query, extras))
+                val failure = outcome.result.status.voiceFailure() ?: return@launch
+                reportVoiceFailure(failure.androidPlaybackErrorCode(), outcome.errorMessage.orEmpty())
             }
         }
+    }
+
+    /**
+     * MediaSession error reporting: with nothing loaded the request failed outright (STATE_ERROR,
+     * which assistants speak); otherwise the current playback continues and the message is shown
+     * as a non-fatal error. The next playback-state publication replaces it.
+     */
+    private fun reportVoiceFailure(code: Int, message: String) {
+        val builder = PlaybackStateCompat.Builder(playbackState(snapshot)).setErrorMessage(code, message)
+        if (snapshot.current == null) {
+            builder.setState(PlaybackStateCompat.STATE_ERROR, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 0f)
+        }
+        session.setPlaybackState(builder.build())
     }
 
     private suspend fun children(parentId: String): MutableList<MediaBrowserCompat.MediaItem> =
@@ -447,8 +446,6 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
     }
 
     companion object {
-        private const val NamedMediaErrorEvent = "app.naviamp.named_media_error"
-        private const val NamedMediaErrorMessage = "message"
         internal const val ActionRefresh = "app.naviamp.android.v2.action.REFRESH_PLAYBACK"
         private const val IntentExtraForegroundStart = "app.naviamp.android.v2.extra.FOREGROUND_START"
         internal const val ActionReleaseForeground = "app.naviamp.android.v2.action.RELEASE_FOREGROUND"

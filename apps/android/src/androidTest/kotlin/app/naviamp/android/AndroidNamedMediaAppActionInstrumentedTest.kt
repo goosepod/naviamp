@@ -1,30 +1,49 @@
 package app.naviamp.android
 
+import android.app.SearchManager
+import android.content.Intent
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.test.platform.app.InstrumentationRegistry
 import app.naviamp.domain.playback.NamedMediaKind
 import org.junit.Test
 import org.xmlpull.v1.XmlPullParser
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AndroidNamedMediaAppActionInstrumentedTest {
     @Test fun appActionsKeepTheStructuredTitleAndMediaType() {
-        val extras = Bundle().apply { putString(AppActionMediaName, "The Album Leaf") }
-        assertEquals(NamedMediaKind.Artist,
-            androidAppActionNamedMediaRequest(AppActionPlayArtist, extras)?.kind)
-        assertEquals("The Album Leaf",
-            androidAppActionNamedMediaRequest(AppActionPlayArtist, extras)?.name)
-        assertEquals(NamedMediaKind.ArtistRadio,
-            androidAppActionNamedMediaRequest(AppActionPlayArtistRadio, extras)?.kind)
-        assertEquals(NamedMediaKind.Album,
-            androidAppActionNamedMediaRequest(AppActionPlayAlbum, extras)?.kind)
-        assertEquals(NamedMediaKind.Playlist,
-            androidAppActionNamedMediaRequest(AppActionPlayPlaylist, extras)?.kind)
-        assertNull(androidAppActionNamedMediaRequest(AppActionPlayArtist, Bundle()))
-        assertFalse(isAndroidNamedMediaAppAction("unknown"))
+        fun request(action: String) = androidVoicePlayRequest(
+            Intent(action).putExtra(AppActionMediaName, "The Album Leaf"),
+        )
+        assertEquals(NamedMediaKind.Artist, request(AppActionPlayArtist)?.structuredKind)
+        assertEquals("The Album Leaf", request(AppActionPlayArtist)?.query)
+        assertEquals(NamedMediaKind.ArtistRadio, request(AppActionPlayArtistRadio)?.structuredKind)
+        assertEquals(NamedMediaKind.Album, request(AppActionPlayAlbum)?.structuredKind)
+        assertEquals(NamedMediaKind.Playlist, request(AppActionPlayPlaylist)?.structuredKind)
+        assertEquals("", androidVoicePlayRequest(Intent(AppActionPlayArtist))?.query)
+        assertNull(androidVoicePlayRequest(Intent("unknown")))
+    }
+
+    @Test fun mediaSearchExtrasBecomeSharedHints() {
+        val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(SearchManager.QUERY, "Discovery")
+            .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE)
+            .putExtra(MediaStore.EXTRA_MEDIA_ALBUM, "Discovery")
+            .putExtra(MediaStore.EXTRA_MEDIA_ARTIST, "Daft Punk")
+        val request = androidVoicePlayRequest(intent)
+        assertEquals("Discovery", request?.query)
+        assertEquals(NamedMediaKind.Album, request?.hints?.focus)
+        assertEquals("Discovery", request?.hints?.album)
+        assertEquals("Daft Punk", request?.hints?.artist)
+        assertNull(request?.structuredKind)
+        val genre = Bundle().apply {
+            putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Genres.ENTRY_CONTENT_TYPE)
+        }
+        assertEquals(NamedMediaKind.Genre, androidVoicePlayRequest("jazz", genre).hints.focus)
+        assertNull(androidVoicePlayRequest(null, null).hints.focus)
+        assertEquals("", androidVoicePlayRequest(null, null).query)
     }
 
     @Test fun packagedCapabilitiesTargetTheInstalledApp() {

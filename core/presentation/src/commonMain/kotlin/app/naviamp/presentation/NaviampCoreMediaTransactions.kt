@@ -382,15 +382,22 @@ class NaviampCoreMediaTransactions(
         )
     }
 
-    suspend fun startGenreRadio(genre: String) {
-        val provider = radioProviderOrPublish() ?: return
+    /** Returns whether a genre station was started, for callers that report the outcome. */
+    suspend fun startGenreRadio(genre: String): Boolean {
+        val provider = radioProviderOrPublish() ?: return false
         val seed = runCatching {
             val album = provider.albumsByGenre(genre, limit = 10).randomOrNull()
                 ?: return@runCatching null
             selectRadioSeed(provider.album(album.id).tracks)
-        }.getOrElse { return publish(NaviampStatusMessage.RadioFailed) }
-            ?: return publish(NaviampStatusMessage.NoTracksAvailable)
-        startSeededMix(
+        }.getOrElse {
+            publish(NaviampStatusMessage.RadioFailed)
+            return false
+        }
+        if (seed == null) {
+            publish(NaviampStatusMessage.NoTracksAvailable)
+            return false
+        }
+        return startSeededMix(
             SeededRadioRequest(
                 label = "$genre radio",
                 seedTrack = seed,

@@ -1,14 +1,11 @@
 package app.naviamp.android
 
-import android.app.SearchManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import android.view.View
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -35,27 +32,22 @@ import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import app.naviamp.presentation.NaviampCoreApp
 import app.naviamp.presentation.NaviampCoreCommand
-import app.naviamp.presentation.externalPlaybackBridge
-import app.naviamp.presentation.voiceFailure
 import app.naviamp.presentation.systemBackCommand
 import app.naviamp.ui.LocalNaviampSystemBackDispatcher
 import app.naviamp.ui.NaviampApplicationSurface
 import app.naviamp.ui.NaviampAndroidRasterHost
 import app.naviamp.ui.NaviampSystemBackDispatcher
-import app.naviamp.ui.NaviampVoiceFailure
-import app.naviamp.ui.naviampVoiceMessage
 
 /** Thin Android window and intent/permission boundary for the process-owned Core app. */
 class MainActivity : FragmentActivity() {
     private var openNowPlayingRequest by mutableIntStateOf(0)
     private var settingsImportRequest by mutableStateOf<String?>(null)
     private var connectLinkRequest by mutableStateOf<String?>(null)
-    private var mediaSearchIntent by mutableStateOf<Intent?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A recreated activity still carries its launch intent; its Connect link was already used.
-        handleIntent(intent, acceptConnectLink = savedInstanceState == null)
+        // A recreated activity still carries its launch intent; its Connect link or voice request was already used.
+        handleIntent(intent, firstDelivery = savedInstanceState == null)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -86,31 +78,6 @@ class MainActivity : FragmentActivity() {
                     runtime.core.dispatch(NaviampCoreCommand.SettingsSync.ImportFilePath(path))
                     settingsImportRequest = null
                 }
-            }
-            LaunchedEffect(runtime, mediaSearchIntent) {
-                val request = mediaSearchIntent ?: return@LaunchedEffect
-                val query = request.getStringExtra(SearchManager.QUERY).orEmpty()
-                val bridge = runtime.core.externalPlaybackBridge()
-                val appAction = isAndroidNamedMediaAppAction(request.action)
-                val named = if (appAction) {
-                    androidAppActionNamedMediaRequest(request.action, request.extras)
-                } else {
-                    androidNamedMediaRequest(query, request.extras)
-                }
-                if (named == null) {
-                    if (appAction) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            naviampVoiceMessage(NaviampVoiceFailure.NoMatch),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    } else if (query.isBlank()) bridge.play() else bridge.playSearch(query)
-                } else {
-                    bridge.playNamedMedia(named).status.voiceFailure()?.let { failure ->
-                        Toast.makeText(this@MainActivity, naviampVoiceMessage(failure), Toast.LENGTH_LONG).show()
-                    }
-                }
-                if (mediaSearchIntent === request) mediaSearchIntent = null
             }
             AndroidNaviampPlaybackLifecycle(runtime.core, lifecycle)
             CompositionLocalProvider(LocalNaviampSystemBackDispatcher provides systemBackDispatcher) {
@@ -159,11 +126,15 @@ class MainActivity : FragmentActivity() {
         handleIntent(intent)
     }
 
-    private fun handleIntent(intent: Intent?, acceptConnectLink: Boolean = true) {
-        if (intent?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ||
-            isAndroidNamedMediaAppAction(intent?.action)
-        ) {
-            mediaSearchIntent = intent
+    private fun handleIntent(intent: Intent?, firstDelivery: Boolean = true) {
+        // A voice intent is delivered once: Android replays the launch intent on recreation and when
+        // the task is reopened from Recents. Core owns the request from here, beyond this Activity.
+        val replayed = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (firstDelivery && !replayed) {
+            androidVoicePlayRequest(intent)?.let { request ->
+                AndroidNaviampApplicationRuntime.get(applicationContext).core.startVoiceRequest(request)
+                return
+            }
         }
         if (intent?.getBooleanExtra(IntentExtraOpenNowPlaying, false) == true) {
             openNowPlayingRequest += 1
@@ -171,7 +142,7 @@ class MainActivity : FragmentActivity() {
         // A naviamp://connect link is handed to shared Connect; it is never a settings document.
         val data = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "naviamp") {
-            if (acceptConnectLink) connectLinkRequest = data.toString()
+            if (firstDelivery) connectLinkRequest = data.toString()
             return
         }
         settingsDocumentUri(intent)?.let { settingsImportRequest = it.toString() }
