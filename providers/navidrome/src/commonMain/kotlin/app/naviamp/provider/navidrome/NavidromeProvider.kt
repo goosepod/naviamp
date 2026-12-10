@@ -1020,21 +1020,27 @@ class NavidromeProvider(
             .mapNotNull { element ->
                 val playlist = element as? JsonObject ?: return@mapNotNull null
                 val id = playlist.stringValue("id") ?: return@mapNotNull null
-                val isSmart = when {
+                val kind = when {
                     id in nativeSmartIds.orEmpty() || playlist.isSmartPlaylistObject() -> {
                         knownSmartPlaylistIds = knownSmartPlaylistIds + id
-                        true
+                        PlaylistKind.Smart
                     }
-                    playlist.isOwnedReadonly() -> ownedReadonlyPlaylistIsSmart(id)
+                    playlist.isOwnedReadonly() -> ownedReadonlyPlaylistKind(id)
                     // A shared smart playlist confirmed earlier keeps its kind while the native
                     // list cannot answer; manage permission still follows ownership.
-                    nativeSmartIds == null -> id in knownSmartPlaylistIds
+                    nativeSmartIds == null && id in knownSmartPlaylistIds -> PlaylistKind.Smart
                     else -> {
-                        knownSmartPlaylistIds = knownSmartPlaylistIds - id
-                        false
+                        if (nativeSmartIds != null) knownSmartPlaylistIds = knownSmartPlaylistIds - id
+                        PlaylistKind.Regular
                     }
                 }
-                playlist.toPlaylist(forceSmart = isSmart)
+                when (kind) {
+                    PlaylistKind.Smart -> playlist.toPlaylist(forceSmart = true)
+                    PlaylistKind.Regular -> playlist.toPlaylist(forceSmart = false)
+                    // Smart or file-synced is unknown: grant neither smart status nor management.
+                    PlaylistKind.Unresolved -> playlist.toPlaylist(forceSmart = false)
+                        .copy(canEdit = false, canManage = false, kindUnresolved = true)
+                }
             }
     }
 
@@ -1047,20 +1053,27 @@ class NavidromeProvider(
         booleanValue("readonly") == true &&
             stringValue("owner")?.let { it == authenticatedUsername } != false
 
+    private enum class PlaylistKind { Smart, Regular, Unresolved }
+
     /**
      * Resolves an owned read-only playlist through its native detail, once per session.
      *
-     * Without native access the kind is unresolved. A confirmed answer from earlier in the session
-     * is reused; otherwise the playlist is presented as smart so its owner keeps the Edit path, whose
-     * password prompt renews native access. That presentation is not remembered as confirmed.
+     * Without native access the kind is unresolved unless this session already confirmed it. An
+     * unresolved playlist is neither smart nor manageable until a reconnect confirms its kind.
      */
-    private suspend fun ownedReadonlyPlaylistIsSmart(id: String): Boolean {
-        nativeSmartProbeResults[id]?.let { return it }
-        val probed = (if (canQueryNativeSmartPlaylists()) nativePlaylistIsSmart(id) else null)
-            ?: return id in knownSmartPlaylistIds || profile.nativeSmartPlaylists
+    private suspend fun ownedReadonlyPlaylistKind(id: String): PlaylistKind {
+        nativeSmartProbeResults[id]?.let { return if (it) PlaylistKind.Smart else PlaylistKind.Regular }
+        val probed = if (canQueryNativeSmartPlaylists()) nativePlaylistIsSmart(id) else null
+        if (probed == null) {
+            return when {
+                id in knownSmartPlaylistIds -> PlaylistKind.Smart
+                profile.nativeSmartPlaylists -> PlaylistKind.Unresolved
+                else -> PlaylistKind.Regular
+            }
+        }
         nativeSmartProbeResults = nativeSmartProbeResults + (id to probed)
         knownSmartPlaylistIds = if (probed) knownSmartPlaylistIds + id else knownSmartPlaylistIds - id
-        return probed
+        return if (probed) PlaylistKind.Smart else PlaylistKind.Regular
     }
 
     private suspend fun nativePlaylistIsSmart(id: String): Boolean? =

@@ -47,7 +47,7 @@ class ProviderResponseService(
         val decode: (String) -> List<Playlist> = { json.decodeFromString<List<PlaylistDto>>(it).map { dto -> dto.toPlaylist() } }
         val encode: (List<Playlist>) -> String = { json.encodeToString(it.map { playlist -> PlaylistDto.fromPlaylist(playlist) }) }
         val fetch: suspend () -> List<Playlist> = { provider.playlists(limit) }
-        return if (maxAgeMillis == null) cacheRepository.cachedProviderResponse(
+        val playlists = if (maxAgeMillis == null) cacheRepository.cachedProviderResponse(
             provider = provider,
             resourceType = PlaylistsResourceType,
             resourceId = limitedResourceId(limit),
@@ -63,6 +63,11 @@ class ProviderResponseService(
             encode = encode,
             fetch = fetch,
         )
+        // An unresolved playlist kind must not outlive the lapsed session that produced it.
+        if (playlists.any(Playlist::kindUnresolved)) {
+            cacheRepository.invalidateProviderResponse(provider, PlaylistsResourceType, limitedResourceId(limit))
+        }
+        return playlists
     }
 
     suspend fun internetRadioStations(provider: MediaProvider): List<InternetRadioStation> =

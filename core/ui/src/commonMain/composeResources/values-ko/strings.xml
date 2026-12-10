@@ -852,6 +852,8 @@
     <string name="smart_playlist_operator">연산자</string>
     <string name="smart_playlist_password_message_edit">이 스마트 재생목록을 편집하려면 갱신된 Navidrome API 토큰이 필요합니다. 비밀번호를 한 번 입력하면 Naviamp가 새 토큰을 저장합니다.</string>
     <string name="smart_playlist_password_message_save">스마트 재생목록을 변경하려면 Navidrome API 토큰이 필요합니다. 비밀번호를 한 번 입력하면 Naviamp가 이후 편집을 위해 토큰을 저장합니다.</string>
+    <string name="smart_playlist_password_message_reconnect">이 재생목록을 확인하려면 새 Navidrome API 토큰이 필요합니다. 비밀번호를 한 번 입력하면 Naviamp가 새 토큰을 저장합니다.</string>
+    <string name="playlists_kind_unresolved">스마트 재생목록인지 확인하려면 Navidrome에 다시 연결하세요.</string>
     <string name="smart_playlist_password_required">스마트 재생목록을 저장하려면 Navidrome 비밀번호를 입력하세요.</string>
     <string name="smart_playlist_password_title">Navidrome 비밀번호</string>
     <string name="smart_playlist_preview_failed">이 스마트 재생목록을 미리 볼 수 없습니다.</string>

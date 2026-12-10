@@ -852,6 +852,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Mengedit daftar putar pintar ini memerlukan token API Navidrome yang diperbarui. Masukkan kata sandi sekali dan Naviamp akan menyimpan token baru.</string>
     <string name="smart_playlist_password_message_save">Perubahan daftar putar pintar memerlukan token API Navidrome. Masukkan kata sandi sekali dan Naviamp akan menyimpan token untuk pengeditan berikutnya.</string>
+    <string name="smart_playlist_password_message_reconnect">Memeriksa playlist ini memerlukan token API Navidrome yang diperbarui. Masukkan kata sandi Anda sekali dan Naviamp akan menyimpan token baru.</string>
+    <string name="playlists_kind_unresolved">Hubungkan ulang ke Navidrome untuk memeriksa apakah ini playlist pintar.</string>
     <string name="smart_playlist_password_required">Masukkan kata sandi Navidrome untuk mengaktifkan penyimpanan daftar putar pintar.</string>
     <string name="smart_playlist_password_title">Kata sandi Navidrome</string>
     <string name="smart_playlist_preview_failed">Tidak dapat menampilkan pratinjau daftar putar pintar ini.</string>

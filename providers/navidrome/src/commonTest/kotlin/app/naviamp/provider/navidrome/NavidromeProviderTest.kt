@@ -34,6 +34,10 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import app.naviamp.domain.cache.CachedProviderResponse
+import app.naviamp.domain.cache.ProviderResponseCacheService
+import app.naviamp.domain.cache.ProviderResponseService
+import app.naviamp.domain.cache.ProviderResponseStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -1976,41 +1980,84 @@ class NavidromeProviderTest {
     }
 
     @Test
-    fun ownedReadonlyPlaylistStaysEditableWhenTheFirstNativeRequestIsUnauthorized() = runTest {
+    fun firstLoadUnauthorizedLeavesOwnedReadonlyKindsUnresolvedUntilRecoveryThroughTheResponseCache() = runTest {
         var nativeSessionValid = false
-        val urls = mutableListOf<String>()
         val httpClient = object : NavidromeHttpClient {
-            override suspend fun get(url: String): String {
-                urls += url
-                return when {
-                    "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
-                        {"id":"synced","name":"Synced M3U","songCount":40,"readonly":true,"owner":"demo"}
-                    ]}}}"""
-                    "/api/" in url && !nativeSessionValid -> throw NavidromeHttpException(401)
-                    url.endsWith("/api/playlist") -> "[]"
-                    url.endsWith("/api/playlist/synced") -> """{"data":{"id":"synced","rules":null,"sync":true}}"""
-                    else -> error("Unexpected URL: $url")
-                }
+            override suspend fun get(url: String): String = when {
+                "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                    {"id":"work","name":"Work Ambient","songCount":500,"readonly":true,"owner":"demo"},
+                    {"id":"synced","name":"Synced M3U","songCount":40,"readonly":true,"owner":"demo"}
+                ]}}}"""
+                "/api/" in url && !nativeSessionValid -> throw NavidromeHttpException(401)
+                url.endsWith("/api/playlist") -> """[{"id":"work","rules":{"all":[]}},{"id":"synced","rules":null,"sync":true}]"""
+                url.endsWith("/api/playlist/synced") -> """{"data":{"id":"synced","rules":null,"sync":true}}"""
+                else -> error("Unexpected URL: $url")
             }
         }
-        val provider = NavidromeProvider(
+        val responses = ProviderResponseService(ProviderResponseCacheService(InMemoryProviderResponseStore(), nowMillis = { 1L }))
+        val expired = NavidromeProvider(
             connection = connection("https://music.example.test", nativeToken = "expired-token"),
             httpClient = httpClient,
         )
 
-        // Unresolved without native access: keep the owner's Edit path, which renews the session.
-        val unresolved = provider.playlists().single()
-        assertTrue(unresolved.isSmart)
-        assertTrue(unresolved.canManage)
-        assertNull(provider.connectionWithCurrentNativeToken().nativeToken)
+        val unresolved = responses.playlists(expired, limit = 50).associateBy { it.id }
 
-        // Once native access recovers, the unconfirmed presentation is not reused.
+        assertNull(expired.connectionWithCurrentNativeToken().nativeToken)
+        for (id in listOf("work", "synced")) {
+            val playlist = unresolved.getValue(id)
+            assertTrue(playlist.kindUnresolved, "$id kind is unresolved without native access")
+            assertFalse(playlist.isSmart, "$id is not granted smart status")
+            assertFalse(playlist.canEdit, "$id tracks stay read-only")
+            assertFalse(playlist.canManage, "$id offers neither Edit nor Delete")
+        }
+
         nativeSessionValid = true
-        val recovered = NavidromeProvider(
+        val renewed = NavidromeProvider(
             connection = connection("https://music.example.test", nativeToken = "renewed-token"),
             httpClient = httpClient,
-        ).playlists().single()
-        assertFalse(recovered.isSmart)
+        )
+        val recovered = responses.playlists(renewed, limit = 50).associateBy { it.id }
+
+        val work = recovered.getValue("work")
+        assertFalse(work.kindUnresolved)
+        assertTrue(work.isSmart)
+        assertTrue(work.canManage)
+        val synced = recovered.getValue("synced")
+        assertFalse(synced.kindUnresolved)
+        assertFalse(synced.isSmart)
+        assertFalse(synced.canManage)
+
+        // Confirmed kinds may be cached; a later cache hit keeps them.
+        nativeSessionValid = false
+        assertEquals(recovered, responses.playlists(expired, limit = 50).associateBy { it.id })
+    }
+
+    private class InMemoryProviderResponseStore : ProviderResponseStore {
+        private val responses = mutableMapOf<String, Triple<String, String, CachedProviderResponse>>()
+
+        override fun cachedResponse(cacheKey: String): CachedProviderResponse? = responses[cacheKey]?.third
+
+        override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
+
+        override fun upsertResponse(
+            cacheKey: String,
+            providerId: String,
+            resourceType: String,
+            resourceId: String,
+            payload: String,
+            createdAtEpochMillis: Long,
+            lastAccessedEpochMillis: Long,
+        ) {
+            responses[cacheKey] = Triple(providerId, resourceType, CachedProviderResponse(payload, createdAtEpochMillis))
+        }
+
+        override fun deleteResponsesByProviderAndType(providerId: String, resourceType: String) {
+            responses.entries.removeAll { (_, value) -> value.first == providerId && value.second == resourceType }
+        }
+
+        override fun deleteResponseByProviderTypeAndId(providerId: String, resourceType: String, resourceId: String) {
+            responses.remove("$providerId:$resourceType:$resourceId")
+        }
     }
 
     @Test
