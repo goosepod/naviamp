@@ -1038,7 +1038,79 @@ private fun ArtistExperienceSettings(
         modifier = Modifier.testTag("artist_appearance_album_layout"),
         onChanged = { onInterfaceSettingsChanged(interfaceSettings.copy(artistAppearanceAlbumLayout = it).normalized()) },
     )
+    ArtistPageStyleSettings(colors, interfaceSettings, onInterfaceSettingsChanged)
 }
+
+@Composable
+private fun ArtistPageStyleSettings(
+    colors: NaviampColors,
+    interfaceSettings: InterfaceSettings,
+    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
+) {
+    val artistPage = interfaceSettings.artistPage
+    fun update(value: app.naviamp.domain.settings.ArtistPageDisplaySettings) =
+        onInterfaceSettingsChanged(interfaceSettings.copy(artistPage = value).normalized())
+    Column(Modifier.fillMaxWidth().testTag("artist_page_style")) {
+        Text(stringResource(Res.string.settings_artist_page_style), color = colors.primaryText, fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, top = 8.dp))
+        Text(stringResource(Res.string.settings_artist_page_style_subtitle), color = colors.mutedText,
+            fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+            modifier = Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp))
+        app.naviamp.domain.settings.ArtistPageStyle.entries.forEach { style ->
+            SelectableSettingsRow(colors = colors,
+                title = stringResource(when (style) {
+                    app.naviamp.domain.settings.ArtistPageStyle.Standard -> Res.string.settings_artist_page_style_standard
+                    app.naviamp.domain.settings.ArtistPageStyle.Immersive -> Res.string.settings_artist_page_style_immersive
+                }),
+                selected = style == artistPage.style,
+                onClick = { update(artistPage.copy(style = style)) })
+        }
+    }
+    SettingsCheckboxRow(
+        colors = colors,
+        checked = artistPage.showArtistLogos,
+        enabled = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive,
+        label = stringResource(Res.string.settings_show_artist_logos),
+        onCheckedChange = { enabled -> update(artistPage.copy(showArtistLogos = enabled)) },
+    )
+    val immersive = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive
+    NaviampTextField(
+        value = artistPage.fanartTvPersonalKey,
+        onValueChange = { key -> update(artistPage.copy(fanartTvPersonalKey = key)) },
+        label = stringResource(Res.string.settings_fanart_tv_personal_key),
+        colors = colors,
+        enabled = immersive,
+        isPassword = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp)
+            .testTag("fanart_tv_personal_key"),
+    )
+    Text(stringResource(Res.string.settings_fanart_tv_personal_key_subtitle), color = colors.mutedText,
+        fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding))
+    FanartTvCredit(
+        colors = colors,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, bottom = 8.dp),
+    )
+}
+
+/** fanart.tv asks every app that shows its images to credit the service and link to it. */
+@Composable
+internal fun FanartTvCredit(colors: NaviampColors, modifier: Modifier = Modifier) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Text(
+        stringResource(Res.string.settings_about_fanart_tv_credit),
+        color = colors.accent,
+        fontSize = SettingsDetailRowSubtitleSize,
+        lineHeight = SettingsDetailRowSubtitleLineHeight,
+        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+        modifier = modifier
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { uriHandler.openUri(FanartTvWebsiteUrl) }
+            .testTag("fanart_tv_credit"),
+    )
+}
+
+internal const val FanartTvWebsiteUrl = "https://fanart.tv"
 
 @Composable
 private fun ArtistSectionLayoutChoices(
@@ -2416,6 +2488,8 @@ fun NaviampAboutSettingsSection(
                     Text("Inter", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
                     SettingsSectionTitle(stringResource(Res.string.settings_about_audio_title), colors)
                     Text("BASS audio library", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
+                    SettingsSectionTitle(stringResource(Res.string.settings_about_artwork_title), colors)
+                    FanartTvCredit(colors)
                 }
                 AboutSettingsPage.Licenses -> {
                     NaviampLegalNotices.forEach { notice ->
@@ -2957,62 +3031,10 @@ private val DefaultNaviampLibraries = listOf(
 // Release notes stay in English and out of localized string resources.
 private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
-        title = "Features",
-        entries = listOf(
-            "Naviamp Connect (beta) is now one flow on Android, Android TV, and desktop: type a device's six-digit code or scan its QR code on Android, sign it in with all your accounts and, if you choose, your settings, and see which devices are Available, Playing, Paused, or Offline. Play on lists your devices next to Cast, Continue on moves the queue and position, and Forget works from either side.",
-            "Browse and play downloaded playlists offline, including right after launch, with how many tracks are available.",
-            "Undo removing a track, clearing or replacing the queue, or starting Radio.",
-            "Play something new plays a random track you have never played and starts Radio from it, from Home or the Now Playing menu.",
-            "Fade out gradually at the end of a sleep timer.",
-            "Choose Nunito Sans, Inter, or the system font (or any installed font on desktop), and set general and Now Playing text sizes from 80% to 150%.",
-            "Swipe Now Playing down to minimize it, and swipe the mini player up to open it, on Android and iPhone.",
-            "Duplicate a smart playlist with its rules and settings.",
-        ),
-    ),
-    NaviampChangelogSectionUi(
-        title = "Improvements",
-        entries = listOf(
-            "The whole interface follows the language you select, including menus, player controls, dialogs, status messages, and screen-reader labels. On Android, Android Auto and the media notification use it too.",
-            "With no network or with Offline Mode on, Naviamp opens offline right away and reconnects by itself when the network returns.",
-            "Before a download that won't fit your storage limit, choose Download what fits, Free up space, Change limit, or Cancel.",
-            "Downloads are checked before they complete, and a failed re-download no longer replaces a good copy.",
-            "Save tracks for offline listening even when a Navidrome or other Subsonic server turns off downloads but allows streaming.",
-            "Set album playback defaults between your global settings and individual album profiles.",
-            "Set separate prefetch depths for Wi-Fi and for mobile data.",
-            "Smart playlist fields are searchable, and rule values use ratings, choices, units, and date presets.",
-            "Library refresh returns to the top and offers a shortcut to newly added albums and artists.",
-            "Embedded lyrics and ReplayGain are read from M4A, WavPack, and Monkey's Audio files.",
-            "Stable Android releases are published to an F-Droid repository.",
-        ),
-    ),
-    NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Sleep timers stop playback again when they end.",
-            "Seeking no longer restarts from 0:00 when Navidrome sends the original file.",
-            "Navidrome no longer registers a new player every time Naviamp updates.",
-            "Downloaded music shows its cover art offline in the full player and album headers instead of a blank placeholder.",
-            "Offline Mode takes effect as soon as you turn it on, plays only downloaded tracks, and skips tracks that aren't downloaded with a notice instead of stopping.",
-            "While offline, radio, mixes, playlists, cover art, and track details no longer try to reach your server, playlist changes ask you to reconnect, and plays and favorites are sent once you reconnect.",
-            "Home playlists no longer show stale artwork or “playlist not found” after a Navidrome upgrade.",
-            "A Navidrome library with no album artists yet shows an empty artist list instead of an error.",
-            "Album Gapless and crossfade settings are kept when you start an album with its Play button, and changing them during playback no longer leaves a gap.",
-            "Playlists keep their playback profile when started through Naviamp Connect or by tapping a song, and Radio refills keep it too.",
-            "Adding or editing an Aurral companion checks its sign-in, and a reconnect no longer closes an open connection editor.",
-            "The smart playlist editor asks before discarding unsaved changes.",
-            "On Android, notices sit above the system navigation bar so Close can be tapped.",
-            "Settings rows no longer cut off their descriptions at larger text sizes.",
-            "Settings switches are announced as toggles, and status messages such as Library refreshed are shown.",
-            "On Linux, non-ASCII file names work under a non-UTF-8 locale, and on iPhone and iPad a moved Settings Sync folder keeps syncing.",
-        ),
-    ),
-    NaviampChangelogSectionUi(
-        title = "Upgrade notes",
-        entries = listOf(
-            "Update all your devices to 2.13 to use the new Connect flow. Connect listens on TCP port 42430 by default; allow it through firewalls if you connect by address.",
-            "Navidrome lists Naviamp as one more player, named Naviamp, after this update. Reapply any transcoding or scrobbling settings to it.",
-            "Playlists downloaded once before 2.13 appear offline after you download them again.",
-            "Font, text size, prefetch depths, sleep timer fade, and album defaults are included in settings export and sync. Update all devices before syncing.",
+            "Artist pages show the artist's top tracks from Navidrome and Jellyfin again, and similar artists and artist mixes use your server's suggestions. Offline, top tracks you already loaded still appear, and the page says when they are unavailable instead of reporting no matches.",
+            "In a narrow Now Playing screen, the bottom buttons sit closer together and no longer crowd the collapse button.",
         ),
     ),
     NaviampChangelogSectionUi(
@@ -3024,15 +3046,6 @@ private val DefaultNaviampChangelog = listOf(
             "On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report so the cause can be fixed.",
             "On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.",
             "Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.",
-        ),
-    ),
-    NaviampChangelogSectionUi(
-        title = "Thanks",
-        entries = listOf(
-            "TowedJam, for requesting font choices and swipe to minimize the player. Welcome, first-time contributor!",
-            "mgonzalezm, for reporting the sleep timer not stopping playback. Welcome, first-time contributor!",
-            "tamlok, for fixing stale Home playlists after a Navidrome upgrade. Welcome, first-time contributor!",
-            "theeasternfurry, for reporting notices hidden behind the Android navigation bar. Welcome, first-time contributor!",
         ),
     ),
 )

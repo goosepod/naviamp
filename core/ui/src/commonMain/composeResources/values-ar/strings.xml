@@ -330,6 +330,15 @@
     <string name="artist_playlists_empty">لا تحتوي أي من قوائمك على هذا الفنان.</string>
     <string name="settings_show_artist_playlists">عرض القوائم في صفحات الفنانين</string>
     <string name="settings_show_artist_playlists_subtitle">عرض القوائم التي أنشأتها وتحتوي على مقاطع للفنان.</string>
+    <string name="settings_artist_page_style">نمط صفحة الفنان</string>
+    <string name="settings_artist_page_style_subtitle">يعرض النمط الغامر صورة كبيرة للفنان وشعاره أعلى صفحات الفنانين.</string>
+    <string name="settings_artist_page_style_standard">قياسي</string>
+    <string name="settings_artist_page_style_immersive">غامر</string>
+    <string name="settings_show_artist_logos">إظهار شعارات الفنانين</string>
+    <string name="settings_fanart_tv_personal_key">مفتاح API الشخصي لـ fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">اختياري. مع مفتاح fanart.tv المجاني الخاص بك، تظهر شعارات الفنانين وخلفياتهم المضافة حديثًا بشكل أسرع. يُضمَّن المفتاح في تصدير الإعدادات ومزامنتها.</string>
+    <string name="settings_about_artwork_title">الأعمال الفنية</string>
+    <string name="settings_about_fanart_tv_credit">شعارات الفنانين وخلفياتهم مقدَّمة من fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">إظهار أشهر المقاطع في صفحات الفنانين</string>
     <string name="settings_show_artist_top_tracks_subtitle">إظهار أشهر مقاطع الفنان.</string>
     <string name="settings_artist_top_tracks_limit">الحد الأقصى لأشهر المقاطع</string>

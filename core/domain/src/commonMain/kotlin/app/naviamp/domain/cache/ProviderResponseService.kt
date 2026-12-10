@@ -389,6 +389,9 @@ private data class ArtistInfoDto(
     val smallImageUrl: String? = null,
     val mediumImageUrl: String? = null,
     val largeImageUrl: String? = null,
+    val musicBrainzId: String? = null,
+    val logoUrl: String? = null,
+    val backdropUrls: List<String> = emptyList(),
 ) {
     fun toArtistInfo(): ArtistInfo =
         ArtistInfo(
@@ -396,6 +399,9 @@ private data class ArtistInfoDto(
             smallImageUrl = smallImageUrl,
             mediumImageUrl = mediumImageUrl,
             largeImageUrl = largeImageUrl,
+            musicBrainzId = musicBrainzId,
+            logoUrl = logoUrl,
+            backdropUrls = backdropUrls,
         )
 
     companion object {
@@ -405,6 +411,9 @@ private data class ArtistInfoDto(
                 smallImageUrl = info.smallImageUrl,
                 mediumImageUrl = info.mediumImageUrl,
                 largeImageUrl = info.largeImageUrl,
+                musicBrainzId = info.musicBrainzId,
+                logoUrl = info.logoUrl,
+                backdropUrls = info.backdropUrls,
             )
     }
 }

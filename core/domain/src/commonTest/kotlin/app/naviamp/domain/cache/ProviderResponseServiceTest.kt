@@ -7,6 +7,7 @@ import app.naviamp.domain.AlbumInfo
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.ArtistInfo
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.ProviderId
@@ -168,6 +169,49 @@ class ProviderResponseServiceTest {
         assertEquals(1, provider.artistCalls)
         assertEquals(artist("artist-one"), details.artist)
         assertEquals(listOf(album("artist-album")), details.albums)
+    }
+
+    @Test
+    fun artistInfoCacheKeepsArtworkAndMusicBrainzId() = runTest {
+        val cache = RecordingProviderResponseCacheRepository()
+        val info = ArtistInfo(
+            biography = "Bio",
+            smallImageUrl = null,
+            mediumImageUrl = null,
+            largeImageUrl = "large",
+            musicBrainzId = "mb-artist",
+            logoUrl = "logo",
+            backdropUrls = listOf("bd0", "bd1"),
+        )
+        val provider = FakeSearchProvider().apply {
+            artistDetails = ArtistDetails(artist("artist-one"), albums = emptyList(), info = info)
+        }
+        val service = ProviderResponseService(cache)
+
+        service.artist(provider, ArtistId("artist-one"))
+        provider.artistDetails = ArtistDetails(artist("artist-one"), albums = emptyList())
+        val cached = service.artist(provider, ArtistId("artist-one"))
+
+        assertEquals(1, provider.artistCalls)
+        assertEquals(info, cached.info)
+    }
+
+    @Test
+    fun artistInfoCacheDecodesEntriesWrittenBeforeArtworkFields() = runTest {
+        val cache = RecordingProviderResponseCacheRepository()
+        val provider = FakeSearchProvider()
+        val service = ProviderResponseService(cache)
+        cache.values["provider-one:artist:artist-one"] =
+            """{"artist":{"id":"artist-one","name":"artist-one"},"albums":[],""" +
+            """"info":{"biography":"Old bio","largeImageUrl":"large"}}"""
+
+        val cached = service.artist(provider, ArtistId("artist-one"))
+
+        assertEquals(0, provider.artistCalls)
+        assertEquals("Old bio", cached.info?.biography)
+        assertEquals(null, cached.info?.musicBrainzId)
+        assertEquals(null, cached.info?.logoUrl)
+        assertEquals(emptyList(), cached.info?.backdropUrls)
     }
 
     @Test
@@ -400,7 +444,7 @@ class ProviderResponseServiceTest {
     }
 
     private class RecordingProviderResponseCacheRepository : ProviderResponseCacheRepository {
-        private val values = mutableMapOf<String, String>()
+        val values = mutableMapOf<String, String>()
         val keys = mutableListOf<String>()
 
         override suspend fun <T> cachedProviderResponse(
