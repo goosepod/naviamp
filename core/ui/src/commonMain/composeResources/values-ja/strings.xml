@@ -950,6 +950,14 @@
     <string name="misc2_update_available_title">Naviamp のアップデートがあります</string>
     <string name="misc2_update_available_message">%1$s が利用可能です。現在のバージョンは %2$s です。</string>
     <string name="misc2_view_release">リリースを表示</string>
+    <string name="update_open_store">%1$s を開く</string>
+    <string name="update_open_software_center">ソフトウェアセンターを開く</string>
+    <string name="settings_about_install_source">インストール元</string>
+    <string name="settings_about_install_source_value">インストール元: %1$s</string>
+    <string name="install_source_direct_download">直接ダウンロード</string>
+    <string name="install_source_unknown">不明</string>
+    <string name="settings_about_update_store_pending">新しいリリースがインストール元のストアに届くまで、しばらくかかることがあります。</string>
+    <string name="settings_about_update_terminal_command">またはターミナルから更新: %1$s</string>
     <string name="misc2_later">後で</string>
     <string name="misc2_legal_bass_decoders">BASS デコーダーの謝辞</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL と OpenSSL</string>

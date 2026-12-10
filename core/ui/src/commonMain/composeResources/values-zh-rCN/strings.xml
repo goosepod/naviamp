@@ -950,6 +950,14 @@
     <string name="misc2_update_available_title">Naviamp 有可用更新</string>
     <string name="misc2_update_available_message">%1$s 现已推出。你当前使用的是 %2$s。</string>
     <string name="misc2_view_release">查看发布</string>
+    <string name="update_open_store">打开 %1$s</string>
+    <string name="update_open_software_center">打开软件中心</string>
+    <string name="settings_about_install_source">安装来源</string>
+    <string name="settings_about_install_source_value">安装来源：%1$s</string>
+    <string name="install_source_direct_download">直接下载</string>
+    <string name="install_source_unknown">未知</string>
+    <string name="settings_about_update_store_pending">新版本可能需要一段时间才会在你安装所用的商店上架。</string>
+    <string name="settings_about_update_terminal_command">或在终端中更新：%1$s</string>
     <string name="misc2_later">稍后</string>
     <string name="misc2_legal_bass_decoders">BASS 解码器致谢</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL 和 OpenSSL</string>

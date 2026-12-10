@@ -42,6 +42,8 @@ data class NaviampCoreEnvironment(
     val initialState: NaviampCoreInitialState = NaviampCoreInitialState(),
     val actionAvailability: NaviampCoreActionAvailability = NaviampCoreActionAvailability(),
     val applicationUpdateChecker: NaviampApplicationUpdateChecker? = defaultNaviampApplicationUpdateChecker(),
+    /** Install detection only the host can perform; null leaves the install source unknown. */
+    val installHost: app.naviamp.ui.NaviampInstallHost? = null,
     val onAsyncFailure: (NaviampCoreCommand, Throwable) -> Unit = { command, cause ->
         throw IllegalStateException("Core command failed: $command", cause)
     },
@@ -99,6 +101,8 @@ fun NaviampCoreApp(
         core.state.value.shell.nowPlaying?.visualizerFrame?.bands.orEmpty()
     },
     applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    /** Install detection only the host can perform; null leaves the install source unknown. */
+    installHost: app.naviamp.ui.NaviampInstallHost? = null,
     /** The host's camera scanner for Connect QR codes (#715); null where there is no camera. */
     qrScanner: app.naviamp.ui.NaviampQrScanner? = null,
     statsForNerdsPresenter: @Composable (State<NaviampDiagnosticsUi>, () -> Unit) -> Unit = { diagnostics, close ->
@@ -129,10 +133,12 @@ fun NaviampCoreApp(
     NaviampLocaleEnvironment {
         NaviampScreenAwakeEnvironment(screenAwakeEffect, state.shell.general.interfaceSettings.keepScreenAwake) {
             val noticeAnchor = remember { app.naviamp.ui.NaviampNowPlayingNoticeAnchor() }
+            val installEnvironment = remember(installHost) { app.naviamp.ui.NaviampInstallEnvironment(installHost) }
             CompositionLocalProvider(
                 LocalNaviampApplicationSurface provides applicationSurface,
                 app.naviamp.ui.LocalNaviampNowPlayingNoticeAnchor provides noticeAnchor,
                 app.naviamp.ui.LocalNaviampQrScanner provides qrScanner,
+                app.naviamp.ui.LocalNaviampInstallEnvironment provides installEnvironment,
             ) {
               Box(Modifier.fillMaxSize()) {
                 app.naviamp.ui.NaviampWindowEnvironment(
@@ -239,6 +245,7 @@ fun NaviampCoreHost(
         core = core,
         modifier = modifier,
         applicationUpdateChecker = environment.applicationUpdateChecker,
+        installHost = environment.installHost,
         statsForNerdsPresenter = statsForNerdsPresenter,
     )
 }

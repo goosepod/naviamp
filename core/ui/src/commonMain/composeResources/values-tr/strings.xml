@@ -953,6 +953,14 @@
     <string name="misc2_update_available_title">Naviamp güncellemesi mevcut</string>
     <string name="misc2_update_available_message">%1$s kullanılabilir. Şu anda %2$s sürümünü kullanıyorsunuz.</string>
     <string name="misc2_view_release">Sürümü görüntüle</string>
+    <string name="update_open_store">%1$s uygulamasını aç</string>
+    <string name="update_open_software_center">Yazılım merkezini aç</string>
+    <string name="settings_about_install_source">Kurulum kaynağı</string>
+    <string name="settings_about_install_source_value">Kurulum kaynağı: %1$s</string>
+    <string name="install_source_direct_download">Doğrudan indirme</string>
+    <string name="install_source_unknown">Bilinmiyor</string>
+    <string name="settings_about_update_store_pending">Yeni bir sürümün, uygulamayı kurduğunuz mağazaya ulaşması biraz zaman alabilir.</string>
+    <string name="settings_about_update_terminal_command">Veya terminalden güncelleyin: %1$s</string>
     <string name="misc2_later">Daha sonra</string>
     <string name="misc2_legal_bass_decoders">BASS kod çözücü teşekkürleri</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL ve OpenSSL</string>

@@ -955,6 +955,14 @@
     <string name="misc2_update_available_title">Mise à jour de Naviamp disponible</string>
     <string name="misc2_update_available_message">%1$s est disponible. Vous utilisez actuellement %2$s.</string>
     <string name="misc2_view_release">Voir la version</string>
+    <string name="update_open_store">Ouvrir %1$s</string>
+    <string name="update_open_software_center">Ouvrir la logithèque</string>
+    <string name="settings_about_install_source">Source d’installation</string>
+    <string name="settings_about_install_source_value">Source d’installation : %1$s</string>
+    <string name="install_source_direct_download">Téléchargement direct</string>
+    <string name="install_source_unknown">Inconnue</string>
+    <string name="settings_about_update_store_pending">Une nouvelle version peut mettre un certain temps à arriver dans la boutique d’où vous avez installé l’application.</string>
+    <string name="settings_about_update_terminal_command">Ou mettez à jour depuis un terminal : %1$s</string>
     <string name="misc2_later">Plus tard</string>
     <string name="misc2_legal_bass_decoders">Remerciements pour les décodeurs BASS</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL et OpenSSL</string>

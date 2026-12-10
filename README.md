@@ -303,6 +303,28 @@ Get Naviamp for Windows from the [Microsoft Store](https://apps.microsoft.com/de
 Store and beta channels can carry different versions and have separate review or tester eligibility
 requirements. Store publication follows each store’s own release process.
 
+### Updating Naviamp
+
+Naviamp sends you back to where your copy was installed from. **Settings → About** shows the install
+source and, when a newer release exists, a button that opens the right place:
+
+| Installed from | Update button opens |
+|---|---|
+| Google Play | The Google Play listing |
+| F-Droid or a compatible client | Naviamp's page in that client |
+| Mac App Store | The Mac App Store page |
+| TestFlight (iPhone, iPad, Mac) | TestFlight |
+| Microsoft Store | The Microsoft Store listing |
+| Flatpak | Your software center; About also shows the `flatpak update` command |
+| A direct download (APK, IPA, DMG, MSI/EXE, portable ZIP, DEB, RPM) or an unrecognized source | The GitHub release |
+
+Direct downloads get an **Update available** notice as soon as a release is published. A Mac App
+Store copy gets the notice once the Mac App Store lists a newer version. Google Play, F-Droid,
+TestFlight, Microsoft Store and Flatpak copies get no pop-up, because Naviamp cannot tell when those
+stores have the release; About still shows it, and the store may need a little longer to offer it.
+Choose stable or beta announcements, or turn them off, under **Settings → Experience → Update
+Notifications**.
+
 Direct downloads for all available platforms are on [GitHub Releases](https://github.com/goosepod/naviamp/releases/latest).
 Windows and macOS desktop packages downloaded from GitHub are not publisher-signed and may show
 an operating-system warning. The Windows installers on GitHub install only for the current user

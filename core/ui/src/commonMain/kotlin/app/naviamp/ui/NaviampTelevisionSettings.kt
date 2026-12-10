@@ -1326,6 +1326,13 @@ internal fun TelevisionAboutSettings(
         if (about.buildNumber.isNotBlank()) {
             item(key = "build") { TelevisionSettingsInfo(stringResource(Res.string.tv_build), about.buildNumber, colors) }
         }
+        item(key = "install-source") {
+            TelevisionSettingsInfo(
+                stringResource(Res.string.settings_about_install_source),
+                LocalNaviampInstallEnvironment.current.installation.source.label(),
+                colors,
+            )
+        }
         item(key = "libraries") { TelevisionSettingsInfo(stringResource(Res.string.tv_open_source_libraries), about.libraries.size.toString(), colors) }
         item(key = "changelog-heading") {
             SettingsSectionTitle(stringResource(Res.string.settings_about_latest_changes_title), colors)

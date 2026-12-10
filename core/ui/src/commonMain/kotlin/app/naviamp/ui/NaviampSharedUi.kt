@@ -213,10 +213,13 @@ private fun NaviampSharedAppShellContent(
         fontSize = interfaceSettings.generalFontSize,
         includeStandardScale = true,
     ) {
+    // About reads the offer; holding it as state keeps a new release from recomposing the shell.
+    val updateOffer = remember { mutableStateOf<NaviampUpdateOffer?>(null) }
     CompositionLocalProvider(
         LocalSquareAlbumArtwork provides interfaceSettings.squareAlbumArtwork,
         LocalTrackSwipeSettings provides interfaceSettings.trackSwipes,
         LocalNaviampTooltipsEnabled provides interfaceSettings.showDesktopTooltips,
+        LocalNaviampUpdateOffer provides updateOffer,
     ) {
     NaviampApplicationUpdateEffect(
         enabled = supportsApplicationUpdates && interfaceSettings.checkForUpdates,
@@ -224,6 +227,7 @@ private fun NaviampSharedAppShellContent(
         channel = interfaceSettings.applicationUpdateChannel ?: defaultApplicationUpdateChannel(about.version),
         checker = applicationUpdateChecker,
         notices = updateNotices,
+        offer = updateOffer,
     )
     val canShowNowPlaying = sharedCanShowNowPlaying(
         connected = connected,

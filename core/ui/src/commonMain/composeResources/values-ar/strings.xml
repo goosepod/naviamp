@@ -965,6 +965,14 @@
     <string name="misc2_update_available_title">يتوفر تحديث لـ Naviamp</string>
     <string name="misc2_update_available_message">%1$s متاح. أنت تستخدم حاليًا %2$s.</string>
     <string name="misc2_view_release">عرض الإصدار</string>
+    <string name="update_open_store">فتح %1$s</string>
+    <string name="update_open_software_center">فتح مركز البرمجيات</string>
+    <string name="settings_about_install_source">مصدر التثبيت</string>
+    <string name="settings_about_install_source_value">مصدر التثبيت: %1$s</string>
+    <string name="install_source_direct_download">تنزيل مباشر</string>
+    <string name="install_source_unknown">غير معروف</string>
+    <string name="settings_about_update_store_pending">قد يستغرق وصول الإصدار الجديد إلى المتجر الذي ثبّتّ منه بعض الوقت.</string>
+    <string name="settings_about_update_terminal_command">أو حدّث من الطرفية: %1$s</string>
     <string name="misc2_later">لاحقًا</string>
     <string name="misc2_legal_bass_decoders">شكر وتقدير لمفككات ترميز BASS</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL وOpenSSL</string>

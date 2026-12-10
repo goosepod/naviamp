@@ -75,6 +75,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -2474,7 +2476,16 @@ fun NaviampAboutSettingsSection(
         Text("Naviamp", color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(Res.string.settings_about_production), color = colors.secondaryText, fontSize = 14.sp)
         Text(stringResource(Res.string.settings_about_version_build, about.version, about.buildNumber), color = colors.secondaryText, fontSize = 12.sp)
+        Text(
+            stringResource(
+                Res.string.settings_about_install_source_value,
+                LocalNaviampInstallEnvironment.current.installation.source.label(),
+            ),
+            color = colors.secondaryText,
+            fontSize = 12.sp,
+        )
     }
+    NaviampAboutUpdateOffer(colors, about.version)
     AboutSettingsPage.entries.forEach { aboutPage ->
         SettingsRow(
             title = aboutPage.title(),
@@ -2482,6 +2493,42 @@ fun NaviampAboutSettingsSection(
             colors = colors,
         ) {
             page = aboutPage
+        }
+    }
+}
+
+/** The newer release found by the update check, with the action that suits this installation. */
+@Composable
+private fun NaviampAboutUpdateOffer(colors: NaviampColors, currentVersion: String) {
+    val offer = LocalNaviampUpdateOffer.current.value ?: return
+    val install = LocalNaviampInstallEnvironment.current
+    val uriHandler = LocalUriHandler.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding).padding(bottom = 12.dp),
+    ) {
+        SettingsSectionTitle(stringResource(Res.string.misc2_update_available_title), colors)
+        Text(
+            stringResource(Res.string.misc2_update_available_message, offer.available.name, currentVersion),
+            color = colors.secondaryText,
+            fontSize = SettingsDetailRowSubtitleSize,
+        )
+        if (offer.storePending) {
+            Text(
+                stringResource(Res.string.settings_about_update_store_pending),
+                color = colors.secondaryText,
+                fontSize = SettingsDetailRowSubtitleSize,
+            )
+        }
+        PrimaryButton(offer.route.actionLabel.text(), colors, onClick = { install.open(offer.route, uriHandler::openUri) })
+        offer.route.terminalCommand?.let { command ->
+            SelectionContainer {
+                Text(
+                    stringResource(Res.string.settings_about_update_terminal_command, command),
+                    color = colors.secondaryText,
+                    fontSize = SettingsDetailRowSubtitleSize,
+                )
+            }
         }
     }
 }
