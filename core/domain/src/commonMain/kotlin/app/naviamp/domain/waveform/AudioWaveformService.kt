@@ -3,6 +3,8 @@ package app.naviamp.domain.waveform
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.cache.AudioWaveformStorageRepository
+import app.naviamp.domain.network.NetworkMetering
+import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.playback.PlaybackAudioAssetRepository
 import app.naviamp.domain.playback.PlaybackLocalAudio
 import app.naviamp.domain.playback.PlaybackSource
@@ -56,6 +58,13 @@ class AudioWaveformService(
         track: Track,
         quality: StreamQuality,
     ) -> PlaybackLocalAudio? = { _, _, _, _ -> null },
+    /**
+     * Asked before audio that is not already on the device is fetched for analysis, whether as a
+     * cache download or a streamed read. Either is a second transfer of a track that may be
+     * playing, so the policy may suspend until it no longer competes with playback, or return
+     * false to skip the waveform (#829).
+     */
+    private val remoteAudioAllowed: suspend (Track) -> Boolean = { true },
 ) {
     private val inFlightMutex = Mutex()
     private val inFlightWaveforms = mutableMapOf<String, CompletableDeferred<AudioWaveformServiceResult>>()
@@ -157,6 +166,16 @@ class AudioWaveformService(
             audioAssets = audioAssets,
         )
         val cachedOrDownloadedAudio = plan.localAudio
+        if (cachedOrDownloadedAudio == null && !remoteAudioAllowed(track)) {
+            return AudioWaveformServiceResult(
+                waveform = null,
+                localAudio = null,
+                cachedWaveformAvailable = false,
+                generatedWaveformAvailable = false,
+                audioAvailable = false,
+                playbackSource = plan.source,
+            )
+        }
         val generatedAudio = if (
             cachedOrDownloadedAudio == null &&
             sourceId != null &&
@@ -237,3 +256,19 @@ private fun waveformInFlightKey(
     bucketCount: Int,
 ): String =
     "${sourceId.orEmpty()}:${track.id.value}:${quality.waveformCacheKey()}:$bucketCount"
+
+/**
+ * Whether uncached audio may be fetched to draw a waveform. Fetching it is a second full transfer
+ * of the track, so it never happens on a metered or unclassified network, and otherwise waits
+ * until the track's own stream has started (#829). A host that cannot observe metering is treated
+ * as unmetered, as for audio prefetch.
+ */
+suspend fun waveformRemoteAudioAllowed(
+    metering: NetworkMeteringSource?,
+    awaitStreamStarted: suspend () -> Unit,
+): Boolean {
+    val current = metering?.current() ?: NetworkMetering.Unmetered
+    if (current != NetworkMetering.Unmetered) return false
+    awaitStreamStarted()
+    return true
+}

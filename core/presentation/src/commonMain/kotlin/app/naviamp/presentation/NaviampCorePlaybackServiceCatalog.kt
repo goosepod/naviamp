@@ -28,6 +28,7 @@ import app.naviamp.domain.settings.effectiveLyricsTimingPreference
 import app.naviamp.domain.settings.VisualizerSettings
 import app.naviamp.domain.waveform.AudioWaveformAnalyzer
 import app.naviamp.domain.waveform.AudioWaveformService
+import app.naviamp.domain.waveform.waveformRemoteAudioAllowed
 import app.naviamp.ui.NaviampVisualizer
 import app.naviamp.domain.network.NetworkMeteringSource
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +71,8 @@ fun naviampCorePlaybackServiceCatalog(
         initial = initialPlaybackSettings,
         persist = persistPlaybackSettings,
     )
+    // The engine adapter is built after the waveform service; it fills this in below.
+    var awaitStreamStarted: suspend (app.naviamp.domain.TrackId) -> Unit = {}
     val waveformService = AudioWaveformService(
         waveformRepository = waveformRepository,
         audioAssets = audioAssets,
@@ -80,6 +83,9 @@ fun naviampCorePlaybackServiceCatalog(
         prepareAnalysis = prepareWaveformAnalysis,
         workContext = waveformWorkContext,
         cacheAudioForWaveform = cacheAudio,
+        remoteAudioAllowed = { track ->
+            waveformRemoteAudioAllowed(networkMetering) { awaitStreamStarted(track.id) }
+        },
     )
     val metadataService = AudioMetadataSidecarService(audioAssets, LocalAudioFileTagReader(audioFiles))
     val lyricsService = LyricsSidecarService(lyricsRepository, audioAssets, metadataService)
@@ -117,6 +123,7 @@ fun naviampCorePlaybackServiceCatalog(
         },
     )
     settings.activeProfile = effects
+    awaitStreamStarted = effects::awaitStreamStarted
     return NaviampCorePlaybackServices(
         samples = NaviampCoreEngineSamplePlayback(scope, engine, providerSource,
             verifyProviderNetworkCertificates, { settings.current().volumePercent }),

@@ -65,6 +65,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlinx.coroutines.async
 import kotlin.test.assertTrue
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -1199,6 +1200,86 @@ class NaviampCorePlaybackEngineAdapterTest {
 
         assertEquals(listOf("next-1", "next-2"), cachedTrackIds)
         assertEquals(listOf("next-1"), preparedSidecarIds)
+    }
+
+    @Test
+    fun prefetchWaitsUntilTheCurrentStreamIsPlaying() = runTest {
+        // #829: downloading upcoming tracks while the first stream fills its buffer starves it.
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine(startsLoading = true)
+        val cachedTrackIds = mutableListOf<String>()
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+            activeSourceId = { "source" },
+            cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 2, meteredAudioPrefetchDepth = 2) },
+            cacheAudio = { _, _, track, _ ->
+                cachedTrackIds += track.id.value
+                PlaybackLocalAudio("/cache/${track.id.value}", "file:///cache/${track.id.value}")
+            },
+        )
+        val queue = PlaybackQueue(
+            listOf(provider.track) + (1..2).map { provider.track.copy(id = TrackId("next-$it")) },
+            0,
+        )
+
+        adapter.playQueueSelection(queue, 0)
+        advanceUntilIdle()
+        assertEquals(provider.track.id.value, engine.request?.mediaId, "The current stream starts at once")
+        assertEquals(emptyList(), cachedTrackIds, "No prefetch download competes with the starting stream")
+
+        engine.emitState(PlaybackState.Playing)
+        advanceUntilIdle()
+        assertEquals(listOf("next-1", "next-2"), cachedTrackIds)
+    }
+
+    @Test
+    fun streamStartWaitsOnlyForTheCurrentTrackWhileItLoads() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine(startsLoading = true)
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+            activeSourceId = { "source" },
+        )
+        val other = provider.track.copy(id = TrackId("other"))
+        adapter.awaitStreamStarted(provider.track.id) // Nothing is starting yet.
+
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, other), 0), 0)
+        advanceUntilIdle()
+        adapter.awaitStreamStarted(other.id) // Only the starting track waits.
+        val waiting = async { adapter.awaitStreamStarted(provider.track.id) }
+        advanceUntilIdle()
+        assertFalse(waiting.isCompleted, "Waits while the first buffer fills")
+
+        engine.emitState(PlaybackState.Playing)
+        advanceUntilIdle()
+        assertTrue(waiting.isCompleted)
+    }
+
+    @Test
+    fun streamStartWaitEndsWhenTheStreamFails() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val engine = RecordingPlaybackEngine(startsLoading = true)
+        val adapter = NaviampCorePlaybackEngineAdapter(
+            scope = this,
+            engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider },
+            settings = { PlaybackSettings() },
+            activeSourceId = { "source" },
+        )
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        advanceUntilIdle()
+        val waiting = async { adapter.awaitStreamStarted(provider.track.id) }
+        advanceUntilIdle()
+
+        engine.emitState(PlaybackState.Error("network"))
+        advanceUntilIdle()
+        assertTrue(waiting.isCompleted, "A failed start never leaves a waiter hanging")
     }
 
     @Test
@@ -2471,7 +2552,11 @@ class NaviampCorePlaybackEngineAdapterTest {
     }
 }
 
-private class RecordingPlaybackEngine(override val supportsReplayGain: Boolean = false) :
+private class RecordingPlaybackEngine(
+    override val supportsReplayGain: Boolean = false,
+    /** Report Loading on play, like a native engine still filling its first network buffer. */
+    private val startsLoading: Boolean = false,
+) :
     app.naviamp.domain.playback.RestartOnSeekPlaybackEngine,
     QueueAwarePlaybackEngine,
     VisualizerPlaybackEngine,
@@ -2518,7 +2603,7 @@ private class RecordingPlaybackEngine(override val supportsReplayGain: Boolean =
         requests += request
         events += "play:${request.mediaId}"
         stateCallback = onStateChanged
-        onStateChanged(PlaybackState.Playing)
+        onStateChanged(if (startsLoading) PlaybackState.Loading else PlaybackState.Playing)
         progressCallback = onProgressChanged
         onProgressChanged(emittedProgress)
         onMetadataChanged(PlaybackStreamMetadata(title = "Core Stream"))

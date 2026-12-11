@@ -5,6 +5,7 @@ import app.naviamp.domain.provider.isDiscoveryPreview
 import app.naviamp.domain.playback.withAudioStreamOffsetSupport
 import app.naviamp.domain.playback.playingQuality
 import app.naviamp.domain.playback.originalFileCandidateLength
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import app.naviamp.domain.playback.withMeasuredBitrate
 import app.naviamp.domain.playback.measuredBitrateApplies
@@ -165,6 +166,8 @@ class NaviampCorePlaybackEngineAdapter(
     private var resolutionJob: Job? = null
     private var unstreamableRecoveryJob: Job? = null
     private var prefetchJob: Job? = null
+    /** The current track while its stream has been requested but has not started yet (#829). */
+    private val startingTrackId = kotlinx.coroutines.flow.MutableStateFlow<TrackId?>(null)
     private val completedAudioPrefetch = AudioPrefetchCompletionLedger()
     private val completedSidecarPrefetch = AudioPrefetchCompletionLedger()
     private val preparedNextBarrier = PreparedNextPlaybackBarrier(scope)
@@ -316,11 +319,8 @@ class NaviampCorePlaybackEngineAdapter(
             authenticatedStreams?.clearPrepared()
             preparedForGeneration = -1L
         }
-        if (
-            playbackState == PlaybackState.Loading ||
-            playbackState == PlaybackState.Playing ||
-            playbackState == PlaybackState.Paused
-        ) {
+        // While the current track is still loading, its start callback begins prefetch (#829).
+        if (playbackState == PlaybackState.Playing || playbackState == PlaybackState.Paused) {
             providerSource.current()?.let { provider ->
                 startAudioPrefetch(
                     provider = provider,
@@ -435,6 +435,7 @@ class NaviampCorePlaybackEngineAdapter(
     private fun reportResolutionFailure(requestGeneration: Long, failure: Throwable) {
         if (failure is kotlinx.coroutines.CancellationException) throw failure
         if (requestGeneration != generation) return
+        startingTrackId.value = null
         authenticatedStreams?.clearCurrent()
         authenticatedStreams?.clearPrepared()
         engine.stop()
@@ -464,6 +465,7 @@ class NaviampCorePlaybackEngineAdapter(
         }
         resumePositionSeconds = startPositionSeconds
         val requestGeneration = ++generation
+        startingTrackId.value = track.id
         val preparedNextInvalidation = preparedNextBarrier.currentInvalidation()
         resolutionJob?.cancel()
         // Invalidate callbacks first, then stop before a dispatcher can start the next stream inline.
@@ -596,9 +598,9 @@ class NaviampCorePlaybackEngineAdapter(
                 engineStartPositionSeconds = requireNotNull(audioSource).target.engineStartPositionSeconds,
                 coverArtUrl = track.coverArtId?.let { provider?.coverArtUrl(it) },
             ).request.copy(randomAccess = randomAccess)
-            if (provider != null && recoveryQuality == null) {
-                startAudioPrefetch(provider, quality, requestGeneration)
-            }
+            // Upcoming downloads wait until this stream is playing: started together, they compete
+            // with its first buffer and cause a slow start and dropouts on uncached tracks (#829).
+            val prefetchAfterStart = AtomicBoolean(provider != null && recoveryQuality == null)
             (engine as? NetworkCertificateVerificationPlaybackEngine)
                 ?.setNetworkCertificateVerification(
                     enabled = externalStreamUrl != null || verifyProviderNetworkCertificates(),
@@ -626,6 +628,7 @@ class NaviampCorePlaybackEngineAdapter(
                         // been delivered, a late Playing/Loading callback must not cancel Core's
                         // pending Autoplay or cause the same queue item to finish twice.
                         if (state == PlaybackState.Finished && !executionFinished.compareAndSet(false, true)) return@play
+                        if (state != PlaybackState.Loading) startingTrackId.compareAndSet(track.id, null)
                         if (state is PlaybackState.Error) {
                             authenticatedStreams?.clearCurrent()
                             app.naviamp.domain.diagnostics.NaviampLog.error(
@@ -691,6 +694,12 @@ class NaviampCorePlaybackEngineAdapter(
                                 }
                                 return@play
                             }
+                        }
+                        if (
+                            (state == PlaybackState.Playing || state == PlaybackState.Paused) &&
+                            prefetchAfterStart.compareAndSet(true, false)
+                        ) {
+                            startAudioPrefetch(requireNotNull(provider), quality, requestGeneration)
                         }
                         if (pauseRequested.load() && state == PlaybackState.Playing) {
                             engine.pause()
@@ -819,6 +828,14 @@ class NaviampCorePlaybackEngineAdapter(
                 },
             )
         }
+    }
+
+    /**
+     * Suspends while [trackId] is the current track and its stream has not started, so other
+     * transfers of the same track wait instead of competing with its first buffer (#829).
+     */
+    suspend fun awaitStreamStarted(trackId: TrackId) {
+        startingTrackId.first { it != trackId }
     }
 
     private fun cancelAudioPrefetch(): Job? {

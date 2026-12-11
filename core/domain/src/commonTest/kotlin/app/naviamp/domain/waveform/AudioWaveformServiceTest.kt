@@ -13,6 +13,8 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.AudioWaveformStorageRepository
+import app.naviamp.domain.network.NetworkMetering
+import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.playback.PlaybackAudioAssetRepository
 import app.naviamp.domain.playback.PlaybackLocalAudio
 import app.naviamp.domain.playback.PlaybackSource
@@ -56,6 +58,94 @@ class AudioWaveformServiceTest {
         assertEquals("Cached", result.status(audioCachingEnabled = true))
         assertEquals(0, analyzer.analyzedUrls.size)
         assertEquals(0, repository.stored.size)
+    }
+
+    @Test
+    fun deniedRemoteAudioSkipsTheSecondDownloadAndAnalysis() = runTest {
+        // #829: on mobile data an uncached current track is not fetched a second time.
+        val analyzer = RecordingWaveformAnalyzer(AudioWaveform(listOf(0.5f)))
+        var downloads = 0
+        val service = service(
+            repository = RecordingWaveformRepository(),
+            analyzer = analyzer,
+            cacheAudioForWaveform = { _, _, _, _ -> downloads++; localAudio("cache/song.flac") },
+            remoteAudioAllowed = { false },
+        )
+
+        val result = service.loadOrCreateWaveform(
+            sourceId = "source",
+            provider = FakeMediaProvider(),
+            track = track(),
+            quality = StreamQuality.Original,
+            audioCachingEnabled = true,
+        )
+
+        assertNull(result.waveform)
+        assertEquals(0, downloads)
+        assertEquals(0, analyzer.analyzedUrls.size, "No streamed analysis either")
+    }
+
+    @Test
+    fun localAudioIsAnalyzedWithoutAskingForRemoteAudio() = runTest {
+        val generated = AudioWaveform(listOf(0.3f))
+        var asked = 0
+        val service = service(
+            repository = RecordingWaveformRepository(),
+            analyzer = RecordingWaveformAnalyzer(generated),
+            audioAssets = RecordingAudioAssets(cached = "cache/song.flac"),
+            remoteAudioAllowed = { asked++; false },
+        )
+
+        val result = service.loadOrCreateWaveform(
+            sourceId = "source",
+            provider = FakeMediaProvider(),
+            track = track(),
+            quality = StreamQuality.Original,
+            audioCachingEnabled = true,
+        )
+
+        assertSame(generated, result.waveform)
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun remoteAudioWaitsUntilAllowed() = runTest {
+        val allowed = CompletableDeferred<Boolean>()
+        var downloads = 0
+        val service = service(
+            repository = RecordingWaveformRepository(),
+            analyzer = RecordingWaveformAnalyzer(AudioWaveform(listOf(0.4f))),
+            cacheAudioForWaveform = { _, _, _, _ -> downloads++; localAudio("cache/song.flac") },
+            remoteAudioAllowed = { allowed.await() },
+        )
+
+        val load = async {
+            service.loadOrCreateWaveform(
+                sourceId = "source",
+                provider = FakeMediaProvider(),
+                track = track(),
+                quality = StreamQuality.Original,
+                audioCachingEnabled = true,
+            )
+        }
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, downloads, "Nothing is fetched while the current stream is starting")
+
+        allowed.complete(true)
+        assertTrue(load.await().available)
+        assertEquals(1, downloads)
+    }
+
+    @Test
+    fun remoteWaveformAudioIsRefusedOffUnmeteredNetworksAndWaitsOtherwise() = runTest {
+        var waits = 0
+        for (metering in listOf(NetworkMetering.Metered, NetworkMetering.Unknown, NetworkMetering.Disconnected)) {
+            assertFalse(waveformRemoteAudioAllowed(NetworkMeteringSource { metering }) { waits++ }, "$metering")
+        }
+        assertEquals(0, waits, "A refused fetch never waits for the stream")
+        assertTrue(waveformRemoteAudioAllowed(NetworkMeteringSource { NetworkMetering.Unmetered }) { waits++ })
+        assertTrue(waveformRemoteAudioAllowed(null) { waits++ }, "A host without metering is unmetered")
+        assertEquals(2, waits)
     }
 
     @Test
@@ -373,6 +463,7 @@ class AudioWaveformServiceTest {
             quality: StreamQuality,
         ) -> PlaybackLocalAudio? = { _, _, _, _ -> null },
         prepareAnalysis: suspend () -> Unit = {},
+        remoteAudioAllowed: suspend (Track) -> Boolean = { true },
     ): AudioWaveformService =
         AudioWaveformService(
             waveformRepository = repository,
@@ -383,6 +474,7 @@ class AudioWaveformServiceTest {
             cacheAudioBeforeAnalysis = cacheAudioBeforeAnalysis,
             cacheAudioForWaveform = cacheAudioForWaveform,
             prepareAnalysis = prepareAnalysis,
+            remoteAudioAllowed = remoteAudioAllowed,
         )
 
     private fun track(): Track =
