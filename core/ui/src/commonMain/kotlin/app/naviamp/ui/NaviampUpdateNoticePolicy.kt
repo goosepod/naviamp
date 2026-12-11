@@ -1,19 +1,33 @@
 package app.naviamp.ui
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
-/** How often this device has announced one release. Device state: never synced or exported. */
-data class NaviampUpdateNoticeHistory(
+/** How often this device has announced one release. */
+data class NaviampUpdateNoticeRecord(
     val version: String,
     val timesShown: Int,
     val lastShownEpochMillis: Long,
 )
+
+/**
+ * The notice count of each release this device has announced, so switching between the stable
+ * and beta channels never resets another release's count. Device state: never synced or exported.
+ */
+data class NaviampUpdateNoticeHistory(val releases: List<NaviampUpdateNoticeRecord> = emptyList()) {
+    constructor(vararg releases: NaviampUpdateNoticeRecord) : this(releases.toList())
+
+    fun record(version: String): NaviampUpdateNoticeRecord? = releases.firstOrNull { it.version == version }
+}
 
 /** Opaque per-device persistence for [NaviampUpdateNoticeHistory]. */
 interface NaviampUpdateNoticeHistoryStore {
@@ -47,17 +61,23 @@ class NaviampUpdateNoticePolicy(
     val maxShowings: Int get() = gapsMillis.size + 1
 
     fun shouldShow(version: String, history: NaviampUpdateNoticeHistory?, nowEpochMillis: Long): Boolean {
-        val previous = history?.takeIf { it.version == version && it.timesShown > 0 } ?: return true
+        val previous = history?.record(version)?.takeIf { it.timesShown > 0 } ?: return true
         if (previous.timesShown >= maxShowings) return false
         return nowEpochMillis - previous.lastShownEpochMillis >= gapsMillis[previous.timesShown - 1]
     }
 
+    /** Counts one showing of [version], keeping the other releases' counts. */
     fun recordShown(version: String, history: NaviampUpdateNoticeHistory?, nowEpochMillis: Long): NaviampUpdateNoticeHistory {
-        val shown = history?.takeIf { it.version == version }?.timesShown?.coerceAtLeast(0) ?: 0
-        return NaviampUpdateNoticeHistory(
+        val shown = history?.record(version)?.timesShown?.coerceAtLeast(0) ?: 0
+        val updated = NaviampUpdateNoticeRecord(
             version = version,
             timesShown = (shown + 1).coerceAtMost(maxShowings),
             lastShownEpochMillis = nowEpochMillis,
+        )
+        val others = history?.releases.orEmpty().filter { it.version != version }
+        // Only recent releases can still be offered; older entries are dropped to keep the history small.
+        return NaviampUpdateNoticeHistory(
+            (listOf(updated) + others).sortedByDescending { it.lastShownEpochMillis }.take(NaviampUpdateNoticeRememberedReleases),
         )
     }
 }
@@ -78,33 +98,50 @@ class NaviampUpdateNoticeScheduler(
     }
 }
 
-/** Encodes history for an opaque string store; unreadable or invalid values decode to null. */
+/** Encodes history for an opaque string store. */
 fun encodeNaviampUpdateNoticeHistory(history: NaviampUpdateNoticeHistory): String =
     buildJsonObject {
-        put(HistoryVersion, history.version)
-        put(HistoryTimesShown, history.timesShown)
-        put(HistoryLastShown, history.lastShownEpochMillis)
+        putJsonArray(HistoryReleases) {
+            history.releases.forEach { record ->
+                addJsonObject {
+                    put(HistoryVersion, record.version)
+                    put(HistoryTimesShown, record.timesShown)
+                    put(HistoryLastShown, record.lastShownEpochMillis)
+                }
+            }
+        }
     }.toString()
 
+/** Unreadable values decode to null; an invalid entry is skipped, so its release starts at zero. */
 fun decodeNaviampUpdateNoticeHistory(encoded: String?): NaviampUpdateNoticeHistory? {
     if (encoded.isNullOrBlank()) return null
-    return runCatching {
-        val value = Json.parseToJsonElement(encoded).jsonObject
-        NaviampUpdateNoticeHistory(
-            version = value.getValue(HistoryVersion).jsonPrimitive.content,
-            timesShown = value.getValue(HistoryTimesShown).jsonPrimitive.int,
-            lastShownEpochMillis = value.getValue(HistoryLastShown).jsonPrimitive.long,
-        )
-    }.getOrNull()?.takeIf { it.version.isNotBlank() && it.timesShown >= 0 && it.lastShownEpochMillis >= 0L }
+    val entries = runCatching {
+        Json.parseToJsonElement(encoded).jsonObject.getValue(HistoryReleases).jsonArray
+    }.getOrNull() ?: return null
+    val releases = entries.mapNotNull { entry ->
+        runCatching { (entry as JsonObject).toNoticeRecord() }.getOrNull()
+            ?.takeIf { it.version.isNotBlank() && it.timesShown >= 0 && it.lastShownEpochMillis >= 0L }
+    }.distinctBy { it.version }
+    return NaviampUpdateNoticeHistory(releases)
 }
+
+private fun JsonObject.toNoticeRecord() = NaviampUpdateNoticeRecord(
+    version = getValue(HistoryVersion).jsonPrimitive.content,
+    timesShown = getValue(HistoryTimesShown).jsonPrimitive.int,
+    lastShownEpochMillis = getValue(HistoryLastShown).jsonPrimitive.long,
+)
 
 internal fun naviampUpdateNoticeNowEpochMillis(): Long =
     kotlin.time.Clock.System.now().toEpochMilliseconds()
 
+private const val HistoryReleases = "releases"
 private const val HistoryVersion = "version"
 private const val HistoryTimesShown = "timesShown"
 private const val HistoryLastShown = "lastShownEpochMillis"
 private const val DayMillis = 24L * 60L * 60L * 1_000L
+
+/** How many releases' counts a device keeps: more than a stable and a beta channel ever offer at once. */
+internal const val NaviampUpdateNoticeRememberedReleases = 8
 
 /** Second showing 1 day after the first, third 3 days after the second, then never again. */
 val NaviampUpdateNoticeGapsMillis: List<Long> = listOf(DayMillis, 3L * DayMillis)

@@ -74,7 +74,7 @@ class NaviampUpdateNoticePolicyTest {
         assertFalse(NaviampUpdateNoticeScheduler(store, { clock.now }).claim(release))
         clock.now += day
         assertTrue(NaviampUpdateNoticeScheduler(store, { clock.now }).claim(release))
-        assertEquals(NaviampUpdateNoticeHistory("v2.14.0", 2, clock.now), store.load())
+        assertEquals(NaviampUpdateNoticeHistory(NaviampUpdateNoticeRecord("v2.14.0", 2, clock.now)), store.load())
     }
 
     @Test
@@ -82,11 +82,18 @@ class NaviampUpdateNoticePolicyTest {
         assertNull(decodeNaviampUpdateNoticeHistory(null))
         assertNull(decodeNaviampUpdateNoticeHistory(""))
         assertNull(decodeNaviampUpdateNoticeHistory("{not json"))
-        assertNull(decodeNaviampUpdateNoticeHistory("""{"version":"v2.14.0"}"""))
-        assertNull(decodeNaviampUpdateNoticeHistory("""{"version":"v2.14.0","timesShown":"x","lastShownEpochMillis":1}"""))
-        assertNull(decodeNaviampUpdateNoticeHistory("""{"version":"","timesShown":1,"lastShownEpochMillis":1}"""))
-        assertNull(decodeNaviampUpdateNoticeHistory("""{"version":"v2.14.0","timesShown":-1,"lastShownEpochMillis":1}"""))
+        assertNull(decodeNaviampUpdateNoticeHistory("""{"version":"v2.14.0","timesShown":1,"lastShownEpochMillis":1}"""))
+        assertNull(decodeNaviampUpdateNoticeHistory("""{"releases":7}"""))
         assertNull(decodeNaviampUpdateNoticeHistory("""[1,2,3]"""))
+        // Invalid entries are skipped, so only their own release starts again at zero.
+        val good = """{"version":"v2.14.0","timesShown":2,"lastShownEpochMillis":9}"""
+        assertEquals(
+            NaviampUpdateNoticeHistory(NaviampUpdateNoticeRecord("v2.14.0", 2, 9L)),
+            decodeNaviampUpdateNoticeHistory(
+                """{"releases":[$good,{"version":"v2.15.0"},{"version":"v2.15.0","timesShown":"x","lastShownEpochMillis":1},""" +
+                    """{"version":"","timesShown":1,"lastShownEpochMillis":1},{"version":"v2.16.0","timesShown":-1,"lastShownEpochMillis":1},3]}""",
+            ),
+        )
 
         val store = object : NaviampUpdateNoticeHistoryStore {
             var saved: NaviampUpdateNoticeHistory? = null
@@ -94,7 +101,7 @@ class NaviampUpdateNoticePolicyTest {
             override fun save(history: NaviampUpdateNoticeHistory) { saved = history }
         }
         assertTrue(NaviampUpdateNoticeScheduler(store, { 5L }).claim(release))
-        assertEquals(NaviampUpdateNoticeHistory("v2.14.0", 1, 5L), store.saved)
+        assertEquals(NaviampUpdateNoticeHistory(NaviampUpdateNoticeRecord("v2.14.0", 1, 5L)), store.saved)
     }
 
     @Test
@@ -108,7 +115,10 @@ class NaviampUpdateNoticePolicyTest {
 
     @Test
     fun historyRoundTripsThroughItsEncoding() {
-        val history = NaviampUpdateNoticeHistory("v2.15.0-beta.1", 2, 1_765_000_000_000L)
+        val history = NaviampUpdateNoticeHistory(
+            NaviampUpdateNoticeRecord("v2.15.0-beta.1", 2, 1_765_000_000_000L),
+            NaviampUpdateNoticeRecord("v2.14.0", 3, 1_764_000_000_000L),
+        )
         assertEquals(history, decodeNaviampUpdateNoticeHistory(encodeNaviampUpdateNoticeHistory(history)))
     }
 
@@ -117,8 +127,41 @@ class NaviampUpdateNoticePolicyTest {
         val policy = NaviampUpdateNoticePolicy()
         assertEquals(3, policy.maxShowings)
         assertEquals(3 * day, policy.gapsMillis.max())
-        assertFalse(policy.shouldShow("v2.14.0", NaviampUpdateNoticeHistory("v2.14.0", 7, 0L), 100 * day))
-        assertEquals(3, policy.recordShown("v2.14.0", NaviampUpdateNoticeHistory("v2.14.0", 3, 0L), day).timesShown)
+        assertFalse(policy.shouldShow("v2.14.0", NaviampUpdateNoticeHistory(NaviampUpdateNoticeRecord("v2.14.0", 7, 0L)), 100 * day))
+        assertEquals(3, policy.recordShown("v2.14.0", NaviampUpdateNoticeHistory(NaviampUpdateNoticeRecord("v2.14.0", 3, 0L)), day).record("v2.14.0")?.timesShown)
+    }
+
+    /** A stable release shown its 3 times stays done after a beta prerelease is shown and the channel returns. */
+    @Test
+    fun switchingChannelsKeepsEachReleasesCountAcrossARestart() {
+        val store = MemoryNaviampUpdateNoticeHistoryStore()
+        val clock = TestClock(0L)
+        fun scheduler() = NaviampUpdateNoticeScheduler(store, { clock.now })
+        val stable = release
+        val beta = release.copy(version = "v2.15.0-beta.1")
+        assertTrue(scheduler().claim(stable))
+        clock.now += day
+        assertTrue(scheduler().claim(stable))
+        clock.now += 3 * day
+        assertTrue(scheduler().claim(stable))
+
+        clock.now += hour
+        assertTrue(scheduler().claim(beta), "Beta channel: the prerelease is announced")
+        clock.now += hour
+        assertFalse(scheduler().claim(stable), "back on Stable, after a restart: no fourth showing")
+        clock.now += 30 * day
+        assertFalse(scheduler().claim(stable))
+        clock.now += hour
+        assertTrue(scheduler().claim(beta), "the prerelease keeps its own count and schedule")
+    }
+
+    @Test
+    fun onlyRecentReleasesAreRemembered() {
+        val policy = NaviampUpdateNoticePolicy()
+        val history = (1..12).fold(NaviampUpdateNoticeHistory()) { history, minor ->
+            policy.recordShown("v2.$minor.0", history, minor * day)
+        }
+        assertEquals((12 downTo 5).map { "v2.$it.0" }, history.releases.map { it.version })
     }
 
     private class TestClock(var now: Long)
