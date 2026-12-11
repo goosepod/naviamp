@@ -319,7 +319,8 @@ source and, when a newer release exists, a button that opens the right place:
 | A direct download (APK, IPA, DMG, MSI/EXE, portable ZIP, DEB, RPM) or an unrecognized source | The GitHub release |
 
 Direct downloads get an **Update available** notice as soon as a release is published. A Mac App
-Store copy gets the notice once the Mac App Store lists a newer version. Google Play, F-Droid,
+Store copy gets the notice once the Mac App Store lists a newer version. The notice appears at most
+three times for each release: when it's found, then a day later, then three days after that. Google Play, F-Droid,
 TestFlight, Microsoft Store and Flatpak copies get no pop-up, because Naviamp cannot tell when those
 stores have the release; About still shows it, and the store may need a little longer to offer it.
 Choose stable or beta announcements, or turn them off, under **Settings → Experience → Update
