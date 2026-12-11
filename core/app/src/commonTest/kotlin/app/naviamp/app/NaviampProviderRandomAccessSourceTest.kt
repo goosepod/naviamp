@@ -80,15 +80,15 @@ class NaviampProviderRandomAccessSourceTest {
             assertContentEquals(bytes.copyOfRange(2_900_000, 2_900_020), cursor.read(20))
             assertTrue(cursor.seek(0))
             assertEquals(65_536, cursor.read(2_000_000).size, "Large decoder requests must use bounded transfer arrays")
-            assertTrue(widestRange.load() <= NaviampProviderRandomAccessSource.BlockBytes)
+            assertTrue(widestRange.load() <= NaviampProviderRandomAccessSource.MaxRequestBytes)
             assertContentEquals(bytes.copyOfRange(1_500_000, 1_500_100), source.read(1_500_000, 100))
             lifetime.cancel()
             assertFailsWith<CancellationException> { source.read(0, 1) }
         } finally { lifetime.cancel() }
     }
 
-    /** A range server with a fixed per-request latency, in virtual time. */
-    private class SlowRangeServer(val bytes: ByteArray, val latencyMillis: Long = 200) {
+    /** A range server with a fixed per-request latency and optional bandwidth, in virtual time. */
+    private class SlowRangeServer(val bytes: ByteArray, val latencyMillis: Long = 200, val bitsPerSecond: Long? = null) {
         val ranges = mutableListOf<LongRange>()
         var failNextRangeStartingAt: Long? = null
         val provider = object : MediaProvider by RecordingProvider(false) {
@@ -97,7 +97,7 @@ class NaviampProviderRandomAccessSourceTest {
                 val first = requireNotNull(rangeHeader).substringAfter('=').substringBefore('-').toInt()
                 val last = rangeHeader.substringAfter('-').toInt()
                 if (!headOnly) {
-                    delay(latencyMillis)
+                    delay(latencyMillis + (bitsPerSecond?.let { (last - first + 1) * 8_000L / it } ?: 0))
                     ranges += first.toLong()..last.toLong()
                     if (failNextRangeStartingAt == first.toLong()) {
                         failNextRangeStartingAt = null
@@ -143,7 +143,7 @@ class NaviampProviderRandomAccessSourceTest {
             assertTrue(furthest < NaviampProviderRandomAccessSource.ReadAheadBytes + NaviampProviderRandomAccessSource.BlockBytes,
                 "Read-ahead must stop at its window, not download the whole file: $furthest")
             assertTrue(furthest >= NaviampProviderRandomAccessSource.ReadAheadBytes - 1, "Read-ahead must fill its window")
-            assertTrue(server.ranges.all { it.last - it.first + 1 <= NaviampProviderRandomAccessSource.BlockBytes })
+            assertTrue(server.ranges.all { it.last - it.first + 1 <= NaviampProviderRandomAccessSource.MaxRequestBytes })
         } finally { lifetime.cancel() }
     }
 
@@ -178,6 +178,64 @@ class NaviampProviderRandomAccessSourceTest {
             val offset = NaviampProviderRandomAccessSource.BlockBytes + 10
             assertContentEquals(server.bytes.copyOfRange(offset.toInt(), offset.toInt() + 40), source.read(offset, 40))
             assertNull(source.failure, "A read-ahead failure is not a playback failure")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun aReadWaitingOnAFailingReadAheadRequestRetriesItOnce() = runTest {
+        val server = SlowRangeServer(ByteArray(6_000_000) { (it % 251).toByte() })
+        val block = NaviampProviderRandomAccessSource.BlockBytes
+        server.failNextRangeStartingAt = block
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(0, 1)
+            advanceTimeBy(100) // The read-ahead request for the next block is in flight.
+            assertContentEquals(server.bytes.copyOfRange(block.toInt(), block.toInt() + 40), source.read(block, 40))
+            assertNull(source.failure)
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun aShortBackwardSeekRefillsTheBlockItEvictedFromTheWindow() = runTest {
+        val server = SlowRangeServer(ByteArray(40_000_000) { (it % 251).toByte() })
+        val block = NaviampProviderRandomAccessSource.BlockBytes
+        val windowBlocks = (NaviampProviderRandomAccessSource.ReadAheadBytes / block).toInt()
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(0, 1)
+            advanceTimeBy(60_000)
+            source.read(block, 1)
+            advanceTimeBy(60_000)
+            source.read(0, 1) // Back to the start: the block at the far edge leaves the window.
+            advanceTimeBy(5_000)
+            for (index in 1 until windowBlocks) {
+                source.read(index * block, 1)
+                advanceTimeBy(5_000)
+            }
+            val started = currentTime
+            source.read(windowBlocks * block, 1)
+            assertEquals(started, currentTime, "The evicted block must be read ahead again once it is back in the window")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun startingAndSeekingWaitOnlyForOneSmallBlock() = runTest {
+        // 1.5 Mbps with 200 ms per request: the first read after opening or seeking must not wait
+        // for a full read-ahead request.
+        val server = SlowRangeServer(ByteArray(20_000_000) { (it % 251).toByte() }, bitsPerSecond = 1_500_000)
+        val smallBlockMillis = 200 + 131_072L * 8_000 / 1_500_000
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            var started = currentTime
+            source.read(0, 65_536)
+            assertTrue(currentTime - started <= smallBlockMillis, "Cold start waited ${currentTime - started} ms")
+            advanceTimeBy(60_000)
+            started = currentTime
+            source.read(15_000_000, 65_536)
+            assertTrue(currentTime - started <= smallBlockMillis, "Seek waited ${currentTime - started} ms")
         } finally { lifetime.cancel() }
     }
 

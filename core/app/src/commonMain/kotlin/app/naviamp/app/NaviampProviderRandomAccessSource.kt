@@ -23,9 +23,10 @@ import kotlinx.coroutines.sync.withLock
  *
  * Each range request costs a full round trip, and native decoders read only a little ahead, so a
  * just-in-time fetch leaves less than a second of audio buffered on a slow or high-latency link.
- * One background request at a time keeps up to [ReadAheadBytes] of upcoming bytes ready; a read
- * outside that window restarts read-ahead from the new position. At most [RetainedBytes] are kept
- * per active or prepared source.
+ * One background request at a time keeps the [ReadAheadBytes] after the decoder's position filled,
+ * earliest missing block first. A block playback is waiting for is fetched on its own, so starting
+ * and seeking wait for one [BlockBytes] range; read-ahead combines up to [MaxRequestBytes] per
+ * request. At most [RetainedBytes] are kept per active or prepared source.
  */
 internal class NaviampProviderRandomAccessSource(
     private val provider: MediaProvider,
@@ -35,13 +36,16 @@ internal class NaviampProviderRandomAccessSource(
     private val isCurrentProvider: (MediaProvider) -> Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : PlaybackRandomAccessSource {
+    private class Requested(val block: CompletableDeferred<ByteArray>, val fresh: Boolean)
+
     private val reads = Mutex()
-    /** Guards [blocks], [readAhead], [nextReadAhead] and [readPosition]. */
+    /** Guards [blocks], [fetching], [readAhead] and [readPosition]. */
     private val state = Mutex()
     private val blocks = linkedMapOf<Long, CompletableDeferred<ByteArray>>()
+    /** Block starts covered by read-ahead's request in flight. */
+    private val fetching = mutableSetOf<Long>()
     private val readAheadScope = CoroutineScope(dispatcher + SupervisorJob(lifetime))
     private var readAhead: Job? = null
-    private var nextReadAhead = 0L
     private var readPosition = 0L
     private val lastFailure = MutableStateFlow<Throwable?>(null)
     override val failure: Throwable? get() = lastFailure.value
@@ -55,7 +59,17 @@ internal class NaviampProviderRandomAccessSource(
         while (copied < result.size) {
             val position = offset + copied
             val start = position / BLOCK_SIZE * BLOCK_SIZE
-            val block = awaitWithinLifetime(blockFor(start))
+            val requested = blockFor(start)
+            val block = try {
+                awaitWithinLifetime(requested.block)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A read-ahead request started before playback needed the block; playback gets one
+                // attempt of its own, as when the block is fetched on demand.
+                if (requested.fresh) throw failure
+                awaitWithinLifetime(blockFor(start).block)
+            }
             val within = (position - start).toInt()
             val length = minOf(block.size - within, result.size - copied)
             check(length > 0)
@@ -68,68 +82,86 @@ internal class NaviampProviderRandomAccessSource(
         throw failure
     }
 
-    /** The pending or completed fetch of the block at [start], after moving the read-ahead window there. */
-    private suspend fun blockFor(start: Long): CompletableDeferred<ByteArray> = state.withLock {
+    /** The block at [start], after moving the read-ahead window there; fresh when requested on demand. */
+    private suspend fun blockFor(start: Long): Requested = state.withLock {
         readPosition = start
         var block = blocks[start]
         if (block != null && block.isCompleted && block.getCompletionExceptionOrNull() != null) {
-            // A read-ahead failure is retried now that playback needs the block; a second failure is reported.
+            // A failed block is fetched again now that playback needs it.
             blocks.remove(start)
             block = null
         }
+        val fresh = block == null
         if (block == null) {
-            // Outside the window: abandon unfinished read-ahead and continue from here.
+            // Not buffered: abandon unfinished read-ahead and request this block first.
             readAhead?.cancel()
             readAhead = null
+            fetching.clear()
             blocks.values.filterNot { it.isCompleted }.forEach { it.cancel() }
             blocks.entries.removeAll { !it.value.isCompleted }
-            nextReadAhead = start
             block = CompletableDeferred<ByteArray>().also { blocks[start] = it }
         }
         blocks.entries.removeAll { (blockStart, fetched) ->
             fetched.isCompleted && (blockStart < start - RETAINED_BEHIND_BYTES || blockStart >= start + ReadAheadBytes)
         }
-        if (readAhead?.isActive != true && nextReadAhead < minOf(lengthBytes, start + ReadAheadBytes)) {
-            readAhead = readAheadScope.launch { readAhead() }
-        }
-        block
+        if (readAhead?.isActive != true) readAhead = readAheadScope.launch { readAhead() }
+        Requested(block, fresh)
     }
 
-    /** Waits for a read-ahead fetch, but never past the end of this source's playback lease. */
+    /** Waits for a block, but never past the end of this source's playback lease. */
     private suspend fun awaitWithinLifetime(block: CompletableDeferred<ByteArray>): ByteArray {
         val job = currentCoroutineContext()[Job]!!
         val revoked = lifetime.invokeOnCompletion { job.cancel() }
         try { return block.await() } finally { revoked.dispose() }
     }
 
-    /** Fetches the window's blocks in order, one request at a time, and stops at the window's end or a failure. */
+    /**
+     * Fills the window one request at a time, earliest missing block first, and stops when the
+     * window is full or a request fails. A failed block is retried when playback reaches it.
+     */
     private suspend fun readAhead() {
         while (true) {
-            val (start, block) = state.withLock {
+            val run = state.withLock {
                 // A restart cancels this job under the same lock; checking here keeps a superseded
                 // read-ahead from claiming the new window's blocks.
                 currentCoroutineContext().ensureActive()
-                if (nextReadAhead >= minOf(lengthBytes, readPosition + ReadAheadBytes)) return
-                val start = nextReadAhead
-                nextReadAhead += BLOCK_SIZE
-                start to blocks.getOrPut(start) { CompletableDeferred() }
+                fetching.clear()
+                val windowEnd = minOf(lengthBytes, readPosition + ReadAheadBytes)
+                var first = readPosition
+                while (first < windowEnd && blocks[first]?.let { it.isCompleted || first in fetching } == true) {
+                    first += BLOCK_SIZE
+                }
+                if (first >= windowEnd) return
+                // A block playback is already waiting for is fetched alone, so it arrives soonest.
+                val demanded = blocks[first] != null
+                val starts = mutableListOf(first)
+                while (!demanded && starts.size < REQUEST_BLOCKS) {
+                    val next = starts.last() + BLOCK_SIZE
+                    if (next >= windowEnd || blocks[next] != null) break
+                    starts += next
+                }
+                fetching += starts
+                starts.map { start -> start to blocks.getOrPut(start) { CompletableDeferred() } }
             }
-            if (block.isCompleted) continue
+            val first = run.first().first
             try {
-                block.complete(fetch(start))
+                val bytes = fetch(first, minOf(run.size * BLOCK_SIZE, lengthBytes - first))
+                for ((start, block) in run) {
+                    val from = (start - first).toInt()
+                    block.complete(bytes.copyOfRange(from, minOf(from + BLOCK_SIZE.toInt(), bytes.size)))
+                }
             } catch (cancelled: CancellationException) {
-                block.cancel(cancelled)
+                run.forEach { (_, block) -> block.cancel(cancelled) }
                 throw cancelled
             } catch (failure: Exception) {
-                // Reported only if playback is waiting for this block; otherwise retried when it is needed.
-                block.completeExceptionally(failure)
+                run.forEach { (_, block) -> block.completeExceptionally(failure) }
                 return
             }
         }
     }
 
-    private suspend fun fetch(start: Long): ByteArray {
-        val end = start + minOf(BLOCK_SIZE, lengthBytes - start) - 1
+    private suspend fun fetch(start: Long, size: Long): ByteArray {
+        val end = start + size - 1
         val bytes = ByteArray((end - start + 1).toInt())
         var received = 0
         var accepted = false
@@ -155,10 +187,12 @@ internal class NaviampProviderRandomAccessSource(
     }
 
     companion object {
+        internal const val BlockBytes = 131_072L
+        private const val REQUEST_BLOCKS = 4
         /** Large enough that the per-request round trip costs little of a slow link's throughput. */
-        internal const val BlockBytes = 524_288L
-        internal const val ReadAheadBytes = 8 * BlockBytes
-        private const val RETAINED_BEHIND_BYTES = BlockBytes
+        internal const val MaxRequestBytes = REQUEST_BLOCKS * BlockBytes
+        internal const val ReadAheadBytes = 32 * BlockBytes
+        private const val RETAINED_BEHIND_BYTES = MaxRequestBytes
         internal const val RetainedBytes = ReadAheadBytes + RETAINED_BEHIND_BYTES
         private const val BLOCK_SIZE = BlockBytes
         suspend fun open(provider: MediaProvider, request: StreamRequest, lifetime: Job,
