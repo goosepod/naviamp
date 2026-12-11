@@ -94,17 +94,34 @@ internal class NaviampLibraryLetterRailState(
     private var job: Job? = null
     private var waiting: Char? = null
 
-    val letter: Char get() = chosen ?: listLetter()
+    /**
+     * A chosen letter the library has no group for, kept as the keyboard and accessibility cursor
+     * while the list stays where that jump left it ([cursorListLetter]). Without it, stepping
+     * back from C past a missing B would land on C again and never reach A.
+     */
+    private var cursor by mutableStateOf<Char?>(null)
+    private var cursorListLetter: Char? = null
+
+    val letter: Char get() = chosen ?: cursor?.takeIf { listLetter() == cursorListLetter } ?: listLetter()
 
     /** Requests [letter] now, or once the pointer or key has rested on it when [settle] is set. */
     fun choose(letter: Char, settle: Boolean = false) {
         if (settle && chosen == letter) return
-        start(letter, if (settle) settleMillis else 0L)
+        start(letter, if (settle) settleMillis else 0L, stepping = false)
     }
 
     /** Requests a letter that was still settling, when the scrub ends on it. */
     fun commit() {
-        waiting?.let { start(it, 0L) }
+        waiting?.let { start(it, 0L, stepping = false) }
+    }
+
+    /** Drops a letter that was still settling when the scrub is cancelled: no jump is requested. */
+    fun cancel() {
+        if (waiting == null) return
+        job?.cancel()
+        job = null
+        waiting = null
+        chosen = null
     }
 
     /** Moves [steps] letters from the current one; false at either end of the index. */
@@ -112,12 +129,15 @@ internal class NaviampLibraryLetterRailState(
         val current = NaviampLibraryLetters.indexOf(letter)
         val target = (current + steps).coerceIn(0, NaviampLibraryLetters.lastIndex)
         if (target == current) return false
-        choose(NaviampLibraryLetters[target], settle = true)
+        val next = NaviampLibraryLetters[target]
+        if (chosen != next) start(next, settleMillis, stepping = true)
         return true
     }
 
-    private fun start(letter: Char, wait: Long) {
+    /** [stepping] marks a keyboard or accessibility step, whose place survives a missing letter. */
+    private fun start(letter: Char, wait: Long, stepping: Boolean) {
         job?.cancel()
+        cursor = null
         chosen = letter
         waiting = letter
         if (wait == 0L) deliver(letter)
@@ -127,6 +147,11 @@ internal class NaviampLibraryLetterRailState(
                 deliver(letter)
             }
             withTimeoutOrNull(LetterHoldMillis) { snapshotFlow { listLetter() }.first { it == letter } }
+            val landedOn = listLetter()
+            if (stepping && landedOn != letter) {
+                cursor = letter
+                cursorListLetter = landedOn
+            }
             chosen = null
         }
     }
@@ -228,7 +253,7 @@ internal fun NaviampLibraryLetterRail(
                     detectVerticalDragGestures(
                         onDragStart = { state.choose(naviampLibraryLetterAt(it.y, size.height), settle = true) },
                         onDragEnd = state::commit,
-                        onDragCancel = state::commit,
+                        onDragCancel = state::cancel,
                     ) { change, _ ->
                         change.consume()
                         state.choose(naviampLibraryLetterAt(change.position.y, size.height), settle = true)

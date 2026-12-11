@@ -106,4 +106,55 @@ class NaviampLibraryLetterRailStateTest {
         assertNull(state.chosen)
         assertEquals('W', state.letter)
     }
+
+    /** With A and C but no B, two backward steps reach A even with a pause longer than the hold. */
+    @Test
+    fun stepsKeepTheirPlaceAcrossAMissingLetter() = runTest {
+        val jumps = mutableListOf<Char>()
+        var listLetter = 'C'
+        val state = NaviampLibraryLetterRailState(backgroundScope, settleMillis = 100).apply {
+            onJump = { letter -> jumps += letter; listLetter = if (letter <= 'A') 'A' else 'C' }
+            this.listLetter = { listLetter }
+        }
+        assertTrue(state.step(-1))
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf('B'), jumps)
+        assertEquals('C', listLetter, "the list lands on C, the first group at or after B")
+        assertEquals('B', state.letter, "the cursor stays on B")
+        assertTrue(state.step(-1))
+        advanceTimeBy(101)
+        runCurrent()
+        assertEquals(listOf('B', 'A'), jumps)
+    }
+
+    /** Once the list moves for another reason, the rail follows it again. */
+    @Test
+    fun theCursorIsDroppedWhenTheListMovesOnItsOwn() = runTest {
+        var listLetter = 'C'
+        val state = NaviampLibraryLetterRailState(backgroundScope, settleMillis = 100).apply { this.listLetter = { listLetter } }
+        state.step(-1)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals('B', state.letter)
+        listLetter = 'K'
+        assertEquals('K', state.letter)
+    }
+
+    @Test
+    fun aCancelledScrubRequestsNothing() = runTest {
+        val jumps = mutableListOf<Char>()
+        val state = NaviampLibraryLetterRailState(backgroundScope, settleMillis = 100).apply { onJump = { jumps += it } }
+        "KLM".forEach { state.choose(it, settle = true); advanceTimeBy(30) }
+        state.cancel()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(emptyList(), jumps)
+        assertNull(state.chosen)
+        // A cancel after the letter was already requested changes nothing.
+        state.choose('Q')
+        state.cancel()
+        assertEquals(listOf('Q'), jumps)
+        assertEquals('Q', state.chosen)
+    }
 }

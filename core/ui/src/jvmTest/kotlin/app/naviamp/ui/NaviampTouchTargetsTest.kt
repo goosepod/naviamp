@@ -133,6 +133,24 @@ class NaviampTouchTargetsTest {
         assertEquals(listOf("GoToArtist:Ann"), tap(credit.center.x, credit.center.y), "On the credit")
     }
 
+    /** With reduce motion the credits stop scrolling by themselves, so they scroll by hand instead. */
+    @Test fun theLastArtistCreditStaysReachableWithReduceMotion() = runDesktopComposeUiTest(width = 320, height = 818) {
+        val artists = mutableListOf<String>()
+        val credits = listOf("Orchestra of the Very Long Name", "Choir of Another Long Name", "Final Soloist")
+        val recording = NaviampNowPlayingActions({}, {}, { artists += it.artistName.orEmpty() }, {}, {}, {}, {})
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalNaviampReducedMotion provides true) {
+                NaviampNowPlayingPanel(
+                    track.copy(artistCredits = credits.map { SharedArtistCreditUi(it, it) }),
+                    MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, recording,
+                    displaySettings = app.naviamp.domain.settings.NowPlayingDisplaySettings(scrollArtistName = true),
+                )
+            }
+        }
+        onNodeWithText("Final Soloist", useUnmergedTree = true).performScrollTo().performClick()
+        assertEquals(listOf("Final Soloist"), artists)
+    }
+
     @Test fun thePlayerControlsDoNotOverlap() = runDesktopComposeUiTest(width = 412, height = 818) {
         setContent { NaviampNowPlayingPanel(track, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
         assertEquals(emptyList(), overlappingTargets())

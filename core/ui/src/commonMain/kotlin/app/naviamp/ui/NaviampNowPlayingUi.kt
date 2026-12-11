@@ -3915,7 +3915,10 @@ private fun NowPlayingArtistCreditsLine(
     onArtistSelected: (SharedArtistCreditUi) -> Unit,
     alignStart: Boolean = false,
 ) {
-    if (marqueeEnabled) {
+    // The raster marquee only answers taps on what it shows. With reduce motion it stops moving,
+    // so a credit beyond the edge could never be reached; the hand-scrolled row is used instead.
+    val marquee = marqueeEnabled && !naviampReducedMotion()
+    if (marquee) {
         val currentOnArtistSelected by rememberUpdatedState(onArtistSelected)
         val annotated = remember(credits, colors) {
             androidx.compose.ui.text.buildAnnotatedString {
@@ -3965,7 +3968,7 @@ private fun NowPlayingArtistCreditsLine(
         } }
     }
 
-    if (!marqueeEnabled) {
+    if (!marquee) {
         Row(
             horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
             modifier = Modifier
