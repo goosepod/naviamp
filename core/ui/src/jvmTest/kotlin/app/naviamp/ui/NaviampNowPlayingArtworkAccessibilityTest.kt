@@ -30,6 +30,7 @@ class NaviampNowPlayingArtworkAccessibilityTest {
         val node = artwork.fetchSemanticsNode()
         assertEquals(androidx.compose.ui.semantics.Role.Button, node.config.getOrNull(SemanticsProperties.Role))
         assertEquals("Toggle visualizer", node.config.getOrNull(SemanticsActions.OnClick)?.label)
+        assertEquals(androidx.compose.ui.state.ToggleableState.Off, node.config.getOrNull(SemanticsProperties.ToggleableState), "Reports that the visualizer is off")
         artwork.performClick()
         assertEquals(1, toggles)
     }

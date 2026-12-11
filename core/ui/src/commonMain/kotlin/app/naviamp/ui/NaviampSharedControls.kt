@@ -268,7 +268,7 @@ fun SharedTransportControls(
             colors = colors,
             onClick = onShuffle ?: {},
             enabled = onShuffle != null,
-            selected = shuffleEnabled,
+            toggled = shuffleEnabled,
             size = sideSize,
         )
         TransportIconButton(
@@ -311,7 +311,7 @@ fun SharedTransportControls(
             colors = colors,
             onClick = onRepeat ?: {},
             enabled = onRepeat != null,
-            selected = repeatEnabled,
+            toggled = repeatEnabled,
             inactive = !repeatEnabled,
             size = sideSize,
         )
@@ -325,16 +325,19 @@ private fun TransportIconButton(
     colors: NaviampColors,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    selected: Boolean = false,
+    /** The on/off state of a toggle such as shuffle, reported to accessibility services; null for plain buttons. */
+    toggled: Boolean? = null,
     inactive: Boolean = false,
     size: Dp = 46.dp,
 ) {
+    val selected = toggled == true
     NaviampTooltip(contentDescription, colors) {
         IconButton(
             onClick = onClick,
             enabled = enabled,
             modifier = Modifier
                 .size(size)
+                .then(if (toggled != null) Modifier.semantics { this.selected = toggled } else Modifier)
                 .clip(RoundedCornerShape(size / 2))
                 .background(
                     when {
@@ -439,7 +442,7 @@ fun SharedBottomNavigationBar(
             bottomRoutes.forEach { route ->
                 val routeLabel = stringResource(route.label)
                 NaviampTooltip(routeLabel, colors) {
-                    IconButton(onClick = { onRouteSelected(route) }, modifier = Modifier.size(42.dp)) {
+                    IconButton(onClick = { onRouteSelected(route) }, modifier = Modifier.size(42.dp).semantics { selected = !queueSelected && route == selectedRoute }) {
                         Icon(
                             route.icon,
                             contentDescription = routeLabel,

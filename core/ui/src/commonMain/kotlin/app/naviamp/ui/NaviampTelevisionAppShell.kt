@@ -362,9 +362,14 @@ private fun NaviampTelevisionAppShellContent(
                         // Window-owned rasters cannot inherit the incoming and outgoing Compose transforms.
                         val nativeWaveform = !playerTransition.isRunning &&
                             playerTransition.currentState == playerTransition.targetState
+                        val reducedMotion = naviampReducedMotion()
                         playerTransition.AnimatedContent(
                             transitionSpec = {
-                                (fadeIn(tween(520, easing = FastOutSlowInEasing)) +
+                                // Reduce motion keeps the crossfade and drops the zoom and slide.
+                                if (reducedMotion) {
+                                    fadeIn(tween(520, easing = FastOutSlowInEasing))
+                                        .togetherWith(fadeOut(tween(440, easing = FastOutSlowInEasing)))
+                                } else (fadeIn(tween(520, easing = FastOutSlowInEasing)) +
                                     scaleIn(tween(520, easing = FastOutSlowInEasing), initialScale = 0.94f) +
                                     slideInVertically(tween(520, easing = FastOutSlowInEasing)) { it / 10 })
                                     .togetherWith(

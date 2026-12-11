@@ -1,4 +1,12 @@
 package app.naviamp.ui
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
 import app.naviamp.domain.radio.RadioSimilarityMethod
 import app.naviamp.domain.radio.radioSimilarityMethod
 import app.naviamp.domain.radio.withRadioSimilarityMethod
@@ -26,6 +34,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -5235,11 +5244,13 @@ private fun LyricsTimingPreference.subtitle(): String = when (this) {
 }
 
 @Composable
-private fun LyricsSearchOrderSettings(
+internal fun LyricsSearchOrderSettings(
     colors: NaviampColors,
     order: List<LyricsSourcePreference>,
     onOrderChanged: (List<LyricsSourcePreference>) -> Unit,
 ) {
+    val moveUpLabel = stringResource(Res.string.home_settings_move_up)
+    val moveDownLabel = stringResource(Res.string.home_settings_move_down)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         order.forEachIndexed { index, source ->
             var dragY by remember(order, source) { mutableStateOf(0f) }
@@ -5268,6 +5279,15 @@ private fun LyricsSearchOrderSettings(
                         color = colors.border.copy(alpha = if (isDragging) 0.78f else 0.18f),
                         shape = rowShape,
                     )
+                    // Dragging is pointer-only, so accessibility services read the row as one item and move it one place at a time.
+                    .semantics(mergeDescendants = true) {
+                        customActions = listOfNotNull(
+                            CustomAccessibilityAction(moveUpLabel) { onOrderChanged(order.moveItem(index, index - 1)); true }
+                                .takeIf { index > 0 },
+                            CustomAccessibilityAction(moveDownLabel) { onOrderChanged(order.moveItem(index, index + 1)); true }
+                                .takeIf { index < order.lastIndex },
+                        )
+                    }
                     .pointerInput(order, source) {
                         detectDragGestures(
                             onDragStart = { dragY = 0f },
@@ -5491,10 +5511,10 @@ internal fun EqualizerCurvePanel(
                 )
             }
         }
+        Box(Modifier.fillMaxWidth().height(150.dp)) {
         Canvas(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(150.dp)
+                .fillMaxSize()
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     detectDragGestures(
@@ -5550,6 +5570,21 @@ internal fun EqualizerCurvePanel(
                 )
             }
         }
+        // Dragging the curve is the pointer route. Each band is also its own adjustable control for
+        // screen readers (the adjust gesture) and the keyboard or D-pad (up and down arrows).
+        Row(Modifier.fillMaxSize()) {
+            normalized.bandsDb.forEachIndexed { index, gain ->
+                EqualizerBandControl(
+                    frequency = EqualizerBandFrequencies[index],
+                    gain = gain,
+                    enabled = enabled,
+                    colors = colors,
+                    onGainChanged = { currentOnBandGainChanged(index, it) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+        }
+        }
         Row(modifier = Modifier.fillMaxWidth()) {
             EqualizerBandFrequencies.forEach { frequency ->
                 EqualizerAxisLabel(
@@ -5561,6 +5596,59 @@ internal fun EqualizerCurvePanel(
         }
         Text(stringResource(Res.string.equalizer_frequency_axis), color = colors.secondaryText, fontSize = 11.sp)
     }
+}
+
+/** The keyboard step for one equalizer band, and the granularity a screen reader adjusts in. */
+internal const val EqualizerBandStepDb = 1f
+
+@Composable
+private fun EqualizerBandControl(
+    frequency: Int,
+    gain: Float,
+    enabled: Boolean,
+    colors: NaviampColors,
+    onGainChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val label = stringResource(Res.string.equalizer_band, frequency.equalizerFrequencyLabel())
+    fun change(target: Float): Boolean {
+        val next = target.coerceIn(MinEqualizerGainDb, MaxEqualizerGainDb)
+        if (next != gain) onGainChanged(next)
+        return true
+    }
+    Box(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionUp -> change(gain + EqualizerBandStepDb)
+                    Key.DirectionDown -> change(gain - EqualizerBandStepDb)
+                    Key.PageUp -> change(gain + EqualizerBandStepDb * 3)
+                    Key.PageDown -> change(gain - EqualizerBandStepDb * 3)
+                    Key.MoveHome -> change(MaxEqualizerGainDb)
+                    Key.MoveEnd -> change(MinEqualizerGainDb)
+                    else -> false
+                }
+            }
+            .focusable(enabled)
+            .then(if (focused) Modifier.border(2.dp, colors.primaryText.copy(alpha = 0.7f), RoundedCornerShape(4.dp)) else Modifier)
+            .clearAndSetSemantics {
+                contentDescription = label
+                stateDescription = gain.equalizerGainLabel()
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = gain,
+                    range = MinEqualizerGainDb..MaxEqualizerGainDb,
+                    steps = ((MaxEqualizerGainDb - MinEqualizerGainDb) / EqualizerBandStepDb).toInt() - 1,
+                )
+                if (!enabled) {
+                    disabled()
+                } else {
+                    setProgress { target -> target.isFinite() && change(target) }
+                }
+            },
+    )
 }
 
 @Composable

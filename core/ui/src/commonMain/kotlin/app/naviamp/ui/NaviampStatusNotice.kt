@@ -1,5 +1,8 @@
 package app.naviamp.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -106,7 +109,8 @@ fun NaviampStatusNoticeBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(naviampStatusText(notice.message), color = colors.primaryText, modifier = Modifier.weight(1f))
+        Text(naviampStatusText(notice.message), color = colors.primaryText,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         TextButton(onClick = onDismiss, modifier = Modifier.testTag("status-notice-dismiss")) {
             Text(stringResource(Res.string.common_close))
         }

@@ -1713,6 +1713,7 @@
     <string name="aurora_gradient_angle">Kąt gradientu</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Wzmocnienie (dB)</string>
+    <string name="equalizer_band">Pasmo %1$s</string>
     <string name="equalizer_frequency_axis">Częstotliwość (Hz)</string>
     <string name="player_full_view">Pełny odtwarzacz</string>
     <string name="player_split_view">Widok podzielony</string>
@@ -2049,6 +2050,8 @@
     <string name="playlist_membership_retry">Ponów</string>
     <string name="library_jump_loading">Wczytywanie: %1$s…</string>
     <string name="library_jump_failed">Nie udało się wczytać tej litery. Spróbuj ponownie.</string>
+    <string name="library_letter_index">Przejdź do litery</string>
+    <string name="library_letter_index_symbols">Cyfry i symbole</string>
     <string name="favorite_artists_sort_title">Sortowanie</string>
     <string name="favorite_artists_sort_name">Nazwa</string>
     <string name="favorite_artists_sort_favorited">Data dodania do ulubionych</string>

@@ -1570,6 +1570,7 @@
     <string name="aurora_gradient_angle">그라데이션 각도</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">게인 (dB)</string>
+    <string name="equalizer_band">%1$s 대역</string>
     <string name="equalizer_frequency_axis">주파수 (Hz)</string>
     <string name="player_full_view">전체 플레이어</string>
     <string name="player_split_view">분할 보기</string>
@@ -2001,6 +2002,8 @@
     <string name="playlist_membership_retry">다시 시도</string>
     <string name="library_jump_loading">%1$s 불러오는 중…</string>
     <string name="library_jump_failed">이 글자를 불러올 수 없습니다. 다시 시도하세요.</string>
+    <string name="library_letter_index">글자로 이동</string>
+    <string name="library_letter_index_symbols">숫자 및 기호</string>
     <string name="favorite_artists_sort_title">정렬</string>
     <string name="favorite_artists_sort_name">이름</string>
     <string name="favorite_artists_sort_favorited">즐겨찾기한 날짜</string>
