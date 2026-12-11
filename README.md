@@ -29,7 +29,7 @@ and share feedback.
 ### Linux Flatpak
 
 Install the official Linux x86_64 Flatpak from Naviamp's signed GitHub Pages repository.
-The signed package contains v2.13.1, including Java, and runs on X11 or XWayland.
+The signed package contains v2.13.2, including Java, and runs on X11 or XWayland.
 Existing Flatpak installations can update through the same signed remote.
 [Bundles, checksums and release information](https://github.com/goosepod/naviamp-flatpak/releases)
 are hosted on GitHub Releases. A Flathub listing is not required; Flathub supplies the
