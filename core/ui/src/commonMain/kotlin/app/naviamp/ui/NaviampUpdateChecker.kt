@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,15 +60,25 @@ fun NaviampApplicationUpdateEffect(
     currentVersion: String,
     channel: ApplicationUpdateChannel,
     checker: NaviampApplicationUpdateChecker?,
+    /** Caps and spaces announcements per release; null keeps an in-memory history for this composition. */
+    notices: NaviampUpdateNoticeScheduler? = null,
 ) {
     var availableUpdate by remember { mutableStateOf<NaviampAvailableUpdate?>(null) }
+    val fallbackScheduler = remember {
+        NaviampUpdateNoticeScheduler(MemoryNaviampUpdateNoticeHistoryStore(), ::naviampUpdateNoticeNowEpochMillis)
+    }
+    // The check loop outlives recomposition; it must always consult the current device history.
+    val scheduler by rememberUpdatedState(notices ?: fallbackScheduler)
     val uriHandler = LocalUriHandler.current
     NaviampUpdateCheckEffect(
         enabled = enabled,
         currentVersion = currentVersion,
         channel = channel,
         checker = checker,
-        onUpdateAvailable = { availableUpdate = it },
+        onUpdateAvailable = { update ->
+            // Showing the notice is what counts, whether it then ends in Later or View release.
+            if (availableUpdate == null && scheduler.claim(update)) availableUpdate = update
+        },
     )
     LaunchedEffect(enabled) {
         if (!enabled) availableUpdate = null

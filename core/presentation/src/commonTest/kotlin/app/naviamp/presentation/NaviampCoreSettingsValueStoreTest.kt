@@ -76,6 +76,27 @@ class NaviampCoreSettingsValueStoreTest {
         assertEquals(app.naviamp.domain.settings.InterfaceFontFamily.NunitoSans, older.fontFamily)
         assertFalse(older.showArtistPlaylists)
     }
+    @Test fun updateNoticeHistoryPersistsOnTheDeviceAndToleratesCorruption() {
+        val values = MemorySettingsValues()
+        assertEquals(null, naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.load())
+
+        val history = app.naviamp.ui.NaviampUpdateNoticeHistory(app.naviamp.ui.NaviampUpdateNoticeRecord("v2.14.0", 2, 1_765_000_000_000L))
+        naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.save(history)
+        assertEquals(history, naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.load(), "restart")
+        // Its own device key, outside every settings value that sync or export reads.
+        assertEquals(setOf(KeyUpdateNotice), values.entries.keys)
+
+        values.entries[KeyUpdateNotice] = "{\"version\":"
+        val restarted = naviampCoreSettingsValueCatalog(values).storedSettings
+        assertEquals(null, restarted.updateNotices.load())
+        val update = app.naviamp.ui.NaviampAvailableUpdate("v2.14.0", "Naviamp v2.14.0", "https://example.invalid")
+        assertTrue(app.naviamp.ui.NaviampUpdateNoticeScheduler(restarted.updateNotices, { 7L }).claim(update))
+        assertEquals(
+            app.naviamp.ui.NaviampUpdateNoticeHistory(app.naviamp.ui.NaviampUpdateNoticeRecord("v2.14.0", 1, 7L)),
+            naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.load(),
+        )
+    }
+
     @Test fun storedFontSizesSurviveUpgradeRestartAndExportImport() {
         // Local values as written by v2.12.0 (presets only) and by the percentage builds of #625.
         val stored = mapOf(
