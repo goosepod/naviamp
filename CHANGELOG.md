@@ -2,6 +2,24 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
+## v2.13.2
+
+Naviamp 2.13.2 fixes Smart Playlist editing on Navidrome, duplicate albums on artist pages with several Navidrome libraries, and player overlays drawing over other windows on Linux.
+
+### Bug fixes
+
+- Smart Playlists you own can be edited again on Navidrome when the server leaves out their smart playlist details. If Naviamp can't tell whether a playlist is smart, it asks you to reconnect to Navidrome instead of hiding Edit. (#814)
+- Artist pages show each album once when the same music is in more than one Navidrome library, and only list albums from the libraries you selected. (#816)
+- On Linux with Wayland, such as GNOME, the player waveform and other player overlays no longer appear on top of other windows. (#802)
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- Known issues from 2.13.0 still apply: Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta; on some devices, opening Library → Albums can close Naviamp.
+
 ## v2.13.1
 
 Naviamp 2.13.1 brings back artist top tracks and similar artists, which 2.13.0 stopped showing, and tidies the Now Playing buttons on narrow screens.

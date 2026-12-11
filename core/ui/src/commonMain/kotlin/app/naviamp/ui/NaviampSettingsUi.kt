@@ -3033,8 +3033,9 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Artist pages show the artist's top tracks from Navidrome and Jellyfin again, and similar artists and artist mixes use your server's suggestions. Offline, top tracks you already loaded still appear, and the page says when they are unavailable instead of reporting no matches.",
-            "In a narrow Now Playing screen, the bottom buttons sit closer together and no longer crowd the collapse button.",
+            "Smart Playlists you own can be edited again on Navidrome when the server leaves out their smart playlist details. If Naviamp can't tell whether a playlist is smart, it asks you to reconnect to Navidrome instead of hiding Edit.",
+            "Artist pages show each album once when the same music is in more than one Navidrome library, and only list albums from the libraries you selected.",
+            "On Linux with Wayland, such as GNOME, the player waveform and other player overlays no longer appear on top of other windows.",
         ),
     ),
     NaviampChangelogSectionUi(
