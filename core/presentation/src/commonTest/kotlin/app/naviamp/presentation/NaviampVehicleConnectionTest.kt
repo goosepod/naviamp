@@ -64,6 +64,55 @@ class NaviampVehicleConnectionTest {
         owner.select(NaviampVehicleConnectionController.Reconnect); runCurrent()
         assertEquals("0" to true, requests.last()); owner.close()
     }
+    @Test fun signedOutWithNothingSavedPointsEveryTabAtThePhoneAndOffersNothingPlayable() = runTest {
+        val state = product(0, null); val requests = mutableListOf<String>()
+        val owner = owner(state) { id, _ -> requests += id; true }
+        val browser = browser(state, owner)
+        val root = browser.state.value
+        assertEquals(listOf("Set up on phone", "Set up on phone", "Set up on phone"), root.tabs.map { it.status })
+        assertEquals(listOf("Connections"), root.tabs.first().rows.map { it.title })
+        assertTrue(root.tabs.drop(1).all { it.rows.isEmpty() })
+        assertFalse(root.queueAvailable); assertFalse(root.currentAlbumAvailable); assertTrue(root.playback.buttons.isEmpty())
+        var completions = 0
+        open(browser); runCurrent()
+        val page = browser.state.value.pages.single()
+        assertEquals("Set up on phone", page.status)
+        assertEquals(listOf("Set up on phone"), page.rows.map { it.title }); assertTrue(page.rows.none { it.enabled })
+        browser.selectPage(page.id, page.rows.single().id, browser.state.value.revision) { assertFalse(it); completions++ }
+        runCurrent(); assertEquals(1, completions); assertTrue(requests.isEmpty()); assertFalse(browser.state.value.nowPlaying)
+        browser.close()
+    }
+    /** The phone's first connection failed validation: still nothing saved, so the phone is the way forward. */
+    @Test fun aFailedFirstConnectionStillPointsEveryTabAtThePhone() = runTest {
+        val state = MutableStateFlow(NaviampCoreState(shell = NaviampAppShellUiState(
+            connectionSettings = NaviampConnectionSettingsUi(currentSourceId = null, connection = NaviampShellConnectionUi(
+                connected = false, savedConnections = emptyList(), statusIsError = true)))))
+        val browser = browser(state, owner(state))
+        assertEquals(listOf("Set up on phone", "Set up on phone", "Set up on phone"), browser.state.value.tabs.map { it.status })
+        browser.close()
+    }
+
+    @Test fun signedOutWithSavedAccountsKeepsRecoveryFirstAndConnectsWithoutAReconnectRow() = runTest {
+        val state = product(2, null); val requests = mutableListOf<Pair<String, Boolean>>()
+        val owner = owner(state) { id, reconnect -> requests += id to reconnect; true }
+        val browser = browser(state, owner)
+        val root = browser.state.value
+        assertEquals(listOf("Disconnected", "Disconnected", "Disconnected"), root.tabs.map { it.status })
+        assertEquals(listOf("Connections"), root.tabs.first().rows.map { it.title })
+        open(browser); runCurrent()
+        val page = browser.state.value.pages.single()
+        assertEquals(listOf("Account 0", "Account 1", "Set up on phone"), page.rows.map { it.title })
+        assertEquals(listOf(true, true, false), page.rows.map { it.enabled })
+        browser.selectPage(page.id, page.rows[1].id, browser.state.value.revision) { assertFalse(it) }
+        runCurrent(); assertEquals(listOf("1" to false), requests)
+        // Saving the first account elsewhere replaces the phone-only guidance at once.
+        val empty = product(0, null); val late = owner(empty); val second = browser(empty, late)
+        assertEquals("Set up on phone", second.state.value.tabs.first().status)
+        val before = second.state.value.revision
+        empty.value = product(1, null).value; runCurrent()
+        assertEquals("Disconnected", second.state.value.tabs.first().status); assertTrue(second.state.value.revision > before)
+        browser.close(); second.close()
+    }
     @Test fun inventoryAuthorityAndExternalSourceChangesCancelPendingSelection() = runTest {
         for (change in listOf("remove", "identity", "authority", "source")) {
             val state = product(); var cancelled = false
