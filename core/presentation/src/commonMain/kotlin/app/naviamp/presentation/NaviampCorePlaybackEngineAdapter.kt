@@ -224,6 +224,8 @@ class NaviampCorePlaybackEngineAdapter(
         // Invalidate even non-cancellable URL resolution and recovery callbacks. Keep the logical
         // queue/seek position so only a later explicit main Resume restarts the deferred track.
         generation++
+        // The invalidated engine callback can no longer end the start, so end it here.
+        startingTrackId.value = null
         resolutionJob?.cancel()
         resolutionJob = null
         unstreamableRecoveryJob?.cancel()
@@ -286,6 +288,8 @@ class NaviampCorePlaybackEngineAdapter(
         pauseRequested.store(false)
         resumePositionSeconds = null
         generation += 1
+        // The invalidated engine callback can no longer end the start, so end it here.
+        startingTrackId.value = null
         resolutionJob?.cancel()
         resolutionJob = null
         unstreamableRecoveryJob?.cancel()
@@ -319,8 +323,12 @@ class NaviampCorePlaybackEngineAdapter(
             authenticatedStreams?.clearPrepared()
             preparedForGeneration = -1L
         }
-        // While the current track is still loading, its start callback begins prefetch (#829).
-        if (playbackState == PlaybackState.Playing || playbackState == PlaybackState.Paused) {
+        // While the current track is starting, its start callback begins prefetch (#829). The
+        // reported state can still be the previous track's Playing during URL resolution.
+        if (
+            startingTrackId.value == null &&
+            (playbackState == PlaybackState.Playing || playbackState == PlaybackState.Paused)
+        ) {
             providerSource.current()?.let { provider ->
                 startAudioPrefetch(
                     provider = provider,
@@ -455,6 +463,8 @@ class NaviampCorePlaybackEngineAdapter(
         recoveryLocalAudio: PlaybackLocalAudio? = null,
         recoveryQuality: StreamQuality? = null,
         stopCurrentPlayback: Boolean = false,
+        /** Start prefetch once this stream plays; a retry inherits the attempt it replaces. */
+        prefetchOnStart: Boolean = true,
     ) {
         val track = queue.current ?: return
         deferredStart = false
@@ -600,7 +610,9 @@ class NaviampCorePlaybackEngineAdapter(
             ).request.copy(randomAccess = randomAccess)
             // Upcoming downloads wait until this stream is playing: started together, they compete
             // with its first buffer and cause a slow start and dropouts on uncached tracks (#829).
-            val prefetchAfterStart = AtomicBoolean(provider != null && recoveryQuality == null)
+            val prefetchAfterStart = AtomicBoolean(provider != null && prefetchOnStart)
+            // A recovery transcode is for this track only; upcoming tracks keep the queue's quality.
+            val prefetchQuality = provider?.capabilities?.effectiveStreamingQuality(playbackSettings.streamQualityForNetwork(mobileData))
             (engine as? NetworkCertificateVerificationPlaybackEngine)
                 ?.setNetworkCertificateVerification(
                     enabled = externalStreamUrl != null || verifyProviderNetworkCertificates(),
@@ -628,7 +640,6 @@ class NaviampCorePlaybackEngineAdapter(
                         // been delivered, a late Playing/Loading callback must not cancel Core's
                         // pending Autoplay or cause the same queue item to finish twice.
                         if (state == PlaybackState.Finished && !executionFinished.compareAndSet(false, true)) return@play
-                        if (state != PlaybackState.Loading) startingTrackId.compareAndSet(track.id, null)
                         if (state is PlaybackState.Error) {
                             authenticatedStreams?.clearCurrent()
                             app.naviamp.domain.diagnostics.NaviampLog.error(
@@ -653,6 +664,7 @@ class NaviampCorePlaybackEngineAdapter(
                                 startPositionSeconds = startPositionSeconds,
                                 pauseWhenStarted = pauseRequested.load(),
                                 recoveryQuality = StreamQuality.Transcoded(AudioCodec.Mp3, 320),
+                                prefetchOnStart = prefetchAfterStart.load(),
                             )
                             return@play
                         }
@@ -686,8 +698,10 @@ class NaviampCorePlaybackEngineAdapter(
                                             startPositionSeconds = startPositionSeconds,
                                             pauseWhenStarted = pauseRequested.load(),
                                             recoveryLocalAudio = cachedAudio,
+                                            prefetchOnStart = prefetchAfterStart.load(),
                                         )
                                     } else {
+                                        startingTrackId.compareAndSet(track.id, null)
                                         playbackState = state
                                         observer?.onStateChanged(state)
                                     }
@@ -695,11 +709,14 @@ class NaviampCorePlaybackEngineAdapter(
                                 return@play
                             }
                         }
+                        // Past the recovery paths above, which restart this same track: any state
+                        // but Loading ends the start, so waiters for it may proceed (#829).
+                        if (state != PlaybackState.Loading) startingTrackId.compareAndSet(track.id, null)
                         if (
                             (state == PlaybackState.Playing || state == PlaybackState.Paused) &&
                             prefetchAfterStart.compareAndSet(true, false)
                         ) {
-                            startAudioPrefetch(requireNotNull(provider), quality, requestGeneration)
+                            startAudioPrefetch(requireNotNull(provider), requireNotNull(prefetchQuality), requestGeneration)
                         }
                         if (pauseRequested.load() && state == PlaybackState.Playing) {
                             engine.pause()

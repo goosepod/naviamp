@@ -267,8 +267,9 @@ suspend fun waveformRemoteAudioAllowed(
     metering: NetworkMeteringSource?,
     awaitStreamStarted: suspend () -> Unit,
 ): Boolean {
-    val current = metering?.current() ?: NetworkMetering.Unmetered
-    if (current != NetworkMetering.Unmetered) return false
+    fun unmetered() = (metering?.current() ?: NetworkMetering.Unmetered) == NetworkMetering.Unmetered
+    if (!unmetered()) return false
     awaitStreamStarted()
-    return true
+    // The network can change while the stream starts, for example from Wi-Fi to mobile data.
+    return unmetered()
 }

@@ -149,6 +149,15 @@ class AudioWaveformServiceTest {
     }
 
     @Test
+    fun remoteWaveformAudioIsRefusedWhenTheNetworkBecomesMeteredDuringTheWait() = runTest {
+        var metering = NetworkMetering.Unmetered
+        val allowed = waveformRemoteAudioAllowed(NetworkMeteringSource { metering }) {
+            metering = NetworkMetering.Metered // Wi-Fi to mobile data while the stream starts.
+        }
+        assertFalse(allowed)
+    }
+
+    @Test
     fun analyzesLocalAudioAndStoresWaveform() = runTest {
         val generated = AudioWaveform(listOf(0.3f, 0.8f))
         val repository = RecordingWaveformRepository()
