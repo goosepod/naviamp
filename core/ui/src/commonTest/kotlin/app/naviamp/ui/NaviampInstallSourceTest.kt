@@ -141,14 +141,33 @@ class NaviampInstallSourceTest {
     @Test
     fun macAppStoreOpensTheMacAppStorePageAndChecksItsLiveVersion() {
         val route = assertStore(
-            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt"),
+            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt", storefrontCountry = "DE"),
             NaviampInstallSource.MacAppStore,
             NaviampUpdateDestinationKind.MacAppStore,
             "https://apps.apple.com/app/naviamp-music-player/id6821135881?platform=mac",
             NaviampUpdateActionLabel.OpenStore("Mac App Store"),
             NaviampUpdateAvailability.StoreLookup,
         )
-        assertEquals("https://itunes.apple.com/lookup?id=6821135881", route.storeLookupUrl)
+        assertEquals("https://itunes.apple.com/lookup?id=6821135881&country=de", route.storeLookupUrl)
+    }
+
+    /** Availability differs between storefronts; without the user's own, no storefront may decide. */
+    @Test
+    fun aMacAppStoreCopyWithoutAKnownStorefrontLeavesTheUpdateToAbout() = runTest {
+        listOf(null, "", "USA", "1x").forEach { storefront ->
+            val installation = naviampInstallation(
+                NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt", storefrontCountry = storefront),
+            )
+            assertEquals(NaviampInstallSource.MacAppStore, installation.source)
+            assertNull(installation.storefrontCountry, "$storefront")
+            val offer = naviampUpdateOffer(release, "v2.13.0", installation) { error("no lookup without a storefront") }
+            assertNull(offer.announced)
+            assertTrue(offer.storePending)
+            assertEquals(NaviampUpdateDestinationKind.MacAppStore, offer.route.kind)
+            assertEquals(NaviampMacAppStoreListingUrl, offer.route.uri)
+        }
+        // The storefront belongs only to a Mac App Store copy.
+        assertNull(naviampInstallation(NaviampInstallSignals(NaviampInstallPlatform.MacOs, storefrontCountry = "us")).storefrontCountry)
     }
 
     @Test
@@ -200,7 +219,7 @@ class NaviampInstallSourceTest {
             "appstream://io.github.goosepod.Naviamp",
             NaviampUpdateActionLabel.OpenSoftwareCenter,
         )
-        assertEquals("flatpak update --user io.github.goosepod.Naviamp", route.terminalCommand)
+        assertEquals("flatpak update io.github.goosepod.Naviamp", route.terminalCommand)
     }
 
     @Test
@@ -286,13 +305,14 @@ class NaviampInstallSourceTest {
         }
     }
 
-    private val macAppStore = NaviampInstallation(NaviampInstallSource.MacAppStore, NaviampInstallPlatform.MacOs)
+    private val macAppStore = NaviampInstallation(NaviampInstallSource.MacAppStore, NaviampInstallPlatform.MacOs, storefrontCountry = "us")
+    private val usLookupUrl = naviampMacAppStoreLookupUrl("us")
 
     @Test
     fun aCheckableStoreAnnouncesOnlyOnceItListsTheRelease() = runTest {
         val asked = mutableListOf<String>()
         val listed = naviampUpdateOffer(release, "v2.13.0", macAppStore) { url -> asked += url; "2.14.0" }
-        assertEquals(listOf(NaviampMacAppStoreLookupUrl), asked)
+        assertEquals(listOf(usLookupUrl), asked)
         assertEquals(release, listed.announced)
         assertFalse(listed.storePending)
 
@@ -338,8 +358,8 @@ class NaviampInstallSourceTest {
         val checker = HttpNaviampApplicationUpdateChecker(
             LookupHttpClient { url -> requested += url; """{"resultCount":1,"results":[{"kind":"mac-software","version":"2.13.0"}]}""" },
         )
-        assertEquals("2.13.0", checker.storeVersion(NaviampMacAppStoreLookupUrl))
-        assertEquals(listOf(NaviampMacAppStoreLookupUrl), requested)
+        assertEquals("2.13.0", checker.storeVersion(usLookupUrl))
+        assertEquals(listOf(usLookupUrl), requested)
 
         listOf(
             """{"resultCount":0,"results":[]}""",
@@ -349,10 +369,10 @@ class NaviampInstallSourceTest {
             "<html>unavailable</html>",
             null,
         ).forEach { body ->
-            assertNull(lookUpNaviampStoreVersion(NaviampMacAppStoreLookupUrl, LookupHttpClient { body }), body)
+            assertNull(lookUpNaviampStoreVersion(usLookupUrl, LookupHttpClient { body }), body)
         }
         // A checker that cannot ask a store reports nothing rather than guessing.
-        assertNull(NaviampApplicationUpdateChecker { _, _ -> null }.storeVersion(NaviampMacAppStoreLookupUrl))
+        assertNull(NaviampApplicationUpdateChecker { _, _ -> null }.storeVersion(usLookupUrl))
     }
 
     private class RecordingHost(private val opens: Boolean) : NaviampInstallHost {

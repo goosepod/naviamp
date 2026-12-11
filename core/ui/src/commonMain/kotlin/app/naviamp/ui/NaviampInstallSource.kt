@@ -25,6 +25,8 @@ data class NaviampInstallSignals(
     val windowsPackageFamilyName: String? = null,
     /** Linux: application id of the Flatpak sandbox the process runs in. */
     val flatpakApplicationId: String? = null,
+    /** macOS: two-letter country code of the Apple Account's App Store storefront, when the store reports one. */
+    val storefrontCountry: String? = null,
 )
 
 /** The one contract through which a host supplies install detection and its native store hand-off. */
@@ -54,6 +56,8 @@ data class NaviampInstallation(
     val platform: NaviampInstallPlatform = NaviampInstallPlatform.Unknown,
     /** Android only: the installing client, so its own page can be opened. */
     val installerPackage: String? = null,
+    /** Mac App Store only: the storefront whose listing decides whether an update is available. */
+    val storefrontCountry: String? = null,
 ) {
     companion object {
         val Unknown = NaviampInstallation()
@@ -94,6 +98,8 @@ fun naviampInstallation(signals: NaviampInstallSignals): NaviampInstallation {
         installerPackage = installer.takeIf {
             source == NaviampInstallSource.GooglePlay || source == NaviampInstallSource.FDroid
         },
+        storefrontCountry = signals.storefrontCountry?.trim()?.lowercase()
+            ?.takeIf { source == NaviampInstallSource.MacAppStore && it.length == 2 && it.all(Char::isLetter) },
     )
 }
 
@@ -187,12 +193,16 @@ fun naviampUpdateRoute(installation: NaviampInstallation, releaseUrl: String): N
         )
         // No iPhone, iPad or Apple TV App Store listing is published yet.
         NaviampInstallSource.AppStore -> unlistedStore
-        NaviampInstallSource.MacAppStore -> store(
-            NaviampUpdateDestinationKind.MacAppStore,
-            NaviampMacAppStoreListingUrl,
-            availability = NaviampUpdateAvailability.StoreLookup,
-            storeLookupUrl = NaviampMacAppStoreLookupUrl,
-        )
+        // Availability differs between storefronts, so only the user's own storefront can say a
+        // release has arrived. Without it, About offers the store and no popup is shown.
+        NaviampInstallSource.MacAppStore -> installation.storefrontCountry?.let { country ->
+            store(
+                NaviampUpdateDestinationKind.MacAppStore,
+                NaviampMacAppStoreListingUrl,
+                availability = NaviampUpdateAvailability.StoreLookup,
+                storeLookupUrl = naviampMacAppStoreLookupUrl(country),
+            )
+        } ?: store(NaviampUpdateDestinationKind.MacAppStore, NaviampMacAppStoreListingUrl)
         NaviampInstallSource.TestFlight -> when (installation.platform) {
             NaviampInstallPlatform.Ios -> store(NaviampUpdateDestinationKind.TestFlight, NaviampIosTestFlightUrl)
             NaviampInstallPlatform.MacOs -> store(NaviampUpdateDestinationKind.TestFlight, NaviampMacTestFlightUrl)
@@ -323,10 +333,13 @@ const val NaviampAndroidStoreDetailsUri = "market://details?id=$NaviampAndroidPa
 private const val NaviampMacAppStoreId = "6821135881"
 const val NaviampMacAppStoreListingUrl =
     "https://apps.apple.com/app/naviamp-music-player/id$NaviampMacAppStoreId?platform=mac"
-const val NaviampMacAppStoreLookupUrl = "https://itunes.apple.com/lookup?id=$NaviampMacAppStoreId"
+/** The Mac App Store listing as the [country] storefront offers it. */
+fun naviampMacAppStoreLookupUrl(country: String): String =
+    "https://itunes.apple.com/lookup?id=$NaviampMacAppStoreId&country=$country"
 const val NaviampIosTestFlightUrl = "https://testflight.apple.com/join/efbB6TFd"
 const val NaviampMacTestFlightUrl = "https://testflight.apple.com/join/vZ48sYNh"
 const val NaviampMicrosoftStoreListingUrl = "https://apps.microsoft.com/detail/9PCFJ644LXLL"
 private const val NaviampFlatpakApplicationId = "io.github.goosepod.Naviamp"
 const val NaviampFlatpakSoftwareCenterUri = "appstream://$NaviampFlatpakApplicationId"
-const val NaviampFlatpakUpdateCommand = "flatpak update --user $NaviampFlatpakApplicationId"
+// No --user: the command then updates the app in whichever installation (per-user or system-wide) holds it.
+const val NaviampFlatpakUpdateCommand = "flatpak update $NaviampFlatpakApplicationId"

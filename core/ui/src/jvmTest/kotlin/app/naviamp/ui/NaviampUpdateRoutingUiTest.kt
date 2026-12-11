@@ -81,7 +81,7 @@ class NaviampUpdateRoutingUiTest {
     }
 
     @Test fun aMacAppStoreInstallationIsToldOnceTheStoreListsTheRelease() = runComposeUiTest {
-        val host = Host(NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt"))
+        val host = Host(NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt", storefrontCountry = "us"))
         val offer = mutableStateOf<NaviampUpdateOffer?>(null)
         show(host, offer) { Notice(Checker(release, store = "2.14.0"), offer) }
         onNodeWithText("Open Mac App Store").performClick()
@@ -89,7 +89,7 @@ class NaviampUpdateRoutingUiTest {
     }
 
     @Test fun aStoreThatDoesNotListTheReleaseShowsNoNoticeAndLeavesItToAbout() = runComposeUiTest {
-        val host = Host(NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt"))
+        val host = Host(NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt", storefrontCountry = "us"))
         val offer = mutableStateOf<NaviampUpdateOffer?>(null)
         show(host, offer) { Notice(Checker(release, store = "2.13.0"), offer) }
         waitUntil(timeoutMillis = 5_000) { offer.value != null }
@@ -125,7 +125,7 @@ class NaviampUpdateRoutingUiTest {
             Column { NaviampAboutSettingsSection(NaviampColors.Dark, NaviampAboutUi(version = "v2.13.0")) }
         }
         onNodeWithText("Install source: Flatpak").assertExists()
-        onNodeWithText("Or update from a terminal: flatpak update --user io.github.goosepod.Naviamp").assertExists()
+        onNodeWithText("Or update from a terminal: flatpak update io.github.goosepod.Naviamp").assertExists()
         onNodeWithText("Open Software Center").performClick()
         assertEquals(listOf("appstream://io.github.goosepod.Naviamp"), opened)
     }
@@ -161,6 +161,26 @@ class NaviampUpdateRoutingUiTest {
         }
         onNodeWithText("Install source").assertExists()
         onNodeWithText("F-Droid").assertExists()
+    }
+
+    /** The television shell runs the same update check, so TV About offers the routed action too. */
+    @Test fun televisionAboutOffersTheRoutedUpdate() = runComposeUiTest {
+        val host = Host(NaviampInstallSignals(NaviampInstallPlatform.Android, installerPackage = "com.android.vending"))
+        val state = NaviampAppShellUiState(
+            shellChrome = NaviampShellChromeUi(supportsApplicationUpdates = true),
+            general = NaviampGeneralSettingsUi(about = NaviampAboutUi(version = "v2.13.0")),
+        )
+        show(host) {
+            NaviampApplicationUpdates(state.shellChrome, state.general.interfaceSettings, "v2.13.0", Checker(release), notices = null) {
+                TelevisionAboutSettings(state, NaviampColors.Dark, androidx.compose.ui.focus.FocusRequester())
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Open Google Play").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Naviamp v2.14.0 is available. You are currently running v2.13.0. " +
+            "A new release can take a while to reach the store you installed from.").assertExists()
+        onAllNodesWithText("Later").assertCountEquals(0)
+        onNodeWithText("Open Google Play").performClick()
+        assertEquals(listOf(NaviampGooglePlayListingUrl to "com.android.vending"), host.openedInInstaller)
     }
 
     @Test fun theLabelsFollowTheSelectedLanguage() = runComposeUiTest {

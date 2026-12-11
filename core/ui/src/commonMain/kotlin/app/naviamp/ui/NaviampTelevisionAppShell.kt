@@ -91,11 +91,16 @@ fun NaviampTelevisionAppShell(
     visualizerBandsProvider: () -> List<Float> = { uiState.nowPlaying?.visualizerFrame?.bands.orEmpty() },
     actions: NaviampAppShellActions,
     syncActions: NaviampSettingsSyncActions,
+    applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    updateNotices: NaviampUpdateNoticeScheduler? = null,
 ) {
-    NaviampBackNavigation(uiState, actions,
-        modifier.naviampTelevisionPlaybackKeys(uiState.nowPlaying, onPlayback = actions.nowPlayingActions.onPlaybackAction),
-        remoteKeys = true) { contentModifier ->
-        NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
+    NaviampApplicationUpdates(uiState.shellChrome, uiState.general.interfaceSettings, uiState.general.about.version,
+        applicationUpdateChecker, updateNotices) {
+        NaviampBackNavigation(uiState, actions,
+            modifier.naviampTelevisionPlaybackKeys(uiState.nowPlaying, onPlayback = actions.nowPlayingActions.onPlaybackAction),
+            remoteKeys = true) { contentModifier ->
+            NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
+        }
     }
 }
 

@@ -16,7 +16,8 @@ class DesktopInstallHostTest {
         javaHome: File? = null,
         flatpakInfo: File = missing,
         windowsPackageFamilyName: () -> String? = { error("not Windows") },
-    ) = DesktopInstallHost(osName, environment::get, javaHome, flatpakInfo, windowsPackageFamilyName)
+        macStorefrontCountry: () -> String? = { "US" },
+    ) = DesktopInstallHost(osName, environment::get, javaHome, flatpakInfo, windowsPackageFamilyName, macStorefrontCountry)
 
     @Test
     fun windowsReportsThePackageIdentityOfTheProcess() {
@@ -61,18 +62,27 @@ class DesktopInstallHostTest {
             return home
         }
         assertEquals(
-            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt"),
+            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt", storefrontCountry = "US"),
             host("Mac OS X", javaHome = bundle("Store", "receipt")).installSignals(),
         )
         assertEquals(
-            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "sandboxReceipt"),
+            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "sandboxReceipt", storefrontCountry = "US"),
             host("Mac OS X", javaHome = bundle("Beta", "sandboxReceipt")).installSignals(),
         )
         assertEquals(
             NaviampInstallSignals(NaviampInstallPlatform.MacOs),
-            host("Mac OS X", javaHome = bundle("Direct", null)).installSignals(),
+            host("Mac OS X", javaHome = bundle("Direct", null), macStorefrontCountry = { error("no store copy, no StoreKit") }).installSignals(),
+        )
+        assertEquals(
+            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt"),
+            host("Mac OS X", javaHome = bundle("NoStorefront", "receipt"), macStorefrontCountry = { error("StoreKit unavailable") }).installSignals(),
         )
         assertEquals(NaviampInstallSignals(NaviampInstallPlatform.MacOs), host("Mac OS X").installSignals())
+        // "Darwin" contains "win": it must still be read as macOS, never probed as Windows.
+        assertEquals(
+            NaviampInstallSignals(NaviampInstallPlatform.MacOs, storeReceiptName = "receipt", storefrontCountry = "US"),
+            host("Darwin", javaHome = bundle("Kernel", "receipt")).installSignals(),
+        )
         assertEquals(
             NaviampInstallSignals(NaviampInstallPlatform.MacOs),
             host("Mac OS X", javaHome = File(root, "jdk/Contents/Home")).installSignals(),
@@ -82,6 +92,15 @@ class DesktopInstallHostTest {
     @Test
     fun anUnrecognizedSystemReportsNothing() {
         assertEquals(NaviampInstallSignals(), host("FreeBSD").installSignals())
+    }
+
+    /** Exercises the real StoreKit call on a Mac; outside the App Store it may have no storefront. */
+    @Test
+    fun theMacStorefrontIsATwoLetterCountryOrNothing() {
+        if (!System.getProperty("os.name").orEmpty().lowercase().startsWith("mac")) return
+        val country = currentMacStorefrontCountry()
+        println("StoreKit storefront on this Mac: $country")
+        if (country != null) kotlin.test.assertTrue(country.length == 2 && country.all(Char::isUpperCase), country)
     }
 
     @Test

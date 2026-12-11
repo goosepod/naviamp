@@ -173,7 +173,6 @@ private fun NaviampSharedAppShellContent(
     )
     PreloadNaviampNowPlayingArtwork(nowPlaying)
     val supportsDownloads = shellChrome.supportsDownloads
-    val supportsApplicationUpdates = shellChrome.supportsApplicationUpdates
     val selectedRoute = shellChrome.selectedRoute
     val nowPlayingOpen = shellChrome.nowPlayingOpen
     val connection = connectionSettings.connection
@@ -213,22 +212,12 @@ private fun NaviampSharedAppShellContent(
         fontSize = interfaceSettings.generalFontSize,
         includeStandardScale = true,
     ) {
-    // About reads the offer; holding it as state keeps a new release from recomposing the shell.
-    val updateOffer = remember { mutableStateOf<NaviampUpdateOffer?>(null) }
+    NaviampApplicationUpdates(shellChrome, interfaceSettings, about.version, applicationUpdateChecker, updateNotices) {
     CompositionLocalProvider(
         LocalSquareAlbumArtwork provides interfaceSettings.squareAlbumArtwork,
         LocalTrackSwipeSettings provides interfaceSettings.trackSwipes,
         LocalNaviampTooltipsEnabled provides interfaceSettings.showDesktopTooltips,
-        LocalNaviampUpdateOffer provides updateOffer,
     ) {
-    NaviampApplicationUpdateEffect(
-        enabled = supportsApplicationUpdates && interfaceSettings.checkForUpdates,
-        currentVersion = about.version,
-        channel = interfaceSettings.applicationUpdateChannel ?: defaultApplicationUpdateChannel(about.version),
-        checker = applicationUpdateChecker,
-        notices = updateNotices,
-        offer = updateOffer,
-    )
     val canShowNowPlaying = sharedCanShowNowPlaying(
         connected = connected,
         remoteNowPlayingAvailable = remoteNowPlaying != null,
@@ -486,6 +475,7 @@ private fun NaviampSharedAppShellContent(
     }
 
     }
+}
 }
 }
 

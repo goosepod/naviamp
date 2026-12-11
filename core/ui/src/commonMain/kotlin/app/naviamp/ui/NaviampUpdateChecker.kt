@@ -1,6 +1,7 @@
 package app.naviamp.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -14,6 +15,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import app.naviamp.domain.network.KtorSharedHttpClient
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.settings.ApplicationUpdateChannel
+import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.delay
@@ -62,6 +64,35 @@ private object DefaultNaviampApplicationUpdateChecker : NaviampApplicationUpdate
     ): NaviampAvailableUpdate? = http.latestUpdate(currentVersion, channel)
 
     override suspend fun storeVersion(lookupUrl: String): String? = http.storeVersion(lookupUrl)
+}
+
+/**
+ * Runs the update check for an application shell and provides its result to About through
+ * [LocalNaviampUpdateOffer]. The standard and television shells both wrap their content in it, so
+ * each offers the same routed update action.
+ */
+@Composable
+fun NaviampApplicationUpdates(
+    shellChrome: NaviampShellChromeUi,
+    interfaceSettings: InterfaceSettings,
+    currentVersion: String,
+    checker: NaviampApplicationUpdateChecker?,
+    notices: NaviampUpdateNoticeScheduler?,
+    content: @Composable () -> Unit,
+) {
+    // About reads the offer; holding it as state keeps a new release from recomposing the shell.
+    val updateOffer = remember { mutableStateOf<NaviampUpdateOffer?>(null) }
+    CompositionLocalProvider(LocalNaviampUpdateOffer provides updateOffer) {
+        NaviampApplicationUpdateEffect(
+            enabled = shellChrome.supportsApplicationUpdates && interfaceSettings.checkForUpdates,
+            currentVersion = currentVersion,
+            channel = interfaceSettings.applicationUpdateChannel ?: defaultApplicationUpdateChannel(currentVersion),
+            checker = checker,
+            notices = notices,
+            offer = updateOffer,
+        )
+        content()
+    }
 }
 
 @Composable

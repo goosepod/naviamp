@@ -170,6 +170,8 @@ fun NaviampCoreApp(
                             visualizerBandsProvider = visualizerBandsProvider,
                             actions = core.actions.shell,
                             syncActions = core.actions.settingsSync,
+                            applicationUpdateChecker = applicationUpdateChecker,
+                            updateNotices = core.updateNotices,
                         )
                     }
                 }
