@@ -88,7 +88,13 @@ class NaviampProviderRandomAccessSourceTest {
     }
 
     /** A range server with a fixed per-request latency and optional bandwidth, in virtual time. */
-    private class SlowRangeServer(val bytes: ByteArray, val latencyMillis: Long = 200, val bitsPerSecond: Long? = null) {
+    private class SlowRangeServer(
+        val bytes: ByteArray,
+        val latencyMillis: Long = 200,
+        val bitsPerSecond: Long? = null,
+        /** Like a stalled server: each response stops after this many bytes until the lease ends. */
+        val stallAfterBytes: Int? = null,
+    ) {
         val ranges = mutableListOf<LongRange>()
         var failNextRangeStartingAt: Long? = null
         val provider = object : MediaProvider by RecordingProvider(false) {
@@ -97,7 +103,7 @@ class NaviampProviderRandomAccessSourceTest {
                 val first = requireNotNull(rangeHeader).substringAfter('=').substringBefore('-').toInt()
                 val last = rangeHeader.substringAfter('-').toInt()
                 if (!headOnly) {
-                    delay(latencyMillis + (bitsPerSecond?.let { (last - first + 1) * 8_000L / it } ?: 0))
+                    delay(latencyMillis)
                     ranges += first.toLong()..last.toLong()
                     if (failNextRangeStartingAt == first.toLong()) {
                         failNextRangeStartingAt = null
@@ -105,7 +111,16 @@ class NaviampProviderRandomAccessSourceTest {
                     }
                 }
                 onResponse(ProviderMediaByteResponse(206, "audio/flac", (last - first + 1).toLong(), "bytes $first-$last/${bytes.size}"))
-                if (!headOnly) writeChunk(bytes.copyOfRange(first, last + 1), last - first + 1)
+                if (headOnly) return true
+                // Delivered in 64 KiB chunks at the modeled bandwidth.
+                var sent = first
+                while (sent <= last) {
+                    if (stallAfterBytes != null && sent - first >= stallAfterBytes) awaitCancellation()
+                    val chunk = minOf(65_536, last - sent + 1)
+                    bitsPerSecond?.let { delay(chunk * 8_000L / it) }
+                    writeChunk(bytes.copyOfRange(sent, sent + chunk), chunk)
+                    sent += chunk
+                }
                 return true
             }
         }
@@ -236,6 +251,78 @@ class NaviampProviderRandomAccessSourceTest {
             started = currentTime
             source.read(15_000_000, 65_536)
             assertTrue(currentTime - started <= smallBlockMillis, "Seek waited ${currentTime - started} ms")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun playbackUsesEachBlockAsSoonAsItArrives() = runTest {
+        // 1.5 Mbps, 200 ms per request, a decoder consuming 1 Mbps from a cold start.
+        val server = SlowRangeServer(ByteArray(20_000_000) { (it % 251).toByte() }, bitsPerSecond = 1_500_000)
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            var position = 0L
+            var longestWait = 0L
+            while (position < 2_000_000) {
+                val started = currentTime
+                val chunk = source.read(position, 65_536)
+                if (position > 0) longestWait = maxOf(longestWait, currentTime - started)
+                assertContentEquals(server.bytes.copyOfRange(position.toInt(), position.toInt() + chunk.size), chunk)
+                position += chunk.size
+                advanceTimeBy(65_536L * 8_000 / 1_000_000)
+            }
+            assertTrue(longestWait < 100, "A connection faster than playback must not stall it after the start: $longestWait ms")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun aStalledReadAheadResponseStillServesTheBlocksItDelivered() = runTest {
+        val block = NaviampProviderRandomAccessSource.BlockBytes
+        val server = SlowRangeServer(ByteArray(12_000_000) { (it % 251).toByte() }, stallAfterBytes = 2 * block.toInt())
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(6_000_000, 1)
+            advanceTimeBy(1_000)
+            val next = (6_000_000 / block + 1) * block
+            val started = currentTime
+            assertContentEquals(server.bytes.copyOfRange(next.toInt(), next.toInt() + 40), source.read(next, 40))
+            assertEquals(started, currentTime, "The block after a seek arrived in the stalled response's first bytes")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun aRecoveredConnectionReadsAheadTheRestOfAFailedRequest() = runTest {
+        val server = SlowRangeServer(ByteArray(6_000_000) { (it % 251).toByte() })
+        val block = NaviampProviderRandomAccessSource.BlockBytes
+        server.failNextRangeStartingAt = block
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(0, 1)
+            advanceTimeBy(1_000) // The request for blocks 1-4 fails.
+            source.read(block, 1) // Playback's retry of block 1 succeeds.
+            advanceTimeBy(5_000)
+            val started = currentTime
+            source.read(2 * block, 1)
+            assertEquals(started, currentTime, "Read-ahead must fetch the failed request's other blocks once the connection works")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun readingTheEndOfTheFileAndReturningKeepsTheStartBuffered() = runTest {
+        // Decoders read the file's end for tags when opening a stream, then continue from the start.
+        val server = SlowRangeServer(ByteArray(6_000_000) { (it % 251).toByte() })
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(0, 4_096)
+            source.read(5_999_000, 1_000)
+            val requests = server.ranges.size
+            val started = currentTime
+            assertContentEquals(server.bytes.copyOfRange(4_096, 8_192), source.read(4_096, 4_096))
+            assertEquals(started, currentTime, "The start of the file must still be buffered")
+            assertTrue(server.ranges.drop(requests).none { it.first == 0L })
         } finally { lifetime.cancel() }
     }
 

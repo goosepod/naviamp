@@ -26,7 +26,9 @@ import kotlinx.coroutines.sync.withLock
  * One background request at a time keeps the [ReadAheadBytes] after the decoder's position filled,
  * earliest missing block first. A block playback is waiting for is fetched on its own, so starting
  * and seeking wait for one [BlockBytes] range; read-ahead combines up to [MaxRequestBytes] per
- * request. At most [RetainedBytes] are kept per active or prepared source.
+ * request and publishes each block as its bytes arrive. The most recently read blocks stay buffered,
+ * because decoders read a file's end for tags when opening it and then continue from the start.
+ * At most [RetainedBytes] are kept per active or prepared source.
  */
 internal class NaviampProviderRandomAccessSource(
     private val provider: MediaProvider,
@@ -39,11 +41,13 @@ internal class NaviampProviderRandomAccessSource(
     private class Requested(val block: CompletableDeferred<ByteArray>, val fresh: Boolean)
 
     private val reads = Mutex()
-    /** Guards [blocks], [fetching], [readAhead] and [readPosition]. */
+    /** Guards [blocks], [fetching], [recentlyRead], [readAhead] and [readPosition]. */
     private val state = Mutex()
     private val blocks = linkedMapOf<Long, CompletableDeferred<ByteArray>>()
     /** Block starts covered by read-ahead's request in flight. */
     private val fetching = mutableSetOf<Long>()
+    /** Starts of the last distinct blocks playback read, kept outside the window. */
+    private val recentlyRead = ArrayDeque<Long>()
     private val readAheadScope = CoroutineScope(dispatcher + SupervisorJob(lifetime))
     private var readAhead: Job? = null
     private var readPosition = 0L
@@ -101,8 +105,14 @@ internal class NaviampProviderRandomAccessSource(
             blocks.entries.removeAll { !it.value.isCompleted }
             block = CompletableDeferred<ByteArray>().also { blocks[start] = it }
         }
+        if (recentlyRead.lastOrNull() != start) {
+            recentlyRead.remove(start)
+            recentlyRead.addLast(start)
+            while (recentlyRead.size > RECENT_BLOCKS) recentlyRead.removeFirst()
+        }
         blocks.entries.removeAll { (blockStart, fetched) ->
-            fetched.isCompleted && (blockStart < start - RETAINED_BEHIND_BYTES || blockStart >= start + ReadAheadBytes)
+            fetched.isCompleted && blockStart !in recentlyRead &&
+                (blockStart < start - RETAINED_BEHIND_BYTES || blockStart >= start + ReadAheadBytes)
         }
         if (readAhead?.isActive != true) readAhead = readAheadScope.launch { readAhead() }
         Requested(block, fresh)
@@ -117,7 +127,8 @@ internal class NaviampProviderRandomAccessSource(
 
     /**
      * Fills the window one request at a time, earliest missing block first, and stops when the
-     * window is full or a request fails. A failed block is retried when playback reaches it.
+     * window is full or a request fails. A failed block is retried when playback reaches it, and
+     * any successful request makes the remaining failed blocks eligible for read-ahead again.
      */
     private suspend fun readAhead() {
         while (true) {
@@ -144,23 +155,32 @@ internal class NaviampProviderRandomAccessSource(
                 starts.map { start -> start to blocks.getOrPut(start) { CompletableDeferred() } }
             }
             val first = run.first().first
+            val size = minOf(run.size * BLOCK_SIZE, lengthBytes - first)
+            var published = 0
             try {
-                val bytes = fetch(first, minOf(run.size * BLOCK_SIZE, lengthBytes - first))
-                for ((start, block) in run) {
-                    val from = (start - first).toInt()
-                    block.complete(bytes.copyOfRange(from, minOf(from + BLOCK_SIZE.toInt(), bytes.size)))
+                fetch(first, size) { bytes, received ->
+                    // Each block is usable as soon as its own bytes have arrived.
+                    while (published < run.size && received >= minOf((published + 1) * BLOCK_SIZE, size)) {
+                        val from = published * BLOCK_SIZE.toInt()
+                        run[published].second.complete(bytes.copyOfRange(from, minOf(from + BLOCK_SIZE.toInt(), size.toInt())))
+                        published++
+                    }
+                }
+                state.withLock {
+                    blocks.entries.removeAll { it.value.isCompleted && it.value.getCompletionExceptionOrNull() != null }
                 }
             } catch (cancelled: CancellationException) {
-                run.forEach { (_, block) -> block.cancel(cancelled) }
+                run.drop(published).forEach { (_, block) -> block.cancel(cancelled) }
                 throw cancelled
             } catch (failure: Exception) {
-                run.forEach { (_, block) -> block.completeExceptionally(failure) }
+                run.drop(published).forEach { (_, block) -> block.completeExceptionally(failure) }
                 return
             }
         }
     }
 
-    private suspend fun fetch(start: Long, size: Long): ByteArray {
+    /** Fetches one range, reporting the buffer and the bytes received so far after each chunk. */
+    private suspend fun fetch(start: Long, size: Long, onReceived: (ByteArray, Int) -> Unit = { _, _ -> }): ByteArray {
         val end = start + size - 1
         val bytes = ByteArray((end - start + 1).toInt())
         var received = 0
@@ -179,6 +199,7 @@ internal class NaviampProviderRandomAccessSource(
                     check(isCurrentProvider(provider) && accepted && count in 0..data.size && count <= bytes.size - received)
                     data.copyInto(bytes, received, 0, count)
                     received += count
+                    onReceived(bytes, received)
                 },
             )
             check(completed && accepted && received == bytes.size)
@@ -193,7 +214,8 @@ internal class NaviampProviderRandomAccessSource(
         internal const val MaxRequestBytes = REQUEST_BLOCKS * BlockBytes
         internal const val ReadAheadBytes = 32 * BlockBytes
         private const val RETAINED_BEHIND_BYTES = MaxRequestBytes
-        internal const val RetainedBytes = ReadAheadBytes + RETAINED_BEHIND_BYTES
+        private const val RECENT_BLOCKS = 2
+        internal const val RetainedBytes = ReadAheadBytes + RETAINED_BEHIND_BYTES + RECENT_BLOCKS * BlockBytes
         private const val BLOCK_SIZE = BlockBytes
         suspend fun open(provider: MediaProvider, request: StreamRequest, lifetime: Job,
             onProbe: (ProviderMediaByteResponse) -> Unit = {},
