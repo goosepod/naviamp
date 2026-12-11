@@ -14,8 +14,8 @@ LABEL = 'naviamp-local-12345678123412341234123456789abc'
 class MacosRunnerRoutingTest(unittest.TestCase):
     def test_manual_and_unselected_events_preserve_safe_defaults(self):
         for event in ('pull_request', 'push', 'workflow_call', ''):
-            self.assertEqual('macos-latest', SELECT(event, LABEL))
-        self.assertEqual('macos-latest', SELECT('workflow_dispatch', ''))
+            self.assertEqual('xcode-27', SELECT(event, LABEL))
+        self.assertEqual('xcode-27', SELECT('workflow_dispatch', ''))
         self.assertEqual(['self-hosted', 'macOS', 'ARM64', LABEL], SELECT('workflow_dispatch', LABEL))
 
     def test_invalid_or_injected_labels_fail_closed(self):
@@ -26,8 +26,8 @@ class MacosRunnerRoutingTest(unittest.TestCase):
 
     def test_only_authorized_same_repository_prs_can_use_the_owner_selector(self):
         self.assertEqual(['self-hosted', 'macOS', 'ARM64', LABEL], SELECT('pull_request', LABEL, True))
-        self.assertEqual('macos-latest', SELECT('pull_request', LABEL, False))
-        self.assertEqual('macos-latest', SELECT('push', LABEL, True))
+        self.assertEqual('xcode-27', SELECT('pull_request', LABEL, False))
+        self.assertEqual('xcode-27', SELECT('push', LABEL, True))
         with self.assertRaises(ValueError):
             SELECT('pull_request', '', True)
         with self.assertRaises(ValueError):
@@ -65,4 +65,4 @@ class MacosRunnerRoutingTest(unittest.TestCase):
                     env={**os.environ, 'GITHUB_EVENT_NAME': event, 'MACOS_RUNNER_LABEL': '',
                          'LOCAL_PR_AUTHORIZED': 'false', 'SOURCE_REF': source, 'GITHUB_OUTPUT': str(output)})
                 self.assertEqual(not expected, result.returncode != 0)
-                self.assertEqual('macos_runner="macos-latest"\n' if expected else '', output.read_text())
+                self.assertEqual('macos_runner="xcode-27"\n' if expected else '', output.read_text())
