@@ -15,7 +15,14 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import app.naviamp.domain.playback.PlaybackRandomAccessSource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.update
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -24,6 +31,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalAtomicApi::class)
 class NaviampProviderRandomAccessSourceTest {
     private val request = StreamRequest(TrackId("track"), StreamQuality.Original)
 
@@ -48,14 +56,15 @@ class NaviampProviderRandomAccessSourceTest {
 
     @Test fun nativeFileCursorReadsAndSeeksUsingBoundedAuthenticatedRanges() = runTest {
         val bytes = ByteArray(3_000_000) { (it % 251).toByte() }
-        val ranges = mutableListOf<String>()
+        // Read-ahead records from another thread, so keep only the widest range span.
+        val widestRange = AtomicLong(0)
         val provider = object : MediaProvider by RecordingProvider(false) {
             override suspend fun streamTrackBytes(request: StreamRequest, rangeHeader: String?, headOnly: Boolean,
                 onResponse: suspend (ProviderMediaByteResponse) -> Unit, writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
                 val range = requireNotNull(rangeHeader)
-                ranges += range
                 val first = range.substringAfter('=').substringBefore('-').toInt()
                 val last = range.substringAfter('-').toInt()
+                widestRange.update { maxOf(it, (last - first + 1).toLong()) }
                 onResponse(ProviderMediaByteResponse(206, "audio/flac", (last - first + 1).toLong(), "bytes $first-$last/${bytes.size}"))
                 if (!headOnly) writeChunk(bytes.copyOfRange(first, last + 1), last - first + 1)
                 return true
@@ -69,19 +78,120 @@ class NaviampProviderRandomAccessSourceTest {
             assertContentEquals(bytes.copyOfRange(0, 20), cursor.read(20))
             assertTrue(cursor.seek(2_900_000))
             assertContentEquals(bytes.copyOfRange(2_900_000, 2_900_020), cursor.read(20))
-            assertEquals(3, ranges.size)
             assertTrue(cursor.seek(0))
             assertEquals(65_536, cursor.read(2_000_000).size, "Large decoder requests must use bounded transfer arrays")
-            assertTrue(ranges.all { range ->
-                range.substringAfter('-').toLong() - range.substringAfter('=').substringBefore('-').toLong() < 131_072
-            })
-            for (block in 1..17) source.read(block * 131_072L, 1)
-            val before = ranges.size
-            source.read(0, 1)
-            assertEquals(before + 1, ranges.size, "Old blocks must be evicted from the bounded cache")
+            assertTrue(widestRange.load() <= NaviampProviderRandomAccessSource.BlockBytes)
+            assertContentEquals(bytes.copyOfRange(1_500_000, 1_500_100), source.read(1_500_000, 100))
             lifetime.cancel()
             assertFailsWith<CancellationException> { source.read(0, 1) }
         } finally { lifetime.cancel() }
+    }
+
+    /** A range server with a fixed per-request latency, in virtual time. */
+    private class SlowRangeServer(val bytes: ByteArray, val latencyMillis: Long = 200) {
+        val ranges = mutableListOf<LongRange>()
+        var failNextRangeStartingAt: Long? = null
+        val provider = object : MediaProvider by RecordingProvider(false) {
+            override suspend fun streamTrackBytes(request: StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                onResponse: suspend (ProviderMediaByteResponse) -> Unit, writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                val first = requireNotNull(rangeHeader).substringAfter('=').substringBefore('-').toInt()
+                val last = rangeHeader.substringAfter('-').toInt()
+                if (!headOnly) {
+                    delay(latencyMillis)
+                    ranges += first.toLong()..last.toLong()
+                    if (failNextRangeStartingAt == first.toLong()) {
+                        failNextRangeStartingAt = null
+                        error("Connection reset")
+                    }
+                }
+                onResponse(ProviderMediaByteResponse(206, "audio/flac", (last - first + 1).toLong(), "bytes $first-$last/${bytes.size}"))
+                if (!headOnly) writeChunk(bytes.copyOfRange(first, last + 1), last - first + 1)
+                return true
+            }
+        }
+    }
+
+    @Test fun sequentialPlaybackReadsAheadSoTheDecoderNeverWaitsOnARequest() = runTest {
+        val server = SlowRangeServer(ByteArray(6_000_000) { (it % 251).toByte() })
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            assertContentEquals(server.bytes.copyOfRange(0, 65_536), source.read(0, 65_536))
+            advanceTimeBy(10_000)
+            // About 15 s of a 1 Mbps FLAC stream: no read may wait on the network once the buffer has filled.
+            val started = currentTime
+            var position = 65_536
+            while (position < 2_000_000) {
+                val chunk = source.read(position.toLong(), 65_536)
+                assertContentEquals(server.bytes.copyOfRange(position, position + chunk.size), chunk)
+                position += chunk.size
+            }
+            assertEquals(started, currentTime, "Buffered reads must not wait for a range request")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun readAheadStaysWithinItsBoundedWindow() = runTest {
+        val server = SlowRangeServer(ByteArray(20_000_000) { (it % 251).toByte() })
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(0, 1)
+            advanceTimeBy(60_000)
+            val furthest = server.ranges.maxOf { it.last }
+            assertTrue(furthest < NaviampProviderRandomAccessSource.ReadAheadBytes + NaviampProviderRandomAccessSource.BlockBytes,
+                "Read-ahead must stop at its window, not download the whole file: $furthest")
+            assertTrue(furthest >= NaviampProviderRandomAccessSource.ReadAheadBytes - 1, "Read-ahead must fill its window")
+            assertTrue(server.ranges.all { it.last - it.first + 1 <= NaviampProviderRandomAccessSource.BlockBytes })
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun seekingOutsideTheBufferRestartsReadAheadAtTheNewPosition() = runTest {
+        val server = SlowRangeServer(ByteArray(12_000_000) { (it % 251).toByte() })
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(0, 1)
+            advanceTimeBy(60_000)
+            server.ranges.clear()
+            assertContentEquals(server.bytes.copyOfRange(10_000_000, 10_000_040), source.read(10_000_000, 40))
+            advanceTimeBy(60_000)
+            assertTrue(server.ranges.isNotEmpty() && server.ranges.all { it.first >= 10_000_000 - NaviampProviderRandomAccessSource.BlockBytes },
+                "After a seek, read-ahead continues from the new position: ${server.ranges}")
+            val started = currentTime
+            assertContentEquals(server.bytes.copyOfRange(11_000_000, 11_000_040), source.read(11_000_000, 40))
+            assertEquals(started, currentTime)
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun aFailedReadAheadRequestIsRetriedWhenPlaybackReachesIt() = runTest {
+        val server = SlowRangeServer(ByteArray(6_000_000) { (it % 251).toByte() })
+        server.failNextRangeStartingAt = NaviampProviderRandomAccessSource.BlockBytes
+        val lifetime = Job()
+        try {
+            val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+                isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+            source.read(0, 1)
+            advanceTimeBy(60_000)
+            val offset = NaviampProviderRandomAccessSource.BlockBytes + 10
+            assertContentEquals(server.bytes.copyOfRange(offset.toInt(), offset.toInt() + 40), source.read(offset, 40))
+            assertNull(source.failure, "A read-ahead failure is not a playback failure")
+        } finally { lifetime.cancel() }
+    }
+
+    @Test fun endingTheLeaseStopsReadAhead() = runTest {
+        val server = SlowRangeServer(ByteArray(20_000_000) { (it % 251).toByte() })
+        val lifetime = Job()
+        val source = assertNotNull(NaviampProviderRandomAccessSource.open(server.provider, request, lifetime,
+            isCurrentProvider = { true }, dispatcher = StandardTestDispatcher(testScheduler)))
+        source.read(0, 1)
+        advanceTimeBy(300)
+        lifetime.cancel()
+        val requests = server.ranges.size
+        advanceTimeBy(60_000)
+        assertEquals(requests, server.ranges.size)
     }
 
     @Test fun serversThatIgnoreRangeRequestsKeepTheSequentialStreamingPath() = runTest {
