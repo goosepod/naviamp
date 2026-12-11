@@ -953,6 +953,14 @@
     <string name="misc2_update_available_title">Naviamp अपडेट उपलब्ध है</string>
     <string name="misc2_update_available_message">%1$s उपलब्ध है। आप अभी %2$s चला रहे हैं।</string>
     <string name="misc2_view_release">रिलीज़ देखें</string>
+    <string name="update_open_store">%1$s खोलें</string>
+    <string name="update_open_software_center">सॉफ़्टवेयर सेंटर खोलें</string>
+    <string name="settings_about_install_source">इंस्टॉल स्रोत</string>
+    <string name="settings_about_install_source_value">इंस्टॉल स्रोत: %1$s</string>
+    <string name="install_source_direct_download">सीधा डाउनलोड</string>
+    <string name="install_source_unknown">अज्ञात</string>
+    <string name="settings_about_update_store_pending">नई रिलीज़ को उस स्टोर तक पहुँचने में कुछ समय लग सकता है जहाँ से आपने इंस्टॉल किया था।</string>
+    <string name="settings_about_update_terminal_command">या टर्मिनल से अपडेट करें: %1$s</string>
     <string name="misc2_later">बाद में</string>
     <string name="misc2_legal_bass_decoders">BASS डिकोडर आभार</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL और OpenSSL</string>

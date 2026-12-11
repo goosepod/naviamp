@@ -89,7 +89,8 @@ class NaviampTvosApplication(
                 NaviampRecoverableHostApp(controller) { application ->
                     NaviampCoreApp(application.core, applicationSurface = NaviampApplicationSurface.Television,
                         screenAwakeEffect = remember { AppleScreenAwakeEffect() },
-                        applicationUpdateChecker = application.environment.applicationUpdateChecker)
+                        applicationUpdateChecker = application.environment.applicationUpdateChecker,
+                        installHost = remember { AppleInstallHost(NaviampInstallPlatform.Tvos) })
                 }
             }
         }

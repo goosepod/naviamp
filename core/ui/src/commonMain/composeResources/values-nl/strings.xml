@@ -953,6 +953,14 @@
     <string name="misc2_update_available_title">Naviamp-update beschikbaar</string>
     <string name="misc2_update_available_message">%1$s is beschikbaar. Je gebruikt momenteel %2$s.</string>
     <string name="misc2_view_release">Release bekijken</string>
+    <string name="update_open_store">%1$s openen</string>
+    <string name="update_open_software_center">Softwarecentrum openen</string>
+    <string name="settings_about_install_source">Installatiebron</string>
+    <string name="settings_about_install_source_value">Installatiebron: %1$s</string>
+    <string name="install_source_direct_download">Directe download</string>
+    <string name="install_source_unknown">Onbekend</string>
+    <string name="settings_about_update_store_pending">Het kan even duren voordat een nieuwe release beschikbaar is in de winkel waaruit je hebt geïnstalleerd.</string>
+    <string name="settings_about_update_terminal_command">Of werk bij vanuit een terminal: %1$s</string>
     <string name="misc2_later">Later</string>
     <string name="misc2_legal_bass_decoders">Dankbetuigingen voor BASS-decoders</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL en OpenSSL</string>

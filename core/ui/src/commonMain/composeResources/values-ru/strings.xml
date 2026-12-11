@@ -959,6 +959,14 @@
     <string name="misc2_update_available_title">Доступно обновление Naviamp</string>
     <string name="misc2_update_available_message">Доступна версия %1$s. Сейчас у вас установлена %2$s.</string>
     <string name="misc2_view_release">Посмотреть выпуск</string>
+    <string name="update_open_store">Открыть %1$s</string>
+    <string name="update_open_software_center">Открыть центр приложений</string>
+    <string name="settings_about_install_source">Источник установки</string>
+    <string name="settings_about_install_source_value">Источник установки: %1$s</string>
+    <string name="install_source_direct_download">Прямая загрузка</string>
+    <string name="install_source_unknown">Неизвестно</string>
+    <string name="settings_about_update_store_pending">Новый выпуск может появиться в магазине, из которого вы установили приложение, не сразу.</string>
+    <string name="settings_about_update_terminal_command">Или обновите из терминала: %1$s</string>
     <string name="misc2_later">Позже</string>
     <string name="misc2_legal_bass_decoders">Благодарности декодерам BASS</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL и OpenSSL</string>

@@ -950,6 +950,14 @@
     <string name="misc2_update_available_title">Naviamp 업데이트 사용 가능</string>
     <string name="misc2_update_available_message">%1$s을(를) 사용할 수 있습니다. 현재 %2$s을(를) 실행 중입니다.</string>
     <string name="misc2_view_release">릴리스 보기</string>
+    <string name="update_open_store">%1$s 열기</string>
+    <string name="update_open_software_center">소프트웨어 센터 열기</string>
+    <string name="settings_about_install_source">설치 출처</string>
+    <string name="settings_about_install_source_value">설치 출처: %1$s</string>
+    <string name="install_source_direct_download">직접 다운로드</string>
+    <string name="install_source_unknown">알 수 없음</string>
+    <string name="settings_about_update_store_pending">새 릴리스가 설치한 스토어에 올라오기까지 시간이 걸릴 수 있습니다.</string>
+    <string name="settings_about_update_terminal_command">또는 터미널에서 업데이트: %1$s</string>
     <string name="misc2_later">나중에</string>
     <string name="misc2_legal_bass_decoders">BASS 디코더 감사의 글</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL 및 OpenSSL</string>

@@ -950,6 +950,14 @@
     <string name="misc2_update_available_title">Pembaruan Naviamp tersedia</string>
     <string name="misc2_update_available_message">%1$s tersedia. Anda saat ini menggunakan %2$s.</string>
     <string name="misc2_view_release">Lihat rilis</string>
+    <string name="update_open_store">Buka %1$s</string>
+    <string name="update_open_software_center">Buka pusat perangkat lunak</string>
+    <string name="settings_about_install_source">Sumber pemasangan</string>
+    <string name="settings_about_install_source_value">Sumber pemasangan: %1$s</string>
+    <string name="install_source_direct_download">Unduhan langsung</string>
+    <string name="install_source_unknown">Tidak diketahui</string>
+    <string name="settings_about_update_store_pending">Rilis baru mungkin perlu waktu untuk tersedia di toko tempat Anda memasangnya.</string>
+    <string name="settings_about_update_terminal_command">Atau perbarui dari terminal: %1$s</string>
     <string name="misc2_later">Nanti</string>
     <string name="misc2_legal_bass_decoders">Ucapan terima kasih dekoder BASS</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL dan OpenSSL</string>
