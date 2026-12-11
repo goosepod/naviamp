@@ -82,6 +82,16 @@ class NaviampVehicleConnectionTest {
         runCurrent(); assertEquals(1, completions); assertTrue(requests.isEmpty()); assertFalse(browser.state.value.nowPlaying)
         browser.close()
     }
+    /** The phone's first connection failed validation: still nothing saved, so the phone is the way forward. */
+    @Test fun aFailedFirstConnectionStillPointsEveryTabAtThePhone() = runTest {
+        val state = MutableStateFlow(NaviampCoreState(shell = NaviampAppShellUiState(
+            connectionSettings = NaviampConnectionSettingsUi(currentSourceId = null, connection = NaviampShellConnectionUi(
+                connected = false, savedConnections = emptyList(), statusIsError = true)))))
+        val browser = browser(state, owner(state))
+        assertEquals(listOf("Set up on phone", "Set up on phone", "Set up on phone"), browser.state.value.tabs.map { it.status })
+        browser.close()
+    }
+
     @Test fun signedOutWithSavedAccountsKeepsRecoveryFirstAndConnectsWithoutAReconnectRow() = runTest {
         val state = product(2, null); val requests = mutableListOf<Pair<String, Boolean>>()
         val owner = owner(state) { id, reconnect -> requests += id to reconnect; true }
