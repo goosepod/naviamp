@@ -1559,6 +1559,7 @@
     <string name="aurora_gradient_angle">그라데이션 각도</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">게인 (dB)</string>
+    <string name="equalizer_band">%1$s 대역</string>
     <string name="equalizer_frequency_axis">주파수 (Hz)</string>
     <string name="player_full_view">전체 플레이어</string>
     <string name="player_split_view">분할 보기</string>

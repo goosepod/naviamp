@@ -1,5 +1,7 @@
 package app.naviamp.ui
 
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -15,6 +17,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -836,7 +839,11 @@ private fun NowPlayingArtSurface(
     val toggleLabel = stringResource(Res.string.now_playing_toggle_visualizer)
     val toggleModifier = if (visualizerAvailable) {
         Modifier.clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggleVisualizer)
-            .semantics { contentDescription = toggleLabel }
+            .semantics {
+                contentDescription = toggleLabel
+                // Reported as on or off, so the label need not change with the state.
+                toggleableState = ToggleableState(visualizerVisible)
+            }
     } else Modifier
     var visualizerMenuExpanded by remember { mutableStateOf(false) }
 
@@ -2712,9 +2719,10 @@ internal fun CenteredLyricsList(
     modifier: Modifier = Modifier,
     largePresentation: Boolean = false,
 ) {
+    val reducedMotion = naviampReducedMotion()
     LaunchedEffect(listState, activeLineIndex, lines, offsetMillis) {
         if (activeLineIndex < 0) return@LaunchedEffect
-        listState.animateToActiveLyricLine(activeLineIndex)
+        listState.animateToActiveLyricLine(activeLineIndex, reducedMotion)
     }
 
     BoxWithConstraints(modifier) {
@@ -2955,10 +2963,11 @@ internal fun centeredLyricScrollDelta(
     return itemCenter - viewportCenter
 }
 
-internal suspend fun LazyListState.animateToActiveLyricLine(activeLineIndex: Int) {
+/** Centers the active lyric line; with [reducedMotion] it jumps there instead of gliding. */
+internal suspend fun LazyListState.animateToActiveLyricLine(activeLineIndex: Int, reducedMotion: Boolean = false) {
     if (activeLineIndex < 0) return
     if (layoutInfo.visibleItemsInfo.none { it.index == activeLineIndex }) {
-        animateScrollToItem(activeLineIndex)
+        if (reducedMotion) scrollToItem(activeLineIndex) else animateScrollToItem(activeLineIndex)
     }
     val layout = layoutInfo
     val activeItem = layout.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
@@ -2970,6 +2979,10 @@ internal suspend fun LazyListState.animateToActiveLyricLine(activeLineIndex: Int
         itemSize = activeItem.size,
     )
     if (abs(delta) <= 0.5f) return
+    if (reducedMotion) {
+        scrollBy(delta)
+        return
+    }
     animateScrollBy(
         value = delta,
         animationSpec = tween(

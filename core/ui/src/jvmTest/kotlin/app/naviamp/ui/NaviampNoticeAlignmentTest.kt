@@ -9,7 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.naviamp.domain.diagnostics.NaviampIncidentKind
 import app.naviamp.domain.radio.RadioBuildDiagnostics
 import app.naviamp.domain.radio.RadioBuildOutcome
 import kotlin.test.Test
@@ -41,6 +44,32 @@ class NaviampNoticeAlignmentTest {
         assertMessageAndCloseShareACenter("That track is no longer available.") {
             NaviampStatusNoticeBar(NaviampColors.Dark, NaviampStatusNotice(1, NaviampStatusMessage.TrackUnavailable), onDismiss = {}, modifier = it)
         }
+
+    /** Each bottom notice is announced by screen readers when it appears, without taking focus. */
+    @Test
+    fun noticeMessagesAreAnnounced() = runDesktopComposeUiTest(width = 800, height = 400) {
+        setContent {
+            androidx.compose.foundation.layout.Column {
+                NaviampStatusNoticeBar(NaviampColors.Dark, NaviampStatusNotice(1, NaviampStatusMessage.TrackUnavailable), onDismiss = {})
+                NaviampRadioNotice(NaviampColors.Dark, RadioBuildDiagnostics(RadioBuildOutcome.Failed, autoplay = true),
+                    onDismiss = {}, systemInsets = WindowInsets(0, 0, 0, 0))
+                NaviampCrashNotice(NaviampColors.Dark, NaviampCrashNoticeUi("id", NaviampIncidentKind.UnexpectedClose),
+                    NaviampCrashNoticeActions({}, {}))
+            }
+        }
+        listOf(
+            "That track is no longer available.",
+            "Radio Autoplay: Request failed. Check server and plugin logs.",
+            "Naviamp closed unexpectedly.",
+        ).forEach { message ->
+            onNodeWithText(message).assert(
+                androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
+                    androidx.compose.ui.semantics.LiveRegionMode.Polite,
+                ),
+            )
+        }
+    }
 
     private fun assertMessageAndCloseShareACenter(message: String, notice: @Composable (Modifier) -> Unit) =
         runDesktopComposeUiTest(width = 800, height = 400) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,3 +75,11 @@ internal fun NaviampCompactHitAreaButton(
         )
     }
 }
+
+/**
+ * Claims touches inside this element's own bounds without handling them, so they keep going to its
+ * clickable ancestor (such as a whole row). Use it on non-interactive content drawn right next to
+ * small inline links: Compose otherwise gives a touch that lands on plain content to the nearest
+ * link within that link's enlarged [NaviampMinimumTouchTarget] area.
+ */
+internal fun Modifier.naviampPassTouchesToParent(): Modifier = pointerInput(Unit) {}

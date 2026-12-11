@@ -205,7 +205,8 @@ fun TrackRow(
             NaviampCoverArt(track.coverArtUrl, colors, coverArtSize, coverArtCornerRadius, mediaKind = SharedMediaItemKind.Track)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(titleSubtitleSpacing)) {
-            Text(naviampMediaText(track.title), color = colors.primaryText, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(naviampMediaText(track.title), color = colors.primaryText, style = titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = if (track.artistCredits.size > 1) Modifier.naviampPassTouchesToParent() else Modifier)
             if (track.artistCredits.size > 1) NaviampCreditsDirection(track.artistCredits.map { it.name }) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

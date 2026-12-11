@@ -1577,6 +1577,7 @@
     <string name="aurora_gradient_angle">Angolo del gradiente</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Guadagno (dB)</string>
+    <string name="equalizer_band">Banda %1$s</string>
     <string name="equalizer_frequency_axis">Frequenza (Hz)</string>
     <string name="player_full_view">Player a schermo intero</string>
     <string name="player_split_view">Vista divisa</string>

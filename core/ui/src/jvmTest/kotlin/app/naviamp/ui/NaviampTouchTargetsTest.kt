@@ -104,6 +104,35 @@ class NaviampTouchTargetsTest {
         assertEquals(listOf("GoToAlbum"), tap(album.top + 1f))
     }
 
+    /**
+     * A row with several artist credits draws them as links under the title. A touch on the title
+     * plays the track; it must not reach a credit through that credit's enlarged touch area.
+     */
+    @Test fun theTitleAboveSeveralArtistCreditsSelectsTheTrack() = runDesktopComposeUiTest(width = 412, height = 200) {
+        val taps = mutableListOf<String>()
+        val row = SharedTrackRowUi(
+            id = "row", title = "Duet", subtitle = "Ann, Bo",
+            artistCredits = listOf(SharedArtistCreditUi("a", "Ann"), SharedArtistCreditUi("b", "Bo")),
+        )
+        setContent {
+            Column {
+                TrackRow(row, NaviampColors.Dark, onTrackAction = { taps += "${it.action.name}:${it.artistName.orEmpty()}" },
+                    canSelect = true, canStartRadio = false, canAddToQueue = false, canDownload = false, canAddToPlaylist = false)
+            }
+        }
+        val title = onNodeWithText("Duet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val credit = onNodeWithText("Ann", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun tap(x: Float, y: Float): List<String> {
+            taps.clear()
+            onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(x, y)) }
+            waitForIdle()
+            return taps.toList()
+        }
+        assertEquals(listOf("Select:"), tap(credit.center.x, title.bottom - 1f), "Bottom edge of the title")
+        assertEquals(listOf("Select:"), tap(credit.center.x, title.center.y), "Middle of the title")
+        assertEquals(listOf("GoToArtist:Ann"), tap(credit.center.x, credit.center.y), "On the credit")
+    }
+
     @Test fun thePlayerControlsDoNotOverlap() = runDesktopComposeUiTest(width = 412, height = 818) {
         setContent { NaviampNowPlayingPanel(track, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
         assertEquals(emptyList(), overlappingTargets())

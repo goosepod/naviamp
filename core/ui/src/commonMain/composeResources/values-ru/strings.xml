@@ -1607,6 +1607,7 @@
     <string name="aurora_gradient_angle">Угол градиента</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Усиление (дБ)</string>
+    <string name="equalizer_band">Полоса %1$s</string>
     <string name="equalizer_frequency_axis">Частота (Гц)</string>
     <string name="player_full_view">Полный плеер</string>
     <string name="player_split_view">Разделённый вид</string>
