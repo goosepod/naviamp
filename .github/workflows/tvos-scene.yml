@@ -18,7 +18,7 @@ concurrency:
 jobs:
   scene:
     name: Reviewed artifacts and complete tvOS scene
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 210
     env:
       TZ: America/Los_Angeles

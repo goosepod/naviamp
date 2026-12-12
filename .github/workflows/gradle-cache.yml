@@ -67,7 +67,7 @@ jobs:
   # macOS: serves Desktop native tests (macOS).
   desktop-macos:
     name: Populate Gradle cache (macOS)
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
