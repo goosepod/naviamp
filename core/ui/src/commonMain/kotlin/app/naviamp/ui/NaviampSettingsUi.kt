@@ -2959,9 +2959,8 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Smart Playlists you own can be edited again on Navidrome when the server leaves out their smart playlist details. If Naviamp can't tell whether a playlist is smart, it asks you to reconnect to Navidrome instead of hiding Edit.",
-            "Artist pages show each album once when the same music is in more than one Navidrome library, and only list albums from the libraries you selected.",
-            "On Linux with Wayland, such as GNOME, the player waveform and other player overlays no longer appear on top of other windows.",
+            "Playing at Maximum quality no longer drops out on slow connections such as mobile data. Naviamp now reads ahead of what is playing instead of downloading each small piece of the song just before it is needed.",
+            "Starting a large playlist on shuffle no longer makes the first song stutter. Naviamp waits until that song is playing before downloading the next ones, and on mobile data it no longer downloads the song a second time to draw its waveform, so that song shows no waveform.",
         ),
     ),
     NaviampChangelogSectionUi(
