@@ -2270,4 +2270,9 @@
     <string name="crash_notice_unexpected">Naviamp se cerró inesperadamente.</string>
     <string name="crash_notice_memory">Android cerró Naviamp mientras se usaba, probablemente para liberar memoria.</string>
     <string name="crash_notice_view_report">Ver informe</string>
+    <string name="voice_no_source">Conéctate a un servidor de música e inténtalo de nuevo.</string>
+    <string name="voice_no_match">No se encontró música que coincida.</string>
+    <string name="voice_ambiguous">Se encontraron varias coincidencias. Di un nombre más específico.</string>
+    <string name="voice_unsupported">La radio de artista no está disponible para esta fuente.</string>
+    <string name="voice_playback_failed">No se pudo iniciar la reproducción. Inténtalo de nuevo.</string>
 </resources>

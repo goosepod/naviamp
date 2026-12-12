@@ -2329,4 +2329,9 @@
     <string name="tv_paired_device">جهاز Naviamp المقترن</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">اتصل بخادم موسيقى ثم حاول مرة أخرى.</string>
+    <string name="voice_no_match">لم يتم العثور على موسيقى مطابقة.</string>
+    <string name="voice_ambiguous">تم العثور على عدة نتائج. قل اسما أكثر تحديدا.</string>
+    <string name="voice_unsupported">راديو الفنان غير متاح لهذا المصدر.</string>
+    <string name="voice_playback_failed">تعذر بدء التشغيل. حاول مرة أخرى.</string>
 </resources>

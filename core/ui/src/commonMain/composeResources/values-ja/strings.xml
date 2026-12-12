@@ -2249,4 +2249,9 @@
     <string name="tv_paired_device">ペアリング済みのNaviampデバイス</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">音楽サーバーに接続してから、もう一度お試しください。</string>
+    <string name="voice_no_match">一致する音楽が見つかりません。</string>
+    <string name="voice_ambiguous">複数の候補が見つかりました。より具体的な名前を言ってください。</string>
+    <string name="voice_unsupported">このソースではアーティストラジオを利用できません。</string>
+    <string name="voice_playback_failed">再生を開始できませんでした。もう一度お試しください。</string>
 </resources>

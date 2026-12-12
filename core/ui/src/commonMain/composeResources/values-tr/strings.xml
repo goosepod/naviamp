@@ -2265,4 +2265,9 @@
     <string name="tv_paired_device">Eşleşen Naviamp cihazı</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">Bir müzik sunucusuna bağlanıp tekrar deneyin.</string>
+    <string name="voice_no_match">Eşleşen müzik bulunamadı.</string>
+    <string name="voice_ambiguous">Birden fazla sonuç bulundu. Daha belirgin bir ad söyleyin.</string>
+    <string name="voice_unsupported">Sanatçı radyosu bu kaynakta kullanılamıyor.</string>
+    <string name="voice_playback_failed">Oynatma başlatılamadı. Tekrar deneyin.</string>
 </resources>

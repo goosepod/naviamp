@@ -2297,4 +2297,9 @@
     <string name="tv_paired_device">Подключённое устройство Naviamp</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">А–Я</string>
+    <string name="voice_no_source">Подключитесь к музыкальному серверу и повторите попытку.</string>
+    <string name="voice_no_match">Подходящая музыка не найдена.</string>
+    <string name="voice_ambiguous">Найдено несколько совпадений. Назовите более точное имя.</string>
+    <string name="voice_unsupported">Радио исполнителя недоступно для этого источника.</string>
+    <string name="voice_playback_failed">Не удалось начать воспроизведение. Повторите попытку.</string>
 </resources>

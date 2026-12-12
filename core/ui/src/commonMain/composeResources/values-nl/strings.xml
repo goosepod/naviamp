@@ -2265,4 +2265,9 @@
     <string name="tv_paired_device">Gekoppeld Naviamp-apparaat</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">Maak verbinding met een muziekserver en probeer het opnieuw.</string>
+    <string name="voice_no_match">Geen overeenkomende muziek gevonden.</string>
+    <string name="voice_ambiguous">Meerdere resultaten gevonden. Zeg een specifiekere naam.</string>
+    <string name="voice_unsupported">Artiestenradio is niet beschikbaar voor deze bron.</string>
+    <string name="voice_playback_failed">Afspelen kon niet worden gestart. Probeer het opnieuw.</string>
 </resources>

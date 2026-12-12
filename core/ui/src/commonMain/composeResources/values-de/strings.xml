@@ -2263,4 +2263,9 @@
     <string name="crash_notice_unexpected">Naviamp wurde unerwartet beendet.</string>
     <string name="crash_notice_memory">Android hat Naviamp während der Nutzung beendet, vermutlich um Speicher freizugeben.</string>
     <string name="crash_notice_view_report">Bericht anzeigen</string>
+    <string name="voice_no_source">Verbinde dich mit einem Musikserver und versuche es erneut.</string>
+    <string name="voice_no_match">Keine passende Musik gefunden.</string>
+    <string name="voice_ambiguous">Mehrere Treffer gefunden. Nenne einen genaueren Namen.</string>
+    <string name="voice_unsupported">Künstlerradio ist für diese Quelle nicht verfügbar.</string>
+    <string name="voice_playback_failed">Wiedergabe konnte nicht gestartet werden. Versuche es erneut.</string>
 </resources>

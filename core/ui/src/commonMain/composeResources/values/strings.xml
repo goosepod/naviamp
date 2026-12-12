@@ -2293,4 +2293,9 @@
     <string name="crash_notice_unexpected">Naviamp closed unexpectedly.</string>
     <string name="crash_notice_memory">Android closed Naviamp while it was in use, likely to free memory.</string>
     <string name="crash_notice_view_report">View report</string>
+    <string name="voice_no_source">Connect to a music server and try again.</string>
+    <string name="voice_no_match">No matching music found.</string>
+    <string name="voice_ambiguous">Several matches found. Say a more specific name.</string>
+    <string name="voice_unsupported">Artist radio is unavailable for this source.</string>
+    <string name="voice_playback_failed">Could not start playback. Try again.</string>
 </resources>

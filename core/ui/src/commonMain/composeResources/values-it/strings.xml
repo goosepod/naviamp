@@ -2267,4 +2267,9 @@
     <string name="tv_paired_device">Dispositivo Naviamp associato</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">Connettiti a un server musicale e riprova.</string>
+    <string name="voice_no_match">Nessuna musica corrispondente trovata.</string>
+    <string name="voice_ambiguous">Trovate più corrispondenze. Pronuncia un nome più preciso.</string>
+    <string name="voice_unsupported">La radio artista non è disponibile per questa sorgente.</string>
+    <string name="voice_playback_failed">Impossibile avviare la riproduzione. Riprova.</string>
 </resources>

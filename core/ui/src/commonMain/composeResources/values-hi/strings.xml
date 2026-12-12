@@ -2265,4 +2265,9 @@
     <string name="tv_paired_device">पेयर किया गया Naviamp डिवाइस</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">संगीत सर्वर से कनेक्ट करें और फिर कोशिश करें।</string>
+    <string name="voice_no_match">मिलता-जुलता संगीत नहीं मिला।</string>
+    <string name="voice_ambiguous">कई परिणाम मिले। अधिक विशिष्ट नाम बोलें।</string>
+    <string name="voice_unsupported">इस स्रोत पर कलाकार रेडियो उपलब्ध नहीं है।</string>
+    <string name="voice_playback_failed">प्लेबैक शुरू नहीं हो सका। फिर कोशिश करें।</string>
 </resources>

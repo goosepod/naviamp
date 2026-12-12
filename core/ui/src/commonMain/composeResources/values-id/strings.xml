@@ -2249,4 +2249,9 @@
     <string name="tv_paired_device">Perangkat Naviamp yang dipasangkan</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">Hubungkan ke server musik lalu coba lagi.</string>
+    <string name="voice_no_match">Tidak ada musik yang cocok.</string>
+    <string name="voice_ambiguous">Ada beberapa hasil. Ucapkan nama yang lebih spesifik.</string>
+    <string name="voice_unsupported">Radio artis tidak tersedia untuk sumber ini.</string>
+    <string name="voice_playback_failed">Pemutaran tidak dapat dimulai. Coba lagi.</string>
 </resources>

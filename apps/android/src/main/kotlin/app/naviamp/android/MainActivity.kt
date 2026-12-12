@@ -46,8 +46,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A recreated activity still carries its launch intent; its Connect link was already used.
-        handleIntent(intent, acceptConnectLink = savedInstanceState == null)
+        // A recreated activity still carries its launch intent; its Connect link or voice request was already used.
+        handleIntent(intent, firstDelivery = savedInstanceState == null)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -126,14 +126,23 @@ class MainActivity : FragmentActivity() {
         handleIntent(intent)
     }
 
-    private fun handleIntent(intent: Intent?, acceptConnectLink: Boolean = true) {
+    private fun handleIntent(intent: Intent?, firstDelivery: Boolean = true) {
+        // A voice intent is delivered once: Android replays the launch intent on recreation and when
+        // the task is reopened from Recents. Core owns the request from here, beyond this Activity.
+        val replayed = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (firstDelivery && !replayed) {
+            androidVoicePlayRequest(intent)?.let { request ->
+                AndroidNaviampApplicationRuntime.get(applicationContext).core.startVoiceRequest(request)
+                return
+            }
+        }
         if (intent?.getBooleanExtra(IntentExtraOpenNowPlaying, false) == true) {
             openNowPlayingRequest += 1
         }
         // A naviamp://connect link is handed to shared Connect; it is never a settings document.
         val data = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "naviamp") {
-            if (acceptConnectLink) connectLinkRequest = data.toString()
+            if (firstDelivery) connectLinkRequest = data.toString()
             return
         }
         settingsDocumentUri(intent)?.let { settingsImportRequest = it.toString() }

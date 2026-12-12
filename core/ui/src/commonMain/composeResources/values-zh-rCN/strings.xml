@@ -2249,4 +2249,9 @@
     <string name="tv_paired_device">已配对的 Naviamp 设备</string>
     <string name="connect_target_default_name">Naviamp</string>
     <string name="tv_alphabetical_sort">A–Z</string>
+    <string name="voice_no_source">请连接音乐服务器后重试。</string>
+    <string name="voice_no_match">未找到匹配的音乐。</string>
+    <string name="voice_ambiguous">找到多个匹配项。请说出更具体的名称。</string>
+    <string name="voice_unsupported">此来源不支持艺人电台。</string>
+    <string name="voice_playback_failed">无法开始播放。请重试。</string>
 </resources>

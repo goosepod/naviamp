@@ -1,0 +1,34 @@
+package app.naviamp.ui
+
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.connect_remote_unavailable
+import app.naviamp.ui.generated.resources.offline_playlist_action_unavailable
+import app.naviamp.ui.generated.resources.voice_ambiguous
+import app.naviamp.ui.generated.resources.voice_no_match
+import app.naviamp.ui.generated.resources.voice_no_source
+import app.naviamp.ui.generated.resources.voice_playback_failed
+import app.naviamp.ui.generated.resources.voice_unsupported
+import org.jetbrains.compose.resources.StringResource
+
+/** Why a hands-free request played nothing. Each has one sentence a driver can act on. */
+enum class NaviampVoiceFailure {
+    NoSource, NoMatch, Ambiguous, Unsupported, PlaybackFailed,
+    /** The music source is connected but its catalog could not be read. */
+    CatalogUnavailable,
+    /** Playback is directed at another device that cannot be reached. */
+    RemoteUnavailable,
+}
+
+fun naviampVoiceMessageResource(failure: NaviampVoiceFailure): StringResource = when (failure) {
+    NaviampVoiceFailure.NoSource -> Res.string.voice_no_source
+    NaviampVoiceFailure.NoMatch -> Res.string.voice_no_match
+    NaviampVoiceFailure.Ambiguous -> Res.string.voice_ambiguous
+    NaviampVoiceFailure.Unsupported -> Res.string.voice_unsupported
+    NaviampVoiceFailure.PlaybackFailed -> Res.string.voice_playback_failed
+    NaviampVoiceFailure.CatalogUnavailable -> Res.string.offline_playlist_action_unavailable
+    NaviampVoiceFailure.RemoteUnavailable -> Res.string.connect_remote_unavailable
+}
+
+/** In the selected interface language, for media sessions and assistants outside any composition. */
+suspend fun naviampVoiceMessage(failure: NaviampVoiceFailure): String =
+    naviampString(naviampVoiceMessageResource(failure))
