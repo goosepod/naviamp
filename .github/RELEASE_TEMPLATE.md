@@ -65,10 +65,13 @@ Release-author guidance:
 - Link user-facing bullets to their GitHub issue and pull request. Link a specific commit only when
   that exact commit is materially useful; the pull request already provides the normal commit trail.
 - Use absolute GitHub URLs so links work outside the repository and in copied release notes.
-- Credit community contributors on each relevant change (for example, “Reported by @REPORTER;
-  fixed by @AUTHOR”), linking their public profiles and accurately identifying their roles.
-- Deduplicate contributors in Thanks and include non-code contributions. Verify first-time status
-  using prior release acknowledgments and repository history, including reports and testing.
+- Credit only community contributors who authored a change in this release (a merged pull request
+  or commit, including code, translation, and documentation). Do not credit bug reports, feature
+  requests, testing, or reports made outside GitHub.
+- Credit those contributors on each change they authored (for example, “Fixed by @AUTHOR”), linking
+  their public profiles and accurately identifying their roles.
+- Deduplicate contributors in Thanks. Verify first-time status using prior release acknowledgments
+  and the repository's pull request and commit history.
   First-time means a contributor's first release acknowledgment for contributing to Naviamp.
   Honor anonymous attribution requests. Remove Thanks if there are no community contributors.
 - Carry the same Thanks credits into the About-page release changelog and Discord/Discussion
