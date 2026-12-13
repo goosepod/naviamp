@@ -154,9 +154,12 @@ robust:
 With a single group transient there is no chain. The main window carries no group hint, so the hub
 is created after the main window joins a group led by a never-mapped window. If AWT rewrites the
 main window's hints, both move to a group led by a new window, a change KWin always observes, with
-the hub after the main window. AWT names the main window as the overlay's parent at every map, so
-the native code names the hub again after each show and on the main window's activation, state and
-move events. It writes a property only when its value differs. No rendering or animation path
+the hub after the main window. AWT names the main window as the overlay's parent again at every
+ICCCM state change, including the first map, which it requests asynchronously after `show`, so a
+write made once after show can be lost. A native keeper thread with its own libxcb connection
+watches each overlay's `WM_TRANSIENT_FOR` and `WM_STATE` and names the hub again on every change,
+without depending on a later resize or content update. It writes a property only when its value
+differs. No rendering or animation path
 changed.
 
 Verified in a Fedora 45 KDE Plasma 6.8.4 Wayland virtual machine (KWin with XWayland, 1280 x 800,
@@ -177,7 +180,11 @@ state was read from KWin scripting and `xprop`:
   of three runs each. With the hub, the probe also closed a middle overlay and added a new one.
   Earlier, without the hub, the real application lost one overlay in five such rounds even with
   every rejoin a real group change.
-
+- On minimize and restore, which re-create the overlays, a monitor saw AWT reset each new overlay's
+  parent to the main window at its map and the keeper restore the hub within milliseconds, in three
+  of three runs; every overlay ended as the hub's transient. With playback paused, Kate activated
+  over Naviamp right after the restore and nothing redrawn, KWin listed each new overlay as the
+  hub's transient in three of three rounds.
 A virtual machine is not representative for animation cost; the stacking change adds no work per
 frame. GNOME was checked by code path only: there the overlay is AWT's transient of the main window,
 as in v2.13.2.

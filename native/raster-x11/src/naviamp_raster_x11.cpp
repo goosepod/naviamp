@@ -6,6 +6,7 @@
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrender.h>
 #include <dlfcn.h>
+#include <poll.h>
 
 #include <algorithm>
 #include <atomic>
@@ -13,12 +14,14 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #include "naviamp_x11_geometry_timing.hpp"
 
@@ -583,6 +586,183 @@ void setTransientFor(Display* display, Window window, Window parent) {
         reinterpret_cast<const unsigned char*>(&value), 1);
 }
 
+// The top-level client AWT creates for a window: the highest ancestor-or-self carrying WM_CLASS.
+// It is found before the window manager has mapped it; window manager frames carry no WM_CLASS.
+Window toplevelClient(Display* display, Window window) {
+    Window client = 0;
+    for (Window current = window; current;) {
+        XClassHint hint{};
+        if (XGetClassHint(display, current, &hint)) {
+            client = current;
+            if (hint.res_name) XFree(hint.res_name);
+            if (hint.res_class) XFree(hint.res_class);
+        }
+        Window root = 0, parent = 0;
+        Window* children = nullptr;
+        unsigned int count = 0;
+        const Status found = XQueryTree(display, current, &root, &parent, &children, &count);
+        if (children) XFree(children);
+        if (!found || !parent || parent == root) break;
+        current = parent;
+    }
+    return client;
+}
+
+// libxcb has a stable C ABI and is loaded at runtime, like the Shape extension. Its connection
+// reports protocol errors as events, so a window destroyed under the watcher cannot reach AWT's
+// process-wide Xlib error handler from a thread the JVM does not know.
+struct XcbApi {
+    using Connect = void* (*)(const char*, int*);
+    using HasError = int (*)(void*);
+    using FileDescriptor = int (*)(void*);
+    using ChangeAttributes = unsigned int (*)(void*, uint32_t, uint32_t, const uint32_t*);
+    using ChangeProperty = unsigned int (*)(void*, uint8_t, uint32_t, uint32_t, uint32_t, uint8_t, uint32_t, const void*);
+    using GetProperty = unsigned int (*)(void*, uint8_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+    using GetPropertyReply = void* (*)(void*, unsigned int, void**);
+    using PropertyValue = void* (*)(const void*);
+    using PropertyLength = int (*)(const void*);
+    using Flush = int (*)(void*);
+    using PollForEvent = void* (*)(void*);
+
+    void* library = nullptr;
+    Connect connect = nullptr;
+    HasError hasError = nullptr;
+    FileDescriptor fileDescriptor = nullptr;
+    ChangeAttributes changeAttributes = nullptr;
+    ChangeProperty changeProperty = nullptr;
+    GetProperty getProperty = nullptr;
+    GetPropertyReply getPropertyReply = nullptr;
+    PropertyValue propertyValue = nullptr;
+    PropertyLength propertyLength = nullptr;
+    Flush flush = nullptr;
+    PollForEvent pollForEvent = nullptr;
+
+    XcbApi() {
+        library = dlopen("libxcb.so.1", RTLD_LAZY | RTLD_LOCAL);
+        if (!library) return;
+        connect = reinterpret_cast<Connect>(dlsym(library, "xcb_connect"));
+        hasError = reinterpret_cast<HasError>(dlsym(library, "xcb_connection_has_error"));
+        fileDescriptor = reinterpret_cast<FileDescriptor>(dlsym(library, "xcb_get_file_descriptor"));
+        changeAttributes = reinterpret_cast<ChangeAttributes>(dlsym(library, "xcb_change_window_attributes"));
+        changeProperty = reinterpret_cast<ChangeProperty>(dlsym(library, "xcb_change_property"));
+        getProperty = reinterpret_cast<GetProperty>(dlsym(library, "xcb_get_property"));
+        getPropertyReply = reinterpret_cast<GetPropertyReply>(dlsym(library, "xcb_get_property_reply"));
+        propertyValue = reinterpret_cast<PropertyValue>(dlsym(library, "xcb_get_property_value"));
+        propertyLength = reinterpret_cast<PropertyLength>(dlsym(library, "xcb_get_property_value_length"));
+        flush = reinterpret_cast<Flush>(dlsym(library, "xcb_flush"));
+        pollForEvent = reinterpret_cast<PollForEvent>(dlsym(library, "xcb_poll_for_event"));
+    }
+
+    bool available() const {
+        return connect && hasError && fileDescriptor && changeAttributes && changeProperty && getProperty &&
+            getPropertyReply && propertyValue && propertyLength && flush && pollForEvent;
+    }
+};
+
+// AWT names a window's Java owner as its WM_TRANSIENT_FOR again at every ICCCM state change
+// (XWindowPeer.stateChanged), including the first map, which it requests asynchronously. A
+// write made once after show can therefore be lost. The keeper watches each overlay client on
+// its own connection and names the hub again whenever WM_TRANSIENT_FOR or WM_STATE changes.
+class TransientKeeper {
+public:
+    static TransientKeeper& instance() {
+        static auto* keeper = new TransientKeeper(); // Lives until exit; its thread never joins.
+        return *keeper;
+    }
+
+    // Returns false when the keeper cannot run; the caller then writes the property itself.
+    bool keep(Display* display, Window window, Window parent) {
+        if (!start(display)) return false;
+        {
+            std::lock_guard lock(mutex);
+            auto& kept = parents[static_cast<uint32_t>(window)];
+            if (kept == static_cast<uint32_t>(parent)) return true; // Already watched.
+            kept = static_cast<uint32_t>(parent);
+        }
+        const uint32_t mask = EventMaskStructureNotify | EventMaskPropertyChange;
+        xcb.changeAttributes(connection, static_cast<uint32_t>(window), WindowAttributeEventMask, &mask);
+        assertParent(static_cast<uint32_t>(window), static_cast<uint32_t>(parent));
+        xcb.flush(connection);
+        return true;
+    }
+
+private:
+    static constexpr uint32_t WindowAttributeEventMask = 1u << 11;
+    static constexpr uint32_t EventMaskStructureNotify = 1u << 17;
+    static constexpr uint32_t EventMaskPropertyChange = 1u << 22;
+    static constexpr uint8_t DestroyNotifyEvent = 17;
+    static constexpr uint8_t PropertyNotifyEvent = 28;
+
+    XcbApi xcb;
+    std::mutex startMutex;
+    bool started = false;
+    void* connection = nullptr;
+    uint32_t stateAtom = 0;
+    std::mutex mutex;
+    std::unordered_map<uint32_t, uint32_t> parents;
+
+    bool start(Display* display) {
+        std::lock_guard lock(startMutex);
+        if (started) return connection != nullptr;
+        started = true;
+        if (!xcb.available()) return false;
+        stateAtom = static_cast<uint32_t>(XInternAtom(display, "WM_STATE", False));
+        int screen = 0;
+        void* next = xcb.connect(DisplayString(display), &screen);
+        if (!next || xcb.hasError(next)) return false;
+        connection = next;
+        std::thread([this] { run(); }).detach();
+        return true;
+    }
+
+    void assertParent(uint32_t window, uint32_t parent) {
+        const unsigned int cookie = xcb.getProperty(connection, 0, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, 0, 1);
+        void* error = nullptr;
+        void* reply = xcb.getPropertyReply(connection, cookie, &error);
+        if (error) std::free(error);
+        if (!reply) return; // The window is gone.
+        uint32_t current = 0;
+        if (xcb.propertyLength(reply) >= 4) std::memcpy(&current, xcb.propertyValue(reply), sizeof(current));
+        std::free(reply);
+        if (current == parent) return;
+        xcb.changeProperty(connection, 0, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, 1, &parent);
+    }
+
+    void run() {
+        pollfd descriptor{xcb.fileDescriptor(connection), POLLIN, 0};
+        while (!xcb.hasError(connection)) {
+            bool changed = false;
+            while (auto* event = static_cast<uint8_t*>(xcb.pollForEvent(connection))) {
+                const uint8_t type = event[0] & 0x7f;
+                uint32_t window = 0;
+                if (type == PropertyNotifyEvent || type == DestroyNotifyEvent) {
+                    std::memcpy(&window, event + (type == PropertyNotifyEvent ? 4 : 8), sizeof(window));
+                }
+                if (type == DestroyNotifyEvent) {
+                    std::lock_guard lock(mutex);
+                    parents.erase(window);
+                } else if (type == PropertyNotifyEvent) {
+                    uint32_t atom = 0;
+                    std::memcpy(&atom, event + 8, sizeof(atom));
+                    uint32_t parent = 0;
+                    if (atom == XA_WM_TRANSIENT_FOR || atom == stateAtom) {
+                        std::lock_guard lock(mutex);
+                        const auto found = parents.find(window);
+                        if (found != parents.end()) parent = found->second;
+                    }
+                    if (parent) {
+                        assertParent(window, parent);
+                        changed = true;
+                    }
+                }
+                std::free(event);
+            }
+            if (changed) xcb.flush(connection);
+            poll(&descriptor, 1, -1);
+        }
+    }
+};
+
 // Plasma's task manager activates a task's transient instead of the task itself, and the
 // window manager will not activate an input-less overlay, so an overlay that is a transient
 // of the owner blocks taskbar activation. A transient for the owner's window group names no
@@ -665,12 +845,13 @@ Window ensureHub(X11RasterRegion& region, Window owner) {
 }
 
 void restackGrouped(X11RasterRegion& region, Window ownerDrawable) {
-    const Window overlay = managedClient(region.display, region.parent);
+    // The overlay may not be mapped yet: AWT requests the map asynchronously.
+    const Window overlay = toplevelClient(region.display, region.parent);
     const Window owner = managedClient(region.display, ownerDrawable);
     if (!overlay || !owner || overlay == owner) return;
     const Window hub = ensureHub(region, owner);
-    // AWT names the owner again whenever it maps the overlay.
-    if (hub) setTransientFor(region.display, overlay, hub);
+    if (!hub) return;
+    if (!TransientKeeper::instance().keep(region.display, overlay, hub)) setTransientFor(region.display, overlay, hub);
 }
 
 // Attachment modes Core selects; they match LinuxRasterAttachment.ordinal.
