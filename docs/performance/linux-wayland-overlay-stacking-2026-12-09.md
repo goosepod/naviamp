@@ -182,10 +182,19 @@ A virtual machine is not representative for animation cost; the stacking change 
 frame. GNOME was checked by code path only: there the overlay is AWT's transient of the main window,
 as in v2.13.2.
 
+Plain X11 was checked in an Xubuntu 26.04 XFCE virtual machine (1280 x 800) on v2.13.2 with the
+same two libraries replaced. The overlays stay override-redirect windows restacked directly, and no
+hub is created. They animate, stay above Naviamp and below a terminal activated over it, follow a
+window move, and hide on minimize and return on restore. Moving Naviamp to another workspace while
+the current one stays shown leaves the overlays on the current workspace; stock v2.13.2 does the
+same, so this predates #836: the window manager does not move override-redirect windows between
+workspaces.
+
 ## Open
 
 - A packaged release build should repeat the visual checks before release.
 - Repeat the KDE Plasma checks and the four animation states on the physical Plasma session with
   the #836 change.
-- Repeat a workspace move with the overlays shown on GNOME Wayland, and the visual checks on a
-  plain X11 session, with the #836 change.
+- Repeat a workspace move with the overlays shown on GNOME Wayland with the #836 change.
+- On plain X11, the overlays stay on the old workspace when Naviamp moves to another one (predates
+  #836).
