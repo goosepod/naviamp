@@ -198,11 +198,45 @@ the current one stays shown leaves the overlays on the current workspace; stock 
 same, so this predates #836: the window manager does not move override-redirect windows between
 workspaces.
 
+### v2.13.3 compared with the #836 change
+
+No physical Plasma machine was available, so cost was compared between builds instead of against
+a budget, in the same Fedora 45 Plasma 6.8.4 virtual machine (1280 x 800, virtio-gpu). Stock
+v2.13.3 from the release RPM (SHA-256 checked) was compared with the same tree where only the UI
+library and the native raster library were replaced by v2.13.3 plus this change. Naviamp was the
+active window at 1200 x 738, with no other application open. Runs alternated stock and fix, six of
+each; each sample is 60 seconds. CPU is percent of one core from `/proc`; frames are X11 Damage
+notifications counted on the main window and on the three overlays. Two playing samples, one of
+each build, fell on a track change, which repaints the main window (about 11-13% CPU, 2 main-window
+frames per second) and were excluded.
+
+| State | Measure | v2.13.3 (mean, range) | #836 change (mean, range) |
+| --- | --- | --- | --- |
+| Playing | Naviamp CPU | 2.5% (2.3-2.7) | 2.5% (2.3-2.8) |
+| Playing | KWin CPU | 0.4% (0.3-0.4) | 0.4% (0.3-0.5) |
+| Playing | Xwayland CPU | 0.0% | 0.0% |
+| Playing | Main-window frames | 0.1/s | 0.1/s |
+| Playing | Overlay frames, all three | 1.6/s (1.6-1.7) | 1.6/s (1.5-1.6) |
+| Paused | Naviamp CPU | 0.2% (0.1-0.3) | 0.1% (0.1-0.2) |
+| Paused | KWin and Xwayland CPU | 0.0% | 0.0% |
+| Paused | Overlay frames, all three | 0.1/s | 0.1/s |
+| Five minimize and restore cycles | Naviamp CPU time | 5.35 s (4.74-6.29) | 5.21 s (4.61-5.80) |
+| Five minimize and restore cycles | KWin CPU time | 3.53 s (3.38-3.77) | 3.57 s (3.51-3.67) |
+| Five minimize and restore cycles | Xwayland CPU time | 0.16 s (0.15-0.18) | 0.20 s (0.19-0.21) |
+| Playing | Resident memory | 597 MB (567-636) | 624 MB (595-656) |
+
+Steady playing and paused cost is unchanged, the main window is not repainted by the overlays in
+either build, and every overlay survived every cycle in both. The minimize and restore cycles, which
+re-create the overlays, cost the same in Naviamp and KWin; Xwayland spends about 0.04 s more over
+five cycles, consistent with the extra property writes. Resident memory varies by about 70 MB
+between runs of the same build; the change averaged 27 MB higher, within that spread, and was higher
+in four of six pairs, so a small difference cannot be ruled out at this noise level. The keeper adds
+one thread and one X connection.
+
 ## Open
 
 - A packaged release build should repeat the visual checks before release.
-- Repeat the KDE Plasma checks and the four animation states on the physical Plasma session with
-  the #836 change.
+- A physical Plasma session was not available; repeat the build comparison there when one is.
 - Repeat a workspace move with the overlays shown on GNOME Wayland with the #836 change.
 - On plain X11, the overlays stay on the old workspace when Naviamp moves to another one (predates
   #836).
