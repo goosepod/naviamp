@@ -6,7 +6,6 @@
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrender.h>
 #include <dlfcn.h>
-#include <poll.h>
 
 #include <algorithm>
 #include <atomic>
@@ -614,7 +613,6 @@ Window toplevelClient(Display* display, Window window) {
 struct XcbApi {
     using Connect = void* (*)(const char*, int*);
     using HasError = int (*)(void*);
-    using FileDescriptor = int (*)(void*);
     using ChangeAttributes = unsigned int (*)(void*, uint32_t, uint32_t, const uint32_t*);
     using ChangeProperty = unsigned int (*)(void*, uint8_t, uint32_t, uint32_t, uint32_t, uint8_t, uint32_t, const void*);
     using GetProperty = unsigned int (*)(void*, uint8_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
@@ -622,12 +620,11 @@ struct XcbApi {
     using PropertyValue = void* (*)(const void*);
     using PropertyLength = int (*)(const void*);
     using Flush = int (*)(void*);
-    using PollForEvent = void* (*)(void*);
+    using WaitForEvent = void* (*)(void*);
 
     void* library = nullptr;
     Connect connect = nullptr;
     HasError hasError = nullptr;
-    FileDescriptor fileDescriptor = nullptr;
     ChangeAttributes changeAttributes = nullptr;
     ChangeProperty changeProperty = nullptr;
     GetProperty getProperty = nullptr;
@@ -635,14 +632,13 @@ struct XcbApi {
     PropertyValue propertyValue = nullptr;
     PropertyLength propertyLength = nullptr;
     Flush flush = nullptr;
-    PollForEvent pollForEvent = nullptr;
+    WaitForEvent waitForEvent = nullptr;
 
     XcbApi() {
         library = dlopen("libxcb.so.1", RTLD_LAZY | RTLD_LOCAL);
         if (!library) return;
         connect = reinterpret_cast<Connect>(dlsym(library, "xcb_connect"));
         hasError = reinterpret_cast<HasError>(dlsym(library, "xcb_connection_has_error"));
-        fileDescriptor = reinterpret_cast<FileDescriptor>(dlsym(library, "xcb_get_file_descriptor"));
         changeAttributes = reinterpret_cast<ChangeAttributes>(dlsym(library, "xcb_change_window_attributes"));
         changeProperty = reinterpret_cast<ChangeProperty>(dlsym(library, "xcb_change_property"));
         getProperty = reinterpret_cast<GetProperty>(dlsym(library, "xcb_get_property"));
@@ -650,12 +646,12 @@ struct XcbApi {
         propertyValue = reinterpret_cast<PropertyValue>(dlsym(library, "xcb_get_property_value"));
         propertyLength = reinterpret_cast<PropertyLength>(dlsym(library, "xcb_get_property_value_length"));
         flush = reinterpret_cast<Flush>(dlsym(library, "xcb_flush"));
-        pollForEvent = reinterpret_cast<PollForEvent>(dlsym(library, "xcb_poll_for_event"));
+        waitForEvent = reinterpret_cast<WaitForEvent>(dlsym(library, "xcb_wait_for_event"));
     }
 
     bool available() const {
-        return connect && hasError && fileDescriptor && changeAttributes && changeProperty && getProperty &&
-            getPropertyReply && propertyValue && propertyLength && flush && pollForEvent;
+        return connect && hasError && changeAttributes && changeProperty && getProperty &&
+            getPropertyReply && propertyValue && propertyLength && flush && waitForEvent;
     }
 };
 
@@ -728,37 +724,34 @@ private:
         xcb.changeProperty(connection, 0, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, 1, &parent);
     }
 
+    // keep() reads a reply on this connection from another thread, which can move an overlay's
+    // notification into libxcb's queue while the socket stays idle. xcb_wait_for_event waits on that
+    // queue, not the socket, so a queued rewrite is never left unanswered.
     void run() {
-        pollfd descriptor{xcb.fileDescriptor(connection), POLLIN, 0};
-        while (!xcb.hasError(connection)) {
-            bool changed = false;
-            while (auto* event = static_cast<uint8_t*>(xcb.pollForEvent(connection))) {
-                const uint8_t type = event[0] & 0x7f;
-                uint32_t window = 0;
-                if (type == PropertyNotifyEvent || type == DestroyNotifyEvent) {
-                    std::memcpy(&window, event + (type == PropertyNotifyEvent ? 4 : 8), sizeof(window));
-                }
-                if (type == DestroyNotifyEvent) {
-                    std::lock_guard lock(mutex);
-                    parents.erase(window);
-                } else if (type == PropertyNotifyEvent) {
-                    uint32_t atom = 0;
-                    std::memcpy(&atom, event + 8, sizeof(atom));
-                    uint32_t parent = 0;
-                    if (atom == XA_WM_TRANSIENT_FOR || atom == stateAtom) {
-                        std::lock_guard lock(mutex);
-                        const auto found = parents.find(window);
-                        if (found != parents.end()) parent = found->second;
-                    }
-                    if (parent) {
-                        assertParent(window, parent);
-                        changed = true;
-                    }
-                }
-                std::free(event);
+        while (auto* event = static_cast<uint8_t*>(xcb.waitForEvent(connection))) {
+            const uint8_t type = event[0] & 0x7f;
+            uint32_t window = 0;
+            if (type == PropertyNotifyEvent || type == DestroyNotifyEvent) {
+                std::memcpy(&window, event + (type == PropertyNotifyEvent ? 4 : 8), sizeof(window));
             }
-            if (changed) xcb.flush(connection);
-            poll(&descriptor, 1, -1);
+            uint32_t parent = 0;
+            if (type == DestroyNotifyEvent) {
+                std::lock_guard lock(mutex);
+                parents.erase(window);
+            } else if (type == PropertyNotifyEvent) {
+                uint32_t atom = 0;
+                std::memcpy(&atom, event + 8, sizeof(atom));
+                if (atom == XA_WM_TRANSIENT_FOR || atom == stateAtom) {
+                    std::lock_guard lock(mutex);
+                    const auto found = parents.find(window);
+                    if (found != parents.end()) parent = found->second;
+                }
+            }
+            std::free(event);
+            if (parent) {
+                assertParent(window, parent);
+                xcb.flush(connection);
+            }
         }
     }
 };
