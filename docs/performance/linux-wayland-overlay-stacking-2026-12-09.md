@@ -16,8 +16,10 @@ Shared desktop policy (`naviampDesktopRasterBackend`) detects a Wayland session 
 
 On Wayland sessions the Linux presenter maps the overlay as an undecorated, window-manager-managed
 utility window, without focus and skipped from the taskbar; it keeps the native empty input shape.
-It is a transient of the main window's window group; see the KDE taskbar section (#836). The compositor then stacks it with its owner. Plain
-X11 sessions keep the override-redirect overlay and explicit restacking.
+AWT marks it transient for the main window, and the compositor then stacks it with its owner. On
+KDE Plasma it is a transient of a hidden hub in the main window's window group instead; see the
+KDE taskbar section (#836). Plain X11 sessions keep the override-redirect overlay and explicit
+restacking.
 
 When native presentation is unavailable, the shared in-window fallback now repaints only when a
 reveal edge reaches the next whole pixel, matching the native Linux overlay's rounding, instead of
@@ -130,22 +132,32 @@ once another window covered Naviamp; Alt-Tab still worked. Plasma's task manager
 than the window itself, and KWin does not activate a window that takes no input. The check list
 above had no taskbar case with an overlapping window.
 
-The managed overlay is now a transient of the main window's window group (NETWM 7.3) rather than of
-the main window. KWin exports only a direct transient's parent to the task manager, so the taskbar
-activates Naviamp itself, while KWin still keeps a group transient on its group's desktops and
-above the group's earlier members. Three details are required, all in the native restack:
+KWin exports only a direct transient's parent to the task manager, so on KDE Plasma the main window
+must have no direct transient. Shared policy selects this attachment only when
+`XDG_CURRENT_DESKTOP` names KDE: Mutter moves only direct transients between workspaces, so other
+Wayland desktops keep the overlay as AWT's transient of the main window, unchanged from v2.13.2.
 
-- The main window carries no group hint, so the overlays, whose group AWT names as the main
-  window, sat in a group of their own. The main window is given itself as its group.
-- KWin does not keep non-modal dialog group transients above the main window, and AWT types the
-  overlay as a dialog. The overlay is typed as a utility window.
-- KWin attaches a group transient to the group's earlier overlays rather than to the main window as
-  well, and drops that attachment when the earlier overlay closes. When an overlay closes, or the
-  main window's group had to be restored, each remaining overlay leaves and rejoins the group.
+On Plasma the native restack keeps one transparent, input-less, undecorated 1 x 1 hub window per
+main window, a utility-type transient of the main window's window group (NETWM 7.3), and makes each
+overlay a direct transient of the hub. KWin keeps the hub above the main window and on its desktops,
+and carries the overlays with the hub. Making the overlays group transients themselves is not
+robust:
 
-AWT names the main window as the transient parent at every map, so the native code restores the
-group transient after each show and on the main window's activation, state and move events. It
-writes a property only when its value differs. No rendering or animation path changed.
+- KWin attaches each group transient to the group's earlier group transients rather than to the main
+  window, and drops those attachments when one of them closes. An overlay that closes leaves the
+  later ones detached.
+- KWin reads `WM_HINTS` when it handles each change notification, so leaving the group and
+  rejoining it at once can reach KWin as no change at all.
+- Even with every rejoin a real change, repeated overlay re-creation left one overlay outside KWin's
+  chain in the real application: it stayed behind on the old desktop.
+
+With a single group transient there is no chain. The main window carries no group hint, so the hub
+is created after the main window joins a group led by a never-mapped window. If AWT rewrites the
+main window's hints, both move to a group led by a new window, a change KWin always observes, with
+the hub after the main window. AWT names the main window as the overlay's parent at every map, so
+the native code names the hub again after each show and on the main window's activation, state and
+move events. It writes a property only when its value differs. No rendering or animation path
+changed.
 
 Verified in a Fedora 45 KDE Plasma 6.8.4 Wayland virtual machine (KWin with XWayland, 1280 x 800,
 virtio-gpu) on v2.13.2 with only the shared UI library and the native library replaced. Window
@@ -153,17 +165,27 @@ state was read from KWin scripting and `xprop`:
 
 - With Kate covering Naviamp, the taskbar entry raises Naviamp, a second click minimizes it and a
   third restores it with the overlays shown (owner's clicks). Stock v2.13.2 reproduced the bug.
-- Stacking stays Kate < Naviamp < overlays after activating Naviamp, and Naviamp < overlays < Kate
-  after activating Kate, so #802 stays fixed.
-- The overlays follow Naviamp to another desktop, to all desktops and back; hide on minimize and
-  return on restore; and stay above Naviamp through repeated window moves and track changes that
-  re-create overlay windows.
+- Stacking stays Kate < Naviamp < hub < overlays after activating Naviamp, and Naviamp < hub <
+  overlays < Kate after activating Kate, so #802 stays fixed.
+- Six rounds of pause, track change and five window resizes, which close and re-create the
+  overlays, each followed by moving Naviamp to another desktop: every overlay followed every time.
+  The overlays also follow Naviamp to all desktops and back, hide on minimize and return on restore.
+  The hub is not visible.
+- An X11 probe reproduced the review case with three overlays: after the first closes, moving the
+  main window to another desktop left the survivors behind with group-transient overlays, whether
+  they rejoined by leaving and returning or not at all, and carried them along with the hub, in three
+  of three runs each. With the hub, the probe also closed a middle overlay and added a new one.
+  Earlier, without the hub, the real application lost one overlay in five such rounds even with
+  every rejoin a real group change.
 
 A virtual machine is not representative for animation cost; the stacking change adds no work per
-frame.
+frame. GNOME was checked by code path only: there the overlay is AWT's transient of the main window,
+as in v2.13.2.
 
 ## Open
 
 - A packaged release build should repeat the visual checks before release.
 - Repeat the KDE Plasma checks and the four animation states on the physical Plasma session with
   the #836 change.
+- Repeat a workspace move with the overlays shown on GNOME Wayland, and the visual checks on a
+  plain X11 session, with the #836 change.

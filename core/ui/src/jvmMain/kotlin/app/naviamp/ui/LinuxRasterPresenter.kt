@@ -19,23 +19,20 @@ import org.jetbrains.skia.ImageInfo
 /** JAWT/X11 child-window attachment, cached pixel upload, and native surface lifetime only. */
 internal class LinuxRasterPresenter(
     private val window: Window,
-    /** Let the window manager stack the overlay with [window] instead of above everything. */
-    private val managed: Boolean = false,
+    /** How the overlay stays with [window]; see [LinuxRasterAttachment]. */
+    private val attachment: LinuxRasterAttachment = LinuxRasterAttachment.OverrideRedirect,
 ) : NaviampRasterPresenter {
     // AWT-owned top-level windows cannot guarantee stacking below every owned popup.
     // The shared raster environment already handles that presentation fallback.
 
     private val regions = mutableSetOf<LinuxRasterRegion>()
-    // A managed overlay that goes detaches the siblings the window manager attached to it.
-    override fun create(): NaviampRasterRegion = LinuxRasterRegion(
-        window, managed, released = { if (managed) reposition() }, removed = { regions.remove(it) },
-    ).also(regions::add)
+    override fun create(): NaviampRasterRegion =
+        LinuxRasterRegion(window, attachment) { regions.remove(it) }.also(regions::add)
     fun reposition() = regions.toList().forEach(LinuxRasterRegion::reposition)
 
     private class LinuxRasterRegion(
         private val window: Window,
-        private val managed: Boolean,
-        private val released: () -> Unit,
+        private val attachment: LinuxRasterAttachment,
         private val removed: (LinuxRasterRegion) -> Unit,
     ) : NaviampRasterRegion {
         // X11 copies child pixels into their parent without blending. Preserve their alpha in
@@ -61,10 +58,10 @@ internal class LinuxRasterPresenter(
                     // region. The adapter-owned client keeps the native empty input shape.
                     // Wayland compositors stack override-redirect windows above every
                     // application, so there AWT maps an undecorated utility window instead:
-                    // a window the window manager keeps with its owner. The native restack
-                    // makes it a transient of the owner's window group, not of the owner, so
-                    // the taskbar does not activate it in the owner's place.
-                    type = if (managed) Window.Type.UTILITY else Window.Type.POPUP
+                    // a transient that the window manager keeps with its owner. On Plasma the
+                    // native restack makes it a transient of a hub in the owner's window group.
+                    type = if (attachment == LinuxRasterAttachment.OverrideRedirect) Window.Type.POPUP
+                    else Window.Type.UTILITY
                     focusableWindowState = false
                     // This can fail on unsupported X11 visuals; let the shared owner fall back.
                     background = Color(0, 0, 0, 0)
@@ -112,7 +109,9 @@ internal class LinuxRasterPresenter(
                 // need another show nor change stacking; reposition() has already restacked it.
                 if (!surface.isVisible) {
                     surface.isVisible = true
-                    LinuxRasterNative.restack(handle, window, managed)
+                    if (attachment != LinuxRasterAttachment.Transient) {
+                        LinuxRasterNative.restack(handle, window, attachment.ordinal)
+                    }
                 }
                 cachedImages = images
                 currentLayers = layers
@@ -139,9 +138,11 @@ internal class LinuxRasterPresenter(
                 origin.x + (clip.left / scale).toInt(), origin.y + (clip.top / scale).toInt(),
                 (clip.width / scale).toInt().coerceAtLeast(1), (clip.height / scale).toInt().coerceAtLeast(1),
             )
-            // Owner activation, state and move events arrive here, after AWT may have
-            // rewritten the window hints that keep the overlay with its owner.
-            if (handle != 0L) LinuxRasterNative.restack(handle, window, managed)
+            // The window manager keeps a managed transient above its owner. Owner events arrive
+            // here after AWT may have rewritten the hints that keep a hub transient with it.
+            if (handle != 0L && attachment != LinuxRasterAttachment.Transient) {
+                LinuxRasterNative.restack(handle, window, attachment.ordinal)
+            }
         }
 
         override fun close() {
@@ -151,7 +152,6 @@ internal class LinuxRasterPresenter(
         }
 
         private fun release() {
-            val shown = overlay != null
             if (handle != 0L) LinuxRasterNative.close(handle)
             handle = 0L
             overlay?.dispose()
@@ -159,7 +159,6 @@ internal class LinuxRasterPresenter(
             cachedImages = emptyList()
             currentLayers = emptyList()
             sceneClock = NaviampRasterSceneClock()
-            if (shown) released()
         }
     }
 
@@ -178,6 +177,19 @@ internal class LinuxRasterPresenter(
         fun libraryAvailable(): Boolean = loadResult.isSuccess
         fun libraryLoadFailureMessage(): String? = loadResult.exceptionOrNull()?.message
     }
+}
+
+/** X11 window relationships for an overlay; the ordinal is the native attachment mode. */
+internal enum class LinuxRasterAttachment {
+    /** An unmanaged window restacked directly above its owner. */
+    OverrideRedirect,
+    /** A window-manager-managed transient whose parent AWT names. */
+    Transient,
+    /**
+     * A window-manager-managed transient of a hidden hub that is a transient of its owner's
+     * window group, so that the owner has no transient of its own.
+     */
+    GroupHub,
 }
 
 private data class LinuxRasterPixels(val width: Int, val height: Int, val bytes: ByteArray)
@@ -211,7 +223,8 @@ private object LinuxRasterNative {
         repeats: BooleanArray,
         restart: Boolean,
     )
-    external fun restack(handle: Long, owner: Component, managed: Boolean)
+    /** [attachment] is a [LinuxRasterAttachment] ordinal. */
+    external fun restack(handle: Long, owner: Component, attachment: Int)
     external fun close(handle: Long)
 }
 

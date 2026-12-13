@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -116,7 +117,6 @@ struct X11RasterRegion {
     std::condition_variable changed;
     bool stopping = false;
     unsigned long long revision = 0;
-    unsigned long long groupGeneration = 0;
     bool diagnostics = [] {
         const char* value = std::getenv("NAVIAMP_RASTER_DIAGNOSTICS");
         return value && std::strcmp(value, "true") == 0;
@@ -566,60 +566,124 @@ void setWindowGroup(Display* display, Window window, Window group) {
     if (hints) XFree(hints);
 }
 
-// Raised when an owner's group had to be restored or an overlay left it. The window manager
-// attaches a group transient to an earlier overlay rather than to the owner as well, and drops
-// that attachment when the earlier overlay goes, so each remaining overlay must then rejoin.
-std::atomic<unsigned long long> groupGeneration{1};
+void setAtoms(Display* display, Window window, const char* property, std::initializer_list<const char*> names) {
+    std::vector<unsigned long> values;
+    for (const char* name : names) values.push_back(XInternAtom(display, name, False));
+    XChangeProperty(display, window, XInternAtom(display, property, False), XA_ATOM, 32, PropModeReplace,
+        reinterpret_cast<const unsigned char*>(values.data()), static_cast<int>(values.size()));
+}
+
+void setTransientFor(Display* display, Window window, Window parent) {
+    std::vector<unsigned long> values;
+    if (readLongs(display, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, values) && values.size() == 1 && values[0] == parent) {
+        return;
+    }
+    const unsigned long value = parent;
+    XChangeProperty(display, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, PropModeReplace,
+        reinterpret_cast<const unsigned char*>(&value), 1);
+}
 
 // Plasma's task manager activates a task's transient instead of the task itself, and the
-// window manager will not activate this input-less overlay, so a transient of the owner
-// blocks taskbar activation. AWT names the owner at every map. Make the overlay a utility
-// transient for its owner's window group instead (NETWM 7.3): the window manager keeps a
-// group transient above, and on the desktops of, the group's earlier members without
-// naming a parent. It does not keep non-modal dialogs of the group above, hence the type,
-// and it attaches only to members that joined the group before the overlay.
-void restackManaged(Display* display, Window overlayDrawable, Window ownerDrawable,
-    unsigned long long& attachedGeneration) {
-    const Window overlay = managedClient(display, overlayDrawable);
-    const Window owner = managedClient(display, ownerDrawable);
-    if (!overlay || !owner || overlay == owner) return;
-    Window group = windowGroup(display, owner);
-    if (!group) {
-        group = owner;
-        setWindowGroup(display, owner, group);
-        ++groupGeneration;
-    }
-    std::vector<unsigned long> values;
-    const Atom typeAtom = XInternAtom(display, "_NET_WM_WINDOW_TYPE", False);
-    const Atom utility = XInternAtom(display, "_NET_WM_WINDOW_TYPE_UTILITY", False);
-    if (!readLongs(display, overlay, typeAtom, XA_ATOM, values) || values.size() != 1 || values[0] != utility) {
-        const unsigned long value = utility;
-        XChangeProperty(display, overlay, typeAtom, XA_ATOM, 32, PropModeReplace,
-            reinterpret_cast<const unsigned char*>(&value), 1);
-    }
+// window manager will not activate an input-less overlay, so an overlay that is a transient
+// of the owner blocks taskbar activation. A transient for the owner's window group names no
+// parent (NETWM 7.3), but the window manager attaches each group transient to the group's
+// earlier group transients rather than to the owner, a chain that it does not repair when
+// one of them goes. So one transparent, input-less hub per owner is the only group transient:
+// a utility window, which the window manager keeps above its group, unlike a non-modal
+// dialog. The overlays are ordinary transients of the hub, which carries them with the owner
+// across desktops, minimizing and stacking.
+struct GroupHub {
+    Display* display = nullptr;
+    Window owner = 0;
+    Window hub = 0;
+    Window leader = 0;
+    Colormap colormap = 0;
+};
+GroupHub groupHub;
+
+Window ensureHub(X11RasterRegion& region, Window owner) {
+    Display* display = region.display;
     const Window root = DefaultRootWindow(display);
-    if (!readLongs(display, overlay, XA_WM_TRANSIENT_FOR, XA_WINDOW, values) ||
-        values.size() != 1 || values[0] != root) {
-        const unsigned long value = root;
-        XChangeProperty(display, overlay, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, PropModeReplace,
-            reinterpret_cast<const unsigned char*>(&value), 1);
+    if (groupHub.display == display && groupHub.owner != owner) {
+        if (groupHub.hub) XDestroyWindow(display, groupHub.hub);
+        if (groupHub.leader) XDestroyWindow(display, groupHub.leader);
+        if (groupHub.colormap) XFreeColormap(display, groupHub.colormap);
+        groupHub = GroupHub{};
     }
-    const unsigned long long generation = groupGeneration;
-    if (attachedGeneration != generation) {
-        // Leaving and rejoining puts the overlay after the owner in the group.
-        setWindowGroup(display, overlay, overlay);
-        setWindowGroup(display, overlay, group);
-        attachedGeneration = generation;
-    } else if (windowGroup(display, overlay) != group) {
-        setWindowGroup(display, overlay, group);
+    if (groupHub.display != display) groupHub = GroupHub{display, owner};
+    // The window manager reads WM_HINTS when it handles each change notification, so a value
+    // that is changed and then restored can reach it as no change at all. The owner joins a
+    // group led by a new, never-mapped window whenever its hints lost it, and the hub follows,
+    // so the hub always joins after the owner: group transients attach to earlier members.
+    if (!groupHub.leader || windowGroup(display, owner) != groupHub.leader) {
+        XSetWindowAttributes attributes{};
+        attributes.override_redirect = True;
+        const Window leader = XCreateWindow(display, root, -1, -1, 1, 1, 0, 0, InputOnly, CopyFromParent,
+            CWOverrideRedirect, &attributes);
+        if (!leader) return 0;
+        setWindowGroup(display, owner, leader);
+        if (groupHub.hub) setWindowGroup(display, groupHub.hub, leader);
+        if (groupHub.leader) XDestroyWindow(display, groupHub.leader);
+        groupHub.leader = leader;
     }
+    if (!groupHub.hub) {
+        groupHub.colormap = XCreateColormap(display, root, region.visual, AllocNone);
+        XSetWindowAttributes attributes{};
+        attributes.colormap = groupHub.colormap;
+        attributes.background_pixel = 0;
+        attributes.border_pixel = 0;
+        const Window hub = XCreateWindow(display, root, 0, 0, 1, 1, 0, region.depth, InputOutput, region.visual,
+            CWColormap | CWBackPixel | CWBorderPixel, &attributes);
+        if (!hub) return 0;
+        XStoreName(display, hub, "naviamp-raster-hub");
+        XClassHint* ownerClass = XAllocClassHint();
+        if (ownerClass && XGetClassHint(display, owner, ownerClass)) {
+            XSetClassHint(display, hub, ownerClass);
+            if (ownerClass->res_name) XFree(ownerClass->res_name);
+            if (ownerClass->res_class) XFree(ownerClass->res_class);
+        }
+        if (ownerClass) XFree(ownerClass);
+        XWMHints hints{};
+        hints.flags = InputHint | StateHint | WindowGroupHint;
+        hints.input = False;
+        hints.initial_state = NormalState;
+        hints.window_group = groupHub.leader;
+        XSetWMHints(display, hub, &hints);
+        setAtoms(display, hub, "_NET_WM_WINDOW_TYPE", {"_NET_WM_WINDOW_TYPE_UTILITY"});
+        setAtoms(display, hub, "_NET_WM_STATE", {"_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER"});
+        // Motif hints: decorations are given (flags bit 1) and are none.
+        const unsigned long motif[5] = {2, 0, 0, 0, 0};
+        const Atom motifAtom = XInternAtom(display, "_MOTIF_WM_HINTS", False);
+        XChangeProperty(display, hub, motifAtom, motifAtom, 32, PropModeReplace,
+            reinterpret_cast<const unsigned char*>(motif), 5);
+        setTransientFor(display, hub, root);
+        region.clearInput(hub);
+        XMapWindow(display, hub);
+        groupHub.hub = hub;
+    }
+    return groupHub.hub;
 }
+
+void restackGrouped(X11RasterRegion& region, Window ownerDrawable) {
+    const Window overlay = managedClient(region.display, region.parent);
+    const Window owner = managedClient(region.display, ownerDrawable);
+    if (!overlay || !owner || overlay == owner) return;
+    const Window hub = ensureHub(region, owner);
+    // AWT names the owner again whenever it maps the overlay.
+    if (hub) setTransientFor(region.display, overlay, hub);
+}
+
+// Attachment modes Core selects; they match LinuxRasterAttachment.ordinal.
+constexpr jint AttachOverrideRedirect = 0;
+constexpr jint AttachGroupHub = 2;
 }
 
 // Keep raster windows immediately above their owner, rather than above unrelated applications
-// or owned dialogs. Override-redirect windows have no WM frame and are restacked directly.
+// or owned dialogs. Override-redirect windows have no WM frame and are restacked directly. The
+// window manager stacks a managed overlay with its transient parent and ignores direct restacking:
+// AWT names the owner, or, when Core asks for a group hub, restackGrouped names the hub.
 extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
-    JNIEnv* env, jobject, jlong handle, jobject ownerComponent, jboolean managed) {
+    JNIEnv* env, jobject, jlong handle, jobject ownerComponent, jint attachment) {
     try {
         auto* region = reinterpret_cast<X11RasterRegion*>(handle);
         if (!region) return;
@@ -627,9 +691,11 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
         if (!owner.display || !owner.drawable || owner.display != region->display) return;
         std::lock_guard lock(region->mutex);
         XLockDisplay(region->display);
-        if (managed) {
-            restackManaged(region->display, region->parent, owner.drawable, region->groupGeneration);
-            XFlush(region->display);
+        if (attachment != AttachOverrideRedirect) {
+            if (attachment == AttachGroupHub) {
+                restackGrouped(*region, owner.drawable);
+                XFlush(region->display);
+            }
             XUnlockDisplay(region->display);
             return;
         }
@@ -656,7 +722,5 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
 
 extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_close(
     JNIEnv*, jobject, jlong handle) {
-    // The closing overlay leaves its owner's window group; see restackManaged.
-    ++groupGeneration;
     delete reinterpret_cast<X11RasterRegion*>(handle);
 }
