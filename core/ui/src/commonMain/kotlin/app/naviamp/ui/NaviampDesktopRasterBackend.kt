@@ -24,7 +24,9 @@ internal fun naviampDesktopRasterBackend(facts: NaviampDesktopRasterFacts): Navi
         // The Linux overlay is an override-redirect X11 window. Wayland compositors (Mutter
         // under XWayland) stack those above every application window and ignore restacking,
         // so the overlay would float over unrelated apps. There it is a window-manager-managed
-        // transient of the main window instead, which the compositor stacks with its owner.
+        // transient of the main window's window group instead, which the compositor stacks and
+        // moves with its owner. It must not name the main window as its parent: Plasma's
+        // taskbar activates a transient in place of its parent.
         os.contains("Linux") && facts.linuxX11OverlayAvailable -> if (naviampWaylandSession(facts.environment)) {
             NaviampDesktopRasterBackend.LinuxManagedX11Overlay
         } else NaviampDesktopRasterBackend.LinuxX11Overlay

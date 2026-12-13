@@ -15,8 +15,8 @@ Shared desktop policy (`naviampDesktopRasterBackend`) detects a Wayland session 
 `WAYLAND_DISPLAY` but keeps `XDG_SESSION_TYPE=wayland`, which was confirmed inside the sandbox.
 
 On Wayland sessions the Linux presenter maps the overlay as an undecorated, window-manager-managed
-utility window. AWT marks it transient for the main window, without focus and skipped from the
-taskbar; it keeps the native empty input shape. The compositor then stacks it with its owner. Plain
+utility window, without focus and skipped from the taskbar; it keeps the native empty input shape.
+It is a transient of the main window's window group; see the KDE taskbar section (#836). The compositor then stacks it with its owner. Plain
 X11 sessions keep the override-redirect overlay and explicit restacking.
 
 When native presentation is unavailable, the shared in-window fallback now repaints only when a
@@ -122,6 +122,48 @@ KDE screen locker ignores a logind idle inhibitor; a first run that locked partw
 On KWin too, the managed overlay matches stock within 0.1 percentage point in every state, the
 compositor stays at or below 0.2%, and the main window never repaints.
 
+## KDE taskbar activation (#836)
+
+With the overlay transient for the main window, clicking Naviamp's Plasma taskbar entry did nothing
+once another window covered Naviamp; Alt-Tab still worked. Plasma's task manager
+(`WaylandTasksModel::requestActivate`) activates the deepest transient of a task's window rather
+than the window itself, and KWin does not activate a window that takes no input. The check list
+above had no taskbar case with an overlapping window.
+
+The managed overlay is now a transient of the main window's window group (NETWM 7.3) rather than of
+the main window. KWin exports only a direct transient's parent to the task manager, so the taskbar
+activates Naviamp itself, while KWin still keeps a group transient on its group's desktops and
+above the group's earlier members. Three details are required, all in the native restack:
+
+- The main window carries no group hint, so the overlays, whose group AWT names as the main
+  window, sat in a group of their own. The main window is given itself as its group.
+- KWin does not keep non-modal dialog group transients above the main window, and AWT types the
+  overlay as a dialog. The overlay is typed as a utility window.
+- KWin attaches a group transient to the group's earlier overlays rather than to the main window as
+  well, and drops that attachment when the earlier overlay closes. When an overlay closes, or the
+  main window's group had to be restored, each remaining overlay leaves and rejoins the group.
+
+AWT names the main window as the transient parent at every map, so the native code restores the
+group transient after each show and on the main window's activation, state and move events. It
+writes a property only when its value differs. No rendering or animation path changed.
+
+Verified in a Fedora 45 KDE Plasma 6.8.4 Wayland virtual machine (KWin with XWayland, 1280 x 800,
+virtio-gpu) on v2.13.2 with only the shared UI library and the native library replaced. Window
+state was read from KWin scripting and `xprop`:
+
+- With Kate covering Naviamp, the taskbar entry raises Naviamp, a second click minimizes it and a
+  third restores it with the overlays shown (owner's clicks). Stock v2.13.2 reproduced the bug.
+- Stacking stays Kate < Naviamp < overlays after activating Naviamp, and Naviamp < overlays < Kate
+  after activating Kate, so #802 stays fixed.
+- The overlays follow Naviamp to another desktop, to all desktops and back; hide on minimize and
+  return on restore; and stay above Naviamp through repeated window moves and track changes that
+  re-create overlay windows.
+
+A virtual machine is not representative for animation cost; the stacking change adds no work per
+frame.
+
 ## Open
 
 - A packaged release build should repeat the visual checks before release.
+- Repeat the KDE Plasma checks and the four animation states on the physical Plasma session with
+  the #836 change.

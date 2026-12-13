@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <jawt.h>
 #include <jawt_md.h>
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrender.h>
@@ -115,6 +116,7 @@ struct X11RasterRegion {
     std::condition_variable changed;
     bool stopping = false;
     unsigned long long revision = 0;
+    unsigned long long groupGeneration = 0;
     bool diagnostics = [] {
         const char* value = std::getenv("NAVIAMP_RASTER_DIAGNOSTICS");
         return value && std::strcmp(value, "true") == 0;
@@ -512,10 +514,112 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_present(
     } catch (const std::exception& error) { report(env, error); }
 }
 
-// Override-redirect raster windows have no WM input frame. Keep them immediately above
-// their owner's real X11 frame, rather than above unrelated applications or owned dialogs.
+namespace {
+bool readLongs(Display* display, Window window, Atom property, Atom type, std::vector<unsigned long>& values) {
+    Atom actualType = None;
+    int format = 0;
+    unsigned long count = 0, remaining = 0;
+    unsigned char* data = nullptr;
+    const bool found = XGetWindowProperty(display, window, property, 0, 65536, False, type,
+        &actualType, &format, &count, &remaining, &data) == Success && actualType == type && format == 32;
+    values.clear();
+    if (found && data) {
+        const auto* longs = reinterpret_cast<const unsigned long*>(data);
+        values.assign(longs, longs + count);
+    }
+    if (data) XFree(data);
+    return found;
+}
+
+// The window manager's client is the nearest ancestor-or-self carrying WM_STATE.
+Window managedClient(Display* display, Window window) {
+    const Atom wmState = XInternAtom(display, "WM_STATE", False);
+    std::vector<unsigned long> state;
+    for (Window current = window; current;) {
+        if (readLongs(display, current, wmState, wmState, state)) return current;
+        Window root = 0, parent = 0;
+        Window* children = nullptr;
+        unsigned int count = 0;
+        const Status found = XQueryTree(display, current, &root, &parent, &children, &count);
+        if (children) XFree(children);
+        if (!found || !parent || parent == root) return 0;
+        current = parent;
+    }
+    return 0;
+}
+
+// Returns the window group, or 0 when the hints name none.
+Window windowGroup(Display* display, Window window) {
+    XWMHints* hints = XGetWMHints(display, window);
+    const Window group = hints && (hints->flags & WindowGroupHint) ? hints->window_group : 0;
+    if (hints) XFree(hints);
+    return group;
+}
+
+void setWindowGroup(Display* display, Window window, Window group) {
+    XWMHints* hints = XGetWMHints(display, window);
+    XWMHints fresh{};
+    XWMHints* target = hints ? hints : &fresh;
+    target->flags |= WindowGroupHint;
+    target->window_group = group;
+    XSetWMHints(display, window, target);
+    if (hints) XFree(hints);
+}
+
+// Raised when an owner's group had to be restored or an overlay left it. The window manager
+// attaches a group transient to an earlier overlay rather than to the owner as well, and drops
+// that attachment when the earlier overlay goes, so each remaining overlay must then rejoin.
+std::atomic<unsigned long long> groupGeneration{1};
+
+// Plasma's task manager activates a task's transient instead of the task itself, and the
+// window manager will not activate this input-less overlay, so a transient of the owner
+// blocks taskbar activation. AWT names the owner at every map. Make the overlay a utility
+// transient for its owner's window group instead (NETWM 7.3): the window manager keeps a
+// group transient above, and on the desktops of, the group's earlier members without
+// naming a parent. It does not keep non-modal dialogs of the group above, hence the type,
+// and it attaches only to members that joined the group before the overlay.
+void restackManaged(Display* display, Window overlayDrawable, Window ownerDrawable,
+    unsigned long long& attachedGeneration) {
+    const Window overlay = managedClient(display, overlayDrawable);
+    const Window owner = managedClient(display, ownerDrawable);
+    if (!overlay || !owner || overlay == owner) return;
+    Window group = windowGroup(display, owner);
+    if (!group) {
+        group = owner;
+        setWindowGroup(display, owner, group);
+        ++groupGeneration;
+    }
+    std::vector<unsigned long> values;
+    const Atom typeAtom = XInternAtom(display, "_NET_WM_WINDOW_TYPE", False);
+    const Atom utility = XInternAtom(display, "_NET_WM_WINDOW_TYPE_UTILITY", False);
+    if (!readLongs(display, overlay, typeAtom, XA_ATOM, values) || values.size() != 1 || values[0] != utility) {
+        const unsigned long value = utility;
+        XChangeProperty(display, overlay, typeAtom, XA_ATOM, 32, PropModeReplace,
+            reinterpret_cast<const unsigned char*>(&value), 1);
+    }
+    const Window root = DefaultRootWindow(display);
+    if (!readLongs(display, overlay, XA_WM_TRANSIENT_FOR, XA_WINDOW, values) ||
+        values.size() != 1 || values[0] != root) {
+        const unsigned long value = root;
+        XChangeProperty(display, overlay, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, PropModeReplace,
+            reinterpret_cast<const unsigned char*>(&value), 1);
+    }
+    const unsigned long long generation = groupGeneration;
+    if (attachedGeneration != generation) {
+        // Leaving and rejoining puts the overlay after the owner in the group.
+        setWindowGroup(display, overlay, overlay);
+        setWindowGroup(display, overlay, group);
+        attachedGeneration = generation;
+    } else if (windowGroup(display, overlay) != group) {
+        setWindowGroup(display, overlay, group);
+    }
+}
+}
+
+// Keep raster windows immediately above their owner, rather than above unrelated applications
+// or owned dialogs. Override-redirect windows have no WM frame and are restacked directly.
 extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
-    JNIEnv* env, jobject, jlong handle, jobject ownerComponent) {
+    JNIEnv* env, jobject, jlong handle, jobject ownerComponent, jboolean managed) {
     try {
         auto* region = reinterpret_cast<X11RasterRegion*>(handle);
         if (!region) return;
@@ -523,6 +627,12 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
         if (!owner.display || !owner.drawable || owner.display != region->display) return;
         std::lock_guard lock(region->mutex);
         XLockDisplay(region->display);
+        if (managed) {
+            restackManaged(region->display, region->parent, owner.drawable, region->groupGeneration);
+            XFlush(region->display);
+            XUnlockDisplay(region->display);
+            return;
+        }
         Window sibling = owner.drawable;
         Window root = 0, parent = 0;
         for (;;) {
@@ -546,5 +656,7 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
 
 extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_close(
     JNIEnv*, jobject, jlong handle) {
+    // The closing overlay leaves its owner's window group; see restackManaged.
+    ++groupGeneration;
     delete reinterpret_cast<X11RasterRegion*>(handle);
 }
