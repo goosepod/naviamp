@@ -184,7 +184,8 @@ state was read from KWin scripting and `xprop`:
   parent to the main window at its map and the keeper restore the hub within milliseconds, in three
   of three runs; every overlay ended as the hub's transient. With playback paused, Kate activated
   over Naviamp right after the restore and nothing redrawn, KWin listed each new overlay as the
-  hub's transient in three of three rounds.
+  hub's transient in three of three rounds. In that state, with Kate activated over Naviamp by hand,
+  the taskbar entry raised Naviamp (owner's click).
 A virtual machine is not representative for animation cost; the stacking change adds no work per
 frame. GNOME was checked by code path only: there the overlay is AWT's transient of the main window,
 as in v2.13.2.
