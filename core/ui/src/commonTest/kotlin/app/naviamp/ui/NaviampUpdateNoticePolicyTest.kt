@@ -164,5 +164,34 @@ class NaviampUpdateNoticePolicyTest {
         assertEquals((12 downTo 5).map { "v2.$it.0" }, history.releases.map { it.version })
     }
 
+    @Test
+    fun manyPrereleasesNeverEvictTheCappedStableRelease() {
+        val store = MemoryNaviampUpdateNoticeHistoryStore()
+        val clock = TestClock(0L)
+        fun scheduler() = NaviampUpdateNoticeScheduler(store, { clock.now })
+        assertTrue(scheduler().claim(release))
+        clock.now += day
+        assertTrue(scheduler().claim(release))
+        clock.now += 3 * day
+        assertTrue(scheduler().claim(release))
+
+        // On Beta without installing, through more prereleases than the history's budget.
+        (1..NaviampUpdateNoticeRememberedReleases + 2).forEach { build ->
+            clock.now += day
+            assertTrue(scheduler().claim(release.copy(version = "v2.15.0-beta.$build")))
+        }
+        clock.now += day
+        assertFalse(scheduler().claim(release), "back on Stable: still no fourth showing")
+    }
+
+    @Test
+    fun prereleasesHaveTheirOwnBudget() {
+        val policy = NaviampUpdateNoticePolicy()
+        val history = (1..12).fold(NaviampUpdateNoticeHistory()) { history, build ->
+            policy.recordShown("v2.15.0-beta.$build", history, build * day)
+        }.let { policy.recordShown("v2.14.0", it, 0L) }
+        assertEquals((12 downTo 5).map { "v2.15.0-beta.$it" } + "v2.14.0", history.releases.map { it.version })
+    }
+
     private class TestClock(var now: Long)
 }

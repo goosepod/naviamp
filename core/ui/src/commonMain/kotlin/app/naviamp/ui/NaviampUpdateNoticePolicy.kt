@@ -75,9 +75,15 @@ class NaviampUpdateNoticePolicy(
             lastShownEpochMillis = nowEpochMillis,
         )
         val others = history?.releases.orEmpty().filter { it.version != version }
-        // Only recent releases can still be offered; older entries are dropped to keep the history small.
+        // Only recent releases can still be offered, so older entries are dropped to keep the history
+        // small. Stable releases and prereleases keep separate budgets: a run of betas must never
+        // evict the stable release the Stable channel can still offer.
+        val (prereleases, stable) = (listOf(updated) + others)
+            .sortedByDescending { it.lastShownEpochMillis }
+            .partition { isNaviampPrerelease(it.version) }
         return NaviampUpdateNoticeHistory(
-            (listOf(updated) + others).sortedByDescending { it.lastShownEpochMillis }.take(NaviampUpdateNoticeRememberedReleases),
+            (stable.take(NaviampUpdateNoticeRememberedReleases) + prereleases.take(NaviampUpdateNoticeRememberedReleases))
+                .sortedByDescending { it.lastShownEpochMillis },
         )
     }
 }
@@ -140,7 +146,7 @@ private const val HistoryTimesShown = "timesShown"
 private const val HistoryLastShown = "lastShownEpochMillis"
 private const val DayMillis = 24L * 60L * 60L * 1_000L
 
-/** How many releases' counts a device keeps: more than a stable and a beta channel ever offer at once. */
+/** How many stable releases', and separately prereleases', counts a device keeps. */
 internal const val NaviampUpdateNoticeRememberedReleases = 8
 
 /** Second showing 1 day after the first, third 3 days after the second, then never again. */

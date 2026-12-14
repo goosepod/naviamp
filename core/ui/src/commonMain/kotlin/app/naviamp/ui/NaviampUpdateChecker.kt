@@ -164,6 +164,8 @@ internal fun isNewerNaviampVersion(candidate: String, current: String): Boolean 
     return candidateVersion > currentVersion
 }
 
+internal fun isNaviampPrerelease(version: String): Boolean = version.naviampVersion()?.prerelease != null
+
 fun defaultApplicationUpdateChannel(currentVersion: String): ApplicationUpdateChannel =
     if (currentVersion.naviampVersion()?.prerelease != null) {
         ApplicationUpdateChannel.Beta
