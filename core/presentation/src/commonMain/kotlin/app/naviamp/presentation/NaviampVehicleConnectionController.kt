@@ -30,6 +30,8 @@ internal class NaviampVehicleConnectionController(
     val busy: Boolean get() = mutableState.value.working || settings().connection.let { it.isConnecting || it.restoringConnection }
     val available: Boolean get() = !closed && !product.value.shell.connect.remotePlaybackAuthorityActive
     val currentSaved: NaviampSavedConnectionUi? get() = saved().firstOrNull { it.id == settings().currentSourceId }
+    /** Nothing can be chosen in the vehicle: credentials are only ever entered on the phone. */
+    val setupRequired: Boolean get() = saved().isEmpty()
     val recoveryNeeded: Boolean get() = settings().connection.let { it.offline || !it.connected || it.statusIsError }
     val fingerprint: Any get() = listOf(saved(), settings().currentSourceId, settings().connection.connected,
         settings().connection.statusIsError, busy, available, mutableState.value)

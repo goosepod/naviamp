@@ -2211,8 +2211,9 @@ private fun TelevisionLyrics(
             positionMillis != null && start <= positionMillis
         } == true
     }
+    val reducedMotion = naviampReducedMotion()
     LaunchedEffect(listState, activeIndex, nowPlaying.lyricsLines, nowPlaying.lyricsOffsetMillis) {
-        if (activeIndex >= 0) listState.animateToActiveLyricLine(activeIndex)
+        if (activeIndex >= 0) listState.animateToActiveLyricLine(activeIndex, reducedMotion)
     }
     when {
         nowPlaying.lyricsStatus != null -> Text(
