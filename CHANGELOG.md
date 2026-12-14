@@ -2,6 +2,23 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
+## v2.13.3
+
+Naviamp 2.13.3 fixes dropouts when playing at Maximum quality on slow connections and a stuttering first song when shuffling a large playlist.
+
+### Bug fixes
+
+- Playing at Maximum quality no longer drops out on slow connections such as mobile data. Naviamp now reads ahead of what is playing instead of downloading each small piece of the song just before it is needed. (#832)
+- Starting a large playlist on shuffle no longer makes the first song stutter. Naviamp waits until that song is playing before downloading the next ones, and on mobile data it no longer downloads the song a second time to draw its waveform, so that song shows no waveform. (#829)
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- Known issues from 2.13.0 still apply: Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta; on some devices, opening Library → Albums can close Naviamp.
+
 ## v2.13.2
 
 Naviamp 2.13.2 fixes Smart Playlist editing on Navidrome, duplicate albums on artist pages with several Navidrome libraries, and player overlays drawing over other windows on Linux.
