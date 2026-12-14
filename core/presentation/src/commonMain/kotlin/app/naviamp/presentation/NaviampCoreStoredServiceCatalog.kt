@@ -46,6 +46,9 @@ data class NaviampCoreStoredSettings(
     val saveSyncRuntime: (SettingsSyncRuntimeState) -> Unit,
     val loadRecentPlaylistIds: () -> List<String> = { emptyList() },
     val saveRecentPlaylistIds: (List<String>) -> Unit = {},
+    /** Device-local "update available" notice history; not part of settings sync or export. */
+    val updateNotices: app.naviamp.ui.NaviampUpdateNoticeHistoryStore =
+        app.naviamp.ui.MemoryNaviampUpdateNoticeHistoryStore(),
 )
 
 /** Adds shared repository-backed settings without making a host reconstruct product state. */
@@ -241,6 +244,7 @@ fun naviampCoreStoredServiceCatalog(
             ),
             sync = sync,
             diagnostics = debugLog,
+            updateNotices = settings.updateNotices,
         ),
         downloads = downloads,
         playlists = defaults.playlists.copy(

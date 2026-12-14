@@ -151,6 +151,7 @@ fun NaviampCoreApp(
                             actions = core.actions.shell,
                             syncActions = core.actions.settingsSync,
                             applicationUpdateChecker = applicationUpdateChecker,
+                            updateNotices = core.updateNotices,
                             castOutput = castOutput,
                             onCastPicker = core::showCastPicker,
                             onCastSelectLocal = core::selectLocalPlayback,

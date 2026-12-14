@@ -80,12 +80,13 @@ fun NaviampSharedAppShell(
     actions: NaviampAppShellActions,
     syncActions: NaviampSettingsSyncActions,
     applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    updateNotices: NaviampUpdateNoticeScheduler? = null,
     castOutput: NaviampCastOutputUi = NaviampCastOutputUi(),
     onCastPicker: () -> Unit = {},
     onCastSelectLocal: () -> Unit = {},
 ) {
     NaviampBackNavigation(uiState, actions, modifier) { contentModifier ->
-        NaviampSharedAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions, applicationUpdateChecker = applicationUpdateChecker, castOutput = castOutput, onCastPicker = onCastPicker, onCastSelectLocal = onCastSelectLocal)
+        NaviampSharedAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions, applicationUpdateChecker = applicationUpdateChecker, updateNotices = updateNotices, castOutput = castOutput, onCastPicker = onCastPicker, onCastSelectLocal = onCastSelectLocal)
     }
 }
 
@@ -99,6 +100,7 @@ private fun NaviampSharedAppShellContent(
     actions: NaviampAppShellActions,
     syncActions: NaviampSettingsSyncActions,
     applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    updateNotices: NaviampUpdateNoticeScheduler? = null,
     castOutput: NaviampCastOutputUi = NaviampCastOutputUi(),
     onCastPicker: () -> Unit = {},
     onCastSelectLocal: () -> Unit = {},
@@ -221,6 +223,7 @@ private fun NaviampSharedAppShellContent(
         currentVersion = about.version,
         channel = interfaceSettings.applicationUpdateChannel ?: defaultApplicationUpdateChannel(about.version),
         checker = applicationUpdateChecker,
+        notices = updateNotices,
     )
     val canShowNowPlaying = sharedCanShowNowPlaying(
         connected = connected,
