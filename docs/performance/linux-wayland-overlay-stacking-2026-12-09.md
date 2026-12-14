@@ -158,6 +158,7 @@ the hub after the main window. AWT names the main window as the overlay's parent
 ICCCM state change, including the first map, which it requests asynchronously after `show`, so a
 write made once after show can be lost. A native keeper thread with its own libxcb connection
 watches each overlay's `WM_TRANSIENT_FOR` and `WM_STATE` and names the hub again on every change,
+waiting on libxcb's own event queue so an event read by another request's reply is not missed,
 without depending on a later resize or content update. It writes a property only when its value
 differs. No rendering or animation path
 changed.
@@ -232,6 +233,41 @@ five cycles, consistent with the extra property writes. Resident memory varies b
 between runs of the same build; the change averaged 27 MB higher, within that spread, and was higher
 in four of six pairs, so a small difference cannot be ruled out at this noise level. The keeper adds
 one thread and one X connection.
+
+The title in those runs fit its line, so the title marquee did not run; the overlay frames are the
+elapsed time and progress bar alone. A second comparison measured each animation state separately
+with a 63-character title that overflows at 1200 x 738. Two screenshots a second apart showed the
+title at different scroll offsets. The title marquee was switched with the Now Playing "scroll
+track title" setting while Naviamp was stopped; playing and paused were switched over MPRIS. Both
+builds played the same track from the same position. The fix build is the current keeper, which
+waits on libxcb's event queue. Runs alternated stock and fix, three of each per state, and each
+sample is 60 seconds.
+
+| State | Measure | v2.13.3 (mean, range) | #836 change (mean, range) |
+| --- | --- | --- | --- |
+| Static (paused, title still) | Naviamp CPU | 0.2% (0.2-0.3) | 0.2% (0.1-0.4) |
+| Static (paused, title still) | KWin and Xwayland CPU | 0.0% | 0.0% |
+| Static (paused, title still) | Overlay frames | 0.0/s | 0.0/s |
+| Title scroll only (paused) | Naviamp CPU | 0.5% (0.4-0.6) | 0.5% (0.4-0.6) |
+| Title scroll only (paused) | KWin CPU | 6.6% (6.4-6.8) | 6.6% (6.5-6.7) |
+| Title scroll only (paused) | Xwayland CPU | 0.6% | 0.6% |
+| Title scroll only (paused) | Overlay frames, all three | 37.8/s | 37.8/s |
+| Progress only (playing, title still) | Naviamp CPU | 2.8% (2.7-2.9) | 2.8% (2.7-3.0) |
+| Progress only (playing, title still) | KWin CPU | 0.6% (0.5-0.6) | 0.5% |
+| Progress only (playing, title still) | Xwayland CPU | 0.0% | 0.0% |
+| Progress only (playing, title still) | Overlay frames, both | 2.1/s | 2.1/s |
+| Combined (playing, title scrolling) | Naviamp CPU | 3.1% (3.0-3.2) | 3.2% (3.1-3.3) |
+| Combined (playing, title scrolling) | KWin CPU | 7.3% (7.2-7.3) | 7.5% (7.4-7.6) |
+| Combined (playing, title scrolling) | Xwayland CPU | 0.7% | 0.7% |
+| Combined (playing, title scrolling) | Overlay frames, all three | 39.9/s | 39.9/s (39.9-40.0) |
+| All states | Main-window frames | 0.1/s | 0.1/s |
+| All states | Resident memory | 583 MB (561-617) | 579 MB (535-625) |
+
+Every state costs the same in both builds within run-to-run variation, and the main window is not
+repainted by any animation. Most of the scrolling title's cost is KWin compositing the overlay at
+about 38 frames per second in this virtual machine; that cost is the same
+in v2.13.3 and is not changed by this fix. Resident memory was lower with the change this time,
+which supports reading the earlier 27 MB difference as run-to-run variation.
 
 ## Open
 
