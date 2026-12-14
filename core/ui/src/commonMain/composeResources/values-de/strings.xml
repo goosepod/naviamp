@@ -108,6 +108,7 @@
     <string name="aurora_gradient_angle">Verlaufsrichtung</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Verstärkung (dB)</string>
+    <string name="equalizer_band">Band %1$s</string>
     <string name="equalizer_frequency_axis">Frequenz (Hz)</string>
     <string name="player_full_view">Vollständiger Player</string>
     <string name="player_split_view">Geteilte Ansicht</string>
@@ -581,6 +582,8 @@
     <string name="playlist_membership_retry">Erneut versuchen</string>
     <string name="library_jump_loading">%1$s wird geladen…</string>
     <string name="library_jump_failed">Dieser Brief konnte nicht geladen werden. Versuchen Sie es erneut.</string>
+    <string name="library_letter_index">Zu Buchstabe springen</string>
+    <string name="library_letter_index_symbols">Zahlen und Symbole</string>
     <string name="favorite_artists_sort_title">Sortierung</string>
     <string name="favorite_artists_sort_name">Name</string>
     <string name="favorite_artists_sort_favorited">Datum als Favorit</string>
@@ -1092,6 +1095,15 @@
     <string name="artist_playlists_empty">Keine deiner Listen enthält diesen Künstler.</string>
     <string name="settings_show_artist_playlists">Wiedergabelisten auf Künstlerseiten anzeigen</string>
     <string name="settings_show_artist_playlists_subtitle">Zeige selbst erstellte Listen mit Titeln des Künstlers.</string>
+    <string name="settings_artist_page_style">Stil der Künstlerseite</string>
+    <string name="settings_artist_page_style_subtitle">„Immersiv“ zeigt oben auf Künstlerseiten ein großes Künstlerbild und das Logo.</string>
+    <string name="settings_artist_page_style_standard">Standard</string>
+    <string name="settings_artist_page_style_immersive">Immersiv</string>
+    <string name="settings_show_artist_logos">Künstlerlogos anzeigen</string>
+    <string name="settings_fanart_tv_personal_key">Persönlicher fanart.tv-API-Schlüssel</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Optional. Mit deinem eigenen kostenlosen fanart.tv-Schlüssel erscheinen neu hinzugefügte Künstlerlogos und Hintergründe früher. Der Schlüssel wird beim Exportieren und Synchronisieren der Einstellungen übernommen.</string>
+    <string name="settings_about_artwork_title">Bildmaterial</string>
+    <string name="settings_about_fanart_tv_credit">Künstlerlogos und Hintergründe werden von fanart.tv bereitgestellt.</string>
     <string name="settings_show_artist_top_tracks">Top-Titel auf Künstlerseiten anzeigen</string>
     <string name="settings_show_artist_top_tracks_subtitle">Die beliebtesten Titel des Künstlers anzeigen.</string>
     <string name="settings_artist_top_tracks_limit">Maximale Anzahl an Top-Titeln</string>
@@ -1559,6 +1571,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Zum Bearbeiten dieser smarten Wiedergabeliste wird ein erneuertes Navidrome-API-Token benötigt. Gib dein Passwort einmal ein, dann speichert Naviamp das neue Token.</string>
     <string name="smart_playlist_password_message_save">Änderungen an smarten Wiedergabelisten benötigen ein Navidrome-API-Token. Gib dein Passwort einmal ein, dann speichert Naviamp das Token für spätere Änderungen.</string>
+    <string name="smart_playlist_password_message_reconnect">Zum Prüfen dieser Playlist wird ein erneuertes Navidrome-API-Token benötigt. Gib dein Passwort einmal ein, dann speichert Naviamp das neue Token.</string>
+    <string name="playlists_kind_unresolved">Verbinde dich erneut mit Navidrome, um zu prüfen, ob dies eine intelligente Playlist ist.</string>
     <string name="smart_playlist_password_required">Gib dein Navidrome-Passwort ein, um das Speichern smarter Wiedergabelisten zu aktivieren.</string>
     <string name="smart_playlist_password_title">Navidrome-Passwort</string>
     <string name="smart_playlist_preview_failed">Vorschau dieser smarten Wiedergabeliste nicht möglich.</string>

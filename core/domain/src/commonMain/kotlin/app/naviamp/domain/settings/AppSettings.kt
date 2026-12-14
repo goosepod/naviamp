@@ -202,6 +202,7 @@ data class InterfaceSettings(
     val homeSectionOrder: List<String> = emptyList(),
     val globalKeyboardShortcuts: GlobalKeyboardShortcutSettings = GlobalKeyboardShortcutSettings(),
     val nowPlaying: NowPlayingDisplaySettings = NowPlayingDisplaySettings(),
+    val artistPage: ArtistPageDisplaySettings = ArtistPageDisplaySettings(),
     val albumArtworkOverrides: List<AlbumArtworkOverride> = emptyList(),
     val trackSwipes: TrackSwipeSettings = TrackSwipeSettings(),
 ) {
@@ -212,6 +213,7 @@ data class InterfaceSettings(
         albumBlurRadiusDp = albumBlurRadiusDp.coerceIn(MinAlbumBlurRadiusDp, MaxAlbumBlurRadiusDp),
         singleColorHex = normalizedSingleColorHex(singleColorHex),
         nowPlaying = nowPlaying.normalized(),
+        artistPage = artistPage.normalized(),
         albumArtworkOverrides = albumArtworkOverrides.mapNotNull(AlbumArtworkOverride::normalized)
             .distinctBy { it.sourceId to it.albumId },
         homeSectionPresentations = homeSectionPresentations

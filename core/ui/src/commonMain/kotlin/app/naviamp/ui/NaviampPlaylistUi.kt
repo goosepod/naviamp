@@ -577,6 +577,7 @@ fun NaviampPlaylistDetailContent(
         onSmartPlaylistUpdateWithPassword = playlistsActions.smartPlaylist.onUpdateWithPassword,
         onSmartPlaylistLoad = playlistsActions.smartPlaylist.onInspect,
         onSmartPlaylistLoadWithPassword = playlistsActions.smartPlaylist.onInspectWithPassword,
+        onReconnectSmartPlaylists = playlistsActions.smartPlaylist.onReconnect,
         onTrackSelected = { track ->
             actions.onTrackAction(SharedTrackRowActionRequest(track, SharedTrackRowAction.Select))
         },
@@ -618,6 +619,7 @@ private fun PlaylistDetailContent(
     onSmartPlaylistLoadWithPassword: suspend (SharedMediaItemUi, String) -> SmartPlaylistEditingResult,
     onTrackSelected: (SharedTrackRowUi) -> Unit,
     playlistChoices: List<NaviampPlaylistChoiceUi>,
+    onReconnectSmartPlaylists: suspend (String) -> Unit = {},
     availableLibraries: List<ConnectionFormMusicFolder> = emptyList(),
     selectedConnectionLibraryIds: List<String> = emptyList(),
     genreCatalog: List<app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption> = emptyList(),
@@ -627,6 +629,7 @@ private fun PlaylistDetailContent(
 ) {
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
+    var reconnectOpen by remember(detail.playlist.id) { mutableStateOf(false) }
     var addToPlaylistOpen by remember { mutableStateOf(false) }
     var bulkToolsOpen by remember { mutableStateOf(false) }
     var playbackProfileOpen by remember(detail.playlist.id) { mutableStateOf(false) }
@@ -710,6 +713,9 @@ private fun PlaylistDetailContent(
                 val offline = detail.playlist.offlineAvailability
                 Text(offline?.let { offlineAvailabilityLabel(it) } ?: detail.playlist.subtitle, color = colors.secondaryText, fontSize = 12.sp)
                 if (offline != null) Text(offlinePlaylistSavedCopyNote(), color = colors.secondaryText, fontSize = 11.sp)
+                if (offline == null && detail.playlist.playlistKindUnresolved) {
+                    Text(stringResource(Res.string.playlists_kind_unresolved), color = colors.secondaryText, fontSize = 11.sp)
+                }
                 status?.let {
                     Text(it, color = colors.secondaryText, fontSize = 11.sp,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -724,6 +730,9 @@ private fun PlaylistDetailContent(
                     } else buildList {
                         add(NaviampDetailAction(stringResource(Res.string.playlists_play), NaviampTransportIcons.Play, onPlayPlaylist, detail.tracks.isNotEmpty()))
                         add(NaviampDetailAction(stringResource(Res.string.playlists_shuffle), NaviampTransportIcons.Shuffle, onShufflePlaylist, detail.tracks.size > 1))
+                        if (detail.playlist.playlistKindUnresolved) {
+                            add(NaviampDetailAction(stringResource(Res.string.common_reconnect), NaviampIcons.Refresh, { reconnectOpen = true }))
+                        }
                         if (detail.playlist.isSmartPlaylist && detail.playlist.canManagePlaylist) {
                             add(
                                 NaviampDetailAction(
@@ -816,6 +825,14 @@ private fun PlaylistDetailContent(
                 renameOpen = false
                 onRenamePlaylist(detail.playlist, name)
             },
+        )
+    }
+    if (reconnectOpen) {
+        SmartPlaylistReconnectPasswordDialog(
+            colors = colors,
+            onDismissRequest = { reconnectOpen = false },
+            onReconnect = onReconnectSmartPlaylists,
+            onReconnected = { reconnectOpen = false },
         )
     }
     if (deleteOpen) {

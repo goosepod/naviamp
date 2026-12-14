@@ -332,6 +332,15 @@
     <string name="artist_playlists_empty">Geen van je lijsten bevat deze artiest.</string>
     <string name="settings_show_artist_playlists">Afspeellijsten op artiestpagina&apos;s tonen</string>
     <string name="settings_show_artist_playlists_subtitle">Toon zelfgemaakte lijsten met nummers van deze artiest.</string>
+    <string name="settings_artist_page_style">Stijl van artiestpagina</string>
+    <string name="settings_artist_page_style_subtitle">Meeslepend toont bovenaan artiestpagina's een grote artiestafbeelding en het logo.</string>
+    <string name="settings_artist_page_style_standard">Standaard</string>
+    <string name="settings_artist_page_style_immersive">Meeslepend</string>
+    <string name="settings_show_artist_logos">Artiestlogo's tonen</string>
+    <string name="settings_fanart_tv_personal_key">Persoonlijke fanart.tv-API-sleutel</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Optioneel. Met je eigen gratis fanart.tv-sleutel verschijnen nieuw toegevoegde artiestlogo's en achtergronden eerder. De sleutel wordt meegenomen bij het exporteren en synchroniseren van instellingen.</string>
+    <string name="settings_about_artwork_title">Artwork</string>
+    <string name="settings_about_fanart_tv_credit">Artiestlogo's en achtergronden worden geleverd door fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Populaire nummers op artiestpagina’s tonen</string>
     <string name="settings_show_artist_top_tracks_subtitle">Toon de populairste nummers van de artiest.</string>
     <string name="settings_artist_top_tracks_limit">Maximumaantal populaire nummers</string>
@@ -846,6 +855,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Voor het bewerken van deze slimme afspeellijst is een vernieuwd Navidrome-API-token nodig. Voer je wachtwoord één keer in, dan slaat Naviamp het nieuwe token op.</string>
     <string name="smart_playlist_password_message_save">Wijzigingen in slimme afspeellijsten vereisen een Navidrome-API-token. Voer je wachtwoord één keer in, dan slaat Naviamp het token op voor toekomstige bewerkingen.</string>
+    <string name="smart_playlist_password_message_reconnect">Voor het controleren van deze afspeellijst is een vernieuwd Navidrome-API-token nodig. Voer je wachtwoord één keer in en Naviamp bewaart het nieuwe token.</string>
+    <string name="playlists_kind_unresolved">Maak opnieuw verbinding met Navidrome om te controleren of dit een slimme afspeellijst is.</string>
     <string name="smart_playlist_password_required">Voer je Navidrome-wachtwoord in om slimme afspeellijsten te kunnen opslaan.</string>
     <string name="smart_playlist_password_title">Navidrome-wachtwoord</string>
     <string name="smart_playlist_preview_failed">Kan geen voorbeeld van deze slimme afspeellijst tonen.</string>
@@ -1575,6 +1586,7 @@
     <string name="aurora_gradient_angle">Hoek van het kleurverloop</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Versterking (dB)</string>
+    <string name="equalizer_band">Band %1$s</string>
     <string name="equalizer_frequency_axis">Frequentie (Hz)</string>
     <string name="player_full_view">Volledige speler</string>
     <string name="player_split_view">Gesplitste weergave</string>
@@ -2006,6 +2018,8 @@
     <string name="playlist_membership_retry">Opnieuw proberen</string>
     <string name="library_jump_loading">%1$s laden…</string>
     <string name="library_jump_failed">Deze letter kon niet worden geladen. Probeer het opnieuw.</string>
+    <string name="library_letter_index">Ga naar letter</string>
+    <string name="library_letter_index_symbols">Cijfers en symbolen</string>
     <string name="favorite_artists_sort_title">Sorteren</string>
     <string name="favorite_artists_sort_name">Naam</string>
     <string name="favorite_artists_sort_favorited">Datum favoriet gemaakt</string>

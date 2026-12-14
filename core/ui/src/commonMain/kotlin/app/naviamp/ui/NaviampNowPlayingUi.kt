@@ -1,5 +1,7 @@
 package app.naviamp.ui
 
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -15,6 +17,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,6 +108,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -834,7 +839,11 @@ private fun NowPlayingArtSurface(
     val toggleLabel = stringResource(Res.string.now_playing_toggle_visualizer)
     val toggleModifier = if (visualizerAvailable) {
         Modifier.clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggleVisualizer)
-            .semantics { contentDescription = toggleLabel }
+            .semantics {
+                contentDescription = toggleLabel
+                // Reported as on or off, so the label need not change with the state.
+                toggleableState = ToggleableState(visualizerVisible)
+            }
     } else Modifier
     var visualizerMenuExpanded by remember { mutableStateOf(false) }
 
@@ -1053,7 +1062,7 @@ private fun NowPlayingDetails(
                         .padding(bottom = if (mobileLayout) 1.dp else 0.dp),
                 ) {
                     NowPlayingIdentityText(
-                        text = nowPlaying.displayTitle(),
+                        text = naviampMediaText(nowPlaying.displayTitle()),
                         alignStart = largePresentation,
                         color = colors.primaryText,
                         fontSize = titleFontSize,
@@ -1078,7 +1087,7 @@ private fun NowPlayingDetails(
                         )
                     } else {
                         NowPlayingIdentityText(
-                            text = nowPlaying.displaySubtitle(),
+                            text = naviampMediaText(nowPlaying.displaySubtitle()),
                             alignStart = largePresentation,
                             color = colors.secondaryText,
                             fontSize = metadataFontSize,
@@ -1100,7 +1109,7 @@ private fun NowPlayingDetails(
                         else -> nowPlaying.albumLine.ifBlank { nowPlaying.displayStateLabel() }
                     }
                     NowPlayingIdentityText(
-                        text = albumText,
+                        text = naviampMediaText(albumText),
                         alignStart = largePresentation,
                         color = colors.secondaryText.copy(alpha = 0.84f),
                         fontSize = metadataFontSize,
@@ -2211,6 +2220,9 @@ private fun DrawScope.drawFallbackScrubLine(
 /** The heart and rating stars are drawn a little larger than their slot sizes suggest, so they read well and are easy to hit. */
 private const val RatingIconScale = 1.18f
 
+internal const val NaviampMaximumRating = 5
+internal const val NaviampRatingTestTag = "rating-stars"
+
 
 @Composable
 internal fun RatingRow(
@@ -2251,7 +2263,36 @@ internal fun RatingRow(
                 modifier = Modifier.size(ratingIconSize),
             )
         }
-        if (canRate) Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.width(starsWidth.coerceAtLeast(starSlot * 5))) {
+        val stars = (rating ?: 0).coerceIn(0, NaviampMaximumRating)
+        val ratingLabel = stringResource(Res.string.track_details_rating)
+        val ratingState = when (stars) {
+            0 -> stringResource(Res.string.smart_playlist_rating_unrated)
+            1 -> stringResource(Res.string.smart_playlist_rating_one)
+            else -> stringResource(Res.string.smart_playlist_rating_many, stars)
+        }
+        if (canRate) Row(
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .width(starsWidth.coerceAtLeast(starSlot * 5))
+                // The stars stay compact buttons; this full-size group lets accessibility services
+                // read the rating and set it with their adjust gesture instead.
+                .semantics {
+                    testTag = NaviampRatingTestTag
+                    contentDescription = ratingLabel
+                    stateDescription = ratingState
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = stars.toFloat(),
+                        range = 0f..NaviampMaximumRating.toFloat(),
+                        steps = NaviampMaximumRating - 1,
+                    )
+                    setProgress { target ->
+                        if (!target.isFinite()) return@setProgress false
+                        val value = target.roundToInt().coerceIn(0, NaviampMaximumRating)
+                        if (value != stars) onRatingSelected(value.takeIf { it > 0 })
+                        true
+                    }
+                },
+        ) {
             (1..5).forEach { value ->
                 val selected = (rating ?: 0) >= value
                 Box(
@@ -2678,9 +2719,10 @@ internal fun CenteredLyricsList(
     modifier: Modifier = Modifier,
     largePresentation: Boolean = false,
 ) {
+    val reducedMotion = naviampReducedMotion()
     LaunchedEffect(listState, activeLineIndex, lines, offsetMillis) {
         if (activeLineIndex < 0) return@LaunchedEffect
-        listState.animateToActiveLyricLine(activeLineIndex)
+        listState.animateToActiveLyricLine(activeLineIndex, reducedMotion)
     }
 
     BoxWithConstraints(modifier) {
@@ -2921,10 +2963,11 @@ internal fun centeredLyricScrollDelta(
     return itemCenter - viewportCenter
 }
 
-internal suspend fun LazyListState.animateToActiveLyricLine(activeLineIndex: Int) {
+/** Centers the active lyric line; with [reducedMotion] it jumps there instead of gliding. */
+internal suspend fun LazyListState.animateToActiveLyricLine(activeLineIndex: Int, reducedMotion: Boolean = false) {
     if (activeLineIndex < 0) return
     if (layoutInfo.visibleItemsInfo.none { it.index == activeLineIndex }) {
-        animateScrollToItem(activeLineIndex)
+        if (reducedMotion) scrollToItem(activeLineIndex) else animateScrollToItem(activeLineIndex)
     }
     val layout = layoutInfo
     val activeItem = layout.visibleItemsInfo.firstOrNull { it.index == activeLineIndex }
@@ -2936,6 +2979,10 @@ internal suspend fun LazyListState.animateToActiveLyricLine(activeLineIndex: Int
         itemSize = activeItem.size,
     )
     if (abs(delta) <= 0.5f) return
+    if (reducedMotion) {
+        scrollBy(delta)
+        return
+    }
     animateScrollBy(
         value = delta,
         animationSpec = tween(
@@ -3469,7 +3516,7 @@ private fun NowPlayingTabButton(label: String, selected: Boolean, colors: Naviam
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }
@@ -3868,7 +3915,10 @@ private fun NowPlayingArtistCreditsLine(
     onArtistSelected: (SharedArtistCreditUi) -> Unit,
     alignStart: Boolean = false,
 ) {
-    if (marqueeEnabled) {
+    // The raster marquee only answers taps on what it shows. With reduce motion it stops moving,
+    // so a credit beyond the edge could never be reached; the hand-scrolled row is used instead.
+    val marquee = marqueeEnabled && !naviampReducedMotion()
+    if (marquee) {
         val currentOnArtistSelected by rememberUpdatedState(onArtistSelected)
         val annotated = remember(credits, colors) {
             androidx.compose.ui.text.buildAnnotatedString {
@@ -3918,7 +3968,7 @@ private fun NowPlayingArtistCreditsLine(
         } }
     }
 
-    if (!marqueeEnabled) {
+    if (!marquee) {
         Row(
             horizontalArrangement = if (alignStart) Arrangement.Start else Arrangement.Center,
             modifier = Modifier

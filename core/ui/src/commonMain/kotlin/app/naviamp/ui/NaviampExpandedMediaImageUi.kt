@@ -66,24 +66,33 @@ fun ExpandedMediaImageDialog(
     fallbackImageUrl: String? = null,
     colors: NaviampColors,
     onDismissRequest: () -> Unit,
+    fillWindow: Boolean = false,
 ) {
     NaviampPopupPresence()
     NaviampDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onDismissRequest),
-        ) {
-            NaviampExpandedMediaImage(
-                url = imageUrl,
-                fallbackUrl = fallbackImageUrl,
-                colors = colors,
-                maxWidth = 320.dp,
-                maxHeight = 420.dp,
-            )
+        // Portraits and covers open in a fixed frame; wide images such as artist backdrops use
+        // most of the window so the enlarged view is never smaller than the image that was tapped.
+        BoxWithConstraints {
+            val maxImageWidth = if (fillWindow) maxWidth * ExpandedWindowFraction else 320.dp
+            val maxImageHeight = if (fillWindow) maxHeight * ExpandedWindowFraction else 420.dp
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDismissRequest),
+            ) {
+                NaviampExpandedMediaImage(
+                    url = imageUrl,
+                    fallbackUrl = fallbackImageUrl,
+                    colors = colors,
+                    maxWidth = maxImageWidth,
+                    maxHeight = maxImageHeight,
+                )
+            }
         }
     }
 }
+
+private const val ExpandedWindowFraction = 0.92f
