@@ -2,6 +2,11 @@ package app.naviamp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -97,6 +102,78 @@ class NaviampPlaylistEditorTest {
             assertTrue(save.left > title.right)
             assertEquals(onRoot().fetchSemanticsNode().size.width.toFloat(), save.right, 24f)
         }
+    }
+
+    @Test
+    fun editHeaderMirrorsTitleAndActionsInRightToLeftLayouts() = withLocale("en") {
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.width(360.dp)) { editHeaderList() }
+                }
+            }
+            val rootWidth = onRoot().fetchSemanticsNode().size.width.toFloat()
+            val title = onNodeWithText("Playlist tracks", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val undo = onNodeWithText("Undo", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val save = onNodeWithText("Save changes", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertEquals(rootWidth, title.right, 0.5f)
+            assertTrue(save.right <= undo.left && undo.right <= title.left, "RTL order is title, Undo, Save: $title $undo $save")
+            assertEquals(0f, save.left, 24f)
+        }
+    }
+
+    @Test
+    fun stackedEditHeaderActionsAlignToTheStartEdgeInRightToLeftLayouts() = withLocale("de") {
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Box(Modifier.width(200.dp)) { editHeaderList() }
+                }
+            }
+            val rootWidth = onRoot().fetchSemanticsNode().size.width.toFloat()
+            val title = onNodeWithText("Titel der Wiedergabeliste", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val undo = onNodeWithText("Rückgängig", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val save = onNodeWithText("Änderungen speichern", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertEquals(rootWidth, title.right, 0.5f)
+            assertTrue(save.top >= undo.bottom && undo.top >= title.bottom)
+            assertEquals(0f, undo.left, 24f)
+            assertEquals(0f, save.left, 24f)
+        }
+    }
+
+    @Test
+    fun oversizedGermanActionLabelWrapsInsteadOfClippingAtLargeFontScale() = withLocale("de") {
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 2f)) {
+                    Box(Modifier.width(200.dp)) { editHeaderList() }
+                }
+            }
+            val rootWidth = onRoot().fetchSemanticsNode().size.width.toFloat()
+            val node = onNodeWithText("Änderungen speichern", useUnmergedTree = true).assertExists()
+            val results = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val layout = results.single()
+            assertTrue(layout.lineCount > 1, "The label must wrap when it is wider than its own row")
+            assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+            (0 until layout.lineCount).forEach { line ->
+                assertTrue(!layout.isLineEllipsized(line))
+                assertTrue(layout.getLineRight(line) <= layout.size.width + 0.5f, "Line $line is clipped: ${layout.getLineRight(line)} > ${layout.size.width}")
+            }
+            assertTrue(!layout.didOverflowHeight)
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue(bounds.left >= 0f && bounds.right <= rootWidth + 0.5f, "Save label must fit inside the pane: $bounds")
+        }
+    }
+
+    @Composable
+    private fun editHeaderList() {
+        StandardPlaylistManagementList(
+            colors = NaviampColors(),
+            initialTracks = listOf(SharedTrackRowUi(id = "a", title = "Humble Me", subtitle = "Norah Jones")),
+            onTrackSelected = {},
+            onSave = {},
+        )
     }
 
     private fun editHeaderInGerman(width: Dp, actionsShareRow: Boolean = true) = withLocale("de") {

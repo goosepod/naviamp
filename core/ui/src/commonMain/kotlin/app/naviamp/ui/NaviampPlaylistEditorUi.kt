@@ -673,15 +673,16 @@ private fun PlaylistManagementActionButton(
         ),
         contentPadding = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
     ) {
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 /**
- * Lays out a title followed by action buttons without ever wrapping a label mid-word. Everything
- * shares one row when it fits; otherwise the actions move below the title, and if they still do
- * not fit side by side, each action takes its own right-aligned row. Long translations and narrow
- * phones keep readable, single-line buttons instead of one-syllable-per-line pills.
+ * Lays out a title followed by action buttons. Everything shares one row when it fits; otherwise
+ * the actions move below the title, and if they still do not fit side by side, each action takes
+ * its own end-aligned row. Each action is measured against the full row width, so its label wraps
+ * only when it is wider than a whole row (for example, a long translation at a large font scale),
+ * never because the title took the space. Placement is relative, so right-to-left layouts mirror.
  */
 @Composable
 private fun PlaylistEditHeaderLayout(content: @Composable () -> Unit) {
@@ -704,10 +705,10 @@ private fun PlaylistEditHeaderLayout(content: @Composable () -> Unit) {
             rows.forEachIndexed { index, row ->
                 val rowHeight = rowHeights[index]
                 val rowActions = row.filter { it !== title }
-                if (title in row) title.place(0, y + (rowHeight - title.height) / 2)
+                if (title in row) title.placeRelative(0, y + (rowHeight - title.height) / 2)
                 var x = width - (rowActions.sumOf { it.width } + gap * (rowActions.size - 1).coerceAtLeast(0))
                 rowActions.forEach { action ->
-                    action.place(x, y + (rowHeight - action.height) / 2)
+                    action.placeRelative(x, y + (rowHeight - action.height) / 2)
                     x += action.width + gap
                 }
                 y += rowHeight + gap
