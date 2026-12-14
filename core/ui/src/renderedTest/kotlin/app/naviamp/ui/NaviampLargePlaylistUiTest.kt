@@ -1,6 +1,7 @@
 package app.naviamp.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -128,6 +129,38 @@ class NaviampLargePlaylistUiTest {
         onNodeWithText("Row 4000").assertExists()
         onNodeWithText("Row 3999").assertDoesNotExist()
         onNodeWithText("Row 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun aListTallerThanALayoutMayBeStillReachesItsLastRow() = runComposeUiTest {
+        // 60,000 rows of 300 px are 18,000,000 px; a layout may be at most 16,777,215 px tall.
+        val scroll = ScrollState(0)
+        var selected: Int? = null
+        setContent {
+            Scrolling(scroll) {
+                NaviampWindowedRows(count = 60_000, rowPitchPx = 300, key = { it }) { index ->
+                    androidx.compose.material3.Text(
+                        "Row $index",
+                        Modifier.clickable { selected = index },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithText("Row 0").assertIsDisplayed()
+
+        runBlocking { scroll.scrollTo(scroll.maxValue / 2) }
+        waitForIdle()
+        val middle = onAllNodesWithText("Row ", substring = true).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.Text].first().text.removePrefix("Row ").toInt() }
+        assertTrue(middle.size < MaximumBuiltRows, "built ${middle.size} rows")
+        assertTrue(middle.all { it in 25_000..35_000 }, "the middle of the scroll range shows rows $middle")
+
+        runBlocking { scroll.scrollTo(scroll.maxValue) }
+        waitForIdle()
+        onNodeWithText("Row 59999").assertIsDisplayed().performClick()
+        assertEquals(59_999, selected)
+        onNodeWithText("Row 0").assertDoesNotExist()
     }
 
     @Test

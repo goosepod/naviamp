@@ -41,4 +41,22 @@ class NaviampWindowedRowsTest {
         assertTrue(windowedRowRange(0f, 800f, 0, 10).isEmpty())
         assertTrue(windowedRowRange(800f, 800f, 40, 10).isEmpty())
     }
+
+    @Test
+    fun aListThatFitsALayoutScrollsOneToOne() {
+        assertEquals(0.0, windowedRowsTop(0.0, 800.0, rowsHeightPx = 2_400_000))
+        assertEquals(123_456.0, windowedRowsTop(123_456.0, 800.0, rowsHeightPx = 2_400_000))
+        assertEquals(15_999_200.0, windowedRowsTop(15_999_200.0, 800.0, rowsHeightPx = WindowedRowsMaximumHeightPx))
+    }
+
+    @Test
+    fun aListTallerThanALayoutSpreadsItsRowsOverTheScrollRange() {
+        val rows = 18_000_000L
+        val viewport = 800.0
+        val lastScrollPosition = WindowedRowsMaximumHeightPx - viewport
+
+        assertEquals(0.0, windowedRowsTop(0.0, viewport, rows))
+        assertEquals(rows - viewport, windowedRowsTop(lastScrollPosition, viewport, rows), absoluteTolerance = 0.001)
+        assertEquals((rows - viewport) / 2, windowedRowsTop(lastScrollPosition / 2, viewport, rows), absoluteTolerance = 0.001)
+    }
 }

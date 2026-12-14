@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * The rows to build for the part of a fixed-pitch list between [visibleTopPx] and
@@ -43,6 +44,12 @@ internal fun windowedRowRange(
  * the whole list but builds only the rows near the part the parent shows, so memory and layout cost
  * follow the viewport instead of the list length.
  *
+ * A layout may not be taller than 16,777,215 px, and the parent has to fit this list plus whatever
+ * else it scrolls. A list longer than [WindowedRowsMaximumHeightPx] therefore takes that height
+ * and spreads its rows over it: the parent's scroll position selects the same fraction of the
+ * rows, so both ends stay reachable and each scrolled pixel moves the rows by slightly more than
+ * one pixel. Shorter lists scroll one to one.
+ *
  * [row] must emit exactly one layout node. [pinnedIndex] stays built wherever it is, which keeps a
  * dragged row alive while the list scrolls under it. [rowOffsetPx] shifts a row from its slot and
  * is read during placement only.
@@ -60,6 +67,9 @@ internal fun NaviampWindowedRows(
     val currentCount by rememberUpdatedState(count)
     val currentPitch by rememberUpdatedState(rowPitchPx)
     var nearViewport by remember { mutableStateOf(0 until WindowedRowsMinimumMargin) }
+    // How far the rows sit from their natural slots so that the ones the scroll position selects
+    // land in the visible part. Zero unless the list is taller than a layout may be.
+    var rowShiftPx by remember { mutableStateOf(0) }
     val first = nearViewport.first.coerceAtLeast(0)
     val last = nearViewport.last.coerceAtMost(count - 1)
     val built = buildList {
@@ -75,24 +85,54 @@ internal fun NaviampWindowedRows(
                 val top = coordinates.positionInWindow().y
                 // Nothing of the list shows when it starts below the viewport; its first rows are
                 // the ones that scroll in next.
-                nearViewport = if (visible.isEmpty) {
-                    0 until WindowedRowsMinimumMargin
+                if (visible.isEmpty) {
+                    nearViewport = 0 until WindowedRowsMinimumMargin
+                    rowShiftPx = 0
                 } else {
-                    windowedRowRange(visible.top - top, visible.bottom - top, currentPitch, currentCount)
+                    val visibleTop = (visible.top - top).toDouble()
+                    val visibleHeight = (visible.bottom - visible.top).toDouble()
+                    val rowsTop = windowedRowsTop(
+                        visibleTopPx = visibleTop,
+                        visibleHeightPx = visibleHeight,
+                        rowsHeightPx = currentPitch.toLong() * currentCount,
+                    )
+                    rowShiftPx = (visibleTop - rowsTop).roundToInt()
+                    nearViewport = windowedRowRange(
+                        rowsTop.toFloat(),
+                        (rowsTop + visibleHeight).toFloat(),
+                        currentPitch,
+                        currentCount,
+                    )
                 }
             },
         content = { built.forEach { index -> key(key(index)) { row(index) } } },
     ) { measurables, constraints ->
         val rowConstraints = constraints.copy(minHeight = 0, maxHeight = rowPitchPx)
         val placeables = measurables.map { it.measure(rowConstraints) }
-        layout(constraints.maxWidth, rowPitchPx * count) {
+        val height = (rowPitchPx.toLong() * count).coerceAtMost(WindowedRowsMaximumHeightPx).toInt()
+        layout(constraints.maxWidth, height) {
+            val shift = rowShiftPx
             placeables.forEachIndexed { slot, placeable ->
                 val index = built[slot]
-                placeable.placeRelative(0, index * rowPitchPx + rowOffsetPx(index))
+                placeable.placeRelative(0, (index.toLong() * rowPitchPx + shift).toInt() + rowOffsetPx(index))
             }
         }
     }
 }
 
+/**
+ * Where the visible part starts among the rows, measured from the first row, given where it starts
+ * in the list's own layout. The two agree until the rows are taller than the layout may be; then
+ * the layout's scroll range is stretched over the rows' range.
+ */
+internal fun windowedRowsTop(visibleTopPx: Double, visibleHeightPx: Double, rowsHeightPx: Long): Double {
+    val layoutHeight = WindowedRowsMaximumHeightPx.toDouble()
+    if (rowsHeightPx <= WindowedRowsMaximumHeightPx || layoutHeight <= visibleHeightPx) return visibleTopPx
+    return visibleTopPx * (rowsHeightPx - visibleHeightPx) / (layoutHeight - visibleHeightPx)
+}
+
 private const val WindowedRowsMinimumMargin = 12
 private const val WindowedRowsMaximumMargin = 40
+
+/** Below the 16,777,215 px a layout may be, leaving room for what the parent scrolls with the list. */
+internal const val WindowedRowsMaximumHeightPx = 16_000_000L
