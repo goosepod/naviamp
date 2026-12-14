@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,14 +27,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.Layout
+
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -112,6 +112,20 @@ internal fun playlistManagementRowStepPx(
     (PlaylistTrackTitleLineHeight.value + PlaylistTrackSubtitleLineHeight.value) * density * fontScale +
         PlaylistManagementVerticalPadding.value * 2f * density,
 )
+
+/**
+ * Distance between the tops of consecutive rows in a playlist that is not being edited. Every row
+ * has this pitch whether or not its track has a subtitle, so the list can place a row without
+ * building the rows before it.
+ */
+internal fun playlistReadOnlyRowPitch(fontScale: Float): Dp = maxOf(
+    PlaylistReadOnlyRowMenuSize.value,
+    (PlaylistTrackTitleLineHeight.value + PlaylistTrackSubtitleLineHeight.value) * fontScale,
+).dp + PlaylistReadOnlyRowVerticalPadding * 2 + PlaylistReadOnlyRowSpacing
+
+internal val PlaylistReadOnlyRowVerticalPadding = 5.dp
+internal val PlaylistReadOnlyRowSpacing = 2.dp
+private val PlaylistReadOnlyRowMenuSize = 28.dp
 
 internal fun playlistTrackSubtitle(track: SharedTrackRowUi): String? =
     track.subtitle.trim().takeIf(String::isNotEmpty)
@@ -411,11 +425,27 @@ fun StandardPlaylistManagementList(
                 Text(message, color = colors.secondaryText, fontSize = 12.sp)
             }
         }
-        Layout(
+        val rowHeight = rowStepPx.roundToInt().coerceAtLeast(1)
+        NaviampWindowedRows(
+            count = entries.size,
+            rowPitchPx = rowHeight,
+            key = { index -> entries[index].key },
             modifier = Modifier.fillMaxWidth(),
-            content = {
-                entries.forEachIndexed { index, entry ->
-                    key(entry.key) {
+            pinnedIndex = draggingIndex,
+            rowOffsetPx = { index ->
+                if (index == draggingIndex) {
+                    dragOffsetY.roundToInt()
+                } else {
+                    playlistDragGapOffset(
+                        rowIndex = index,
+                        fromIndex = draggingIndex ?: index,
+                        targetIndex = dragTargetIndex ?: index,
+                        rowStepPx = rowHeight.toFloat(),
+                    ).roundToInt()
+                }
+            },
+        ) { index ->
+                    val entry = entries[index]
                     val swipeSettings = LocalTrackSwipeSettings.current
                     val isDragging = draggingIndex == index
                     SwipeActionContainer(
@@ -464,28 +494,6 @@ fun StandardPlaylistManagementList(
                             },
                         )
                     }
-                    }
-                }
-            },
-        ) { measurables, constraints ->
-            val rowHeight = rowStepPx.roundToInt().coerceAtLeast(1)
-            val rowConstraints = constraints.copy(minHeight = 0, maxHeight = rowHeight)
-            val placeables = measurables.map { measurable -> measurable.measure(rowConstraints) }
-            layout(constraints.maxWidth, rowHeight * placeables.size) {
-                placeables.forEachIndexed { index, placeable ->
-                    val y = if (index == draggingIndex) {
-                        index * rowHeight + dragOffsetY.roundToInt()
-                    } else {
-                        index * rowHeight + playlistDragGapOffset(
-                            rowIndex = index,
-                            fromIndex = draggingIndex ?: index,
-                            targetIndex = dragTargetIndex ?: index,
-                            rowStepPx = rowHeight.toFloat(),
-                        ).roundToInt()
-                    }
-                    placeable.placeRelative(0, y)
-                }
-            }
         }
     }
     positionEntryKey?.let { entryKey ->
@@ -525,10 +533,17 @@ fun SmartPlaylistTrackList(
             color = colors.secondaryText,
             fontSize = 12.sp,
         )
-        tracks.forEachIndexed { index, track ->
+        val rowPitch = playlistReadOnlyRowPitch(LocalDensity.current.fontScale)
+        NaviampWindowedRows(
+            count = tracks.size,
+            rowPitchPx = with(LocalDensity.current) { rowPitch.roundToPx() },
+            key = { index -> index },
+        ) { index ->
+            val track = tracks[index]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(rowPitch - PlaylistReadOnlyRowSpacing)
                     .clickable { onTrackSelected(track) }
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,

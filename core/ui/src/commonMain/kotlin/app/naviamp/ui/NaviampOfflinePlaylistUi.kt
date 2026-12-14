@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -68,11 +70,18 @@ internal fun OfflinePlaylistTrackList(
     val trackNumberWidth = trackNumberColumnWidth(tracks.size)
     val unavailableLabel = stringResource(Res.string.offline_playlist_track_unavailable)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        tracks.forEachIndexed { index, track ->
+        val rowPitch = playlistReadOnlyRowPitch(LocalDensity.current.fontScale)
+        NaviampWindowedRows(
+            count = tracks.size,
+            rowPitchPx = with(LocalDensity.current) { rowPitch.roundToPx() },
+            key = { index -> index },
+        ) { index ->
+            val track = tracks[index]
             val available = !track.unavailableOffline
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(rowPitch - PlaylistReadOnlyRowSpacing)
                     .clickable(onClickLabel = if (available) null else unavailableLabel) { onTrackSelected(track) }
                     .then(if (available) Modifier else Modifier.semantics { stateDescription = unavailableLabel })
                     .padding(horizontal = 6.dp, vertical = 5.dp),
