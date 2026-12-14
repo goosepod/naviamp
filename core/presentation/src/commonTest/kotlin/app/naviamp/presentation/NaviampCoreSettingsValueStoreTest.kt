@@ -80,7 +80,7 @@ class NaviampCoreSettingsValueStoreTest {
         val values = MemorySettingsValues()
         assertEquals(null, naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.load())
 
-        val history = app.naviamp.ui.NaviampUpdateNoticeHistory("v2.14.0", 2, 1_765_000_000_000L)
+        val history = app.naviamp.ui.NaviampUpdateNoticeHistory(app.naviamp.ui.NaviampUpdateNoticeRecord("v2.14.0", 2, 1_765_000_000_000L))
         naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.save(history)
         assertEquals(history, naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.load(), "restart")
         // Its own device key, outside every settings value that sync or export reads.
@@ -92,7 +92,7 @@ class NaviampCoreSettingsValueStoreTest {
         val update = app.naviamp.ui.NaviampAvailableUpdate("v2.14.0", "Naviamp v2.14.0", "https://example.invalid")
         assertTrue(app.naviamp.ui.NaviampUpdateNoticeScheduler(restarted.updateNotices, { 7L }).claim(update))
         assertEquals(
-            app.naviamp.ui.NaviampUpdateNoticeHistory("v2.14.0", 1, 7L),
+            app.naviamp.ui.NaviampUpdateNoticeHistory(app.naviamp.ui.NaviampUpdateNoticeRecord("v2.14.0", 1, 7L)),
             naviampCoreSettingsValueCatalog(values).storedSettings.updateNotices.load(),
         )
     }
