@@ -1650,6 +1650,7 @@
     <string name="aurora_gradient_angle">زاوية التدرج</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">الكسب (dB)</string>
+    <string name="equalizer_band">نطاق %1$s</string>
     <string name="equalizer_frequency_axis">التردد (Hz)</string>
     <string name="player_full_view">المشغّل الكامل</string>
     <string name="player_split_view">عرض مقسّم</string>
@@ -2081,6 +2082,8 @@
     <string name="playlist_membership_retry">إعادة المحاولة</string>
     <string name="library_jump_loading">جارٍ تحميل %1$s…</string>
     <string name="library_jump_failed">تعذّر تحميل هذا الحرف. حاول مرة أخرى.</string>
+    <string name="library_letter_index">الانتقال إلى حرف</string>
+    <string name="library_letter_index_symbols">الأرقام والرموز</string>
     <string name="favorite_artists_sort_title">الترتيب</string>
     <string name="favorite_artists_sort_name">الاسم</string>
     <string name="favorite_artists_sort_favorited">تاريخ الإضافة إلى المفضلة</string>
