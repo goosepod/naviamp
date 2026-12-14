@@ -88,6 +88,14 @@ fun playlistDragTargetIndex(
     (fromIndex + (dragOffsetY / rowStepPx).roundToInt()).coerceIn(0, lastIndex)
 }
 
+/**
+ * How far a dragged row is from its slot, measured among the rows. [dragOffsetY] is how far it has
+ * moved on screen plus how far the page scrolled; the rows themselves moved by the change in
+ * [rowShiftPx] less than that scroll.
+ */
+fun playlistDragRowOffset(dragOffsetY: Float, rowShiftPx: Int, dragStartRowShiftPx: Int): Float =
+    dragOffsetY - (rowShiftPx - dragStartRowShiftPx)
+
 fun playlistDragGapOffset(
     rowIndex: Int,
     fromIndex: Int,
@@ -305,6 +313,13 @@ fun StandardPlaylistManagementList(
     var draggingIndex by remember(initialTrackIds) { mutableStateOf<Int?>(null) }
     var dragOffsetY by remember { mutableStateOf(0f) }
     var dragPointerY by remember { mutableStateOf(Float.NaN) }
+    // Where the list has put its rows relative to their natural slots, now and when the drag began.
+    var rowShiftPx by remember { mutableStateOf(0) }
+    var dragStartRowShiftPx by remember { mutableStateOf(0) }
+    // dragOffsetY follows the pointer on screen. Among the rows the dragged one has also travelled
+    // by however far the list moved them under it, which is more than it scrolled in a list taller
+    // than a layout may be.
+    fun dragRowOffsetY() = playlistDragRowOffset(dragOffsetY, rowShiftPx, dragStartRowShiftPx)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val autoScrollEdgePx = with(density) { PlaylistDragAutoScrollEdge.toPx() }
@@ -314,7 +329,7 @@ fun StandardPlaylistManagementList(
     val trackNumberWidth = trackNumberColumnWidth(entries.size)
     val updateFailedMessage = stringResource(Res.string.ui2_playlist_update_failed)
     val dragTargetIndex = draggingIndex?.let { fromIndex ->
-        playlistDragTargetIndex(fromIndex, dragOffsetY, rowStepPx, entries.lastIndex)
+        playlistDragTargetIndex(fromIndex, dragRowOffsetY(), rowStepPx, entries.lastIndex)
     }
     val autoScrollDelta = when {
         draggingIndex == null ||
@@ -364,7 +379,7 @@ fun StandardPlaylistManagementList(
     fun finishDrag(rowStepPx: Float) {
         val fromIndex = draggingIndex
         if (fromIndex != null && rowStepPx > 0f) {
-            val toIndex = playlistDragTargetIndex(fromIndex, dragOffsetY, rowStepPx, entries.lastIndex)
+            val toIndex = playlistDragTargetIndex(fromIndex, dragRowOffsetY(), rowStepPx, entries.lastIndex)
             if (toIndex != fromIndex) {
                 undoEntries = entries
                 entries = entries.moveItem(fromIndex, toIndex)
@@ -432,9 +447,10 @@ fun StandardPlaylistManagementList(
             key = { index -> entries[index].key },
             modifier = Modifier.fillMaxWidth(),
             pinnedIndex = draggingIndex,
+            onRowShiftPx = { rowShiftPx = it },
             rowOffsetPx = { index ->
                 if (index == draggingIndex) {
-                    dragOffsetY.roundToInt()
+                    dragRowOffsetY().roundToInt()
                 } else {
                     playlistDragGapOffset(
                         rowIndex = index,
@@ -481,6 +497,7 @@ fun StandardPlaylistManagementList(
                             onTrackSelected = { onTrackSelected(entry.track) },
                             onDragStart = {
                                 draggingIndex = index
+                                dragStartRowShiftPx = rowShiftPx
                                 dragOffsetY = 0f
                             },
                             onDrag = { deltaY, pointerY ->

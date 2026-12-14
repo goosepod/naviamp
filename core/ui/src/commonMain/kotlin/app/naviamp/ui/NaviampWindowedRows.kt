@@ -52,7 +52,9 @@ internal fun windowedRowRange(
  *
  * [row] must emit exactly one layout node. [pinnedIndex] stays built wherever it is, which keeps a
  * dragged row alive while the list scrolls under it. [rowOffsetPx] shifts a row from its slot and
- * is read during placement only.
+ * is read during placement only. [onRowShiftPx] reports how far the rows sit from their natural
+ * slots, which is zero until the list is taller than a layout may be; a caller that tracks a
+ * position among the rows while the parent scrolls has to take its changes into account.
  */
 @Composable
 internal fun NaviampWindowedRows(
@@ -62,6 +64,7 @@ internal fun NaviampWindowedRows(
     modifier: Modifier = Modifier,
     pinnedIndex: Int? = null,
     rowOffsetPx: (Int) -> Int = { 0 },
+    onRowShiftPx: (Int) -> Unit = {},
     row: @Composable (Int) -> Unit,
 ) {
     val currentCount by rememberUpdatedState(count)
@@ -88,6 +91,7 @@ internal fun NaviampWindowedRows(
                 if (visible.isEmpty) {
                     nearViewport = 0 until WindowedRowsMinimumMargin
                     rowShiftPx = 0
+                    onRowShiftPx(0)
                 } else {
                     val visibleTop = (visible.top - top).toDouble()
                     val visibleHeight = (visible.bottom - visible.top).toDouble()
@@ -97,6 +101,7 @@ internal fun NaviampWindowedRows(
                         rowsHeightPx = currentPitch.toLong() * currentCount,
                     )
                     rowShiftPx = (visibleTop - rowsTop).roundToInt()
+                    onRowShiftPx(rowShiftPx)
                     nearViewport = windowedRowRange(
                         rowsTop.toFloat(),
                         (rowsTop + visibleHeight).toFloat(),

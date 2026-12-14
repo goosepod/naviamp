@@ -17,6 +17,19 @@ import org.jetbrains.compose.resources.getString
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import app.naviamp.ui.generated.resources.ui2_drag_to_reorder
+import kotlin.math.abs
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -162,6 +175,70 @@ class NaviampLargePlaylistUiTest {
         assertEquals(59_999, selected)
         onNodeWithText("Row 0").assertDoesNotExist()
     }
+
+    @Test
+    fun aRowDraggedPastTheEdgeOfAListTallerThanALayoutDropsUnderThePointer() = runComposeUiTest {
+        // 100,000 rows of 52 dp at 4 px per dp are 20,800,000 px; a layout may be at most 16,777,215 px.
+        val rowPx = 208f
+        val tracks = List(100_000) { SharedTrackRowUi("track-$it", "Track $it", "Artist $it", meta = "") }
+        val scroll = ScrollState(0)
+        var viewport by mutableStateOf(Rect.Zero)
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(4f)) {
+                Column(
+                    Modifier.fillMaxSize()
+                        .onGloballyPositioned { viewport = it.boundsInWindow() }
+                        .verticalScroll(scroll),
+                ) {
+                    StandardPlaylistManagementList(
+                        NaviampColors(), tracks, {}, {},
+                        scrollState = scroll,
+                        dragViewportTop = viewport.top,
+                        dragViewportBottom = viewport.bottom,
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        runBlocking { scroll.scrollTo(scroll.maxValue / 2) }
+        waitForIdle()
+
+        val label = runBlocking { getString(Res.string.ui2_drag_to_reorder) }
+        val handle = onAllNodesWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.height >= 70f } // 72 px tall when none of it is clipped
+            .minBy { it.boundsInRoot.top }
+        val dragged = generateSequence(handle) { it.parent }
+            .firstNotNullOf { node -> node.textsBelow().firstOrNull { it.startsWith("Track ") } }
+        val start = handle.boundsInRoot.center
+        val pointer = Offset(start.x, viewport.height - 20f)
+
+        mainClock.autoAdvance = false
+        onRoot().performTouchInput {
+            down(start)
+            moveTo(Offset(start.x, start.y + 100f))
+            moveTo(pointer)
+        }
+        val scrolledFrom = scroll.value
+        repeat(40) { mainClock.advanceTimeByFrame() }
+        assertTrue(scroll.value - scrolledFrom > 4 * rowPx, "the list scrolled only ${scroll.value - scrolledFrom} px")
+        assertRowIsUnderPointer(dragged, pointer, rowPx, "while it is held")
+
+        onRoot().performTouchInput { up() }
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertRowIsUnderPointer(dragged, pointer, rowPx, "after it is dropped")
+    }
+
+    private fun ComposeUiTest.assertRowIsUnderPointer(title: String, pointer: Offset, rowPx: Float, moment: String) {
+        val row = onNodeWithText(title).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            abs(row.center.y - pointer.y) <= rowPx,
+            "$title is at ${row.top}..${row.bottom} $moment, and the pointer is at ${pointer.y}",
+        )
+    }
+
+    private fun SemanticsNode.textsBelow(): List<String> =
+        config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } + children.flatMap { it.textsBelow() }
 
     @Test
     fun theWholeListLengthIsReportedToAccessibilityServices() = runComposeUiTest {
