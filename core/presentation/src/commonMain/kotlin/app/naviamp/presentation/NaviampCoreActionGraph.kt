@@ -97,6 +97,7 @@ fun createNaviampCoreActions(
         onLoadWithPassword = { playlist, password ->
             loadSmartPlaylist(NaviampCoreCommand.SmartPlaylist.Load(playlist, password))
         },
+        onReconnect = { password -> handler.execute(NaviampCoreCommand.SmartPlaylist.Reconnect(password)) },
     )
 
     val shell = NaviampAppShellActions(

@@ -20,6 +20,7 @@
     <string name="aurora_gradient_angle">Ángulo del degradado</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Ganancia (dB)</string>
+    <string name="equalizer_band">Banda de %1$s</string>
     <string name="equalizer_frequency_axis">Frecuencia (Hz)</string>
     <string name="player_full_view">Reproductor completo</string>
     <string name="player_split_view">Vista dividida</string>
@@ -494,6 +495,8 @@
     <string name="playlist_membership_retry">Reintentar</string>
     <string name="library_jump_loading">Cargando %1$s…</string>
     <string name="library_jump_failed">No se pudo cargar esta letra. Inténtalo de nuevo.</string>
+    <string name="library_letter_index">Ir a una letra</string>
+    <string name="library_letter_index_symbols">Números y símbolos</string>
     <string name="favorite_artists_sort_title">Ordenación</string>
     <string name="favorite_artists_sort_name">Nombre</string>
     <string name="favorite_artists_sort_favorited">Fecha de favorito</string>
@@ -1575,6 +1578,8 @@
     <string name="smart_playlist_operator">Operador</string>
     <string name="smart_playlist_password_message_edit">Para editar esta lista inteligente se necesita un token de API de Navidrome actualizado. Escribe tu contraseña una vez y Naviamp guardará el nuevo token.</string>
     <string name="smart_playlist_password_message_save">Los cambios en listas inteligentes necesitan un token de API de Navidrome. Escribe tu contraseña una vez y Naviamp guardará el token para futuras ediciones.</string>
+    <string name="smart_playlist_password_message_reconnect">Para comprobar esta lista se necesita un token de API de Navidrome renovado. Introduce tu contraseña una vez y Naviamp guardará el nuevo token.</string>
+    <string name="playlists_kind_unresolved">Vuelve a conectarte a Navidrome para comprobar si es una lista inteligente.</string>
     <string name="smart_playlist_password_required">Escribe tu contraseña de Navidrome para poder guardar listas inteligentes.</string>
     <string name="smart_playlist_password_title">Contraseña de Navidrome</string>
     <string name="smart_playlist_preview_failed">No se pudo previsualizar esta lista inteligente.</string>

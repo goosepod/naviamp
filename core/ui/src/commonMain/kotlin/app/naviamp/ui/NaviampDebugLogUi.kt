@@ -1,5 +1,8 @@
 package app.naviamp.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -157,7 +160,8 @@ fun NaviampCrashNotice(
         modifier.background(colors.background).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(stringResource(message), color = colors.primaryText, modifier = Modifier.weight(1f))
+        Text(stringResource(message), color = colors.primaryText,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         TextButton(onClick = actions.onOpen) { Text(stringResource(Res.string.crash_notice_view_report)) }
         TextButton(onClick = actions.onDismiss) { Text(stringResource(Res.string.common_close)) }
     }

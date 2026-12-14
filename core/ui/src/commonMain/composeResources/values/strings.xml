@@ -19,6 +19,7 @@
     <string name="aurora_gradient_angle">Gradient angle</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Gain (dB)</string>
+    <string name="equalizer_band">%1$s band</string>
     <string name="equalizer_frequency_axis">Frequency (Hz)</string>
     <string name="player_full_view">Full player</string>
     <string name="player_split_view">Split view</string>
@@ -534,6 +535,8 @@
     <string name="playlist_membership_retry">Retry</string>
     <string name="library_jump_loading">Loading %1$s…</string>
     <string name="library_jump_failed">Could not load this letter. Try again.</string>
+    <string name="library_letter_index">Jump to letter</string>
+    <string name="library_letter_index_symbols">Numbers and symbols</string>
     <string name="favorite_artists_sort_title">Sorting</string>
     <string name="favorite_artists_sort_name">Name</string>
     <string name="favorite_artists_sort_favorited">Date favorited</string>
@@ -1598,6 +1601,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Editing this smart playlist needs a refreshed Navidrome API token. Enter your password once and Naviamp will save the new token.</string>
     <string name="smart_playlist_password_message_save">Smart playlist changes need a Navidrome API token. Enter your password once and Naviamp will save the token for future edits.</string>
+    <string name="smart_playlist_password_message_reconnect">Checking this playlist needs a refreshed Navidrome API token. Enter your password once and Naviamp will save the new token.</string>
+    <string name="playlists_kind_unresolved">Reconnect to Navidrome to check whether this is a smart playlist.</string>
     <string name="smart_playlist_password_required">Enter your Navidrome password to enable smart playlist saving.</string>
     <string name="smart_playlist_password_title">Navidrome password</string>
     <string name="smart_playlist_preview_failed">Could not preview this smart playlist.</string>

@@ -852,6 +852,8 @@
     <string name="smart_playlist_operator">运算符</string>
     <string name="smart_playlist_password_message_edit">编辑此智能播放列表需要更新的 Navidrome API 令牌。输入一次密码，Naviamp 会保存新令牌。</string>
     <string name="smart_playlist_password_message_save">更改智能播放列表需要 Navidrome API 令牌。输入一次密码，Naviamp 会保存令牌供以后编辑使用。</string>
+    <string name="smart_playlist_password_message_reconnect">检查此播放列表需要刷新后的 Navidrome API 令牌。输入一次密码，Naviamp 将保存新令牌。</string>
+    <string name="playlists_kind_unresolved">重新连接 Navidrome 以检查这是否为智能播放列表。</string>
     <string name="smart_playlist_password_required">输入你的 Navidrome 密码以启用智能播放列表保存。</string>
     <string name="smart_playlist_password_title">Navidrome 密码</string>
     <string name="smart_playlist_preview_failed">无法预览此智能播放列表。</string>
@@ -1568,6 +1570,7 @@
     <string name="aurora_gradient_angle">渐变角度</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">增益 (dB)</string>
+    <string name="equalizer_band">%1$s 频段</string>
     <string name="equalizer_frequency_axis">频率 (Hz)</string>
     <string name="player_full_view">完整播放器</string>
     <string name="player_split_view">分屏视图</string>
@@ -1999,6 +2002,8 @@
     <string name="playlist_membership_retry">重试</string>
     <string name="library_jump_loading">正在加载 %1$s…</string>
     <string name="library_jump_failed">无法加载此字母。请重试。</string>
+    <string name="library_letter_index">跳转到字母</string>
+    <string name="library_letter_index_symbols">数字和符号</string>
     <string name="favorite_artists_sort_title">排序</string>
     <string name="favorite_artists_sort_name">名称</string>
     <string name="favorite_artists_sort_favorited">收藏日期</string>

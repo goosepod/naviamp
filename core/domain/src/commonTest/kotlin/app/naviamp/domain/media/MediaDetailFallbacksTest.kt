@@ -418,6 +418,7 @@ class MediaDetailFallbacksTest {
                     decode: (String) -> T,
                     encode: (T) -> String,
                     fetch: suspend () -> T,
+                    cacheable: (T) -> Boolean,
                 ): T = fetch()
 
                 override fun invalidateProviderResponses(provider: MediaProvider, resourceType: String) = Unit

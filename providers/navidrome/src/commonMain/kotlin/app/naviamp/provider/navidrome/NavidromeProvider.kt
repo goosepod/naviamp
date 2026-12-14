@@ -108,6 +108,7 @@ private data class NavidromeArtistCatalog(
 class NavidromeProvider(
     private val connection: NavidromeConnection,
     httpClient: NavidromeHttpClient = createDefaultNavidromeHttpClient(connection.tlsSettings),
+    private val nativeAlbumPageSize: Int = 500,
 ) : MediaProvider,
     ArtistPopularTracksClient,
     SimilarArtistsClient {
@@ -175,7 +176,7 @@ class NavidromeProvider(
             supportsPlayReporting = profile.playReporting,
             supportsListenSubmission = profile.playReporting,
             supportsGenreTrackBrowsing = profile.generatedRadio,
-            supportsSmartPlaylists = profile.nativeSmartPlaylists && connection.authenticationMode != SubsonicAuthApiKey,
+            supportsSmartPlaylists = smartPlaylistsSupported,
         )
     override var capabilities: ProviderCapabilities = baseCapabilities
         private set
@@ -205,6 +206,13 @@ class NavidromeProvider(
     private var favoriteSnapshot: Pair<Long, List<JsonObject>>? = null
     private val knownTracks = AtomicReference<Map<TrackId, Track>>(emptyMap())
     private var authenticatedUsername = connection.username
+    // API-key sign-in cannot reach Navidrome's native smart-playlist API or renew it with a password.
+    private val smartPlaylistsSupported: Boolean
+        get() = profile.nativeSmartPlaylists && connection.authenticationMode != SubsonicAuthApiKey
+    // Smart playlists identified this session, kept when a lapsed native session cannot confirm them.
+    private var knownSmartPlaylistIds: Set<String> = emptySet()
+    // Native-detail answers for owned read-only playlists; Navidrome cannot change a playlist's kind.
+    private var nativeSmartProbeResults: Map<String, Boolean> = emptyMap()
     private var bulkMetadataEnumeration = profile.nativeAuthentication
 
     private suspend fun starredSnapshot(): List<JsonObject> = favoritesMutex.withLock {
@@ -465,7 +473,7 @@ class NavidromeProvider(
         val albums = artist["album"] as? JsonArray ?: JsonArray(emptyList())
         val info = runCatching { artistInfo(artistId) }.getOrNull()
 
-        val mappedAlbums = albums.mapNotNull { album -> (album as? JsonObject)?.toAlbum() }
+        val mappedAlbums = libraryScopedArtistAlbums(artistId, albums.mapNotNull { it as? JsonObject })
         val primaryAlbums = mappedAlbums
             .filter { album -> album.canBePrimaryReleaseFor(artistId) }
             .distinctBy(Album::id)
@@ -483,6 +491,99 @@ class NavidromeProvider(
             ),
             appearanceAlbums = appearanceAlbums,
         )
+    }
+
+    /**
+     * Navidrome's getArtist ignores musicFolderId and returns one album per library holding the
+     * same files, with no library field. Keep albums from the selected libraries (using the
+     * native API's libraryId when available) and show each copied release once, preferring the
+     * copy from the earliest selected library. Distinct releases in one library are never merged.
+     */
+    private suspend fun libraryScopedArtistAlbums(artistId: ArtistId, albums: List<JsonObject>): List<Album> {
+        val entries = albums.map { json -> json to json.toAlbum() }
+        val selected = selectedMusicFolderIds
+        val libraries = if (selected.isNotEmpty() && entries.isNotEmpty()) {
+            artistAlbumLibraries(artistId, entries.mapTo(mutableSetOf()) { it.second.id.value })
+        } else null
+        fun libraryOf(album: Album): String? = libraries?.get(album.id.value)
+        fun selectionRank(library: String?): Int =
+            library?.let(selected::indexOf)?.takeIf { it >= 0 } ?: Int.MAX_VALUE
+        val inScope = entries.filter { (_, album) -> libraryOf(album)?.let { it in selected } ?: true }
+        return inScope
+            .withIndex()
+            .groupBy { (index, entry) -> entry.first.releaseCopyKey() ?: "unique:$index" }
+            .values
+            .flatMap { copies ->
+                if (copies.size == 1) return@flatMap copies
+                // Walk libraries best-ranked first. A library whose pressings are all matched by
+                // copies already kept adds nothing. When it has more pressings than that, nothing
+                // says which one is the copy, so all are kept rather than hiding an edition by
+                // response order. Copies with no known library collapse to at most one.
+                var kept = 0
+                copies
+                    .groupBy { libraryOf(it.value.second) }
+                    .entries
+                    .sortedBy { (library, _) -> selectionRank(library) }
+                    .flatMap { (library, members) ->
+                        val surviving = when {
+                            library == null -> members.take((1 - kept).coerceAtLeast(0))
+                            members.size <= kept -> emptyList()
+                            else -> members
+                        }
+                        kept = maxOf(kept, if (library == null) kept + surviving.size else members.size)
+                        surviving
+                    }
+            }
+            .sortedBy { it.index }
+            .map { it.value.second }
+    }
+
+    /**
+     * Identical releases in different libraries share title, artist, year, track count, duration
+     * and any release identifier. Albums missing track count or duration are never matched.
+     */
+    private fun JsonObject.releaseCopyKey(): String? {
+        val songCount = intValue("songCount") ?: return null
+        val duration = intValue("duration") ?: return null
+        val album = toAlbum()
+        return listOf(
+            album.title.trim().lowercase(),
+            album.artistName.trim().lowercase(),
+            album.releaseYear?.toString().orEmpty(),
+            songCount.toString(),
+            duration.toString(),
+            stringValue("musicBrainzId")?.trim()?.lowercase().orEmpty(),
+        ).joinToString("\u0000")
+    }
+
+    /** Reads native album pages until every requested album's library is known or the list ends. */
+    private suspend fun artistAlbumLibraries(artistId: ArtistId, albumIds: Set<String>): Map<String, String>? {
+        if (!profile.nativeAuthentication || nativeToken.isNullOrBlank()) return null
+        val libraries = mutableMapOf<String, String>()
+        try {
+            var start = 0
+            while (!libraries.keys.containsAll(albumIds)) {
+                val parameters = listOf(
+                    "artist_id" to artistId.value,
+                    "_start" to start.toString(),
+                    "_end" to (start + nativeAlbumPageSize).toString(),
+                )
+                val page = json.parseToJsonElement(nativeHttpResponse("album?${parameters.toQueryString()}").body)
+                    .nativeDataObjects()
+                page.forEach { album ->
+                    val id = album.stringValue("id") ?: return@forEach
+                    val library = album.stringValue("libraryId") ?: return@forEach
+                    libraries[id] = library
+                }
+                if (page.size < nativeAlbumPageSize) break
+                start += nativeAlbumPageSize
+            }
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Exception) {
+            // Keep what earlier pages resolved; albums left unresolved are treated as unknown.
+        }
+        return libraries.takeIf { it.isNotEmpty() }
     }
 
     private fun Album.canBePrimaryReleaseFor(artistId: ArtistId): Boolean =
@@ -1009,25 +1110,78 @@ class NavidromeProvider(
             ?.jsonObject
             ?.arrayValue("playlist")
             .orEmpty()
-        val smartPlaylistIds = if (nativeToken.isNullOrBlank()) emptySet() else smartPlaylistIds()
+        val nativeSmartIds = if (canQueryNativeSmartPlaylists()) smartPlaylistIds() else null
 
         return playlists
             .take(limit)
             .mapNotNull { element ->
                 val playlist = element as? JsonObject ?: return@mapNotNull null
                 val id = playlist.stringValue("id") ?: return@mapNotNull null
-                val forceSmart = id in smartPlaylistIds || playlist.isSmartPlaylistObject() ||
-                    (playlist.booleanValue("readonly") == true &&
-                        playlist.intValue("songCount") == 0 &&
-                        playlist.stringValue("owner")?.let { it == authenticatedUsername } != false &&
-                        !nativeToken.isNullOrBlank() &&
-                        runCatching {
-                            getNativeJson("playlist/${id.urlEncode()}")
-                                .toNativeDataObject().isSmartPlaylistObject()
-                        }.getOrDefault(false))
-                playlist.toPlaylist(forceSmart = forceSmart)
+                val kind = when {
+                    id in nativeSmartIds.orEmpty() || playlist.isSmartPlaylistObject() -> {
+                        knownSmartPlaylistIds = knownSmartPlaylistIds + id
+                        PlaylistKind.Smart
+                    }
+                    playlist.isOwnedReadonly() -> ownedReadonlyPlaylistKind(id)
+                    // A shared smart playlist confirmed earlier keeps its kind while the native
+                    // list cannot answer; manage permission still follows ownership.
+                    nativeSmartIds == null && id in knownSmartPlaylistIds -> PlaylistKind.Smart
+                    else -> {
+                        if (nativeSmartIds != null) knownSmartPlaylistIds = knownSmartPlaylistIds - id
+                        PlaylistKind.Regular
+                    }
+                }
+                when (kind) {
+                    PlaylistKind.Smart -> playlist.toPlaylist(forceSmart = true)
+                    PlaylistKind.Regular -> playlist.toPlaylist(forceSmart = false)
+                    // Smart or file-synced is unknown: grant neither smart status nor management.
+                    PlaylistKind.Unresolved -> playlist.toPlaylist(forceSmart = false)
+                        .copy(canEdit = false, canManage = false, kindUnresolved = true)
+                }
             }
     }
+
+    private fun canQueryNativeSmartPlaylists(): Boolean =
+        smartPlaylistsSupported && !nativeToken.isNullOrBlank()
+
+    // Navidrome omits validUntil until a smart playlist is evaluated, and marks a file-synced
+    // playlist read-only for its owner too, so an owned read-only playlist is ambiguous.
+    private fun JsonObject.isOwnedReadonly(): Boolean =
+        booleanValue("readonly") == true &&
+            stringValue("owner")?.let { it == authenticatedUsername } != false
+
+    private enum class PlaylistKind { Smart, Regular, Unresolved }
+
+    /**
+     * Resolves an owned read-only playlist through its native detail, once per session.
+     *
+     * Without native access the kind is unresolved unless this session already confirmed it. An
+     * unresolved playlist is neither smart nor manageable until a reconnect confirms its kind.
+     */
+    private suspend fun ownedReadonlyPlaylistKind(id: String): PlaylistKind {
+        nativeSmartProbeResults[id]?.let { return if (it) PlaylistKind.Smart else PlaylistKind.Regular }
+        val probed = if (canQueryNativeSmartPlaylists()) nativePlaylistIsSmart(id) else null
+        if (probed == null) {
+            return when {
+                id in knownSmartPlaylistIds -> PlaylistKind.Smart
+                // Only a connection that can renew smart-playlist access may offer the reconnect.
+                smartPlaylistsSupported -> PlaylistKind.Unresolved
+                else -> PlaylistKind.Regular
+            }
+        }
+        nativeSmartProbeResults = nativeSmartProbeResults + (id to probed)
+        knownSmartPlaylistIds = if (probed) knownSmartPlaylistIds + id else knownSmartPlaylistIds - id
+        return if (probed) PlaylistKind.Smart else PlaylistKind.Regular
+    }
+
+    private suspend fun nativePlaylistIsSmart(id: String): Boolean? =
+        try {
+            getNativeJson("playlist/${id.urlEncode()}").toNativeDataObject().isSmartPlaylistObject()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
     override suspend fun playlistTracks(playlistId: String): List<Track> {
         // Catalog folder selection must never change playlist occurrence positions.
@@ -1116,7 +1270,7 @@ class NavidromeProvider(
         val created = response.toNativeDataObject()
         return created.toPlaylist(forceSmart = true).copy(
             name = created.stringValue("name")?.takeIf(String::isNotBlank) ?: definition.name,
-        )
+        ).also { playlist -> knownSmartPlaylistIds = knownSmartPlaylistIds + playlist.id }
     }
 
     override suspend fun updateSmartPlaylist(playlistId: String, definition: SmartPlaylistDefinition) {
@@ -2108,7 +2262,11 @@ class NavidromeProvider(
 
     private fun nativeJsonResponse(response: NavidromeHttpResponse): JsonObject {
         retainNativeToken(response)
-        return json.parseToJsonElement(response.body).jsonObject
+        // Native collection endpoints such as GET /api/playlist return a bare JSON array.
+        return when (val body = json.parseToJsonElement(response.body)) {
+            is JsonArray -> JsonObject(mapOf("data" to body))
+            else -> body.jsonObject
+        }
     }
 
     private fun retainNativeToken(response: NavidromeHttpResponse) {
@@ -2337,13 +2495,18 @@ class NavidromeProvider(
             favoritedAtIso8601 = stringValue("starred"),
         )
 
-    private suspend fun smartPlaylistIds(): Set<String> =
-        runCatching {
+    /** The native list's smart playlist ids, or null when the native API could not answer. */
+    private suspend fun smartPlaylistIds(): Set<String>? =
+        try {
             nativePlaylistObjects(getNativeJson("playlist"))
                 .filter { it.isSmartPlaylistObject() }
                 .mapNotNull { it.stringValue("id") }
                 .toSet()
-        }.getOrDefault(emptySet())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
     private fun nativePlaylistObjects(response: JsonObject): List<JsonObject> {
         fun JsonObject.playlistArray(key: String): List<JsonObject>? =

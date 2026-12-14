@@ -1,5 +1,8 @@
 package app.naviamp.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -187,7 +190,8 @@ fun NaviampRadioNotice(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(radioNoticeText(result), color = colors.primaryText, modifier = Modifier.weight(1f))
+        Text(radioNoticeText(result), color = colors.primaryText,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_close)) }
     }
 }
