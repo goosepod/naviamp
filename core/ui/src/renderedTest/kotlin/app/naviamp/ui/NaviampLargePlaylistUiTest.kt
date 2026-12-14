@@ -1,7 +1,18 @@
 package app.naviamp.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.offline_playlist_track_unavailable
+import org.jetbrains.compose.resources.getString
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -44,6 +55,32 @@ class NaviampLargePlaylistUiTest {
         }
 
         assertBuildsOnlyRowsNearTheViewport(scroll)
+    }
+
+    @Test
+    fun anUnavailableOfflineRowFitsItsWrappedStatusAtLargeTextSizes() = runComposeUiTest {
+        val unavailable = LargePlaylist.map { it.copy(unavailableOffline = true) }
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 3f)) {
+                Box(Modifier.width(200.dp)) {
+                    Scrolling(ScrollState(0)) {
+                        OfflinePlaylistTrackList(NaviampColors(), unavailable, {}, {}, PlaylistTrackCapabilities())
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        val label = runBlocking { getString(Res.string.offline_playlist_track_unavailable) }
+        val statuses = onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes()
+        assertTrue(statuses.isNotEmpty(), "no unavailable status was built")
+        statuses.forEach { status ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            status.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+            assertTrue(layouts.single().lineCount > 1, "the status did not wrap, so this test proves nothing")
+            assertTrue(!layouts.single().didOverflowHeight, "the wrapped status overflows its row")
+        }
+        assertTrue(statuses.size < MaximumBuiltRows, "built ${statuses.size} rows")
     }
 
     @Test
