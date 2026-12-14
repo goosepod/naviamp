@@ -30,7 +30,8 @@ internal class NavidromeJsonArraySlice(
  * Finds the array at [path] (object keys from the root) in [body].
  *
  * Returns null when the body is not shaped that way: the array is absent, something else sits at
- * the path, a key on the path repeats, or the text is cut short. The caller then parses the body the ordinary way, which
+ * the path, a key on the path repeats, a key beside the path is written with an escape, or the text is cut
+ * short. The caller then parses the body the ordinary way, which
  * reports the problem. Element and envelope contents are not validated here; decoding them does.
  */
 internal fun navidromeJsonArraySlice(body: String, vararg path: String): NavidromeJsonArraySlice? {
@@ -82,6 +83,8 @@ private class JsonArrayScanner(private val text: String, private val path: Array
             val keyStart = position + 1
             skipString()
             val keyEnd = position - 1
+            // An escaped key may decode to a key on the path, which only the ordinary parser can tell.
+            for (index in keyStart until keyEnd) if (text[index] == BACKSLASH) throw JsonScanFailure()
             skipWhitespace()
             expect(':')
             skipWhitespace()
@@ -198,3 +201,5 @@ private class JsonArrayScanner(private val text: String, private val path: Array
     private fun current(): Char =
         if (position < text.length) text[position] else throw JsonScanFailure()
 }
+
+private const val BACKSLASH = '\\'

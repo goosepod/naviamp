@@ -94,6 +94,26 @@ class NavidromeJsonArraySliceTest {
     }
 
     @Test
+    fun aKeyWrittenWithAnEscapeWhereThePathIsLookedForIsLeftToTheOrdinaryParser() {
+        val path = arrayOf("subsonic-response", "playlist", "entry")
+
+        // An escaped key may decode to a key on the path, which would make it a repeat.
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":[{"id":"a"}],"${'\\'}u0065ntry":[]}}}""", *path))
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"${'\\'}u0065ntry":[],"entry":[{"id":"a"}]}}}""", *path))
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":[{"id":"a"}]},"playlis${'\\'}u0074":{}}}""", *path))
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":[{"id":"a"}]}},"subsonic${'\\'}u002dresponse":{}}""", *path))
+    }
+
+    @Test
+    fun anEscapeAwayFromThePathDoesNotStopTheSlice() {
+        val body = """{"subsonic-response":{"other":{"k${'\\'}u0065y":1},"playlist":{"entry":[{"na${'\\'}u006de":"a\"b"}]}}}"""
+
+        val slice = navidromeJsonArraySlice(body, "subsonic-response", "playlist", "entry")
+
+        assertEquals(listOf("""{"na${'\\'}u006de":"a\"b"}"""), slice?.elements?.toList())
+    }
+
+    @Test
     fun aTruncatedBodyIsLeftToTheOrdinaryParser() {
         val path = arrayOf("subsonic-response", "playlist", "entry")
 
