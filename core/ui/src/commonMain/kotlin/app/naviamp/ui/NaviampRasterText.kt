@@ -47,6 +47,8 @@ internal fun NaviampRasterText(
     alignStart: Boolean, modifier: Modifier, links: List<NaviampTextLink> = emptyList(),
 ) {
     var focusedLink by remember(text) { mutableStateOf<Int?>(null) }
+    // Reduce motion keeps overflowing text still, showing its start.
+    val scrolls = enabled && !naviampReducedMotion()
     val position = remember { NaviampRasterPosition() }
     val currentLinks by rememberUpdatedState(links)
     val renderedText = remember(text, focusedLink) {
@@ -68,7 +70,7 @@ internal fun NaviampRasterText(
             CanvasDrawScope().draw(density, direction, Canvas(it), Size(it.width.toFloat(), it.height.toFloat())) { drawText(layout) }
         }
     }
-    val layers = remember(bitmap, viewport, enabled, alignStart, direction, focusedLink) {
+    val layers = remember(bitmap, viewport, scrolls, alignStart, direction, focusedLink) {
         val overflow = (bitmap.width - viewport.width).coerceAtLeast(0).toFloat()
         val rtl = direction == LayoutDirection.Rtl
         val focusRange = focusedLink?.let { links.getOrNull(it) }
@@ -85,7 +87,7 @@ internal fun NaviampRasterText(
             else -> 0f
         }
         listOf(NaviampRasterLayer(bitmap, Offset(x, (viewport.height - bitmap.height) / 2f),
-            translation = if (enabled && focusedLink == null) marqueeLayerMotion(overflow, rtl) else null))
+            translation = if (scrolls && focusedLink == null) marqueeLayerMotion(overflow, rtl) else null))
     }
     val input = if (links.isEmpty()) Modifier else Modifier
         .pointerInput(layout, layers) {

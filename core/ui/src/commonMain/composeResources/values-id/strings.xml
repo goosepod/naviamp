@@ -332,6 +332,15 @@
     <string name="artist_playlists_empty">Tidak ada daftar putar Anda yang memuat artis ini.</string>
     <string name="settings_show_artist_playlists">Tampilkan daftar putar di halaman artis</string>
     <string name="settings_show_artist_playlists_subtitle">Tampilkan daftar putar buatan Anda yang memuat lagu artis ini.</string>
+    <string name="settings_artist_page_style">Gaya halaman artis</string>
+    <string name="settings_artist_page_style_subtitle">Imersif menampilkan gambar artis berukuran besar dan logonya di bagian atas halaman artis.</string>
+    <string name="settings_artist_page_style_standard">Standar</string>
+    <string name="settings_artist_page_style_immersive">Imersif</string>
+    <string name="settings_show_artist_logos">Tampilkan logo artis</string>
+    <string name="settings_fanart_tv_personal_key">Kunci API pribadi fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opsional. Dengan kunci fanart.tv gratis milik Anda sendiri, logo dan latar artis yang baru ditambahkan muncul lebih cepat. Kunci ini disertakan dalam ekspor dan sinkronisasi pengaturan.</string>
+    <string name="settings_about_artwork_title">Karya seni</string>
+    <string name="settings_about_fanart_tv_credit">Logo dan latar artis disediakan oleh fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Tampilkan Lagu Teratas di halaman artis</string>
     <string name="settings_show_artist_top_tracks_subtitle">Tampilkan lagu artis yang paling populer.</string>
     <string name="settings_artist_top_tracks_limit">Maksimum Lagu Teratas</string>
@@ -843,6 +852,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Mengedit daftar putar pintar ini memerlukan token API Navidrome yang diperbarui. Masukkan kata sandi sekali dan Naviamp akan menyimpan token baru.</string>
     <string name="smart_playlist_password_message_save">Perubahan daftar putar pintar memerlukan token API Navidrome. Masukkan kata sandi sekali dan Naviamp akan menyimpan token untuk pengeditan berikutnya.</string>
+    <string name="smart_playlist_password_message_reconnect">Memeriksa playlist ini memerlukan token API Navidrome yang diperbarui. Masukkan kata sandi Anda sekali dan Naviamp akan menyimpan token baru.</string>
+    <string name="playlists_kind_unresolved">Hubungkan ulang ke Navidrome untuk memeriksa apakah ini playlist pintar.</string>
     <string name="smart_playlist_password_required">Masukkan kata sandi Navidrome untuk mengaktifkan penyimpanan daftar putar pintar.</string>
     <string name="smart_playlist_password_title">Kata sandi Navidrome</string>
     <string name="smart_playlist_preview_failed">Tidak dapat menampilkan pratinjau daftar putar pintar ini.</string>
@@ -1567,6 +1578,7 @@
     <string name="aurora_gradient_angle">Sudut gradasi</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Penguatan (dB)</string>
+    <string name="equalizer_band">Pita %1$s</string>
     <string name="equalizer_frequency_axis">Frekuensi (Hz)</string>
     <string name="player_full_view">Pemutar penuh</string>
     <string name="player_split_view">Tampilan terbagi</string>
@@ -1998,6 +2010,8 @@
     <string name="playlist_membership_retry">Coba lagi</string>
     <string name="library_jump_loading">Memuat %1$s…</string>
     <string name="library_jump_failed">Tidak dapat memuat huruf ini. Coba lagi.</string>
+    <string name="library_letter_index">Lompat ke huruf</string>
+    <string name="library_letter_index_symbols">Angka dan simbol</string>
     <string name="favorite_artists_sort_title">Pengurutan</string>
     <string name="favorite_artists_sort_name">Nama</string>
     <string name="favorite_artists_sort_favorited">Tanggal difavoritkan</string>

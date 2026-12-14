@@ -20,6 +20,7 @@
     <string name="aurora_gradient_angle">Ángulo del degradado</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Ganancia (dB)</string>
+    <string name="equalizer_band">Banda de %1$s</string>
     <string name="equalizer_frequency_axis">Frecuencia (Hz)</string>
     <string name="player_full_view">Reproductor completo</string>
     <string name="player_split_view">Vista dividida</string>
@@ -494,6 +495,8 @@
     <string name="playlist_membership_retry">Reintentar</string>
     <string name="library_jump_loading">Cargando %1$s…</string>
     <string name="library_jump_failed">No se pudo cargar esta letra. Inténtalo de nuevo.</string>
+    <string name="library_letter_index">Ir a una letra</string>
+    <string name="library_letter_index_symbols">Números y símbolos</string>
     <string name="favorite_artists_sort_title">Ordenación</string>
     <string name="favorite_artists_sort_name">Nombre</string>
     <string name="favorite_artists_sort_favorited">Fecha de favorito</string>
@@ -1168,6 +1171,15 @@
     <string name="artist_playlists_empty">Ninguna de tus listas contiene a este artista.</string>
     <string name="settings_show_artist_playlists">Mostrar listas en páginas de artistas</string>
     <string name="settings_show_artist_playlists_subtitle">Muestra las listas que creaste con canciones del artista.</string>
+    <string name="settings_artist_page_style">Estilo de la página del artista</string>
+    <string name="settings_artist_page_style_subtitle">El estilo inmersivo muestra una imagen grande del artista y su logotipo en la parte superior de las páginas de artistas.</string>
+    <string name="settings_artist_page_style_standard">Estándar</string>
+    <string name="settings_artist_page_style_immersive">Inmersivo</string>
+    <string name="settings_show_artist_logos">Mostrar logotipos de artistas</string>
+    <string name="settings_fanart_tv_personal_key">Clave de API personal de fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opcional. Con tu propia clave gratuita de fanart.tv, los logotipos y fondos de artistas recién añadidos aparecen antes. La clave se incluye al exportar y sincronizar los ajustes.</string>
+    <string name="settings_about_artwork_title">Ilustraciones</string>
+    <string name="settings_about_fanart_tv_credit">Los logotipos y fondos de artistas los proporciona fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Mostrar canciones destacadas en las páginas de artistas</string>
     <string name="settings_show_artist_top_tracks_subtitle">Mostrar las canciones más populares del artista.</string>
     <string name="settings_artist_top_tracks_limit">Máximo de canciones destacadas</string>
@@ -1566,6 +1578,8 @@
     <string name="smart_playlist_operator">Operador</string>
     <string name="smart_playlist_password_message_edit">Para editar esta lista inteligente se necesita un token de API de Navidrome actualizado. Escribe tu contraseña una vez y Naviamp guardará el nuevo token.</string>
     <string name="smart_playlist_password_message_save">Los cambios en listas inteligentes necesitan un token de API de Navidrome. Escribe tu contraseña una vez y Naviamp guardará el token para futuras ediciones.</string>
+    <string name="smart_playlist_password_message_reconnect">Para comprobar esta lista se necesita un token de API de Navidrome renovado. Introduce tu contraseña una vez y Naviamp guardará el nuevo token.</string>
+    <string name="playlists_kind_unresolved">Vuelve a conectarte a Navidrome para comprobar si es una lista inteligente.</string>
     <string name="smart_playlist_password_required">Escribe tu contraseña de Navidrome para poder guardar listas inteligentes.</string>
     <string name="smart_playlist_password_title">Contraseña de Navidrome</string>
     <string name="smart_playlist_preview_failed">No se pudo previsualizar esta lista inteligente.</string>

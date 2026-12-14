@@ -27,6 +27,16 @@ interface SharedHttpClient {
         headers: Map<String, String> = emptyMap(),
     ): SharedHttpResponse?
 
+    /**
+     * Like [getResponse], but returns the response whatever its HTTP status, so a caller can tell a
+     * definitive answer such as 404 from a temporary failure such as 429 or 503. Null still means no
+     * response arrived. Clients that cannot report the status fall back to [getResponse].
+     */
+    suspend fun getResponseWithAnyStatus(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): SharedHttpResponse? = getResponse(url, headers)
+
     suspend fun download(
         url: String,
         headers: Map<String, String> = emptyMap(),
@@ -74,7 +84,13 @@ class KtorSharedHttpClient(
     override suspend fun getBytes(url: String, headers: Map<String, String>): ByteArray? =
         getResponse(url, mapOf(HttpHeaders.Accept to "*/*") + headers)?.body
 
-    override suspend fun getResponse(url: String, headers: Map<String, String>): SharedHttpResponse? {
+    override suspend fun getResponse(url: String, headers: Map<String, String>): SharedHttpResponse? =
+        response(url, headers, acceptAnyStatus = false)
+
+    override suspend fun getResponseWithAnyStatus(url: String, headers: Map<String, String>): SharedHttpResponse? =
+        response(url, headers, acceptAnyStatus = true)
+
+    private suspend fun response(url: String, headers: Map<String, String>, acceptAnyStatus: Boolean): SharedHttpResponse? {
         val startedAt = currentTimeMillis()
         return runCatching {
             val response = client.get(url) {
@@ -83,7 +99,7 @@ class KtorSharedHttpClient(
                 }
             }
             val statusCode = response.status.value
-            if (!response.status.isSuccess()) {
+            if (!acceptAnyStatus && !response.status.isSuccess()) {
                 callRecorder?.invoke(
                     sharedHttpCall(
                         url = url,
@@ -107,7 +123,7 @@ class KtorSharedHttpClient(
                         url = url,
                         startedAt = startedAt,
                         statusCode = statusCode,
-                        errorMessage = null,
+                        errorMessage = if (response.status.isSuccess()) null else "HTTP $statusCode.",
                     ),
                 )
             }

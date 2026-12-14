@@ -29,6 +29,33 @@ val generateNaviampVersion by tasks.registering {
     }
 }
 
+// External-service keys come from a Gradle property or environment variable at build time and are
+// never committed. A missing key generates an empty constant, and the matching lookups are skipped.
+val generatedNaviampServiceKeySources = layout.buildDirectory.dir("generated/naviampServiceKeys/commonMain")
+val fanartTvProjectKey = providers.gradleProperty("naviamp.fanartTv.projectKey")
+    .orElse(providers.environmentVariable("NAVIAMP_FANARTTV_PROJECT_KEY"))
+    .orElse("")
+val generateNaviampServiceKeys by tasks.registering {
+    val outputDir = generatedNaviampServiceKeySources
+    val key = fanartTvProjectKey
+    inputs.property("fanartTvProjectKey", key)
+    outputs.dir(outputDir)
+    doLast {
+        // fanart.tv keys are hexadecimal; anything else is dropped so the value cannot break the source.
+        val value = key.get().trim().filter { it.isLetterOrDigit() }
+        val packageDir = outputDir.get().file("app/naviamp/domain/artwork").asFile
+        packageDir.mkdirs()
+        packageDir.resolve("NaviampServiceKeys.kt").writeText(
+            """
+            package app.naviamp.domain.artwork
+
+            /** Build-time fanart.tv project key; empty when the build had none. */
+            internal const val NaviampFanartTvProjectKey: String = "$value"
+            """.trimIndent(),
+        )
+    }
+}
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.multiplatform.library)
@@ -57,6 +84,7 @@ kotlin {
     sourceSets {
         commonMain {
             kotlin.srcDir(generatedNaviampVersionSources)
+            kotlin.srcDir(generatedNaviampServiceKeySources)
             dependencies {
                 api(project(":core:audio-tags"))
                 implementation(libs.kotlinx.coroutines.core)
@@ -89,5 +117,5 @@ kotlin {
 }
 
 tasks.withType<KotlinCompilationTask<*>>().configureEach {
-    dependsOn(generateNaviampVersion)
+    dependsOn(generateNaviampVersion, generateNaviampServiceKeys)
 }

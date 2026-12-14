@@ -654,6 +654,8 @@ internal const val SmartPlaylistPasswordFieldTestTag = "smart-playlist-password"
 internal const val SmartPlaylistPasswordSaveTestTag = "smart-playlist-password-save"
 internal const val SmartPlaylistLoadPasswordFieldTestTag = "smart-playlist-load-password"
 internal const val SmartPlaylistLoadPasswordConfirmTestTag = "smart-playlist-load-password-confirm"
+internal const val SmartPlaylistReconnectPasswordFieldTestTag = "smart-playlist-reconnect-password"
+internal const val SmartPlaylistReconnectPasswordConfirmTestTag = "smart-playlist-reconnect-password-confirm"
 internal const val SmartPlaylistGenreValueTestTag = "smart-playlist-genre-value"
 internal const val SmartPlaylistPreviewTestTag = "smart-playlist-preview"
 internal const val SmartPlaylistEditorDialogTestTag = "smart-playlist-editor-dialog"
@@ -759,6 +761,85 @@ internal fun SmartPlaylistLoadPasswordDialog(
                 },
             ) {
                 Text(stringResource(if (loading) Res.string.smart_playlist_loading else Res.string.smart_playlist_continue))
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !loading, onClick = onDismissRequest) {
+                Text(stringResource(Res.string.common_cancel))
+            }
+        },
+        containerColor = colors.controlSurface,
+        titleContentColor = colors.primaryText,
+        textContentColor = colors.secondaryText,
+    )
+}
+
+/** Renews smart-playlist access so playlists whose kind could not be confirmed are checked again. */
+@Composable
+internal fun SmartPlaylistReconnectPasswordDialog(
+    colors: NaviampColors,
+    onDismissRequest: () -> Unit,
+    onReconnect: suspend (String) -> Unit,
+    onReconnected: () -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+
+    NaviampPopupPresence()
+
+    NaviampAlertDialog(
+        onDismissRequest = { if (!loading) onDismissRequest() },
+        title = { Text(stringResource(Res.string.smart_playlist_password_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(Res.string.smart_playlist_password_message_reconnect),
+                    color = colors.secondaryText,
+                    fontSize = 12.sp,
+                )
+                SmartPlaylistOutlinedTextField(
+                    colors = colors,
+                    modifier = Modifier.fillMaxWidth().testTag(SmartPlaylistReconnectPasswordFieldTestTag).naviampTextInputFocus(),
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        errorMessage = null
+                    },
+                    label = stringResource(Res.string.connection_password),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    textStyle = TextStyle(fontSize = 13.sp).withNaviampFont(),
+                )
+                errorMessage?.let { message ->
+                    Text(message, color = colors.secondaryText, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                modifier = Modifier.testTag(SmartPlaylistReconnectPasswordConfirmTestTag),
+                enabled = password.isNotBlank() && !loading,
+                onClick = {
+                    val passwordToUse = password
+                    loading = true
+                    errorMessage = null
+                    coroutineScope.launch {
+                        runCatching { onReconnect(passwordToUse) }
+                            .onSuccess {
+                                loading = false
+                                onReconnected()
+                            }
+                            .onFailure { error ->
+                                if (error is CancellationException) throw error
+                                loading = false
+                                errorMessage = error.message ?: naviampString(Res.string.smart_playlist_auth_failed)
+                            }
+                    }
+                },
+            ) {
+                Text(stringResource(if (loading) Res.string.smart_playlist_loading else Res.string.common_reconnect))
             }
         },
         dismissButton = {

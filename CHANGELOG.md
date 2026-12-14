@@ -2,6 +2,58 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
+## v2.13.3
+
+Naviamp 2.13.3 fixes dropouts when playing at Maximum quality on slow connections and a stuttering first song when shuffling a large playlist.
+
+### Bug fixes
+
+- Playing at Maximum quality no longer drops out on slow connections such as mobile data. Naviamp now reads ahead of what is playing instead of downloading each small piece of the song just before it is needed. (#832)
+- Starting a large playlist on shuffle no longer makes the first song stutter. Naviamp waits until that song is playing before downloading the next ones, and on mobile data it no longer downloads the song a second time to draw its waveform, so that song shows no waveform. (#829)
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- Known issues from 2.13.0 still apply: Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta; on some devices, opening Library → Albums can close Naviamp.
+
+## v2.13.2
+
+Naviamp 2.13.2 fixes Smart Playlist editing on Navidrome, duplicate albums on artist pages with several Navidrome libraries, and player overlays drawing over other windows on Linux.
+
+### Bug fixes
+
+- Smart Playlists you own can be edited again on Navidrome when the server leaves out their smart playlist details. If Naviamp can't tell whether a playlist is smart, it asks you to reconnect to Navidrome instead of hiding Edit. (#814)
+- Artist pages show each album once when the same music is in more than one Navidrome library, and only list albums from the libraries you selected. (#816)
+- On Linux with Wayland, such as GNOME, the player waveform and other player overlays no longer appear on top of other windows. (#802)
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- Known issues from 2.13.0 still apply: Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta; on some devices, opening Library → Albums can close Naviamp.
+
+## v2.13.1
+
+Naviamp 2.13.1 brings back artist top tracks and similar artists, which 2.13.0 stopped showing, and tidies the Now Playing buttons on narrow screens.
+
+### Bug fixes
+
+- Artist pages show the artist's top tracks from Navidrome and Jellyfin again, and similar artists and artist mixes use your server's suggestions. Offline, top tracks you already loaded still appear, and the page says when they are unavailable instead of reporting that none matched your library. (#794)
+- In a narrow Now Playing screen, such as a phone or a phone-width desktop window, the bottom buttons sit closer together and lower, and no longer crowd the collapse button. (#793)
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- Known issues from 2.13.0 still apply: Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta; on some devices, opening Library → Albums can close Naviamp.
+
 ## v2.13.0
 
 Naviamp 2.13.0 rebuilds Naviamp Connect around one code or QR code that links your devices, signs them in with all your accounts, and shows which ones are ready to play. Downloaded playlists now work offline, Naviamp starts straight into offline listening and reconnects by itself, and the whole interface follows the language you choose. Queue Undo, Play something new, a sleep timer fade-out, font choices and smart playlist duplication round it out.

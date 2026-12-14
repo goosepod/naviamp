@@ -17,15 +17,23 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 
 /** JAWT/X11 child-window attachment, cached pixel upload, and native surface lifetime only. */
-internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterPresenter {
+internal class LinuxRasterPresenter(
+    private val window: Window,
+    /** Let the window manager stack the overlay as a transient of [window] instead of above everything. */
+    private val managed: Boolean = false,
+) : NaviampRasterPresenter {
     // AWT-owned top-level windows cannot guarantee stacking below every owned popup.
     // The shared raster environment already handles that presentation fallback.
 
     private val regions = mutableSetOf<LinuxRasterRegion>()
-    override fun create(): NaviampRasterRegion = LinuxRasterRegion(window) { regions.remove(it) }.also(regions::add)
+    override fun create(): NaviampRasterRegion = LinuxRasterRegion(window, managed) { regions.remove(it) }.also(regions::add)
     fun reposition() = regions.toList().forEach(LinuxRasterRegion::reposition)
 
-    private class LinuxRasterRegion(private val window: Window, private val removed: (LinuxRasterRegion) -> Unit) : NaviampRasterRegion {
+    private class LinuxRasterRegion(
+        private val window: Window,
+        private val managed: Boolean,
+        private val removed: (LinuxRasterRegion) -> Unit,
+    ) : NaviampRasterRegion {
         // X11 copies child pixels into their parent without blending. Preserve their alpha in
         // an ARGB top-level window, which the desktop compositor blends over the application.
         private var overlay: JWindow? = null
@@ -47,7 +55,10 @@ internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterP
                     name = RasterOverlayWindowName
                     // X11 override-redirect avoids a WM frame with its own nonempty input
                     // region. The adapter-owned client keeps the native empty input shape.
-                    type = Window.Type.POPUP
+                    // Wayland compositors stack override-redirect windows above every
+                    // application, so there AWT maps an undecorated utility window instead:
+                    // a transient of the owner that the window manager stacks with it.
+                    type = if (managed) Window.Type.UTILITY else Window.Type.POPUP
                     focusableWindowState = false
                     // This can fail on unsupported X11 visuals; let the shared owner fall back.
                     background = Color(0, 0, 0, 0)
@@ -95,7 +106,7 @@ internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterP
                 // need another show nor change stacking; reposition() has already restacked it.
                 if (!surface.isVisible) {
                     surface.isVisible = true
-                    LinuxRasterNative.restack(handle, window)
+                    if (!managed) LinuxRasterNative.restack(handle, window)
                 }
                 cachedImages = images
                 currentLayers = layers
@@ -122,7 +133,8 @@ internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterP
                 origin.x + (clip.left / scale).toInt(), origin.y + (clip.top / scale).toInt(),
                 (clip.width / scale).toInt().coerceAtLeast(1), (clip.height / scale).toInt().coerceAtLeast(1),
             )
-            if (handle != 0L) LinuxRasterNative.restack(handle, window)
+            // The window manager keeps a managed transient above its owner.
+            if (handle != 0L && !managed) LinuxRasterNative.restack(handle, window)
         }
 
         override fun close() {

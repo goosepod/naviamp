@@ -287,6 +287,8 @@ data class SharedMediaItemUi(
     val isSmartPlaylist: Boolean = false,
     val canEditPlaylist: Boolean = true,
     val canManagePlaylist: Boolean = canEditPlaylist,
+    /** The server could not yet confirm whether this playlist is smart; offer a reconnect instead of management. */
+    val playlistKindUnresolved: Boolean = false,
     val keepDownloadedActive: Boolean = false,
     val favoriteActive: Boolean = false,
     val canFavorite: Boolean = false,
@@ -306,7 +308,16 @@ enum class SharedMediaItemKind {
     RadioStation,
     MixBuilder,
     Track,
+    /** A full-bleed artist header image; never a portrait, so never circular. */
+    ArtistBackdrop,
 }
+
+/** Logo and backdrop for the Immersive artist page, already resolved in source order. */
+data class SharedArtistArtworkUi(
+    val logoUrl: String? = null,
+    val backdropUrl: String? = null,
+    val backdropFallbackUrl: String? = null,
+)
 
 data class SharedAlbumDetailUi(
     val album: SharedMediaItemUi,
@@ -497,6 +508,7 @@ data class SharedArtistDetailUi(
     val playlistsVisible: Boolean = true,
     val playlists: SharedArtistPlaylistsUi = SharedArtistPlaylistsUi(),
     val aurralSourceId: String? = null,
+    val artwork: SharedArtistArtworkUi = SharedArtistArtworkUi(),
 )
 
 data class SharedArtistPlaylistsUi(
@@ -608,6 +620,8 @@ data class NaviampSmartPlaylistActions(
     val onInspectWithPassword: suspend (SharedMediaItemUi, String) -> SmartPlaylistEditingResult = { item, password ->
         onLoadWithPassword(item, password).editingResult()
     },
+    /** Renews smart-playlist access with the account password, then reloads playlist kinds. */
+    val onReconnect: suspend (String) -> Unit = {},
 )
 
 data class NaviampPlaylistsActions(

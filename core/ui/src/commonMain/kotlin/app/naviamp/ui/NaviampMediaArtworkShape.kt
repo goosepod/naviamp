@@ -18,6 +18,7 @@ internal fun mediaArtworkCornerRadius(
     squareAlbumArtwork: Boolean = false,
 ): Dp = when {
     mediaArtworkIsCircular(kind) -> size / 2
+    kind == SharedMediaItemKind.ArtistBackdrop -> 0.dp
     squareAlbumArtwork && (kind == SharedMediaItemKind.Album || kind == SharedMediaItemKind.Track) -> 0.dp
     else -> squareCornerRadius
 }
