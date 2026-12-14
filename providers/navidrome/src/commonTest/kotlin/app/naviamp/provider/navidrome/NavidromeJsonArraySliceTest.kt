@@ -82,6 +82,18 @@ class NavidromeJsonArraySliceTest {
     }
 
     @Test
+    fun aRepeatedKeyOnThePathIsLeftToTheOrdinaryParser() {
+        val path = arrayOf("subsonic-response", "playlist", "entry")
+
+        // The ordinary parser keeps the last value of a repeated key, so the first must not win.
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":[{"id":"a"}],"entry":[]}}}""", *path))
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":[{"id":"a"}],"entry":7}}}""", *path))
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":7,"entry":[{"id":"a"}]}}}""", *path))
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":[{"id":"a"}]},"playlist":{}}}""", *path))
+        assertNull(navidromeJsonArraySlice("""{"subsonic-response":{"playlist":{"entry":[{"id":"a"}]}},"subsonic-response":{}}""", *path))
+    }
+
+    @Test
     fun aTruncatedBodyIsLeftToTheOrdinaryParser() {
         val path = arrayOf("subsonic-response", "playlist", "entry")
 

@@ -2447,6 +2447,18 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun aRepeatedPlaylistEntryKeyKeepsItsLastValue() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"entry":[{"id":"track-1"}],"entry":[]}}}""",
+            ),
+        )
+
+        assertEquals(emptyList(), provider.playlistTracks("playlist-1"))
+    }
+
+    @Test
     fun aPlaylistEntryThatIsNotValidJsonIsAnError() = runTest {
         val provider = NavidromeProvider(
             connection = connection("https://music.example.test"),
