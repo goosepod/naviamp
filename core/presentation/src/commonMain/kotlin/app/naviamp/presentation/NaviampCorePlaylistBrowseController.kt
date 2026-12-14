@@ -314,6 +314,14 @@ class NaviampCorePlaylistBrowseController(
         refresh(finalStatus = status)
     }
 
+    /** Reloads playlist kinds after smart-playlist access is renewed, including the open detail. */
+    internal suspend fun refreshAfterReconnect() {
+        refresh(finalStatus = NaviampPlaylistStatus.Connected)
+        stateStore.state.value.shell.playlistDetail.selectedPlaylist
+            ?.takeIf { it.id in playlistsById }
+            ?.let { open(it) }
+    }
+
     // Navidrome can expose a newly created smart playlist through OpenSubsonic
     // before its native playlist list identifies it as smart. Keep the creation
     // response's capabilities until the next ordinary refresh catches up.
@@ -409,6 +417,7 @@ class NaviampCorePlaylistBrowseController(
             isSmart = item.isSmartPlaylist,
             canEdit = item.canEditPlaylist,
             canManage = item.canManagePlaylist,
+            kindUnresolved = item.playlistKindUnresolved,
         )
 
     private suspend fun open(item: SharedMediaItemUi) {

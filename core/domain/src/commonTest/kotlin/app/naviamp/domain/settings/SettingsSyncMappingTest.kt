@@ -20,6 +20,70 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SettingsSyncMappingTest {
+    @Test fun artistPageSettingsRoundTripThroughExportImportAndSync() {
+        for (style in ArtistPageStyle.entries) for (logos in listOf(false, true)) {
+            val settings = InterfaceSettings(artistPage = ArtistPageDisplaySettings(style = style, showArtistLogos = logos))
+            val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(interfaceSettings = settings), 1L, "test")
+            val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+                RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository())
+            assertEquals(settings, applied.interfaceSettings)
+        }
+    }
+
+    @Test fun fanartTvPersonalKeyRoundTripsThroughExportImportAndSync() {
+        for (key in listOf("", "0123abcd")) {
+            val settings = InterfaceSettings(artistPage = ArtistPageDisplaySettings(fanartTvPersonalKey = key))
+            val document = buildSettingsSyncDocument(SettingsSyncLocalSnapshot(interfaceSettings = settings), 1L, "test")
+            val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+                RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository())
+            assertEquals(key, applied.interfaceSettings.artistPage.fanartTvPersonalKey)
+        }
+    }
+
+    @Test fun importedFanartTvPersonalKeyIsTrimmedAndBlankMeansNone() {
+        val settings = InterfaceSettings(artistPage = ArtistPageDisplaySettings(fanartTvPersonalKey = "  0123abcd 	"))
+        val encoded = SettingsSyncJson.encode(
+            buildSettingsSyncDocument(SettingsSyncLocalSnapshot(interfaceSettings = settings), 1L, "test"))
+        val applied = applySettingsSyncDocument(SettingsSyncJson.decode(encoded),
+            RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository())
+        assertEquals("0123abcd", applied.interfaceSettings.artistPage.fanartTvPersonalKey)
+        assertEquals("", ArtistPageDisplaySettings(fanartTvPersonalKey = "   ").normalized().fanartTvPersonalKey)
+        assertEquals("", InterfaceSettings(artistPage = ArtistPageDisplaySettings(fanartTvPersonalKey = " ")).normalized()
+            .artistPage.fanartTvPersonalKey)
+    }
+
+    @Test fun olderExportsHaveNoFanartTvPersonalKey() {
+        val decoded = SettingsSyncJson.decode("""{"preferences":{"interfaceSettings":{"artistPage":{"style":"Immersive"}}}}""")
+        assertEquals("", decoded.preferences.interfaceSettings.artistPage.fanartTvPersonalKey)
+        assertEquals(ArtistPageStyle.Immersive, decoded.preferences.interfaceSettings.artistPage.style)
+    }
+
+    @Test fun fanartTvPersonalKeyIsRedactedFromLogs() {
+        val text = ArtistPageDisplaySettings(fanartTvPersonalKey = "0123abcd").toString()
+        assertFalse("0123abcd" in text, text)
+        assertTrue("<redacted>" in text, text)
+    }
+
+    @Test fun olderExportsDefaultToStandardWithLogos() {
+        assertEquals(ArtistPageDisplaySettings(), SettingsSyncJson.decode("{}").preferences.interfaceSettings.artistPage)
+        assertEquals(ArtistPageStyle.Standard, ArtistPageDisplaySettings().style)
+        assertTrue(ArtistPageDisplaySettings().showArtistLogos)
+    }
+
+    @Test fun unknownArtistPageStyleImportsAsStandard() {
+        val settings = InterfaceSettings(squareAlbumArtwork = true,
+            artistPage = ArtistPageDisplaySettings(style = ArtistPageStyle.Immersive, showArtistLogos = false))
+        val encoded = SettingsSyncJson.encode(
+            buildSettingsSyncDocument(SettingsSyncLocalSnapshot(interfaceSettings = settings), 1L, "newer"))
+        assertTrue("\"Immersive\"" in encoded, encoded)
+
+        val decoded = SettingsSyncJson.decode(encoded.replace("\"Immersive\"", "\"Cinematic\"")).preferences.interfaceSettings
+
+        assertEquals(ArtistPageStyle.Standard, decoded.artistPage.style)
+        assertFalse(decoded.artistPage.showArtistLogos)
+        assertTrue(decoded.squareAlbumArtwork)
+    }
+
     @Test fun portableMixerPreferencesSurviveImportReexportAndNormalization() {
         for (gapless in listOf(false, true)) {
             val requested = PlaybackSettings(gaplessEnabled = gapless, crossfadeDurationSeconds = 99,

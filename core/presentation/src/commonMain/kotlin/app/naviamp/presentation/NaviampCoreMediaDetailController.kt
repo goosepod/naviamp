@@ -29,8 +29,13 @@ import app.naviamp.ui.NaviampPlaylistDetailScreenUi
 import app.naviamp.ui.SharedMediaItemUi
 import app.naviamp.ui.toSharedAlbumDetailUi
 import app.naviamp.ui.toSharedArtistDetailUi
+import app.naviamp.ui.toSharedArtistArtworkUi
 import app.naviamp.ui.toSharedMediaItemUi
 import app.naviamp.ui.toSharedSimilarArtistUi
+import app.naviamp.domain.artwork.ExternalArtistArtwork
+import app.naviamp.domain.artwork.ExternalArtistArtworkLookup
+import app.naviamp.domain.artwork.needsExternalArtistArtwork
+import app.naviamp.domain.settings.ArtistPageStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -50,6 +55,8 @@ data class NaviampCoreArtistDiscoveryServices(
     ) -> ArtistDiscographyAppearances = { _, _, _ -> ArtistDiscographyAppearances() },
     val artistTopTracks: suspend (String, Artist, Int) -> ArtistPopularTracksLookup =
         { source, artist, limit -> ArtistPopularTracksLookup(popularTracks(source, artist, limit)) },
+    /** fanart.tv artwork by MusicBrainz ID; the default finds nothing. */
+    val externalArtistArtwork: ExternalArtistArtworkLookup = ExternalArtistArtworkLookup { _, _ -> null },
 )
 
 /** Builds provider-backed discovery once for every host; platforms supply only durable storage. */
@@ -58,6 +65,7 @@ fun providerArtistDiscoveryServices(
     sourceId: () -> String?,
     libraryIndex: LocalLibraryIndexRepository,
     nowEpochMillis: () -> Long,
+    externalArtistArtwork: ExternalArtistArtworkLookup = ExternalArtistArtworkLookup { _, _ -> null },
 ): NaviampCoreArtistDiscoveryServices {
     val popular = ArtistPopularTracksService(
         repository = libraryIndex,
@@ -94,6 +102,7 @@ fun providerArtistDiscoveryServices(
         discographyAppearances = { activeSourceId, artistId, primaryAlbumIds ->
             libraryIndex.artistDiscographyAppearances(activeSourceId, artistId, primaryAlbumIds)
         },
+        externalArtistArtwork = externalArtistArtwork,
     )
 }
 
@@ -113,6 +122,70 @@ class NaviampCoreMediaDetailController(
     private var artistGeneration = 0L
     private var artistPlaylistsJob: Job? = null
     private var artistPlaylistsGeneration = 0L
+    private var externalArtwork: Pair<String, ExternalArtistArtwork>? = null
+    private var externalArtworkRequestedFor: String? = null
+    private var externalArtworkJob: Job? = null
+
+    private fun externalArtworkFor(artistId: String): ExternalArtistArtwork? =
+        externalArtwork?.takeIf { it.first == artistId }?.second
+
+    private fun cancelExternalArtistArtwork() {
+        externalArtworkJob?.cancel()
+        externalArtworkJob = null
+        externalArtworkRequestedFor = null
+        externalArtwork = null
+    }
+
+    /**
+     * Fetches fanart.tv artwork once per opened artist, only for the Immersive page and only when the
+     * provider left a logo or backdrop missing. The lookup is by MusicBrainz ID, never by name.
+     */
+    private fun requestExternalArtistArtwork(details: app.naviamp.domain.ArtistDetails) {
+        val page = stateStore.state.value.shell.general.interfaceSettings.artistPage
+        if (page.style != ArtistPageStyle.Immersive) return
+        if (!details.info.needsExternalArtistArtwork(page.showArtistLogos)) return
+        val artistId = details.artist.id.value
+        if (externalArtworkRequestedFor == artistId) return
+        val musicBrainzId = details.info?.musicBrainzId ?: return
+        val provider = providerSource.current() ?: return
+        val generation = artistGeneration
+        externalArtworkJob?.cancel()
+        externalArtworkRequestedFor = artistId
+        externalArtworkJob = scope.launch {
+            val artwork = try {
+                discovery.externalArtistArtwork.artwork(musicBrainzId, page.fanartTvPersonalKey.ifBlank { null })
+            } catch (cause: kotlinx.coroutines.CancellationException) {
+                throw cause
+            } catch (_: Exception) {
+                null
+            } ?: return@launch
+            if (generation != artistGeneration || !providerSource.isCurrent(provider)) return@launch
+            externalArtwork = artistId to artwork
+            // Refresh only the header artwork: the rest of the page, including its loaded sections and
+            // actions such as Find in Aurral, stays exactly as it is.
+            val settings = stateStore.state.value.shell.general.interfaceSettings
+            val nameOnlyCredit = details.artist.isNameOnlyArtistCredit()
+            val heroCoverArtUrl = { id: String? ->
+                id?.takeUnless { nameOnlyCredit && it == artistId }
+                    ?.let { provider.coverArtUrl(it, app.naviamp.domain.provider.CoverArtSize.Hero) }
+            }
+            stateStore.updateShell { shell ->
+                val current = shell.artistDetail.detail?.takeIf { it.artist.id == artistId } ?: return@updateShell shell
+                shell.copy(
+                    artistDetail = shell.artistDetail.copy(
+                        detail = current.copy(
+                            artwork = details.toSharedArtistArtworkUi(
+                                heroCoverArtUrl = heroCoverArtUrl,
+                                showArtistInformation = settings.showArtistInformation,
+                                showArtistLogos = settings.artistPage.showArtistLogos,
+                                fanartTv = artwork,
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
 
     private fun cancelArtistPlaylists() {
         artistPlaylistsGeneration++
@@ -201,6 +274,7 @@ class NaviampCoreMediaDetailController(
     }
 
     fun resetForSourceChange() {
+        cancelExternalArtistArtwork()
         albumDownloadResults = emptyMap()
         cancelArtistPlaylists()
         cancelArtistTopTracks()
@@ -327,9 +401,13 @@ class NaviampCoreMediaDetailController(
                 val artistCoverArtUrl = { id: String? ->
                     id?.takeUnless { nameOnlyCredit && it == details.artist.id.value }?.let(provider::coverArtUrl)
                 }
+                val artistHeroCoverArtUrl = { id: String? ->
+                    id?.takeUnless { nameOnlyCredit && it == details.artist.id.value }?.let(heroCoverArtUrl)
+                }
                 shell.artistDetail.copy(
                     detail = details.toSharedArtistDetailUi(
                         coverArtUrl = artistCoverArtUrl,
+                        heroCoverArtUrl = artistHeroCoverArtUrl,
                         appearanceAlbums = mediaRegistry.artistAppearanceAlbums,
                         appearanceTracks = mediaRegistry.artistAppearanceTracks,
                         appearanceLoadFailed = current?.appearanceLoadFailed == true,
@@ -344,9 +422,12 @@ class NaviampCoreMediaDetailController(
                         canFavoriteArtist = provider.capabilities.supportsArtistFavorites && !nameOnlyCredit,
                         canFavoriteAlbums = provider.capabilities.supportsAlbumFavorites,
                         showArtistInformation = settings.showArtistInformation,
+                        showArtistLogos = settings.artistPage.showArtistLogos,
+                        fanartTv = externalArtworkFor(details.artist.id.value),
                     ).copy(
                         playlistsVisible = settings.showArtistPlaylists,
                         playlists = if (settings.showArtistPlaylists) current?.playlists ?: SharedArtistPlaylistsUi() else SharedArtistPlaylistsUi(),
+                        aurralSourceId = current?.aurralSourceId,
                     ),
                 )
             } ?: shell.artistDetail
@@ -356,6 +437,7 @@ class NaviampCoreMediaDetailController(
             stateStore.state.value.shell.artistDetail.detail?.artist?.id?.let(::refreshArtistPlaylists)
         }
         if (reloadTopTracks) refreshArtistTopTracks()
+        mediaRegistry.artistDetails?.let(::requestExternalArtistArtwork)
     }
 
     internal suspend fun toggleSimilarArtists(item: SharedMediaItemUi) {
@@ -539,6 +621,7 @@ class NaviampCoreMediaDetailController(
         loadSimilar: Boolean = false,
     ) {
         cancelArtistPlaylists()
+        cancelExternalArtistArtwork()
         cancelArtistTopTracks()
         val generation = ++artistGeneration
         mediaRegistry.updateArtist(null)
@@ -553,6 +636,10 @@ class NaviampCoreMediaDetailController(
         val nameOnlyCredit = artist.isNameOnlyArtistCredit()
         val coverArtUrl = { id: String? ->
             id?.takeUnless { nameOnlyCredit && it == artist.id.value }?.let(provider::coverArtUrl)
+        }
+        val heroCoverArtUrl = { id: String? ->
+            id?.takeUnless { nameOnlyCredit && it == artist.id.value }
+                ?.let { provider.coverArtUrl(it, app.naviamp.domain.provider.CoverArtSize.Hero) }
         }
         runCatching {
             if (nameOnlyCredit) {
@@ -607,6 +694,7 @@ class NaviampCoreMediaDetailController(
                             ),
                             detail = detail.toSharedArtistDetailUi(
                                 coverArtUrl = coverArtUrl,
+                                heroCoverArtUrl = heroCoverArtUrl,
                                 appearanceAlbums = discography.appearanceAlbums,
                                 appearanceTracks = discography.appearanceTracks,
                                 appearanceLoadFailed = discography.appearanceLoadFailed,
@@ -621,6 +709,8 @@ class NaviampCoreMediaDetailController(
                                 canFavoriteArtist = provider.capabilities.supportsArtistFavorites && !nameOnlyCredit,
                                 canFavoriteAlbums = provider.capabilities.supportsAlbumFavorites,
                                 showArtistInformation = shell.general.interfaceSettings.showArtistInformation,
+                                showArtistLogos = shell.general.interfaceSettings.artistPage.showArtistLogos,
+                                fanartTv = externalArtworkFor(detail.artist.id.value),
                             ).copy(playlistsVisible = shell.general.interfaceSettings.showArtistPlaylists,
                                 aurralSourceId = shell.connectionSettings.currentSourceId.takeIf { provider.discovery != null }),
                             status = if (detail.albums.isEmpty()) {
@@ -633,6 +723,7 @@ class NaviampCoreMediaDetailController(
                 }
                 refreshArtistPlaylists(detail.artist.id.value)
                 refreshArtistTopTracks()
+                requestExternalArtistArtwork(detail)
             }
             .onFailure { cause ->
                 if (generation == artistGeneration && providerSource.isCurrent(provider)) {

@@ -1047,7 +1047,79 @@ private fun ArtistExperienceSettings(
         modifier = Modifier.testTag("artist_appearance_album_layout"),
         onChanged = { onInterfaceSettingsChanged(interfaceSettings.copy(artistAppearanceAlbumLayout = it).normalized()) },
     )
+    ArtistPageStyleSettings(colors, interfaceSettings, onInterfaceSettingsChanged)
 }
+
+@Composable
+private fun ArtistPageStyleSettings(
+    colors: NaviampColors,
+    interfaceSettings: InterfaceSettings,
+    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
+) {
+    val artistPage = interfaceSettings.artistPage
+    fun update(value: app.naviamp.domain.settings.ArtistPageDisplaySettings) =
+        onInterfaceSettingsChanged(interfaceSettings.copy(artistPage = value).normalized())
+    Column(Modifier.fillMaxWidth().testTag("artist_page_style")) {
+        Text(stringResource(Res.string.settings_artist_page_style), color = colors.primaryText, fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, top = 8.dp))
+        Text(stringResource(Res.string.settings_artist_page_style_subtitle), color = colors.mutedText,
+            fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+            modifier = Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp))
+        app.naviamp.domain.settings.ArtistPageStyle.entries.forEach { style ->
+            SelectableSettingsRow(colors = colors,
+                title = stringResource(when (style) {
+                    app.naviamp.domain.settings.ArtistPageStyle.Standard -> Res.string.settings_artist_page_style_standard
+                    app.naviamp.domain.settings.ArtistPageStyle.Immersive -> Res.string.settings_artist_page_style_immersive
+                }),
+                selected = style == artistPage.style,
+                onClick = { update(artistPage.copy(style = style)) })
+        }
+    }
+    SettingsCheckboxRow(
+        colors = colors,
+        checked = artistPage.showArtistLogos,
+        enabled = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive,
+        label = stringResource(Res.string.settings_show_artist_logos),
+        onCheckedChange = { enabled -> update(artistPage.copy(showArtistLogos = enabled)) },
+    )
+    val immersive = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive
+    NaviampTextField(
+        value = artistPage.fanartTvPersonalKey,
+        onValueChange = { key -> update(artistPage.copy(fanartTvPersonalKey = key)) },
+        label = stringResource(Res.string.settings_fanart_tv_personal_key),
+        colors = colors,
+        enabled = immersive,
+        isPassword = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp)
+            .testTag("fanart_tv_personal_key"),
+    )
+    Text(stringResource(Res.string.settings_fanart_tv_personal_key_subtitle), color = colors.mutedText,
+        fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding))
+    FanartTvCredit(
+        colors = colors,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, bottom = 8.dp),
+    )
+}
+
+/** fanart.tv asks every app that shows its images to credit the service and link to it. */
+@Composable
+internal fun FanartTvCredit(colors: NaviampColors, modifier: Modifier = Modifier) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Text(
+        stringResource(Res.string.settings_about_fanart_tv_credit),
+        color = colors.accent,
+        fontSize = SettingsDetailRowSubtitleSize,
+        lineHeight = SettingsDetailRowSubtitleLineHeight,
+        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+        modifier = modifier
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { uriHandler.openUri(FanartTvWebsiteUrl) }
+            .testTag("fanart_tv_credit"),
+    )
+}
+
+internal const val FanartTvWebsiteUrl = "https://fanart.tv"
 
 @Composable
 private fun ArtistSectionLayoutChoices(
@@ -2425,6 +2497,8 @@ fun NaviampAboutSettingsSection(
                     Text("Inter", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
                     SettingsSectionTitle(stringResource(Res.string.settings_about_audio_title), colors)
                     Text("BASS audio library", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
+                    SettingsSectionTitle(stringResource(Res.string.settings_about_artwork_title), colors)
+                    FanartTvCredit(colors)
                 }
                 AboutSettingsPage.Licenses -> {
                     NaviampLegalNotices.forEach { notice ->
@@ -2968,8 +3042,8 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Artist pages show the artist's top tracks from Navidrome and Jellyfin again, and similar artists and artist mixes use your server's suggestions. Offline, top tracks you already loaded still appear, and the page says when they are unavailable instead of reporting no matches.",
-            "In a narrow Now Playing screen, the bottom buttons sit closer together and no longer crowd the collapse button.",
+            "Playing at Maximum quality no longer drops out on slow connections such as mobile data. Naviamp now reads ahead of what is playing instead of downloading each small piece of the song just before it is needed.",
+            "Starting a large playlist on shuffle no longer makes the first song stutter. Naviamp waits until that song is playing before downloading the next ones, and on mobile data it no longer downloads the song a second time to draw its waveform, so that song shows no waveform.",
         ),
     ),
     NaviampChangelogSectionUi(

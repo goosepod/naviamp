@@ -332,6 +332,15 @@
     <string name="artist_playlists_empty">Oluşturduğunuz listelerde bu sanatçı yok.</string>
     <string name="settings_show_artist_playlists">Sanatçı sayfalarında çalma listelerini göster</string>
     <string name="settings_show_artist_playlists_subtitle">Bu sanatçının parçalarını içeren kendi oluşturduğunuz listeleri gösterir.</string>
+    <string name="settings_artist_page_style">Sanatçı sayfası stili</string>
+    <string name="settings_artist_page_style_subtitle">Sürükleyici stil, sanatçı sayfalarının üstünde büyük bir sanatçı görseli ve logosu gösterir.</string>
+    <string name="settings_artist_page_style_standard">Standart</string>
+    <string name="settings_artist_page_style_immersive">Sürükleyici</string>
+    <string name="settings_show_artist_logos">Sanatçı logolarını göster</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv kişisel API anahtarı</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">İsteğe bağlı. Kendi ücretsiz fanart.tv anahtarınızla yeni eklenen sanatçı logoları ve arka planları daha erken görünür. Anahtar, ayarların dışa aktarımına ve eşitlemesine dahil edilir.</string>
+    <string name="settings_about_artwork_title">Görseller</string>
+    <string name="settings_about_fanart_tv_credit">Sanatçı logoları ve arka planları fanart.tv tarafından sağlanır.</string>
     <string name="settings_show_artist_top_tracks">Sanatçı sayfalarında popüler parçaları göster</string>
     <string name="settings_show_artist_top_tracks_subtitle">Sanatçının en popüler parçalarını göster.</string>
     <string name="settings_artist_top_tracks_limit">En fazla popüler parça sayısı</string>
@@ -846,6 +855,8 @@
     <string name="smart_playlist_operator">Operatör</string>
     <string name="smart_playlist_password_message_edit">Bu akıllı çalma listesini düzenlemek için yenilenmiş bir Navidrome API belirteci gerekir. Şifrenizi bir kez girin, Naviamp yeni belirteci kaydeder.</string>
     <string name="smart_playlist_password_message_save">Akıllı çalma listesi değişiklikleri için Navidrome API belirteci gerekir. Şifrenizi bir kez girin, Naviamp sonraki düzenlemeler için belirteci kaydeder.</string>
+    <string name="smart_playlist_password_message_reconnect">Bu çalma listesini kontrol etmek için yenilenmiş bir Navidrome API belirteci gerekir. Parolanızı bir kez girin, Naviamp yeni belirteci kaydedecektir.</string>
+    <string name="playlists_kind_unresolved">Bunun akıllı çalma listesi olup olmadığını kontrol etmek için Navidrome'a yeniden bağlanın.</string>
     <string name="smart_playlist_password_required">Akıllı çalma listelerini kaydetmek için Navidrome şifrenizi girin.</string>
     <string name="smart_playlist_password_title">Navidrome şifresi</string>
     <string name="smart_playlist_preview_failed">Bu akıllı çalma listesinin önizlemesi gösterilemedi.</string>

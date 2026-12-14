@@ -330,6 +330,15 @@
     <string name="artist_playlists_empty">Nenhuma das suas playlists contém este artista.</string>
     <string name="settings_show_artist_playlists">Mostrar playlists nas páginas de artistas</string>
     <string name="settings_show_artist_playlists_subtitle">Mostra playlists que você criou com faixas deste artista.</string>
+    <string name="settings_artist_page_style">Estilo da página do artista</string>
+    <string name="settings_artist_page_style_subtitle">O estilo imersivo mostra uma imagem grande do artista e o logotipo no topo das páginas de artista.</string>
+    <string name="settings_artist_page_style_standard">Padrão</string>
+    <string name="settings_artist_page_style_immersive">Imersivo</string>
+    <string name="settings_show_artist_logos">Mostrar logotipos de artistas</string>
+    <string name="settings_fanart_tv_personal_key">Chave de API pessoal do fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opcional. Com sua própria chave gratuita do fanart.tv, logotipos e fundos de artistas adicionados recentemente aparecem mais cedo. A chave é incluída na exportação e sincronização das configurações.</string>
+    <string name="settings_about_artwork_title">Artes</string>
+    <string name="settings_about_fanart_tv_credit">Logotipos e fundos de artistas são fornecidos pelo fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Mostrar faixas populares nas páginas dos artistas</string>
     <string name="settings_show_artist_top_tracks_subtitle">Mostrar as faixas mais populares do artista.</string>
     <string name="settings_artist_top_tracks_limit">Máximo de faixas populares</string>
@@ -1571,6 +1580,8 @@
     <string name="smart_playlist_operator">Operador</string>
     <string name="smart_playlist_password_message_edit">Para editar esta playlist inteligente é preciso um token de API do Navidrome atualizado. Digite sua senha uma vez e o Naviamp salvará o novo token.</string>
     <string name="smart_playlist_password_message_save">Alterações em playlists inteligentes precisam de um token de API do Navidrome. Digite sua senha uma vez e o Naviamp salvará o token para as próximas edições.</string>
+    <string name="smart_playlist_password_message_reconnect">Verificar esta playlist requer um token de API do Navidrome atualizado. Digite sua senha uma vez e o Naviamp salvará o novo token.</string>
+    <string name="playlists_kind_unresolved">Reconecte-se ao Navidrome para verificar se esta é uma playlist inteligente.</string>
     <string name="smart_playlist_password_required">Digite sua senha do Navidrome para ativar o salvamento de playlists inteligentes.</string>
     <string name="smart_playlist_password_title">Senha do Navidrome</string>
     <string name="smart_playlist_preview_failed">Não foi possível pré-visualizar esta playlist inteligente.</string>

@@ -87,6 +87,7 @@ fun ColumnScope.NaviampProductRouteContent(
                     albumCollectionLayout = shellState.general.interfaceSettings.albumCollectionLayout,
                     artistPlaylistLayout = shellState.general.interfaceSettings.artistPlaylistLayout,
                     artistAppearanceAlbumLayout = shellState.general.interfaceSettings.artistAppearanceAlbumLayout,
+                    artistPage = shellState.general.interfaceSettings.artistPage,
                     albumSortOrder = shellState.general.interfaceSettings.albumSortOrder,
                     groupAlbumsByReleaseType = shellState.general.interfaceSettings.groupAlbumsByReleaseType,
                     actions = shellActions.artistDetailActions,

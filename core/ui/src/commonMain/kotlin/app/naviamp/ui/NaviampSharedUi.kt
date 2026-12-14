@@ -707,6 +707,7 @@ internal fun ConnectedContent(
             albumCollectionLayout = interfaceSettings.albumCollectionLayout,
             artistPlaylistLayout = interfaceSettings.artistPlaylistLayout,
             artistAppearanceAlbumLayout = interfaceSettings.artistAppearanceAlbumLayout,
+            artistPage = interfaceSettings.artistPage,
             albumSortOrder = interfaceSettings.albumSortOrder,
             groupAlbumsByReleaseType = interfaceSettings.groupAlbumsByReleaseType,
             actions = artistDetailActions,
