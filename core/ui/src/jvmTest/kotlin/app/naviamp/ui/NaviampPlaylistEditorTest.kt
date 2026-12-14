@@ -1,6 +1,18 @@
 package app.naviamp.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import java.util.Locale
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -58,6 +70,82 @@ class NaviampPlaylistEditorTest {
         assertEquals(1, playlistDragTargetIndex(fromIndex = 3, dragOffsetY = -90f, rowStepPx = 44f, lastIndex = 5))
         assertEquals(44f, playlistDragGapOffset(rowIndex = 1, fromIndex = 3, targetIndex = 1, rowStepPx = 44f))
         assertEquals(44f, playlistDragGapOffset(rowIndex = 2, fromIndex = 3, targetIndex = 1, rowStepPx = 44f))
+    }
+
+    @Test
+    fun germanEditHeaderKeepsEveryLabelOnOneLineAtPhoneWidth() = editHeaderInGerman(width = 360.dp)
+
+    @Test
+    fun germanEditHeaderStacksActionsWhenTheyCannotShareARow() = editHeaderInGerman(width = 200.dp, actionsShareRow = false)
+
+    @Test
+    fun englishEditHeaderKeepsTitleAndActionsOnOneRowAtPhoneWidth() = withLocale("en") {
+        runComposeUiTest {
+            setContent {
+                Box(Modifier.width(360.dp)) {
+                    StandardPlaylistManagementList(
+                        colors = NaviampColors(),
+                        initialTracks = listOf(SharedTrackRowUi(id = "a", title = "Humble Me", subtitle = "Norah Jones")),
+                        onTrackSelected = {},
+                        onSave = {},
+                    )
+                }
+            }
+            val title = onNodeWithText("Playlist tracks", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val save = onNodeWithText("Save changes", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertEquals(title.center.y, save.center.y, 0.5f)
+            assertTrue(save.left > title.right)
+            assertEquals(onRoot().fetchSemanticsNode().size.width.toFloat(), save.right, 24f)
+        }
+    }
+
+    private fun editHeaderInGerman(width: Dp, actionsShareRow: Boolean = true) = withLocale("de") {
+        runComposeUiTest {
+            setContent {
+                Box(Modifier.width(width).background(Color.Black)) {
+                    StandardPlaylistManagementList(
+                        colors = NaviampColors(),
+                        initialTracks = listOf(SharedTrackRowUi(id = "a", title = "Humble Me", subtitle = "Norah Jones")),
+                        onTrackSelected = {},
+                        onSave = {},
+                    )
+                }
+            }
+
+            val rootWidth = onRoot().fetchSemanticsNode().size.width.toFloat()
+            listOf("Titel der Wiedergabeliste", "Rückgängig", "Änderungen speichern").forEach { label ->
+                val node = onNodeWithText(label, useUnmergedTree = true).assertExists()
+                val results = mutableListOf<TextLayoutResult>()
+                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+                assertEquals(1, results.single().lineCount, "\"$label\" must stay on one line at $width")
+                val layout = results.single()
+                assertTrue(
+                    !layout.isLineEllipsized(0) && layout.multiParagraph.intrinsics.maxIntrinsicWidth <= layout.size.width + 0.5f,
+                    "\"$label\" must be shown in full at $width",
+                )
+                val bounds = node.fetchSemanticsNode().boundsInRoot
+                assertTrue(bounds.left >= 0f && bounds.right <= rootWidth + 0.5f, "\"$label\" must fit inside $width: $bounds")
+            }
+            val undo = onNodeWithText("Rückgängig", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val save = onNodeWithText("Änderungen speichern", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            if (actionsShareRow) {
+                assertTrue(save.left >= undo.right, "Save stays after Undo: undo=$undo save=$save")
+                assertEquals(undo.center.y, save.center.y, 0.5f)
+            } else {
+                assertTrue(save.top >= undo.bottom, "Save moves below Undo: undo=$undo save=$save")
+            }
+            assertTrue(onNodeWithText("Humble Me").fetchSemanticsNode().boundsInRoot.top >= save.bottom)
+        }
+    }
+
+    private fun withLocale(language: String, block: () -> Unit) {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag(language))
+            block()
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test

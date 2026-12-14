@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -363,48 +364,49 @@ fun StandardPlaylistManagementList(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(Res.string.ui2_playlist_tracks), color = colors.primaryText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PlaylistManagementActionButton(
-                    colors = colors,
-                    label = stringResource(Res.string.queue_undo_action),
-                    enabled = undoEntries != null && !saving,
-                    onClick = {
-                        undoEntries?.let { previous ->
-                            val current = entries
-                            entries = previous
-                            undoEntries = current
+        PlaylistEditHeaderLayout {
+            Text(
+                stringResource(Res.string.ui2_playlist_tracks),
+                color = colors.primaryText,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PlaylistManagementActionButton(
+                colors = colors,
+                label = stringResource(Res.string.queue_undo_action),
+                enabled = undoEntries != null && !saving,
+                onClick = {
+                    undoEntries?.let { previous ->
+                        val current = entries
+                        entries = previous
+                        undoEntries = current
+                    }
+                },
+            )
+            PlaylistManagementActionButton(
+                colors = colors,
+                label = stringResource(if (saving) Res.string.smart_playlist_saving else Res.string.playlist_membership_apply),
+                enabled = entries.map { it.track.id } != savedTracks.map { it.id } && !saving,
+                onClick = {
+                    saving = true
+                    errorMessage = null
+                    scope.launch {
+                        val requestedTracks = entries.map { it.track }
+                        try {
+                            if (onSaveWithBaseline != null) onSaveWithBaseline(savedTracks, requestedTracks)
+                            else onSave(requestedTracks)
+                            savedTracks = requestedTracks
+                            undoEntries = null
+                        } catch (error: Throwable) {
+                            errorMessage = error.message ?: updateFailedMessage
+                        } finally {
+                            saving = false
                         }
-                    },
-                )
-                PlaylistManagementActionButton(
-                    colors = colors,
-                    label = stringResource(if (saving) Res.string.smart_playlist_saving else Res.string.playlist_membership_apply),
-                    enabled = entries.map { it.track.id } != savedTracks.map { it.id } && !saving,
-                    onClick = {
-                        saving = true
-                        errorMessage = null
-                        scope.launch {
-                            val requestedTracks = entries.map { it.track }
-                            try {
-                                if (onSaveWithBaseline != null) onSaveWithBaseline(savedTracks, requestedTracks)
-                                else onSave(requestedTracks)
-                                savedTracks = requestedTracks
-                                undoEntries = null
-                            } catch (error: Throwable) {
-                                errorMessage = error.message ?: updateFailedMessage
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    },
-                )
-            }
+                    }
+                },
+            )
         }
         errorMessage?.let { message ->
             if (message != externallyDisplayedStatus) {
@@ -671,7 +673,46 @@ private fun PlaylistManagementActionButton(
         ),
         contentPadding = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
     ) {
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * Lays out a title followed by action buttons without ever wrapping a label mid-word. Everything
+ * shares one row when it fits; otherwise the actions move below the title, and if they still do
+ * not fit side by side, each action takes its own right-aligned row. Long translations and narrow
+ * phones keep readable, single-line buttons instead of one-syllable-per-line pills.
+ */
+@Composable
+private fun PlaylistEditHeaderLayout(content: @Composable () -> Unit) {
+    Layout(content = content, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val gap = 4.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val title = measurables.first().measure(loose)
+        val actions = measurables.drop(1).map { it.measure(loose) }
+        val actionsWidth = actions.sumOf { it.width } + gap * (actions.size - 1).coerceAtLeast(0)
+        val rows: List<List<Placeable>> = when {
+            title.width + gap + actionsWidth <= width -> listOf(listOf(title) + actions)
+            actionsWidth <= width -> listOf(listOf(title), actions)
+            else -> listOf(listOf(title)) + actions.map { listOf(it) }
+        }
+        val rowHeights = rows.map { row -> row.maxOf { it.height } }
+        val height = rowHeights.sum() + gap * (rows.size - 1)
+        layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            var y = 0
+            rows.forEachIndexed { index, row ->
+                val rowHeight = rowHeights[index]
+                val rowActions = row.filter { it !== title }
+                if (title in row) title.place(0, y + (rowHeight - title.height) / 2)
+                var x = width - (rowActions.sumOf { it.width } + gap * (rowActions.size - 1).coerceAtLeast(0))
+                rowActions.forEach { action ->
+                    action.place(x, y + (rowHeight - action.height) / 2)
+                    x += action.width + gap
+                }
+                y += rowHeight + gap
+            }
+        }
     }
 }
 
