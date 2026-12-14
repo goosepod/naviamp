@@ -4,30 +4,20 @@ Research date: November 14, 2026. These findings come from public source code an
 developer-published descriptions, not hands-on testing of the other apps. Recommendations
 below are Naviamp design decisions, not claims that the compared apps meet our acceptance gates.
 
-## Other Subsonic/OpenSubsonic clients
+## Other vehicle interfaces for the same server protocols
 
-| Client | Verified interface pattern | Useful idea for Naviamp |
+Three publicly documented vehicle interfaces for the same server protocols were compared. They are
+identified here by pattern, not by product.
+
+| Pattern | Verified interface pattern | Useful idea for Naviamp |
 | --- | --- | --- |
-| Amperfy | Its root tab order is Home, Library, Cached, Playlists, bounded by Apple's runtime tab limit. Library includes artists, albums, genres, favorites, recents and radio, with continue-playback and account-switch actions. Now Playing exposes Up Next and album navigation, with repeat/shuffle controls. | Separate quick listening from exhaustive browsing; retain access to the current queue and existing playback. |
-| flo | Its root is Library, Playlists, Radio, Downloads. Library offers Albums, Artists, Songs and Liked Songs. Album and playlist detail lists place Play All and Shuffle before individual tracks. Now Playing exposes Up Next, shuffle/repeat and a conditional favorite control. | Give radio and playlists direct entry points, and let people choose between playing a collection and choosing a track. |
-| Nautiline | Developer release notes document a favorite-track page, queue access, next-track information, tappable album navigation and artist information in CarPlay. Notes also describe fixes for excessive offline refresh and a CarPlay memory leak. | Make favorites and playback context easy to reach; include offline state changes and repeated attachment in verification. Release notes alone do not establish its complete tab layout. |
+| Home-first tabs | The root tab order is Home, Library, Cached, Playlists, bounded by Apple's runtime tab limit. Library includes artists, albums, genres, favorites, recents and radio, with continue-playback and account-switch actions. Now Playing exposes Up Next and album navigation, with repeat/shuffle controls. | Separate quick listening from exhaustive browsing; retain access to the current queue and existing playback. |
+| Library-first tabs | The root is Library, Playlists, Radio, Downloads. Library offers Albums, Artists, Songs and Liked Songs. Album and playlist detail lists place Play All and Shuffle before individual tracks. Now Playing exposes Up Next, shuffle/repeat and a conditional favorite control. | Give radio and playlists direct entry points, and let people choose between playing a collection and choosing a track. |
+| Favorites and context | Developer release notes document a favorite-track page, queue access, next-track information, tappable album navigation and artist information in CarPlay. Notes also describe fixes for excessive offline refresh and a CarPlay memory leak. | Make favorites and playback context easy to reach; include offline state changes and repeated attachment in verification. Release notes alone do not establish a complete tab layout. |
 
-Primary sources:
-
-- [Amperfy root templates](https://github.com/BLeeEZ/amperfy/blob/master/Amperfy/CarPlay/CarPlaySceneDelegate.swift),
-  [Library](https://github.com/BLeeEZ/amperfy/blob/master/Amperfy/CarPlay/CarPlayLibraryTabExtension.swift),
-  [Now Playing](https://github.com/BLeeEZ/amperfy/blob/master/Amperfy/CarPlay/CarPlayNowPlayingExtension.swift).
-- [flo browse coordinator](https://github.com/kepelet/flo/blob/ca890aa9aee4b0491be1219f50a5eb97684ef7a8/flo/CarPlay/CarPlayCoordinator.swift),
-  [Now Playing](https://github.com/kepelet/flo/blob/ca890aa9aee4b0491be1219f50a5eb97684ef7a8/flo/CarPlay/CarPlayNowPlayingManager.swift).
-- [Nautiline developer description and release history](https://apps.apple.com/us/app/nautiline-opensubsonic-client/id6755918140).
-
-Substreamer's developer listing confirms CarPlay browsing/playback, but does not establish a
-detailed tab arrangement. play:Sub's public product page describes its general library and caching
-features without enough CarPlay-specific detail to use as a layout reference. Neither is evidence
-for a particular tab layout here.
-
-- [Substreamer developer listing](https://apps.apple.com/gb/app/substreamer/id1012991665)
-- [play:Sub product page](https://michaelsapps.dk/playsubapp/)
+The first two patterns were read from public source code and the third from a developer's published
+release history. Two further developer listings confirmed vehicle browsing and playback without
+enough detail to serve as a layout reference; neither is evidence for a particular tab layout here.
 
 ## What Naviamp already does on Android Auto
 
@@ -42,8 +32,11 @@ issue-43 checkpoint `97977caee`.
   translates transport, queue selection, favorite, radio, shuffle and repeat into Core actions.
 - Catalog changes invalidate the root and child categories. Android supports page options.
 - Search filters the loaded shared browse catalog; it is not a full provider-library search.
-- Root category labels/subtitles currently contain hardcoded English. Reuse the common resource
-  system when extending this contract, so both vehicle hosts can receive translated labels.
+- Root category labels/subtitles contained hardcoded English at that checkpoint. They now come from
+  the common resource system, so both vehicle hosts receive translated labels.
+- Since that checkpoint, CarPlay's album/playlist detail pages, full-library search, Library and
+  Downloads are owned by the shared `NaviampVehicleBrowseController` layered over the same bridge;
+  the Android Auto browser tree above is unchanged.
 
 The catalog and commands are useful shared behavior. Android's platform browser tree does not
 establish a tab layout that CarPlay should copy verbatim.

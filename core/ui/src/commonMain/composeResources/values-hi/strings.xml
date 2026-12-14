@@ -1586,6 +1586,7 @@
     <string name="aurora_gradient_angle">ग्रेडिएंट कोण</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">गेन (dB)</string>
+    <string name="equalizer_band">%1$s बैंड</string>
     <string name="equalizer_frequency_axis">आवृत्ति (Hz)</string>
     <string name="player_full_view">पूरा प्लेयर</string>
     <string name="player_split_view">स्प्लिट व्यू</string>
@@ -2017,6 +2018,8 @@
     <string name="playlist_membership_retry">फिर कोशिश करें</string>
     <string name="library_jump_loading">%1$s लोड हो रहा है…</string>
     <string name="library_jump_failed">यह अक्षर लोड नहीं हो सका। फिर कोशिश करें।</string>
+    <string name="library_letter_index">अक्षर पर जाएँ</string>
+    <string name="library_letter_index_symbols">संख्याएँ और चिह्न</string>
     <string name="favorite_artists_sort_title">क्रम</string>
     <string name="favorite_artists_sort_name">नाम</string>
     <string name="favorite_artists_sort_favorited">पसंदीदा बनाने की तारीख़</string>

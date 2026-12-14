@@ -219,7 +219,12 @@ class NaviampVehicleBrowseController internal constructor(
                 destination == NaviampVehicleBrowseDestination.Downloads && shell.connectionSettings.currentSourceId != null -> library?.labels?.unavailable ?: labels.failed
                 destination == NaviampVehicleBrowseDestination.Library && library?.available != true &&
                     shell.connectionSettings.currentSourceId != null -> library?.labels?.unavailable ?: labels.failed
+                // With no saved account, setting up on the phone is the only recovery, even after the
+                // phone's first connection attempt failed.
+                shell.connectionSettings.currentSourceId == null && connections?.setupRequired == true ->
+                    connections.labels.setupOnPhone
                 connection.statusIsError -> labels.failed
+                // With no saved connection the Home wording would promise content the car cannot reach.
                 shell.connectionSettings.currentSourceId == null -> labels.disconnected
                 all.isEmpty() -> labels.empty
                 else -> ""
