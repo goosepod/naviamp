@@ -24,6 +24,23 @@ class NaviampDesktopRasterBackendTest {
     }
 
     @Test
+    fun plasmaWaylandSessionsUseAGroupTransientOverlay() {
+        // Plasma's taskbar would activate a direct transient in place of the main window.
+        assertEquals(NaviampDesktopRasterBackend.LinuxGroupedX11Overlay,
+            linux("XDG_SESSION_TYPE" to "wayland", "XDG_CURRENT_DESKTOP" to "KDE"))
+        assertEquals(NaviampDesktopRasterBackend.LinuxGroupedX11Overlay,
+            linux("WAYLAND_DISPLAY" to "wayland-0", "XDG_CURRENT_DESKTOP" to "custom: kde"))
+        // Mutter moves only direct transients between workspaces.
+        assertEquals(NaviampDesktopRasterBackend.LinuxManagedX11Overlay,
+            linux("XDG_SESSION_TYPE" to "wayland", "XDG_CURRENT_DESKTOP" to "GNOME"))
+        assertEquals(NaviampDesktopRasterBackend.LinuxManagedX11Overlay,
+            linux("XDG_SESSION_TYPE" to "wayland", "XDG_CURRENT_DESKTOP" to "KDEish"))
+        // A Plasma X11 session keeps the override-redirect overlay.
+        assertEquals(NaviampDesktopRasterBackend.LinuxX11Overlay,
+            linux("XDG_SESSION_TYPE" to "x11", "XDG_CURRENT_DESKTOP" to "KDE"))
+    }
+
+    @Test
     fun missingNativeLibraryFallsBack() {
         assertEquals(NaviampDesktopRasterBackend.SharedFallback, linux("XDG_SESSION_TYPE" to "x11", available = false))
         assertEquals(NaviampDesktopRasterBackend.SharedFallback, linux("XDG_SESSION_TYPE" to "wayland", available = false))

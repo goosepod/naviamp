@@ -36,7 +36,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -1027,7 +1026,7 @@ fun SharedHomeRoute(
                 items = listOf(NaviampRowMenuItem(stringResource(Res.string.library_refresh), NaviampIcons.Refresh, actions.onRefresh)),
             )
         }
-        PullToRefreshBox(
+        NaviampPullToRefreshBox(
             isRefreshing = home.refreshing,
             onRefresh = actions.onRefresh,
             modifier = Modifier.weight(1f).fillMaxWidth(),

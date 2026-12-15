@@ -46,6 +46,7 @@ fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: 
             environment = mapOf(
                 "WAYLAND_DISPLAY" to System.getenv("WAYLAND_DISPLAY"),
                 "XDG_SESSION_TYPE" to System.getenv("XDG_SESSION_TYPE"),
+                "XDG_CURRENT_DESKTOP" to System.getenv("XDG_CURRENT_DESKTOP"),
             ),
             forceSkia = forceSkia,
             macLayerAvailable = probeNative && os.contains("Mac") && NativeMetalVisualizerHost.libraryAvailable(),
@@ -58,7 +59,10 @@ fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: 
             NaviampDesktopRasterBackend.Skia -> DesktopSkiaRasterPresenter(window)
             NaviampDesktopRasterBackend.WindowsOverlay -> WindowsRasterPresenter(window)
             NaviampDesktopRasterBackend.LinuxX11Overlay -> LinuxRasterPresenter(window)
-            NaviampDesktopRasterBackend.LinuxManagedX11Overlay -> LinuxRasterPresenter(window, managed = true)
+            NaviampDesktopRasterBackend.LinuxManagedX11Overlay ->
+                LinuxRasterPresenter(window, LinuxRasterAttachment.Transient)
+            NaviampDesktopRasterBackend.LinuxGroupedX11Overlay ->
+                LinuxRasterPresenter(window, LinuxRasterAttachment.GroupHub)
             NaviampDesktopRasterBackend.SharedFallback -> null
         }
     }
