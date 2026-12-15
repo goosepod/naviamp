@@ -73,6 +73,84 @@ class NaviampTouchTargetsTest {
         }
     }
 
+    /**
+     * The artist and album lines are drawn one text line tall. Compose answers a touch anywhere in
+     * the 48dp minimum area around them, and a touch between the two goes to the nearer line, so
+     * neither needs a larger drawn size.
+     */
+    @Test fun theArtistAndAlbumLinesAnswerTouchesAcrossTheMinimumHeight() = runDesktopComposeUiTest(width = 412, height = 818) {
+        val taps = mutableListOf<String>()
+        val recording = NaviampNowPlayingActions({}, { taps += it.action.name }, { taps += it.action.name }, {}, {}, {}, {})
+        setContent {
+            NaviampNowPlayingPanel(track.copy(albumTitle = "Record"), MutableStateFlow(PlaybackProgress(6.0, 174.0)),
+                NaviampColors.Dark, recording)
+        }
+        val minimum = density.run { NaviampMinimumTouchTarget.toPx() }
+        fun link(text: String) = generateSequence(onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()) { it.parent }
+            .first { androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config }.boundsInRoot
+        val artist = link("Band")
+        val album = link("Record")
+        assertTrue(artist.height < minimum && album.height < minimum, "The lines stay one text line tall: $artist / $album")
+        fun tap(y: Float): List<String> {
+            taps.clear()
+            onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(artist.center.x, y)) }
+            waitForIdle()
+            return taps.toList()
+        }
+        val reach = (minimum - artist.height) / 2f - 1f
+        assertEquals(listOf("GoToArtist"), tap(artist.top - reach), "Just inside the artist line's 48dp area")
+        assertEquals(listOf("GoToAlbum"), tap(album.bottom + (minimum - album.height) / 2f - 1f), "Just inside the album line's 48dp area")
+        assertEquals(listOf("GoToArtist"), tap(artist.bottom - 1f))
+        assertEquals(listOf("GoToAlbum"), tap(album.top + 1f))
+    }
+
+    /**
+     * A row with several artist credits draws them as links under the title. A touch on the title
+     * plays the track; it must not reach a credit through that credit's enlarged touch area.
+     */
+    @Test fun theTitleAboveSeveralArtistCreditsSelectsTheTrack() = runDesktopComposeUiTest(width = 412, height = 200) {
+        val taps = mutableListOf<String>()
+        val row = SharedTrackRowUi(
+            id = "row", title = "Duet", subtitle = "Ann, Bo",
+            artistCredits = listOf(SharedArtistCreditUi("a", "Ann"), SharedArtistCreditUi("b", "Bo")),
+        )
+        setContent {
+            Column {
+                TrackRow(row, NaviampColors.Dark, onTrackAction = { taps += "${it.action.name}:${it.artistName.orEmpty()}" },
+                    canSelect = true, canStartRadio = false, canAddToQueue = false, canDownload = false, canAddToPlaylist = false)
+            }
+        }
+        val title = onNodeWithText("Duet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val credit = onNodeWithText("Ann", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun tap(x: Float, y: Float): List<String> {
+            taps.clear()
+            onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(x, y)) }
+            waitForIdle()
+            return taps.toList()
+        }
+        assertEquals(listOf("Select:"), tap(credit.center.x, title.bottom - 1f), "Bottom edge of the title")
+        assertEquals(listOf("Select:"), tap(credit.center.x, title.center.y), "Middle of the title")
+        assertEquals(listOf("GoToArtist:Ann"), tap(credit.center.x, credit.center.y), "On the credit")
+    }
+
+    /** With reduce motion the credits stop scrolling by themselves, so they scroll by hand instead. */
+    @Test fun theLastArtistCreditStaysReachableWithReduceMotion() = runDesktopComposeUiTest(width = 320, height = 818) {
+        val artists = mutableListOf<String>()
+        val credits = listOf("Orchestra of the Very Long Name", "Choir of Another Long Name", "Final Soloist")
+        val recording = NaviampNowPlayingActions({}, {}, { artists += it.artistName.orEmpty() }, {}, {}, {}, {})
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalNaviampReducedMotion provides true) {
+                NaviampNowPlayingPanel(
+                    track.copy(artistCredits = credits.map { SharedArtistCreditUi(it, it) }),
+                    MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, recording,
+                    displaySettings = app.naviamp.domain.settings.NowPlayingDisplaySettings(scrollArtistName = true),
+                )
+            }
+        }
+        onNodeWithText("Final Soloist", useUnmergedTree = true).performScrollTo().performClick()
+        assertEquals(listOf("Final Soloist"), artists)
+    }
+
     @Test fun thePlayerControlsDoNotOverlap() = runDesktopComposeUiTest(width = 412, height = 818) {
         setContent { NaviampNowPlayingPanel(track, MutableStateFlow(PlaybackProgress(6.0, 174.0)), NaviampColors.Dark, actions) }
         assertEquals(emptyList(), overlappingTargets())

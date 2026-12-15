@@ -51,6 +51,8 @@ interface ProviderResponseCacheRepository {
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
+        /** False keeps the previous entry and returns the fetched value without storing it. */
+        cacheable: (T) -> Boolean = { true },
     ): T
 
     suspend fun <T> revalidatedProviderResponse(
@@ -61,7 +63,9 @@ interface ProviderResponseCacheRepository {
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
-    ): T = cachedProviderResponse(provider, resourceType, resourceId, decode, encode, fetch)
+        /** False keeps the previous entry and returns the fetched value without storing it. */
+        cacheable: (T) -> Boolean = { true },
+    ): T = cachedProviderResponse(provider, resourceType, resourceId, decode, encode, fetch, cacheable)
 
     fun invalidateProviderResponses(
         provider: MediaProvider,
@@ -73,6 +77,12 @@ interface ProviderResponseCacheRepository {
         resourceType: String,
         resourceId: String,
     )
+
+    /** A response from a service outside the media server (for example fanart.tv), shared by every connection. */
+    fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? = null
+
+    /** Stores [payload] for [cachedExternalResponse], created at the current time. */
+    fun storeExternalResponse(namespace: String, resourceType: String, resourceId: String, payload: String) = Unit
 }
 
 interface AudioCacheRepository<CachedFile, CachedMetadata> {

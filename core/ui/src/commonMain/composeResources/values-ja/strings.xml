@@ -332,6 +332,15 @@
     <string name="artist_playlists_empty">作成したプレイリストにこのアーティストは含まれていません。</string>
     <string name="settings_show_artist_playlists">アーティストページにプレイリストを表示</string>
     <string name="settings_show_artist_playlists_subtitle">このアーティストの曲を含む自作のプレイリストを表示します。</string>
+    <string name="settings_artist_page_style">アーティストページのスタイル</string>
+    <string name="settings_artist_page_style_subtitle">イマーシブでは、アーティストページの上部に大きなアーティスト画像とロゴを表示します。</string>
+    <string name="settings_artist_page_style_standard">標準</string>
+    <string name="settings_artist_page_style_immersive">イマーシブ</string>
+    <string name="settings_show_artist_logos">アーティストロゴを表示</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv 個人用 API キー</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">任意。自分の無料 fanart.tv キーを使うと、新しく追加されたアーティストのロゴや背景が早く表示されます。このキーは設定のエクスポートと同期に含まれます。</string>
+    <string name="settings_about_artwork_title">アートワーク</string>
+    <string name="settings_about_fanart_tv_credit">アーティストのロゴと背景は fanart.tv が提供しています。</string>
     <string name="settings_show_artist_top_tracks">アーティストページに人気曲を表示</string>
     <string name="settings_show_artist_top_tracks_subtitle">アーティストの人気曲を表示します。</string>
     <string name="settings_artist_top_tracks_limit">人気曲の最大表示数</string>
@@ -843,6 +852,8 @@
     <string name="smart_playlist_operator">演算子</string>
     <string name="smart_playlist_password_message_edit">このスマートプレイリストを編集するには、更新された Navidrome API トークンが必要です。パスワードを一度入力すると、Naviamp が新しいトークンを保存します。</string>
     <string name="smart_playlist_password_message_save">スマートプレイリストの変更には Navidrome API トークンが必要です。パスワードを一度入力すると、Naviamp が今後の編集用にトークンを保存します。</string>
+    <string name="smart_playlist_password_message_reconnect">このプレイリストの確認には、更新された Navidrome API トークンが必要です。パスワードを一度入力すると、Naviamp が新しいトークンを保存します。</string>
+    <string name="playlists_kind_unresolved">スマートプレイリストかどうかを確認するには、Navidrome に再接続してください。</string>
     <string name="smart_playlist_password_required">スマートプレイリストを保存するには Navidrome のパスワードを入力してください。</string>
     <string name="smart_playlist_password_title">Navidrome のパスワード</string>
     <string name="smart_playlist_preview_failed">このスマートプレイリストをプレビューできませんでした。</string>
@@ -950,6 +961,14 @@
     <string name="misc2_update_available_title">Naviamp のアップデートがあります</string>
     <string name="misc2_update_available_message">%1$s が利用可能です。現在のバージョンは %2$s です。</string>
     <string name="misc2_view_release">リリースを表示</string>
+    <string name="update_open_store">%1$s を開く</string>
+    <string name="update_open_software_center">ソフトウェアセンターを開く</string>
+    <string name="settings_about_install_source">インストール元</string>
+    <string name="settings_about_install_source_value">インストール元: %1$s</string>
+    <string name="install_source_direct_download">直接ダウンロード</string>
+    <string name="install_source_unknown">不明</string>
+    <string name="settings_about_update_store_pending">新しいリリースがインストール元のストアに届くまで、しばらくかかることがあります。</string>
+    <string name="settings_about_update_terminal_command">またはターミナルから更新: %1$s</string>
     <string name="misc2_later">後で</string>
     <string name="misc2_legal_bass_decoders">BASS デコーダーの謝辞</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL と OpenSSL</string>
@@ -1559,6 +1578,7 @@
     <string name="aurora_gradient_angle">グラデーションの角度</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">ゲイン (dB)</string>
+    <string name="equalizer_band">%1$s 帯域</string>
     <string name="equalizer_frequency_axis">周波数 (Hz)</string>
     <string name="player_full_view">フルプレーヤー</string>
     <string name="player_split_view">分割表示</string>
@@ -1990,6 +2010,8 @@
     <string name="playlist_membership_retry">再試行</string>
     <string name="library_jump_loading">%1$s を読み込み中…</string>
     <string name="library_jump_failed">この文字を読み込めませんでした。もう一度お試しください。</string>
+    <string name="library_letter_index">文字へ移動</string>
+    <string name="library_letter_index_symbols">数字と記号</string>
     <string name="favorite_artists_sort_title">並べ替え</string>
     <string name="favorite_artists_sort_name">名前</string>
     <string name="favorite_artists_sort_favorited">お気に入りに追加した日</string>

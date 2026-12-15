@@ -332,6 +332,15 @@
     <string name="artist_playlists_empty">आपकी किसी प्लेलिस्ट में यह कलाकार नहीं है।</string>
     <string name="settings_show_artist_playlists">कलाकार पृष्ठों पर प्लेलिस्ट दिखाएँ</string>
     <string name="settings_show_artist_playlists_subtitle">आपकी बनाई प्लेलिस्ट दिखाएँ जिनमें कलाकार के गाने हैं।</string>
+    <string name="settings_artist_page_style">कलाकार पेज की शैली</string>
+    <string name="settings_artist_page_style_subtitle">इमर्सिव शैली कलाकार पेजों के ऊपर कलाकार की बड़ी छवि और लोगो दिखाती है।</string>
+    <string name="settings_artist_page_style_standard">मानक</string>
+    <string name="settings_artist_page_style_immersive">इमर्सिव</string>
+    <string name="settings_show_artist_logos">कलाकार लोगो दिखाएँ</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv निजी API कुंजी</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">वैकल्पिक। अपनी मुफ़्त fanart.tv कुंजी से, नए जोड़े गए कलाकार लोगो और पृष्ठभूमियाँ जल्दी दिखती हैं। यह कुंजी सेटिंग्स निर्यात और सिंक में शामिल होती है।</string>
+    <string name="settings_about_artwork_title">कलाकृति</string>
+    <string name="settings_about_fanart_tv_credit">कलाकार लोगो और पृष्ठभूमियाँ fanart.tv द्वारा प्रदान की जाती हैं।</string>
     <string name="settings_show_artist_top_tracks">कलाकार पेज पर लोकप्रिय ट्रैक दिखाएँ</string>
     <string name="settings_show_artist_top_tracks_subtitle">कलाकार के सबसे लोकप्रिय ट्रैक दिखाएँ।</string>
     <string name="settings_artist_top_tracks_limit">लोकप्रिय ट्रैक की अधिकतम संख्या</string>
@@ -846,6 +855,8 @@
     <string name="smart_playlist_operator">ऑपरेटर</string>
     <string name="smart_playlist_password_message_edit">इस स्मार्ट प्लेलिस्ट को संपादित करने के लिए नया Navidrome API टोकन चाहिए। अपना पासवर्ड एक बार दर्ज करें, Naviamp नया टोकन सहेज लेगा।</string>
     <string name="smart_playlist_password_message_save">स्मार्ट प्लेलिस्ट बदलावों के लिए Navidrome API टोकन चाहिए। अपना पासवर्ड एक बार दर्ज करें, Naviamp आगे के संपादनों के लिए टोकन सहेज लेगा।</string>
+    <string name="smart_playlist_password_message_reconnect">इस प्लेलिस्ट की जाँच के लिए नया Navidrome API टोकन चाहिए। एक बार अपना पासवर्ड दर्ज करें और Naviamp नया टोकन सहेज लेगा।</string>
+    <string name="playlists_kind_unresolved">यह जाँचने के लिए कि यह स्मार्ट प्लेलिस्ट है या नहीं, Navidrome से फिर से कनेक्ट करें।</string>
     <string name="smart_playlist_password_required">स्मार्ट प्लेलिस्ट सहेजने के लिए अपना Navidrome पासवर्ड दर्ज करें।</string>
     <string name="smart_playlist_password_title">Navidrome पासवर्ड</string>
     <string name="smart_playlist_preview_failed">इस स्मार्ट प्लेलिस्ट का पूर्वावलोकन नहीं हो सका।</string>
@@ -953,6 +964,14 @@
     <string name="misc2_update_available_title">Naviamp अपडेट उपलब्ध है</string>
     <string name="misc2_update_available_message">%1$s उपलब्ध है। आप अभी %2$s चला रहे हैं।</string>
     <string name="misc2_view_release">रिलीज़ देखें</string>
+    <string name="update_open_store">%1$s खोलें</string>
+    <string name="update_open_software_center">सॉफ़्टवेयर सेंटर खोलें</string>
+    <string name="settings_about_install_source">इंस्टॉल स्रोत</string>
+    <string name="settings_about_install_source_value">इंस्टॉल स्रोत: %1$s</string>
+    <string name="install_source_direct_download">सीधा डाउनलोड</string>
+    <string name="install_source_unknown">अज्ञात</string>
+    <string name="settings_about_update_store_pending">नई रिलीज़ को उस स्टोर तक पहुँचने में कुछ समय लग सकता है जहाँ से आपने इंस्टॉल किया था।</string>
+    <string name="settings_about_update_terminal_command">या टर्मिनल से अपडेट करें: %1$s</string>
     <string name="misc2_later">बाद में</string>
     <string name="misc2_legal_bass_decoders">BASS डिकोडर आभार</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL और OpenSSL</string>
@@ -1575,6 +1594,7 @@
     <string name="aurora_gradient_angle">ग्रेडिएंट कोण</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">गेन (dB)</string>
+    <string name="equalizer_band">%1$s बैंड</string>
     <string name="equalizer_frequency_axis">आवृत्ति (Hz)</string>
     <string name="player_full_view">पूरा प्लेयर</string>
     <string name="player_split_view">स्प्लिट व्यू</string>
@@ -2006,6 +2026,8 @@
     <string name="playlist_membership_retry">फिर कोशिश करें</string>
     <string name="library_jump_loading">%1$s लोड हो रहा है…</string>
     <string name="library_jump_failed">यह अक्षर लोड नहीं हो सका। फिर कोशिश करें।</string>
+    <string name="library_letter_index">अक्षर पर जाएँ</string>
+    <string name="library_letter_index_symbols">संख्याएँ और चिह्न</string>
     <string name="favorite_artists_sort_title">क्रम</string>
     <string name="favorite_artists_sort_name">नाम</string>
     <string name="favorite_artists_sort_favorited">पसंदीदा बनाने की तारीख़</string>

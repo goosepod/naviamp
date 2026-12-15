@@ -1,4 +1,12 @@
 package app.naviamp.ui
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
 import app.naviamp.domain.radio.RadioSimilarityMethod
 import app.naviamp.domain.radio.radioSimilarityMethod
 import app.naviamp.domain.radio.withRadioSimilarityMethod
@@ -26,6 +34,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -75,6 +84,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -1038,7 +1049,79 @@ private fun ArtistExperienceSettings(
         modifier = Modifier.testTag("artist_appearance_album_layout"),
         onChanged = { onInterfaceSettingsChanged(interfaceSettings.copy(artistAppearanceAlbumLayout = it).normalized()) },
     )
+    ArtistPageStyleSettings(colors, interfaceSettings, onInterfaceSettingsChanged)
 }
+
+@Composable
+private fun ArtistPageStyleSettings(
+    colors: NaviampColors,
+    interfaceSettings: InterfaceSettings,
+    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
+) {
+    val artistPage = interfaceSettings.artistPage
+    fun update(value: app.naviamp.domain.settings.ArtistPageDisplaySettings) =
+        onInterfaceSettingsChanged(interfaceSettings.copy(artistPage = value).normalized())
+    Column(Modifier.fillMaxWidth().testTag("artist_page_style")) {
+        Text(stringResource(Res.string.settings_artist_page_style), color = colors.primaryText, fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, top = 8.dp))
+        Text(stringResource(Res.string.settings_artist_page_style_subtitle), color = colors.mutedText,
+            fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+            modifier = Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp))
+        app.naviamp.domain.settings.ArtistPageStyle.entries.forEach { style ->
+            SelectableSettingsRow(colors = colors,
+                title = stringResource(when (style) {
+                    app.naviamp.domain.settings.ArtistPageStyle.Standard -> Res.string.settings_artist_page_style_standard
+                    app.naviamp.domain.settings.ArtistPageStyle.Immersive -> Res.string.settings_artist_page_style_immersive
+                }),
+                selected = style == artistPage.style,
+                onClick = { update(artistPage.copy(style = style)) })
+        }
+    }
+    SettingsCheckboxRow(
+        colors = colors,
+        checked = artistPage.showArtistLogos,
+        enabled = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive,
+        label = stringResource(Res.string.settings_show_artist_logos),
+        onCheckedChange = { enabled -> update(artistPage.copy(showArtistLogos = enabled)) },
+    )
+    val immersive = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive
+    NaviampTextField(
+        value = artistPage.fanartTvPersonalKey,
+        onValueChange = { key -> update(artistPage.copy(fanartTvPersonalKey = key)) },
+        label = stringResource(Res.string.settings_fanart_tv_personal_key),
+        colors = colors,
+        enabled = immersive,
+        isPassword = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp)
+            .testTag("fanart_tv_personal_key"),
+    )
+    Text(stringResource(Res.string.settings_fanart_tv_personal_key_subtitle), color = colors.mutedText,
+        fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding))
+    FanartTvCredit(
+        colors = colors,
+        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, bottom = 8.dp),
+    )
+}
+
+/** fanart.tv asks every app that shows its images to credit the service and link to it. */
+@Composable
+internal fun FanartTvCredit(colors: NaviampColors, modifier: Modifier = Modifier) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Text(
+        stringResource(Res.string.settings_about_fanart_tv_credit),
+        color = colors.accent,
+        fontSize = SettingsDetailRowSubtitleSize,
+        lineHeight = SettingsDetailRowSubtitleLineHeight,
+        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+        modifier = modifier
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { uriHandler.openUri(FanartTvWebsiteUrl) }
+            .testTag("fanart_tv_credit"),
+    )
+}
+
+internal const val FanartTvWebsiteUrl = "https://fanart.tv"
 
 @Composable
 private fun ArtistSectionLayoutChoices(
@@ -2416,6 +2499,8 @@ fun NaviampAboutSettingsSection(
                     Text("Inter", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
                     SettingsSectionTitle(stringResource(Res.string.settings_about_audio_title), colors)
                     Text("BASS audio library", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
+                    SettingsSectionTitle(stringResource(Res.string.settings_about_artwork_title), colors)
+                    FanartTvCredit(colors)
                 }
                 AboutSettingsPage.Licenses -> {
                     NaviampLegalNotices.forEach { notice ->
@@ -2474,7 +2559,16 @@ fun NaviampAboutSettingsSection(
         Text("Naviamp", color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(Res.string.settings_about_production), color = colors.secondaryText, fontSize = 14.sp)
         Text(stringResource(Res.string.settings_about_version_build, about.version, about.buildNumber), color = colors.secondaryText, fontSize = 12.sp)
+        Text(
+            stringResource(
+                Res.string.settings_about_install_source_value,
+                LocalNaviampInstallEnvironment.current.installation.source.label(),
+            ),
+            color = colors.secondaryText,
+            fontSize = 12.sp,
+        )
     }
+    NaviampAboutUpdateOffer(colors, about.version)
     AboutSettingsPage.entries.forEach { aboutPage ->
         SettingsRow(
             title = aboutPage.title(),
@@ -2482,6 +2576,42 @@ fun NaviampAboutSettingsSection(
             colors = colors,
         ) {
             page = aboutPage
+        }
+    }
+}
+
+/** The newer release found by the update check, with the action that suits this installation. */
+@Composable
+private fun NaviampAboutUpdateOffer(colors: NaviampColors, currentVersion: String) {
+    val offer = LocalNaviampUpdateOffer.current.value ?: return
+    val install = LocalNaviampInstallEnvironment.current
+    val uriHandler = LocalUriHandler.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding).padding(bottom = 12.dp),
+    ) {
+        SettingsSectionTitle(stringResource(Res.string.misc2_update_available_title), colors)
+        Text(
+            stringResource(Res.string.misc2_update_available_message, offer.available.name, currentVersion),
+            color = colors.secondaryText,
+            fontSize = SettingsDetailRowSubtitleSize,
+        )
+        if (offer.storePending) {
+            Text(
+                stringResource(Res.string.settings_about_update_store_pending),
+                color = colors.secondaryText,
+                fontSize = SettingsDetailRowSubtitleSize,
+            )
+        }
+        PrimaryButton(offer.route.actionLabel.text(), colors, onClick = { install.open(offer.route, uriHandler::openUri) })
+        offer.route.terminalCommand?.let { command ->
+            SelectionContainer {
+                Text(
+                    stringResource(Res.string.settings_about_update_terminal_command, command),
+                    color = colors.secondaryText,
+                    fontSize = SettingsDetailRowSubtitleSize,
+                )
+            }
         }
     }
 }
@@ -2959,8 +3089,8 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Artist pages show the artist's top tracks from Navidrome and Jellyfin again, and similar artists and artist mixes use your server's suggestions. Offline, top tracks you already loaded still appear, and the page says when they are unavailable instead of reporting no matches.",
-            "In a narrow Now Playing screen, the bottom buttons sit closer together and no longer crowd the collapse button.",
+            "Playing at Maximum quality no longer drops out on slow connections such as mobile data. Naviamp now reads ahead of what is playing instead of downloading each small piece of the song just before it is needed.",
+            "Starting a large playlist on shuffle no longer makes the first song stutter. Naviamp waits until that song is playing before downloading the next ones, and on mobile data it no longer downloads the song a second time to draw its waveform, so that song shows no waveform.",
         ),
     ),
     NaviampChangelogSectionUi(
@@ -5160,11 +5290,13 @@ private fun LyricsTimingPreference.subtitle(): String = when (this) {
 }
 
 @Composable
-private fun LyricsSearchOrderSettings(
+internal fun LyricsSearchOrderSettings(
     colors: NaviampColors,
     order: List<LyricsSourcePreference>,
     onOrderChanged: (List<LyricsSourcePreference>) -> Unit,
 ) {
+    val moveUpLabel = stringResource(Res.string.home_settings_move_up)
+    val moveDownLabel = stringResource(Res.string.home_settings_move_down)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         order.forEachIndexed { index, source ->
             var dragY by remember(order, source) { mutableStateOf(0f) }
@@ -5193,6 +5325,15 @@ private fun LyricsSearchOrderSettings(
                         color = colors.border.copy(alpha = if (isDragging) 0.78f else 0.18f),
                         shape = rowShape,
                     )
+                    // Dragging is pointer-only, so accessibility services read the row as one item and move it one place at a time.
+                    .semantics(mergeDescendants = true) {
+                        customActions = listOfNotNull(
+                            CustomAccessibilityAction(moveUpLabel) { onOrderChanged(order.moveItem(index, index - 1)); true }
+                                .takeIf { index > 0 },
+                            CustomAccessibilityAction(moveDownLabel) { onOrderChanged(order.moveItem(index, index + 1)); true }
+                                .takeIf { index < order.lastIndex },
+                        )
+                    }
                     .pointerInput(order, source) {
                         detectDragGestures(
                             onDragStart = { dragY = 0f },
@@ -5416,10 +5557,10 @@ internal fun EqualizerCurvePanel(
                 )
             }
         }
+        Box(Modifier.fillMaxWidth().height(150.dp)) {
         Canvas(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(150.dp)
+                .fillMaxSize()
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     detectDragGestures(
@@ -5475,6 +5616,21 @@ internal fun EqualizerCurvePanel(
                 )
             }
         }
+        // Dragging the curve is the pointer route. Each band is also its own adjustable control for
+        // screen readers (the adjust gesture) and the keyboard or D-pad (up and down arrows).
+        Row(Modifier.fillMaxSize()) {
+            normalized.bandsDb.forEachIndexed { index, gain ->
+                EqualizerBandControl(
+                    frequency = EqualizerBandFrequencies[index],
+                    gain = gain,
+                    enabled = enabled,
+                    colors = colors,
+                    onGainChanged = { currentOnBandGainChanged(index, it) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+        }
+        }
         Row(modifier = Modifier.fillMaxWidth()) {
             EqualizerBandFrequencies.forEach { frequency ->
                 EqualizerAxisLabel(
@@ -5486,6 +5642,59 @@ internal fun EqualizerCurvePanel(
         }
         Text(stringResource(Res.string.equalizer_frequency_axis), color = colors.secondaryText, fontSize = 11.sp)
     }
+}
+
+/** The keyboard step for one equalizer band, and the granularity a screen reader adjusts in. */
+internal const val EqualizerBandStepDb = 1f
+
+@Composable
+private fun EqualizerBandControl(
+    frequency: Int,
+    gain: Float,
+    enabled: Boolean,
+    colors: NaviampColors,
+    onGainChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val label = stringResource(Res.string.equalizer_band, frequency.equalizerFrequencyLabel())
+    fun change(target: Float): Boolean {
+        val next = target.coerceIn(MinEqualizerGainDb, MaxEqualizerGainDb)
+        if (next != gain) onGainChanged(next)
+        return true
+    }
+    Box(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionUp -> change(gain + EqualizerBandStepDb)
+                    Key.DirectionDown -> change(gain - EqualizerBandStepDb)
+                    Key.PageUp -> change(gain + EqualizerBandStepDb * 3)
+                    Key.PageDown -> change(gain - EqualizerBandStepDb * 3)
+                    Key.MoveHome -> change(MaxEqualizerGainDb)
+                    Key.MoveEnd -> change(MinEqualizerGainDb)
+                    else -> false
+                }
+            }
+            .focusable(enabled)
+            .then(if (focused) Modifier.border(2.dp, colors.primaryText.copy(alpha = 0.7f), RoundedCornerShape(4.dp)) else Modifier)
+            .clearAndSetSemantics {
+                contentDescription = label
+                stateDescription = gain.equalizerGainLabel()
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = gain,
+                    range = MinEqualizerGainDb..MaxEqualizerGainDb,
+                    steps = ((MaxEqualizerGainDb - MinEqualizerGainDb) / EqualizerBandStepDb).toInt() - 1,
+                )
+                if (!enabled) {
+                    disabled()
+                } else {
+                    setProgress { target -> target.isFinite() && change(target) }
+                }
+            },
+    )
 }
 
 @Composable

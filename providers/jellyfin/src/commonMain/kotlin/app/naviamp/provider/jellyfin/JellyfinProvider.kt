@@ -11,6 +11,7 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistCredit
 import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.ArtistInfo
 import app.naviamp.domain.media.ArtistDiscography
 import app.naviamp.domain.AudioCodec
 import app.naviamp.domain.AudioInfo
@@ -372,7 +373,7 @@ class JellyfinProvider(
             request = MediaPageRequest(limit = 200),
             albumArtistId = artistId.value,
         ).items
-        return ArtistDetails(artistObject.toArtist(), albums)
+        return ArtistDetails(artistObject.toArtist(), albums, info = artistObject.artistArtworkInfo())
     }
 
     override suspend fun artistAlbumsPage(artistId: ArtistId, request: MediaPageRequest): MediaPage<Album> =
@@ -385,6 +386,7 @@ class JellyfinProvider(
             albums = collectBoundedMediaPages { request ->
                 albumPage(request = request, albumArtistId = artistId.value)
             },
+            info = artistObject.artistArtworkInfo(),
         )
         val primaryAlbumIds = primary.albums.mapTo(mutableSetOf()) { it.id }
         val creditedTracks = try {
@@ -788,6 +790,40 @@ class JellyfinProvider(
             activeConnection = service.restore(activeConnection)
         }
         return activeConnection
+    }
+
+    /**
+     * Server-provided artist logo and backdrops from the item already loaded. The logo is
+     * requested as PNG so its transparency survives Jellyfin's image processing.
+     */
+    private fun JsonObject.artistArtworkInfo(): ArtistInfo? {
+        val id = string("Id") ?: return null
+        val logo = objectValue("ImageTags")?.string("Logo")?.let { tag ->
+            connection.apiUrl(
+                path = "Items/$id/Images/Logo",
+                parameters = listOf("tag" to tag, "format" to "Png", "maxWidth" to "800", "quality" to "90"),
+            )
+        }
+        // The backdrop index is the tag's position in the array, so keep positions intact.
+        val backdrops = array("BackdropImageTags").mapIndexedNotNull { index, element ->
+            val tag = runCatching { element.jsonPrimitive.contentOrNull?.trim() }.getOrNull()
+                ?.takeIf(String::isNotEmpty) ?: return@mapIndexedNotNull null
+            connection.apiUrl(
+                path = "Items/$id/Images/Backdrop/$index",
+                parameters = listOf("tag" to tag, "maxWidth" to "1920", "quality" to "90"),
+            )
+        }
+        val musicBrainzId = objectValue("ProviderIds")?.string("MusicBrainzArtist")
+        if (logo == null && backdrops.isEmpty() && musicBrainzId == null) return null
+        return ArtistInfo(
+            biography = null,
+            smallImageUrl = null,
+            mediumImageUrl = null,
+            largeImageUrl = null,
+            musicBrainzId = musicBrainzId,
+            logoUrl = logo,
+            backdropUrls = backdrops,
+        )
     }
 
     private fun JsonObject.toArtist(): Artist = Artist(

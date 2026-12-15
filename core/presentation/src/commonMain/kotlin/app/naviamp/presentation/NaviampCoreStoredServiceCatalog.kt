@@ -46,6 +46,9 @@ data class NaviampCoreStoredSettings(
     val saveSyncRuntime: (SettingsSyncRuntimeState) -> Unit,
     val loadRecentPlaylistIds: () -> List<String> = { emptyList() },
     val saveRecentPlaylistIds: (List<String>) -> Unit = {},
+    /** Device-local "update available" notice history; not part of settings sync or export. */
+    val updateNotices: app.naviamp.ui.NaviampUpdateNoticeHistoryStore =
+        app.naviamp.ui.MemoryNaviampUpdateNoticeHistoryStore(),
 )
 
 /** Adds shared repository-backed settings without making a host reconstruct product state. */
@@ -199,13 +202,21 @@ fun naviampCoreStoredServiceCatalog(
                     recentInternetRadioStations = internetRadioRecents.current(),
                 )
             },
-            artistDiscovery = NaviampCoreArtistDiscoveryFactory { runtimeProviderSource ->
-                providerArtistDiscoveryServices(
-                    providerSource = runtimeProviderSource,
-                    sourceId = sourceId,
-                    libraryIndex = repositories.libraryIndex,
-                    nowEpochMillis = clockEpochMillis,
+            artistDiscovery = run {
+                // One fanart.tv lookup for the whole app, so every provider source shares its rate limit.
+                val fanartTv = app.naviamp.domain.artwork.naviampFanartTvArtistArtwork(
+                    cache = repositories.providerResponses,
+                    nowMillis = clockEpochMillis,
                 )
+                NaviampCoreArtistDiscoveryFactory { runtimeProviderSource ->
+                    providerArtistDiscoveryServices(
+                        providerSource = runtimeProviderSource,
+                        sourceId = sourceId,
+                        libraryIndex = repositories.libraryIndex,
+                        nowEpochMillis = clockEpochMillis,
+                        externalArtistArtwork = fanartTv,
+                    )
+                }
             },
             providerResponses = ProviderResponseService(repositories.providerResponses),
             homeLibrary = localLibraryHomeRepository(repositories.libraryIndex),
@@ -233,6 +244,7 @@ fun naviampCoreStoredServiceCatalog(
             ),
             sync = sync,
             diagnostics = debugLog,
+            updateNotices = settings.updateNotices,
         ),
         downloads = downloads,
         playlists = defaults.playlists.copy(

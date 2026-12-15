@@ -41,6 +41,11 @@ data class ArtistInfo(
     val smallImageUrl: String?,
     val mediumImageUrl: String?,
     val largeImageUrl: String?,
+    val musicBrainzId: String? = null,
+    /** A transparent wordmark served by the provider, drawn exactly as served. */
+    val logoUrl: String? = null,
+    /** Wide artist images (usually 16:9), best first. */
+    val backdropUrls: List<String> = emptyList(),
 )
 
 @Serializable
@@ -257,6 +262,11 @@ data class Playlist(
     val public: Boolean? = null,
     val canEdit: Boolean = true,
     val canManage: Boolean = canEdit,
+    /**
+     * The provider could not confirm whether this is a smart playlist, for example while its native
+     * session has lapsed. It grants neither smart status nor management until a reconnect confirms it.
+     */
+    val kindUnresolved: Boolean = false,
 )
 
 data class Genre(

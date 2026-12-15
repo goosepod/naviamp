@@ -332,6 +332,15 @@
     <string name="artist_playlists_empty">У ваших списках немає цього виконавця.</string>
     <string name="settings_show_artist_playlists">Показувати списки на сторінках виконавців</string>
     <string name="settings_show_artist_playlists_subtitle">Показувати створені вами списки з композиціями виконавця.</string>
+    <string name="settings_artist_page_style">Стиль сторінки виконавця</string>
+    <string name="settings_artist_page_style_subtitle">Занурювальний стиль показує вгорі сторінок виконавців велике зображення та логотип виконавця.</string>
+    <string name="settings_artist_page_style_standard">Стандартний</string>
+    <string name="settings_artist_page_style_immersive">Занурювальний</string>
+    <string name="settings_show_artist_logos">Показувати логотипи виконавців</string>
+    <string name="settings_fanart_tv_personal_key">Особистий API-ключ fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Необов’язково. З власним безкоштовним ключем fanart.tv нещодавно додані логотипи й фони виконавців з’являються швидше. Ключ входить до експорту та синхронізації налаштувань.</string>
+    <string name="settings_about_artwork_title">Оформлення</string>
+    <string name="settings_about_fanart_tv_credit">Логотипи та фони виконавців надано fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Показувати популярні треки на сторінках виконавців</string>
     <string name="settings_show_artist_top_tracks_subtitle">Показувати найпопулярніші треки виконавця.</string>
     <string name="settings_artist_top_tracks_limit">Максимум популярних треків</string>
@@ -852,6 +861,8 @@
     <string name="smart_playlist_operator">Оператор</string>
     <string name="smart_playlist_password_message_edit">Щоб змінити цей розумний список відтворення, потрібен оновлений API-токен Navidrome. Введіть пароль один раз, і Naviamp збереже новий токен.</string>
     <string name="smart_playlist_password_message_save">Для змін у розумних списках відтворення потрібен API-токен Navidrome. Введіть пароль один раз, і Naviamp збереже токен для наступних змін.</string>
+    <string name="smart_playlist_password_message_reconnect">Для перевірки цього плейлиста потрібен оновлений токен API Navidrome. Введіть пароль один раз, і Naviamp збереже новий токен.</string>
+    <string name="playlists_kind_unresolved">Повторно підключіться до Navidrome, щоб перевірити, чи це розумний плейлист.</string>
     <string name="smart_playlist_password_required">Введіть пароль Navidrome, щоб зберігати розумні списки відтворення.</string>
     <string name="smart_playlist_password_title">Пароль Navidrome</string>
     <string name="smart_playlist_preview_failed">Не вдалося переглянути цей розумний список відтворення.</string>
@@ -959,6 +970,14 @@
     <string name="misc2_update_available_title">Доступне оновлення Naviamp</string>
     <string name="misc2_update_available_message">Доступна версія %1$s. Зараз у вас %2$s.</string>
     <string name="misc2_view_release">Переглянути випуск</string>
+    <string name="update_open_store">Відкрити %1$s</string>
+    <string name="update_open_software_center">Відкрити центр програм</string>
+    <string name="settings_about_install_source">Джерело встановлення</string>
+    <string name="settings_about_install_source_value">Джерело встановлення: %1$s</string>
+    <string name="install_source_direct_download">Пряме завантаження</string>
+    <string name="install_source_unknown">Невідомо</string>
+    <string name="settings_about_update_store_pending">Новий випуск може з’явитися в магазині, з якого ви встановили застосунок, не одразу.</string>
+    <string name="settings_about_update_terminal_command">Або оновіть із термінала: %1$s</string>
     <string name="misc2_later">Пізніше</string>
     <string name="misc2_legal_bass_decoders">Подяки декодерам BASS</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL і OpenSSL</string>
@@ -1607,6 +1626,7 @@
     <string name="aurora_gradient_angle">Кут градієнта</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Підсилення (dB)</string>
+    <string name="equalizer_band">Смуга %1$s</string>
     <string name="equalizer_frequency_axis">Частота (Hz)</string>
     <string name="player_full_view">Повний плеєр</string>
     <string name="player_split_view">Розділений вигляд</string>
@@ -2038,6 +2058,8 @@
     <string name="playlist_membership_retry">Повторити</string>
     <string name="library_jump_loading">Завантаження: %1$s…</string>
     <string name="library_jump_failed">Не вдалося завантажити цю літеру. Спробуйте ще раз.</string>
+    <string name="library_letter_index">Перейти до літери</string>
+    <string name="library_letter_index_symbols">Цифри та символи</string>
     <string name="favorite_artists_sort_title">Сортування</string>
     <string name="favorite_artists_sort_name">Назва</string>
     <string name="favorite_artists_sort_favorited">Дата додавання до обраного</string>

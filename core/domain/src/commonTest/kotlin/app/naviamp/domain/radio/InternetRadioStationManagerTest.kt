@@ -101,6 +101,7 @@ class InternetRadioStationManagerTest {
             decode: (String) -> T,
             encode: (T) -> String,
             fetch: suspend () -> T,
+            cacheable: (T) -> Boolean,
         ): T {
             val key = "${provider.cacheNamespace}:$resourceType:$resourceId"
             val cached = values[key]

@@ -1326,6 +1326,7 @@ class PlaylistMutationsTest {
             decode: (String) -> T,
             encode: (T) -> String,
             fetch: suspend () -> T,
+            cacheable: (T) -> Boolean,
         ): T = error("Active playlist operations must bypass provider response cache.")
 
         override fun invalidateProviderResponses(

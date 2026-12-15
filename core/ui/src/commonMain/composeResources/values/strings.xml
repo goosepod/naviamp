@@ -19,6 +19,7 @@
     <string name="aurora_gradient_angle">Gradient angle</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Gain (dB)</string>
+    <string name="equalizer_band">%1$s band</string>
     <string name="equalizer_frequency_axis">Frequency (Hz)</string>
     <string name="player_full_view">Full player</string>
     <string name="player_split_view">Split view</string>
@@ -534,6 +535,8 @@
     <string name="playlist_membership_retry">Retry</string>
     <string name="library_jump_loading">Loading %1$s…</string>
     <string name="library_jump_failed">Could not load this letter. Try again.</string>
+    <string name="library_letter_index">Jump to letter</string>
+    <string name="library_letter_index_symbols">Numbers and symbols</string>
     <string name="favorite_artists_sort_title">Sorting</string>
     <string name="favorite_artists_sort_name">Name</string>
     <string name="favorite_artists_sort_favorited">Date favorited</string>
@@ -1224,6 +1227,15 @@
     <string name="artist_playlists_empty">None of your playlists contain this artist.</string>
     <string name="settings_show_artist_playlists">Show playlists on artist pages</string>
     <string name="settings_show_artist_playlists_subtitle">Show playlists you created that contain tracks by the artist.</string>
+    <string name="settings_artist_page_style">Artist page style</string>
+    <string name="settings_artist_page_style_subtitle">Immersive shows a large artist image and logo at the top of artist pages.</string>
+    <string name="settings_artist_page_style_standard">Standard</string>
+    <string name="settings_artist_page_style_immersive">Immersive</string>
+    <string name="settings_show_artist_logos">Show artist logos</string>
+    <string name="settings_fanart_tv_personal_key">fanart.tv personal API key</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Optional. With your own free fanart.tv key, newly added artist logos and backgrounds appear sooner. The key is included in settings export and sync.</string>
+    <string name="settings_about_artwork_title">Artwork</string>
+    <string name="settings_about_fanart_tv_credit">Artist logos and backgrounds are provided by fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Show Top Tracks on artist pages</string>
     <string name="settings_show_artist_top_tracks_subtitle">Show the artist’s most popular tracks.</string>
     <string name="settings_artist_top_tracks_limit">Maximum Top Tracks</string>
@@ -1589,6 +1601,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Editing this smart playlist needs a refreshed Navidrome API token. Enter your password once and Naviamp will save the new token.</string>
     <string name="smart_playlist_password_message_save">Smart playlist changes need a Navidrome API token. Enter your password once and Naviamp will save the token for future edits.</string>
+    <string name="smart_playlist_password_message_reconnect">Checking this playlist needs a refreshed Navidrome API token. Enter your password once and Naviamp will save the new token.</string>
+    <string name="playlists_kind_unresolved">Reconnect to Navidrome to check whether this is a smart playlist.</string>
     <string name="smart_playlist_password_required">Enter your Navidrome password to enable smart playlist saving.</string>
     <string name="smart_playlist_password_title">Navidrome password</string>
     <string name="smart_playlist_preview_failed">Could not preview this smart playlist.</string>
@@ -1696,6 +1710,14 @@
     <string name="misc2_update_available_title">Naviamp Update Available</string>
     <string name="misc2_update_available_message">%1$s is available. You are currently running %2$s.</string>
     <string name="misc2_view_release">View Release</string>
+    <string name="update_open_store">Open %1$s</string>
+    <string name="update_open_software_center">Open Software Center</string>
+    <string name="settings_about_install_source">Install source</string>
+    <string name="settings_about_install_source_value">Install source: %1$s</string>
+    <string name="install_source_direct_download">Direct download</string>
+    <string name="install_source_unknown">Unknown</string>
+    <string name="settings_about_update_store_pending">A new release can take a while to reach the store you installed from.</string>
+    <string name="settings_about_update_terminal_command">Or update from a terminal: %1$s</string>
     <string name="misc2_later">Later</string>
     <string name="misc2_legal_bass_decoders">BASS decoder acknowledgements</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL and OpenSSL</string>

@@ -24,6 +24,8 @@ concurrency:
 env:
   NAVIAMP_RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
   GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g
+  # Build-time fanart.tv project key for artist logos and backdrops. Empty when unset; lookups are then skipped.
+  NAVIAMP_FANARTTV_PROJECT_KEY: ${{ secrets.NAVIAMP_FANARTTV_PROJECT_KEY }}
   TZ: America/Los_Angeles
 
 jobs:

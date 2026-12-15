@@ -435,6 +435,15 @@
     <string name="artist_playlists_empty">Żadna z Twoich playlist nie zawiera tego artysty.</string>
     <string name="settings_show_artist_playlists">Pokazuj playlisty na stronach artystów</string>
     <string name="settings_show_artist_playlists_subtitle">Pokazuj utworzone przez Ciebie playlisty z utworami artysty.</string>
+    <string name="settings_artist_page_style">Styl strony wykonawcy</string>
+    <string name="settings_artist_page_style_subtitle">Styl immersyjny pokazuje u góry stron wykonawców duży obraz wykonawcy i jego logo.</string>
+    <string name="settings_artist_page_style_standard">Standardowy</string>
+    <string name="settings_artist_page_style_immersive">Immersyjny</string>
+    <string name="settings_show_artist_logos">Pokazuj logo wykonawców</string>
+    <string name="settings_fanart_tv_personal_key">Osobisty klucz API fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">Opcjonalnie. Z własnym darmowym kluczem fanart.tv nowo dodane logo i tła wykonawców pojawiają się szybciej. Klucz jest uwzględniany w eksporcie i synchronizacji ustawień.</string>
+    <string name="settings_about_artwork_title">Grafika</string>
+    <string name="settings_about_fanart_tv_credit">Logo i tła wykonawców zapewnia fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">Pokazuj najpopularniejsze utwory na stronach wykonawców</string>
     <string name="settings_show_artist_top_tracks_subtitle">Pokazuj najpopularniejsze utwory wykonawcy.</string>
     <string name="settings_artist_top_tracks_limit">Maksymalna liczba popularnych utworów</string>
@@ -947,6 +956,8 @@
     <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_password_message_edit">Edycja tej inteligentnej playlisty wymaga odświeżonego tokenu API Navidrome. Wpisz hasło raz, a Naviamp zapisze nowy token.</string>
     <string name="smart_playlist_password_message_save">Zmiany w inteligentnych playlistach wymagają tokenu API Navidrome. Wpisz hasło raz, a Naviamp zapisze token na potrzeby kolejnych edycji.</string>
+    <string name="smart_playlist_password_message_reconnect">Sprawdzenie tej playlisty wymaga odświeżonego tokenu API Navidrome. Wpisz hasło raz, a Naviamp zapisze nowy token.</string>
+    <string name="playlists_kind_unresolved">Połącz się ponownie z Navidrome, aby sprawdzić, czy to inteligentna playlista.</string>
     <string name="smart_playlist_password_required">Wpisz hasło Navidrome, aby umożliwić zapisywanie inteligentnych playlist.</string>
     <string name="smart_playlist_password_title">Hasło Navidrome</string>
     <string name="smart_playlist_preview_failed">Nie można wyświetlić podglądu tej inteligentnej playlisty.</string>
@@ -1054,6 +1065,14 @@
     <string name="misc2_update_available_title">Dostępna aktualizacja Naviamp</string>
     <string name="misc2_update_available_message">%1$s jest już dostępny. Obecnie używasz wersji %2$s.</string>
     <string name="misc2_view_release">Zobacz wydanie</string>
+    <string name="update_open_store">Otwórz %1$s</string>
+    <string name="update_open_software_center">Otwórz centrum oprogramowania</string>
+    <string name="settings_about_install_source">Źródło instalacji</string>
+    <string name="settings_about_install_source_value">Źródło instalacji: %1$s</string>
+    <string name="install_source_direct_download">Pobranie bezpośrednie</string>
+    <string name="install_source_unknown">Nieznane</string>
+    <string name="settings_about_update_store_pending">Nowe wydanie może pojawić się w sklepie, z którego zainstalowano aplikację, dopiero po pewnym czasie.</string>
+    <string name="settings_about_update_terminal_command">Albo zaktualizuj z terminala: %1$s</string>
     <string name="misc2_later">Później</string>
     <string name="misc2_legal_bass_decoders">Podziękowania dla dekoderów BASS</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL i OpenSSL</string>
@@ -1702,6 +1721,7 @@
     <string name="aurora_gradient_angle">Kąt gradientu</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">Wzmocnienie (dB)</string>
+    <string name="equalizer_band">Pasmo %1$s</string>
     <string name="equalizer_frequency_axis">Częstotliwość (Hz)</string>
     <string name="player_full_view">Pełny odtwarzacz</string>
     <string name="player_split_view">Widok podzielony</string>
@@ -2038,6 +2058,8 @@
     <string name="playlist_membership_retry">Ponów</string>
     <string name="library_jump_loading">Wczytywanie: %1$s…</string>
     <string name="library_jump_failed">Nie udało się wczytać tej litery. Spróbuj ponownie.</string>
+    <string name="library_letter_index">Przejdź do litery</string>
+    <string name="library_letter_index_symbols">Cyfry i symbole</string>
     <string name="favorite_artists_sort_title">Sortowanie</string>
     <string name="favorite_artists_sort_name">Nazwa</string>
     <string name="favorite_artists_sort_favorited">Data dodania do ulubionych</string>

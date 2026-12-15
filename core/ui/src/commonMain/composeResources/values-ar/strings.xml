@@ -330,6 +330,15 @@
     <string name="artist_playlists_empty">لا تحتوي أي من قوائمك على هذا الفنان.</string>
     <string name="settings_show_artist_playlists">عرض القوائم في صفحات الفنانين</string>
     <string name="settings_show_artist_playlists_subtitle">عرض القوائم التي أنشأتها وتحتوي على مقاطع للفنان.</string>
+    <string name="settings_artist_page_style">نمط صفحة الفنان</string>
+    <string name="settings_artist_page_style_subtitle">يعرض النمط الغامر صورة كبيرة للفنان وشعاره أعلى صفحات الفنانين.</string>
+    <string name="settings_artist_page_style_standard">قياسي</string>
+    <string name="settings_artist_page_style_immersive">غامر</string>
+    <string name="settings_show_artist_logos">إظهار شعارات الفنانين</string>
+    <string name="settings_fanart_tv_personal_key">مفتاح API الشخصي لـ fanart.tv</string>
+    <string name="settings_fanart_tv_personal_key_subtitle">اختياري. مع مفتاح fanart.tv المجاني الخاص بك، تظهر شعارات الفنانين وخلفياتهم المضافة حديثًا بشكل أسرع. يُضمَّن المفتاح في تصدير الإعدادات ومزامنتها.</string>
+    <string name="settings_about_artwork_title">الأعمال الفنية</string>
+    <string name="settings_about_fanart_tv_credit">شعارات الفنانين وخلفياتهم مقدَّمة من fanart.tv.</string>
     <string name="settings_show_artist_top_tracks">إظهار أشهر المقاطع في صفحات الفنانين</string>
     <string name="settings_show_artist_top_tracks_subtitle">إظهار أشهر مقاطع الفنان.</string>
     <string name="settings_artist_top_tracks_limit">الحد الأقصى لأشهر المقاطع</string>
@@ -858,6 +867,8 @@
     <string name="smart_playlist_operator">المعامل</string>
     <string name="smart_playlist_password_message_edit">يتطلب تعديل قائمة التشغيل الذكية هذه رمز API محدّثًا من Navidrome. أدخل كلمة المرور مرة واحدة وسيحفظ Naviamp الرمز الجديد.</string>
     <string name="smart_playlist_password_message_save">تتطلب تغييرات قائمة التشغيل الذكية رمز API من Navidrome. أدخل كلمة المرور مرة واحدة وسيحفظ Naviamp الرمز للتعديلات القادمة.</string>
+    <string name="smart_playlist_password_message_reconnect">يتطلب التحقق من قائمة التشغيل هذه رمز Navidrome API محدّثًا. أدخل كلمة المرور مرة واحدة وسيحفظ Naviamp الرمز الجديد.</string>
+    <string name="playlists_kind_unresolved">أعد الاتصال بـ Navidrome للتحقق مما إذا كانت هذه قائمة تشغيل ذكية.</string>
     <string name="smart_playlist_password_required">أدخل كلمة مرور Navidrome لتفعيل حفظ قوائم التشغيل الذكية.</string>
     <string name="smart_playlist_password_title">كلمة مرور Navidrome</string>
     <string name="smart_playlist_preview_failed">تعذّرت معاينة قائمة التشغيل الذكية هذه.</string>
@@ -965,6 +976,14 @@
     <string name="misc2_update_available_title">يتوفر تحديث لـ Naviamp</string>
     <string name="misc2_update_available_message">%1$s متاح. أنت تستخدم حاليًا %2$s.</string>
     <string name="misc2_view_release">عرض الإصدار</string>
+    <string name="update_open_store">فتح %1$s</string>
+    <string name="update_open_software_center">فتح مركز البرمجيات</string>
+    <string name="settings_about_install_source">مصدر التثبيت</string>
+    <string name="settings_about_install_source_value">مصدر التثبيت: %1$s</string>
+    <string name="install_source_direct_download">تنزيل مباشر</string>
+    <string name="install_source_unknown">غير معروف</string>
+    <string name="settings_about_update_store_pending">قد يستغرق وصول الإصدار الجديد إلى المتجر الذي ثبّتّ منه بعض الوقت.</string>
+    <string name="settings_about_update_terminal_command">أو حدّث من الطرفية: %1$s</string>
     <string name="misc2_later">لاحقًا</string>
     <string name="misc2_legal_bass_decoders">شكر وتقدير لمفككات ترميز BASS</string>
     <string name="misc2_legal_bass_ssl_openssl">BASS_SSL وOpenSSL</string>
@@ -1639,6 +1658,7 @@
     <string name="aurora_gradient_angle">زاوية التدرج</string>
     <string name="aurora_angle_value">%1$d°</string>
     <string name="equalizer_gain_axis">الكسب (dB)</string>
+    <string name="equalizer_band">نطاق %1$s</string>
     <string name="equalizer_frequency_axis">التردد (Hz)</string>
     <string name="player_full_view">المشغّل الكامل</string>
     <string name="player_split_view">عرض مقسّم</string>
@@ -2070,6 +2090,8 @@
     <string name="playlist_membership_retry">إعادة المحاولة</string>
     <string name="library_jump_loading">جارٍ تحميل %1$s…</string>
     <string name="library_jump_failed">تعذّر تحميل هذا الحرف. حاول مرة أخرى.</string>
+    <string name="library_letter_index">الانتقال إلى حرف</string>
+    <string name="library_letter_index_symbols">الأرقام والرموز</string>
     <string name="favorite_artists_sort_title">الترتيب</string>
     <string name="favorite_artists_sort_name">الاسم</string>
     <string name="favorite_artists_sort_favorited">تاريخ الإضافة إلى المفضلة</string>
