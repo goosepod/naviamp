@@ -2391,6 +2391,76 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun aVeryLargePlaylistKeepsEveryTrackInOrder() = runTest {
+        val entries = (1..5_000).joinToString(",") { index ->
+            """{"id":"track-$index","title":"Song ]} \"$index\" [{","artist":"Artist","duration":$index,"genres":[{"name":"Rock"}]}"""
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"id":"playlist-1","songCount":5000,"entry":[$entries]}}}""",
+            ),
+        )
+
+        val tracks = provider.playlistTracks("playlist-1")
+
+        assertEquals((1..5_000).map { "track-$it" }, tracks.map { it.id.value })
+        assertEquals("Song ]} \"4999\" [{", tracks[4_998].title)
+        assertEquals(4_999, tracks[4_998].durationSeconds)
+        assertEquals(listOf("Rock"), tracks[4_998].genres)
+    }
+
+    @Test
+    fun aFailedPlaylistResponseThatStillCarriesEntriesIsAnError() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Playlist not found"},"playlist":{"entry":[{"id":"track-1"}]}}}""",
+            ),
+        )
+
+        val failure = assertFailsWith<NavidromeException> { provider.playlistTracks("playlist-1") }
+
+        assertEquals("Playlist not found", failure.message)
+    }
+
+    @Test
+    fun aRepeatedPlaylistEntryKeyKeepsItsLastValue() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"entry":[{"id":"track-1"}],"entry":[]}}}""",
+            ),
+        )
+
+        assertEquals(emptyList(), provider.playlistTracks("playlist-1"))
+    }
+
+    @Test
+    fun aPlaylistEntryKeyRepeatedWithAnEscapeKeepsItsLastValue() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"entry":[{"id":"track-1"}],"${'\\'}u0065ntry":[]}}}""",
+            ),
+        )
+
+        assertEquals(emptyList(), provider.playlistTracks("playlist-1"))
+    }
+
+    @Test
+    fun aPlaylistEntryThatIsNotValidJsonIsAnError() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"entry":[{"id":"track-1"},{"id":}]}}}""",
+            ),
+        )
+
+        assertFailsWith<Exception> { provider.playlistTracks("playlist-1") }
+    }
+
+    @Test
     fun createPlaylistSendsNameAndSongIds() = runTest {
         val httpClient = RecordingHttpClient()
         val provider = NavidromeProvider(

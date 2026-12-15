@@ -49,6 +49,16 @@ class NaviampPlaylistEditorTest {
     }
 
     @Test
+    fun aDraggedRowTravelsAsFarAsTheRowsMovedUnderIt() {
+        // Nothing moved the rows apart from the scroll already counted in the drag offset.
+        assertEquals(300f, playlistDragRowOffset(dragOffsetY = 300f, rowShiftPx = 0, dragStartRowShiftPx = 0))
+        assertEquals(300f, playlistDragRowOffset(dragOffsetY = 300f, rowShiftPx = -500, dragStartRowShiftPx = -500))
+        // Scrolling down a list taller than a layout moves its rows up by more than the scroll.
+        assertEquals(360f, playlistDragRowOffset(dragOffsetY = 300f, rowShiftPx = -560, dragStartRowShiftPx = -500))
+        assertEquals(240f, playlistDragRowOffset(dragOffsetY = 300f, rowShiftPx = -440, dragStartRowShiftPx = -500))
+    }
+
+    @Test
     fun dragPreviewMovesRowsAsideForTheDropGap() {
         assertEquals(3, playlistDragTargetIndex(fromIndex = 1, dragOffsetY = 90f, rowStepPx = 44f, lastIndex = 5))
         assertEquals(-44f, playlistDragGapOffset(rowIndex = 2, fromIndex = 1, targetIndex = 3, rowStepPx = 44f))

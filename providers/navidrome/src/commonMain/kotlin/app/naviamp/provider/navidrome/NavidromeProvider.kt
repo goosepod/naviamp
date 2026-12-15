@@ -1217,18 +1217,27 @@ class NavidromeProvider(
                 .drop(request.offset).take(request.limit),
         )
     private suspend fun playlistTracksForMusicFolder(playlistId: String, musicFolderId: String?): List<Track> {
-        val response = get(
+        val body = getBody(
             endpoint = "getPlaylist.view",
-            params = buildMap {
-                put("id", playlistId)
-                musicFolderId?.let { put("musicFolderId", it) }
+            params = buildList {
+                add("id" to playlistId)
+                musicFolderId?.let { add("musicFolderId" to it) }
             },
         )
-        val playlist = response.subsonicResponse()["playlist"]?.jsonObject
-            ?: return emptyList()
-        return playlist.arrayValue("entry").mapNotNull { entry ->
-            (entry as? JsonObject)?.toTrack()
+        // A playlist can hold thousands of tracks. Decode them one at a time so the JSON tree of
+        // the whole response never has to fit in memory next to the tracks built from it.
+        val slice = navidromeJsonArraySlice(body, "subsonic-response", "playlist", "entry")
+        if (slice == null) {
+            val playlist = checkedSubsonicRoot(body).subsonicResponse()["playlist"]?.jsonObject
+                ?: return emptyList()
+            return playlist.arrayValue("entry").mapNotNull { entry ->
+                (entry as? JsonObject)?.toTrack()
+            }
         }
+        checkedSubsonicRoot(slice.envelope)
+        return slice.elements.mapNotNull { entry ->
+            (json.parseToJsonElement(entry) as? JsonObject)?.toTrack()
+        }.toList()
     }
 
     override suspend fun createPlaylist(name: String, trackIds: List<TrackId>): Playlist {
@@ -2180,14 +2189,21 @@ class NavidromeProvider(
     private suspend fun get(
         endpoint: String,
         params: List<Pair<String, String>>,
-    ): JsonObject {
-        val body = if (supportsFormPost) {
+    ): JsonObject = checkedSubsonicRoot(getBody(endpoint, params))
+
+    private suspend fun getBody(
+        endpoint: String,
+        params: List<Pair<String, String>>,
+    ): String =
+        if (supportsFormPost) {
             httpClient.postForm(
                 "${connection.normalizedBaseUrl}/rest/$endpoint",
                 (authParams.toList() + params).toQueryString(),
                 customHeaders,
             )
         } else httpClient.get(url(endpoint, params), headers = customHeaders)
+
+    private fun checkedSubsonicRoot(body: String): JsonObject {
         val root = json.parseToJsonElement(body).jsonObject
         val response = root["subsonic-response"]?.jsonObject
             ?: throw NavidromeException("Response was not a Subsonic response.")
