@@ -44,6 +44,11 @@ class NaviampCoreProviderSessionRouter(
 
     override fun initialInventory(): NaviampCoreConnectionInventory = inventory
 
+    override fun replaceSavedConnections(connections: List<NaviampCoreSavedConnectionRecord>) {
+        routes.forEach { it.sessionPort.replaceSavedConnections(connections) }
+        inventory = inventory.copy(connections = connections)
+    }
+
     override suspend fun connect(
         request: NaviampCoreConnectionRequest,
         plan: NaviampConnectionAttemptPlan,
@@ -58,8 +63,23 @@ class NaviampCoreProviderSessionRouter(
         return connected
     }
 
+    override suspend fun saveAurralCompanion(sourceId: String, companion: app.naviamp.domain.source.AurralCompanion) =
+        (routeForSaved(sourceId) ?: unsupportedSaved(sourceId)).sessionPort.saveAurralCompanion(sourceId, companion)
+
     override suspend fun editableConnection(id: String): NaviampCoreEditableConnection =
         (routeForSaved(id) ?: unsupportedSaved(id)).sessionPort.editableConnection(id)
+
+    override suspend fun saveValidatedConnection(
+        form: app.naviamp.domain.settings.ConnectionFormState,
+        savedConnectionId: String?,
+    ): String {
+        val route = routeForProvider(form.providerId)
+            ?: unsupportedProvider(NaviampCoreConnectionRequest.Form(form, savedConnectionId))
+        // The active route and account do not change; only the saved-account list grows.
+        val id = route.sessionPort.saveValidatedConnection(form, savedConnectionId)
+        inventory = inventory.copy(connections = route.sessionPort.initialInventory().connections)
+        return id
+    }
 
     override suspend fun currentProvisioningConnection(): NaviampCoreEditableConnection? =
         activeRoute?.sessionPort?.currentProvisioningConnection()

@@ -40,13 +40,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.naviamp.ui.generated.resources.download_keep_collection
+import app.naviamp.ui.generated.resources.download_stop_keeping_collection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import app.naviamp.domain.settings.ConnectionFormHeader
@@ -55,11 +63,15 @@ import app.naviamp.domain.settings.ConnectionFormSecondaryUrl
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.AlbumCollectionLayout
 import app.naviamp.domain.settings.AlbumSortOrder
+import app.naviamp.domain.settings.ArtistPageDisplaySettings
+import app.naviamp.domain.settings.ArtistPageStyle
 import app.naviamp.domain.settings.AppBackgroundStyle
 import app.naviamp.domain.settings.DefaultSingleColorHex
 import app.naviamp.domain.settings.toggleSelectedMusicFolderId
 import app.naviamp.domain.media.AlbumReleaseSection
+import app.naviamp.ui.generated.resources.discovery_find_in_aurral
 import app.naviamp.ui.generated.resources.Res
+import org.jetbrains.compose.resources.pluralStringResource
 import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -80,6 +92,7 @@ internal fun albumReleaseSectionLabel(section: AlbumReleaseSection): String = wh
 fun NaviampArtistDetailContent(
     colors: NaviampColors,
     screen: NaviampArtistDetailScreenUi,
+    keptDownloaded: Boolean = false,
     albumCollectionLayout: AlbumCollectionLayout,
     albumSortOrder: AlbumSortOrder,
     groupAlbumsByReleaseType: Boolean,
@@ -88,20 +101,23 @@ fun NaviampArtistDetailContent(
     playlistActionStatus: String? = null,
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     appearanceState: NaviampArtistAppearanceState = rememberNaviampArtistAppearanceState(screen.detail?.artist?.id),
+    artistPlaylistLayout: AlbumCollectionLayout = AlbumCollectionLayout.List,
+    artistAppearanceAlbumLayout: AlbumCollectionLayout = AlbumCollectionLayout.List,
+    artistPage: ArtistPageDisplaySettings = ArtistPageDisplaySettings(),
 ) {
     val detail = screen.detail
     if (detail == null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
             IconButton(onClick = actions.onBack, modifier = Modifier.size(36.dp)) {
-                Icon(NaviampIcons.Back, contentDescription = "Back", tint = colors.primaryText)
+                Icon(NaviampIcons.Back, contentDescription = stringResource(Res.string.common_back), tint = colors.primaryText)
             }
             Text(
-                screen.selectedArtist?.title ?: "Artist",
+                screen.selectedArtist?.title ?: stringResource(Res.string.tv_artist),
                 color = colors.primaryText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
-            screen.status?.let { Text(it, color = colors.secondaryText) }
+            screen.status?.let { Text(it.resolve(), color = colors.secondaryText) }
         }
         return
     }
@@ -109,6 +125,8 @@ fun NaviampArtistDetailContent(
         colors = colors,
         detail = detail,
         albumCollectionLayout = albumCollectionLayout,
+        artistPlaylistLayout = artistPlaylistLayout,
+        artistAppearanceAlbumLayout = artistAppearanceAlbumLayout,
         albumSortOrder = albumSortOrder,
         groupAlbumsByReleaseType = groupAlbumsByReleaseType,
         onBack = actions.onBack,
@@ -117,6 +135,8 @@ fun NaviampArtistDetailContent(
                 NaviampArtistDetailActionRequest(detail.artist, NaviampArtistDetailCommand.StartRadio),
             )
         },
+        onKeepDownloaded = { actions.onKeepDownloaded(detail.artist) },
+        keptDownloaded = keptDownloaded,
         onArtistPlay = { albums ->
             actions.onArtistAction(
                 NaviampArtistDetailActionRequest(
@@ -177,6 +197,7 @@ fun NaviampArtistDetailContent(
             )
         },
         onPopularTrackAction = actions.onPopularTrackAction,
+        onFindInAurral = detail.aurralSourceId?.let { source -> { actions.onFindInAurral(source, detail.artist.id) } },
         onFindSimilarArtists = {
             actions.onArtistAction(
                 NaviampArtistDetailActionRequest(detail.artist, NaviampArtistDetailCommand.FindSimilar),
@@ -209,10 +230,13 @@ fun NaviampArtistDetailContent(
             )
         },
         onAlbumAction = actions.onAlbumAction,
+        onPlaylistSelected = actions.onPlaylistSelected,
+        onPlaylistsRefresh = { actions.onPlaylistsRefresh(detail.artist.id) },
         playlistChoices = playlistChoices,
         playlistActionStatus = playlistActionStatus,
         scrollState = scrollState,
         appearanceState = appearanceState,
+        artistPage = artistPage,
     )
 }
 
@@ -222,10 +246,14 @@ private fun ArtistDetailContent(
     colors: NaviampColors,
     detail: SharedArtistDetailUi,
     albumCollectionLayout: AlbumCollectionLayout,
+    artistPlaylistLayout: AlbumCollectionLayout,
+    artistAppearanceAlbumLayout: AlbumCollectionLayout,
     albumSortOrder: AlbumSortOrder,
     groupAlbumsByReleaseType: Boolean,
     onBack: () -> Unit,
     onArtistRadio: () -> Unit,
+    onKeepDownloaded: () -> Unit,
+    keptDownloaded: Boolean,
     onArtistPlay: (List<SharedMediaItemUi>) -> Unit,
     onArtistShuffle: (List<SharedMediaItemUi>) -> Unit,
     onArtistAddToQueue: () -> Unit,
@@ -236,16 +264,20 @@ private fun ArtistDetailContent(
     onPopularRadio: () -> Unit,
     onPopularAddToQueue: () -> Unit,
     onPopularTrackAction: (SharedTrackRowActionRequest) -> Unit,
+    onFindInAurral: (() -> Unit)? = null,
     onFindSimilarArtists: () -> Unit,
     onSimilarArtistSelected: (SharedSimilarArtistUi) -> Unit,
     onSimilarArtistExternalSelected: (String) -> Unit,
     onAlbumSelected: (SharedMediaItemUi) -> Unit,
     onAlbumFavoriteToggled: (SharedMediaItemUi) -> Unit,
     onAlbumAction: (NaviampArtistAlbumActionRequest) -> Unit,
+    onPlaylistSelected: (SharedMediaItemUi) -> Unit,
+    onPlaylistsRefresh: () -> Unit,
     playlistChoices: List<NaviampPlaylistChoiceUi>,
     playlistActionStatus: String?,
     scrollState: androidx.compose.foundation.ScrollState,
     appearanceState: NaviampArtistAppearanceState,
+    artistPage: ArtistPageDisplaySettings,
 ) {
     var addArtistToPlaylistOpen by remember(detail.artist.id) { mutableStateOf(false) }
     var albumForPlaylist by remember(detail.artist.id) { mutableStateOf<SharedMediaItemUi?>(null) }
@@ -256,6 +288,7 @@ private fun ArtistDetailContent(
         sortOrder = albumSortOrder,
     )
     val displayedAlbums = visibleAlbumSections.flatMap { section -> section.albums }
+    val labelText = rememberNaviampLabelText()
     val albumMenuItems: (SharedMediaItemUi) -> List<NaviampRowMenuItem> = { album ->
         albumRowActions(
             canStartRadio = true,
@@ -268,14 +301,14 @@ private fun ArtistDetailContent(
             val command = action.action.albumMediaCommandOrNull()
             when {
                 action.action == NaviampAction.AddToPlaylist -> NaviampRowMenuItem(
-                    action.label,
+                    labelText(action.label),
                     action.icon,
                     { albumForPlaylist = album },
                     action.enabled,
                 )
                 command != null -> {
                 NaviampRowMenuItem(
-                    action.label,
+                    labelText(action.label),
                     action.icon,
                     { onAlbumAction(NaviampArtistAlbumActionRequest(album, command)) },
                     action.enabled,
@@ -286,20 +319,56 @@ private fun ArtistDetailContent(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val artistActions = listOfNotNull(
+        NaviampDetailAction(stringResource(Res.string.misc2_play_artist_catalog), NaviampTransportIcons.Play, { onArtistPlay(displayedAlbums) }, displayedAlbums.isNotEmpty()),
+        NaviampDetailAction(stringResource(Res.string.misc2_start_artist_radio), NaviampTransportIcons.Radio, onArtistRadio, detail.albums.isNotEmpty()),
+        NaviampDetailAction(
+            stringResource(if (keptDownloaded) Res.string.download_stop_keeping_collection else Res.string.download_keep_collection),
+            NaviampIcons.Downloads, onKeepDownloaded, detail.albums.isNotEmpty() || keptDownloaded,
+            selected = keptDownloaded,
+        ),
+        NaviampDetailAction(
+            stringResource(if (detail.artist.favoriteActive) Res.string.action_remove_artist_favorite else Res.string.action_favorite_artist),
+            if (detail.artist.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
+            onArtistFavoriteToggled,
+            detail.artist.canFavorite,
+            selected = detail.artist.favoriteActive,
+        ),
+        NaviampDetailAction(
+            stringResource(if (similarArtistsVisible) Res.string.misc2_hide_similar_artists else Res.string.misc2_find_similar_artists),
+            NaviampIcons.Artist,
+            onFindSimilarArtists,
+            selected = similarArtistsVisible,
+        ),
+        NaviampDetailAction(stringResource(Res.string.misc2_add_artist_to_queue), NaviampIcons.Queue, onArtistAddToQueue, detail.albums.isNotEmpty()),
+        NaviampDetailAction(stringResource(Res.string.misc2_add_artist_to_playlist), NaviampIcons.Playlist, { addArtistToPlaylistOpen = true }, detail.albums.isNotEmpty()),
+        NaviampDetailAction(stringResource(Res.string.misc2_shuffle_artist_catalog), NaviampTransportIcons.Shuffle, { onArtistShuffle(displayedAlbums) }, displayedAlbums.isNotEmpty()),
+        onFindInAurral?.let { NaviampDetailAction(stringResource(Res.string.discovery_find_in_aurral), NaviampIcons.Search, it) },
+    )
+    val immersive = artistPage.style == ArtistPageStyle.Immersive
+    var immersiveImageOpen by remember(detail.artist.id) { mutableStateOf(false) }
+    // The backdrop candidate that actually decoded: it drives enlargement and the page tint, so a
+    // failed primary never leaves a tappable placeholder or a tint from an image that isn't shown.
+    var displayedBackdropUrl by remember(detail.artwork.backdropUrl, detail.artwork.backdropFallbackUrl) {
+        mutableStateOf<String?>(null)
+    }
+    val immersiveTint = immersiveArtistTint(colors, displayedBackdropUrl.takeIf { immersive })
+
+    Column(modifier = Modifier.fillMaxSize().then(if (immersive) Modifier.bleedTop(ArtistHeroBleed) else Modifier)) {
+        if (!immersive) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            NaviampTooltip("Back", colors) {
+            NaviampTooltip(stringResource(Res.string.common_back), colors) {
                 IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
                     Icon(
                         NaviampIcons.Back,
-                        contentDescription = "Back",
+                        contentDescription = stringResource(Res.string.common_back),
                         tint = colors.primaryText,
                         modifier = Modifier.size(18.dp),
                     )
                 }
             }
             Text(
-                detail.artist.title,
+                naviampMediaText(detail.artist.title),
                 color = colors.primaryText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
@@ -312,11 +381,14 @@ private fun ArtistDetailContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            val imageAction = stringResource(Res.string.artwork_view_full_size)
             Box(
                 modifier = Modifier.clickable(
                     enabled = detail.artist.coverArtUrl != null || detail.artist.fallbackCoverArtUrl != null,
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClickLabel = imageAction,
                     onClick = { artistImageOpen = true },
-                ),
+                ).semantics { contentDescription = imageAction },
             ) {
                 NaviampCoverArt(
                     detail.artist.coverArtUrl,
@@ -324,6 +396,7 @@ private fun ArtistDetailContent(
                     96.dp,
                     48.dp,
                     fallbackUrl = detail.artist.fallbackCoverArtUrl,
+                    mediaKind = SharedMediaItemKind.Artist,
                 )
             }
             Column(
@@ -331,7 +404,7 @@ private fun ArtistDetailContent(
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
-                    detail.artist.title,
+                    naviampMediaText(detail.artist.title),
                     color = colors.primaryText,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -339,57 +412,71 @@ private fun ArtistDetailContent(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    detail.localLibraryLabel.ifBlank { "${detail.albums.size} albums" },
+                    pluralStringResource(Res.plurals.tv_release_count, detail.albums.size, detail.albums.size),
                     color = colors.secondaryText,
                     fontSize = 13.sp,
                 )
                 NaviampResponsiveActionRow(
                     colors = colors,
-                    actions = listOf(
-                        NaviampDetailAction("Play artist catalog", NaviampTransportIcons.Play, { onArtistPlay(displayedAlbums) }, displayedAlbums.isNotEmpty()),
-                        NaviampDetailAction("Start artist radio", NaviampTransportIcons.Radio, onArtistRadio, detail.albums.isNotEmpty()),
-                        NaviampDetailAction(
-                            if (detail.artist.favoriteActive) "Remove artist favorite" else "Favorite artist",
-                            if (detail.artist.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
-                            onArtistFavoriteToggled,
-                            detail.artist.canFavorite,
-                            selected = detail.artist.favoriteActive,
-                        ),
-                        NaviampDetailAction(
-                            if (similarArtistsVisible) "Hide similar artists" else "Find similar artists",
-                            NaviampIcons.Artist,
-                            onFindSimilarArtists,
-                            selected = similarArtistsVisible,
-                        ),
-                        NaviampDetailAction("Add artist to queue", NaviampIcons.Queue, onArtistAddToQueue, detail.albums.isNotEmpty()),
-                        NaviampDetailAction("Add artist to playlist", NaviampIcons.Playlist, { addArtistToPlaylistOpen = true }, detail.albums.isNotEmpty()),
-                        NaviampDetailAction("Shuffle artist catalog", NaviampTransportIcons.Shuffle, { onArtistShuffle(displayedAlbums) }, displayedAlbums.isNotEmpty()),
-                    ),
+                    actions = artistActions,
                 )
             }
+        }
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .weight(1f)
+                .drawWithCache {
+                    // Static: drawn in the viewport, so it does not move with scrolling. It bleeds
+                    // past the column padding like the hero so it has no edges inside the screen.
+                    val bleed = ArtistHeroBleed.toPx()
+                    val height = minOf(size.height, ImmersiveTintHeight.toPx())
+                    val brush = immersiveTint?.let { Brush.verticalGradient(listOf(it, Color.Transparent), endY = height) }
+                    onDrawBehind {
+                        brush?.let { drawRect(it, topLeft = Offset(-bleed, 0f), size = Size(size.width + 2 * bleed, height)) }
+                    }
+                }
                 .verticalScroll(scrollState),
         ) {
-            NaviampProviderDescription(detail.biography, detail.artist.id, colors)
+            if (immersive) {
+                NaviampArtistImmersiveHeader(
+                    colors = colors,
+                    title = detail.artist.title,
+                    artwork = detail.artwork,
+                    onBack = onBack,
+                    onOpenImage = { immersiveImageOpen = true },
+                    modifier = Modifier.bleedHorizontally(ArtistHeroBleed),
+                    showLogo = artistPage.showArtistLogos,
+                    displayedBackdropUrl = displayedBackdropUrl,
+                    onBackdropLoaded = { displayedBackdropUrl = it },
+                ) {
+                    Text(
+                        pluralStringResource(Res.plurals.tv_release_count, detail.albums.size, detail.albums.size),
+                        color = colors.secondaryText,
+                        fontSize = 13.sp,
+                    )
+                    NaviampResponsiveActionRow(colors = colors, actions = artistActions)
+                    NaviampProviderDescription(detail.biography, detail.artist.id, colors)
+                }
+            } else {
+                NaviampProviderDescription(detail.biography, detail.artist.id, colors)
+            }
             if (similarArtistsVisible) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Similar Artists".uppercase(),
+                        stringResource(Res.string.discovery_similar_artists).uppercase(),
                         color = colors.primaryText,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                     )
-                    MiniPlayerIconButton(colors, true, NaviampIcons.Artist, "Hide similar artists", onFindSimilarArtists)
+                    MiniPlayerIconButton(colors, true, NaviampIcons.Artist, stringResource(Res.string.misc2_hide_similar_artists), onFindSimilarArtists)
                 }
                 detail.similarArtistsStatus?.let {
-                    Text(it, color = colors.secondaryText, fontSize = 11.sp)
+                    Text(it.resolve(), color = colors.secondaryText, fontSize = 11.sp)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     detail.similarArtists.forEach { artist ->
@@ -402,7 +489,7 @@ private fun ArtistDetailContent(
                     }
                 }
             }
-            if (detail.popularTracks.isNotEmpty() || detail.popularTracksStatus != null) {
+            if (detail.popularTracksVisible && (detail.popularTracks.isNotEmpty() || detail.popularTracksStatus != null)) {
                 Text(
                     stringResource(Res.string.artist_top_tracks).uppercase(),
                     color = colors.primaryText,
@@ -412,13 +499,13 @@ private fun ArtistDetailContent(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (detail.popularTracks.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Play, "Play popular tracks", onPopularPlay)
-                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Radio, "Start popular tracks radio", onPopularRadio)
-                            MiniPlayerIconButton(colors, true, NaviampIcons.Queue, "Add popular tracks to queue", onPopularAddToQueue)
+                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Play, stringResource(Res.string.misc2_play_popular_tracks), onPopularPlay)
+                            MiniPlayerIconButton(colors, true, NaviampTransportIcons.Radio, stringResource(Res.string.misc2_start_popular_tracks_radio), onPopularRadio)
+                            MiniPlayerIconButton(colors, true, NaviampIcons.Queue, stringResource(Res.string.misc2_add_popular_tracks_to_queue), onPopularAddToQueue)
                         }
                     }
                     detail.popularTracksStatus?.let { status ->
-                        Text(status, color = colors.secondaryText, fontSize = 11.sp)
+                        Text(status.resolve(), color = colors.secondaryText, fontSize = 11.sp)
                     }
                     detail.popularTracks.forEach { track ->
                         TrackRow(
@@ -482,6 +569,7 @@ private fun ArtistDetailContent(
                             section.albums.forEach { album ->
                                 SharedMediaRow(
                                     item = album,
+                                    mediaKind = SharedMediaItemKind.Album,
                                     colors = colors,
                                     onClick = { onAlbumSelected(album) },
                                     menuItems = albumMenuItems(album),
@@ -491,6 +579,9 @@ private fun ArtistDetailContent(
                         }
                     }
                 }
+            }
+            if (detail.playlistsVisible) {
+                ArtistPlaylistsSection(detail.playlists, colors, onPlaylistSelected, onPlaylistsRefresh, artistPlaylistLayout)
             }
             if (detail.appearanceLoadFailed) {
                 Text(stringResource(Res.string.artist_appearances_failed), color = colors.secondaryText)
@@ -507,26 +598,46 @@ private fun ArtistDetailContent(
                     fontWeight = FontWeight.Bold,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    detail.appearanceAlbums.take(visibleAppearances).forEach { album ->
-                        SharedMediaRow(
-                            item = album,
+                    if (detail.appearanceAlbums.isNotEmpty()) {
+                        Text(
+                            stringResource(Res.string.artist_appearance_albums).uppercase(),
+                            color = colors.secondaryText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("artist_appearance_albums_heading"),
+                        )
+                        ArtistSectionMediaCollection(
+                            items = detail.appearanceAlbums.take(visibleAppearances),
+                            layout = artistAppearanceAlbumLayout,
+                            mediaKind = SharedMediaItemKind.Album,
                             colors = colors,
-                            onClick = { onAlbumSelected(album) },
-                            menuItems = albumMenuItems(album),
+                            onSelected = onAlbumSelected,
+                            menuItems = albumMenuItems,
                             onFavoriteToggled = onAlbumFavoriteToggled,
+                            modifier = Modifier.testTag("artist_appearance_albums"),
                         )
                     }
-                    detail.appearanceTracks.take(visibleAppearances).forEach { track ->
-                        TrackRow(
-                            track,
-                            colors,
-                            onTrackAction = onPopularTrackAction,
-                            canSelect = true,
-                            canStartRadio = true,
-                            canAddToQueue = true,
-                            canDownload = true,
-                            canAddToPlaylist = true,
+                    if (detail.appearanceTracks.isNotEmpty()) {
+                        Text(
+                            stringResource(Res.string.artist_appearance_tracks).uppercase(),
+                            color = colors.secondaryText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("artist_appearance_tracks_heading"),
                         )
+                        detail.appearanceTracks.take(visibleAppearances).forEach { track ->
+                            TrackRow(
+                                track,
+                                colors,
+                                onTrackAction = onPopularTrackAction,
+                                canSelect = true,
+                                canStartRadio = true,
+                                canAddToQueue = true,
+                                canDownload = true,
+                                canAddToPlaylist = true,
+                                horizontalPadding = 8.dp,
+                            )
+                        }
                     }
                     if (detail.appearanceTracks.size > visibleAppearances || detail.appearanceAlbums.size > visibleAppearances) {
                         TextButton(onClick = appearanceState::showMore) {
@@ -592,6 +703,57 @@ private fun ArtistDetailContent(
             onDismissRequest = { artistImageOpen = false },
         )
     }
+    if (immersiveImageOpen) {
+        ExpandedMediaImageDialog(
+            imageUrl = displayedBackdropUrl,
+            fallbackImageUrl = null,
+            colors = colors,
+            onDismissRequest = { immersiveImageOpen = false },
+            fillWindow = true,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ArtistSectionMediaCollection(
+    items: List<SharedMediaItemUi>,
+    layout: AlbumCollectionLayout,
+    mediaKind: SharedMediaItemKind,
+    colors: NaviampColors,
+    onSelected: (SharedMediaItemUi) -> Unit,
+    menuItems: (SharedMediaItemUi) -> List<NaviampRowMenuItem> = { emptyList() },
+    onFavoriteToggled: ((SharedMediaItemUi) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxWidth()) {
+        if (layout == AlbumCollectionLayout.Grid) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val tileSize = artistAlbumGridTileSize(maxWidth)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().testTag("artist_section_grid"),
+                    horizontalArrangement = Arrangement.spacedBy(ArtistAlbumGridSpacing),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items.forEach { item ->
+                        SharedMediaGridTile(item = item, mediaKind = mediaKind, colors = colors,
+                            onClick = { onSelected(item) }, menuItems = menuItems(item),
+                            onFavoriteToggled = onFavoriteToggled, tileSize = tileSize,
+                            modifier = Modifier.testTag("artist_section_item:${item.id}"))
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().testTag("artist_section_list"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items.forEach { item ->
+                    SharedMediaRow(item = item, mediaKind = mediaKind, colors = colors,
+                        onClick = { onSelected(item) }, menuItems = menuItems(item),
+                        onFavoriteToggled = onFavoriteToggled,
+                        modifier = Modifier.testTag("artist_section_item:${item.id}"))
+                }
+            }
+        }
+    }
 }
 
 private val ArtistAlbumGridSpacing = 6.dp
@@ -628,13 +790,13 @@ private fun SimilarArtistRow(
             }
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
-        NaviampCoverArt(artist.imageUrl, colors, 42.dp, 21.dp)
+        NaviampCoverArt(artist.imageUrl, colors, 42.dp, 21.dp, mediaKind = SharedMediaItemKind.Artist)
         Column(
             verticalArrangement = Arrangement.spacedBy(1.dp),
             modifier = Modifier.weight(1f),
         ) {
             Text(
-                artist.title,
+                naviampMediaText(artist.title),
                 color = colors.primaryText,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
@@ -642,7 +804,7 @@ private fun SimilarArtistRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                artist.subtitle,
+                naviampMediaText(artist.displaySubtitle()),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -650,14 +812,14 @@ private fun SimilarArtistRow(
             )
         }
         if (!opensLocalArtist && externalUrl != null) {
-            NaviampTooltip("View in browser", colors) {
+            NaviampTooltip(stringResource(Res.string.misc2_view_in_browser), colors) {
                 IconButton(
                     onClick = { onSimilarArtistExternalSelected(externalUrl) },
                     modifier = Modifier.size(34.dp),
                 ) {
                     Icon(
                         imageVector = NaviampIcons.ExternalLink,
-                        contentDescription = "View in browser",
+                        contentDescription = stringResource(Res.string.misc2_view_in_browser),
                         tint = colors.secondaryText,
                         modifier = Modifier.size(18.dp),
                     )
@@ -675,3 +837,13 @@ private fun SimilarArtistRow(
 }
 
 private val ArtistActionsExpandedMinWidth = 232.dp
+
+private val ImmersiveTintHeight = 600.dp
+private const val ImmersiveTintAlpha = 0.30f
+
+/** The backdrop's tint for the top of the Immersive page, or null without a backdrop. */
+@Composable
+private fun immersiveArtistTint(colors: NaviampColors, backdropUrl: String?): Color? {
+    val gradient = rememberNaviampCoverArtGradientColors(backdropUrl, colors)
+    return gradient.firstOrNull()?.takeIf { backdropUrl != null }?.copy(alpha = ImmersiveTintAlpha)
+}

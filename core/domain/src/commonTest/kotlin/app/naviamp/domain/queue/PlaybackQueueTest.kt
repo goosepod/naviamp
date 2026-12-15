@@ -2,6 +2,11 @@ package app.naviamp.domain.queue
 
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.playback.PlaybackProfile
+import app.naviamp.domain.playback.PlaybackProfileTarget
+import app.naviamp.domain.playback.PlaybackProfileTargetType
+import app.naviamp.domain.playback.PlaybackTransitionMode
+import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -50,7 +55,7 @@ class PlaybackQueueTest {
         assertNotNull(result)
         assertEquals(priority, result.first.playNext())
         assertEquals(context.toSet(), result.first.contextUpNext().toSet())
-        assertEquals(context, result.second)
+        assertEquals(context, result.second.tracks)
     }
 
     @Test
@@ -254,9 +259,9 @@ class PlaybackQueueTest {
     @Test
     fun restoringUpcomingPreservesCurrentAndHistory() {
         val queue = PlaybackQueue(
-            tracks = listOf(track("1"), track("2"), track("9"), track("8")),
+            tracks = listOf(track("1"), track("2"), track("4"), track("3")),
             currentIndex = 1,
-        ).restoreUpcoming(listOf(track("3"), track("4")))
+        ).restoreUpcoming(UpcomingShuffleSnapshot(listOf(track("3"), track("4")), shuffledOrder = listOf(1, 0)))
 
         assertEquals(track("2"), queue.tracks[queue.currentIndex])
         assertEquals(listOf(track("1")), queue.backTo())
@@ -273,7 +278,7 @@ class PlaybackQueueTest {
 
         assertNotNull(result)
         val (queue, snapshot) = result
-        assertEquals(originalUpcoming, snapshot)
+        assertEquals(originalUpcoming, snapshot.tracks)
         assertEquals(track("1"), queue.current)
         assertEquals(originalUpcoming.toSet(), queue.upNext().toSet())
     }
@@ -287,12 +292,158 @@ class PlaybackQueueTest {
         )
 
         val shuffled = assertNotNull(queue.toggleUpcomingShuffle(shuffledSnapshot = null))
-        assertEquals(originalUpcoming, shuffled.shuffledSnapshot)
+        assertEquals(originalUpcoming, shuffled.shuffledSnapshot?.tracks)
         assertEquals(originalUpcoming.toSet(), shuffled.queue.upNext().toSet())
 
         val restored = assertNotNull(shuffled.queue.toggleUpcomingShuffle(shuffled.shuffledSnapshot))
         assertEquals(null, restored.shuffledSnapshot)
         assertEquals(originalUpcoming, restored.queue.upNext())
+    }
+
+    @Test
+    fun shuffleKeepsAlbumGroupsAsShuffledRuns() {
+        val album = shuffleGroup("album", PlaybackProfileTargetType.Album, start = 0, end = 6)
+        val queue = PlaybackQueue((1..6).map { track(it.toString()) }, currentIndex = 0, groups = listOf(album))
+
+        val shuffled = assertNotNull(queue.toggleUpcomingShuffle(shuffledSnapshot = null)).queue
+
+        assertEquals("1", shuffled.groupAt(0)?.let { shuffled.tracks[it.startIndex].id.value })
+        for (index in 1..5) {
+            val group = assertNotNull(shuffled.groupAt(index), "index $index keeps album context")
+            assertTrue(group.shuffled, "index $index is marked shuffled")
+            assertEquals(album.target, group.target)
+        }
+        assertEquals(null, shuffled.groupForTransition(fromIndex = 1, toIndex = 2)?.takeUnless { it.shuffled })
+    }
+
+    @Test
+    fun unshuffleRestoresOriginalGroups() {
+        val album = shuffleGroup("album", PlaybackProfileTargetType.Album, start = 0, end = 4)
+        val queue = PlaybackQueue((1..4).map { track(it.toString()) }, currentIndex = 0, groups = listOf(album))
+
+        val shuffled = assertNotNull(queue.toggleUpcomingShuffle(shuffledSnapshot = null))
+        val restored = assertNotNull(shuffled.queue.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+
+        assertEquals(queue.tracks, restored.tracks)
+        val upcoming = assertNotNull(restored.groupAt(1))
+        assertEquals(album.target, upcoming.target)
+        assertEquals(album.profile, upcoming.profile)
+        assertEquals(false, upcoming.shuffled)
+        assertEquals(0, upcoming.startIndex, "the current track rejoins its album")
+        assertEquals(4, upcoming.endIndexExclusive)
+        assertEquals(upcoming, restored.groupForTransition(fromIndex = 1, toIndex = 2))
+    }
+
+    @Test
+    fun immediateShuffleRoundTripKeepsTheCurrentTrackInItsAlbum() {
+        val album = shuffleGroup("album", PlaybackProfileTargetType.Album, start = 0, end = 4)
+        val queue = PlaybackQueue((1..4).map { track(it.toString()) }, currentIndex = 0, groups = listOf(album))
+
+        val shuffled = assertNotNull(queue.toggleUpcomingShuffle(shuffledSnapshot = null))
+        assertEquals(false, shuffled.queue.groupAt(0)?.shuffled, "the current track still plays in its album")
+        val restored = assertNotNull(shuffled.queue.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+
+        assertEquals(queue.groups, restored.groups)
+        assertEquals(album, restored.groupForTransition(fromIndex = 0, toIndex = 1))
+        assertEquals("next", restored.playNextTracks(listOf(track("next"))).tracks[4].id.value,
+            "Play next still waits for the album")
+    }
+
+    @Test
+    fun restoreAfterAdvancingRebasesOriginalGroups() {
+        val album = shuffleGroup("album", PlaybackProfileTargetType.Album, start = 1, end = 6)
+        val queue = PlaybackQueue((0..5).map { track(it.toString()) }, currentIndex = 0, groups = listOf(album))
+
+        val shuffled = assertNotNull(queue.toggleUpcomingShuffle(shuffledSnapshot = null))
+        val advanced = shuffled.queue.next().next().playNextTracks(listOf(track("priority")))
+        val restored = assertNotNull(advanced.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+
+        assertEquals(2, restored.currentIndex)
+        assertEquals(listOf(track("priority")), restored.playNext())
+        val played = shuffled.queue.tracks.subList(1, 3)
+        assertEquals(
+            (1..5).map { track(it.toString()) }.filterNot(played::contains),
+            restored.contextUpNext(),
+            "tracks already played from the shuffled order are not queued again",
+        )
+        val tailStart = restored.currentIndex + 2
+        val group = assertNotNull(restored.groupAt(tailStart))
+        assertEquals(album.target, group.target)
+        assertEquals(tailStart, group.startIndex)
+        assertEquals(restored.tracks.size, group.endIndexExclusive)
+        assertEquals(false, group.shuffled)
+        assertEquals(null, restored.groupAt(tailStart - 1), "the Play next track keeps its own context")
+    }
+
+    @Test
+    fun restoreAfterAdvancingKeepsRemainingRepeatedTracksInOriginalOrder() {
+        val original = listOf("a", "b", "a", "c", "a", "d").map(::track)
+        val queue = PlaybackQueue(listOf(track("now")) + original, currentIndex = 0)
+
+        repeat(20) { seed ->
+            val shuffled = assertNotNull(
+                queue.toggleUpcomingShuffle(null, UpcomingShufflePolicy(kotlin.random.Random(seed))),
+            )
+            val advanced = shuffled.queue.next().next().next()
+            val remaining = advanced.contextUpNext()
+            val restored = assertNotNull(advanced.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+
+            val restoredTail = restored.contextUpNext()
+            assertEquals(remaining.groupingBy(Track::id).eachCount(), restoredTail.groupingBy(Track::id).eachCount())
+            // The restored tail keeps the original relative order.
+            var cursor = 0
+            restoredTail.forEach { track ->
+                while (cursor < original.size && original[cursor].id != track.id) cursor++
+                assertTrue(cursor < original.size, "seed $seed: $restoredTail is not in original order")
+                cursor++
+            }
+        }
+    }
+
+    @Test
+    fun restoreAfterAdvancingKeepsTheUnplayedOccurrenceOfARepeatedTrack() {
+        // "x" is on the album and again in the playlist; each occurrence has its own group.
+        val album = shuffleGroup("album", PlaybackProfileTargetType.Album, start = 1, end = 3)
+        val playlist = shuffleGroup("playlist", PlaybackProfileTargetType.Playlist, start = 3, end = 5)
+        val queue = PlaybackQueue(
+            tracks = listOf("now", "x", "y", "z", "x").map(::track),
+            currentIndex = 0,
+            groups = listOf(album, playlist),
+        )
+
+        repeat(40) { seed ->
+            val shuffled = assertNotNull(
+                queue.toggleUpcomingShuffle(null, UpcomingShufflePolicy(kotlin.random.Random(seed))),
+            )
+            val advanced = shuffled.queue.next().next()
+            val remaining = (advanced.currentIndex + 1 until advanced.tracks.size)
+                .map { advanced.tracks[it].id to advanced.groupAt(it)?.target }
+            val restored = assertNotNull(advanced.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+            val restoredTail = (restored.currentIndex + 1 until restored.tracks.size)
+                .map { restored.tracks[it].id to restored.groupAt(it)?.target }
+
+            assertEquals(
+                remaining.groupingBy { it }.eachCount(),
+                restoredTail.groupingBy { it }.eachCount(),
+                "seed $seed: each remaining occurrence keeps its own group",
+            )
+        }
+    }
+
+    @Test
+    fun mixedAlbumAndPlaylistGroupsRoundTrip() {
+        val album = shuffleGroup("album", PlaybackProfileTargetType.Album, start = 0, end = 3)
+        val playlist = shuffleGroup("playlist", PlaybackProfileTargetType.Playlist, start = 3, end = 6)
+        val queue = PlaybackQueue((1..6).map { track(it.toString()) }, currentIndex = 0, groups = listOf(album, playlist))
+
+        val shuffled = assertNotNull(queue.toggleUpcomingShuffle(shuffledSnapshot = null))
+        val restored = assertNotNull(shuffled.queue.toggleUpcomingShuffle(shuffled.shuffledSnapshot)).queue
+
+        assertEquals(album.target, restored.groupAt(1)?.target)
+        assertEquals(album.target, restored.groupAt(2)?.target)
+        assertEquals(playlist.target, restored.groupAt(3)?.target)
+        assertEquals(playlist.target, restored.groupAt(5)?.target)
+        assertEquals(3, restored.groupAt(3)?.startIndex)
     }
 
     @Test
@@ -361,3 +512,12 @@ class PlaybackQueueTest {
             replayGain = null,
         )
 }
+
+private fun shuffleGroup(id: String, type: PlaybackProfileTargetType, start: Int, end: Int) = PlaybackQueueGroup(
+    id = id,
+    target = PlaybackProfileTarget(type, "$id-id"),
+    label = id,
+    startIndex = start,
+    endIndexExclusive = end,
+    profile = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless),
+)

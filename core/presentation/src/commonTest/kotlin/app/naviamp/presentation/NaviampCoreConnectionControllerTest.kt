@@ -1,11 +1,16 @@
 package app.naviamp.presentation
 
+import kotlinx.coroutines.test.runCurrent
+
 import app.naviamp.app.NaviampConnectionAttemptPlan
 import app.naviamp.app.NaviampConnectionController
 import app.naviamp.domain.settings.ConnectionFormState
 import app.naviamp.domain.settings.ConnectionFormMusicFolder
 import app.naviamp.ui.NaviampSavedConnectionUi
 import app.naviamp.ui.NaviampLibrarySourcePickerError
+import app.naviamp.ui.NaviampAccountSwitcherError
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,6 +21,904 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 
 class NaviampCoreConnectionControllerTest {
+    @Test fun leavingTheEditorsRouteAfterAFormErrorRestoresTheConnectedStatus() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val connected = fixture.store.state.value.shell.connectionSettings.connection
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "", "", ""))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.statusIsError)
+
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Home)
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertFalse(connection.editingConnection)
+        assertFalse(connection.statusIsError, "Leaving the editor discards its form error like Cancel")
+        assertEquals(connected.status, connection.status)
+    }
+
+    @Test fun anEditorOpenedInSettingsClosesWhenAnotherRouteIsChosen() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Unsaved")))
+
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Settings)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.editingConnection, "Reselecting its own route keeps it")
+
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Home)
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertFalse(connection.editingConnection, "The editor must not take over Home")
+        assertTrue(connection.connected)
+        assertTrue(fixture.port.connectRequests.size == 1, "Leaving the editor saves nothing")
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        assertEquals("https://edited.example", fixture.store.state.value.shell.connectionSettings.connection.form.serverUrl)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.form.displayName != "Unsaved",
+            "Unsaved edits are discarded like Cancel")
+    }
+
+    @Test fun addingAnAccountOverAnotherRouteClosesWhenTheRouteChanges() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Library)) }
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.AddAccount)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Home)
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertFalse(settings.connection.editingConnection)
+        assertFalse(settings.accountSwitcher.addingAccount)
+        assertFalse(settings.accountSwitcher.visible)
+    }
+
+    @Test fun aSaveInProgressIsNotAbandonedByChangingRoute() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(serverUrl = "https://other.example")))
+        val gate = CompletableDeferred<Unit>().also { fixture.port.connectGate = it }
+        val save = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Connect) }
+        runCurrent()
+
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Home)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+
+        gate.complete(Unit)
+        save.join()
+        assertEquals(2, fixture.port.connectRequests.size)
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+    }
+
+    @Test fun aReconnectOfTheCurrentSourceKeepsAnOpenEditorItsEditsAndThePage() = kotlinx.coroutines.test.runTest {
+        var homeRequests = 0
+        val fixture = fixture(onUserConnected = { homeRequests++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        homeRequests = 0
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Unsaved")))
+
+        // #727: something reconnected the current source while its editor was open. Whatever starts
+        // it, a reconnect the editor did not ask for keeps the session, the editor and the page.
+        val gate = CompletableDeferred<Unit>().also { fixture.port.connectGate = it }
+        val reconnect = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi())) }
+        runCurrent()
+        val during = fixture.store.state.value.shell.connectionSettings.connection
+        assertFalse(during.restoringConnection, "No full-window Restoring connection screen")
+        assertTrue(during.connected)
+        assertTrue(during.editingConnection)
+        gate.complete(Unit)
+        reconnect.join()
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertTrue(connection.editingConnection)
+        assertEquals("Unsaved", connection.form.displayName)
+        assertEquals(0, homeRequests, "The page the user is on stays")
+        val plan = fixture.port.connectRequests.last().second
+        assertFalse(plan.clearExistingPlayback)
+        assertFalse(plan.clearProviderData)
+    }
+
+    @Test fun leavingTheEditorDuringAReconnectItDidNotStartClosesIt() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val gate = CompletableDeferred<Unit>().also { fixture.port.connectGate = it }
+        val reconnect = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi())) }
+        runCurrent()
+
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Home)
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+        gate.complete(Unit)
+        reconnect.join()
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertFalse(connection.editingConnection, "The editor must not reappear over Home")
+    }
+
+    @Test fun validatingASetupPasswordKeepsAnOpenEditorAndThePage() = kotlinx.coroutines.test.runTest {
+        var homeRequests = 0
+        var playbackRestores = 0
+        var backgroundRefreshes = 0
+        val fixture = fixture(onUserConnected = { homeRequests++ }, onConnected = { playbackRestores++ },
+            onReconnected = { backgroundRefreshes++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        homeRequests = 0
+        playbackRestores = 0
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Unsaved")))
+
+        assertTrue(fixture.controller.updateProvisioningCredential("source-1", "replacement"))
+
+        assertEquals(0, playbackRestores, "Validation must not restore the saved playback session over the live queue")
+        assertEquals(1, backgroundRefreshes)
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertTrue(connection.editingConnection)
+        assertEquals("Unsaved", connection.form.displayName)
+        assertEquals(0, homeRequests)
+    }
+
+    @Test fun savingTheEditorStillClosesItAndGoesHome() = kotlinx.coroutines.test.runTest {
+        var homeRequests = 0
+        val fixture = fixture(onUserConnected = { homeRequests++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        homeRequests = 0
+        fixture.store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Settings)) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(serverUrl = "https://other.example")))
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+        assertEquals(1, homeRequests)
+    }
+
+    @Test fun choosingARouteWithNoEditorOpenChangesNothing() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val before = fixture.store.state.value.shell.connectionSettings
+        fixture.controller.routeSelected(app.naviamp.ui.SharedRoute.Library)
+        assertEquals(before, fixture.store.state.value.shell.connectionSettings)
+    }
+
+    @Test
+    fun runtimeRenewalIsSharedAndSurvivesSceneWaiterCancellation() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        val lifecycle = NaviampCoreProviderSessionLifecycle(fixture.port, refreshIntervalMillis = 100L)
+        val runtime = lifecycle.start(backgroundScope)
+        kotlin.test.assertSame(runtime, lifecycle.start(backgroundScope))
+        val scene = launch { runtime.join() }
+        runCurrent()
+        scene.cancelAndJoin()
+        advanceTimeBy(100L)
+        runCurrent()
+        assertEquals(1, fixture.port.refreshCalls)
+        assertTrue(runtime.isActive)
+        lifecycle.close()
+        runtime.join()
+        advanceTimeBy(200L)
+        runCurrent()
+        assertEquals(1, fixture.port.refreshCalls)
+        assertFalse(runtime.isActive)
+    }
+
+    @Test fun provisioningAnAlreadyConnectedPrimaryStillSavesItsCompanionWithoutReconnecting() = kotlinx.coroutines.test.runTest {
+        var changes = 0
+        val f = fixture(onCompanionChanged = { changes++ })
+        f.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        f.port.connectRequests.clear()
+        val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
+        val form = ConnectionFormState(serverUrl = "https://music.example", username = "demo", password = "primary-secret",
+            aurralCompanion = companion)
+        assertTrue(f.controller.provisionConnect(form))
+        assertEquals("source-1" to companion, f.port.savedCompanions.single())
+        assertEquals(1, changes)
+        assertTrue(f.port.connectRequests.isEmpty())
+        assertTrue(f.controller.provisionConnect(form.copy(aurralCompanion = null)))
+        assertEquals(1, f.port.savedCompanions.size, "Older offers must retain the target's attachment")
+        f.port.companionSaveFailure = IllegalStateException("Storage unavailable")
+        assertFalse(f.controller.provisionConnect(form))
+        assertEquals(1, changes)
+        assertFalse(f.controller.provisionConnect(form.copy(aurralCompanion = companion.copy(baseUrl = "invalid"))))
+        assertTrue(f.port.connectRequests.isEmpty())
+    }
+
+    @Test fun savingAnUnchangedPrimaryWithAnExistingCompanionCanStillReconnectThePrimary() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.port.editableCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.saveWithoutReconnect)
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertEquals(1, fixture.port.connectRequests.size)
+        assertTrue(fixture.port.savedCompanions.isEmpty())
+    }
+
+    @Test fun failedCompanionSaveKeepsThePrimaryConnectedAndTheEditorOpen() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.port.companionSaveFailure = IllegalStateException("credential protector unavailable")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret"))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertTrue(connection.editingConnection)
+        assertTrue(connection.statusIsError)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Key("connection_aurral_companion_save_failed"), connection.status)
+    }
+
+    @Test fun companionOnlyEditPreservesTheConnectedPrimaryAndDoesNotRestoreItsQueue() = kotlinx.coroutines.test.runTest {
+        var connectedCallbacks = 0
+        var sourceChanges = 0
+        var companionChanges = 0
+        val fixture = fixture(onConnected = { connectedCallbacks++ }, onSourceChanging = { _, _ -> sourceChanges++ },
+            onCompanionChanged = { companionChanges++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val before = fixture.store.state.value.shell.connectionSettings.currentSourceId
+        fixture.port.connectRequests.clear()
+        connectedCallbacks = 0; sourceChanges = 0
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(aurralCompanion = companion)))
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.saveWithoutReconnect)
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertEquals("source-1" to companion, fixture.port.savedCompanions.single())
+        assertEquals(before, fixture.store.state.value.shell.connectionSettings.currentSourceId)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
+        assertTrue(fixture.port.connectRequests.isEmpty())
+        assertEquals(0, connectedCallbacks)
+        assertEquals(0, sourceChanges)
+        assertEquals(1, companionChanges)
+    }
+
+    @Test fun companionOnlyEditWithRejectedCredentialsIsReportedAndNotSaved() = kotlinx.coroutines.test.runTest {
+        var companionChanges = 0
+        val fixture = fixture(onCompanionChanged = { companionChanges++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "wrong")
+        fixture.port.companionVerification = app.naviamp.domain.provider.ProviderDiscoveryStatus.SignInRequired
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(aurralCompanion = companion)))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertEquals(listOf(companion), fixture.port.verifiedCompanions)
+        assertTrue(fixture.port.savedCompanions.isEmpty())
+        assertEquals(0, companionChanges)
+        assertTrue(connection.connected)
+        assertTrue(connection.editingConnection)
+        assertTrue(connection.statusIsError)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Key("connection_aurral_companion_sign_in_failed"), connection.status)
+    }
+
+    @Test fun companionVerificationFailuresMapToSpecificFormErrors() = kotlinx.coroutines.test.runTest {
+        val expected = mapOf(
+            app.naviamp.domain.provider.ProviderDiscoveryStatus.PasswordRequired to "connection_aurral_companion_sign_in_failed",
+            app.naviamp.domain.provider.ProviderDiscoveryStatus.Forbidden to "connection_aurral_companion_forbidden",
+            app.naviamp.domain.provider.ProviderDiscoveryStatus.Unsupported to "connection_aurral_companion_unsupported",
+            app.naviamp.domain.provider.ProviderDiscoveryStatus.Unavailable to "connection_aurral_companion_unreachable",
+        )
+        expected.forEach { (status, key) ->
+            val fixture = fixture()
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+            val form = fixture.store.state.value.shell.connectionSettings.connection.form
+            fixture.port.companionVerification = status
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(
+                aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret"))))
+            fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+            assertEquals(key?.let(app.naviamp.domain.source.NaviampConnectionStatus::Key), fixture.store.state.value.shell.connectionSettings.connection.status, "$status")
+            assertTrue(fixture.port.savedCompanions.isEmpty())
+        }
+    }
+
+    @Test fun connectingWithAChangedCompanionVerifiesItBeforeTouchingThePrimary() = kotlinx.coroutines.test.runTest {
+        var sourceChanges = 0
+        val fixture = fixture(onSourceChanging = { _, _ -> sourceChanges++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        sourceChanges = 0
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.port.companionVerification = app.naviamp.domain.provider.ProviderDiscoveryStatus.SignInRequired
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Renamed",
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "wrong"))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertTrue(fixture.port.connectRequests.isEmpty())
+        assertEquals(0, sourceChanges)
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertTrue(connection.editingConnection)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Key("connection_aurral_companion_sign_in_failed"), connection.status)
+    }
+
+    @Test fun disabledOrUnchangedCompanionIsNotReverified() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.port.editableCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Renamed")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertTrue(fixture.port.verifiedCompanions.isEmpty())
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val edited = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(edited.copy(
+            aurralCompanion = edited.aurralCompanion!!.copy(enabled = false, password = "other"))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertTrue(fixture.port.verifiedCompanions.isEmpty())
+    }
+
+    @Test fun savingAnEditOfTheCurrentConnectionKeepsItsPlaybackAndLibrary() = kotlinx.coroutines.test.runTest {
+        var connectedCallbacks = 0
+        var sourceChanges = 0
+        val selections = mutableListOf<Pair<String, Boolean>>()
+        val fixture = fixture(onConnected = { connectedCallbacks++ }, onSourceChanging = { _, _ -> sourceChanges++ },
+            onSavedSourceSelected = { id, changed -> selections += id to changed })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        connectedCallbacks = 0; sourceChanges = 0
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Renamed", password = "new-secret")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        val (request, plan) = fixture.port.connectRequests.single()
+        assertEquals("source-1", (request as NaviampCoreConnectionRequest.Form).savedConnectionId)
+        assertFalse(plan.clearExistingPlayback, "Editing the same account must not reset the queue")
+        assertFalse(plan.clearProviderData, "Editing the same account must not discard its Library cache")
+        assertFalse(plan.runFullLibraryRefresh)
+        assertEquals(0, sourceChanges)
+        assertEquals(0, connectedCallbacks, "The current queue is kept, not restored from storage")
+        assertEquals(listOf("source-1" to false), selections)
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.connected)
+        assertFalse(connection.editingConnection)
+    }
+
+    @Test fun failedEditOfTheCurrentConnectionKeepsTheSessionAndReportsTheError() = kotlinx.coroutines.test.runTest {
+        var sourceChanges = 0
+        val fixture = fixture(onSourceChanging = { _, _ -> sourceChanges++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        sourceChanges = 0
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.port.connectFailure = IllegalStateException("Wrong username or password.")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(password = "wrong")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals(0, sourceChanges)
+        assertEquals("source-1", settings.currentSourceId)
+        assertTrue(settings.connection.connected)
+        assertTrue(settings.connection.editingConnection)
+        assertTrue(settings.connection.statusIsError)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Failed(app.naviamp.domain.source.ConnectionFailure.ProviderMessage("Wrong username or password.")), settings.connection.status)
+    }
+
+    @Test fun editingTheCurrentConnectionToAnotherServerStillStartsFresh() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(serverUrl = "https://other.example")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertTrue(fixture.port.connectRequests.single().second.clearExistingPlayback)
+    }
+
+    @Test fun cancellingWhileTheCompanionIsCheckedSavesAndReconnectsNothing() = kotlinx.coroutines.test.runTest {
+        var sourceChanges = 0
+        var companionChanges = 0
+        val fixture = fixture(onSourceChanging = { _, _ -> sourceChanges++ }, onCompanionChanged = { companionChanges++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        sourceChanges = 0
+        for (renamed in listOf(false, true)) {
+            fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+            val form = fixture.store.state.value.shell.connectionSettings.connection.form
+            val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret-$renamed")
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(
+                form.copy(displayName = if (renamed) "Renamed" else form.displayName, aurralCompanion = companion)))
+            val gate = CompletableDeferred<Unit>().also { fixture.port.verificationGate = it }
+            val save = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Connect) }
+            runCurrent()
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.CancelForm)
+            gate.complete(Unit)
+            save.join()
+            assertTrue(fixture.port.savedCompanions.isEmpty(), "renamed=$renamed")
+            assertTrue(fixture.port.connectRequests.isEmpty(), "renamed=$renamed")
+            assertEquals(0, sourceChanges)
+            assertEquals(0, companionChanges)
+            assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+            assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
+        }
+    }
+
+    @Test fun editingTheFormWhileTheCompanionIsCheckedDiscardsTheStaleSave() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(aurralCompanion = companion)))
+        val gate = CompletableDeferred<Unit>().also { fixture.port.verificationGate = it }
+        val save = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Connect) }
+        runCurrent()
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(aurralCompanion = companion.copy(password = "newer"))))
+        gate.complete(Unit)
+        save.join()
+        assertTrue(fixture.port.savedCompanions.isEmpty())
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+    }
+
+    @Test fun freshDeviceProvisioningChecksTheCompanionBeforeThePrimary() = kotlinx.coroutines.test.runTest {
+        val form = ConnectionFormState(serverUrl = "https://other.example", username = "demo", password = "primary-secret",
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "wrong"))
+        for (connectedFirst in listOf(false, true)) {
+            val fixture = fixture()
+            if (connectedFirst) fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            fixture.port.connectRequests.clear()
+            fixture.port.companionVerification = app.naviamp.domain.provider.ProviderDiscoveryStatus.SignInRequired
+            assertFalse(fixture.controller.provisionConnect(form), "connectedFirst=$connectedFirst")
+            assertTrue(fixture.port.connectRequests.isEmpty(), "connectedFirst=$connectedFirst")
+            assertEquals(form.aurralCompanion, fixture.port.verifiedCompanions.single())
+            fixture.port.companionVerification = app.naviamp.domain.provider.ProviderDiscoveryStatus.Ready
+            assertTrue(fixture.controller.provisionConnect(form))
+            assertEquals(1, fixture.port.connectRequests.size)
+        }
+    }
+
+    @Test fun localValidationErrorsInAnEditKeepTheSessionConnected() = kotlinx.coroutines.test.runTest {
+        for (renamed in listOf(false, true)) {
+            var sourceChanges = 0
+            val fixture = fixture(onSourceChanging = { _, _ -> sourceChanges++ })
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            fixture.port.connectRequests.clear()
+            sourceChanges = 0
+            fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+            val form = fixture.store.state.value.shell.connectionSettings.connection.form
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(
+                displayName = if (renamed) "Renamed" else form.displayName,
+                aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "not a url", "secondary", "secret"))))
+            fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+            val connection = fixture.store.state.value.shell.connectionSettings.connection
+            assertTrue(connection.connected, "renamed=$renamed")
+            assertTrue(connection.editingConnection)
+            assertTrue(connection.statusIsError)
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Key("connection_aurral_companion_invalid"), connection.status)
+            assertTrue(fixture.port.connectRequests.isEmpty())
+            assertTrue(fixture.port.verifiedCompanions.isEmpty())
+            assertEquals(0, sourceChanges)
+        }
+    }
+
+    @Test fun cancellingAfterAFormErrorRestoresTheConnectedStatus() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val connected = fixture.store.state.value.shell.connectionSettings.connection
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "", "", ""))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.statusIsError)
+
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.CancelForm)
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertFalse(connection.editingConnection)
+        assertTrue(connection.connected)
+        assertFalse(connection.statusIsError, "A discarded form's error must not outlive the editor")
+        assertEquals(connected.status, connection.status)
+    }
+
+    @Test fun serverUrlPathCaseDistinguishesServersButHostCaseDoesNot() = kotlinx.coroutines.test.runTest {
+        assertTrue(sameServerUrl("https://Music.Example/library/", "HTTPS://music.example/library"))
+        assertFalse(sameServerUrl("https://music.example/Music", "https://music.example/music"))
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(serverUrl = form.serverUrl + "/Music")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertTrue(fixture.port.connectRequests.single().second.clearExistingPlayback, "A different path is a different server")
+    }
+
+    @Test fun aFailedSaveWithoutADetailedReasonShowsTheLocalizedFallback() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.port.connectFailure = IllegalStateException()
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(password = "other")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Key(ConnectionSaveFailedStatus), fixture.store.state.value.shell.connectionSettings.connection.status)
+    }
+
+    @Test fun everyFailedSubmissionCountsAsANewErrorOccurrence() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.port.companionVerification = app.naviamp.domain.provider.ProviderDiscoveryStatus.SignInRequired
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "wrong"))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        val first = fixture.store.state.value.shell.connectionSettings.connection
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+        val second = fixture.store.state.value.shell.connectionSettings.connection
+        assertEquals(first.status, second.status)
+        assertTrue(second.errorOccurrence > first.errorOccurrence, "The same message failing again must still be observable")
+    }
+
+    @Test fun aPendingSaveIsDroppedWhenAnAccountSwitchReplacesTheSession() = kotlinx.coroutines.test.runTest {
+        var sourceChanges = 0
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2", displayName = "Other")),
+            onSourceChanging = { _, _ -> sourceChanges++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(displayName = "Renamed",
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret"))))
+        val gate = CompletableDeferred<Unit>().also { fixture.port.verificationGate = it }
+        val save = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Connect) }
+        runCurrent()
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2", displayName = "Other")))
+        assertEquals("source-2", fixture.store.state.value.shell.connectionSettings.currentSourceId)
+        val afterSwitch = fixture.port.connectRequests.size
+        sourceChanges = 0
+
+        gate.complete(Unit)
+        save.join()
+        assertEquals(afterSwitch, fixture.port.connectRequests.size, "The stale save must not reconnect the replaced account")
+        assertEquals(0, sourceChanges)
+        assertTrue(fixture.port.savedCompanions.isEmpty())
+        assertEquals("source-2", fixture.store.state.value.shell.connectionSettings.currentSourceId)
+    }
+
+    @Test fun aPendingSaveIsDroppedWhenTheDatabaseIsReset() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(currentSourceId = null, hasSavedConnection = false)
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.New)
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(ConnectionFormState(
+            serverUrl = "https://music.example", username = "demo", password = "secret",
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret"))))
+        val gate = CompletableDeferred<Unit>().also { fixture.port.verificationGate = it }
+        val save = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Connect) }
+        runCurrent()
+
+        fixture.controller.resetAfterDatabaseClear()
+        gate.complete(Unit)
+        save.join()
+
+        assertTrue(fixture.port.connectRequests.isEmpty(), "The discarded account setup must not run after the reset")
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+    }
+
+    @Test fun aBackgroundRetryThatKeepsTheEditorDoesNotDropAPendingSave() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(aurralCompanion = companion)))
+        val gate = CompletableDeferred<Unit>().also { fixture.port.verificationGate = it }
+        val save = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Connect) }
+        runCurrent()
+
+        // Re-selecting the current source keeps the editor open, like a background retry.
+        assertTrue((fixture.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-1", reconnect = true))
+            as NaviampCoreCommandResult.SavedSourceSelected).selected)
+        gate.complete(Unit)
+        save.join()
+
+        assertEquals("source-1" to companion, fixture.port.savedCompanions.single())
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.editingConnection)
+    }
+
+    @Test fun aPendingSaveIsDroppedWhileASwitchIsStillJoiningOfflineRecovery() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(
+            savedRecords = listOf(savedRecord(), savedRecord(id = "source-2", displayName = "Other")),
+            network = { app.naviamp.domain.network.NetworkMetering.Disconnected },
+            recoveryScope = backgroundScope,
+        )
+        // Source A is offline and its background recovery is running.
+        fixture.controller.restoreInitialConnection()
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+        fixture.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form.copy(
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret"))))
+        val gate = CompletableDeferred<Unit>().also { fixture.port.verificationGate = it }
+        val save = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Connect) }
+        runCurrent()
+
+        // The switch suspends while it cancels and joins A's recovery; the check completes meanwhile.
+        val switch = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(
+                savedConnectionUi().copy(id = "source-2", displayName = "Other")))
+        }
+        gate.complete(Unit)
+        save.join()
+        switch.join()
+
+        assertTrue(fixture.port.savedCompanions.isEmpty(), "The superseded save must not write A's companion")
+        assertEquals("source-2", fixture.store.state.value.shell.connectionSettings.currentSourceId)
+    }
+
+    @Test fun companionCertificateSelectionUpdatesOnlyItsOwnTlsIdentity() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { "/companion.p12" })
+        val original = ConnectionFormState(serverUrl = "https://primary.example", clientCertificatePath = "/primary.p12",
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion(enabled = true))
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(original))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity, companion = true))
+        val updated = fixture.store.state.value.shell.connectionSettings.connection.form
+        assertEquals(original.clientCertificatePath, updated.clientCertificatePath)
+        assertEquals("/companion.p12", updated.aurralCompanion!!.tlsSettings.clientCertificateKeyStorePath)
+    }
+
+    @Test fun importedConnectionsCanBeEditedAndConnectedThroughNestedRoutersWithoutRestart() = kotlinx.coroutines.test.runTest {
+        val empty = NaviampCoreConnectionInventory()
+        val leaf = FakeProviderSessionPort(empty, null, false, emptyList(), emptyList())
+        val inner = NaviampCoreProviderSessionRouter(listOf(NaviampCoreProviderSessionRoute(setOf("subsonic"), leaf)))
+        val outer = NaviampCoreProviderSessionRouter(listOf(NaviampCoreProviderSessionRoute(setOf("subsonic"), inner)))
+        val store = NaviampCoreStateStore()
+        val controller = NaviampCoreConnectionController(NaviampConnectionController(), store, outer)
+        val imported = savedRecord(id = "imported").copy(providerId = "subsonic")
+        // Settings import has already committed to the repository behind the leaf effect.
+        leaf.inventory = NaviampCoreConnectionInventory(connections = listOf(imported))
+        controller.replaceSavedConnections(listOf(imported))
+        val displayed = store.state.value.shell.connectionSettings.connection.savedConnections.single()
+        controller.execute(NaviampCoreCommand.Connection.Edit(displayed))
+        assertEquals("https://edited.example", store.state.value.shell.connectionSettings.connection.form.serverUrl)
+        controller.execute(NaviampCoreCommand.Connection.ConnectSaved(displayed))
+        assertEquals(NaviampCoreConnectionRequest.Saved("imported"), leaf.connectRequests.single().first)
+        assertEquals("imported", store.state.value.shell.connectionSettings.currentSourceId)
+        assertTrue(store.state.value.shell.connectionSettings.connection.connected)
+    }
+
+    @Test fun openingAnotherIdenticalFormRevokesAPendingCertificateSelection() = kotlinx.coroutines.test.runTest {
+        val selected = CompletableDeferred<String?>()
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { selected.await() })
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.New)
+        val choosing = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity)) }
+        runCurrent()
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.New)
+        val before = fixture.store.state.value.shell.connectionSettings.connection.form
+        selected.complete("/private/old-form.p12")
+        choosing.join()
+        assertEquals(before, fixture.store.state.value.shell.connectionSettings.connection.form)
+    }
+
+    @Test fun latestCertificateSelectionWinsEvenWhenTheOlderReadFinishesFirst() = kotlinx.coroutines.test.runTest {
+        val first = CompletableDeferred<String?>()
+        val latest = CompletableDeferred<String?>()
+        var calls = 0
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { if (calls++ == 0) first.await() else latest.await() })
+        val old = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity)) }
+        runCurrent()
+        val next = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity)) }
+        runCurrent()
+        val before = fixture.store.state.value.shell.connectionSettings.connection.form
+        first.complete("/old.p12")
+        old.join()
+        assertEquals(before, fixture.store.state.value.shell.connectionSettings.connection.form)
+        latest.complete("/latest.p12")
+        next.join()
+        assertEquals("/latest.p12", fixture.store.state.value.shell.connectionSettings.connection.form.clientCertificatePath)
+    }
+    @Test fun certificateImportUpdatesOnlyItsSelectedFieldAndPreservesOtherCredentials() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { kind -> "/private/$kind" })
+        val original = ConnectionFormState(serverUrl = "https://music.example", password = "unchanged", clientCertificatePassword = "certificate-password")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(original))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ServerAuthority))
+        val server = fixture.store.state.value.shell.connectionSettings.connection.form
+        assertEquals(original.copy(customCertificatePath = "/private/ServerAuthority"), server)
+        fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity))
+        assertEquals(server.copy(clientCertificatePath = "/private/ClientIdentity"), fixture.store.state.value.shell.connectionSettings.connection.form)
+    }
+
+    @Test fun cancelledCertificateSelectionLeavesTheFormUnchanged() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { null })
+        val before = fixture.store.state.value.shell.connectionSettings.connection.form
+        fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity))
+        assertEquals(before, fixture.store.state.value.shell.connectionSettings.connection.form)
+    }
+
+    @Test fun lateCertificateSelectionDoesNotOverwriteAnotherForm() = kotlinx.coroutines.test.runTest {
+        val selected = CompletableDeferred<String?>()
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { selected.await() })
+        val choosing = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity)) }
+        runCurrent()
+        val next = ConnectionFormState(serverUrl = "https://another.example", password = "other")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(next))
+        selected.complete("/private/late.p12")
+        choosing.join()
+        assertEquals(next, fixture.store.state.value.shell.connectionSettings.connection.form)
+    }
+
+    @Test fun certificateImportFailureIsRecoverableAndKeepsTheOldCertificate() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { error("Native picker read failed") })
+        val before = ConnectionFormState(clientCertificatePath = "/old.p12")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(before))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity))
+        val after = fixture.store.state.value.shell.connectionSettings.connection
+        assertEquals(before, after.form)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Key("connection_certificate_import_failed"), after.status)
+        assertTrue(after.statusIsError)
+    }
+    @Test fun accountHandoffKeepsBothSavedAccountsAndUsesStoredCredentials() = kotlinx.coroutines.test.runTest {
+        val changes = mutableListOf<Pair<String?, String>>()
+        val homeRequests = mutableListOf<String>()
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")),
+            onUserConnected = { homeRequests += it },
+            onSourceChanging = { previous, next -> changes += previous to next })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        changes.clear()
+        homeRequests.clear()
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.OpenAccounts)
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")))
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals("source-2", settings.currentSourceId)
+        assertEquals(listOf(false, true), settings.connection.savedConnections.map { it.current })
+        assertEquals(listOf<Pair<String?, String>>("source-1" to "source-2"), changes)
+        assertEquals(NaviampCoreConnectionRequest.Saved("source-2"), fixture.port.connectRequests.single().first)
+        assertFalse(fixture.port.connectRequests.single().second.clearProviderData)
+        assertFalse(settings.accountSwitcher.visible)
+        assertFalse(settings.accountSwitcher.connecting)
+        assertEquals(listOf("source-2"), homeRequests)
+        assertEquals(1L, settings.accountSelectionGeneration)
+    }
+
+    @Test fun rejectedOrUnavailableAccountsLeaveTheCurrentSessionUsable() = kotlinx.coroutines.test.runTest {
+        for (failure in listOf(IllegalStateException("expired credential"), IllegalStateException("connection refused"))) {
+            var resets = 0
+            var offlineRestores = 0
+            var homeRequests = 0
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")),
+                onUserConnected = { homeRequests++ },
+                onSourceChanging = { _, _ -> resets++ }, onOfflineRestored = { offlineRestores++ })
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            homeRequests = 0
+            val before = fixture.store.state.value.shell.connectionSettings
+            fixture.port.connectFailure = failure
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.OpenAccounts)
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")))
+
+            val after = fixture.store.state.value.shell.connectionSettings
+            assertTrue(after.connection.connected)
+            assertFalse(after.connection.isConnecting)
+            assertEquals(before.connection, after.connection)
+            assertEquals("source-1", after.currentSourceId)
+            assertEquals("source-1", fixture.port.inventory.currentSourceId)
+            assertEquals(NaviampAccountSwitcherError.ConnectionFailed, after.accountSwitcher.error)
+            assertTrue(after.accountSwitcher.visible)
+            assertEquals(0, resets)
+            assertEquals(0, offlineRestores)
+            assertEquals(0, homeRequests)
+            assertEquals(0L, after.accountSelectionGeneration)
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun backCancelsAnUnfinishedSwitchAndRetainsThePreviousAccount() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectGate = CompletableDeferred()
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.OpenAccounts)
+        val job = launch {
+            fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")))
+        }
+        runCurrent()
+        val pending = fixture.store.state.value.shell.connectionSettings
+        assertTrue(pending.connection.connected)
+        assertTrue(pending.connection.isConnecting)
+        assertFalse(pending.connection.restoringConnection)
+        assertTrue(pending.accountSwitcher.connecting)
+        assertEquals("source-1", pending.currentSourceId)
+
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.CloseAccounts)
+        job.join()
+
+        val after = fixture.store.state.value.shell.connectionSettings
+        assertTrue(job.isCancelled)
+        assertTrue(after.connection.connected)
+        assertFalse(after.connection.isConnecting)
+        assertFalse(after.accountSwitcher.visible)
+        assertFalse(after.accountSwitcher.connecting)
+        assertEquals("source-1", fixture.port.inventory.currentSourceId)
+        assertEquals(0L, after.accountSelectionGeneration)
+    }
+
+    @Test fun choosingTheCurrentAccountIsIdempotentAndMissingAccountsAreRejected() = kotlinx.coroutines.test.runTest {
+        val homeRequests = mutableListOf<String>()
+        val fixture = fixture(onUserConnected = { homeRequests += it })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectRequests.clear()
+        homeRequests.clear()
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.OpenAccounts)
+        fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi()))
+        assertTrue(fixture.port.connectRequests.isEmpty())
+        assertFalse(fixture.store.state.value.shell.connectionSettings.accountSwitcher.visible)
+        assertEquals(listOf("source-1"), homeRequests)
+        assertEquals(1L, fixture.store.state.value.shell.connectionSettings.accountSelectionGeneration)
+        fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "missing")))
+        assertTrue(fixture.port.connectRequests.isEmpty())
+        assertEquals("source-1", fixture.store.state.value.shell.connectionSettings.currentSourceId)
+        assertEquals(NaviampAccountSwitcherError.ConnectionFailed,
+            fixture.store.state.value.shell.connectionSettings.accountSwitcher.error)
+        assertEquals(listOf("source-1"), homeRequests)
+    }
+
+    @Test fun failedAccountAdditionKeepsTheExistingSessionAndEditableForm() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.AddAccount)
+        val form = ConnectionFormState(serverUrl = "https://another.example", username = "other", password = "invalid")
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(form))
+        fixture.port.connectFailure = IllegalStateException("expired credential")
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+
+        val after = fixture.store.state.value.shell.connectionSettings
+        assertTrue(after.connection.connected)
+        assertTrue(after.connection.editingConnection)
+        assertEquals("source-1", after.currentSourceId)
+        assertEquals(form, after.connection.form)
+        assertEquals(NaviampAccountSwitcherError.ConnectionFailed, after.accountSwitcher.error)
+        assertTrue(after.accountSwitcher.addingAccount)
+        assertFalse(after.accountSwitcher.visible)
+    }
+
+    @Test fun addingAndCancellingAnAccountReusesTheFormWithoutSigningOut() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.OpenAccounts)
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.AddAccount)
+        val adding = fixture.store.state.value.shell.connectionSettings
+        assertTrue(adding.accountSwitcher.addingAccount)
+        assertTrue(adding.connection.editingConnection)
+        assertTrue(adding.connection.connected)
+        assertEquals(ConnectionFormState(), adding.connection.form)
+
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.CancelForm)
+
+        val after = fixture.store.state.value.shell.connectionSettings
+        assertTrue(after.accountSwitcher.visible)
+        assertFalse(after.accountSwitcher.addingAccount)
+        assertFalse(after.connection.editingConnection)
+        assertTrue(after.connection.connected)
+    }
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun providerSessionLifecycleRefreshesNowAndOnTheSharedSchedule() = kotlinx.coroutines.test.runTest {
@@ -92,7 +995,7 @@ class NaviampCoreConnectionControllerTest {
         val state = fixture.store.state.value.shell.connectionSettings
         assertTrue(state.connection.connected)
         assertFalse(state.connection.isConnecting)
-        assertEquals("Connected to Home Music.", state.connection.status)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Connected("Home Music"), state.connection.status)
         assertEquals("source-1", state.currentSourceId)
         assertTrue(state.connection.savedConnections.single().current)
         assertEquals(1, connectedNotifications)
@@ -146,6 +1049,51 @@ class NaviampCoreConnectionControllerTest {
         assertTrue(connected)
         assertTrue(fixture.port.connectRequests.isEmpty())
         assertEquals("source-1", fixture.store.state.value.shell.connectionSettings.currentSourceId)
+    }
+
+    @Test
+    fun provisioningASavedInactiveSourceUpdatesAndActivatesIt() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(
+            savedRecords = listOf(
+                savedRecord(),
+                savedRecord(id = "source-2", displayName = "Shared", serverUrl = "https://shared.example"),
+            ),
+        )
+        val form = ConnectionFormState(
+            serverUrl = "https://SHARED.example/",
+            username = "demo",
+            password = "transferred-secret",
+        )
+
+        assertTrue(fixture.controller.provisionConnect(form))
+
+        assertEquals(
+            NaviampCoreConnectionRequest.Form(form, savedConnectionId = "source-2"),
+            fixture.port.connectRequests.single().first,
+        )
+        assertEquals("source-2", fixture.store.state.value.shell.connectionSettings.currentSourceId)
+        assertEquals(listOf("source-1", "source-2"), fixture.port.inventory.connections.map { it.id })
+    }
+
+    @Test
+    fun provisioningAnotherLibrarySelectionOfASavedSourceAddsAnAccount() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(
+            savedRecords = listOf(
+                savedRecord(),
+                savedRecord(id = "source-2", serverUrl = "https://shared.example")
+                    .copy(selectedMusicFolderIds = listOf("folder-a")),
+            ),
+        )
+        val form = ConnectionFormState(
+            serverUrl = "https://shared.example",
+            username = "demo",
+            password = "transferred-secret",
+            selectedMusicFolderIds = listOf("folder-b"),
+        )
+
+        fixture.controller.provisionConnect(form)
+
+        assertEquals(NaviampCoreConnectionRequest.Form(form), fixture.port.connectRequests.single().first)
     }
 
     @Test
@@ -212,7 +1160,7 @@ class NaviampCoreConnectionControllerTest {
         val settings = fixture.store.state.value.shell.connectionSettings
         assertEquals("source-2", settings.currentSourceId)
         assertEquals(listOf(false, true), settings.connection.savedConnections.map { it.current })
-        assertEquals("Connected to Studio Music.", settings.connection.status)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Connected("Studio Music"), settings.connection.status)
     }
 
     @Test
@@ -250,9 +1198,420 @@ class NaviampCoreConnectionControllerTest {
         val connection = fixture.store.state.value.shell.connectionSettings.connection
         assertTrue(connection.connected)
         assertFalse(connection.statusIsError)
-        assertEquals("Offline. Downloaded music remains available.", connection.status)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Offline, connection.status)
         assertEquals("source-1", fixture.store.state.value.shell.connectionSettings.currentSourceId)
         assertEquals("source-1", offlineSourceId)
+    }
+
+    @Test
+    fun anAirplaneModeColdStartShowsOfflineContentWithoutWaitingForATimeout() = kotlinx.coroutines.test.runTest {
+        var offlineSourceId: String? = null
+        val fixture = fixture(
+            network = { app.naviamp.domain.network.NetworkMetering.Disconnected },
+            onOfflineRestored = { offlineSourceId = it },
+            recoveryScope = backgroundScope,
+        )
+
+        fixture.controller.restoreInitialConnection()
+
+        assertTrue(fixture.port.connectRequests.isEmpty(), "No attempt is made while the OS reports no network")
+        assertEquals(0L, testScheduler.currentTime)
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.offline)
+        assertEquals("source-1", offlineSourceId)
+    }
+
+    @Test
+    fun whenTheNetworkReturnsTheOfflineSessionReconnectsWithinThePollBoundAndKeepsPlaying() =
+        kotlinx.coroutines.test.runTest {
+            var network = app.naviamp.domain.network.NetworkMetering.Disconnected
+            val reconnected = mutableListOf<String>()
+            var playbackRestores = 0
+            var sourceResets = 0
+            val fixture = fixture(
+                network = { network },
+                onConnected = { playbackRestores++ },
+                onSourceChanging = { _, _ -> sourceResets++ },
+                onReconnected = { reconnected += it },
+                recoveryScope = backgroundScope,
+            )
+            fixture.controller.restoreInitialConnection()
+            advanceTimeBy(60_000); runCurrent()
+            assertTrue(fixture.port.connectRequests.isEmpty(), "Still no attempt while the network is missing")
+
+            network = app.naviamp.domain.network.NetworkMetering.Unmetered
+            advanceTimeBy(NaviampCoreReconnectSchedule().networkPollMillis + 1); runCurrent()
+
+            val (request, plan) = fixture.port.connectRequests.single()
+            assertEquals(NaviampCoreConnectionRequest.Saved("source-1"), request)
+            assertTrue(plan.restoreSavedSession)
+            assertFalse(plan.clearExistingPlayback, "Reconnecting never clears what is playing")
+            val connection = fixture.store.state.value.shell.connectionSettings.connection
+            assertTrue(connection.connected)
+            assertFalse(connection.offline)
+            assertEquals(listOf("source-1"), reconnected)
+            assertEquals(0, playbackRestores, "A background reconnect does not restore the saved session over playback")
+            assertEquals(0, sourceResets)
+        }
+
+    @Test
+    fun withTheNetworkUpButTheServerDownItRetriesOnBackoffAndStaysOfflineMeanwhile() =
+        kotlinx.coroutines.test.runTest {
+            val fixture = fixture(
+                network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+                connectFailure = IllegalStateException("Failed to connect to server"),
+                recoveryScope = backgroundScope,
+            )
+            fixture.controller.restoreInitialConnection()
+            assertEquals(1, fixture.port.connectRequests.size)
+            assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+
+            val schedule = NaviampCoreReconnectSchedule()
+            advanceTimeBy(schedule.backoffMillis[0] - 1); runCurrent()
+            assertEquals(1, fixture.port.connectRequests.size)
+            advanceTimeBy(2); runCurrent()
+            assertEquals(2, fixture.port.connectRequests.size, "First retry after the first backoff step")
+            assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+
+            // The server comes back; the next retry, after the second step, connects.
+            fixture.port.connectFailure = null
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            fixture.port.connectGate = gate
+            advanceTimeBy(schedule.backoffMillis[1] + 1); runCurrent()
+            assertEquals(3, fixture.port.connectRequests.size)
+            assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline,
+                "Offline browsing continues while the retry is in flight")
+            gate.complete(Unit); runCurrent()
+            assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+            assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
+
+            advanceTimeBy(30 * 60_000L); runCurrent()
+            assertEquals(3, fixture.port.connectRequests.size, "The loop ends once connected")
+        }
+
+    @Test
+    fun recoveryWaitsForRuntimeServicesAndStartsAtOnceIfAlreadyOffline() = kotlinx.coroutines.test.runTest {
+        var network = app.naviamp.domain.network.NetworkMetering.Disconnected
+        val fixture = fixture(network = { network })
+        fixture.controller.restoreInitialConnection()
+        network = app.naviamp.domain.network.NetworkMetering.Unmetered
+        advanceTimeBy(30 * 60_000L); runCurrent()
+        assertTrue(fixture.port.connectRequests.isEmpty(), "No runtime loop before the host starts runtime services")
+
+        fixture.controller.startRecovery(backgroundScope)
+        advanceTimeBy(NaviampCoreReconnectSchedule().backoffMillis.first() + 1); runCurrent()
+        assertEquals(1, fixture.port.connectRequests.size)
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+    }
+
+    @Test
+    fun aDatabaseResetDuringARetryCannotReviveTheDeletedSource() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineWithRetryInFlight()
+
+        fixture.controller.resetAfterDatabaseClear()
+        runCurrent()
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertTrue(settings.connection.savedConnections.isEmpty())
+        assertFalse(settings.connection.offline, "The cancelled retry must not restore its pre-attempt offline state")
+        assertEquals(null, settings.currentSourceId)
+    }
+
+    @Test
+    fun turningOfflineModeOnDuringARetryCancelsItAndALateSuccessNeverCommits() = kotlinx.coroutines.test.runTest {
+        val reconnected = mutableListOf<String>()
+        // Read from the store like Core does; the loop reads it before the helper returns.
+        var holder: ConnectionFixture? = null
+        val fixture = offlineWithRetryInFlight(
+            offlineModeEnabled = { holder?.store?.state?.value?.shell?.cache?.settings?.offlineModeEnabled == true },
+            onReconnected = { reconnected += it },
+        ).also { holder = it }
+
+        fixture.store.updateShell { shell -> shell.copy(cache = shell.cache.copy(
+            settings = shell.cache.settings.copy(offlineModeEnabled = true))) }
+        runCurrent()
+        fixture.port.connectGate?.complete(Unit)
+        runCurrent()
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(connection.offline, "Offline Mode keeps the session offline")
+        assertTrue(reconnected.isEmpty(), "No library or download refresh against the user's choice")
+        advanceTimeBy(30 * 60_000L); runCurrent()
+        assertEquals(2, fixture.port.connectRequests.size, "No further attempts while Offline Mode is on")
+    }
+
+    @Test
+    fun aRejectedAccountIsNotRetriedAndItsErrorIsShownWhileDownloadsStayAvailable() =
+        kotlinx.coroutines.test.runTest {
+            val fixture = fixture(
+                network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+                connectFailure = IllegalStateException("Failed to connect to server"),
+                recoveryScope = backgroundScope,
+            )
+            fixture.controller.restoreInitialConnection()
+            fixture.port.connectFailure = IllegalStateException("HTTP 401")
+
+            advanceTimeBy(NaviampCoreReconnectSchedule().backoffMillis.first() + 1); runCurrent()
+            assertEquals(2, fixture.port.connectRequests.size)
+            advanceTimeBy(30 * 60_000L); runCurrent()
+            assertEquals(2, fixture.port.connectRequests.size, "Rejected credentials are not retried")
+
+            val connection = fixture.store.state.value.shell.connectionSettings.connection
+            assertTrue(connection.offline, "Downloads stay available")
+            assertTrue(connection.statusIsError, "The user is told why, so they can fix the account")
+            assertFalse(connection.status == app.naviamp.domain.source.NaviampConnectionStatus.Offline)
+        }
+
+    @Test
+    fun aBackgroundRetryLeavesVehicleSurfacesUsable() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineWithRetryInFlight()
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        // NaviampVehicleDownloadsAccess and NaviampVehicleBrowseController treat these as "busy".
+        assertTrue(connection.offline)
+        assertFalse(connection.isConnecting)
+        assertFalse(connection.restoringConnection)
+    }
+
+    @Test
+    fun deletingTheSourceDuringARetryCannotReviveIt() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineWithRetryInFlight()
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+        runCurrent()
+        fixture.port.connectGate?.complete(Unit)
+        advanceTimeBy(30 * 60_000L); runCurrent()
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertTrue(settings.connection.savedConnections.isEmpty())
+        assertEquals(null, settings.currentSourceId, "The cancelled retry must not restore the deleted source")
+        assertFalse(settings.connection.offline)
+        assertEquals(2, fixture.port.connectRequests.size, "The deleted source is not retried")
+    }
+
+    @Test
+    fun aTemporaryServerOutageKeepsRecoveringEvenWhenTheProviderCallsItAnAuthenticationFailure() =
+        kotlinx.coroutines.test.runTest {
+            val fixture = fixture(
+                network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+                connectFailure = IllegalStateException("Failed to connect to server"),
+                recoveryScope = backgroundScope,
+            )
+            fixture.controller.restoreInitialConnection()
+            fixture.port.connectFailure = IllegalStateException("Jellyfin authentication failed (HTTP 503)")
+            val schedule = NaviampCoreReconnectSchedule()
+
+            advanceTimeBy(schedule.backoffMillis[0] + 1); runCurrent()
+            advanceTimeBy(schedule.backoffMillis[1] + 1); runCurrent()
+            assertEquals(3, fixture.port.connectRequests.size, "A 503 is retried on the backoff, not treated as a rejection")
+            val connection = fixture.store.state.value.shell.connectionSettings.connection
+            assertTrue(connection.offline)
+            assertFalse(connection.statusIsError)
+
+            fixture.port.connectFailure = null
+            advanceTimeBy(schedule.backoffMillis[2] + 1); runCurrent()
+            assertEquals(4, fixture.port.connectRequests.size)
+            assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline, "The server came back")
+        }
+
+    @Test
+    fun aUserRequestedSwitchDuringARetryReplacesItAndIsShownAsConnecting() = kotlinx.coroutines.test.runTest {
+        for (command in listOf(
+            NaviampCoreCommand.Connection.SelectSavedSource("source-2"),
+            NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")),
+        )) switchDuringRetry(command)
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.switchDuringRetry(command: NaviampCoreCommand) {
+        val fixture = offlineWithRetryInFlight(savedRecords = listOf(
+            savedRecord(), savedRecord("source-2", "Studio Music", "https://studio.example")))
+
+        val switch = async { fixture.controller.execute(command) }
+        runCurrent()
+
+        assertEquals(NaviampCoreConnectionRequest.Saved("source-2"), fixture.port.connectRequests.last().first,
+            "The switch is not dropped behind the background retry")
+        val during = fixture.store.state.value.shell.connectionSettings.connection
+        assertTrue(during.isConnecting, "A switch the user asked for is a foreground attempt")
+        assertFalse(during.offline)
+
+        fixture.port.connectGate?.complete(Unit)
+        runCurrent()
+        switch.await()
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals("source-2", settings.currentSourceId)
+        assertFalse(settings.connection.offline)
+        advanceTimeBy(30 * 60_000L); runCurrent()
+        assertEquals(3, fixture.port.connectRequests.size, "The superseded retry does not run again")
+    }
+
+    @Test
+    fun cancellingAnAccountSwitchFromOfflineResumesRecoveryOfTheOriginalSource() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineWithRetryInFlight(savedRecords = listOf(
+            savedRecord(), savedRecord("source-2", "Studio Music", "https://studio.example")))
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.OpenAccounts)
+        val switch = launch {
+            fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")))
+        }
+        runCurrent()
+        assertEquals(NaviampCoreConnectionRequest.Saved("source-2"), fixture.port.connectRequests.last().first)
+
+        // Back cancels the switch; the original source is restored to offline.
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.CloseAccounts)
+        switch.join()
+        assertTrue(switch.isCancelled)
+        val restored = fixture.store.state.value.shell.connectionSettings
+        assertTrue(restored.connection.offline)
+        assertEquals("source-1", restored.currentSourceId)
+
+        // The original server comes back; recovery must still be running to notice.
+        fixture.port.connectGate = null
+        val requestsBefore = fixture.port.connectRequests.size
+        advanceTimeBy(NaviampCoreReconnectSchedule().backoffMillis.first() + 1); runCurrent()
+        assertEquals(NaviampCoreConnectionRequest.Saved("source-1"), fixture.port.connectRequests.drop(requestsBefore).single().first)
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+    }
+
+    /** An offline-restored session whose first background retry is suspended inside the provider. */
+    private suspend fun kotlinx.coroutines.test.TestScope.offlineWithRetryInFlight(
+        offlineModeEnabled: () -> Boolean = { false },
+        onReconnected: (String) -> Unit = {},
+        savedRecords: List<NaviampCoreSavedConnectionRecord> = listOf(savedRecord()),
+    ): ConnectionFixture {
+        val fixture = fixture(
+            network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+            connectFailure = IllegalStateException("Failed to connect to server"),
+            offlineModeEnabled = offlineModeEnabled,
+            onReconnected = onReconnected,
+            recoveryScope = backgroundScope,
+            savedRecords = savedRecords,
+        )
+        fixture.controller.restoreInitialConnection()
+        fixture.port.connectFailure = null
+        fixture.port.connectGate = CompletableDeferred()
+        advanceTimeBy(NaviampCoreReconnectSchedule().backoffMillis.first() + 1); runCurrent()
+        assertEquals(2, fixture.port.connectRequests.size, "The retry is in flight")
+        return fixture
+    }
+
+    @Test
+    fun theBackoffIsCappedSoAnUnreachableServerIsStillRetried() {
+        val schedule = NaviampCoreReconnectSchedule()
+        assertEquals(schedule.backoffMillis.last(), schedule.delayAfter(50))
+        assertTrue(schedule.backoffMillis.zipWithNext().all { (a, b) -> a <= b })
+    }
+
+    @Test
+    fun offlineModeStartsOfflineAndNeverReconnectsUntilTurnedOff() = kotlinx.coroutines.test.runTest {
+        var offlineMode = true
+        val fixture = fixture(
+            network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+            offlineModeEnabled = { offlineMode },
+            recoveryScope = backgroundScope,
+        )
+        fixture.controller.restoreInitialConnection()
+        advanceTimeBy(30 * 60_000L); runCurrent()
+        assertTrue(fixture.port.connectRequests.isEmpty())
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+
+        offlineMode = false
+        // Noticed within one poll, then the first backoff step.
+        val schedule = NaviampCoreReconnectSchedule()
+        advanceTimeBy(schedule.networkPollMillis + schedule.backoffMillis.first() + 1); runCurrent()
+        assertEquals(1, fixture.port.connectRequests.size, "Turning Offline Mode off resumes reconnecting")
+    }
+
+    @Test
+    fun offlineModeTurnedOnInAConnectedSessionGoesOfflineAtOnceAndBackOnlineWhenTurnedOff() =
+        kotlinx.coroutines.test.runTest {
+            var holder: ConnectionFixture? = null
+            var offlineRestores = 0
+            val entered = mutableListOf<String>()
+            val reconnected = mutableListOf<String>()
+            val fixture = fixture(
+                network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+                offlineModeEnabled = { holder?.store?.state?.value?.shell?.cache?.settings?.offlineModeEnabled == true },
+                onOfflineRestored = { offlineRestores++ },
+                onOfflineModeEntered = { entered += it },
+                onReconnected = { reconnected += it },
+            ).also { holder = it }
+            fun setOfflineMode(enabled: Boolean) = fixture.store.updateShell { shell -> shell.copy(cache = shell.cache.copy(
+                settings = shell.cache.settings.copy(offlineModeEnabled = enabled))) }
+            fixture.controller.restoreInitialConnection()
+            fixture.controller.startRecovery(backgroundScope)
+            runCurrent()
+            assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
+            assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+
+            setOfflineMode(true)
+            runCurrent()
+            val offline = fixture.store.state.value.shell.connectionSettings.connection
+            assertTrue(offline.offline, "Offline Mode takes effect without a relaunch")
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Offline, offline.status)
+            assertEquals(listOf("source-1"), entered)
+            assertEquals(0, offlineRestores, "What is playing is kept, not replaced by the saved session")
+            advanceTimeBy(30 * 60_000L); runCurrent()
+            assertEquals(1, fixture.port.connectRequests.size, "No attempts while Offline Mode is on")
+
+            setOfflineMode(false)
+            val schedule = NaviampCoreReconnectSchedule()
+            advanceTimeBy(schedule.networkPollMillis + schedule.backoffMillis.first() + 1); runCurrent()
+            assertEquals(2, fixture.port.connectRequests.size, "Turning Offline Mode off reconnects")
+            assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+            assertEquals(listOf("source-1"), reconnected)
+            assertEquals(listOf("source-1"), entered, "Turning it off does not re-enter offline")
+        }
+
+    @Test
+    fun offlineModeTurnedOnWhileAlreadyOfflineChangesNothing() = kotlinx.coroutines.test.runTest {
+        var holder: ConnectionFixture? = null
+        val entered = mutableListOf<String>()
+        val fixture = fixture(
+            network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+            connectFailure = IllegalStateException("Failed to connect to server"),
+            offlineModeEnabled = { holder?.store?.state?.value?.shell?.cache?.settings?.offlineModeEnabled == true },
+            onOfflineModeEntered = { entered += it },
+        ).also { holder = it }
+        fixture.controller.restoreInitialConnection()
+        fixture.controller.startRecovery(backgroundScope)
+        runCurrent()
+        fixture.store.updateShell { shell -> shell.copy(cache = shell.cache.copy(
+            settings = shell.cache.settings.copy(offlineModeEnabled = true))) }
+        runCurrent()
+        assertTrue(entered.isEmpty())
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+    }
+
+    @Test
+    fun providerSessionRenewalPausesWhileOffline() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        var offline = true
+        val lifecycle = NaviampCoreProviderSessionLifecycle(
+            sessionPort = fixture.port,
+            refreshIntervalMillis = 100L,
+            paused = { offline },
+        )
+        val scheduled = launch { lifecycle.maintainWhileMounted() }
+        advanceTimeBy(350L); runCurrent()
+        assertEquals(0, fixture.port.refreshCalls, "Offline reaches no server, renewal included")
+        offline = false
+        advanceTimeBy(100L); runCurrent()
+        assertEquals(1, fixture.port.refreshCalls)
+        scheduled.cancelAndJoin()
+    }
+
+    @Test
+    fun aReachableServerStillStartsStraightOnlineWithNoBackgroundRetries() = kotlinx.coroutines.test.runTest {
+        var connected = 0
+        val fixture = fixture(
+            network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+            onConnected = { connected++ },
+            recoveryScope = backgroundScope,
+        )
+        fixture.controller.restoreInitialConnection()
+        advanceTimeBy(30 * 60_000L); runCurrent()
+        assertEquals(1, fixture.port.connectRequests.size)
+        assertEquals(1, connected, "A normal start still restores the saved session")
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
     }
 
     @Test
@@ -287,7 +1646,7 @@ class NaviampCoreConnectionControllerTest {
             assertEquals(listOf(false, true), settings.connection.savedConnections.map { it.current })
             assertEquals(listOf<Pair<String?, String>>("source-1" to "source-2"), transitions)
             assertEquals("source-2", offlineSourceId)
-            assertEquals("Offline. Downloaded music remains available.", settings.connection.status)
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Offline, settings.connection.status)
         }
 
     @Test
@@ -321,7 +1680,7 @@ class NaviampCoreConnectionControllerTest {
         assertFalse(state.connected)
         assertFalse(state.isConnecting)
         assertTrue(state.statusIsError)
-        assertEquals("Server unavailable", state.status)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Failed(app.naviamp.domain.source.ConnectionFailure.ProviderMessage("Server unavailable")), state.status)
     }
 
     @Test
@@ -333,7 +1692,7 @@ class NaviampCoreConnectionControllerTest {
 
             assertTrue(fixture.port.connectRequests.isEmpty())
             assertEquals(
-                "Enter a server URL and username.",
+                app.naviamp.domain.source.NaviampConnectionStatus.Key("connection_server_url_username_required"),
                 fixture.store.state.value.shell.connectionSettings.connection.status,
             )
             assertTrue(fixture.store.state.value.shell.connectionSettings.connection.statusIsError)
@@ -352,6 +1711,26 @@ class NaviampCoreConnectionControllerTest {
         }
 
     @Test
+    fun importedConnectionsReconnectTheImportedProfileInsteadOfAddingADuplicate() =
+        kotlinx.coroutines.test.runTest {
+            val fixture = fixture()
+            val imported = ConnectionFormState(serverUrl = "https://imported.example", username = "demo")
+
+            fixture.controller.editImportedConnection("source-1", imported)
+            val editing = fixture.store.state.value.shell.connectionSettings.connection
+            assertTrue(editing.editingConnection)
+            assertTrue(editing.editingSavedConnection, "Import must offer Reconnect for the imported profile")
+            assertFalse(editing.saveWithoutReconnect)
+            assertEquals(imported, editing.form)
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+            assertEquals(
+                NaviampCoreConnectionRequest.Form(imported, savedConnectionId = "source-1"),
+                fixture.port.connectRequests.single().first,
+            )
+        }
+
+    @Test
     fun editAndDeleteFlowsAreCoreTransactions() = kotlinx.coroutines.test.runTest {
         val fixture = fixture()
         val saved = savedConnectionUi()
@@ -365,7 +1744,7 @@ class NaviampCoreConnectionControllerTest {
         fixture.controller.execute(NaviampCoreCommand.Connection.Delete(saved))
         val connection = fixture.store.state.value.shell.connectionSettings.connection
         assertEquals(emptyList<NaviampSavedConnectionUi>(), connection.savedConnections)
-        assertEquals("Deleted Home Music.", connection.status)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Deleted("Home Music"), connection.status)
     }
 
     @Test
@@ -380,7 +1759,7 @@ class NaviampCoreConnectionControllerTest {
             assertEquals(null, settings.currentSourceId)
             assertTrue(settings.connection.savedConnections.isEmpty())
             assertFalse(settings.connection.connected)
-            assertEquals("Database reset.", settings.connection.status)
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.DatabaseReset, settings.connection.status)
         }
 
     @Test
@@ -393,8 +1772,8 @@ class NaviampCoreConnectionControllerTest {
         assertTrue(connection.editingConnection)
         assertEquals(emptyList(), connection.availableMusicFolders)
         assertEquals(
-            "Could not load music folders. You can still edit the connection.",
-            connection.musicFoldersStatus,
+            true,
+            connection.musicFoldersLoadFailed,
         )
     }
 
@@ -412,6 +1791,24 @@ class NaviampCoreConnectionControllerTest {
         assertTrue(changed.isEmpty())
         assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
         assertEquals("", fixture.store.state.value.shell.connectionSettings.connection.form.password)
+    }
+
+    @Test
+    fun provisioningPasswordValidationDoesNotRestoreTheSavedPlaybackSession() = kotlinx.coroutines.test.runTest {
+        var playbackRestores = 0
+        var backgroundRefreshes = 0
+        var homeRequests = 0
+        val fixture = fixture(onConnected = { playbackRestores++ }, onReconnected = { backgroundRefreshes++ },
+            onUserConnected = { homeRequests++ })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        playbackRestores = 0
+        homeRequests = 0
+
+        assertTrue(fixture.controller.updateProvisioningCredential("source-1", "replacement"))
+
+        assertEquals(0, playbackRestores, "Validation keeps the live queue and playback")
+        assertEquals(1, backgroundRefreshes)
+        assertEquals(0, homeRequests, "Validation leaves the user on their page")
     }
 
     @Test
@@ -543,10 +1940,81 @@ class NaviampCoreConnectionControllerTest {
         assertEquals("source-1", fixture.store.state.value.shell.connectionSettings.currentSourceId)
     }
 
+    @Test fun inPlaceSelectionUsesStoredCredentialsAndPreservesPhoneEditorAndAccountState() = kotlinx.coroutines.test.runTest {
+        val callbacks = mutableListOf<Pair<String, Boolean>>()
+        var home = 0
+        val f = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")),
+            onUserConnected = { home++ }, onSavedSourceSelected = { id, changed -> callbacks += id to changed })
+        f.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        f.controller.execute(NaviampCoreCommand.Connection.EditCurrent)
+        f.controller.dispatch(NaviampCoreCommand.Connection.OpenAccounts)
+        val before = f.store.state.value.shell.connectionSettings
+        home = 0; f.port.connectRequests.clear()
+        assertEquals(NaviampCoreCommandResult.SavedSourceSelected(true), f.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2")))
+        val after = f.store.state.value.shell.connectionSettings
+        assertEquals("source-2", after.currentSourceId)
+        assertEquals(before.connection.form, after.connection.form)
+        assertEquals(before.connection.editingConnection, after.connection.editingConnection)
+        assertEquals(before.accountSwitcher, after.accountSwitcher)
+        assertEquals(0, home); assertEquals(listOf("source-2" to true), callbacks)
+        assertEquals(NaviampCoreConnectionRequest.Saved("source-2"), f.port.connectRequests.single().first)
+        assertFalse(f.port.connectRequests.single().second.clearProviderData)
+    }
+    @Test fun failedInPlaceSelectionKeepsCurrentSessionAndDoesNotOpenPhoneFailureUi() = kotlinx.coroutines.test.runTest {
+        var changes = 0
+        val f = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")), onSourceChanging = { _, _ -> changes++ })
+        f.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val before = f.store.state.value.shell.connectionSettings
+        changes = 0; f.port.connectFailure = IllegalStateException("expired credential")
+        assertEquals(NaviampCoreCommandResult.SavedSourceSelected(false), f.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2")))
+        assertEquals(before, f.store.state.value.shell.connectionSettings)
+        assertEquals("source-1", f.port.inventory.currentSourceId); assertEquals(0, changes)
+    }
+    @Test fun inPlaceSelectionRejectsMissingBusyAndStaleRecoveryAndKeepsCurrentSelectionIdempotent() = kotlinx.coroutines.test.runTest {
+        val f = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")))
+        f.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi())); f.port.connectRequests.clear()
+        assertEquals(NaviampCoreCommandResult.SavedSourceSelected(true), f.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-1")))
+        for (request in listOf(NaviampCoreCommand.Connection.SelectSavedSource("missing"), NaviampCoreCommand.Connection.SelectSavedSource("source-2", reconnect = true)))
+            assertEquals(NaviampCoreCommandResult.SavedSourceSelected(false), f.controller.execute(request))
+        assertTrue(f.port.connectRequests.isEmpty())
+        f.store.updateShell { it.copy(connect = it.connect.copy(remotePlaybackAuthorityActive = true)) }
+        assertEquals(NaviampCoreCommandResult.SavedSourceSelected(false), f.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2")))
+        assertTrue(f.port.connectRequests.isEmpty())
+    }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun cancelledInPlaceSelectionRestoresConnectionAndDoesNotSelectTarget() = kotlinx.coroutines.test.runTest {
+        val f = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")))
+        f.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val before = f.store.state.value.shell.connectionSettings
+        f.port.connectGate = CompletableDeferred()
+        val job = launch { f.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2")) }
+        runCurrent()
+        assertEquals(NaviampCoreCommandResult.SavedSourceSelected(false), f.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-1", reconnect = true)))
+        job.cancel(); job.join()
+        assertEquals(before, f.store.state.value.shell.connectionSettings)
+        assertEquals("source-1", f.port.inventory.currentSourceId)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun inPlaceSelectionTimeoutRestoresThePreviousSession() = kotlinx.coroutines.test.runTest {
+        val f = fixture(savedRecords = listOf(savedRecord(), savedRecord(id = "source-2")))
+        f.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val before = f.store.state.value.shell.connectionSettings
+        f.port.connectGate = CompletableDeferred()
+        var result: NaviampCoreCommandResult? = null
+        val job = launch { result = f.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2")) }
+        runCurrent(); testScheduler.advanceTimeBy(30_001); runCurrent(); job.join()
+        assertEquals(NaviampCoreCommandResult.SavedSourceSelected(false), result)
+        assertEquals(before, f.store.state.value.shell.connectionSettings)
+        assertEquals("source-1", f.port.inventory.currentSourceId)
+    }
+
     private fun fixture(
         connectFailure: Throwable? = null,
         musicFoldersLoadFailed: Boolean = false,
         onConnected: (String) -> Unit = {},
+        onSavedSourceSelected: (String, Boolean) -> Unit = { id, _ -> onConnected(id) },
+        onCompanionChanged: (String) -> Unit = {},
         onUserConnected: (String) -> Unit = {},
         onOfflineRestored: (String) -> Unit = {},
         onSourceChanging: (String?, String) -> Unit = { _, _ -> },
@@ -555,6 +2023,12 @@ class NaviampCoreConnectionControllerTest {
         savedRecords: List<NaviampCoreSavedConnectionRecord> = listOf(savedRecord()),
         selectedMusicFolderIds: List<String> = emptyList(),
         availableMusicFolders: List<ConnectionFormMusicFolder> = emptyList(),
+        certificateFiles: NaviampCoreCertificateFilePort? = null,
+        network: () -> app.naviamp.domain.network.NetworkMetering? = { null },
+        offlineModeEnabled: () -> Boolean = { false },
+        onReconnected: (String) -> Unit = {},
+        recoveryScope: kotlinx.coroutines.CoroutineScope? = null,
+        onOfflineModeEntered: (String) -> Unit = {},
     ): ConnectionFixture {
         val inventory = NaviampCoreConnectionInventory(
             connections = savedRecords.takeIf { hasSavedConnection }.orEmpty(),
@@ -578,8 +2052,18 @@ class NaviampCoreConnectionControllerTest {
                 initialInventory = inventory,
                 onSourceChanging = onSourceChanging,
                 onConnected = onConnected,
+                onSavedSourceSelected = onSavedSourceSelected,
+                onCompanionChanged = onCompanionChanged,
                 onUserConnected = onUserConnected,
                 onOfflineRestored = onOfflineRestored,
+                certificateFiles = certificateFiles,
+                networkMetering = app.naviamp.domain.network.NetworkMeteringSource {
+                    network() ?: app.naviamp.domain.network.NetworkMetering.Unknown
+                }.takeIf { network() != null },
+                offlineModeEnabled = offlineModeEnabled,
+                onReconnected = onReconnected,
+                onOfflineModeEntered = onOfflineModeEntered,
+                recoveryScope = recoveryScope,
             ),
         )
     }
@@ -618,8 +2102,24 @@ private class FakeProviderSessionPort(
 ) : NaviampCoreProviderSessionPort {
     override fun initialInventory() = inventory
     var inventory = initialInventory
+    var editableCompanion: app.naviamp.domain.source.AurralCompanion? = null
+    var companionSaveFailure: Throwable? = null
+    val savedCompanions = mutableListOf<Pair<String, app.naviamp.domain.source.AurralCompanion>>()
+    override suspend fun saveAurralCompanion(sourceId: String, companion: app.naviamp.domain.source.AurralCompanion) {
+        companionSaveFailure?.let { throw it }
+        savedCompanions += sourceId to companion
+    }
+    var companionVerification = app.naviamp.domain.provider.ProviderDiscoveryStatus.Ready
+    var verificationGate: CompletableDeferred<Unit>? = null
+    val verifiedCompanions = mutableListOf<app.naviamp.domain.source.AurralCompanion>()
+    override suspend fun verifyAurralCompanion(companion: app.naviamp.domain.source.AurralCompanion): app.naviamp.domain.provider.ProviderDiscoveryStatus {
+        verifiedCompanions += companion
+        verificationGate?.await()
+        return companionVerification
+    }
     var refreshCalls = 0
     var activeSessionCleared = false
+    var connectGate: CompletableDeferred<Unit>? = null
     val connectRequests = mutableListOf<Pair<NaviampCoreConnectionRequest, NaviampConnectionAttemptPlan>>()
 
     override suspend fun connect(
@@ -627,8 +2127,11 @@ private class FakeProviderSessionPort(
         plan: NaviampConnectionAttemptPlan,
     ): NaviampCoreConnectedSession {
         connectRequests += request to plan
+        connectGate?.await()
         connectFailure?.let { throw it }
-        val sourceId = (request as? NaviampCoreConnectionRequest.Saved)?.id ?: "source-1"
+        val sourceId = (request as? NaviampCoreConnectionRequest.Saved)?.id
+            ?: (request as? NaviampCoreConnectionRequest.Form)?.savedConnectionId
+            ?: "source-1"
         val saved = inventory.connections.firstOrNull { it.id == sourceId }
         val requestedSelection = (request as? NaviampCoreConnectionRequest.Form)?.form?.selectedMusicFolderIds
         inventory = inventory.copy(
@@ -649,6 +2152,7 @@ private class FakeProviderSessionPort(
 
     override suspend fun editableConnection(id: String) = NaviampCoreEditableConnection(
         form = ConnectionFormState(
+            aurralCompanion = editableCompanion,
             serverUrl = "https://edited.example",
             username = "demo",
             selectedMusicFolderIds = selectedMusicFolderIds,

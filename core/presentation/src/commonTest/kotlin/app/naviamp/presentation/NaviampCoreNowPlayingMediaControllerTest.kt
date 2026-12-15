@@ -19,10 +19,22 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.DownloadJobUpdate
+import app.naviamp.domain.connect.NaviampConnectMediaType
+import app.naviamp.domain.connect.NaviampConnectPlaybackContext
+import app.naviamp.domain.connect.NaviampConnectSourceIdentity
+import app.naviamp.domain.connect.NaviampConnectStartMedia
 import app.naviamp.domain.cache.KeepDownloadedCollectionPolicy
 import app.naviamp.domain.home.HomeAlbumYear
 import app.naviamp.domain.home.HomeLibraryRepository
 import app.naviamp.domain.media.RelatedTracksSource
+import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
+import app.naviamp.domain.playback.PlaybackProfile
+import app.naviamp.domain.playback.PlaybackProfileRepository
+import app.naviamp.domain.playback.PlaybackProfileTarget
+import app.naviamp.domain.playback.PlaybackProfileTargetType
+import app.naviamp.domain.playback.PlaybackTransitionMode
+import app.naviamp.domain.playback.resolveAgainst
+import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackSource
 import app.naviamp.domain.playback.PlaybackProgress
@@ -42,6 +54,7 @@ import app.naviamp.ui.VisualizerCycleDirection
 import app.naviamp.ui.cycleNaviampVisualizer
 import app.naviamp.ui.NowPlayingCurrentTrackAction
 import app.naviamp.ui.NowPlayingCurrentTrackUiActionRequest
+import app.naviamp.ui.NowPlayingCurrentTrackTarget
 import app.naviamp.ui.NowPlayingDisplayAction
 import app.naviamp.ui.NowPlayingDisplayActionRequest
 import app.naviamp.ui.NowPlayingItemAction
@@ -49,6 +62,7 @@ import app.naviamp.ui.NowPlayingItemActionRequest
 import app.naviamp.ui.NowPlayingItemTarget
 import app.naviamp.ui.NowPlayingSelectionAction
 import app.naviamp.ui.NowPlayingSelectionActionRequest
+import app.naviamp.ui.toSharedHomeUi
 import app.naviamp.ui.SharedRoute
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
@@ -68,6 +82,109 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NaviampCoreNowPlayingMediaControllerTest {
+    @Test fun delayedFavoriteCannotReplaceANewerTrackOrCrossSourceOrCancellation() = runTest {
+        for (mode in listOf("track", "source", "cancel")) {
+            val fixture = mediaFixture(this)
+            val gate = CompletableDeferred<Unit>()
+            fixture.provider.favoriteGate = gate
+            val request = async { fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.ToggleFavorite)) }
+            runCurrent()
+            when (mode) {
+                "track" -> fixture.live.updateCurrentTrack(nowPlayingTrack("new-current"))
+                "source" -> fixture.store.update { it.copy(sourceGeneration = it.sourceGeneration + 1) }
+                else -> request.cancel()
+            }
+            gate.complete(Unit)
+            if (mode == "cancel") request.join() else request.await()
+            assertEquals(if (mode == "track") "new-current" else "current", fixture.live.state.value.currentTrack?.id?.value)
+            if (mode != "track") assertNull(fixture.live.state.value.currentTrack?.favoritedAtIso8601)
+            else assertEquals("now", fixture.live.state.value.queue.tracks.first { it.id.value == "current" }.favoritedAtIso8601)
+        }
+    }
+
+    @Test fun vehicleRadioAcknowledgementDistinguishesReadyFailedEmptyAndBusy() = runTest {
+        val fixture = mediaFixture(this)
+        fun applied(result: NaviampCoreCommandResult?) = (result as NaviampCoreCommandResult.PlaybackActionApplied).applied
+        assertTrue(applied(fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))))
+        fixture.provider.trackRadioFailure = IllegalStateException("failed")
+        assertFalse(applied(fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))))
+        fixture.provider.trackRadioFailure = null
+        fixture.provider.trackRadioTracks = listOf(nowPlayingTrack("current"))
+        assertFalse(applied(fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))))
+        val gate = CompletableDeferred<Unit>()
+        fixture.provider.trackRadioGate = gate
+        val pending = async { fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio)) }
+        runCurrent()
+        assertFalse(applied(fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))))
+        gate.complete(Unit)
+        pending.await()
+    }
+
+    @Test fun automotiveRecentTrackTapAndVoiceSearchPlayHistoryWithEmptySearchResults() = runTest {
+        val fixture = mediaFixture(this)
+        val tracks = listOf(nowPlayingTrack("recent-first"), nowPlayingTrack("recent-second"))
+        val history = app.naviamp.domain.home.HomeContent(recentlyPlayedTracks = tracks)
+        val registry = NaviampCoreMediaRegistry().also {
+            it.updateHome(history, app.naviamp.domain.sonichome.SonicHomeDiscoveryRows())
+        }
+        fixture.store.updateShell { it.copy(home = it.home.copy(content =
+            history.toSharedHomeUi(coverArtUrl = { null }))) }
+        val commands = mutableListOf<NaviampCoreCommand>()
+        val bridge = NaviampCoreExternalPlaybackBridge(fixture.store.state, commands::add)
+        val controller = NaviampCoreTrackActionController(registry, fixture.transactions, openPlaylistMembership = {})
+        assertTrue(registry.search.tracks.isEmpty())
+        assertTrue(bridge.playMediaId(bridge.browseCategory(NaviampExternalRecentTracksId)[1].mediaId))
+        controller.execute(commands.removeAt(0))
+        assertEquals("recent-second", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(tracks, fixture.live.state.value.queue.tracks)
+        assertEquals("recent-second:1", fixture.effects.selections.last())
+        // Exercise the history search result rather than the higher-priority existing queue.
+        fixture.store.updateShell { it.copy(nowPlaying = null) }
+        assertTrue(bridge.playSearch("recent-first"))
+        controller.execute(commands.single())
+        assertEquals("recent-first", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals("recent-first:0", fixture.effects.selections.last())
+    }
+
+    @Test
+    fun delayedLoadingPresentationCannotOverwriteNewerPlayingState() {
+        for (alreadyPlaying in listOf(false, true)) {
+            val track = nowPlayingTrack("current")
+            val live = NaviampLivePlaybackController(NaviampLivePlaybackState(
+                currentTrack = track, queue = PlaybackQueue(listOf(track), 0),
+                playbackState = PlaybackState.Loading))
+            val store = NaviampCoreStateStore()
+            var duringProviderRead: (() -> Unit)? = null
+            val providers = NaviampCoreMediaProviderSource {
+                val callback = duringProviderRead
+                duringProviderRead = null
+                callback?.invoke()
+                null
+            }
+            val presenter = NaviampCoreNowPlayingPresenter(store, providers, live,
+                NaviampPlaybackQueueCoordinator(live), NowPlayingTestEffects(), NowPlayingTestSidecars())
+            if (alreadyPlaying) {
+                live.updatePlaybackState(PlaybackState.Playing)
+                presenter.publish()
+                live.updatePlaybackState(PlaybackState.Loading)
+            }
+            // Model a native callback publishing Playing while another callback maps Loading.
+            duringProviderRead = {
+                live.updatePlaybackState(PlaybackState.Playing)
+                presenter.publish()
+            }
+            presenter.publish()
+            assertEquals(PlaybackState.Playing, live.state.value.playbackState)
+            assertEquals(true, store.state.value.shell.nowPlaying?.isPlaying)
+            duringProviderRead = { throw IllegalStateException("Mapping failed") }
+            assertFailsWith<IllegalStateException> { presenter.publish() }
+            live.updatePlaybackState(PlaybackState.Paused)
+            presenter.publish()
+            assertEquals(true, store.state.value.shell.nowPlaying?.isPaused,
+                "A failed mapping must release the publication owner and publish new state")
+        }
+    }
+
     @Test
     fun collapseClosesNowPlayingSynchronously() = runTest {
         val fixture = mediaFixture(this)
@@ -94,7 +211,7 @@ class NaviampCoreNowPlayingMediaControllerTest {
             { fixture.provider }, { fixture.store.state.value.shell.playlistMembership },
             { editor -> fixture.store.updateShell { it.copy(playlistMembership = editor) } },
         )
-        val controller = NaviampCoreTrackActionController(registry, fixture.transactions, coordinator::open)
+        val controller = NaviampCoreTrackActionController(registry, fixture.transactions, openPlaylistMembership = coordinator::open)
         val request = app.naviamp.ui.SharedTrackRowActionRequest(
             app.naviamp.ui.SharedTrackRowUi("current", "Current", "Artist"),
             app.naviamp.ui.SharedTrackRowAction.AddToPlaylist,
@@ -438,10 +555,20 @@ class NaviampCoreNowPlayingMediaControllerTest {
             cancelledFixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))
         }
         assertTrue(cancelledFixture.artistActivity.trackRadioRecords.isEmpty())
+        assertTrue(cancelledFixture.store.state.value.shell.home.content.recentRadioStreams.isEmpty())
 
         val artistFixture = mediaFixture(this)
         artistFixture.transactions.startArtistRadio(Artist(ArtistId("direct"), "Direct"))
         assertEquals(listOf("source:direct:Direct:now"), artistFixture.artistActivity.artistRadioRecords)
+    }
+
+    @Test
+    fun presenterRequestsHeroArtworkForTheCurrentTrack() = runTest {
+        val fixture = mediaFixture(this)
+        fixture.presenter.publish()
+        assertTrue(fixture.provider.heroArtworkRequests.contains("current"))
+        assertFalse(fixture.provider.heroArtworkRequests.contains("next"))
+        assertFalse(fixture.provider.heroArtworkRequests.contains("past"))
     }
 
     @Test
@@ -502,6 +629,44 @@ class NaviampCoreNowPlayingMediaControllerTest {
         assertEquals(listOf(false, true), saved.rows.map { it.selected })
         assertEquals(listOf("past", "next"), fixture.provider.playlistContents.getValue("playlist").map { it.id.value })
         assertEquals(listOf("past", "current"), fixture.provider.playlistContents.getValue("playlist-2").map { it.id.value })
+    }
+
+    @Test
+    fun offlinePlaylistChangesSayTheServerIsNeededWithoutCallingIt() = runTest {
+        val fixture = mediaFixture(this)
+        fixture.provider.playlistReads = 0
+        fixture.store.updateShell { shell ->
+            shell.copy(connectionSettings = shell.connectionSettings.copy(
+                connection = shell.connectionSettings.connection.copy(offline = true)))
+        }
+        val coordinator = NaviampCorePlaylistMembershipCoordinator(
+            { fixture.provider }, { fixture.store.state.value.shell.playlistMembership },
+            { editor -> fixture.store.updateShell { it.copy(playlistMembership = editor) } },
+            offline = { fixture.store.state.value.shell.connectionSettings.connection.offline },
+        )
+
+        coordinator.open(nowPlayingTrack("current"))
+        val editor = assertNotNull(fixture.store.state.value.shell.playlistMembership)
+        assertTrue(editor.unavailable)
+        assertTrue(editor.offline)
+        assertFalse(editor.loading)
+        coordinator.create("New playlist")
+        coordinator.retry()
+
+        fixture.controller.execute(
+            currentCommand(NowPlayingCurrentTrackAction.AddToPlaylist, playlistChoice = NaviampPlaylistChoiceUi("playlist", "Playlist")),
+        )
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.ConnectionRequired,
+            fixture.store.state.value.overlays.status?.message,
+        )
+        fixture.transactions.addToPlaylist(listOf(nowPlayingTrack("current")), NaviampPlaylistChoiceUi("playlist", "Playlist"))
+        fixture.transactions.createPlaylist(listOf(nowPlayingTrack("current")), "New playlist")
+        advanceUntilIdle()
+
+        assertEquals(0, fixture.provider.playlistReads)
+        assertEquals(emptyList(), fixture.provider.added)
+        assertEquals(emptyList(), fixture.provider.created)
     }
 
     @Test
@@ -612,10 +777,10 @@ class NaviampCoreNowPlayingMediaControllerTest {
         assertEquals("current", fixture.live.state.value.queue.current?.id?.value)
         assertTrue(fixture.live.state.value.queue.tracks.any { it.id.value == "radio" })
         assertTrue(fixture.effects.selections.isEmpty())
-        assertEquals("Playing current radio.", fixture.store.state.value.overlays.status)
+        assertEquals(null, fixture.store.state.value.overlays.status)
         val recentSection = fixture.store.state.value.shell.home.content.collectionSections
             .single { it.id == app.naviamp.domain.settings.HomeSectionIds.RecentRadio }
-        assertTrue(recentSection.items.single().mediaItem.id.startsWith("track:current:session:"))
+        assertEquals("track:current", recentSection.items.single().mediaItem.id)
         assertEquals("2 tracks", recentSection.items.single().mediaItem.subtitle)
 
         fixture.live.replace(
@@ -662,11 +827,81 @@ class NaviampCoreNowPlayingMediaControllerTest {
 
         assertEquals(listOf("past", "current", "next"), fixture.live.state.value.queue.tracks.map { it.id.value })
         assertTrue(fixture.effects.selections.isEmpty())
-        assertEquals("Playing current radio while the queue builds.", fixture.store.state.value.overlays.status)
+        assertEquals(null, fixture.store.state.value.overlays.status)
 
         buildGate.complete(Unit)
         request.await()
         assertEquals(listOf("past", "current", "radio"), fixture.live.state.value.queue.tracks.map { it.id.value })
+    }
+
+    @Test
+    fun repeatedRadioTapsBuildOnceAndTheGuardReleasesForLaterRequests() = runTest {
+        val fixture = mediaFixture(this)
+        val gate = CompletableDeferred<Unit>()
+        fixture.provider.trackRadioGate = gate
+        val first = async { fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio)) }
+        runCurrent()
+        fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))
+        assertEquals(1, fixture.provider.trackRadioRequests)
+        gate.complete(Unit)
+        first.await()
+        fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))
+        assertEquals(2, fixture.provider.trackRadioRequests)
+    }
+
+    @Test
+    fun delayedRadioCannotOverwriteANewOccurrenceOfTheSameTrack() = runTest {
+        val fixture = mediaFixture(this)
+        val gate = CompletableDeferred<Unit>()
+        fixture.provider.trackRadioGate = gate
+        val first = async { fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio)) }
+        runCurrent()
+        val tracks = listOf("current", "different", "current", "new-upcoming").map(::nowPlayingTrack)
+        fixture.live.replace(fixture.live.state.value.copy(queue = PlaybackQueue(tracks, 2)))
+        val newer = fixture.live.state.value
+        gate.complete(Unit)
+        first.await()
+        assertEquals(newer, fixture.live.state.value)
+        assertTrue(fixture.effects.appliedQueues.isEmpty())
+    }
+
+    @Test
+    fun pendingRadioCannotReplaceTheLocalQueueAfterConnectTakesPlaybackAuthority() = runTest {
+        val fixture = mediaFixture(this)
+        val before = fixture.live.state.value
+        val gate = CompletableDeferred<Unit>()
+        fixture.provider.trackRadioGate = gate
+        val first = async { fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio)) }
+        runCurrent()
+        fixture.store.updateShell { it.copy(connect = it.connect.copy(remotePlaybackAuthorityActive = true)) }
+        gate.complete(Unit)
+        first.await()
+        assertEquals(before, fixture.live.state.value)
+        assertTrue(fixture.effects.appliedQueues.isEmpty())
+    }
+
+    @Test
+    fun delayedExternalRadioAcceptanceRejectsChangedTrackSourceAndOccurrence() = runTest {
+        val fixture = mediaFixture(this)
+        val target = NowPlayingCurrentTrackTarget("current",
+            fixture.store.state.value.shell.connectionSettings.currentSourceId, fixture.live.state.value.queue)
+        for (stale in listOf(target.copy(trackId = "different"), target.copy(sourceId = "different-source"),
+            target.copy(queue = fixture.live.state.value.queue.copy(currentIndex = 0)))) {
+            fixture.controller.execute(NaviampCoreCommand.NowPlaying.CurrentTrack(
+                NowPlayingCurrentTrackUiActionRequest(NowPlayingCurrentTrackAction.StartRadio, target = stale),
+            ))
+        }
+        assertEquals(0, fixture.provider.trackRadioRequests)
+        fixture.store.updateShell { it.copy(connect = it.connect.copy(remotePlaybackAuthorityActive = true)) }
+        fixture.controller.execute(NaviampCoreCommand.NowPlaying.CurrentTrack(
+            NowPlayingCurrentTrackUiActionRequest(NowPlayingCurrentTrackAction.StartRadio, target = target),
+        ))
+        assertEquals(0, fixture.provider.trackRadioRequests)
+        fixture.store.updateShell { it.copy(connect = it.connect.copy(remotePlaybackAuthorityActive = false)) }
+        fixture.controller.execute(NaviampCoreCommand.NowPlaying.CurrentTrack(
+            NowPlayingCurrentTrackUiActionRequest(NowPlayingCurrentTrackAction.StartRadio, target = target),
+        ))
+        assertEquals(1, fixture.provider.trackRadioRequests)
     }
 
     @Test
@@ -705,6 +940,20 @@ class NaviampCoreNowPlayingMediaControllerTest {
         assertEquals(before, fixture.live.state.value)
         assertTrue(fixture.effects.selections.isEmpty())
         assertTrue(fixture.effects.appliedQueues.isEmpty())
+        assertTrue(fixture.store.state.value.shell.home.content.recentRadioStreams.isEmpty())
+        assertEquals(app.naviamp.domain.radio.RadioBuildOutcome.Failed, fixture.store.state.value.shell.playback.radioDiagnostics?.outcome)
+    }
+
+    @Test
+    fun emptyRadioRefreshKeepsQueueAndReportsNoExpansion() = runTest {
+        val fixture = mediaFixture(this)
+        fixture.provider.trackRadioTracks = listOf(nowPlayingTrack("current"))
+        val before = fixture.live.state.value
+        fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))
+        assertEquals(before, fixture.live.state.value)
+        assertTrue(fixture.effects.appliedQueues.isEmpty())
+        assertEquals(app.naviamp.domain.radio.RadioBuildOutcome.Empty, fixture.store.state.value.overlays.radioNotice?.outcome)
+        assertEquals(null, fixture.store.state.value.overlays.status)
     }
 
     @Test
@@ -722,6 +971,23 @@ class NaviampCoreNowPlayingMediaControllerTest {
 
         assertEquals(newer, fixture.live.state.value)
         assertEquals(listOf("different:0"), fixture.effects.selections)
+    }
+
+    @Test
+    fun delayedRadioCannotAppendAfterTheSelectedMethodChanges() = runTest {
+        val fixture = mediaFixture(this)
+        val gate = CompletableDeferred<Unit>()
+        fixture.provider.trackRadioGate = gate
+        fixture.provider.trackRadioTracks = listOf(nowPlayingTrack("stale"))
+        val request = async { fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio)) }
+        runCurrent()
+        val before = fixture.live.state.value
+        fixture.store.updateShell { it.copy(playback = it.playback.copy(settings =
+            it.playback.settings.copy(sonicSimilarityEnabled = true))) }
+        gate.complete(Unit)
+        request.await()
+        assertEquals(before, fixture.live.state.value)
+        assertTrue(fixture.effects.appliedQueues.isEmpty())
     }
 
     @Test
@@ -748,7 +1014,7 @@ class NaviampCoreNowPlayingMediaControllerTest {
 
         assertEquals("current", fixture.live.state.value.queue.current?.id?.value)
         assertTrue(fixture.live.state.value.queue.tracks.any { it.id.value == "radio" })
-        assertEquals("Playing current radio.", fixture.store.state.value.overlays.status)
+        assertEquals(null, fixture.store.state.value.overlays.status)
     }
 
     @Test
@@ -827,10 +1093,10 @@ class NaviampCoreNowPlayingMediaControllerTest {
                 ),
             ),
         )
-        assertEquals("Queue item is no longer available.", fixture.store.state.value.overlays.status)
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.TrackUnavailable, fixture.store.state.value.overlays.status?.message)
 
         fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.CreatePlaylistAndAdd))
-        assertEquals("Playlist name cannot be blank.", fixture.store.state.value.overlays.status)
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.PlaylistNameBlank, fixture.store.state.value.overlays.status?.message)
     }
 }
 
@@ -848,7 +1114,10 @@ private data class MediaFixture(
     val artistActivity: RecordingFavoriteArtistActivity,
 )
 
-private fun mediaFixture(scope: kotlinx.coroutines.CoroutineScope): MediaFixture {
+private fun mediaFixture(
+    scope: kotlinx.coroutines.CoroutineScope,
+    profiles: app.naviamp.domain.playback.PlaybackProfileRepository = app.naviamp.domain.playback.EmptyPlaybackProfileRepository,
+): MediaFixture {
     val provider = NowPlayingTestProvider()
     val store = NaviampCoreStateStore()
     store.updateShell { shell ->
@@ -940,12 +1209,14 @@ private fun mediaFixture(scope: kotlinx.coroutines.CoroutineScope): MediaFixture
         playback = live,
         queue = queue,
         effects = effects,
-        queuePlayback = NaviampCoreQueuePlaybackController(live, queue, effects, { presenter.publish() }, {}),
+        queuePlayback = NaviampCoreQueuePlaybackController(live, queue, effects, { presenter.publish() }, {},
+            activeSourceId = { "source" }, profiles = profiles),
         downloads = downloads,
         mediaDetails = mediaDetails,
         recentRadioStreams = NaviampRecentRadioStreamController(
             load = { recentRadioStreams },
             save = { recentRadioStreams = it },
+            currentSourceId = { store.state.value.shell.connectionSettings.currentSourceId },
         ),
         externalUri = NaviampCoreExternalUriPort {},
         favoritedAtIso8601 = { "now" },
@@ -1057,6 +1328,7 @@ private class NowPlayingTestProvider : MediaProvider {
         supportsTrackRatings = true,
     )
     val added = mutableListOf<String>()
+    var favoriteGate: CompletableDeferred<Unit>? = null
     val favorites = mutableListOf<String>()
     val ratings = mutableListOf<String>()
     var trackRadioFailure: Throwable? = null
@@ -1105,7 +1377,9 @@ private class NowPlayingTestProvider : MediaProvider {
     }
     var trackRadioTracks = listOf(nowPlayingTrack("radio"))
     var trackRadioGate: CompletableDeferred<Unit>? = null
+    var trackRadioRequests = 0
     override suspend fun trackRadio(trackId: TrackId, count: Int): List<Track> {
+        trackRadioRequests++
         trackRadioGate?.await()
         trackRadioFailure?.let { throw it }
         return trackRadioTracks
@@ -1120,8 +1394,16 @@ private class NowPlayingTestProvider : MediaProvider {
         playlistContents.getOrPut(playlistId) { mutableListOf() }
             .addAll(trackIds.map { nowPlayingTrack(it.value) })
     }
-    override suspend fun playlists(limit: Int) = playlistContents.map { (id, tracks) -> Playlist(id, id, tracks.size) }.take(limit)
-    override suspend fun playlistTracks(playlistId: String) = playlistContents[playlistId].orEmpty()
+    var playlistReads = 0
+    val created = mutableListOf<String>()
+    override suspend fun playlists(limit: Int): List<Playlist> {
+        playlistReads++
+        return playlistContents.map { (id, tracks) -> Playlist(id, id, tracks.size) }.take(limit)
+    }
+    override suspend fun playlistTracks(playlistId: String): List<Track> {
+        playlistReads++
+        return playlistContents[playlistId].orEmpty()
+    }
     override suspend fun removeTrackFromPlaylist(playlistId: String, trackId: TrackId) {
         playlistContents[playlistId]?.removeAll { it.id == trackId }
     }
@@ -1132,10 +1414,18 @@ private class NowPlayingTestProvider : MediaProvider {
     ) {
         playlistContents[playlistId] = trackIds.map { nowPlayingTrack(it.value) }.toMutableList()
     }
-    override suspend fun createPlaylist(name: String, trackIds: List<TrackId>) = Playlist("created", name, trackIds.size)
-    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) { favorites += "${trackId.value}:$favorite" }
+    override suspend fun createPlaylist(name: String, trackIds: List<TrackId>): Playlist {
+        created += name
+        return Playlist("created", name, trackIds.size)
+    }
+    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) { favoriteGate?.await(); favorites += "${trackId.value}:$favorite" }
     override suspend fun setTrackRating(trackId: TrackId, rating: Int?) { ratings += "${trackId.value}:$rating" }
     override suspend fun streamUrl(request: StreamRequest) = "https://stream.example"
+    val heroArtworkRequests = mutableListOf<String>()
+    override fun coverArtUrl(id: String, size: app.naviamp.domain.provider.CoverArtSize): String {
+        if (size == app.naviamp.domain.provider.CoverArtSize.Hero) heroArtworkRequests += id
+        return coverArtUrl(id)
+    }
     override fun coverArtUrl(coverArtId: String) = "https://art.example/$coverArtId"
 }
 
@@ -1165,3 +1455,216 @@ private fun nowPlayingTrack(id: String) = Track(
     audioInfo = null,
     replayGain = null,
 )
+
+/** Naviamp Control: a remote track selection must queue the same list a local selection does. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class NaviampCoreConnectTrackSelectionTargetTest {
+    private val albumTracks = (1..4).map { nowPlayingTrack("album-$it") }
+    private val playlistTracks = listOf("p-1", "p-2", "p-3").map(::nowPlayingTrack)
+
+    @Test
+    fun remoteAlbumTrackSelectionQueuesTheWholeAlbumFromTheChosenTrackLikeLocalSelection() = runTest {
+        val remote = targetFixture(this)
+        assertTrue(remote.catalog.start(trackSelection("album-3",
+            NaviampConnectPlaybackContext(NaviampConnectMediaType.Album, "album"))))
+        advanceUntilIdle()
+        val remoteQueue = remote.fixture.live.state.value.queue
+        assertEquals(albumTracks.map { it.id }, remoteQueue.tracks.map { it.id })
+        assertEquals(2, remoteQueue.currentIndex)
+        assertEquals("album-3", remoteQueue.current?.id?.value)
+
+        val local = targetFixture(this)
+        local.registry.updateAlbum(local.provider.album(AlbumId("album")))
+        NaviampCoreTrackActionController(local.registry, local.fixture.transactions) {}.execute(
+            NaviampCoreCommand.Detail.AlbumTrack(app.naviamp.ui.SharedTrackRowActionRequest(
+                app.naviamp.ui.SharedTrackRowUi("album-3", "album-3", "Artist"),
+                app.naviamp.ui.SharedTrackRowAction.Select)))
+        advanceUntilIdle()
+        val localQueue = local.fixture.live.state.value.queue
+        assertEquals(localQueue.tracks.map { it.id }, remoteQueue.tracks.map { it.id })
+        assertEquals(localQueue.currentIndex, remoteQueue.currentIndex)
+        assertEquals(localQueue.groups.map { it.target }, remoteQueue.groups.map { it.target })
+    }
+
+    @Test
+    fun remotePlaylistTrackSelectionQueuesTheWholePlaylistFromTheChosenTrack() = runTest {
+        val remote = targetFixture(this)
+        assertTrue(remote.catalog.start(trackSelection("p-2",
+            NaviampConnectPlaybackContext(NaviampConnectMediaType.Playlist, "mix"))))
+        advanceUntilIdle()
+        val queue = remote.fixture.live.state.value.queue
+        assertEquals(playlistTracks.map { it.id }, queue.tracks.map { it.id })
+        assertEquals(1, queue.currentIndex)
+    }
+
+    @Test
+    fun remotePlaylistStartsPlayAsAPlaylistGroupWithTheControllersProfile() = runTest {
+        val gapless = PlaybackProfile(PlaybackTransitionMode.Gapless)
+        for (command in listOf(
+            NaviampConnectStartMedia(NaviampConnectMediaType.Playlist, "mix", sourceIdentity = identity, playbackProfile = wire(gapless)),
+            trackSelection("p-2", NaviampConnectPlaybackContext(NaviampConnectMediaType.Playlist, "mix"))
+                .copy(playbackProfile = wire(gapless)),
+        )) {
+            val remote = targetFixture(this)
+            assertTrue(remote.catalog.start(command))
+            advanceUntilIdle()
+            val group = remote.fixture.live.state.value.queue.groups.single()
+            assertEquals(PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, "mix"), group.target, command.toString())
+            assertEquals(gapless, group.profile, command.toString())
+            // The playlist's Gapless profile wins over global crossfade, as it does for local starts.
+            val resolved = group.profile.resolveAgainst(PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8))
+            assertEquals(0, resolved.crossfadeDurationSeconds)
+            assertTrue(resolved.gaplessEnabled)
+        }
+    }
+
+    @Test
+    fun remoteAlbumStartsApplyTheControllersProfileAndOtherwiseTheTargetsOwn() = runTest {
+        val crossfade = PlaybackProfile(PlaybackTransitionMode.Crossfade, crossfadeDurationSeconds = 4)
+        val targetsOwn = object : PlaybackProfileRepository by EmptyPlaybackProfileRepository {
+            override fun playbackProfile(sourceId: String, target: PlaybackProfileTarget) =
+                crossfade.takeIf { sourceId == "source" && target.id in setOf("album", "mix") }
+        }
+        val gapless = PlaybackProfile(PlaybackTransitionMode.Gapless)
+        val sent = targetFixture(this, targetsOwn)
+        assertTrue(sent.catalog.start(NaviampConnectStartMedia(NaviampConnectMediaType.Album, "album",
+            sourceIdentity = identity, playbackProfile = wire(gapless))))
+        advanceUntilIdle()
+        assertEquals(gapless, sent.fixture.live.state.value.queue.groups.single().profile,
+            "A profile sent by the controller replaces the target's saved one")
+
+        for (command in listOf(
+            NaviampConnectStartMedia(NaviampConnectMediaType.Album, "album", sourceIdentity = identity),
+            NaviampConnectStartMedia(NaviampConnectMediaType.Playlist, "mix", sourceIdentity = identity),
+        )) {
+            val legacy = targetFixture(this, targetsOwn)
+            assertTrue(legacy.catalog.start(command))
+            advanceUntilIdle()
+            assertEquals(crossfade, legacy.fixture.live.state.value.queue.groups.single().profile,
+                "Without a sent profile the target's own saved profile applies: $command")
+        }
+    }
+
+    @Test
+    fun remoteQueueAddsApplyTheControllersProfileAndAnUnknownModeFallsBackToTheTargetsOwn() = runTest {
+        val crossfade = PlaybackProfile(PlaybackTransitionMode.Crossfade, crossfadeDurationSeconds = 4)
+        val targetsOwn = object : PlaybackProfileRepository by EmptyPlaybackProfileRepository {
+            override fun playbackProfile(sourceId: String, target: PlaybackProfileTarget) = crossfade
+        }
+        val gapless = PlaybackProfile(PlaybackTransitionMode.Gapless)
+        for ((sent, expected) in listOf(
+            wire(gapless) to gapless,
+            app.naviamp.domain.connect.NaviampConnectPlaybackProfile("Smart", null, "Inherit") to crossfade,
+            null to crossfade,
+        )) {
+            for (type in listOf(NaviampConnectMediaType.Album, NaviampConnectMediaType.Playlist)) {
+                val remote = targetFixture(this, targetsOwn)
+                assertTrue(remote.catalog.queue(app.naviamp.domain.connect.NaviampConnectQueueMedia(
+                    type, if (type == NaviampConnectMediaType.Album) "album" else "mix",
+                    app.naviamp.domain.connect.NaviampConnectQueuePlacement.AddToQueue, identity, playbackProfile = sent)))
+                advanceUntilIdle()
+                val group = remote.fixture.live.state.value.queue.groups.last()
+                assertEquals(expected, group.profile, "$type with $sent")
+            }
+        }
+    }
+
+    @Test
+    fun connectPlayNextAlbumCreatesAlbumGroup() = runTest {
+        val gapless = PlaybackProfile(PlaybackTransitionMode.Gapless)
+        val remote = targetFixture(this, EmptyPlaybackProfileRepository)
+        assertTrue(remote.catalog.queue(app.naviamp.domain.connect.NaviampConnectQueueMedia(
+            NaviampConnectMediaType.Album, "album",
+            app.naviamp.domain.connect.NaviampConnectQueuePlacement.PlayNext, identity, playbackProfile = wire(gapless))))
+        advanceUntilIdle()
+
+        val group = remote.fixture.live.state.value.queue.groups.last()
+        assertEquals(PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album"), group.target)
+        assertEquals(gapless, group.profile)
+    }
+
+    @Test
+    fun localTrackSelectionInsideAPlaylistAppliesThePlaylistGroupLikeItsPlayButton() = runTest {
+        val gapless = PlaybackProfile(PlaybackTransitionMode.Gapless)
+        val saved = object : PlaybackProfileRepository by EmptyPlaybackProfileRepository {
+            override fun playbackProfile(sourceId: String, target: PlaybackProfileTarget) =
+                gapless.takeIf { target == PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, "mix") }
+        }
+        val local = targetFixture(this, saved)
+        local.registry.updateSelectedPlaylist(app.naviamp.domain.Playlist("mix", "Mix", playlistTracks.size), playlistTracks)
+        NaviampCoreTrackActionController(local.registry, local.fixture.transactions) {}.execute(
+            NaviampCoreCommand.Detail.PlaylistTrack(app.naviamp.ui.SharedTrackRowActionRequest(
+                app.naviamp.ui.SharedTrackRowUi("p-2", "p-2", "Artist"), app.naviamp.ui.SharedTrackRowAction.Select)))
+        advanceUntilIdle()
+
+        val queue = local.fixture.live.state.value.queue
+        assertEquals(1, queue.currentIndex)
+        val group = queue.groups.single()
+        assertEquals(PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, "mix"), group.target)
+        assertEquals("Mix", group.label)
+        assertEquals(gapless, group.profile)
+    }
+
+    @Test
+    fun legacyOrUnresolvableSelectionsStillPlayTheSingleTrack() = runTest {
+        for (context in listOf(
+            null,
+            NaviampConnectPlaybackContext(NaviampConnectMediaType.Album, "other-album"),
+            NaviampConnectPlaybackContext(NaviampConnectMediaType.Artist, "artist"),
+        )) {
+            val remote = targetFixture(this)
+            assertTrue(remote.catalog.start(trackSelection("album-3", context)))
+            advanceUntilIdle()
+            val queue = remote.fixture.live.state.value.queue
+            assertEquals(listOf("album-3"), queue.tracks.map { it.id.value }, context.toString())
+            assertEquals(0, queue.currentIndex)
+        }
+    }
+
+    private val identity = NaviampConnectSourceIdentity("navidrome", "https://music.example", "listener")
+
+    private fun wire(profile: PlaybackProfile) = app.naviamp.domain.connect.NaviampConnectPlaybackProfile.from(profile)
+
+    private fun trackSelection(trackId: String, context: NaviampConnectPlaybackContext?) = NaviampConnectStartMedia(
+        mediaType = NaviampConnectMediaType.Track,
+        mediaId = trackId,
+        sourceIdentity = identity,
+        context = context,
+    )
+
+    private class TargetFixture(
+        val fixture: MediaFixture,
+        val provider: MediaProvider,
+        val registry: NaviampCoreMediaRegistry,
+        val catalog: NaviampCoreConnectCatalogController,
+    )
+
+    private fun targetFixture(
+        scope: kotlinx.coroutines.CoroutineScope,
+        profiles: app.naviamp.domain.playback.PlaybackProfileRepository = app.naviamp.domain.playback.EmptyPlaybackProfileRepository,
+    ): TargetFixture {
+        val fixture = mediaFixture(scope, profiles)
+        val provider = object : MediaProvider by fixture.provider {
+            override suspend fun album(albumId: AlbumId) = AlbumDetails(
+                Album(albumId, "Album", "Artist", coverArtId = null, recentlyAddedAtIso8601 = null),
+                if (albumId.value == "album") albumTracks else listOf(nowPlayingTrack("elsewhere")),
+            )
+            override suspend fun playlistTracks(playlistId: String) =
+                if (playlistId == "mix") playlistTracks else emptyList()
+            override suspend fun track(trackId: TrackId) =
+                (albumTracks + playlistTracks).firstOrNull { it.id == trackId }
+        }
+        val registry = NaviampCoreMediaRegistry()
+        val radio = NaviampCoreInternetRadioController(
+            fixture.store,
+            { provider },
+            NaviampCoreInternetRadioPlaybackPort { },
+            object : NaviampCoreInternetRadioRecentsPort {
+                override fun current() = emptyList<InternetRadioStation>()
+                override suspend fun record(station: InternetRadioStation) = listOf(station)
+            },
+        )
+        return TargetFixture(fixture, provider, registry,
+            NaviampCoreConnectCatalogController({ provider }, fixture.transactions, radio, registry))
+    }
+}

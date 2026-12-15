@@ -62,7 +62,137 @@ vectors exist.
 
 ### Protected assets and trust boundary
 
-September 10 consent update: explicitly choosing **Show pairing code** authorizes one live
+November 2026 QR connect update (#715):
+
+- **Link.** `naviamp://connect?v=1#n=<name>&h=<hosts>&p=<port>&f=<fingerprint>&o=<offer id>&s=<secret>`,
+  with every value percent-encoded in the fragment. `s` is 16 CSPRNG bytes (base64url, no padding),
+  `o` is the offer's pairing session ID, and `f` is the 64-hex identity fingerprint, which identifies the
+  device (no separate device ID). `NaviampConnectLinkOffer` validates every field, refuses repeated
+  fields, and redacts the secret. Symbols use byte mode at error-correction level M.
+- **One offer.** The code and the QR secret are issued together. They share the offer's lifetime and
+  session ID, and both are replaced when the offer is used, expires, or the panel closes. The QR is shown
+  only next to the code.
+- **Handshake.** `NaviampConnectHello.pairingOfferId` is additive. When it is present, the target uses the
+  QR secret instead of the six digits as the J-PAKE password. The transcript binding, identity proofs and
+  key confirmation are unchanged. The controller also requires `offer.identity.identityFingerprint == f`
+  and `offer.pairingSessionId == o`. An earlier, used or closed offer gets a plaintext `PairingExpired`
+  error before the target closes, so the scanner can say the QR was replaced. That rejection is not a
+  failed attempt, and the code on screen keeps working. A wrong secret fails J-PAKE and counts as a
+  failed attempt, like a wrong code. Only targets that show a QR receive the field, so older peers never
+  see it.
+- **Routes.** The scanner tries the addresses of a discovered target with the scanned fingerprint first,
+  then the QR's hosts (from the listener's interfaces). If the QR has no hosts and the device has not been
+  discovered yet, it searches briefly.
+- **Platforms.** Encoding, decoding, validation, rendering and the scan flow are shared. Android supplies
+  only the camera preview, its permission prompt and `naviamp://connect` intent delivery. Desktop shows
+  the QR and has no scanner.
+
+November 2026 presence update (#716):
+
+- **Port.** A target listens on the fixed default port `NaviampConnectDefaultListenPort` (42430) so
+  that a trusted controller can find it again after a restart. When that port is busy, the listener
+  falls back to an OS-assigned port. The QR link and the "Can't connect?" help always show the port that
+  is actually bound.
+- **Resume purposes.** `resume_hello` carries an optional `purpose`: `presence`, `forget`, or absent
+  (an ordinary control session). The purpose is bound into the resumption cipher context on both sides,
+  so a tampered purpose fails key confirmation. Presence and forget never open a control session.
+- **Messages.** A `presence` resume is answered with `presence_status`: a state (Idle, Playing or
+  Paused) and an optional title and artist, each at most 200 characters. A `forget` resume is answered
+  with `forget_complete` after the target has removed its trust for the controller and released that
+  controller's sessions. A `resume_refused` reply is sent only when the target has no trust record for the controller. It
+  carries the target's public identity and its signature over the controller's fresh nonce, the
+  controller's full identity (device ID, fingerprint and public key, as sent in its resume hello) and
+  that identity. An unreadable credential still closes the connection silently.
+- **Capability gate.** Targets advertise the `presence` capability token. Controllers send the new
+  purposes only to a target that advertises it, and targets only send the new messages in reply to those
+  purposes, so older builds never receive them. Protocol version stays 1.
+- **Presence monitor.** While the playback picker, Devices settings, or the Connect screen is visible, a
+  controlling device runs discovery and queries each trusted device, refreshing every 15 seconds. A
+  query times out after 3 seconds, and a device must be missing from discovery for a 2 second grace
+  period before it is asked at its last known endpoint, asking up to four saved addresses per query and moving on to the next ones at each refresh. It shows
+  Offline only after every saved address has failed since the device last answered;
+  a device that cannot be asked at all (an older build, or one never seen to advertise `presence`)
+  shows no status and can still be chosen. Statuses are Available, Playing, Paused, Offline, and
+  Connect again. The monitor never opens a control session.
+- **Manual endpoints.** Reconnecting at an address keeps the capabilities from the device's last
+  authenticated advertisement, so a device reached only over a Tailnet is still asked for presence and
+  told to forget at that address.
+- **Target bound.** A target authenticates and answers a `presence` or `forget` resume within 3
+  seconds, because it handles incoming connections one at a time.
+- **Stored trust.** The trust store never writes the `Presence` capability value, which 2.12 and
+  earlier cannot decode. It stores `answersPresence: true` on the endpoint instead (older builds
+  ignore unknown keys) and restores the capability when loading.
+- **Forget.** Either side may forget the other. The forgetting device removes its own trust and tells
+  the other device with a `forget` resume when it can reach it. A verified `resume_refused` reply marks the row
+  Connect again and stops automatic retries.
+- **Last used.** The trust store keeps the last chosen playback device (`lastOutputDeviceId`) on this
+  device only. It is shown as "Last used" and never causes a connection at launch.
+- **Play on.** The picker offers Continue on a device, bounded to a 30 second request, and only while
+  the local track is unchanged. The play state is read when the queue is handed over; buffering counts as playing, as for Cast. When the device is signed in to a different source, the picker shows
+  "Sign in <device> first"; the retry waits up to 15 seconds for the device's source to match.
+- **Advertising.** DNS-SD is advertised only while Naviamp is in use (foreground, playing, in a session,
+  or showing a code) and either a trust record exists or a code is visible. The listener stays open in
+  the background. On Android, Activity start and stop drive the foreground state, and a launch without an Activity (the
+  playback service) starts in the background. Android and Desktop
+  discovery `refresh()` re-resolves services that were already found, so a device that starts showing a
+  code appears without reopening the screen. On Android a resolve that answers after its service was lost,
+  or after the service was lost and found again under the same name, frees the native slot but is not published.
+- **Verified refusals.** The controller accepts `resume_refused` only when the identity matches the
+  saved trust and the signature verifies over its own nonce and its own full identity. A refusal
+  about another controller key with the same device ID, a refusal from another device now at the
+  same address, a replayed refusal, or one signed by another key counts as an unreachable address: the
+  remaining addresses are tried and automatic retries continue. A verified refusal never deletes trust;
+  the user can still reconnect manually.
+
+November 2026 full sign-in update (#714):
+
+- **Advertised additively.** A target sets `Welcome.accountTransferSupported` when it can receive and
+  serve a full account transfer. Controllers send the new commands only to such a target; older
+  targets keep the single-account `offer_connection_provisioning`. Protocol version stays 1, and no
+  capability enum value was added (older peers reject unknown enum values).
+- **Payload.** `NaviampConnectAccountTransfer` carries the shared `SettingsSyncDocument` (profiles and,
+  when chosen, portable preferences; no secrets, no certificate paths) plus one
+  `NaviampConnectAccountCredential` per profile: a password or an API key, secret header values, and
+  the Aurral companion password. Session tokens (Subsonic token/salt, Navidrome native session,
+  Jellyfin device-bound token) never travel. Accounts without a password or API key are listed as
+  `NeedsPassword` (the sending device may supply one) and certificate-file accounts as
+  `SetUpOnDevice`. Every credential type redacts itself in `toString`.
+- **Send:** `offer_account_transfer` → `account_transfer_result` (per-account Added, Updated,
+  NeedsPassword, SetUpOnDevice, Failed). **Pull:** `request_account_transfer` →
+  `account_transfer_payload`. Both commands require `ConnectionProvisioning`, are non-idempotent, and
+  are never retained for replay.
+- **Receiver policy (Core).** Each account is validated and saved without switching the active
+  account; the same provider + server + user updates the receiver's account (keeping its library
+  choice and name) and nothing is deleted. Settings apply only when chosen, through the settings-sync
+  normalization, keeping the receiver's device-local fields. The sender's active account is then
+  activated; a receiver that had no account activates the first one saved. The receiver never
+  prompts.
+
+November 2026 one-flow update (#713) — supersedes the September 10 consent rules below:
+
+- **Presence vs. code offer.** A target with any trust record keeps its listener and DNS-SD
+  registration alive for trusted resumption without generating a code. A code exists only while the
+  user keeps the *Let another device connect* panel open (or the TV first-run screen is shown); it
+  regenerates on expiry and after each failed attempt, and five failures pause new codes for 30 s.
+  Trusted resumption validates against the presence advertisement and never consumes the code.
+- **Showing a code is the consent.** A pairing request can exist only while a code is shown, so it
+  is approved automatically; there is no approval prompt. Every authenticated session therefore came
+  from a displayed code or a trusted device, and the target applies its provisioning offers without
+  approval (validation and rollback are unchanged). `NaviampConnectInitialSetupAuthorization` was
+  removed.
+- **Discovery TXT `code`.** `"1"` while the device is showing a code, `"0"` for presence only; a
+  missing key (protocol-v1 targets) means it may be showing one. Controllers list `code=1` and
+  missing-key devices as *Nearby*. When six digits are typed, a single `code=1` device is chosen
+  automatically (waiting up to 5 s for one to appear); a missing-key device is never chosen without a
+  tap, so a device that briefly drops off discovery never sends the code to another device.
+- **Additive Welcome fields.** `initialSetupAllowed` is `true` only when the target supports
+  provisioning and has no saved accounts, so a v1 controller still sets up an empty target but never
+  replaces a configured one. `hasSavedAccounts` (nullable) tells the controller whether to preselect
+  sign-in in its post-connect sheet. Controllers no longer provision automatically; the user chooses
+  *Sign it in*, *Play on …*, or *Done*.
+- The protocol version remains 1: these changes are additive and v1 peers keep pairing and resuming.
+
+September 10 consent update (historical): explicitly choosing **Show pairing code** authorizes one live
 code-authenticated peer to pair. On an empty target, that same action also authorizes initial
 source and portable-settings provisioning in the resulting authenticated session. The UI explains
 this before displaying the code. Background advertisements and trusted reconnects never create this
@@ -242,8 +372,9 @@ Hosts provide only the native effects that cannot live in common Kotlin:
   the simulator does not model it completely.
 - Desktop: the selected OS/JVM DNS-SD, socket, and secure-value implementations.
 
-Discovery does not imply trust. An unpaired target advertises only while its explicit pairing screen
-is active, and discovery alone never enables commands or connection provisioning.
+Discovery does not imply trust. A target advertises `code=1` only while its code is shown and
+otherwise only presence for already-trusted peers; discovery alone never enables commands or
+connection provisioning.
 
 ## Delivery sequence
 
@@ -319,3 +450,12 @@ the active output, kept **Stop controlling** first, and both crash buffers remai
 first-Play run began with different phone and TV queues, atomically installed the phone's 38-item
 queue on the TV, started the selected track through the TV's native BASS engine, and then accepted
 phone Pause and Resume commands.
+
+Presence (#716) is covered by `NaviampCoreConnectPresenceTest` and `NaviampCoreConnectContinueTest`
+(presence monitor, forget on both sides, Continue on and the sign-in retry), additions to
+`NaviampCoreConnectControllerTest` and the shared peer harness, `NaviampConnectProtocolTest` and
+`NaviampConnectDiscoveryMetadataTest` (purposes, messages, capability token),
+`NaviampConnectResumptionRuntimeTest` (real-crypto purpose binding), `NaviampConnectDiscoveryControllerTest`
+and `NaviampConnectTrustRepositoryTest` (refresh, last output), `NaviampConnectDevicesSettingsTest` and
+`NaviampPlaybackOutputPickerDialogTest` (device rows and the picker), and
+`DesktopNaviampConnectEffectsTest`.

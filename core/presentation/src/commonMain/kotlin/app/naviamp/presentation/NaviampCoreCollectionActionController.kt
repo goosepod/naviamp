@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.media.inAlbumOrder
+
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
@@ -19,9 +21,15 @@ class NaviampCoreCollectionActionController(
     private val transactions: NaviampCoreMediaTransactions,
     private val mediaDetails: NaviampCoreMediaDetailController,
     private val playbackProfiles: NaviampCorePlaybackProfileController? = null,
+    private val settings: NaviampCoreSettingsController? = null,
+    /** Issues a resolved command through the full (Connect-aware) handler; local when absent. */
+    private val issueResolvedCommand: (suspend (NaviampCoreCommand) -> Unit)? = null,
 ) : NaviampCoreCommandController {
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
-        is NaviampCoreCommand.Home.SelectStation,
+        is NaviampCoreCommand.Home.SelectStation ->
+            if (command.station.id == app.naviamp.domain.home.HomeStationSomethingNew) NaviampCoreImmediateCommandResult.Unhandled
+            else NaviampCoreImmediateCommandResult.Deferred
+        is NaviampCoreCommand.Home.StartAlbumMix,
         is NaviampCoreCommand.Detail.Album,
         -> NaviampCoreImmediateCommandResult.Deferred
         is NaviampCoreCommand.Detail.Artist -> NaviampCoreImmediateCommandResult.Deferred
@@ -35,7 +43,9 @@ class NaviampCoreCollectionActionController(
             is NaviampMediaItemCommand.Artist ->
                 if (item.command == NaviampArtistMediaCommand.Select) NaviampCoreImmediateCommandResult.Unhandled
                 else NaviampCoreImmediateCommandResult.Deferred
-            NaviampMediaItemCommand.PlayAlbum -> NaviampCoreImmediateCommandResult.Deferred
+            NaviampMediaItemCommand.PlayAlbum,
+            NaviampMediaItemCommand.PlayAlbumMix,
+            -> NaviampCoreImmediateCommandResult.Deferred
             is NaviampMediaItemCommand.Playlist -> NaviampCoreImmediateCommandResult.Unhandled
         }
         else -> NaviampCoreImmediateCommandResult.Unhandled
@@ -44,6 +54,7 @@ class NaviampCoreCollectionActionController(
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? {
         when (command) {
             is NaviampCoreCommand.Home.SelectStation -> executeStation(command.station.id)
+            is NaviampCoreCommand.Home.StartAlbumMix -> transactions.startAlbumMix(command.album, command.seed)
             is NaviampCoreCommand.Detail.Album -> executeAlbum(command.request.album.id, command.request.command)
             is NaviampCoreCommand.Detail.Artist -> executeArtist(command.request.artist.id, command.request.artist, command.request.command)
             is NaviampCoreCommand.Detail.ArtistAlbum -> executeAlbum(command.request.album.id, command.request.command)
@@ -51,6 +62,7 @@ class NaviampCoreCollectionActionController(
                 is NaviampMediaItemCommand.Album -> executeAlbum(command.request.item.id, item.command)
                 is NaviampMediaItemCommand.Artist -> executeArtistMedia(command.request.item.id, command.request.item, item.command)
                 NaviampMediaItemCommand.PlayAlbum -> playAlbum(command.request.item.id)
+                NaviampMediaItemCommand.PlayAlbumMix -> playAlbumMix(command.request.item.id)
                 is NaviampMediaItemCommand.Playlist -> return null
             }
             else -> return null
@@ -67,21 +79,21 @@ class NaviampCoreCollectionActionController(
             is RecentRadioAction.PlayArtist -> transactions.startArtistRadio(action.artist)
             is RecentRadioAction.PlayAlbum -> transactions.startAlbumRadio(action.album)
             is RecentRadioAction.PlayTrack -> transactions.startTrackRadio(action.track)
-            null -> transactions.publish("Home station is no longer available.")
+            null -> transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         }
     }
 
     private suspend fun executeAlbum(id: String, command: NaviampAlbumDetailCommand) {
-        val album = registry.album(id) ?: return transactions.publish("Album not found.")
+        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         executeAlbum(album, command)
     }
 
     private suspend fun executeAlbum(id: String, command: NaviampArtistAlbumCommand) {
-        val album = registry.album(id) ?: return transactions.publish("Album not found.")
+        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         when (command) {
             NaviampArtistAlbumCommand.Select -> Unit
             NaviampArtistAlbumCommand.StartRadio -> transactions.startAlbumRadio(album)
-            NaviampArtistAlbumCommand.Download -> albumTracks(album).also { transactions.download(album.title, it) }
+            NaviampArtistAlbumCommand.Download -> albumTracks(album).also { transactions.downloadAlbum(album, it) }
             NaviampArtistAlbumCommand.AddToQueue -> transactions.addAlbumToQueue(album, albumTracks(album))
             is NaviampArtistAlbumCommand.AddToPlaylist -> transactions.addToPlaylist(albumTracks(album), command.choice)
             is NaviampArtistAlbumCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(albumTracks(album), command.name)
@@ -90,26 +102,36 @@ class NaviampCoreCollectionActionController(
     }
 
     private suspend fun playAlbum(id: String) {
-        val album = registry.album(id) ?: return transactions.publish("Album not found.")
+        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         transactions.playAlbum(album, albumTracks(album))
+    }
+
+    private suspend fun playAlbumMix(id: String) {
+        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        val seed = transactions.albumMixSeed(album) ?: return
+        val resolved = NaviampCoreCommand.Home.StartAlbumMix(album, seed)
+        val issue = issueResolvedCommand
+        if (issue != null) issue(resolved) else execute(resolved)
     }
 
     private suspend fun executeAlbum(album: Album, command: NaviampAlbumDetailCommand) {
         when (command) {
             is NaviampAlbumDetailCommand.Play -> transactions.playAlbum(album, albumTracks(album), command.shuffle)
             NaviampAlbumDetailCommand.StartRadio -> transactions.startAlbumRadio(album)
-            NaviampAlbumDetailCommand.Download -> albumTracks(album).also { transactions.download(album.title, it) }
+            NaviampAlbumDetailCommand.Download -> albumTracks(album).also { transactions.downloadAlbum(album, it) }
             NaviampAlbumDetailCommand.AddToQueue -> transactions.addAlbumToQueue(album, albumTracks(album))
             is NaviampAlbumDetailCommand.AddToPlaylist -> transactions.addToPlaylist(albumTracks(album), command.choice)
             is NaviampAlbumDetailCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(albumTracks(album), command.name)
             NaviampAlbumDetailCommand.ToggleFavorite -> transactions.toggleFavorite(album)
             is NaviampAlbumDetailCommand.SavePlaybackProfile ->
                 playbackProfiles?.saveAlbumProfile(album.id.value, command.profile)
+            is NaviampAlbumDetailCommand.SaveArtworkPreference ->
+                settings?.saveAlbumArtworkPreference(album.id.value, command.preference)
         }
     }
 
     private suspend fun executeArtist(id: String, item: SharedMediaItemUi, command: NaviampArtistDetailCommand) {
-        val artist = registry.artist(id) ?: return transactions.publish("Artist not found.")
+        val artist = registry.artist(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         when (command) {
             is NaviampArtistDetailCommand.PlayCatalog -> transactions.play(catalogTracks(command.albums), shuffle = command.shuffle)
             NaviampArtistDetailCommand.StartRadio -> transactions.startArtistRadio(artist)
@@ -131,7 +153,7 @@ class NaviampCoreCollectionActionController(
                 when {
                     localArtist != null -> mediaDetails.selectArtist(localArtist.toItem())
                     resolvedExternalUrl != null -> transactions.openExternal(resolvedExternalUrl)
-                    else -> transactions.publish("Artist is not available.")
+                    else -> transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
                 }
             }
             is NaviampArtistDetailCommand.OpenSimilarExternal -> transactions.openExternal(command.url)
@@ -139,7 +161,7 @@ class NaviampCoreCollectionActionController(
     }
 
     private suspend fun executeArtistMedia(id: String, item: SharedMediaItemUi, command: NaviampArtistMediaCommand) {
-        val artist = registry.artist(id) ?: return transactions.publish("Artist not found.")
+        val artist = registry.artist(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         when (command) {
             NaviampArtistMediaCommand.Select -> Unit
             NaviampArtistMediaCommand.StartRadio -> transactions.startArtistRadio(artist)
@@ -152,8 +174,8 @@ class NaviampCoreCollectionActionController(
     }
 
     private suspend fun albumTracks(album: Album): List<Track> =
-        registry.albumDetails?.takeIf { it.album.id == album.id }?.tracks
-            ?: providerSource.current()?.album(album.id)?.tracks.orEmpty()
+        (registry.albumDetails?.takeIf { it.album.id == album.id }?.tracks
+            ?: providerSource.current()?.album(album.id)?.tracks.orEmpty()).inAlbumOrder()
 
     private suspend fun catalogTracks(items: List<SharedMediaItemUi> = registry.artistDetails?.albums.orEmpty().map {
         SharedMediaItemUi(it.id.value, it.title, it.artistName)

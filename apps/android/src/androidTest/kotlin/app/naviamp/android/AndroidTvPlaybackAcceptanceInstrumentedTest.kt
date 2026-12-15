@@ -21,7 +21,7 @@ class AndroidTvPlaybackAcceptanceInstrumentedTest {
         try {
             fixture("off")
             waitFor("stream interruption") { core.externalPlaybackBridge().snapshot().state == NaviampExternalPlaybackState.Idle }
-            record("interrupted: ${core.state.value.shell.nowPlaying?.stateLabel}; position before=$before")
+            record("interrupted: ${core.state.value.shell.nowPlaying?.playbackState}; position before=$before")
             fixture("on")
             withContext(Dispatchers.Main) { core.externalPlaybackBridge().play() }
             waitFor("retry playing") { core.externalPlaybackBridge().snapshot().state == NaviampExternalPlaybackState.Playing }
@@ -47,8 +47,8 @@ class AndroidTvPlaybackAcceptanceInstrumentedTest {
         try {
             fixture("off")
             waitFor("live interruption") { core.externalPlaybackBridge().snapshot().state == NaviampExternalPlaybackState.Idle }
-            record("live interrupted: ${core.state.value.shell.nowPlaying?.stateLabel}")
-            assertEquals("BASS playback failed.", core.state.value.shell.nowPlaying?.stateLabel)
+            record("live interrupted: ${core.state.value.shell.nowPlaying?.playbackState}")
+            assertEquals("BASS playback failed.", (core.state.value.shell.nowPlaying?.playbackState as? app.naviamp.domain.playback.PlaybackState.Error)?.message)
             assertEquals(mediaId, core.externalPlaybackBridge().snapshot().current?.mediaId)
             fixture("on")
             withContext(Dispatchers.Main) { core.externalPlaybackBridge().play() }
@@ -64,7 +64,7 @@ class AndroidTvPlaybackAcceptanceInstrumentedTest {
     @Test fun unknownLengthFiniteTrackCompletesNormally() = scenario { core ->
         waitFor("unknown-length finite completion") { core.externalPlaybackBridge().snapshot().state == NaviampExternalPlaybackState.Idle }
         delay(1500)
-        assertNotEquals("BASS playback failed.", core.state.value.shell.nowPlaying?.stateLabel)
+        assertNotEquals("BASS playback failed.", (core.state.value.shell.nowPlaying?.playbackState as? app.naviamp.domain.playback.PlaybackState.Error)?.message)
         val reports = org.json.JSONObject(fixture("status")).getJSONArray("reports")
         val submitted = (0 until reports.length()).map(reports::getJSONObject)
             .filter { it.getString("submission") == "true" }.map { it.getString("id") }

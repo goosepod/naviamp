@@ -19,6 +19,8 @@ class NaviampCorePlaylistMembershipCoordinator(
     private val onPlaylistChanged: suspend (String) -> Unit = {},
     private val onPlaylistCreated: (app.naviamp.domain.Playlist) -> Unit = {},
     private val onContentsReconciled: (String, List<app.naviamp.domain.Track>) -> Unit = { _, _ -> },
+    /** Memberships are read and changed on the server, so the editor says it needs it while offline. */
+    private val offline: () -> Boolean = { false },
 ) {
     private var generation = 0L
     private var editorSource: Pair<String, String>? = null
@@ -28,11 +30,12 @@ class NaviampCorePlaylistMembershipCoordinator(
         if (currentEditor()?.saving == true) return
         this.track = track
         val request = ++generation
-        val provider = providerSource.current()
+        val offline = offline()
+        val provider = providerSource.current()?.takeUnless { offline }
         editorSource = provider?.sourceKey()
         var editor = NaviampTrackPlaylistMembershipUi(
             trackId = track.id.value, trackTitle = track.title,
-            loading = provider != null, unavailable = provider == null,
+            loading = provider != null, unavailable = provider == null, offline = offline,
         )
         publish(editor)
         if (provider == null) return
@@ -82,6 +85,7 @@ class NaviampCorePlaylistMembershipCoordinator(
             track?.let { open(it) }
             return
         }
+        if (offline()) return
         val provider = providerSource.current() ?: return
         val key = provider.sourceKey()
         if (key != editorSource) return
@@ -106,6 +110,10 @@ class NaviampCorePlaylistMembershipCoordinator(
     suspend fun apply() {
         val editor = currentEditor() ?: return
         if (editor.loading || editor.saving || editor.unavailable || editor.loadingFailed) return
+        if (offline()) {
+            publish(editor.copy(unavailable = true, offline = true))
+            return
+        }
         val provider = providerSource.current()
         if (provider == null || provider.sourceKey() != editorSource) {
             publish(editor.copy(unavailable = true))
@@ -149,6 +157,10 @@ class NaviampCorePlaylistMembershipCoordinator(
         val editor = currentEditor() ?: return
         val trimmed = name.trim()
         if (editor.loading || editor.saving || trimmed.isEmpty()) return
+        if (offline()) {
+            publish(editor.copy(unavailable = true, offline = true))
+            return
+        }
         val provider = providerSource.current() ?: return
         val key = provider.sourceKey()
         if (key != editorSource) return

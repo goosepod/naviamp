@@ -16,6 +16,11 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <cstdint>
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -23,10 +28,6 @@
 #include <vector>
 
 namespace {
-constexpr DWORD NETWORK_BUFFER_MILLIS = 5000;
-constexpr DWORD NETWORK_TIMEOUT_MILLIS = 15000;
-constexpr DWORD NETWORK_PREBUFFER_PERCENT = 75;
-constexpr DWORD NETWORK_PLAYLIST_DEPTH = 5;
 
 #if defined(_WIN32) && !defined(__ANDROID__)
 constexpr DWORD DWM_WINDOW_ATTRIBUTE_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
@@ -47,6 +48,7 @@ struct BassApi {
     SetConfigPtrProc BASS_SetConfigPtr = nullptr;
     StreamCreateUrlProc BASS_StreamCreateURL = nullptr;
     StreamCreateFileProc BASS_StreamCreateFile = nullptr;
+    decltype(&::BASS_StreamCreateFileUser) BASS_StreamCreateFileUser = nullptr;
     decltype(&::BASS_ChannelGetInfo) BASS_ChannelGetInfo = nullptr;
     decltype(&::BASS_Mixer_StreamAddChannel) BASS_Mixer_StreamAddChannel = nullptr;
     decltype(&::BASS_Mixer_ChannelSetMatrix) BASS_Mixer_ChannelSetMatrix = nullptr;
@@ -70,6 +72,8 @@ struct BassApi {
     decltype(&::BASS_Free) BASS_Free = nullptr;
     decltype(&::BASS_SetDevice) BASS_SetDevice = nullptr;
     decltype(&::BASS_GetDevice) BASS_GetDevice = nullptr;
+    decltype(&::BASS_GetInfo) BASS_GetInfo = nullptr;
+    decltype(&::BASS_ChannelGetDevice) BASS_ChannelGetDevice = nullptr;
     decltype(&::BASS_ChannelSetDevice) BASS_ChannelSetDevice = nullptr;
     decltype(&::BASS_Mixer_ChannelRemove) BASS_Mixer_ChannelRemove = nullptr;
     decltype(&::BASS_ChannelSetSync) BASS_ChannelSetSync = nullptr;
@@ -112,6 +116,7 @@ bool load_bass_symbols() {
     ok = load_symbol(bassApi.bass, "BASS_SetConfigPtr", bassApi.BASS_SetConfigPtr) && ok;
     ok = load_symbol(bassApi.bass, "BASS_StreamCreateURL", bassApi.BASS_StreamCreateURL) && ok;
     ok = load_symbol(bassApi.bass, "BASS_StreamCreateFile", bassApi.BASS_StreamCreateFile) && ok;
+    ok = load_symbol(bassApi.bass, "BASS_StreamCreateFileUser", bassApi.BASS_StreamCreateFileUser) && ok;
     ok = load_symbol(bassApi.bass, "BASS_ChannelGetInfo", bassApi.BASS_ChannelGetInfo) && ok;
     ok = load_symbol(bassApi.bassmix, "BASS_Mixer_StreamAddChannel", bassApi.BASS_Mixer_StreamAddChannel) && ok;
     ok = load_symbol(bassApi.bassmix, "BASS_Mixer_ChannelSetMatrix", bassApi.BASS_Mixer_ChannelSetMatrix) && ok;
@@ -135,6 +140,8 @@ bool load_bass_symbols() {
     ok = load_symbol(bassApi.bass, "BASS_Free", bassApi.BASS_Free) && ok;
     ok = load_symbol(bassApi.bass, "BASS_SetDevice", bassApi.BASS_SetDevice) && ok;
     ok = load_symbol(bassApi.bass, "BASS_GetDevice", bassApi.BASS_GetDevice) && ok;
+    ok = load_symbol(bassApi.bass, "BASS_GetInfo", bassApi.BASS_GetInfo) && ok;
+    ok = load_symbol(bassApi.bass, "BASS_ChannelGetDevice", bassApi.BASS_ChannelGetDevice) && ok;
     ok = load_symbol(bassApi.bass, "BASS_ChannelSetDevice", bassApi.BASS_ChannelSetDevice) && ok;
     ok = load_symbol(bassApi.bassmix, "BASS_Mixer_ChannelRemove", bassApi.BASS_Mixer_ChannelRemove) && ok;
     ok = load_symbol(bassApi.bass, "BASS_ChannelSetSync", bassApi.BASS_ChannelSetSync) && ok;
@@ -197,6 +204,7 @@ bool configure_windows_title_bar(JNIEnv* env, jobject window, bool isDark) {
 #define BASS_SetConfig bassApi.BASS_SetConfig
 #define BASS_SetConfigPtr bassApi.BASS_SetConfigPtr
 #define BASS_StreamCreateURL bassApi.BASS_StreamCreateURL
+#define BASS_StreamCreateFileUser bassApi.BASS_StreamCreateFileUser
 #define BASS_StreamCreateFile bassApi.BASS_StreamCreateFile
 #define BASS_ChannelGetInfo bassApi.BASS_ChannelGetInfo
 #define BASS_Mixer_StreamAddChannel bassApi.BASS_Mixer_StreamAddChannel
@@ -221,6 +229,8 @@ bool configure_windows_title_bar(JNIEnv* env, jobject window, bool isDark) {
 #define BASS_Free bassApi.BASS_Free
 #define BASS_SetDevice bassApi.BASS_SetDevice
 #define BASS_GetDevice bassApi.BASS_GetDevice
+#define BASS_GetInfo bassApi.BASS_GetInfo
+#define BASS_ChannelGetDevice bassApi.BASS_ChannelGetDevice
 #define BASS_ChannelSetDevice bassApi.BASS_ChannelSetDevice
 #define BASS_Mixer_ChannelRemove bassApi.BASS_Mixer_ChannelRemove
 #define BASS_ChannelSetSync bassApi.BASS_ChannelSetSync
@@ -239,12 +249,6 @@ bool configure_windows_title_bar(JNIEnv* env, jobject window, bool isDark) {
 
 std::unordered_map<DWORD, std::vector<HFX>> equalizerFxByChannel;
 
-struct DesktopEndSyncRegistration {
-    JavaVM* javaVm;
-    jobject binding;
-    jmethodID callbackMethod;
-};
-
 bool configure_playback_buffers(DWORD playbackBufferMillis, DWORD updatePeriodMillis, DWORD deviceBufferMillis) {
     bool configured = true;
     configured = BASS_SetConfig(BASS_CONFIG_UPDATEPERIOD, updatePeriodMillis) && configured;
@@ -256,11 +260,6 @@ bool configure_playback_buffers(DWORD playbackBufferMillis, DWORD updatePeriodMi
 #else
     configured = BASS_SetConfig(BASS_CONFIG_DEV_BUFFER, deviceBufferMillis) && configured;
 #endif
-    BASS_SetConfig(BASS_CONFIG_NET_BUFFER, NETWORK_BUFFER_MILLIS);
-    BASS_SetConfig(BASS_CONFIG_NET_PREBUF, NETWORK_PREBUFFER_PERCENT);
-    BASS_SetConfig(BASS_CONFIG_NET_PREBUF_WAIT, 1);
-    BASS_SetConfig(BASS_CONFIG_NET_TIMEOUT, NETWORK_TIMEOUT_MILLIS);
-    BASS_SetConfig(BASS_CONFIG_NET_READTIMEOUT, NETWORK_TIMEOUT_MILLIS);
     return configured;
 }
 
@@ -319,6 +318,23 @@ bool reinit_output_device(int device, jint sampleRateHz) {
     return init_output_device(device, frequency, BASS_DEVICE_FREQ);
 }
 
+bool reinitialize_channel_output(jint stream) {
+    DWORD device = BASS_ChannelGetDevice(static_cast<DWORD>(stream));
+    if (device == static_cast<DWORD>(-1) || !BASS_SetDevice(device)) return false;
+    BASS_INFO info{};
+    if (!BASS_GetInfo(&info)) return false;
+    // BASS_DEVICE_REINIT retains channels and syncs. Never BASS_Free this device here.
+    return BASS_Init(static_cast<int>(device), info.freq, info.initflags | BASS_DEVICE_REINIT, nullptr, nullptr);
+}
+
+double buffered_output_seconds(jint stream) {
+    DWORD channel = static_cast<DWORD>(stream);
+    DWORD buffered = BASS_ChannelGetData(channel, nullptr, BASS_DATA_AVAILABLE);
+    if (buffered == static_cast<DWORD>(-1)) return -1.0;
+    double seconds = BASS_ChannelBytes2Seconds(channel, buffered);
+    return seconds >= 0.0 && std::isfinite(seconds) ? seconds : -1.0;
+}
+
 jobjectArray output_devices(JNIEnv* env) {
     std::vector<std::string> devices;
     for (DWORD device = 1; device < 256; ++device) {
@@ -343,60 +359,29 @@ jobjectArray output_devices(JNIEnv* env) {
     return array;
 }
 
-jfloatArray waveform_levels(JNIEnv* env, jint stream, jint bucketCount) {
-    int safeBucketCount = std::max(1, std::min(static_cast<int>(bucketCount), 4096));
-    DWORD handle = static_cast<DWORD>(stream);
-    QWORD lengthBytes = BASS_ChannelGetLength(handle, BASS_POS_BYTE);
-    if (lengthBytes == static_cast<QWORD>(-1)) return env->NewFloatArray(0);
-    double durationSeconds = BASS_ChannelBytes2Seconds(handle, lengthBytes);
-    if (durationSeconds <= 0.0 || !std::isfinite(durationSeconds)) return env->NewFloatArray(0);
-
-    BASS_ChannelSetPosition(handle, 0, BASS_POS_BYTE);
-
-    std::vector<float> levels(static_cast<size_t>(safeBucketCount), 0.0f);
-    double bucketSeconds = durationSeconds / safeBucketCount;
-    bool anyLevel = false;
-    bool complete = true;
-    for (int bucket = 0; bucket < safeBucketCount; ++bucket) {
-        double remaining = bucketSeconds;
-        double weightedSquareSum = 0.0;
-        double measuredSeconds = 0.0;
-        while (remaining > 0.0001) {
-            float level = 0.0f;
-            float windowSeconds = static_cast<float>(std::min(remaining, 1.0));
-            if (!BASS_ChannelGetLevelEx(handle, &level, windowSeconds, BASS_LEVEL_MONO | BASS_LEVEL_RMS)) {
-                complete = false;
-                break;
-            }
-            float clampedLevel = std::max(0.0f, std::min(level, 1.0f));
-            weightedSquareSum += static_cast<double>(clampedLevel) * clampedLevel * windowSeconds;
-            measuredSeconds += windowSeconds;
-            remaining -= windowSeconds;
-            anyLevel = true;
-        }
-        if (measuredSeconds > 0.0) {
-            levels[static_cast<size_t>(bucket)] = static_cast<float>(
-                std::sqrt(weightedSquareSum / measuredSeconds)
-            );
-        }
-        if (!complete) break;
+jfloat mono_rms_level(jint stream, jfloat seconds) {
+    float level = 0.0f;
+    if (!BASS_ChannelGetLevelEx(static_cast<DWORD>(stream), &level, seconds, BASS_LEVEL_MONO | BASS_LEVEL_RMS)) {
+        return std::numeric_limits<jfloat>::quiet_NaN();
     }
-
-    if (!anyLevel || !complete) return env->NewFloatArray(0);
-    jfloatArray result = env->NewFloatArray(static_cast<jsize>(safeBucketCount));
-    env->SetFloatArrayRegion(result, 0, static_cast<jsize>(safeBucketCount), levels.data());
-    return result;
+    return level;
 }
 
-BOOL configure_internet_streams() {
+BOOL configure_internet_streams(JNIEnv* env, jboolean playlists, jboolean metadata, jint depth, jint bufferMillis,
+                                jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis, jstring userAgent) {
     BOOL ok = TRUE;
-    ok = BASS_SetConfig(BASS_CONFIG_NET_PLAYLIST, 1) && ok;
-    ok = BASS_SetConfig(BASS_CONFIG_NET_META, 1) && ok;
-    ok = BASS_SetConfig(BASS_CONFIG_NET_PLAYLIST_DEPTH, NETWORK_PLAYLIST_DEPTH) && ok;
-    ok = BASS_SetConfig(BASS_CONFIG_NET_BUFFER, NETWORK_BUFFER_MILLIS) && ok;
-    ok = BASS_SetConfig(BASS_CONFIG_NET_PREBUF, NETWORK_PREBUFFER_PERCENT) && ok;
-    ok = BASS_SetConfig(BASS_CONFIG_NET_TIMEOUT, NETWORK_TIMEOUT_MILLIS) && ok;
-    ok = BASS_SetConfig(BASS_CONFIG_NET_READTIMEOUT, NETWORK_TIMEOUT_MILLIS) && ok;
+    ok = BASS_SetConfig(BASS_CONFIG_NET_PLAYLIST, playlists ? 1 : 0) && ok;
+    ok = BASS_SetConfig(BASS_CONFIG_NET_META, metadata ? 1 : 0) && ok;
+    ok = BASS_SetConfig(BASS_CONFIG_NET_PLAYLIST_DEPTH, static_cast<DWORD>(depth)) && ok;
+    ok = BASS_SetConfig(BASS_CONFIG_NET_BUFFER, static_cast<DWORD>(bufferMillis)) && ok;
+    ok = BASS_SetConfig(BASS_CONFIG_NET_PREBUF, static_cast<DWORD>(prebufferPercent)) && ok;
+    ok = BASS_SetConfig(BASS_CONFIG_NET_TIMEOUT, static_cast<DWORD>(timeoutMillis)) && ok;
+    ok = BASS_SetConfig(BASS_CONFIG_NET_READTIMEOUT, static_cast<DWORD>(readTimeoutMillis)) && ok;
+    // BASS copies the agent string, so the JNI chars can be released right away.
+    const char* agent = env->GetStringUTFChars(userAgent, nullptr);
+    if (agent == nullptr) return FALSE;
+    ok = BASS_SetConfigPtr(BASS_CONFIG_NET_AGENT, agent) && ok;
+    env->ReleaseStringUTFChars(userAgent, agent);
     return ok;
 }
 
@@ -572,30 +557,11 @@ jdouble position_seconds(jint stream) {
     return BASS_ChannelBytes2Seconds(static_cast<DWORD>(stream), bytes);
 }
 
-jdouble audible_position_seconds(jint playbackStream, jint sourceStream) {
-    DWORD playback = static_cast<DWORD>(playbackStream);
-    DWORD progress = sourceStream != 0 ? static_cast<DWORD>(sourceStream) : playback;
-    bool mixerSource = progress != playback;
-    if (mixerSource) {
-        QWORD mixerPositionBytes = BASS_Mixer_ChannelGetPosition(progress, BASS_POS_BYTE);
-        if (mixerPositionBytes != static_cast<QWORD>(-1)) {
-            double mixerPositionSeconds = BASS_ChannelBytes2Seconds(progress, mixerPositionBytes);
-            if (mixerPositionSeconds >= 0.0 && std::isfinite(mixerPositionSeconds)) {
-                return mixerPositionSeconds;
-            }
-        }
-    }
-    QWORD positionBytes = BASS_ChannelGetPosition(progress, BASS_POS_BYTE);
-    if (positionBytes == static_cast<QWORD>(-1)) return -1.0;
-    double decodedSeconds = BASS_ChannelBytes2Seconds(progress, positionBytes);
-    if (decodedSeconds < 0.0 || !std::isfinite(decodedSeconds)) return -1.0;
-    if (mixerSource) return decodedSeconds;
-
-    DWORD bufferedBytes = BASS_ChannelGetData(playback, nullptr, BASS_DATA_AVAILABLE);
-    if (bufferedBytes == static_cast<DWORD>(-1)) return decodedSeconds;
-    double bufferedSeconds = BASS_ChannelBytes2Seconds(playback, bufferedBytes);
-    if (bufferedSeconds < 0.0 || !std::isfinite(bufferedSeconds)) return decodedSeconds;
-    return std::max(0.0, decodedSeconds - bufferedSeconds);
+jdouble mixer_source_position_seconds(jint stream) {
+    DWORD channel = static_cast<DWORD>(stream);
+    QWORD bytes = BASS_Mixer_ChannelGetPosition(channel, BASS_POS_BYTE);
+    if (bytes == static_cast<QWORD>(-1)) return -1.0;
+    return BASS_ChannelBytes2Seconds(channel, bytes);
 }
 
 jdouble duration_seconds(jint stream) {
@@ -610,33 +576,188 @@ jlong length_bytes(jint stream) {
     return static_cast<jlong>(bytes);
 }
 
-void CALLBACK desktop_end_sync_proc(HSYNC handle, DWORD channel, DWORD data, void* user) {
-    (void)handle;
-    (void)data;
-    auto* registration = static_cast<DesktopEndSyncRegistration*>(user);
-    if (registration == nullptr || registration->javaVm == nullptr) return;
-
+// FILEPROCS is synchronous. Core supplies the cursor, authenticated ranges and bounded cache;
+// this bridge only attaches native decoder threads and translates JNI arrays/resource lifetime.
+struct CallbackEnv {
+    JavaVM* vm;
     JNIEnv* env = nullptr;
-    bool didAttach = false;
-    jint envResult = registration->javaVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
-    if (envResult == JNI_EDETACHED) {
+    bool attached = false;
+    explicit CallbackEnv(JavaVM* value) : vm(value) {
+        jint result = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+        if (result == JNI_EDETACHED) {
 #if defined(__ANDROID__)
-        if (registration->javaVm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+            attached = vm->AttachCurrentThread(&env, nullptr) == JNI_OK;
 #else
-        if (registration->javaVm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr) != JNI_OK) return;
+            attached = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr) == JNI_OK;
 #endif
-        didAttach = true;
-    } else if (envResult != JNI_OK) {
-        return;
+            if (!attached) env = nullptr;
+        } else if (result != JNI_OK) env = nullptr;
     }
+    ~CallbackEnv() { if (attached) vm->DetachCurrentThread(); }
+    bool failed() { if (env && env->ExceptionCheck()) { env->ExceptionClear(); return true; } return env == nullptr; }
+};
 
-    env->CallVoidMethod(registration->binding, registration->callbackMethod, static_cast<jint>(channel));
-    env->DeleteGlobalRef(registration->binding);
-    if (didAttach) {
-        registration->javaVm->DetachCurrentThread();
+struct RandomAccessRegistration {
+    JavaVM* vm = nullptr;
+    jobject callbacks = nullptr;
+    jmethodID length = nullptr, read = nullptr, seek = nullptr, close = nullptr;
+    std::atomic<int> references{2}; // creation call and BASS; close may run during failed creation
+    std::atomic<bool> closed{false};
+    void release() {
+        if (references.fetch_sub(1) == 1) {
+            CallbackEnv callback(vm);
+            if (callback.env) callback.env->DeleteGlobalRef(callbacks);
+            delete this;
+        }
     }
-    delete registration;
+};
+
+struct RandomAccessCall {
+    RandomAccessRegistration* file;
+    explicit RandomAccessCall(void* user) : file(static_cast<RandomAccessRegistration*>(user)) { file->references.fetch_add(1); }
+    ~RandomAccessCall() { file->release(); }
+};
+
+void CALLBACK random_access_close(void* user) {
+    auto* file = static_cast<RandomAccessRegistration*>(user);
+    if (file->closed.exchange(true)) return;
+    CallbackEnv callback(file->vm);
+    if (callback.env) { callback.env->CallVoidMethod(file->callbacks, file->close); callback.failed(); }
+    file->release();
 }
+
+QWORD CALLBACK random_access_length(void* user) {
+    RandomAccessCall held(user);
+    auto* file = static_cast<RandomAccessRegistration*>(user);
+    CallbackEnv callback(file->vm);
+    if (!callback.env || file->closed) return 0;
+    jlong length = callback.env->CallLongMethod(file->callbacks, file->length);
+    return callback.failed() || length < 0 ? 0 : static_cast<QWORD>(length);
+}
+
+DWORD CALLBACK random_access_read(void* buffer, DWORD length, void* user) {
+    RandomAccessCall held(user);
+    auto* file = static_cast<RandomAccessRegistration*>(user);
+    CallbackEnv callback(file->vm);
+    if (!callback.env || file->closed || length > static_cast<DWORD>(std::numeric_limits<jint>::max())) return 0;
+    DWORD copied = 0;
+    while (copied < length && !file->closed) {
+        auto bytes = static_cast<jbyteArray>(callback.env->CallObjectMethod(file->callbacks, file->read, static_cast<jint>(length - copied)));
+        if (callback.failed() || !bytes) break;
+        jsize count = callback.env->GetArrayLength(bytes);
+        if (count <= 0 || static_cast<DWORD>(count) > length - copied) { callback.env->DeleteLocalRef(bytes); break; }
+        callback.env->GetByteArrayRegion(bytes, 0, count, static_cast<jbyte*>(buffer) + copied);
+        callback.env->DeleteLocalRef(bytes);
+        if (callback.failed()) break;
+        copied += static_cast<DWORD>(count);
+    }
+    return copied;
+}
+
+BOOL CALLBACK random_access_seek(QWORD offset, void* user) {
+    RandomAccessCall held(user);
+    auto* file = static_cast<RandomAccessRegistration*>(user);
+    CallbackEnv callback(file->vm);
+    if (!callback.env || file->closed || offset > static_cast<QWORD>(std::numeric_limits<jlong>::max())) return FALSE;
+    jboolean result = callback.env->CallBooleanMethod(file->callbacks, file->seek, static_cast<jlong>(offset));
+    return !callback.failed() && result == JNI_TRUE;
+}
+
+HSTREAM create_random_access_stream(JNIEnv* env, jobject callbacks, jboolean decode) {
+    auto* file = new RandomAccessRegistration;
+    env->GetJavaVM(&file->vm);
+    file->callbacks = env->NewGlobalRef(callbacks);
+    jclass type = env->GetObjectClass(callbacks);
+    file->length = env->GetMethodID(type, "length", "()J");
+    file->read = env->GetMethodID(type, "read", "(I)[B");
+    file->seek = env->GetMethodID(type, "seek", "(J)Z");
+    file->close = env->GetMethodID(type, "close", "()V");
+    env->DeleteLocalRef(type);
+    if (env->ExceptionCheck() || !file->vm || !file->callbacks || !file->length || !file->read || !file->seek || !file->close) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (file->callbacks) env->DeleteGlobalRef(file->callbacks);
+        delete file;
+        return 0;
+    }
+    BASS_FILEPROCS procs{random_access_close, random_access_length, random_access_read, random_access_seek};
+    HSTREAM stream = BASS_StreamCreateFileUser(STREAMFILE_NOBUFFER,
+        BASS_SAMPLE_FLOAT | BASS_ASYNCFILE | (decode == JNI_TRUE ? BASS_STREAM_DECODE : 0), &procs, file);
+    if (stream == 0) random_access_close(file);
+    file->release();
+    return stream;
+}
+
+struct EndSyncRegistration {
+    JavaVM* vm = nullptr;
+    jobject callback = nullptr;
+    jmethodID method = nullptr;
+    ~EndSyncRegistration() {
+        CallbackEnv context(vm);
+        if (context.env && callback) context.env->DeleteGlobalRef(callback);
+    }
+};
+
+std::mutex endSyncMutex;
+std::uintptr_t nextEndSyncToken = 0;
+std::unordered_map<std::uintptr_t, std::shared_ptr<EndSyncRegistration>> endSyncRegistrations;
+
+std::shared_ptr<EndSyncRegistration> end_sync_registration(void* user, bool remove) {
+    std::lock_guard<std::mutex> lock(endSyncMutex);
+    auto found = endSyncRegistrations.find(reinterpret_cast<std::uintptr_t>(user));
+    if (found == endSyncRegistrations.end()) return {};
+    auto registration = found->second;
+    if (remove) endSyncRegistrations.erase(found);
+    return registration;
+}
+
+void CALLBACK end_sync_proc(HSYNC, DWORD channel, DWORD, void* user) {
+    auto registration = end_sync_registration(user, false);
+    if (!registration) return;
+    CallbackEnv context(registration->vm);
+    if (!context.env) return;
+    context.env->CallVoidMethod(registration->callback, registration->method, static_cast<jint>(channel));
+    context.failed();
+}
+
+void CALLBACK end_sync_free_proc(HSYNC, DWORD, DWORD, void* user) {
+    // The callback can overlap/reenter channel free. A held shared_ptr retains its exact JNI
+    // object until both callbacks return; tokens cannot address a newer reused stream handle.
+    auto registration = end_sync_registration(user, true);
+}
+
+jint set_end_sync(JNIEnv* env, jobject callback, jint stream) {
+    JavaVM* vm = nullptr;
+    if (env->GetJavaVM(&vm) != JNI_OK || !vm || !callback) return 0;
+    jclass type = env->GetObjectClass(callback);
+    if (!type) return 0;
+    jmethodID method = env->GetMethodID(type, "onEndSync", "(I)V");
+    env->DeleteLocalRef(type);
+    if (!method) return 0;
+    auto registration = std::make_shared<EndSyncRegistration>();
+    registration->vm = vm;
+    registration->callback = env->NewGlobalRef(callback);
+    registration->method = method;
+    if (!registration->callback) return 0;
+    std::uintptr_t token;
+    {
+        std::lock_guard<std::mutex> lock(endSyncMutex);
+        do { token = ++nextEndSyncToken; } while (!token || endSyncRegistrations.count(token));
+        endSyncRegistrations.emplace(token, registration);
+    }
+    void* user = reinterpret_cast<void*>(token);
+    const HSYNC freeSync = BASS_ChannelSetSync(static_cast<DWORD>(stream), BASS_SYNC_FREE | BASS_SYNC_ONETIME,
+        0, end_sync_free_proc, user);
+    const HSYNC sync = freeSync ? BASS_ChannelSetSync(static_cast<DWORD>(stream), BASS_SYNC_END | BASS_SYNC_ONETIME,
+        0, end_sync_proc, user) : 0;
+    if (!sync) end_sync_registration(user, true);
+    return static_cast<jint>(sync);
+}
+
+jint end_sync_registration_count() {
+    std::lock_guard<std::mutex> lock(endSyncMutex);
+    return static_cast<jint>(endSyncRegistrations.size());
+}
+
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
@@ -730,10 +851,12 @@ Java_app_naviamp_android_playback_AndroidBassJni_nativeSetVerifyNet(JNIEnv* env,
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_app_naviamp_android_playback_AndroidBassJni_nativeConfigureInternetStreams(JNIEnv* env, jobject thiz) {
-    (void)env;
+Java_app_naviamp_android_playback_AndroidBassJni_nativeConfigureInternetStreams(
+    JNIEnv* env, jobject thiz, jboolean playlists, jboolean metadata, jint depth, jint bufferMillis,
+    jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis, jstring userAgent) {
     (void)thiz;
-    return configure_internet_streams() ? JNI_TRUE : JNI_FALSE;
+    return configure_internet_streams(env, playlists, metadata, depth, bufferMillis, prebufferPercent,
+                                      timeoutMillis, readTimeoutMillis, userAgent) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -969,15 +1092,14 @@ Java_app_naviamp_android_playback_AndroidBassJni_nativeSetSampleRateConverterQua
 }
 
 extern "C" JNIEXPORT jdouble JNICALL
-Java_app_naviamp_android_playback_AndroidBassJni_nativeAudiblePositionSeconds(
+Java_app_naviamp_android_playback_AndroidBassJni_nativeMixerSourcePositionSeconds(
     JNIEnv* env,
     jobject thiz,
-    jint playbackStream,
-    jint sourceStream
+    jint stream
 ) {
     (void)env;
     (void)thiz;
-    return audible_position_seconds(playbackStream, sourceStream);
+    return mixer_source_position_seconds(stream);
 }
 
 extern "C" JNIEXPORT jdouble JNICALL
@@ -1014,6 +1136,9 @@ Java_app_naviamp_android_playback_AndroidBassJni_nativeStreamTags(JNIEnv* env, j
     std::vector<std::string> tags;
     append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_ICY));
     append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_HTTP));
+    append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_OGG));
+    append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_APE));
+    append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_MP4));
     const char* meta = BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_META);
     if (meta != nullptr && meta[0] != '\0') {
         tags.emplace_back(std::string("StreamTitle=") + meta);
@@ -1043,10 +1168,11 @@ Java_app_naviamp_android_playback_AndroidBassJni_nativeFft(JNIEnv* env, jobject 
     return result;
 }
 
-extern "C" JNIEXPORT jfloatArray JNICALL
-Java_app_naviamp_android_playback_AndroidBassJni_nativeWaveformLevels(JNIEnv* env, jobject thiz, jint stream, jint bucketCount) {
+extern "C" JNIEXPORT jfloat JNICALL
+Java_app_naviamp_android_playback_AndroidBassJni_nativeMonoRmsLevel(JNIEnv* env, jobject thiz, jint stream, jfloat seconds) {
+    (void)env;
     (void)thiz;
-    return waveform_levels(env, stream, bucketCount);
+    return mono_rms_level(stream, seconds);
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -1164,10 +1290,12 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeSetStreamOutp
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeConfigureInternetStreams(JNIEnv* env, jobject thiz) {
-    (void)env;
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeConfigureInternetStreams(
+    JNIEnv* env, jobject thiz, jboolean playlists, jboolean metadata, jint depth, jint bufferMillis,
+    jint prebufferPercent, jint timeoutMillis, jint readTimeoutMillis, jstring userAgent) {
     (void)thiz;
-    return configure_internet_streams() ? JNI_TRUE : JNI_FALSE;
+    return configure_internet_streams(env, playlists, metadata, depth, bufferMillis, prebufferPercent,
+                                      timeoutMillis, readTimeoutMillis, userAgent) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -1178,6 +1306,18 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeCreateUrlStre
     HSTREAM stream = create_url_stream(chars, stream_flags());
     env->ReleaseStringUTFChars(url, chars);
     return static_cast<jint>(stream);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeCreateRandomAccessStream(JNIEnv* env, jobject thiz, jobject callbacks, jboolean decode) {
+    (void)thiz;
+    return static_cast<jint>(create_random_access_stream(env, callbacks, decode));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_naviamp_android_playback_AndroidBassJni_nativeCreateRandomAccessStream(JNIEnv* env, jobject thiz, jobject callbacks, jboolean decode) {
+    (void)thiz;
+    return static_cast<jint>(create_random_access_stream(env, callbacks, decode));
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -1261,32 +1401,23 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeRemoveMixerCh
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeSetEndSync(JNIEnv* env, jobject thiz, jint stream) {
-    JavaVM* javaVm = nullptr;
-    if (env->GetJavaVM(&javaVm) != JNI_OK || javaVm == nullptr) return 0;
-    jclass bindingClass = env->GetObjectClass(thiz);
-    if (bindingClass == nullptr) return 0;
-    jmethodID callbackMethod = env->GetMethodID(bindingClass, "onEndSync", "(I)V");
-    env->DeleteLocalRef(bindingClass);
-    if (callbackMethod == nullptr) return 0;
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeSetEndSync(JNIEnv* env, jobject, jint stream, jobject callback) {
+    return set_end_sync(env, callback, stream);
+}
 
-    auto* registration = new DesktopEndSyncRegistration{
-        javaVm,
-        env->NewGlobalRef(thiz),
-        callbackMethod,
-    };
-    HSYNC sync = BASS_ChannelSetSync(
-        static_cast<DWORD>(stream),
-        BASS_SYNC_END | BASS_SYNC_ONETIME,
-        0,
-        desktop_end_sync_proc,
-        registration
-    );
-    if (sync == 0) {
-        env->DeleteGlobalRef(registration->binding);
-        delete registration;
-    }
-    return static_cast<jint>(sync);
+extern "C" JNIEXPORT jint JNICALL
+Java_app_naviamp_android_playback_AndroidBassJni_nativeSetEndSync(JNIEnv* env, jobject, jint stream, jobject callback) {
+    return set_end_sync(env, callback, stream);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeEndSyncRegistrationCount(JNIEnv*, jobject) {
+    return end_sync_registration_count();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_app_naviamp_android_playback_AndroidBassJni_nativeEndSyncRegistrationCount(JNIEnv*, jobject) {
+    return end_sync_registration_count();
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -1294,6 +1425,26 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativePlay(JNIEnv* 
     (void)env;
     (void)thiz;
     return BASS_ChannelPlay(static_cast<DWORD>(stream), FALSE) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeReinitializeOutput(JNIEnv*, jobject, jint stream) {
+    return reinitialize_channel_output(stream) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_app_naviamp_android_playback_AndroidBassJni_nativeReinitializeOutput(JNIEnv*, jobject, jint stream) {
+    return reinitialize_channel_output(stream) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeBufferedOutputSeconds(JNIEnv*, jobject, jint stream) {
+    return buffered_output_seconds(stream);
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_app_naviamp_android_playback_AndroidBassJni_nativeBufferedOutputSeconds(JNIEnv*, jobject, jint stream) {
+    return buffered_output_seconds(stream);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -1368,15 +1519,14 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeSetSampleRate
 }
 
 extern "C" JNIEXPORT jdouble JNICALL
-Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeAudiblePositionSeconds(
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeMixerSourcePositionSeconds(
     JNIEnv* env,
     jobject thiz,
-    jint playbackStream,
-    jint sourceStream
+    jint stream
 ) {
     (void)env;
     (void)thiz;
-    return audible_position_seconds(playbackStream, sourceStream);
+    return mixer_source_position_seconds(stream);
 }
 
 extern "C" JNIEXPORT jdouble JNICALL
@@ -1399,6 +1549,9 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeStreamTags(JN
     std::vector<std::string> tags;
     append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_ICY));
     append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_HTTP));
+    append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_OGG));
+    append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_APE));
+    append_string_tags(tags, BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_MP4));
     const char* meta = BASS_ChannelGetTags(static_cast<DWORD>(stream), BASS_TAG_META);
     if (meta != nullptr && meta[0] != '\0') {
         tags.emplace_back(std::string("StreamTitle=") + meta);
@@ -1428,10 +1581,11 @@ Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeFft(JNIEnv* e
     return result;
 }
 
-extern "C" JNIEXPORT jfloatArray JNICALL
-Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeWaveformLevels(JNIEnv* env, jobject thiz, jint stream, jint bucketCount) {
+extern "C" JNIEXPORT jfloat JNICALL
+Java_app_naviamp_desktop_playback_bass_DesktopBassJniBinding_nativeMonoRmsLevel(JNIEnv* env, jobject thiz, jint stream, jfloat seconds) {
+    (void)env;
     (void)thiz;
-    return waveform_levels(env, stream, bucketCount);
+    return mono_rms_level(stream, seconds);
 }
 
 extern "C" JNIEXPORT jint JNICALL

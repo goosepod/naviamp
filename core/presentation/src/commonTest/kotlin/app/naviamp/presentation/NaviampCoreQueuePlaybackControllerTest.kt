@@ -14,6 +14,9 @@ import app.naviamp.domain.playback.PlaybackSource
 import app.naviamp.domain.playback.PlaybackTransitionMode
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.queue.PlaybackQueue
+import app.naviamp.domain.queue.groupForTransition
+import app.naviamp.domain.playback.resolvePlaybackProfile
+import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.queue.RepeatMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,6 +113,68 @@ class NaviampCoreQueuePlaybackControllerTest {
         assertEquals("Album", update.queue.groups.single().label)
         assertEquals(PlaybackProfile(), update.queue.groups.single().profile)
     }
+
+    @Test
+    fun shuffledAlbumStartKeepsProfileMarkedShuffled() {
+        val target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album-1")
+        val profile = PlaybackProfile(
+            transitionMode = PlaybackTransitionMode.Gapless,
+            replayGainMode = PlaybackReplayGainMode.Track,
+        )
+        val fixture = fixture(mapOf(target to profile))
+
+        fixture.controller.play(testTracks(), shuffle = true, groupTarget = target, groupLabel = "Album")
+
+        val group = fixture.live.state.value.queue.groups.single()
+        assertTrue(group.shuffled)
+        assertEquals(profile, group.profile)
+    }
+
+    @Test
+    fun startingInsideAlbumCreatesAlbumGroup() {
+        val target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album-1")
+        val fixture = fixture()
+        val tracks = listOf("one", "two", "three", "four").map(::testTrack)
+
+        fixture.controller.play(tracks, index = 3, groupTarget = target, groupLabel = "Album")
+
+        val queue = fixture.live.state.value.queue
+        assertEquals(3, queue.currentIndex)
+        val group = queue.groups.single()
+        assertEquals(target, group.target)
+        assertEquals(0, group.startIndex)
+        assertEquals(4, group.endIndexExclusive)
+        assertEquals(false, group.shuffled)
+    }
+
+    @Test
+    fun playlistAndUngroupedQueuesNeverUseAlbumDefaults() {
+        val global = PlaybackSettings(
+            gaplessEnabled = false,
+            crossfadeDurationSeconds = 6,
+            albumDefaults = PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless),
+        )
+        val sameAlbum = listOf("one", "two", "three").map(::testTrack)
+        val fixture = fixture()
+
+        fixture.controller.play(
+            sameAlbum,
+            groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, "whole-album-playlist"),
+            groupLabel = "Playlist",
+        )
+        assertTransitionsCrossfade(fixture.live.state.value.queue, global)
+
+        // Radio, single songs and mixes replace the queue without an album action.
+        fixture.controller.play(sameAlbum)
+        assertTransitionsCrossfade(fixture.live.state.value.queue, global)
+    }
+
+    private fun assertTransitionsCrossfade(queue: PlaybackQueue, global: PlaybackSettings) {
+        for (from in 0 until queue.tracks.lastIndex) {
+            val group = queue.groupForTransition(fromIndex = from, toIndex = from + 1)
+            assertEquals(6, resolvePlaybackProfile(group, global).settings.crossfadeDurationSeconds, "transition $from")
+        }
+    }
 }
 
 private data class QueuePlaybackFixture(
@@ -126,7 +191,7 @@ private fun fixture(profiles: Map<PlaybackProfileTarget, PlaybackProfile> = empt
         queue = NaviampPlaybackQueueCoordinator(live),
         effects = effects,
         publishNowPlaying = {},
-        openNowPlaying = {},
+        openNowPlaying = { effects.playerOpenCount++ },
         activeSourceId = { "source-1" },
         profiles = MapPlaybackProfileRepository(profiles),
     )
@@ -147,9 +212,12 @@ private class QueuePlaybackEffects : NaviampCorePlaybackEffectPort {
     override val capabilities = NaviampCorePlaybackCapabilities()
     override val playbackSource = PlaybackSource.ProviderStream
     var appliedQueue: PlaybackQueue? = null
+    var playerOpenCount = 0
+    var pauses = 0
+    var resumes = 0
 
-    override fun pause() = Unit
-    override fun resume() = Unit
+    override fun pause() { pauses++ }
+    override fun resume() { resumes++ }
     override fun startOrRestore() = true
     override fun seek(positionSeconds: Double) = Unit
     override fun replayCurrent(positionSeconds: Double) = Unit

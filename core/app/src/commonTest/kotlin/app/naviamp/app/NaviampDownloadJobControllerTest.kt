@@ -2,8 +2,10 @@ package app.naviamp.app
 
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.cache.DownloadBlockReason
 import app.naviamp.domain.cache.DownloadJob
 import app.naviamp.domain.cache.DownloadJobUpdate
+import app.naviamp.domain.cache.PersistedDownloadJob
 import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedCollectionPolicy
 import app.naviamp.domain.cache.KeepDownloadedReconciliationPlan
@@ -15,9 +17,24 @@ import kotlin.test.assertTrue
 
 class NaviampDownloadJobControllerTest {
     @Test
+    fun sourceScopedJobIdsAndRestoredSequenceDoNotCollide() {
+        var jobs = emptyList<DownloadJob>()
+        val controller = NaviampDownloadJobController({ jobs }, { jobs = it })
+        val first = assertNotNull(controller.create("First", listOf(track("one")), false, sourceId = "a"))
+        val second = assertNotNull(controller.create("Second", listOf(track("two")), false, sourceId = "b"))
+        assertTrue(first.id != second.id)
+
+        var restartedJobs = emptyList<DownloadJob>()
+        val restarted = NaviampDownloadJobController({ restartedJobs }, { restartedJobs = it })
+        restarted.restore(PersistedDownloadJob("a", first, "original", false, true, true))
+        val next = assertNotNull(restarted.create("Next", listOf(track("three")), false, sourceId = "a"))
+        assertTrue(first.id != next.id)
+    }
+
+    @Test
     fun preflightRequiresConnectionAndHonorsMobileDataSetting() {
         assertEquals(
-            "Connect to Navidrome before downloading.",
+            DownloadBlockReason.MissingConnection,
             naviampDownloadPreflightStatus(
                 providerAvailable = false,
                 sourceId = null,
@@ -26,7 +43,7 @@ class NaviampDownloadJobControllerTest {
             ),
         )
         assertEquals(
-            "Downloads over mobile data are disabled.",
+            DownloadBlockReason.MobileDataDisabled,
             naviampDownloadPreflightStatus(
                 providerAvailable = true,
                 sourceId = "source",
@@ -78,8 +95,8 @@ class NaviampDownloadJobControllerTest {
         assertEquals(
             NaviampKeepDownloadedReconciliationApplication(
                 tracksToDownload = emptyList(),
-                downloadLabel = null,
-                status = "Road trip is up to date.",
+                keepingCollection = null,
+                upToDateCollection = "Road trip",
                 refreshDownloads = true,
             ),
             keepDownloadedReconciliationApplication(
@@ -92,7 +109,7 @@ class NaviampDownloadJobControllerTest {
             ),
         )
         assertEquals(
-            "Keeping Road trip downloaded",
+            "Road trip",
             keepDownloadedReconciliationApplication(
                 policy,
                 KeepDownloadedReconciliationPlan(
@@ -100,7 +117,7 @@ class NaviampDownloadJobControllerTest {
                     tracksToDownload = listOf(track("one")),
                     trackIdsToRemove = emptySet(),
                 ),
-            ).downloadLabel,
+            ).keepingCollection,
         )
     }
 

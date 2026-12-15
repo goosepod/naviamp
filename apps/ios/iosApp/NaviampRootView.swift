@@ -2,16 +2,13 @@ import NaviampShared
 import SwiftUI
 
 struct NaviampRootView: UIViewControllerRepresentable {
-    let application: NaviampIosApplication
-
+    @MainActor
     final class Coordinator {
-        let application: NaviampIosApplication
-
-        init(application: NaviampIosApplication) { self.application = application }
+        let application = NaviampApplicationDelegate.runtime.application()
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(application: application)
+        Coordinator()
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
@@ -19,4 +16,8 @@ struct NaviampRootView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: Coordinator) {
+        coordinator.application.releaseViewController(controller: uiViewController)
+    }
 }

@@ -90,8 +90,11 @@ open class CoreBassPlaybackEngine(
     BassPlaybackEngine,
     RestartOnSeekPlaybackEngine,
     DownloadFallbackAwarePlaybackEngine,
+    StreamByteSamplingPlaybackEngine,
     AudioOutputDevicePlaybackEngine,
-    PlaybackEngineDiagnostics {
+    OutputFadePlaybackEngine,
+    PlaybackEngineDiagnostics,
+    PreviewPlaybackEngine {
     private val backend: BassAudioBackend? = backendResult.getOrNull()
     private val loadError: Throwable? = backendResult.exceptionOrNull()
     private val startPolicy: BassPlaybackStartPolicy = BassPlaybackStartPolicy.CoreEngine
@@ -106,6 +109,7 @@ open class CoreBassPlaybackEngine(
 
     override val supportsGapless: Boolean = featureSupport.supportsGapless
     override val supportsCrossfade: Boolean = featureSupport.supportsCrossfade
+    override val supportsStereoDownmix: Boolean = backend?.supportsMixer == true
     override val supportsReplayGain: Boolean = true
     override val supportsEqualizer: Boolean = backend != null
 
@@ -157,7 +161,27 @@ open class CoreBassPlaybackEngine(
     private var equalizerSettings: EqualizerSettings = EqualizerSettings()
     private var selectedOutputDeviceId: String? = null
     private var transientOutputVolumeFactor: Float = 1f
+    private var outputFadeFactor: Float = 1f
+    private var playbackMuted = false
     private var verifyNetworkCertificates: Boolean = true
+    private var previewVolumePercent: Int = 100
+    private val preview = BassPreviewPlayback(runtime) { verify ->
+        check(!released)
+        val bass = checkNotNull(backend)
+        ensureInitialized(bass)
+        bass.setVerifyNet(verify).getOrThrow()
+        bass
+    }
+    protected val previewActive: Boolean get() = preview.active
+
+    override open fun playPreview(scope: CoroutineScope, request: PlaybackRequest, verifyNetworkCertificates: Boolean,
+        volumePercent: Int, onStateChanged: (PlaybackState) -> Unit) {
+        previewVolumePercent = volumePercent.coerceIn(0, 100)
+        preview.play(scope, request, verifyNetworkCertificates, volumePercent, onStateChanged)
+    }
+    override open fun pausePreview() = preview.pause()
+    override open fun resumePreview() = preview.resume()
+    override open fun stopPreview() = preview.stop()
     private var currentVisualizerFrame: PlaybackVisualizerFrame? = null
     private var downloadFallbackListener: (() -> Unit)? = null
 
@@ -172,6 +196,7 @@ open class CoreBassPlaybackEngine(
         onProgressChanged: (PlaybackProgress) -> Unit,
         onMetadataChanged: (PlaybackStreamMetadata) -> Unit,
     ) {
+        stopPreview()
         lastRequestDiagnosticUrl = request.url.sanitizedPlaybackDiagnosticUrl()
         currentScope = scope
         execution.attach(request, onStateChanged, onProgressChanged, onMetadataChanged)
@@ -224,7 +249,7 @@ open class CoreBassPlaybackEngine(
                             bass = bass,
                             request = activeRequest,
                             plan = creationPlan,
-                        ).getOrThrow()
+                        ).getOrElse { throw activeRequest.randomAccess?.failure ?: it }
                         if (!execution.isCurrent(currentPlaybackId)) {
                             freeCreatedPlayback(bass, createdPlayback)
                             createdPlayback = null
@@ -234,7 +259,7 @@ open class CoreBassPlaybackEngine(
                         stream = playbackHandle
                         currentSourceStream = createdPlayback.sourceHandle
                         currentReplayGainAdjustment = createdPlayback.replayGainAdjustment
-                        val endState = attachEndSync(bass, createdPlayback.sourceHandle, currentPlaybackId, onStateChanged, activeRequest.isLive)
+                        val endState = attachEndSync(bass, createdPlayback.sourceHandle, currentPlaybackId, onStateChanged, activeRequest.isLive, activeRequest.randomAccess)
                         createdPlayback = null
                         applyOutputVolume(bass)
                         applyEqualizer(bass)
@@ -262,12 +287,19 @@ open class CoreBassPlaybackEngine(
                         onStateChanged(PlaybackState.Playing)
 
                         var pollingState = BassPlaybackPollingState()
+                        var startupRecovery = BassOutputStartupRecoveryState()
                         while (execution.isCurrent(currentPlaybackId)) {
+                            activeRequest.randomAccess?.failure?.let { throw it }
                             val snapshot = bass.bassPlaybackSnapshot(
                                 playbackHandle = playbackHandle,
                                 sourceHandle = currentSourceStream,
                             )
-                            if (interruptedPlaybackId == currentPlaybackId) break
+                            if (!execution.isCurrent(currentPlaybackId) || interruptedPlaybackId == currentPlaybackId) break
+                            val recovery = planBassOutputStartupRecovery(startupRecovery, snapshot, runtime.nowEpochMillis())
+                            startupRecovery = recovery.state
+                            if (recovery.reinitializeOutput) {
+                                bass.reinitializeOutput(BassStreamHandle(playbackHandle)).getOrThrow()
+                            }
                             val update = planBassPlaybackPollingUpdate(
                                 snapshot = snapshot,
                                 previous = pollingState,
@@ -293,7 +325,10 @@ open class CoreBassPlaybackEngine(
                         }
                         break
                     } catch (exception: Throwable) {
-                        lastFailureReason = bassPlaybackFailureReason(bass.lastErrorCode)
+                        // A rejected/failed provider read can leave BASS's decoder-format error
+                        // behind. Preserve the transport failure instead of requesting a transcode.
+                        lastFailureReason = if (activeRequest.randomAccess?.failure != null) null
+                            else bassPlaybackFailureReason(bass.lastErrorCode)
                         createdPlayback?.let { freeCreatedPlayback(bass, it) }
                         createdPlayback = null
                         if (
@@ -352,6 +387,7 @@ open class CoreBassPlaybackEngine(
     }
 
     override open fun resume() {
+        stopPreview()
         val handle = stream
         val bass = backend ?: return
         if (handle != 0) {
@@ -363,6 +399,15 @@ open class CoreBassPlaybackEngine(
                     restartCurrentPlaybackAfterResumeFailure(bass)
                 }
         }
+    }
+
+    override fun currentStreamByteSample(): PlaybackStreamByteSample? {
+        val bass = backend ?: return null
+        val handle = playbackSourceHandle(stream, currentSourceStream).takeIf { it != 0 } ?: return null
+        val source = BassStreamHandle(handle)
+        val bytes = bass.filePosition(source, BassFilePosition.Current) ?: return null
+        val seconds = bass.positionSeconds(source)?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        return PlaybackStreamByteSample(bytes, seconds)
     }
 
     override fun seek(positionSeconds: Double) {
@@ -384,6 +429,8 @@ open class CoreBassPlaybackEngine(
 
     override fun setVolume(percent: Int) {
         volumePercent = percent.coerceIn(0, 100)
+        previewVolumePercent = volumePercent
+        preview.setVolume(playbackUserVolumeFactor(previewVolumePercent, transientOutputVolumeFactor))
         val handle = stream
         val bass = backend ?: return
         if (handle != 0) {
@@ -392,6 +439,7 @@ open class CoreBassPlaybackEngine(
     }
 
     override open fun stop() {
+        stopPreview()
         freePreparedStream()
         stopActiveStream()
         execution.publishProgress(PlaybackProgress.Unknown)
@@ -479,9 +527,10 @@ open class CoreBassPlaybackEngine(
                         replayGainFactor = plan.replayGainFactor,
                         stereoDownmixEnabled = stereoDownmixEnabled,
                         playbackDecode = true,
+                        randomAccess = request.randomAccess,
                     ).getOrThrow()
                     crossfadeActive = prepared.crossfadeActive
-                    attachEndSync(bass, prepared.sourceHandle, execution.currentPlaybackId, isLive = request.isLive)
+                    attachEndSync(bass, prepared.sourceHandle, execution.currentPlaybackId, isLive = request.isLive, randomAccess = request.randomAccess)
                     preparedBassPlaybackSucceeded(
                         preparedHandle = prepared.sourceHandle,
                         request = request,
@@ -700,7 +749,7 @@ open class CoreBassPlaybackEngine(
         currentReplayGainAdjustment = update.replayGainAdjustment
         applyEqualizer(bass)
         crossfadeActive = false
-        val endState = attachEndSync(bass, queuedSource, currentPlaybackId, onStateChanged, request.isLive)
+        val endState = attachEndSync(bass, queuedSource, currentPlaybackId, onStateChanged, request.isLive, request.randomAccess)
         applyPreparedReset(update.preparedReset)
         onProgressChanged(PlaybackProgress.Unknown)
         onStateChanged(PlaybackState.Playing)
@@ -779,6 +828,7 @@ open class CoreBassPlaybackEngine(
             replayGainFactor = plan.replayGainFactor,
             stereoDownmixEnabled = stereoDownmixEnabled,
             playbackDecode = plan.useMixer,
+            randomAccess = request.randomAccess,
         ).map { playback -> bassPlaybackActivated(playback, plan.replayGainAdjustment) }
     }
 
@@ -788,6 +838,7 @@ open class CoreBassPlaybackEngine(
         currentPlaybackId: Int,
         stateCallback: ((PlaybackState) -> Unit)? = null,
         isLive: Boolean = false,
+        randomAccess: PlaybackRandomAccessSource? = null,
     ): () -> PlaybackState {
         val handle = BassStreamHandle(source)
         // Capture before a truncated download can change the native end estimate. Byte counts,
@@ -796,7 +847,7 @@ open class CoreBassPlaybackEngine(
         val audioEnd = bass.filePosition(handle, BassFilePosition.End)
         var failure: PlaybackState.Error? = null
         val endState = {
-            failure ?: bassStreamEndState(
+            failure ?: randomAccess?.failure?.let { PlaybackState.Error(it.message ?: "BASS playback failed.") } ?: bassStreamEndState(
                 isLive = isLive,
                 fileSizeBytes = fileSize,
                 audioEndBytes = audioEnd,
@@ -848,10 +899,31 @@ open class CoreBassPlaybackEngine(
     }
 
     private fun outputVolumeFactor(): Float =
-        playbackUserVolumeFactor(volumePercent, transientOutputVolumeFactor)
+        playbackUserVolumeFactor(volumePercent, transientOutputVolumeFactor) * outputFadeFactor
+
+    override fun setOutputFadeFactor(factor: Float) {
+        val normalized = factor.coerceIn(0f, 1f)
+        if (normalized == outputFadeFactor) return
+        outputFadeFactor = normalized
+        val bass = backend ?: return
+        val handle = stream.takeIf { it != 0 } ?: return
+        if (playbackMuted) return
+        // Only the output stream changes: rewriting a mixer source would cancel a crossfade slide.
+        val separateSource = currentSourceStream != 0 && currentSourceStream != handle
+        val plan = playbackVolumeApplicationPlan(
+            userVolumeFactor = outputVolumeFactor(),
+            replayGainFactor = currentReplayGainAdjustment.volumeFactor,
+            hasSeparateSourceStream = separateSource,
+        )
+        bass.setVolume(
+            BassStreamHandle(handle),
+            if (separateSource) plan.outputVolumeFactor else plan.directVolumeFactor,
+        ).onFailure { lastError = it.message }
+    }
 
     protected fun setTransientOutputVolumeFactor(factor: Float) {
         transientOutputVolumeFactor = factor.coerceIn(0f, 1f)
+        preview.setVolume(playbackUserVolumeFactor(previewVolumePercent, transientOutputVolumeFactor))
         backend?.let(::applyOutputVolume)
     }
 
@@ -878,6 +950,7 @@ open class CoreBassPlaybackEngine(
             .onFailure { lastError = it.message }
 
     private fun setPlaybackMuted(bass: BassAudioBackend, muted: Boolean) {
+        playbackMuted = muted
         bass.setBassPlaybackMuted(
             outputStream = stream,
             sourceStream = currentSourceStream,
@@ -893,10 +966,19 @@ open class CoreBassPlaybackEngine(
         currentPlaybackId: Int,
         positionSeconds: Double,
     ): Boolean {
-        repeat(DefaultStartSeekRetryCount) {
+        // A server that ignores byte ranges only lets BASS seek once the download reaches the
+        // target, so keep retrying while the download advances instead of using a fixed window.
+        var wait = BassStartSeekWait()
+        while (wait.shouldKeepWaiting) {
             if (stream != playbackHandle || !execution.isCurrent(currentPlaybackId)) return false
             delay(DefaultStartSeekRetryDelayMillis)
             if (seekCurrentSource(bass, positionSeconds).isSuccess) return true
+            val source = BassStreamHandle(currentSourceStream.takeIf { it != 0 } ?: playbackHandle)
+            wait = wait.afterFailedAttempt(
+                elapsedMillis = DefaultStartSeekRetryDelayMillis,
+                downloadedBytes = bass.filePosition(source, BassFilePosition.Download),
+                fileSizeBytes = bass.filePosition(source, BassFilePosition.Size),
+            )
         }
         return false
     }
@@ -1020,5 +1102,4 @@ private fun Int?.sampleRateDiagnosticLabel(fallback: String): String {
 private fun EqualizerSettings.bandsForBackend(): List<Float> =
     if (enabled) bandsDb else emptyList()
 
-private const val DefaultStartSeekRetryCount = 80
 private const val DefaultStartSeekRetryDelayMillis = 100L

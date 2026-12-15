@@ -21,12 +21,28 @@ import app.naviamp.domain.popular.SessionArtistPopularTracksRepository
 import app.naviamp.domain.popular.SimilarArtistCandidate
 import app.naviamp.domain.popular.SimilarArtistsClient
 import app.naviamp.domain.popular.SimilarArtistsService
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class NaviampCoreStandardMixControllerTest {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun sourceChangeDiscardsAnOldAccountsPendingSuggestions() = runTest {
+        val result = kotlinx.coroutines.CompletableDeferred<List<Genre>>()
+        val fixture = fixture(genreService = GenreMixBuilderService { result.await() })
+        val loading = launch { fixture.controller.initializeGenre() }
+        runCurrent()
+        fixture.controller.resetForSourceChange()
+        result.complete(listOf(Genre("Old account genre")))
+        loading.join()
+        assertEquals(emptyList(), fixture.store.state.value.shell.genreMixBuilder.suggestedGenres)
+        assertEquals(emptyList(), fixture.store.state.value.shell.genreMixBuilder.selectedGenres)
+    }
+
     @Test
     fun genreSongsBrowseAndPlayThroughCoreAndResetWithSelection() = runTest {
         val base = FakeCoreMediaProvider()
@@ -169,7 +185,7 @@ class NaviampCoreStandardMixControllerTest {
         assertEquals(listOf("Music", "Rock", "Dream Pop", "Shoegaze"), ui.treeRows.map { it.title })
         assertEquals(listOf(0, 1, 2, 2), ui.treeRows.map { it.depth })
         assertEquals(4, ui.treeRows[1].selectableGenreCount)
-        assertEquals("345 tracks · 12 albums", ui.treeRows[2].subtitle)
+        assertEquals(345 to 12, ui.treeRows[2].trackCount to ui.treeRows[2].albumCount)
 
         fixture.controller.execute(
             NaviampCoreCommand.MixBuilder.Genre(
@@ -213,6 +229,31 @@ class NaviampCoreStandardMixControllerTest {
     }
 
     @Test
+    fun offlineBuildersSayTheyNeedTheServerWithoutAskingIt() = runTest {
+        var genreCalls = 0
+        val fixture = fixture(genreService = GenreMixBuilderService { genreCalls++; listOf(Genre("Rock")) })
+        fixture.store.updateShell { shell ->
+            shell.copy(connectionSettings = shell.connectionSettings.copy(
+                connection = shell.connectionSettings.connection.copy(offline = true)))
+        }
+
+        fixture.controller.initializeArtist()
+        fixture.controller.initializeAlbum()
+        fixture.controller.initializeGenre()
+        fixture.controller.execute(NaviampCoreCommand.MixBuilder.Artist(NaviampCoreCommand.ArtistAction.Search))
+        fixture.controller.execute(NaviampCoreCommand.MixBuilder.Genre(NaviampCoreCommand.GenreAction.Search))
+
+        val shell = fixture.store.state.value.shell
+        val offline = app.naviamp.ui.NaviampMixStatus.ServerRequiredOffline
+        assertEquals(offline, shell.artistMixBuilder.status)
+        assertEquals(offline, shell.albumMixBuilder.status)
+        assertEquals(offline, shell.genreMixBuilder.status)
+        assertEquals(emptyList(), shell.artistMixBuilder.suggestedArtists)
+        assertEquals(emptyList(), shell.albumMixBuilder.suggestedAlbums)
+        assertEquals(0, genreCalls)
+    }
+
+    @Test
     fun emptyBuilderPlaybackProducesCommonValidationStatus() = runTest {
         val fixture = fixture()
 
@@ -220,9 +261,9 @@ class NaviampCoreStandardMixControllerTest {
         fixture.controller.execute(NaviampCoreCommand.MixBuilder.Album(NaviampCoreCommand.AlbumAction.Play))
         fixture.controller.execute(NaviampCoreCommand.MixBuilder.Genre(NaviampCoreCommand.GenreAction.Play))
 
-        assertEquals("Select artists with matched songs first.", fixture.store.state.value.shell.artistMixBuilder.status)
-        assertEquals("Select albums with matched songs first.", fixture.store.state.value.shell.albumMixBuilder.status)
-        assertEquals("Select at least one genre first.", fixture.store.state.value.shell.genreMixBuilder.status)
+        assertEquals(app.naviamp.ui.NaviampMixStatus.ArtistSeedsRequired, fixture.store.state.value.shell.artistMixBuilder.status)
+        assertEquals(app.naviamp.ui.NaviampMixStatus.AlbumSeedsRequired, fixture.store.state.value.shell.albumMixBuilder.status)
+        assertEquals(app.naviamp.ui.NaviampMixStatus.GenreRequired, fixture.store.state.value.shell.genreMixBuilder.status)
     }
 
     private fun fixture(

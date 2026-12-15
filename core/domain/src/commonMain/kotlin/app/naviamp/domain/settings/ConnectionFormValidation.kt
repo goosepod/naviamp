@@ -15,8 +15,8 @@ fun connectionFormError(
         authenticationMode == SubsonicAuthApiKey && serverUrl.isBlank() -> "connection_server_url_required"
         authenticationMode == SubsonicAuthApiKey && apiKey.isBlank() && !hasSavedConnectionForLogin -> "connection_api_key_required"
         authenticationMode == SubsonicAuthApiKey -> null
-        serverUrl.isBlank() || username.isBlank() -> "Enter a server URL and username."
-        password.isBlank() && !hasSavedConnectionForLogin -> "Enter a password for first-time setup."
+        serverUrl.isBlank() || username.isBlank() -> "connection_server_url_username_required"
+        password.isBlank() && !hasSavedConnectionForLogin -> "connection_password_first_time_required"
         else -> null
     }
 
@@ -24,8 +24,16 @@ fun connectionFormError(
     form: ConnectionFormState,
     hasSavedConnectionForLogin: Boolean,
 ): String? {
+    val companion = form.aurralCompanion?.normalized()
+    if (companion?.enabled == true && (companion.username.isBlank() ||
+        !(companion.baseUrl.startsWith("https://") || companion.baseUrl.startsWith("http://")) ||
+        companion.baseUrl.substringAfter("://").substringBefore('/').let { it.isBlank() || '@' in it }))
+        return "connection_aurral_companion_invalid"
     val provider = providerDescriptor(form.providerId)
-    if (!provider.selectable) return "${provider.displayName} support is not available yet."
+    if (!provider.selectable) return "connection_provider_unavailable"
+    if (provider.id == app.naviamp.domain.provider.ProviderIdAurral && form.authenticationMode == SubsonicAuthApiKey) {
+        return "connection_api_key_unsupported"
+    }
     return connectionFormError(
         serverUrl = form.serverUrl,
         username = form.username,

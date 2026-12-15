@@ -1,5 +1,7 @@
 package app.naviamp.domain.playback
 
+import app.naviamp.domain.provider.isDiscoveryPreview
+
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
@@ -25,6 +27,65 @@ data class PlaybackAudioSourcePlan(
         get() = localAudio?.quality ?: target.providerStreamRequest.quality
 }
 
+/**
+ * Mark a stream the provider predicts the server will answer with the original file. The request
+ * keeps its format and bit rate. Any start position moves to the engine, because the server only
+ * applies an offset to a transcoded stream. Local audio is unaffected.
+ */
+fun PlaybackAudioSourcePlan.withExpectedOriginalFile(expected: Boolean): PlaybackAudioSourcePlan {
+    val request = target.providerStreamRequest
+    if (!expected || localAudio != null || request.quality == StreamQuality.Original) return this
+    return copy(target = target.copy(
+        engineStartPositionSeconds = request.startPositionSeconds ?: target.engineStartPositionSeconds,
+        providerStreamRequest = request.copy(startPositionSeconds = null, expectsOriginalFile = true),
+    ))
+}
+
+/**
+ * The length to compare with the track's original file size, or null when what plays cannot be an
+ * unconfirmed original: a local copy saved for a transcode request (its file size), or a stream the
+ * provider expected to be the original ([streamLengthBytes], from the range probe).
+ */
+fun PlaybackAudioSourcePlan.originalFileCandidateLength(streamLengthBytes: Long?): Long? {
+    localAudio?.let { local ->
+        return local.sizeBytes?.takeIf { !local.isOriginalFile && local.quality is StreamQuality.Transcoded }
+    }
+    return streamLengthBytes?.takeIf { target.providerStreamRequest.expectsOriginalFile }
+}
+
+/**
+ * The quality to show for what is actually playing. When the server confirmed it sent the original
+ * file, for this stream or for a local copy, the original plays whatever format was requested, so
+ * the file's own codec and bit rate apply instead of the requested transcode. Pass
+ * [originalFileConfirmed] only when [originalFileCandidateLength] matched the original file size.
+ */
+fun PlaybackAudioSourcePlan.playingQuality(originalFileConfirmed: Boolean): StreamQuality {
+    localAudio?.let {
+        if (originalFileConfirmed && it.quality is StreamQuality.Transcoded) return StreamQuality.Original
+        return it.playingQuality ?: target.providerStreamRequest.quality
+    }
+    return if (originalFileConfirmed && target.providerStreamRequest.expectsOriginalFile) {
+        StreamQuality.Original
+    } else {
+        effectiveQuality
+    }
+}
+
+/**
+ * Undo [withExpectedOriginalFile] when the response was not the original file, for example because
+ * a server-side player bit-rate cap made the server transcode. The server applies the start
+ * position again when it supports stream offsets.
+ */
+fun PlaybackAudioSourcePlan.withServerTranscoding(offsetSupported: Boolean): PlaybackAudioSourcePlan {
+    val request = target.providerStreamRequest
+    if (!request.expectsOriginalFile) return this
+    val offset = target.engineStartPositionSeconds?.takeIf { offsetSupported }
+    return copy(target = target.copy(
+        engineStartPositionSeconds = if (offset != null) null else target.engineStartPositionSeconds,
+        providerStreamRequest = request.copy(startPositionSeconds = offset, expectsOriginalFile = false),
+    ))
+}
+
 /** Fall back to engine seeking when the server cannot start an audio stream at an offset. */
 fun PlaybackAudioSourcePlan.withAudioStreamOffsetSupport(supported: Boolean): PlaybackAudioSourcePlan {
     val offset = target.providerStreamRequest.startPositionSeconds ?: return this
@@ -40,7 +101,13 @@ data class PlaybackLocalAudio(
     val uri: String,
     val sizeBytes: Long? = null,
     val quality: StreamQuality? = null,
-)
+    /** The server confirmed this copy is the original file, whatever [quality] was requested. */
+    val isOriginalFile: Boolean = false,
+) {
+    /** The quality to show while this copy plays. */
+    val playingQuality: StreamQuality?
+        get() = if (isOriginalFile) StreamQuality.Original else quality
+}
 
 interface PlaybackAudioAssetRepository {
     suspend fun downloadedAudio(
@@ -108,6 +175,9 @@ fun emptyPlaybackAudioAssetRepository(): PlaybackAudioAssetRepository =
         ): PlaybackLocalAudio? = null
     }
 
+/** A local-only intent must never silently become a provider stream. */
+class DownloadedAudioUnavailableException : Exception()
+
 suspend fun resolvePlaybackAudioSource(
     sourceId: String?,
     track: Track,
@@ -117,11 +187,13 @@ suspend fun resolvePlaybackAudioSource(
     downloadedTrackPlayback: DownloadedTrackPlayback = DownloadedTrackPlayback.PreferDownloaded,
     allowMismatchedCachedAudio: Boolean = true,
     startPositionSeconds: Double? = null,
+    downloadedOnly: Boolean = false,
 ): PlaybackAudioSourcePlan =
     resolvePlaybackAudioSource(
         sourceId = sourceId,
         track = track,
         quality = quality,
+        downloadedOnly = downloadedOnly,
         audioCachingEnabled = audioCachingEnabled,
         startPositionSeconds = startPositionSeconds,
         downloadedTrackPlayback = downloadedTrackPlayback,
@@ -142,9 +214,12 @@ suspend fun resolvePlaybackAudioSource(
     downloadedAudio: suspend (sourceId: String, trackId: TrackId, quality: StreamQuality) -> PlaybackLocalAudio?,
     cachedAudio: suspend (sourceId: String, trackId: TrackId, quality: StreamQuality) -> PlaybackLocalAudio?,
     cachedAudioForTrack: suspend (sourceId: String, trackId: TrackId) -> PlaybackLocalAudio? = { _, _ -> null },
+    downloadedOnly: Boolean = false,
 ): PlaybackAudioSourcePlan {
+    if (track.id.isDiscoveryPreview() && !downloadedOnly) return providerPlaybackAudioSourcePlan(track, quality, startPositionSeconds)
     val downloaded = sourceId?.let { id -> downloadedAudio(id, track.id, quality) }
-    if (downloaded != null && downloadedTrackPlayback == DownloadedTrackPlayback.PreferDownloaded) {
+    if (downloadedOnly && downloaded == null) throw DownloadedAudioUnavailableException()
+    if (downloaded != null && (downloadedOnly || downloadedTrackPlayback == DownloadedTrackPlayback.PreferDownloaded)) {
         return playbackAudioSourcePlan(
             track = track,
             quality = quality,

@@ -99,7 +99,7 @@ internal fun NaviampConnectTargetSnapshot.toRemoteNowPlayingUi(
         upNext = if (queue.currentIndex < 0) emptyList() else {
             ((queue.currentIndex + 1)..queue.occurrences.lastIndex).map(::item)
         },
-        relatedEmptyLabel = "Related tracks stay on the TV queue.",
+        relatedEmptyLabel = app.naviamp.ui.NaviampLabel.Resolved("Related tracks stay on the TV queue."),
     )
 }
 

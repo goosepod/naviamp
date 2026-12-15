@@ -19,6 +19,7 @@ fun SavedTrack.migratedProviderIdentities(transform: (String) -> String): SavedT
     artistId = artistId?.let(transform),
     albumId = albumId?.let(transform),
     coverArtId = coverArtId?.let(transform),
+    discCoverArtId = discCoverArtId?.let(transform),
     artistCredits = artistCredits.map { credit ->
         SavedArtistCredit(id = credit.id?.let(transform), name = credit.name)
     },
@@ -66,6 +67,7 @@ fun RecentRadioStream.migratedProviderIdentities(
         track = track?.migratedProviderIdentities(transform),
         coverArtIds = coverArtIds.map(transform),
         sessionTracks = sessionTracks.map { it.migratedProviderIdentities(transform) },
+        stationSeedIds = if (kind == RecentRadioKind.Genre) stationSeedIds else stationSeedIds.map(transform),
     )
 }
 

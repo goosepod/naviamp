@@ -6,10 +6,13 @@ selects the shared Standard or Television surface at runtime. Both launcher entr
 and optional leanback/touchscreen declarations live in the same manifest.
 
 The former “Naviamp TV” setup/restoration text was product copy inside that shared app, not a
-separate application. Both maintained translations now call it Naviamp. Debug builds still use
+separate application. The shared translated setup copy calls it Naviamp. Debug builds still use
 `app.naviamp.android.v2test` and “Naviamp v2 Test” so they can coexist with the installed release;
 that distinction applies equally to phone and TV. Benchmark/profileable variants are development
 tools, not device-specific distributions.
+
+For the accepted v2.10.0 scope and the distinction between package readiness, deferred device
+testing and store review, see the [distribution handoff](releases/v2.10.0-readiness.md).
 
 ## Build and distribute
 
@@ -35,6 +38,23 @@ release signing environment before invoking it. `stageReleaseApk` remains a comp
 requires the existing signing environment, builds both formats in one Android job, and attaches
 both artifacts to the draft release. Local outputs without configured release signing are not
 publishable signed releases. No Play upload or publication is performed by this change.
+
+## F-Droid repository on GitHub Pages
+
+Publishing a stable GitHub release triggers **Publish F-Droid repository**. Each run verifies the
+latest three stable APKs, signs the F-Droid index, and publishes a complete snapshot to the
+dedicated [distribution repository](https://github.com/goosepod/naviamp-fdroid). Each publication
+replaces its generated `gh-pages` branch and verifies the public signed index. Keep Pages disabled
+on the application repository to preserve the existing product website at `/naviamp/`. To seed the
+repository or recover from a failed deployment, run the same workflow manually on `main`.
+The [repository page](https://goosepod.com/naviamp-fdroid/fdroid/repo/) provides the add link and QR code.
+
+The `github-pages` environment allows `main` and release tags matching `v*`. It supplies
+`FDROID_KEYSTORE` (base64 PKCS#12 with alias `repo`) and `FDROID_PASSWORD`.
+`FDROID_DEPLOY_KEY` grants write access to the dedicated distribution repository.
+Restore the signing credentials from the private repository-key backup to preserve existing subscriptions. The repository certificate
+fingerprint is `4E3F4070EEE242DCD772EB6B3EF7A8EB68B32AFE80579CBDF9C7C682F1C7D4C6`.
+The APK certificate is pinned separately in the F-Droid app metadata.
 
 ## Android Gradle Plugin 9 evaluation
 

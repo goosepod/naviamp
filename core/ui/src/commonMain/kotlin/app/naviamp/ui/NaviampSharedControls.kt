@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -101,13 +102,14 @@ internal fun NaviampCompactSearchField(
                     innerTextField()
                 }
                 if (showClear) {
+                    val clearSearchLabel = stringResource(Res.string.misc2_clear_search)
                     Icon(
                         imageVector = NaviampIcons.Close,
                         contentDescription = null,
                         tint = colors.secondaryText,
                         modifier = Modifier
                             .size(18.dp)
-                            .semantics { contentDescription = "Clear search" }
+                            .semantics { contentDescription = clearSearchLabel }
                             .clickable(onClick = onClear),
                     )
                 }
@@ -133,6 +135,7 @@ internal fun NaviampTextField(
 ) {
     val displayValue = if (forceFloatingLabel && value.isEmpty()) FloatingLabelSentinel else value
     OutlinedTextField(
+        colors = naviampOutlinedTextFieldColors(colors),
         value = displayValue,
         onValueChange = { nextValue ->
             onValueChange(nextValue.replace(FloatingLabelSentinel, ""))
@@ -254,7 +257,7 @@ fun SharedTransportControls(
 ) {
     val transportSize = if (compact) 38.dp else 46.dp
     val sideSize = if (compact) 32.dp else 36.dp
-    Row(
+    NaviampPlaybackDirection { Row(
         horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth(),
@@ -265,7 +268,7 @@ fun SharedTransportControls(
             colors = colors,
             onClick = onShuffle ?: {},
             enabled = onShuffle != null,
-            selected = shuffleEnabled,
+            toggled = shuffleEnabled,
             size = sideSize,
         )
         TransportIconButton(
@@ -308,10 +311,11 @@ fun SharedTransportControls(
             colors = colors,
             onClick = onRepeat ?: {},
             enabled = onRepeat != null,
-            selected = repeatEnabled,
+            toggled = repeatEnabled,
+            inactive = !repeatEnabled,
             size = sideSize,
         )
-    }
+    } }
 }
 
 @Composable
@@ -321,20 +325,25 @@ private fun TransportIconButton(
     colors: NaviampColors,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    selected: Boolean = false,
+    /** The on/off state of a toggle such as shuffle, reported to accessibility services; null for plain buttons. */
+    toggled: Boolean? = null,
+    inactive: Boolean = false,
     size: Dp = 46.dp,
 ) {
+    val selected = toggled == true
     NaviampTooltip(contentDescription, colors) {
         IconButton(
             onClick = onClick,
             enabled = enabled,
             modifier = Modifier
                 .size(size)
+                .then(if (toggled != null) Modifier.semantics { this.selected = toggled } else Modifier)
                 .clip(RoundedCornerShape(size / 2))
                 .background(
                     when {
                         !enabled -> colors.controlSurface.copy(alpha = 0.55f)
                         selected -> colors.primaryText
+                        inactive -> colors.controlSurface
                         else -> colors.accent
                     },
                 ),
@@ -344,6 +353,7 @@ private fun TransportIconButton(
                 contentDescription = contentDescription,
                 tint = when {
                     !enabled -> colors.mutedText
+                    inactive -> naviampTransportIconTint(colors, enabled = true, inactive = true)
                     selected -> colors.background
                     else -> colors.onAccent
                 },
@@ -430,17 +440,19 @@ fun SharedBottomNavigationBar(
                 .padding(vertical = 2.dp),
         ) {
             bottomRoutes.forEach { route ->
-                NaviampTooltip(route.label, colors) {
-                    IconButton(onClick = { onRouteSelected(route) }, modifier = Modifier.size(42.dp)) {
+                val routeLabel = stringResource(route.label)
+                NaviampTooltip(routeLabel, colors) {
+                    IconButton(onClick = { onRouteSelected(route) }, modifier = Modifier.size(42.dp).semantics { selected = !queueSelected && route == selectedRoute }) {
                         Icon(
                             route.icon,
-                            contentDescription = route.label,
+                            contentDescription = routeLabel,
                             tint = if (!queueSelected && route == selectedRoute) colors.primaryText else colors.mutedText,
                             modifier = Modifier.size(21.dp),
                         )
                     }
                 }
             }
+            NaviampWindowFullscreenButton(colors)
             if (onQueueSelected != null) {
                 val label = stringResource(Res.string.player_queue)
                 NaviampTooltip(label, colors) {
@@ -471,19 +483,33 @@ fun NaviampDropdownMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset.Zero,
+    containerColor: Color = MenuBackground,
+    properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalNaviampOwnedPopupWindows.current) {
+        NaviampWindowDropdownMenu(expanded, onDismissRequest, modifier.widthIn(min = 220.dp),
+            offset, containerColor, RoundedCornerShape(4.dp), 8.dp, properties, content)
+        return
+    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         offset = offset,
         shape = RoundedCornerShape(4.dp),
-        containerColor = MenuBackground,
+        containerColor = containerColor,
+        properties = properties,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,
-        modifier = modifier.widthIn(min = 220.dp),
+        modifier = modifier.widthIn(min = 220.dp).naviampMouseBack { if (properties.dismissOnBackPress) onDismissRequest() }.onPreviewKeyEvent { event ->
+            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                onDismissRequest()
+                true
+            } else false
+        },
         content = {
             NaviampPopupPresence()
+            NaviampMenuActivationEffect(onDismissRequest, properties.dismissOnBackPress)
             content()
         },
     )
@@ -531,6 +557,7 @@ data class NaviampRowMenuItem(
     val icon: ImageVector,
     val onClick: () -> Unit,
     val enabled: Boolean = true,
+    val dividerBefore: Boolean = false,
 )
 
 data class NaviampDetailAction(
@@ -596,12 +623,13 @@ fun NaviampRowOverflowMenu(
     buttonSize: androidx.compose.ui.unit.Dp = 28.dp,
     iconSize: androidx.compose.ui.unit.Dp = 17.dp,
     selected: Boolean = false,
+    contentDescription: String = stringResource(Res.string.playlist_item_more_actions),
 ) {
     if (items.isEmpty()) return
 
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        NaviampTooltip("More actions", colors) {
+        NaviampTooltip(contentDescription, colors) {
             IconButton(
                 onClick = { expanded = !expanded },
                 modifier = Modifier
@@ -611,7 +639,7 @@ fun NaviampRowOverflowMenu(
             ) {
                 Icon(
                     imageVector = NaviampTransportIcons.MoreVertical,
-                    contentDescription = "More actions",
+                    contentDescription = contentDescription,
                     tint = if (selected) colors.primaryText else colors.mutedText,
                     modifier = Modifier.size(iconSize),
                 )
@@ -622,6 +650,7 @@ fun NaviampRowOverflowMenu(
             onDismissRequest = { expanded = false },
         ) {
             items.forEach { item ->
+                if (item.dividerBefore) androidx.compose.material3.HorizontalDivider()
                 NaviampDropdownMenuItem(
                     label = item.label,
                     icon = item.icon,

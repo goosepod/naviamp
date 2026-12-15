@@ -57,7 +57,7 @@ class NaviampCoreSonicBuilderControllerTest {
         assertEquals(listOf("sonic path:start,middle,end"), fixture.played)
         assertEquals(listOf("sonic path:start,middle,end"), fixture.queued)
         assertEquals(listOf("My Path:start,middle,end"), fixture.provider.created)
-        assertEquals("Saved My Path.", fixture.store.state.value.shell.playlists.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.Saved("My Path"), fixture.store.state.value.shell.playlists.status)
     }
 
     @Test
@@ -95,7 +95,7 @@ class NaviampCoreSonicBuilderControllerTest {
         disconnected.controller.dispatch(path(NaviampCoreCommand.SonicPathAction.ChangeStartQuery("track")))
         disconnected.controller.execute(path(NaviampCoreCommand.SonicPathAction.SearchStart))
         assertEquals(
-            "Connect to Navidrome to use Sonic features.",
+            app.naviamp.ui.NaviampMixStatus.SonicDisconnected,
             disconnected.store.state.value.shell.sonicPathBuilder.status,
         )
 
@@ -103,7 +103,7 @@ class NaviampCoreSonicBuilderControllerTest {
         unsupported.controller.dispatch(mix(NaviampCoreCommand.SonicMixAction.ChangeQuery("track")))
         unsupported.controller.execute(mix(NaviampCoreCommand.SonicMixAction.Search))
         assertEquals(
-            "The connected server does not support Sonic features.",
+            app.naviamp.ui.NaviampMixStatus.SonicUnsupported,
             unsupported.store.state.value.shell.sonicMixBuilder.status,
         )
     }

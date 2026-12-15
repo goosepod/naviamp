@@ -1,6 +1,7 @@
 package app.naviamp.android.playback
 
 import app.naviamp.domain.bass.BassFilePosition
+import app.naviamp.domain.bass.BassInternetStreamPolicy
 import app.naviamp.domain.bass.BassAudioBackend
 import app.naviamp.domain.bass.BassPlaybackBufferPolicy
 import app.naviamp.domain.bass.BassPluginDiagnostic
@@ -60,6 +61,12 @@ class AndroidBassAudioBackend(
         return Result.success(Unit)
     }
 
+    override fun reinitializeOutput(stream: BassStreamHandle): Result<Unit> =
+        if (bass.reinitializeOutput(stream.value)) Result.success(Unit)
+        else Result.failure(IllegalStateException(errorMessage("BASS_Init failed")))
+
+    override fun bufferedOutputSeconds(stream: BassStreamHandle): Double? = bass.bufferedOutputSeconds(stream.value)
+
     override fun setVerifyNet(verify: Boolean): Result<Unit> =
         if (bass.setVerifyNet(verify)) {
             Result.success(Unit)
@@ -67,8 +74,8 @@ class AndroidBassAudioBackend(
             Result.failure(IllegalStateException(errorMessage("BASS_SetConfig VERIFY_NET failed")))
         }
 
-    override fun configureInternetStreams(): Result<Unit> =
-        if (bass.configureInternetStreams()) {
+    override fun configureInternetStreams(policy: BassInternetStreamPolicy): Result<Unit> =
+        if (bass.configureInternetStreams(policy)) {
             Result.success(Unit)
         } else {
             Result.failure(IllegalStateException(errorMessage("BASS internet stream config failed")))
@@ -85,6 +92,10 @@ class AndroidBassAudioBackend(
     override fun createUrlStream(url: String): Result<BassStreamHandle> =
         bass.createUrlStream(url)
             .toHandleResult("BASS_StreamCreateURL failed")
+
+    override fun createRandomAccessStream(source: app.naviamp.domain.playback.PlaybackRandomAccessSource, decode: Boolean): Result<BassStreamHandle> =
+        bass.createRandomAccessStream(app.naviamp.domain.playback.BassFileCallbacks(source), decode)
+            .toHandleResult("BASS_StreamCreateFile failed")
 
     override fun createFileDecodeStream(path: String): Result<BassStreamHandle> =
         bass.createFileDecodeStream(path)
@@ -143,6 +154,11 @@ class AndroidBassAudioBackend(
         } else {
             Result.failure(IllegalStateException(errorMessage("BASS_Mixer_ChannelRemove failed")))
         }
+
+    override fun setEndSync(stream: BassStreamHandle, callback: (BassStreamHandle) -> Unit): Result<Int> =
+        bass.setEndSync(stream.value) { callback(BassStreamHandle(it)) }
+            .takeIf { it != 0 }?.let { Result.success(it) }
+            ?: Result.failure(IllegalStateException(errorMessage("BASS_ChannelSetSync end failed")))
 
     override fun play(stream: BassStreamHandle): Result<Unit> =
         if (bass.play(stream.value)) {
@@ -203,10 +219,8 @@ class AndroidBassAudioBackend(
     override fun positionSeconds(stream: BassStreamHandle): Double? =
         bass.positionSeconds(stream.value)
 
-    override fun audiblePositionSeconds(
-        playbackStream: BassStreamHandle,
-        sourceStream: BassStreamHandle,
-    ): Double? = bass.audiblePositionSeconds(playbackStream.value, sourceStream.value)
+    override fun mixerSourcePositionSeconds(stream: BassStreamHandle): Double? =
+        bass.mixerSourcePositionSeconds(stream.value)
 
     override fun durationSeconds(stream: BassStreamHandle): Double? =
         bass.durationSeconds(stream.value)
@@ -229,14 +243,9 @@ class AndroidBassAudioBackend(
     override fun fft(stream: BassStreamHandle, bins: Int): Result<FloatArray> =
         Result.success(bass.fft(stream.value, bins))
 
-    override fun waveformLevels(stream: BassStreamHandle, bucketCount: Int): Result<FloatArray> {
-        val levels = bass.waveformLevels(stream.value, bucketCount)
-        return if (levels.isNotEmpty()) {
-            Result.success(levels)
-        } else {
-            Result.failure(IllegalStateException(errorMessage("BASS_ChannelGetLevelEx failed")))
-        }
-    }
+    override fun readMonoRmsLevel(stream: BassStreamHandle, seconds: Float): Result<Float> =
+        bass.monoRmsLevel(stream.value, seconds)?.let { Result.success(it) }
+            ?: Result.failure(IllegalStateException(errorMessage("BASS_ChannelGetLevelEx failed")))
 
     override fun streamMetadata(stream: BassStreamHandle): Map<String, String> =
         bassStreamProperties(bass.streamTags(stream.value).asIterable())

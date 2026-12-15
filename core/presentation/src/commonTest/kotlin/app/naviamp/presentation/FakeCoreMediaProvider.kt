@@ -26,10 +26,13 @@ internal class FakeCoreMediaProvider(
     supportsArtistRadio: Boolean = false,
     private val failNowPlayingReports: Boolean = false,
     private val ownedArtworkBytes: ByteArray? = null,
+    private val additionalLibraryTracks: List<Track> = emptyList(),
 ) : MediaProvider {
     val nowPlayingReports = mutableListOf<TrackId>()
     val streamRequests = mutableListOf<StreamRequest>()
     var castRangeHeader: String? = null
+    var castLengthKnown = true
+    var castStreamSuccess = true
     val artist = Artist(ArtistId("core-artist"), "Core Artist")
     val album = Album(
         id = AlbumId("core-album"),
@@ -75,7 +78,7 @@ internal class FakeCoreMediaProvider(
     override suspend fun album(albumId: AlbumId) = AlbumDetails(album, listOf(track))
     override suspend fun artist(artistId: ArtistId) = ArtistDetails(artist, listOf(album))
     override suspend fun artists(limit: Int) = listOf(artist)
-    override suspend fun tracks(limit: Int) = listOf(track)
+    override suspend fun tracks(limit: Int) = (listOf(track) + additionalLibraryTracks).take(limit)
     override suspend fun search(query: String, limit: Int) = MediaSearchResults(
         artists = listOf(artist),
         albums = listOf(album),
@@ -94,7 +97,7 @@ internal class FakeCoreMediaProvider(
         genre: String?,
         fromYear: Int?,
         toYear: Int?,
-    ) = listOf(track)
+    ) = (listOf(track) + additionalLibraryTracks).take(limit)
     override suspend fun findSonicPath(
         startTrackId: TrackId,
         endTrackId: TrackId,
@@ -122,9 +125,10 @@ internal class FakeCoreMediaProvider(
     ): Boolean {
         streamRequests += request
         castRangeHeader = rangeHeader
-        onResponse(ProviderMediaByteResponse(206, "audio/mpeg", 3, "bytes 10-12/100"))
+        onResponse(if (rangeHeader == null) ProviderMediaByteResponse(200, "audio/mpeg", if (castLengthKnown) 3 else null, null)
+            else ProviderMediaByteResponse(206, "audio/mpeg", 3, "bytes 10-12/100"))
         if (!headOnly) writeChunk(byteArrayOf(1, 2, 3), 3)
-        return true
+        return castStreamSuccess
     }
     override fun coverArtUrl(coverArtId: String) = "https://example.test/art/$coverArtId"
     override suspend fun bytesForOwnedUrl(url: String): ByteArray? = ownedArtworkBytes

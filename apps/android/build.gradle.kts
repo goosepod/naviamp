@@ -22,14 +22,14 @@ val hasAndroidReleaseSigning = listOf(
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
 }
 
 android {
     namespace = "app.naviamp.android"
-    compileSdk = 36
+    compileSdk = 37
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "app.naviamp.android"
@@ -106,7 +106,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; resValues = true }
 
     sourceSets.getByName("main").jniLibs.srcDir(
         project.layout.projectDirectory.dir("../../native/bass-jni/vendor/android"),
@@ -121,12 +121,20 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
+androidComponents {
+    // Keep the existing release-unit-test CI gate when AGP creates only debug host tests by default.
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests.getValue(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE).enable = true
+    }
+}
+
 dependencies {
     implementation(project(":platforms:android"))
     implementation(project(":core:domain"))
     implementation(project(":core:presentation"))
     implementation(project(":core:ui"))
     implementation(libs.activity.compose)
+    implementation(libs.androidx.fragment)
     implementation(libs.androidx.media)
     implementation(libs.androidx.profileinstaller)
     implementation("org.jetbrains.compose.foundation:foundation:$composeVersion")
@@ -135,16 +143,22 @@ dependencies {
     implementation("org.jetbrains.compose.ui:ui:$composeVersion")
     implementation(libs.kotlinx.coroutines.core)
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
+    // Connect QR scanning (#715): camera preview and decoding without Google Play Services.
+    implementation(libs.zxing.android.embedded)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     testImplementation(project(":core:testkit"))
-    testImplementation(kotlin("test"))
+    testImplementation(kotlin("test-junit"))
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(project(":core:testkit"))
     androidTestImplementation(libs.sqldelight.android.driver)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
-    androidTestImplementation(kotlin("test"))
+    androidTestImplementation(kotlin("test-junit"))
     androidTestImplementation(libs.ktor.client.core)
+    androidTestImplementation("org.jetbrains.compose.ui:ui-test:$composeVersion")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
 
 tasks.register("verifyDebugBassNativePackage") {
@@ -255,6 +269,16 @@ tasks.register("verifyReleaseOptimization") {
         }) {
             "R8 mapping does not preserve the name-based AndroidBassJni boundary"
         }
+        val callbackClass = "app.naviamp.domain.playback.BassEndSyncCallback"
+        val callbackHeader = "$callbackClass -> $callbackClass:"
+        val mappingLines = mapping.readLines()
+        val callbackStart = mappingLines.indexOf(callbackHeader)
+        check(callbackStart >= 0) { "R8 mapping does not preserve the shared JNI end callback class" }
+        val callbackMembers = mappingLines.drop(callbackStart + 1)
+            .takeWhile { it.isBlank() || it.startsWith(" ") || it.startsWith("#") }
+        check(callbackMembers.any { it.contains("void onEndSync(int)") && it.endsWith(" -> onEndSync") }) {
+            "R8 mapping does not preserve the shared JNI end callback method"
+        }
         check(usage.isFile && usage.length() > 0L) { "R8 did not report removed release code" }
         check(ZipFile(nativeSymbols).use { it.size() > 0 }) {
             "Android native debug-symbol archive is empty"
@@ -267,4 +291,14 @@ tasks.register("stageReleaseApk") {
     group = "distribution"
     description = "Compatibility alias for stageReleaseArtifacts (Android APK and App Bundle)."
     dependsOn("stageReleaseArtifacts")
+}
+
+// Crash-acceptance hook: only compiled in when explicitly requested; normal builds never contain it.
+if (providers.gradleProperty("naviamp.crashTestHook").orNull == "true") {
+    listOf("release", "benchmark").forEach { buildType ->
+        android.sourceSets.getByName(buildType) {
+            kotlin.directories += "src/crashTest/kotlin"
+            manifest.srcFile("src/crashTest/AndroidManifest.xml")
+        }
+    }
 }

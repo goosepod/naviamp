@@ -9,9 +9,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.runtime.mutableStateOf
@@ -176,6 +178,74 @@ class NaviampTelevisionNowPlayingFocusTest {
     }
 
     @Test
+    fun spacebarTogglesFromListeningModeWithoutActivatingFocusedControls() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val playbackActions = mutableListOf<NowPlayingPlaybackActionRequest>()
+        setContent {
+            TelevisionNowPlaying(
+                nowPlaying = NowPlayingUi(
+                    id = "track", title = "Track", subtitle = "Artist", stateLabel = "Paused",
+                    isPaused = true, hasNext = true, canPlayPause = true,
+                ),
+                playbackProgress = null,
+                colors = NaviampColors.Dark,
+                actions = NaviampNowPlayingActions(playbackActions::add, {}, {}, {}, {}, {}, {}),
+                onClose = {},
+                onOpenSettings = {},
+            )
+        }
+        mainClock.advanceTimeBy(200 + TelevisionNowPlayingControlsTimeoutMillis + TelevisionListeningModeTransitionMillis + 400)
+        onNodeWithTag(TelevisionNowPlayingListeningModeTestTag).assertIsFocused().performKeyInput {
+            keyDown(Key.Spacebar)
+            advanceEventTime(1_000)
+            keyUp(Key.Spacebar)
+        }
+        mainClock.advanceTimeBy(TelevisionListeningModeTransitionMillis + 200L)
+        val toggle = NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.TogglePlayPause)
+        runOnIdle { assertEquals(listOf(toggle), playbackActions) }
+        onNodeWithContentDescription("Next").performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused().performKeyInput { pressKey(Key.Spacebar) }
+        runOnIdle { assertEquals(listOf(toggle, toggle), playbackActions) }
+    }
+
+    @Test
+    fun keepControlsVisibleSettingStopsInactivityFromHidingThem() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        setContent {
+            TelevisionNowPlaying(
+                nowPlaying = NowPlayingUi(
+                    id = "track",
+                    title = "Track",
+                    subtitle = "Artist",
+                    stateLabel = "Playing",
+                    isPlaying = true,
+                    canPlayPause = true,
+                ),
+                playbackProgress = null,
+                colors = NaviampColors.Dark,
+                actions = NaviampNowPlayingActions(
+                    onPlaybackAction = { _ -> },
+                    onDisplayAction = { _ -> },
+                    onCurrentTrackAction = { _ -> },
+                    onQueueAction = { _ -> },
+                    onSleepTimerAction = { _ -> },
+                    onSelectionAction = { _ -> },
+                    onQueueItemAction = { _ -> },
+                ),
+                onClose = {},
+                onOpenSettings = {},
+                displaySettings = NowPlayingDisplaySettings(keepTelevisionControlsVisible = true),
+            )
+        }
+        mainClock.advanceTimeBy(200)
+
+        mainClock.advanceTimeBy(
+            TelevisionNowPlayingControlsTimeoutMillis + TelevisionListeningModeTransitionMillis + 400,
+        )
+        onNodeWithContentDescription("Pause").assertIsFocused()
+    }
+
+    @Test
     fun trackChangeKeepsListeningModeWhenControlsWereAlreadyHidden() = runComposeUiTest {
         mainClock.autoAdvance = false
         val trackId = mutableStateOf("track-one")
@@ -254,7 +324,7 @@ class NaviampTelevisionNowPlayingFocusTest {
     }
 
     @Test
-    fun repeatAllHasAnExplicitVisualModeMarker() = runComposeUiTest {
+    fun repeatAllHasAnAccessibleLabelWithoutAnExtraLetter() = runComposeUiTest {
         setContent {
             TelevisionNowPlaying(
                 nowPlaying = NowPlayingUi(
@@ -284,7 +354,7 @@ class NaviampTelevisionNowPlayingFocusTest {
         }
 
         onNodeWithContentDescription("Repeat all").assertExists()
-        onNodeWithText("A").assertExists()
+        onNodeWithText("A").assertDoesNotExist()
     }
 
     @Test
@@ -442,6 +512,44 @@ class NaviampTelevisionNowPlayingFocusTest {
 
         onNodeWithText("Queue actions").assertExists()
         onNodeWithText("Play Next").assertIsFocused()
+    }
+
+    @Test
+    fun liveRadioShowsOnlyControlsThatApplyToAStream() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        setContent {
+            TelevisionNowPlaying(
+                nowPlaying = NowPlayingUi(
+                    id = "current-station",
+                    title = "Current stream title",
+                    subtitle = "Current station",
+                    stateLabel = "Playing",
+                    isLive = true,
+                    isPlaying = true,
+                    canPlayPause = true,
+                    radioStations = listOf(NaviampNowPlayingItemUi("current-station", "Current station", "Internet radio")),
+                ),
+                playbackProgress = null,
+                colors = NaviampColors.Dark,
+                actions = NaviampNowPlayingActions(
+                    onPlaybackAction = { _ -> },
+                    onDisplayAction = { _ -> },
+                    onCurrentTrackAction = { _ -> },
+                    onQueueAction = { _ -> },
+                    onSleepTimerAction = { _ -> },
+                    onSelectionAction = { _ -> },
+                    onQueueItemAction = { _ -> },
+                ),
+                onClose = {},
+                onOpenSettings = {},
+            )
+        }
+        mainClock.advanceTimeBy(200)
+
+        listOf("Pause", "Queue", "Settings").forEach { onNodeWithContentDescription(it).assertExists() }
+        listOf("Previous", "Next", "Lyrics", "Favorite", "Repeat off", "Shuffle").forEach {
+            onNodeWithContentDescription(it).assertDoesNotExist()
+        }
     }
 
     @Test

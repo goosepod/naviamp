@@ -22,7 +22,7 @@ class NaviampCoreDiagnosticsTest {
                     artists = NaviampLibraryCatalogUi(
                         items = listOf(SharedMediaItemUi("artist", "Artist", "")),
                         query = "art",
-                        syncStatus = NaviampLibrarySyncStatusUi("Indexed", isSyncing = false),
+                        syncStatus = NaviampLibrarySyncStatusUi(app.naviamp.ui.NaviampLibraryStatus.Scanning, isSyncing = false),
                     ),
                 ),
             ),
@@ -31,7 +31,7 @@ class NaviampCoreDiagnosticsTest {
                 relatedTracksStatus = NaviampCoreRelatedTracksStatus.Disabled,
             ),
             playbackEngineRows = listOf("BASS load state" to "Loaded"),
-            playbackProfileRows = listOf("Custom profile active" to "true"),
+            playbackProfile = app.naviamp.ui.naviampDiagnosticsSection("Playback profile") { row("Custom profile active", true) },
             external = NaviampCoreDiagnosticsSnapshot(
                 platformRows = listOf("OS" to "Test OS"),
                 storage = StorageCacheStats(
@@ -58,5 +58,29 @@ class NaviampCoreDiagnosticsTest {
             "0 (None, Disabled)",
             byTitle.getValue("Track sidecars").rows.toMap()["Related tracks"],
         )
+        // Typed statuses and fixed values are worded by the UI; names and host facts carry no wording of their own.
+        val library = byTitle.getValue("Library")
+        assertEquals(app.naviamp.ui.NaviampLibraryStatus.Scanning, library.valueLabels[library.rows.indexOfFirst { it.first == "Status" }])
+        val application = byTitle.getValue("Application")
+        assertEquals(null, application.valueLabels[application.rows.indexOfFirst { it.first == "OS" }])
+    }
+
+    @Test
+    fun lyricsRowReportsTheTypedLookupStatus() {
+        fun lyricsLabel(status: app.naviamp.ui.NaviampLabel?) = naviampCoreDiagnostics(
+            shell = NaviampAppShellUiState(),
+            provider = null,
+            sidecars = NaviampCoreNowPlayingSidecars(lyricsStatus = status),
+            playbackEngineRows = emptyList(),
+            external = NaviampCoreDiagnosticsSnapshot(),
+        ).sections.first { it.title == "Track sidecars" }.let { section ->
+            section.valueLabels[section.rows.indexOfFirst { it.first == "Lyrics" }]
+        }
+
+        val loading = app.naviamp.ui.NaviampLyricsStatus.Loading(online = true)
+        val failed = app.naviamp.ui.NaviampLyricsStatus.Failed("Lyrics service said no")
+        assertEquals(loading, lyricsLabel(loading))
+        assertEquals(failed, lyricsLabel(failed))
+        assertEquals(app.naviamp.ui.NaviampDiagnosticValue.NotLoaded.label, lyricsLabel(null))
     }
 }

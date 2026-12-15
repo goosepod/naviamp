@@ -32,6 +32,7 @@ class StorageLibraryIndexStore(
     private val mediaSources: StorageMediaSourceStore,
     private val nowMillis: () -> Long,
 ) : LocalLibraryIndexRepository {
+    private val recentPlayback = StoragePlaybackHistoryStore(queries)
     override val albumCatalog = object : AlbumCatalogRepository {
         private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
@@ -108,6 +109,14 @@ class StorageLibraryIndexStore(
         }
     }
 
+    override fun pruneLibraryTracks(sourceId: String, retainedIds: Set<TrackId>) {
+        val retained = retainedIds.mapTo(hashSetOf()) { it.value }
+        queries.transaction {
+            queries.selectLibraryTrackIdsForSync(sourceId).executeAsList()
+                .filterNot { it in retained }.forEach { queries.deleteLibraryTrackForSync(sourceId, it) }
+        }
+    }
+
     override fun upsertLibraryTracks(sourceId: String, tracks: List<Track>) {
         val now = nowMillis()
         queries.transaction {
@@ -125,6 +134,10 @@ class StorageLibraryIndexStore(
                     music_folder_id = track.musicFolderId,
                     album_release_year = track.albumReleaseYear?.toLong(),
                     original_release_year = track.originalReleaseYear?.toLong(),
+                    disc_number = track.discNumber?.toLong(),
+                    track_number = track.trackNumber?.toLong(),
+                    disc_title = track.discTitle,
+                    disc_cover_art_id = track.discCoverArtId,
                     search_title = track.title.searchText(),
                     search_artist_name = track.artistName.searchText(),
                     search_album_title = track.albumTitle?.searchText(),
@@ -140,6 +153,7 @@ class StorageLibraryIndexStore(
                     play_count = track.playCount?.toLong(),
                     last_played_at_iso8601 = track.lastPlayedAtIso8601,
                     updated_at_epoch_millis = now,
+                    audio_size_bytes = track.audioInfo?.sizeBytes,
                 )
                 track.resolvedArtistCredits()
                     .mapNotNull { credit -> credit.id?.let { id -> id to credit.name } }
@@ -296,7 +310,10 @@ class StorageLibraryIndexStore(
     }
 
     override fun recentlyPlayedLibraryTracks(sourceId: String, limit: Long): List<Track> =
-        queries.selectRecentlyPlayedLibraryTracks(sourceId, limit).executeAsList().map { it.toTrack() }
+        recentPlayback.recentlyPlayedTracks(sourceId, limit)
+
+    override fun recordLibraryTrackPlayed(sourceId: String, track: Track, playedAtEpochMillis: Long) =
+        recentPlayback.recordPlaybackHistory(sourceId, track, playedAtEpochMillis)
 
     override fun reconcileFavoriteArtists(
         sourceId: String,
@@ -589,6 +606,10 @@ private fun Library_track.toTrack(): Track =
         albumTitle = album_title,
         albumReleaseYear = album_release_year?.toInt(),
         originalReleaseYear = original_release_year?.toInt(),
+        discNumber = disc_number?.toInt(),
+        trackNumber = track_number?.toInt(),
+        discTitle = disc_title,
+        discCoverArtId = disc_cover_art_id,
         durationSeconds = duration_seconds?.toInt(),
         coverArtId = cover_art_id,
         audioInfo = AudioInfo(
@@ -597,6 +618,7 @@ private fun Library_track.toTrack(): Track =
             contentType = audio_content_type,
             bitDepth = audio_bit_depth?.toInt(),
             samplingRateHz = audio_sampling_rate_hz?.toInt(),
+            sizeBytes = audio_size_bytes,
         ).takeIf {
             it.codec != null ||
                 it.bitrateKbps != null ||
@@ -611,39 +633,6 @@ private fun Library_track.toTrack(): Track =
         playCount = play_count?.toInt(),
         lastPlayedAtIso8601 = last_played_at_iso8601,
         musicFolderId = music_folder_id,
-    )
-
-private fun SelectRecentlyPlayedLibraryTracks.toTrack(): Track =
-    Track(
-        id = TrackId(remote_track_id),
-        title = title,
-        artistId = remote_artist_id?.let { ArtistId(it) },
-        artistName = artist_name,
-        albumId = remote_album_id?.let { AlbumId(it) },
-        albumTitle = album_title,
-        albumReleaseYear = album_release_year?.toInt(),
-        originalReleaseYear = original_release_year?.toInt(),
-        durationSeconds = duration_seconds?.toInt(),
-        coverArtId = cover_art_id,
-        audioInfo = AudioInfo(
-            codec = audio_codec,
-            bitrateKbps = audio_bitrate_kbps?.toInt(),
-            contentType = audio_content_type,
-            bitDepth = audio_bit_depth?.toInt(),
-            samplingRateHz = audio_sampling_rate_hz?.toInt(),
-        ).takeIf {
-            it.codec != null ||
-                it.bitrateKbps != null ||
-                it.contentType != null ||
-                it.bitDepth != null ||
-                it.samplingRateHz != null
-        },
-        replayGain = null,
-        genres = genre_names.toGenreNames(),
-        favoritedAtIso8601 = favorited_at_iso8601,
-        userRating = user_rating?.toInt(),
-        playCount = play_count?.toInt(),
-        lastPlayedAtIso8601 = last_played_at_iso8601,
     )
 
 private fun SelectArtistPopularTracks.toPopularTrackMatch(): ArtistPopularTrackMatch =
@@ -665,6 +654,10 @@ private fun SelectArtistPopularTracks.toPopularTrackMatch(): ArtistPopularTrackM
             albumTitle = album_title,
             albumReleaseYear = album_release_year?.toInt(),
             originalReleaseYear = original_release_year?.toInt(),
+            discNumber = disc_number?.toInt(),
+            trackNumber = track_number?.toInt(),
+            discTitle = disc_title,
+            discCoverArtId = disc_cover_art_id,
             durationSeconds = duration_seconds?.toInt(),
             coverArtId = cover_art_id,
             audioInfo = AudioInfo(

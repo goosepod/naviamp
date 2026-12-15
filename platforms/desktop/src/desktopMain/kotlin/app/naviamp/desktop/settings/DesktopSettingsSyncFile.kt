@@ -1,6 +1,5 @@
 package app.naviamp.desktop.settings
 
-import app.naviamp.app.NaviampSettingsSyncDocumentStore
 import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncFileName
 import app.naviamp.domain.settings.SettingsSyncJson
@@ -43,12 +42,12 @@ object DesktopSettingsSyncFile {
 
 class DesktopSettingsSyncDocumentStore(
     private val directory: Path,
-) : NaviampSettingsSyncDocumentStore {
-    override val displayName: String = SettingsSyncFileName
+) {
+    val displayName: String = SettingsSyncFileName
 
-    override fun read(): SettingsSyncDocument? = DesktopSettingsSyncFile.read(directory)
+    fun read(): SettingsSyncDocument? = DesktopSettingsSyncFile.read(directory)
 
-    override fun write(document: SettingsSyncDocument) {
+    fun write(document: SettingsSyncDocument) {
         DesktopSettingsSyncFile.write(directory, document)
     }
 }

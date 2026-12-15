@@ -24,7 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
@@ -99,8 +99,8 @@ class NaviampLibraryDisplaySizeUiTest {
         runOnIdle { screen.value = screen.value.copy(albums = screen.value.albums.copy(pendingJump = null)) }
         onNodeWithText("Loading M…").assertDoesNotExist()
         runOnIdle { assertEquals(25, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemIndex) }
-        onNodeWithText("Z").performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
-            .assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        onNodeWithTag(NaviampLibraryLetterRailTestTag).performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused().performKeyInput { pressKey(Key.MoveEnd); pressKey(Key.Enter) }
         runOnIdle { assertEquals('Z', requestedLetter) }
         onNodeWithContentDescription("Back to search").performClick()
         onNodeWithText("Search library albums").assertIsFocused()

@@ -251,7 +251,7 @@ class SavedProviderLiveAcceptanceInstrumentedTest {
             try { withTimeout(45000) { while (!predicate()) delay(100) } }
             catch (failure: Throwable) {
                 val now = core.state.value.shell.nowPlaying
-                var safeLabel = now?.stateLabel.orEmpty().replace(Regex("https?://\\S+"), "[URL]")
+                var safeLabel = now?.playbackState?.toString().orEmpty().replace(Regex("https?://\\S+"), "[URL]")
                 for (secret in listOf(source.token, source.salt, source.nativeToken.orEmpty(), source.username).filter { it.isNotEmpty() }) {
                     safeLabel = safeLabel.replace(secret, "[redacted]")
                 }
@@ -337,7 +337,7 @@ class SavedProviderLiveAcceptanceInstrumentedTest {
             send(NaviampCoreCommand.Downloads.Refresh)
             until("missing file removed from downloads") { core.state.value.shell.downloads.downloads.none { it.id == rows[1].id } }
             select(rows[1])
-            until("unavailable status") { core.state.value.shell.downloads.status == "Downloaded track is no longer available." }
+            until("unavailable status") { core.state.value.shell.downloads.status == app.naviamp.ui.NaviampDownloadsStatus.TrackUnavailable }
             assertFalse(core.state.value.shell.nowPlaying?.isPlaying == true)
             record("missing local file reconciled; stale selection reports unavailable")
             restoreNetwork()

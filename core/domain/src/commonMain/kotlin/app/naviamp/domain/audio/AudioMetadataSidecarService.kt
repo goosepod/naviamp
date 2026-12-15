@@ -1,5 +1,11 @@
 package app.naviamp.domain.audio
 
+import app.naviamp.domain.AudioInfo
+import app.naviamp.domain.StreamRequest
+import app.naviamp.domain.provider.MediaProvider
+import app.naviamp.domain.provider.isDiscoveryPreview
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.playback.PlaybackAudioAssetRepository
@@ -51,6 +57,48 @@ class AudioMetadataSidecarService(
         return audioTags(localAudio)
     }
 
+    /** Reads only the original file's tag ranges when no local tags or file properties are available.
+     * This does not enable caching, download a complete track, or inspect discovery samples.
+     */
+    suspend fun metadataForTrack(
+        sourceId: String,
+        provider: MediaProvider,
+        track: Track,
+        quality: StreamQuality,
+        audioCachingEnabled: Boolean,
+        localAudio: PlaybackLocalAudio? = null,
+    ): AudioFileMetadata {
+        if (track.id.isDiscoveryPreview()) return AudioFileMetadata()
+        val localTags = try {
+            localAudio?.let { audioTags(it) } ?: audioTagsForTrack(
+                sourceId, track, quality, audioCachingEnabled,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (localTags.isNotEmpty() && track.audioInfo?.samplingRateHz != null && track.audioInfo.bitDepth != null) {
+            return AudioFileMetadata(localTags)
+        }
+        if (!provider.supportsPlaybackByteTransport) return AudioFileMetadata(localTags)
+        val key = Triple(sourceId, provider.cacheNamespace, track.id)
+        val remote = probeMutex.withLock {
+            if (cachedProbeKey == key) return@withLock cachedProbe
+            val result = withTimeoutOrNull(10_000) { probeAudioFileMetadata(provider, track) }
+            if (result?.cacheable == true) {
+                cachedProbeKey = key
+                cachedProbe = result.metadata
+            }
+            result?.metadata
+        }
+        return AudioFileMetadata(localTags.ifEmpty { remote?.tags.orEmpty() }, remote?.audioInfo)
+    }
+
+    private val probeMutex = Mutex()
+    private var cachedProbeKey: Triple<String, String, app.naviamp.domain.TrackId>? = null
+    private var cachedProbe: AudioFileMetadata? = null
+
     fun embeddedLyrics(tags: List<AudioTag>) =
         lyricsFromAudioTags(tags)
 
@@ -85,3 +133,10 @@ class AudioMetadataSidecarService(
 
 private fun app.naviamp.domain.ReplayGain.hasAnyValue(): Boolean =
     trackGainDb != null || albumGainDb != null || trackPeak != null || albumPeak != null
+
+/** Original file properties, distinct from the decoder's possibly transcoded stream format. */
+data class AudioFileMetadata(
+    val tags: List<AudioTag> = emptyList(),
+    val audioInfo: AudioInfo? = null,
+)
+

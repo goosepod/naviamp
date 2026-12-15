@@ -78,25 +78,74 @@ class NaviampCoreConnectTargetSnapshotFactory(
 }
 
 /**
- * Remote controllers do not require a live scrubber. Suppress progress-only mutations so a target
- * cannot queue repeated full-queue snapshots faster than a controller can render them.
+ * The position timeline a controller is extrapolating: the last position this target published,
+ * whether it was playing, and when (target monotonic milliseconds).
+ */
+internal data class NaviampConnectTargetTimeline(
+    val positionSeconds: Double,
+    val playing: Boolean,
+    val anchoredAtMillis: Long,
+) {
+    fun expectedPositionSecondsAt(nowMillis: Long): Double =
+        if (playing) positionSeconds + (nowMillis - anchoredAtMillis).coerceAtLeast(0L) / 1_000.0 else positionSeconds
+}
+
+internal fun NaviampLivePlaybackState.toConnectTargetTimeline(nowMillis: Long): NaviampConnectTargetTimeline? =
+    progress.positionSeconds?.takeIf { it.isFinite() }?.let { position ->
+        NaviampConnectTargetTimeline(position.coerceAtLeast(0.0), playbackState == PlaybackState.Playing, nowMillis)
+    }
+
+/** Beyond this, a controller extrapolating the published timeline would visibly disagree. */
+internal const val NaviampConnectTargetPositionDriftSeconds = 2.0
+/** Engine clocks never move backwards in normal playback; allow only sampling jitter. */
+internal const val NaviampConnectTargetBackwardToleranceSeconds = 0.5
+
+/**
+ * Remote controllers extrapolate position from the last published snapshot. Suppress progress-only
+ * mutations so a target cannot queue repeated full-queue snapshots faster than a controller can
+ * render them, but publish structural changes and any position discontinuity: a seek (from any
+ * source), a backward jump, or drift of more than [NaviampConnectTargetPositionDriftSeconds] from
+ * the [published] timeline, such as a stall while still nominally playing.
  */
 internal fun shouldPublishNaviampConnectTargetSnapshot(
     previous: NaviampLivePlaybackState?,
     updated: NaviampLivePlaybackState,
+    published: NaviampConnectTargetTimeline? = null,
+    nowMillis: Long = 0L,
 ): Boolean = previous == null ||
     previous.currentTrack != updated.currentTrack ||
     previous.currentStation != updated.currentStation ||
     previous.queue != updated.queue ||
     previous.playbackState != updated.playbackState ||
     previous.repeatMode != updated.repeatMode ||
-    previous.shuffledUpNextSnapshot != updated.shuffledUpNextSnapshot
+    previous.shuffledUpNextSnapshot != updated.shuffledUpNextSnapshot ||
+    previous.progress.seekGeneration != updated.progress.seekGeneration ||
+    updated.hasConnectPositionDiscontinuity(previous, published, nowMillis)
+
+private fun NaviampLivePlaybackState.hasConnectPositionDiscontinuity(
+    previous: NaviampLivePlaybackState,
+    published: NaviampConnectTargetTimeline?,
+    nowMillis: Long,
+): Boolean {
+    val position = progress.positionSeconds?.takeIf { it.isFinite() } ?: return false
+    val previousPosition = previous.progress.positionSeconds?.takeIf { it.isFinite() }
+    if (previousPosition != null && position < previousPosition - NaviampConnectTargetBackwardToleranceSeconds) return true
+    val unbounded = published?.expectedPositionSecondsAt(nowMillis) ?: return false
+    // Controllers stop extrapolating at the duration, so an ending track is not drift.
+    val expected = progress.durationSeconds?.takeIf { it.isFinite() && it > 0.0 }
+        ?.let(unbounded::coerceAtMost) ?: unbounded
+    return kotlin.math.abs(position - expected) > NaviampConnectTargetPositionDriftSeconds
+}
 
 /** Projects controller-local playback into a handoff command without inventing a target device. */
+/** A queue handed over while it buffers keeps playing there, as a Cast handoff does. */
+internal fun naviampConnectPlayIntent(state: PlaybackState): Boolean =
+    state == PlaybackState.Playing || state == PlaybackState.Loading
+
 fun naviampCoreConnectQueueHandoff(
     live: NaviampLivePlaybackState,
     sourceIdentity: NaviampConnectSourceIdentity,
-    playing: Boolean = live.playbackState == PlaybackState.Playing,
+    playing: Boolean = naviampConnectPlayIntent(live.playbackState),
 ): NaviampConnectHandoffQueue = NaviampConnectHandoffQueue(
     sourceIdentity = sourceIdentity,
     queue = live.toNaviampConnectQueueSnapshot(),
@@ -138,7 +187,16 @@ private fun NaviampLivePlaybackState.toNaviampConnectQueueSnapshot(): NaviampCon
                 endIndexExclusive = group.endIndexExclusive,
                 targetType = group.target.type,
                 targetId = group.target.id,
-                playbackProfile = group.profile,
+                // Older targets ignore the shuffled flag, so they must not receive a transition for it.
+                playbackProfile = if (group.shuffled) {
+                    group.profile.copy(
+                        transitionMode = app.naviamp.domain.playback.PlaybackTransitionMode.Inherit,
+                        crossfadeDurationSeconds = null,
+                    )
+                } else {
+                    group.profile
+                },
+                shuffled = group.shuffled,
             )
         },
     )
@@ -168,6 +226,8 @@ class NaviampCoreConnectTargetCommandExecutor(
     private val stateStore: NaviampCoreStateStore,
     private val snapshots: NaviampCoreConnectTargetSnapshotFactory,
     private val offerProvisioning: (NaviampConnectOfferConnectionProvisioning) -> Boolean = { false },
+    /** Receives (send) or serves (pull) a full account transfer (#714); false when one is already running. */
+    private val accountTransfer: (NaviampConnectCommand) -> Boolean = { false },
     private val revealNowPlaying: () -> Unit = {},
 ) : NaviampConnectTargetCommandExecutor {
     override suspend fun execute(
@@ -176,6 +236,9 @@ class NaviampCoreConnectTargetCommandExecutor(
     ): NaviampConnectTargetCommandResult {
         val accepted = when (command) {
             is NaviampConnectOfferConnectionProvisioning -> offerProvisioning(command)
+            is app.naviamp.domain.connect.NaviampConnectOfferAccountTransfer,
+            is app.naviamp.domain.connect.NaviampConnectRequestAccountTransfer,
+            -> accountTransfer(command)
             is NaviampConnectStartMedia -> catalog.start(command)
             is app.naviamp.domain.connect.NaviampConnectQueueMedia -> catalog.queue(command)
             is NaviampConnectHandoffQueue -> playback.handoffConnectQueue(command)
@@ -207,12 +270,7 @@ class NaviampCoreConnectTargetCommandExecutor(
             )
         }
 
-        val projected = snapshots.create(
-            revision = currentSnapshot.revision,
-            live = playback.connectLiveState(),
-            volumePercent = stateStore.state.value.shell.playback.settings.volumePercent,
-            visibleSurface = currentSnapshot.playback.visibleSurface,
-        )
+        val projected = project(currentSnapshot)
         if (command.revealsNowPlayingAfter(projected.playback.state)) revealNowPlaying()
         val changed = projected != currentSnapshot
         return NaviampConnectTargetCommandResult.Success(
@@ -220,6 +278,19 @@ class NaviampCoreConnectTargetCommandExecutor(
             changed = changed,
         )
     }
+
+    /** Progress-only changes are not streamed, so a resync re-samples the live position. */
+    override suspend fun resample(currentSnapshot: NaviampConnectTargetSnapshot): NaviampConnectTargetSnapshot {
+        val projected = project(currentSnapshot)
+        return if (projected == currentSnapshot) currentSnapshot else projected.copy(revision = currentSnapshot.revision + 1)
+    }
+
+    private fun project(currentSnapshot: NaviampConnectTargetSnapshot): NaviampConnectTargetSnapshot = snapshots.create(
+        revision = currentSnapshot.revision,
+        live = playback.connectLiveState(),
+        volumePercent = stateStore.state.value.shell.playback.settings.volumePercent,
+        visibleSurface = currentSnapshot.playback.visibleSurface,
+    )
 }
 
 internal fun NaviampConnectCommand.revealsNowPlayingAfter(
@@ -263,6 +334,9 @@ private fun NaviampConnectCommand.requiredCoreTargetCapability(): NaviampConnect
     NaviampConnectClearUpNext -> NaviampConnectCapability.QueueClear
     is NaviampConnectHandoffQueue -> NaviampConnectCapability.QueueHandoff
     is NaviampConnectOfferConnectionProvisioning -> NaviampConnectCapability.ConnectionProvisioning
+    is app.naviamp.domain.connect.NaviampConnectOfferAccountTransfer,
+    is app.naviamp.domain.connect.NaviampConnectRequestAccountTransfer,
+    -> NaviampConnectCapability.ConnectionProvisioning
     is NaviampConnectStartMedia -> when (mediaType) {
         app.naviamp.domain.connect.NaviampConnectMediaType.InternetRadioStation ->
             NaviampConnectCapability.InternetRadio

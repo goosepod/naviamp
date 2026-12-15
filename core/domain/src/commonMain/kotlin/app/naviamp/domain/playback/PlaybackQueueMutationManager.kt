@@ -3,8 +3,11 @@ package app.naviamp.domain.playback
 import app.naviamp.domain.Track
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.PlaybackQueueGroup
+import app.naviamp.domain.queue.UpcomingShufflePolicy
 
-class PlaybackQueueMutationManager {
+class PlaybackQueueMutationManager(
+    private val upcomingShuffle: UpcomingShufflePolicy = UpcomingShufflePolicy(),
+) {
     fun appendTracks(
         currentQueue: PlaybackQueue,
         tracksToAdd: List<Track>,
@@ -38,6 +41,7 @@ class PlaybackQueueMutationManager {
                 label = label,
                 deduplicateExisting = deduplicateExisting,
             ),
+            outcome = playbackQueueAddOutcome(tracksToAdd, tracks, deduplicateExisting, playNext = false),
         )
     }
 
@@ -90,6 +94,7 @@ class PlaybackQueueMutationManager {
                 label = label,
                 deduplicateExisting = deduplicateExisting,
             ),
+            outcome = playbackQueueAddOutcome(tracksToAdd, tracks, deduplicateExisting, playNext = true),
         )
     }
 
@@ -103,6 +108,7 @@ class PlaybackQueueMutationManager {
             queue = nextQueue,
             tracksChanged = true,
             status = "Added 1 track to play next.",
+            outcome = PlaybackQueueAddOutcome.AddedToPlayNext,
         )
     }
 
@@ -138,9 +144,9 @@ class PlaybackQueueMutationManager {
 
     fun toggleUpcomingShuffle(
         currentQueue: PlaybackQueue,
-        shuffledSnapshot: List<Track>?,
+        shuffledSnapshot: app.naviamp.domain.queue.UpcomingShuffleSnapshot?,
     ): PlaybackShuffleUpdate {
-        val toggle = currentQueue.toggleUpcomingShuffle(shuffledSnapshot)
+        val toggle = currentQueue.toggleUpcomingShuffle(shuffledSnapshot, upcomingShuffle)
             ?: return PlaybackShuffleUpdate(
                 queue = currentQueue,
                 shuffledSnapshot = shuffledSnapshot,

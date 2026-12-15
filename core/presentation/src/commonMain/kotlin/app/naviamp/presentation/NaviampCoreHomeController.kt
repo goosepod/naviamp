@@ -10,10 +10,11 @@ import app.naviamp.domain.home.HomeAlbumYear
 import app.naviamp.domain.home.HomeContentLoadRequest
 import app.naviamp.domain.home.HomeDate
 import app.naviamp.domain.home.HomeLibraryRepository
-import app.naviamp.domain.home.homeLoadFailureStatus
+import app.naviamp.ui.NaviampStatusMessage
 import app.naviamp.domain.home.loadHomeContent
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.radio.sessionSubtitle
+import app.naviamp.ui.sessionSubtitleLabel
 import app.naviamp.domain.settings.RecentRadioStream
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.homeSectionPresentation
@@ -26,6 +27,20 @@ import app.naviamp.ui.SharedMediaItemUi
 import app.naviamp.ui.toSharedHomeUi
 import app.naviamp.ui.SharedHomeCollectionPageUi
 import app.naviamp.ui.withRecentRadioStreams
+import app.naviamp.domain.provider.*
+import app.naviamp.domain.provider.ProviderDiscoveryFeed
+import app.naviamp.domain.provider.ProviderDiscoveryStatus
+import app.naviamp.ui.SharedProviderDiscoveryUi
+import app.naviamp.ui.SharedProviderDiscoveryArtistUi
+import app.naviamp.domain.provider.ProviderDiscoveryArtist
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import app.naviamp.ui.withRecentlyPlayedTracks
 
 fun interface NaviampCoreHomeDateSource {
     fun current(): HomeDate
@@ -81,6 +96,9 @@ fun localLibraryHomeRepository(
     override fun recentlyPlayedTracks(sourceId: String, limit: Long): List<Track> =
         libraryIndex.recentlyPlayedLibraryTracks(sourceId, limit)
 
+    override fun recordPlayedTrack(sourceId: String, track: Track, playedAtEpochMillis: Long) =
+        libraryIndex.recordLibraryTrackPlayed(sourceId, track, playedAtEpochMillis)
+
     override fun reconcileFavoriteArtists(
         sourceId: String,
         artists: List<app.naviamp.domain.Artist>,
@@ -129,10 +147,63 @@ class NaviampCoreHomeController(
     private val artistLimit: Int = 50,
     private val mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
     private val observedAtIso8601: () -> String = { "" },
+    private val externalUri: NaviampCoreExternalUriPort = NaviampCoreExternalUriPort {},
+    private val playDiscoverySample: suspend (Track) -> Unit = {},
+    private val stopDiscoverySample: () -> Unit = {},
+    private val openLibraryArtist: suspend (app.naviamp.domain.Artist) -> Unit = {},
+    private val openLibraryAlbum: suspend (app.naviamp.domain.Album) -> Unit = {},
+    acquisitionRepository: app.naviamp.domain.provider.DiscoveryAcquisitionRepository = app.naviamp.domain.provider.MemoryDiscoveryAcquisitionRepository(),
+    nowMillis: () -> Long = { 0L },
 ) : NaviampCoreCommandController {
+    private val recentHistoryMutex = Mutex()
+    private var recentHistoryRevision = 0L
+
+    /** A real local play refreshes Home and external browsing without a provider/catalog reload. */
+    suspend fun recordPlayedTrack(sourceId: String, track: Track, playedAtEpochMillis: Long): Unit = recentHistoryMutex.withLock {
+        val repository = libraryRepository ?: return@withLock
+        val provider = providerSource.current() ?: return@withLock
+        if (stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return@withLock
+        val tracks = try {
+            withContext(Dispatchers.Default) {
+                repository.recordPlayedTrack(sourceId, track, playedAtEpochMillis)
+                repository.recentlyPlayedTracks(sourceId, 12)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { return@withLock }
+        if (!providerSource.isCurrent(provider) ||
+            stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return@withLock
+        recentHistoryRevision++
+        mediaRegistry.updateHome(mediaRegistry.home.copy(recentlyPlayedTracks = tracks), mediaRegistry.sonicRows)
+        stateStore.updateShell { shell ->
+            val content = shell.home.content.withRecentlyPlayedTracks(tracks,
+                coverArtUrl = { id -> id?.let(provider::coverArtUrl) },
+                interfaceSettings = shell.general.interfaceSettings)
+            val page = shell.home.collectionPage?.let { page ->
+                if (page.section.id != app.naviamp.domain.settings.HomeSectionIds.RecentlyPlayed) page else
+                    content.collectionSections.firstOrNull { it.id == page.section.id }?.let { page.copy(section = it) }
+            }
+            shell.copy(home = shell.home.copy(content = content, collectionPage = page))
+        }
+    }
+
     private var refreshGeneration = 0L
+    private var discoveryFeedGeneration = 0L
+    private val discoveryController = NaviampCoreDiscoveryController(
+        stateStore, providerSource, { supplementSource.current().sourceId }, externalUri,
+        playDiscoverySample, stopDiscoverySample, openLibraryArtist,
+        refreshFeed = { provider -> refreshProviderDiscovery(provider, refreshGeneration) },
+        showPage = navigationController::openDiscoveryPage,
+        restoreRoute = navigationController::returnFromDiscoveryPage,
+        openLibraryAlbum = openLibraryAlbum,
+        acquisitionRepository = acquisitionRepository,
+        nowMillis = nowMillis,
+    )
+
+    suspend fun maintainDiscoveryAcquisitions() = discoveryController.maintainAcquisitions()
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult {
+        val discoveryResult = discoveryController.dispatch(command)
+        if (discoveryResult != NaviampCoreImmediateCommandResult.Unhandled) return discoveryResult
         val home = command as? NaviampCoreCommand.Home
             ?: return NaviampCoreImmediateCommandResult.Unhandled
         return when (home) {
@@ -155,24 +226,31 @@ class NaviampCoreHomeController(
             is NaviampCoreCommand.Home.SonicTrackAction,
             is NaviampCoreCommand.Home.RecentTrackAction,
             -> NaviampCoreImmediateCommandResult.Unhandled
+            else -> NaviampCoreImmediateCommandResult.Unhandled
         }
     }
 
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? {
-        if (command != NaviampCoreCommand.Home.Refresh) return null
-        refresh(forceRefreshRecentlyAdded = true)
+        discoveryController.execute(command)?.let { return it }
+        when (command) {
+            NaviampCoreCommand.Home.Refresh -> refresh(forceRefreshRecentlyAdded = true)
+            else -> return null
+        }
         return NaviampCoreCommandResult.Completed
     }
 
-    private suspend fun refresh(forceRefreshRecentlyAdded: Boolean = false) {
+    private suspend fun refresh(forceRefreshRecentlyAdded: Boolean = false) = coroutineScope {
         val generation = ++refreshGeneration
+        val historyRevision = recentHistoryRevision
         val provider = providerSource.current()
         if (provider == null) {
-            publish(refreshing = false, status = "Connect to Navidrome to load Home.")
-            return
+            stateStore.updateShell { it.copy(home = it.home.copy(providerDiscovery = null)) }
+            publish(refreshing = false)
+            return@coroutineScope
         }
         val supplement = supplementSource.current()
-        publish(refreshing = true, status = "Loading home...")
+        publish(refreshing = true)
+        launch { refreshProviderDiscovery(provider, generation) }
         runCatching {
             val content = loadHomeContent(
                 HomeContentLoadRequest(
@@ -196,8 +274,11 @@ class NaviampCoreHomeController(
                 SonicHomeDiscoveryRows()
             }
             content to sonicRows
-        }.onSuccess { (content, sonicRows) ->
-            if (generation != refreshGeneration) return@onSuccess
+        }.onSuccess { (loadedContent, sonicRows) ->
+            if (generation != refreshGeneration || !providerSource.isCurrent(provider)) return@onSuccess
+            // A network/sidecar refresh started before a play must not restore older history.
+            val content = if (recentHistoryRevision == historyRevision) loadedContent else
+                loadedContent.copy(recentlyPlayedTracks = mediaRegistry.home.recentlyPlayedTracks)
             mediaRegistry.updateHome(content, sonicRows)
             val sonicEnabled = stateStore.state.value.shell.playback.settings.effectiveSonicSimilarityEnabled() &&
                 provider.capabilities.supportsSonicSimilarity
@@ -225,16 +306,47 @@ class NaviampCoreHomeController(
                             collectionPage = refreshedPage,
                         ),
                     ),
-                    overlays = state.overlays.copy(status = null),
+                    overlays = state.overlays.withoutStatus(NaviampStatusMessage.HomeFailed),
                 )
             }
         }.onFailure { cause ->
-            if (generation == refreshGeneration) {
-                publish(refreshing = false, status = homeLoadFailureStatus(cause))
+            if (cause is CancellationException) throw cause
+            if (generation == refreshGeneration && providerSource.isCurrent(provider)) {
+                publish(refreshing = false, status = NaviampStatusMessage.HomeFailed)
             }
         }
     }
 
+    private suspend fun refreshProviderDiscovery(provider: MediaProvider, generation: Long) {
+        if (generation != refreshGeneration || !providerSource.isCurrentDiscovery(provider)) return
+        val feedGeneration = ++discoveryFeedGeneration
+        val discovery = provider.discovery
+        if (discovery == null) {
+            stateStore.updateShell { it.copy(home = it.home.copy(providerDiscovery = null)) }
+            return
+        }
+        stateStore.updateShell { shell -> shell.copy(home = shell.home.copy(
+            providerDiscovery = shell.home.providerDiscovery?.takeIf { it.providerId == provider.effectiveDiscoveryProviderId.value }?.copy(loading = true)
+                ?: SharedProviderDiscoveryUi(provider.effectiveDiscoveryProviderId.value, loading = true, isCompanion = provider.effectiveDiscoveryProviderId != provider.id),
+        )) }
+        val feed = try {
+            discovery.load()
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            ProviderDiscoveryFeed(ProviderDiscoveryStatus.Unavailable)
+        }
+        if (generation != refreshGeneration || feedGeneration != discoveryFeedGeneration || !providerSource.isCurrentDiscovery(provider)) return
+        stateStore.updateShell { shell -> shell.copy(home = shell.home.copy(
+            providerDiscovery = (shell.home.providerDiscovery ?: SharedProviderDiscoveryUi(provider.effectiveDiscoveryProviderId.value, isCompanion = provider.effectiveDiscoveryProviderId != provider.id)).copy(feed = feed, loading = false),
+        )) }
+    }
+
+
+    suspend fun refreshAfterCompanionChange() {
+        discoveryController.resetForSourceChange()
+        stateStore.updateShell { it.copy(home = it.home.copy(providerDiscovery = null)) }
+        providerSource.current()?.let { refreshProviderDiscovery(it, refreshGeneration) }
+    }
 
     suspend fun refreshAfterConnection() = refresh()
 
@@ -250,6 +362,7 @@ class NaviampCoreHomeController(
                     id = recent.id,
                     title = recent.label,
                     subtitle = recent.sessionSubtitle(),
+                    subtitleLabel = recent.sessionSubtitleLabel(),
                     coverArtUrl = coverArtUrls.firstOrNull(),
                     coverArtUrls = coverArtUrls,
                 )
@@ -297,7 +410,11 @@ class NaviampCoreHomeController(
             }
             shell.copy(
                 home = shell.home.copy(
-                    content = shell.home.content.copy(collectionSections = sections),
+                    content = shell.home.content.copy(
+                        collectionSections = sections,
+                        homeSectionOrder = settings.resolvedHomeSectionOrder(),
+                        aurralHomeVisible = settings.homeSectionPresentation(app.naviamp.domain.settings.HomeSectionIds.Aurral).visible,
+                    ),
                     collectionPage = currentPage,
                 ),
             )
@@ -305,7 +422,9 @@ class NaviampCoreHomeController(
     }
 
     fun resetForSourceChange() {
+        discoveryController.resetForSourceChange()
         refreshGeneration += 1
+        discoveryFeedGeneration++
         mediaRegistry.updateHome(
             app.naviamp.domain.home.HomeContent(),
             SonicHomeDiscoveryRows(),
@@ -316,6 +435,7 @@ class NaviampCoreHomeController(
                     content = app.naviamp.ui.SharedHomeUi(),
                     refreshing = false,
                     collectionPage = null,
+                    providerDiscovery = null,
                 ),
             )
         }
@@ -327,7 +447,7 @@ class NaviampCoreHomeController(
         if (section == null) {
             publish(
                 refreshing = stateStore.state.value.shell.home.refreshing,
-                status = "This Home section is no longer available.",
+                status = NaviampStatusMessage.HomeSectionUnavailable,
             )
             return
         }
@@ -349,23 +469,15 @@ class NaviampCoreHomeController(
             "genre" -> SharedRoute.GenreMix
             "sonic-path" -> SharedRoute.SonicPath
             "sonic-mix" -> SharedRoute.SonicMix
-            else -> {
-                publish(
-                    refreshing = stateStore.state.value.shell.home.refreshing,
-                    status = "Unknown mix builder.",
-                )
-                return
-            }
+            else -> return
         }
         navigationController.dispatch(NaviampCoreCommand.Navigation.SelectRoute(route))
     }
 
-    private fun publish(refreshing: Boolean, status: String?) {
+    private fun publish(refreshing: Boolean, status: NaviampStatusMessage? = null) {
         stateStore.update { state ->
-            state.copy(
-                shell = state.shell.copy(home = state.shell.home.copy(refreshing = refreshing)),
-                overlays = state.overlays.copy(status = status),
-            )
+            val updated = state.copy(shell = state.shell.copy(home = state.shell.home.copy(refreshing = refreshing)))
+            if (status == null) updated else updated.withStatus(status)
         }
     }
 }

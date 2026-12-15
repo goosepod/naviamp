@@ -1,8 +1,15 @@
 package app.naviamp.ui
 
+import androidx.compose.runtime.Composable
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
 internal data class NaviampLegalNotice(
     val title: String,
     val body: String,
+    /** Localized heading; [title] stays the English source text and the license body stays English. */
+    val titleResource: StringResource? = null,
 )
 
 internal val NaviampLegalNotices = listOf(
@@ -28,6 +35,7 @@ internal val NaviampLegalNotices = listOf(
     ),
     NaviampLegalNotice(
         title = "BASS decoder acknowledgements",
+        titleResource = Res.string.misc2_legal_bass_decoders,
         body = """
             BASS and its add-ons incorporate or use minimp3; libogg/vorbis (Xiph.org Foundation); libFLAC (Josh Coalson and Xiph.Org Foundation); libOpus (Xiph.Org and contributors); nestegg (Mozilla Foundation); WavPack (David Bryant); and the Monkey's Audio SDK (Matthew T. Ashland).
 
@@ -36,6 +44,7 @@ internal val NaviampLegalNotices = listOf(
     ),
     NaviampLegalNotice(
         title = "BASS_SSL and OpenSSL",
+        titleResource = Res.string.misc2_legal_bass_ssl_openssl,
         body = """
             BASS_SSL is based on OpenSSL. This product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit and cryptographic software written by Eric Young.
 
@@ -48,4 +57,18 @@ internal val NaviampLegalNotices = listOf(
             BASS_MPC is copyright 2002-2012 Sebastian Andersson. Portions are copyright 2006 The Musepack Development Team. The upstream package permits use and distribution and provides the library without warranty.
         """.trimIndent(),
     ),
+    NaviampLegalNotice(
+        title = "Nunito Sans and Inter fonts",
+        titleResource = Res.string.misc2_legal_fonts,
+        body = """
+            Nunito Sans is copyright 2016 The Nunito Sans Project Authors (https://github.com/Fonthausen/NunitoSans). Inter is copyright 2016 The Inter Project Authors (https://github.com/rsms/inter). Naviamp bundles Inter as an upright variable font limited to the weights it uses.
+
+            Both fonts are licensed under the SIL Open Font License, Version 1.1, available with a FAQ at https://openfontlicense.org. The complete license texts are retained in third-party/fonts in the source distribution.
+        """.trimIndent(),
+    ),
 )
+
+/** The heading shown for this notice in the selected language. */
+@Composable
+internal fun NaviampLegalNotice.localizedTitle(): String =
+    titleResource?.let { stringResource(it) } ?: title

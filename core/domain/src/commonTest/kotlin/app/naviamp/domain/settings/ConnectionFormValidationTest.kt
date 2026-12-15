@@ -22,11 +22,11 @@ class ConnectionFormValidationTest {
     @Test
     fun formErrorRequiresServerUsernameAndFirstPassword() {
         assertEquals(
-            "Enter a server URL and username.",
+            "connection_server_url_username_required",
             connectionFormError("", "demo", "secret", hasSavedConnectionForLogin = false),
         )
         assertEquals(
-            "Enter a password for first-time setup.",
+            "connection_password_first_time_required",
             connectionFormError("https://music.example.test", "demo", "", hasSavedConnectionForLogin = false),
         )
         assertNull(

@@ -44,7 +44,7 @@ fun naviampCoreServiceDefaults(
         playlistSupplement = NaviampCorePlaylistBrowseSupplementSource {
             NaviampCorePlaylistBrowseSupplement()
         },
-        artistDiscovery = NaviampCoreArtistDiscoveryServices(),
+        artistDiscovery = NaviampCoreArtistDiscoveryFactory { NaviampCoreArtistDiscoveryServices() },
         sonicHomeDiscovery = libraryIndex?.let(::naviampCoreSonicHomeDiscoverySource),
         libraryIndex = libraryIndex,
         albumIndex = libraryIndex?.albumCatalog?.let { AlbumLibraryIndex(it, sourceId, clockEpochMillis) },
@@ -80,12 +80,14 @@ fun naviampCoreServiceDefaults(
             save = {},
         ),
     ),
-    mixes = naviampCoreStandardMixServices(
-        providerSource = providerSource,
-        sourceId = sourceId,
-        libraryIndex = libraryIndex,
-        nowEpochMillis = clockEpochMillis,
-    ),
+    mixes = NaviampCoreMixServicesFactory { runtimeProviderSource ->
+        naviampCoreStandardMixServices(
+            providerSource = runtimeProviderSource,
+            sourceId = sourceId,
+            libraryIndex = libraryIndex,
+            nowEpochMillis = clockEpochMillis,
+        )
+    },
     playback = playback,
     providerActions = NaviampProviderActionController(pendingProviderActions),
     clockEpochMillis = clockEpochMillis,

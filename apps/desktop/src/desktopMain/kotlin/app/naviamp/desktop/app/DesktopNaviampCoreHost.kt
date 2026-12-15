@@ -6,9 +6,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import app.naviamp.ui.LocalNaviampWindowGroupActive
+import app.naviamp.desktop.platform.DesktopInstallHost
+import app.naviamp.desktop.platform.DesktopMprisService
 import app.naviamp.desktop.platform.desktopGlobalShortcutRegistrar
 import app.naviamp.desktop.platform.desktopScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreCommand
@@ -94,15 +99,22 @@ internal fun DesktopNaviampCoreHost(
     environment: DesktopNaviampCoreEnvironment,
     window: Window,
     modifier: Modifier = Modifier,
+    windowController: app.naviamp.ui.NaviampWindowController? = null,
+    lifecycle: app.naviamp.presentation.NaviampCoreLifecycleController? = null,
 ) {
     val core = rememberNaviampCore(
         services = environment.services,
         initialState = environment.initialState,
         actionAvailability = environment.actionAvailability,
         onAsyncFailure = environment.onAsyncFailure,
+        lifecycle = lifecycle,
     )
     val state by core.state.collectAsState()
     val scope = rememberCoroutineScope()
+    DisposableEffect(core, scope) {
+        val mpris = DesktopMprisService.start(scope, core)
+        onDispose { mpris?.close() }
+    }
     val platform = state.shell.capabilities.desktopShortcutPlatform
     val registrar = remember(platform) { platform?.let(::desktopGlobalShortcutRegistrar) }
     val shortcutSettings = state.shell.general.interfaceSettings.globalKeyboardShortcuts
@@ -124,6 +136,11 @@ internal fun DesktopNaviampCoreHost(
             }
             core.updateGlobalShortcutStatuses(statuses)
         }
+    }
+    var windowGroupActive by remember(window) { mutableStateOf(true) }
+    DisposableEffect(window) {
+        val observation = DesktopOwnedWindowAdapter(window) { windowGroupActive = it }.attach()
+        onDispose { observation.close() }
     }
     val textInputFocusRegistry = rememberNaviampTextInputFocusRegistry()
     DisposableEffect(window, core, textInputFocusRegistry) {
@@ -150,21 +167,23 @@ internal fun DesktopNaviampCoreHost(
         focusManager.addKeyEventDispatcher(dispatcher)
         onDispose { focusManager.removeKeyEventDispatcher(dispatcher) }
     }
-    CompositionLocalProvider(LocalNaviampTextInputFocusRegistry provides textInputFocusRegistry) {
+    CompositionLocalProvider(
+        LocalNaviampTextInputFocusRegistry provides textInputFocusRegistry,
+        LocalNaviampWindowGroupActive provides windowGroupActive,
+    ) {
         NaviampCoreApp(
             core = core,
             modifier = modifier,
+            windowController = windowController,
             screenAwakeEffect = remember(window) { desktopScreenAwakeEffect() },
             applicationUpdateChecker = environment.applicationUpdateChecker,
+            installHost = remember { DesktopInstallHost() },
             statsForNerdsPresenter = { diagnostics, close ->
                 DesktopStatsForNerdsWindow(diagnostics, close)
             },
         )
     }
 }
-
-private fun Window?.belongsTo(owner: Window): Boolean =
-    generateSequence(this) { window -> window.owner }.any { window -> window == owner }
 
 private fun bringDesktopWindowToFront(window: Window) {
     EventQueue.invokeLater {

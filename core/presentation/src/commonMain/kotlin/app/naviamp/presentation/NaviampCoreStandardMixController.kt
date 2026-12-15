@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.ui.NaviampLabel
+import app.naviamp.ui.NaviampMixStatus
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.Genre
@@ -49,11 +51,34 @@ class NaviampCoreStandardMixController(
     private var genreSuggestions = emptyList<Genre>()
     private var genreProjection = LibraryGenreOntologyProjection()
     private var expandedGenreOntologyIds = emptySet<String>()
+    private var sourceGeneration = 0L
     private var artistGeneration = 0L
     private var albumGeneration = 0L
     private var genreGeneration = 0L
     private var genreBrowser: GenreTrackBrowser? = null
     private var genreBrowserKey: Pair<String?, List<String>>? = null
+
+    fun resetForSourceChange() {
+        sourceGeneration++
+        artistGeneration++
+        albumGeneration++
+        genreGeneration++
+        selectedArtists = emptyList()
+        artistSuggestions = emptyList()
+        artistTracks = emptyMap()
+        selectedAlbums = emptyList()
+        albumSuggestions = emptyList()
+        albumTracks = emptyMap()
+        selectedGenres = emptyList()
+        genreSuggestions = emptyList()
+        genreProjection = LibraryGenreOntologyProjection()
+        expandedGenreOntologyIds = emptySet()
+        genreBrowser = null
+        genreBrowserKey = null
+        updateArtistUi { SharedArtistMixBuilderUi() }
+        updateAlbumUi { SharedAlbumMixBuilderUi() }
+        updateGenreUi { SharedGenreMixBuilderUi() }
+    }
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
         is NaviampCoreCommand.MixBuilder.Artist -> when (val action = command.action) {
@@ -81,6 +106,7 @@ class NaviampCoreStandardMixController(
     }
 
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? {
+        if (command is NaviampCoreCommand.MixBuilder && publishedOffline(command)) return NaviampCoreCommandResult.Completed
         when (command) {
             is NaviampCoreCommand.MixBuilder.Artist -> executeArtist(command.action)
             is NaviampCoreCommand.MixBuilder.Album -> executeAlbum(command.action)
@@ -90,9 +116,38 @@ class NaviampCoreStandardMixController(
         return NaviampCoreCommandResult.Completed
     }
 
-    suspend fun initializeArtist() = loadArtistSuggestions(initial = true)
-    suspend fun initializeAlbum() = loadAlbumSuggestions(initial = true)
-    suspend fun initializeGenre() = loadGenreSuggestions()
+    suspend fun initializeArtist() {
+        if (offline()) publishArtist(false, NaviampMixStatus.ServerRequiredOffline) else loadArtistSuggestions(initial = true)
+    }
+    suspend fun initializeAlbum() {
+        if (offline()) publishAlbum(false, NaviampMixStatus.ServerRequiredOffline) else loadAlbumSuggestions(initial = true)
+    }
+    suspend fun initializeGenre() {
+        if (offline()) publishGenre(false, NaviampMixStatus.ServerRequiredOffline) else loadGenreSuggestions()
+    }
+
+    private fun offline(): Boolean = stateStore.state.value.shell.connectionSettings.connection.offline
+
+    /** Suggestions, seed songs and mixes all come from the server: while offline, say so instead of asking it. */
+    private fun publishedOffline(command: NaviampCoreCommand.MixBuilder): Boolean {
+        if (!offline()) return false
+        when (command) {
+            is NaviampCoreCommand.MixBuilder.Artist -> {
+                if (command.action is NaviampCoreCommand.ArtistAction.ChangeQuery) return false
+                publishArtist(false, NaviampMixStatus.ServerRequiredOffline)
+            }
+            is NaviampCoreCommand.MixBuilder.Album -> {
+                if (command.action is NaviampCoreCommand.AlbumAction.ChangeQuery) return false
+                publishAlbum(false, NaviampMixStatus.ServerRequiredOffline)
+            }
+            is NaviampCoreCommand.MixBuilder.Genre -> {
+                if (command.action is NaviampCoreCommand.GenreAction.ChangeQuery) return false
+                publishGenre(false, NaviampMixStatus.ServerRequiredOffline)
+            }
+            else -> return false
+        }
+        return true
+    }
 
     private suspend fun executeArtist(action: NaviampCoreCommand.ArtistAction) {
         when (action) {
@@ -148,29 +203,31 @@ class NaviampCoreStandardMixController(
             publishArtist(
                 loading = false,
                 status = if (suggestions.isEmpty()) {
-                    if (initial) "No artist suggestions yet." else "No artists matched."
+                    if (initial) NaviampMixStatus.NoArtistSuggestions else NaviampMixStatus.NoArtistsMatched
                 } else null,
             )
         }.onFailure { cause ->
-            if (generation == artistGeneration) publishArtist(false, cause.message ?: "Could not load artists.")
+            if (generation == artistGeneration) publishArtist(false, NaviampMixStatus.ArtistsLoadFailed(cause.message))
         }
     }
 
     private suspend fun selectArtist(id: String) {
         val artist = artistSuggestions.firstOrNull { it.id.value == id }
         if (artist == null) {
-            publishArtist(false, "Artist is no longer available.")
+            publishArtist(false, NaviampMixStatus.ArtistUnavailable)
             return
         }
+        val generation = sourceGeneration
         selectedArtists = (selectedArtists + artist).distinctBy { it.id }
-        publishArtist(true, "Loading ${artist.name} songs...")
+        publishArtist(true, NaviampMixStatus.LoadingSongs(artist.name))
         runCatching { artistService().popularTracks(artist) }
             .onSuccess { tracks ->
+                if (generation != sourceGeneration) return@onSuccess
                 artistTracks = artistTracks + (artist.id.value to tracks)
-                publishArtist(false, if (tracks.isEmpty()) "${artist.name} popular songs were not matched." else null)
+                publishArtist(false, if (tracks.isEmpty()) NaviampMixStatus.PopularSongsNotMatched(artist.name) else null)
             }
-            .onFailure { cause -> publishArtist(false, cause.message ?: "Could not load ${artist.name} songs.") }
-        loadArtistRelatedSuggestions(artist)
+            .onFailure { cause -> if (generation == sourceGeneration) publishArtist(false, NaviampMixStatus.SongsLoadFailed(artist.name, cause.message)) }
+        if (generation == sourceGeneration) loadArtistRelatedSuggestions(artist)
     }
 
     private suspend fun removeArtist(id: String) {
@@ -186,11 +243,11 @@ class NaviampCoreStandardMixController(
             .onSuccess { suggestions ->
                 if (generation != artistGeneration) return@onSuccess
                 artistSuggestions = suggestions
-                publishArtist(false, if (suggestions.isEmpty()) "No artist suggestions yet." else null)
+                publishArtist(false, if (suggestions.isEmpty()) NaviampMixStatus.NoArtistSuggestions else null)
             }
             .onFailure { cause ->
                 if (generation == artistGeneration) {
-                    publishArtist(false, cause.message ?: "Could not load similar artists.")
+                    publishArtist(false, NaviampMixStatus.SimilarArtistsLoadFailed(cause.message))
                 }
             }
     }
@@ -206,12 +263,12 @@ class NaviampCoreStandardMixController(
     private suspend fun playArtistMix() {
         val queue = artistMixGeneratedQueue(selectedArtists, artistTracks)
         if (queue.artists.isEmpty() || queue.popularTracks.isEmpty()) {
-            publishArtist(false, "Select artists with matched songs first.")
+            publishArtist(false, NaviampMixStatus.ArtistSeedsRequired)
             return
         }
         runCatching { playback.playArtistMix(queue.artists, queue.popularTracks) }
             .onSuccess { publishArtist(false, null) }
-            .onFailure { publishArtist(false, it.message ?: "Could not play artist mix.") }
+            .onFailure { publishArtist(false, NaviampMixStatus.ArtistMixFailed(it.message)) }
     }
 
     private suspend fun loadAlbumSuggestions(initial: Boolean) {
@@ -224,28 +281,30 @@ class NaviampCoreStandardMixController(
             if (generation != albumGeneration) return@onSuccess
             albumSuggestions = suggestions
             publishAlbum(false, if (suggestions.isEmpty()) {
-                if (initial) "No album suggestions yet." else "No albums matched."
+                if (initial) NaviampMixStatus.NoAlbumSuggestions else NaviampMixStatus.NoAlbumsMatched
             } else null)
         }.onFailure { cause ->
-            if (generation == albumGeneration) publishAlbum(false, cause.message ?: "Could not load albums.")
+            if (generation == albumGeneration) publishAlbum(false, NaviampMixStatus.AlbumsLoadFailed(cause.message))
         }
     }
 
     private suspend fun selectAlbum(id: String) {
         val album = albumSuggestions.firstOrNull { it.id.value == id }
         if (album == null) {
-            publishAlbum(false, "Album is no longer available.")
+            publishAlbum(false, NaviampMixStatus.AlbumUnavailable)
             return
         }
+        val generation = sourceGeneration
         selectedAlbums = (selectedAlbums + album).distinctBy { it.id }
-        publishAlbum(true, "Loading ${album.title} songs...")
+        publishAlbum(true, NaviampMixStatus.LoadingSongs(album.title))
         runCatching { albumService().selectedTracks(album) }
             .onSuccess { tracks ->
+                if (generation != sourceGeneration) return@onSuccess
                 albumTracks = albumTracks + (album.id.value to tracks)
-                publishAlbum(false, if (tracks.isEmpty()) "${album.title} did not return tracks." else null)
+                publishAlbum(false, if (tracks.isEmpty()) NaviampMixStatus.NoTracks(album.title) else null)
             }
-            .onFailure { cause -> publishAlbum(false, cause.message ?: "Could not load ${album.title} songs.") }
-        loadAlbumRelatedSuggestions(album)
+            .onFailure { cause -> if (generation == sourceGeneration) publishAlbum(false, NaviampMixStatus.SongsLoadFailed(album.title, cause.message)) }
+        if (generation == sourceGeneration) loadAlbumRelatedSuggestions(album)
     }
 
     private suspend fun removeAlbum(id: String) {
@@ -261,11 +320,11 @@ class NaviampCoreStandardMixController(
             .onSuccess { suggestions ->
                 if (generation != albumGeneration) return@onSuccess
                 albumSuggestions = suggestions
-                publishAlbum(false, if (suggestions.isEmpty()) "No album suggestions yet." else null)
+                publishAlbum(false, if (suggestions.isEmpty()) NaviampMixStatus.NoAlbumSuggestions else null)
             }
             .onFailure { cause ->
                 if (generation == albumGeneration) {
-                    publishAlbum(false, cause.message ?: "Could not load related albums.")
+                    publishAlbum(false, NaviampMixStatus.RelatedAlbumsLoadFailed(cause.message))
                 }
             }
     }
@@ -281,12 +340,12 @@ class NaviampCoreStandardMixController(
     private suspend fun playAlbumMix() {
         val queue = albumMixGeneratedQueue(selectedAlbums, albumTracks)
         if (queue.albums.isEmpty() || queue.selectedTracks.isEmpty()) {
-            publishAlbum(false, "Select albums with matched songs first.")
+            publishAlbum(false, NaviampMixStatus.AlbumSeedsRequired)
             return
         }
         runCatching { playback.playAlbumMix(queue.albums, queue.selectedTracks) }
             .onSuccess { publishAlbum(false, null) }
-            .onFailure { publishAlbum(false, it.message ?: "Could not play album mix.") }
+            .onFailure { publishAlbum(false, NaviampMixStatus.AlbumMixFailed(it.message)) }
     }
 
     private suspend fun loadGenreSuggestions() {
@@ -299,17 +358,17 @@ class NaviampCoreStandardMixController(
             if (generation != genreGeneration) return@onSuccess
             genreProjection = projection
             genreSuggestions = suggestions
-                publishGenre(false, if (suggestions.isEmpty()) "No genres matched." else null)
+                publishGenre(false, if (suggestions.isEmpty()) NaviampMixStatus.NoGenresMatched else null)
             }
             .onFailure { cause ->
-                if (generation == genreGeneration) publishGenre(false, cause.message ?: "Could not load genres.")
+                if (generation == genreGeneration) publishGenre(false, NaviampMixStatus.GenresLoadFailed(cause.message))
             }
     }
 
     private suspend fun selectGenre(id: String) {
         val genre = (genreSuggestions + genreProjection.selectableGenres).firstOrNull { it.name == id }
         if (genre == null) {
-            publishGenre(false, "Genre is no longer available.")
+            publishGenre(false, NaviampMixStatus.GenreUnavailable)
             return
         }
         selectedGenres = (selectedGenres + genre).distinctBy { it.name.lowercase() }
@@ -324,7 +383,7 @@ class NaviampCoreStandardMixController(
     private suspend fun selectGenreBranch(ontologyId: String) {
         val genres = genreProjection.selectableGenresForSubtree(ontologyId)
         if (genres.isEmpty()) {
-            publishGenre(false, "Genre group is no longer available.")
+            publishGenre(false, NaviampMixStatus.GenreGroupUnavailable)
             return
         }
         selectedGenres = (selectedGenres + genres).distinctBy { it.name.lowercase() }
@@ -354,15 +413,15 @@ class NaviampCoreStandardMixController(
     private suspend fun playGenreMix() {
         val queue = genreMixGeneratedQueue(selectedGenres)
         if (queue.genres.isEmpty()) {
-            publishGenre(false, "Select at least one genre first.")
+            publishGenre(false, NaviampMixStatus.GenreRequired)
             return
         }
         runCatching { playback.playGenreMix(queue.genres) }
             .onSuccess { publishGenre(false, null) }
-            .onFailure { publishGenre(false, it.message ?: "Could not play genre mix.") }
+            .onFailure { publishGenre(false, NaviampMixStatus.GenreMixFailed(it.message)) }
     }
 
-    private fun publishArtist(loading: Boolean, status: String?) {
+    private fun publishArtist(loading: Boolean, status: NaviampMixStatus?) {
         val art = coverArtUrl()
         updateArtistUi {
             it.copy(
@@ -374,7 +433,7 @@ class NaviampCoreStandardMixController(
         }
     }
 
-    private fun publishAlbum(loading: Boolean, status: String?) {
+    private fun publishAlbum(loading: Boolean, status: NaviampMixStatus?) {
         val art = coverArtUrl()
         updateAlbumUi {
             it.copy(
@@ -386,7 +445,7 @@ class NaviampCoreStandardMixController(
         }
     }
 
-    private fun publishGenre(loading: Boolean, status: String?) {
+    private fun publishGenre(loading: Boolean, status: NaviampLabel?) {
         val provider = providerSource.current()
         val key = provider?.cacheNamespace to selectedGenres.map { it.name }
         if (genreBrowserKey != key) {
@@ -472,12 +531,9 @@ internal fun genreTreeRows(
         rows += SharedGenreMixTreeRowUi(
             ontologyId = node.id,
             title = genreDisplayTitle(node.canonicalName),
-            subtitle = genreGroupSubtitle(
-                selectableGenreCount = providerGenres.size,
-                directProviderNames = node.libraryGenreNames,
-                trackCount = node.trackCount,
-                albumCount = node.albumCount,
-            ),
+            providerGenreNames = node.libraryGenreNames,
+            trackCount = node.trackCount,
+            albumCount = node.albumCount,
             depth = depth,
             expandable = node.childIds.isNotEmpty(),
             expanded = node.id in expandedIds,
@@ -498,18 +554,3 @@ internal fun genreTreeRows(
         .forEach { appendNode(it.id, depth = 0, path = emptySet()) }
     return rows
 }
-
-private fun genreGroupSubtitle(
-    selectableGenreCount: Int,
-    directProviderNames: List<String>,
-    trackCount: Int?,
-    albumCount: Int?,
-): String = listOfNotNull(
-        when {
-            selectableGenreCount > 1 -> "$selectableGenreCount library genres"
-            directProviderNames.size > 1 -> directProviderNames.joinToString(" · ")
-            else -> null
-        },
-        trackCount?.let { "$it ${if (it == 1) "track" else "tracks"}" },
-        albumCount?.let { "$it ${if (it == 1) "album" else "albums"}" },
-    ).joinToString(" · ")

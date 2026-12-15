@@ -33,12 +33,29 @@ interface PlaybackEngine {
     fun stop()
 }
 
+/**
+ * A gain applied after the user's volume and ReplayGain, so a timed fade never rewrites the saved
+ * volume and carries across track changes, crossfades and seeks.
+ */
+interface OutputFadePlaybackEngine : PlaybackEngine {
+    fun setOutputFadeFactor(factor: Float)
+}
+
 /** Native engines whose buffered timeline requires rebuilding the current stream for exact seeks. */
 interface RestartOnSeekPlaybackEngine : PlaybackEngine
 
 /** Optional one-way host shutdown contract for engines that own native resources. */
 interface ReleasablePlaybackEngine : PlaybackEngine {
     fun release()
+}
+
+/** An independent short-audio channel. It never replaces or observes the main playback stream. */
+interface PreviewPlaybackEngine {
+    fun playPreview(scope: CoroutineScope, request: PlaybackRequest, verifyNetworkCertificates: Boolean,
+        volumePercent: Int, onStateChanged: (PlaybackState) -> Unit)
+    fun pausePreview()
+    fun resumePreview()
+    fun stopPreview()
 }
 
 interface QueueAwarePlaybackEngine : PlaybackEngine {
@@ -74,6 +91,8 @@ interface SampleRateMatchingPlaybackEngine : PlaybackEngine {
 }
 
 interface StereoDownmixPlaybackEngine : PlaybackEngine {
+    val supportsStereoDownmix: Boolean get() = true
+
     fun setStereoDownmixEnabled(enabled: Boolean)
 }
 
@@ -105,6 +124,14 @@ interface BassPlaybackEngine :
     StereoDownmixPlaybackEngine,
     NetworkCertificateVerificationPlaybackEngine,
     ReleasablePlaybackEngine
+
+/** The current stream's decoder byte cursor against the seconds of audio it has decoded. */
+data class PlaybackStreamByteSample(val fileBytePosition: Long, val decodedSeconds: Double)
+
+/** An engine that can report [PlaybackStreamByteSample]s, so shared code can measure the bit rate. */
+interface StreamByteSamplingPlaybackEngine : PlaybackEngine {
+    fun currentStreamByteSample(): PlaybackStreamByteSample?
+}
 
 /** Optional engine diagnostics consumed by shared or host-native diagnostic presentation. */
 interface PlaybackEngineDiagnostics {
@@ -305,6 +332,7 @@ data class PlaybackRequest(
     val startPositionSeconds: Double? = null,
     /** A live source has no successful natural end; retry reconnects at the live edge. */
     val isLive: Boolean = false,
+    val randomAccess: PlaybackRandomAccessSource? = null,
 )
 
 fun PlaybackRequest.downloadFallbackRequest(positionSeconds: Double? = null): PlaybackRequest? =
@@ -312,6 +340,7 @@ fun PlaybackRequest.downloadFallbackRequest(positionSeconds: Double? = null): Pl
         copy(
             url = downloadedUrl,
             fallbackUrl = null,
+            randomAccess = null,
             startPositionSeconds = positionSeconds ?: startPositionSeconds,
         )
     }
@@ -385,6 +414,8 @@ data class PlaybackProgress(
     val positionSeconds: Double?,
     val durationSeconds: Double?,
     val decodedPositionSeconds: Double? = null,
+    /** Incremented by the shared live owner for accepted seeks, including short forward seeks. */
+    val seekGeneration: Long = 0L,
 ) {
     val fraction: Double
         get() {
@@ -447,13 +478,11 @@ enum class PlaybackFailureReason {
     UnsupportedFormat,
 }
 
-fun PlaybackState.label(): String =
-    when (this) {
-        PlaybackState.Idle -> "Nothing Playing"
-        PlaybackState.Loading -> "Loading"
-        PlaybackState.Playing -> "Playing"
-        PlaybackState.Paused -> "Paused"
-        PlaybackState.Stopped -> "Stopped"
-        PlaybackState.Finished -> "Finished"
-        is PlaybackState.Error -> message
-    }
+/** The [PlaybackState.Error] message identity for a stream that needs a server connection; the UI words it. */
+const val PlaybackStreamRequiresConnection = "playback_stream_requires_connection"
+
+/**
+ * The [PlaybackState.Error] message identity for a track that must play from a saved file (Offline Mode or
+ * a downloaded-only queue) but has none; the UI words it and playback moves on to the next track.
+ */
+const val PlaybackTrackNotDownloaded = "playback_track_not_downloaded"

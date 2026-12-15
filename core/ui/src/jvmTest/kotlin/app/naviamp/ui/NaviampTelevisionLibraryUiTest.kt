@@ -3,6 +3,7 @@ package app.naviamp.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -25,6 +27,22 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampTelevisionLibraryUiTest {
+    @Test fun albumToolbarLeavesRoomForCoverAndTitleInTheTvContentViewport() = runComposeUiTest {
+        val screen = mutableStateOf(screen().copy(selectedView = NaviampLibraryView.Albums))
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.size(805.dp, 300.dp)) {
+                    LibraryFixture(screen, rememberNaviampTelevisionLibraryState())
+                }
+            }
+        }
+        onNodeWithText("Refresh").assertIsDisplayed()
+        onNodeWithTag(viewTag(NaviampLibraryView.Albums)).performSemanticsAction(SemanticsActions.RequestFocus)
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        onNodeWithTag(itemTag("album-0")).assertIsFocused()
+        onNodeWithText("Album 0").assertIsDisplayed()
+    }
+
     @Test fun viewSwitchingDetailReturnAndSongActionsPreserveFocus() = runDesktopComposeUiTest(1280, 720) {
         val screen = mutableStateOf(screen())
         val detailOpen = mutableStateOf(false)
@@ -117,6 +135,65 @@ class NaviampTelevisionLibraryUiTest {
         onNodeWithTag(itemTag("album-2")).assertIsFocused()
     }
 
+    @Test fun refreshResetsAlbumGridAndSongListAndClearsOldFocus() = runDesktopComposeUiTest(1280, 720) {
+        val screen = mutableStateOf(screen().copy(selectedView = NaviampLibraryView.Albums))
+        lateinit var viewport: NaviampTelevisionLibraryState
+        setContent {
+            viewport = rememberNaviampTelevisionLibraryState()
+            LibraryFixture(screen, viewport)
+        }
+        runOnIdle { viewport.grid(NaviampLibraryView.Albums).requestScrollToItem(20, 12) }
+        waitForIdle()
+        runOnIdle {
+            viewport.record(NaviampLibraryView.Albums, "album-20")
+            screen.value = screen.value.copy(albums = screen.value.albums.copy(
+                items = listOf(SharedMediaItemUi("new", "New Album", "Artist")) + screen.value.albums.items,
+                refreshGeneration = 1L,
+            ))
+        }
+        waitForIdle()
+        onNodeWithTag(itemTag("new")).assertIsDisplayed()
+        onNodeWithTag(viewTag(NaviampLibraryView.Albums)).assertIsFocused()
+        runOnIdle {
+            assertEquals(0, viewport.grid(NaviampLibraryView.Albums).firstVisibleItemIndex)
+            assertEquals(0, viewport.grid(NaviampLibraryView.Albums).firstVisibleItemScrollOffset)
+            assertEquals(null, viewport.focusedId(NaviampLibraryView.Albums))
+            screen.value = screen.value.copy(selectedView = NaviampLibraryView.Songs)
+        }
+        waitForIdle()
+        runOnIdle { viewport.lists.listState(NaviampLibraryView.Songs).requestScrollToItem(20, 12) }
+        waitForIdle()
+        runOnIdle { screen.value = screen.value.copy(songs = screen.value.songs.copy(refreshGeneration = 2L)) }
+        waitForIdle()
+        onNodeWithTag(itemTag("song-0")).assertIsDisplayed()
+        runOnIdle {
+            assertEquals(0, viewport.lists.listState(NaviampLibraryView.Songs).firstVisibleItemIndex)
+            assertEquals(0, viewport.lists.listState(NaviampLibraryView.Songs).firstVisibleItemScrollOffset)
+        }
+    }
+
+    @Test fun addedItemsIndicatorIsReachableFromRefreshAndFocusesTheFirstNewAlbum() = runDesktopComposeUiTest(1280, 720) {
+        val screen = mutableStateOf(screen().copy(selectedView = NaviampLibraryView.Albums))
+        setContent { LibraryFixture(screen, rememberNaviampTelevisionLibraryState()) }
+        val firstTile = onNodeWithTag(itemTag("album-0")).getBoundsInRoot()
+        runOnIdle {
+            screen.value = screen.value.copy(albums = screen.value.albums.copy(
+                addedItemsGeneration = 1L, addedItemIds = listOf("album-27", "album-24")))
+        }
+        waitForIdle()
+        // The button joins the control row, so the grid does not move.
+        assertEquals(firstTile, onNodeWithTag(itemTag("album-0")).getBoundsInRoot())
+        onNodeWithTag(LibraryNewItemsIndicatorTestTag).assertTextEquals("2 new albums")
+            .assert(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.LiveRegion))
+        onNodeWithText("Refresh").performSemanticsAction(SemanticsActions.RequestFocus)
+            .performKeyInput { pressKey(Key.DirectionRight) }
+        onNodeWithTag(LibraryNewItemsIndicatorTestTag).assertIsFocused()
+            .performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        onNodeWithTag(itemTag("album-24")).assertIsFocused().assertIsDisplayed()
+        onNodeWithTag(LibraryNewItemsIndicatorTestTag).assertDoesNotExist()
+    }
+
     @Test fun libraryAt720p() = checkSize(1280, 720)
     @Test fun libraryAt1080p() = checkSize(1920, 1080)
     @Test fun libraryAtNative4k() = checkSize(3840, 2160)
@@ -168,6 +245,18 @@ class NaviampTelevisionLibraryUiTest {
                     NaviampLibraryView.Songs -> value.copy(songs = value.songs.copy(query = query))
                 }
             }, onRefresh = {}, onLoadMore = onLoadMore, onJumpToLetter = onJump, onTrackAction = onTrack,
+            onAddedItemsDismissed = { view, generation ->
+                val albums = screen.value.albums
+                if (view == NaviampLibraryView.Albums && albums.addedItemsGeneration == generation) {
+                    screen.value = screen.value.copy(albums = albums.copy(addedItemIds = emptyList()))
+                }
+            },
+            onAddedItemsSeen = { view, ids ->
+                val albums = screen.value.albums
+                if (view == NaviampLibraryView.Albums) {
+                    screen.value = screen.value.copy(albums = albums.copy(addedItemIds = albums.addedItemIds - ids))
+                }
+            },
         ), NaviampMediaActions({}, onMedia), viewport, FocusRequester())
         }
     }

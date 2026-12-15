@@ -17,7 +17,8 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -32,6 +33,49 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampLibraryFocusUiTest {
+    @Test
+    fun refreshRevealsNewAlbumsWithoutReplayingOnPagingOrDetailReturn() = runComposeUiTest {
+        val screen = mutableStateOf(libraryScreen().copy(albums = NaviampLibraryCatalogUi(items = List(100) {
+            SharedMediaItemUi("album-$it", "Album $it", "Artist")
+        })))
+        val visible = mutableStateOf(true)
+        lateinit var viewport: NaviampLibraryViewportState
+        setContent {
+            viewport = rememberNaviampLibraryViewportState()
+            if (visible.value) Box(Modifier.height(400.dp)) {
+                NaviampLibraryContent(NaviampColors(), screen.value, libraryActions {}, emptyMediaActions(), viewport)
+            }
+        }
+        runOnIdle { screen.value = screen.value.copy(selectedView = NaviampLibraryView.Albums) }
+        repeat(2) { refresh ->
+            runOnIdle { viewport.listState(NaviampLibraryView.Albums).requestScrollToItem(25, 12) }
+            waitForIdle()
+            runOnIdle {
+                viewport.recordFocusedTarget(NaviampLibraryView.Albums, "item:album-25")
+                screen.value = screen.value.copy(albums = screen.value.albums.copy(
+                    items = listOf(SharedMediaItemUi("new-$refresh", "New Album $refresh", "Artist")) + screen.value.albums.items,
+                    refreshGeneration = refresh + 1L,
+                ))
+            }
+            waitForIdle()
+            onNodeWithText("New Album $refresh").assertIsDisplayed()
+            runOnIdle {
+                assertEquals(0, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemIndex)
+                assertEquals(0, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemScrollOffset)
+            }
+        }
+        runOnIdle { viewport.listState(NaviampLibraryView.Albums).requestScrollToItem(25) }
+        waitForIdle()
+        runOnIdle { screen.value = screen.value.copy(albums = screen.value.albums.copy(
+            items = screen.value.albums.items + SharedMediaItemUi("paged", "Paged Album", "Artist"))) }
+        waitForIdle()
+        runOnIdle { assertEquals(25, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemIndex) }
+        runOnIdle { visible.value = false }
+        runOnIdle { visible.value = true }
+        waitForIdle()
+        runOnIdle { assertEquals(25, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemIndex) }
+    }
+
     @Test
     fun loadingPanelStaysVisibleAboveAScrolledCatalogAndClearsWhenFinished() = runComposeUiTest {
         lateinit var screen: MutableState<NaviampLibraryScreenUi>
@@ -84,30 +128,23 @@ class NaviampLibraryFocusUiTest {
     }
 
     @Test
-    fun alphabetTargetsAreCenteredAndClickableAcrossTheirColumnInEveryView() = runComposeUiTest {
+    fun alphabetLettersAreClickableAcrossTheirColumnInEveryView() = runDesktopComposeUiTest(400, 1000) {
         val screen = mutableStateOf(libraryScreen())
         var requested: Char? = null
         setContent {
-            Box(Modifier.height(600.dp)) {
-                NaviampLibraryContent(NaviampColors(), screen.value,
-                    libraryActions(onViewChanged = {}, onJumpToLetter = { requested = it }),
-                    emptyMediaActions(), rememberNaviampLibraryViewportState())
-            }
+            NaviampLibraryContent(NaviampColors(), screen.value,
+                libraryActions(onViewChanged = {}, onJumpToLetter = { requested = it }),
+                emptyMediaActions(), rememberNaviampLibraryViewportState())
         }
         NaviampLibraryView.entries.forEach { view ->
             runOnIdle { screen.value = screen.value.copy(selectedView = view); requested = null }
-            val letter = onNodeWithText("G").performScrollTo()
-            val bounds = letter.fetchSemanticsNode().boundsInRoot
-            assertTrue(bounds.width >= 36f)
-            letter.performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, center.y)) }
+            val rail = onNodeWithTag(NaviampLibraryLetterRailTestTag)
+            val column = density.run { 36.dp.toPx() }
+            // G is the eighth of the 27 evenly spaced letters.
+            rail.performTouchInput { click(androidx.compose.ui.geometry.Offset(width - column + 2f, height * 7.5f / 27f)) }
             runOnIdle { assertEquals('G', requested); requested = null }
-            letter.performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 2f, center.y)) }
+            rail.performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 2f, height * 7.5f / 27f)) }
             runOnIdle { assertEquals('G', requested) }
-            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            letter.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
-            val glyph = layout.getBoundingBox(0)
-            assertTrue(kotlin.math.abs(glyph.center.x - layout.size.width / 2f) <= 1f)
         }
     }
 
@@ -204,7 +241,8 @@ class NaviampLibraryFocusUiTest {
             }
         }
 
-        onNodeWithText("M").performScrollTo().performClick()
+        // M is the fourteenth index letter, after the numbers-and-symbols group and A–L.
+        onNodeWithTag(NaviampLibraryLetterRailTestTag).performSemanticsAction(SemanticsActions.SetProgress) { it(13f) }
         runOnIdle {
             assertEquals('M', requestedLetter)
             assertEquals(0, viewportState.listState(NaviampLibraryView.Albums).firstVisibleItemIndex)

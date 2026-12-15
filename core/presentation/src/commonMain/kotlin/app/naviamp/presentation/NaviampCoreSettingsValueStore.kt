@@ -11,6 +11,10 @@ import app.naviamp.domain.settings.SettingsSyncRuntimeState
 import app.naviamp.domain.settings.VisualizerSettings
 import app.naviamp.domain.settings.normalized
 import app.naviamp.domain.settings.migratedProviderIdentities
+import app.naviamp.ui.NaviampUpdateNoticeHistory
+import app.naviamp.ui.NaviampUpdateNoticeHistoryStore
+import app.naviamp.ui.decodeNaviampUpdateNoticeHistory
+import app.naviamp.ui.encodeNaviampUpdateNoticeHistory
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encodeToString
@@ -41,6 +45,21 @@ fun naviampCoreSettingsValueCatalog(
         migrateLegacyNaviampSettings(legacy = legacy, destination = values, json = json)
     }
     return naviampCoreSettingsValueCatalogWithoutMigration(values, json)
+}
+
+/**
+ * Per-device history of the "update available" notice. It shares the opaque settings store but
+ * is not part of the settings sync document or export: each device runs its own installed version.
+ */
+fun naviampCoreUpdateNoticeHistoryStore(
+    values: NaviampCoreSettingsValueStore,
+): NaviampUpdateNoticeHistoryStore = object : NaviampUpdateNoticeHistoryStore {
+    override fun load(): NaviampUpdateNoticeHistory? =
+        decodeNaviampUpdateNoticeHistory(values.read(KeyUpdateNotice))
+
+    override fun save(history: NaviampUpdateNoticeHistory) {
+        values.write(KeyUpdateNotice, encodeNaviampUpdateNoticeHistory(history))
+    }
 }
 
 /** Shared migration for provider-defined IDs stored in portable JSON settings. */
@@ -95,17 +114,27 @@ internal fun naviampCoreSettingsValueCatalogWithoutMigration(
     return NaviampCoreSettingsValueCatalog(
         savePlayback = { write(values, json, KeyPlayback, it.normalized()) },
         storedSettings = NaviampCoreStoredSettings(
-            loadInterface = { read(values, json, KeyInterface, InterfaceSettings()).normalized() },
-            saveInterface = { write(values, json, KeyInterface, it.normalized()) },
+            // An explicit serializer: a reflective lookup could resolve a different serializer than
+            // the one that wrote the value, and a failed decode would reset every interface setting.
+            loadInterface = {
+                values.read(KeyInterface)
+                    ?.let { encoded -> runCatching { json.decodeFromString(InterfaceSettings.serializer(), encoded) }.getOrNull() }
+                    ?.normalized()
+                    ?: InterfaceSettings()
+            },
+            saveInterface = { values.write(KeyInterface, json.encodeToString(InterfaceSettings.serializer(), it.normalized())) },
             loadPlayback = { read(values, json, KeyPlayback, PlaybackSettings()).normalized() },
             loadCache = { read(values, json, KeyCache, CacheSettings()).normalized() },
             saveCache = { write(values, json, KeyCache, it.normalized()) },
             loadVisualizer = { read(values, json, KeyVisualizer, VisualizerSettings()) },
             saveVisualizer = { write(values, json, KeyVisualizer, it) },
             loadRecentRadioStreams = {
-                read(values, json, KeyRecentRadio, emptyList<RecentRadioStream>())
+                val stored = read(values, json, KeyRecentRadio, emptyList<RecentRadioStream>())
+                val reconciled = app.naviamp.domain.radio.reconciledRecentRadioStreams(stored)
+                if (stored != reconciled) write(values, json, KeyRecentRadio, reconciled)
+                reconciled
             },
-            saveRecentRadioStreams = { write(values, json, KeyRecentRadio, it.take(MaxRecentRadioStreams)) },
+            saveRecentRadioStreams = { write(values, json, KeyRecentRadio, app.naviamp.domain.radio.reconciledRecentRadioStreams(it)) },
             loadRecentInternetRadioStations = {
                 read(values, json, KeyRecentInternetRadio, emptyList<SavedInternetRadioStation>())
             },
@@ -116,6 +145,7 @@ internal fun naviampCoreSettingsValueCatalogWithoutMigration(
             saveSyncRuntime = { write(values, json, KeySyncRuntime, it.normalized()) },
             loadRecentPlaylistIds = { read(values, json, KeyRecentPlaylists, emptyList<String>()) },
             saveRecentPlaylistIds = { write(values, json, KeyRecentPlaylists, it) },
+            updateNotices = naviampCoreUpdateNoticeHistoryStore(values),
         ),
     )
 }
@@ -147,3 +177,4 @@ internal const val KeyRecentInternetRadio = "naviamp.recentInternetRadio"
 internal const val KeySyncRuntime = "naviamp.syncRuntime"
 internal const val KeyRecentPlaylists = "naviamp.recentPlaylists"
 internal const val KeyProviderIdentityVersions = "naviamp.providerIdentityVersions"
+internal const val KeyUpdateNotice = "naviamp.updateNotice"

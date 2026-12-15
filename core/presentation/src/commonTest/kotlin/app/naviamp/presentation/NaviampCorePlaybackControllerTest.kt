@@ -30,6 +30,7 @@ import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackSource
 import app.naviamp.domain.playback.PlaybackState
+import app.naviamp.domain.playback.PlaybackStreamMetadata
 import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
@@ -38,6 +39,7 @@ import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.SonicSimilarTrack
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.RepeatMode
+import app.naviamp.domain.radio.RadioDjPreset
 import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.settings.PlaybackSessionSettings
 import app.naviamp.ui.NowPlayingPlaybackAction
@@ -48,17 +50,214 @@ import app.naviamp.ui.NowPlayingSleepTimerAction
 import app.naviamp.ui.NowPlayingSleepTimerActionRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import app.naviamp.domain.queue.groupAt
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NaviampCorePlaybackControllerTest {
+    @Test fun recentHistoryRecordsActualPlayingOnceAndFollowsTrackAndSourceChanges() = runTest {
+        val recorded = mutableListOf<String>()
+        val fixture = playbackFixture(this, onTrackPlayed = { source, track, _ -> recorded += "$source:${track.id.value}" })
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Loading)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        assertTrue(recorded.isEmpty())
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(30.0, 180.0))
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        assertEquals(listOf("source:two"), recorded)
+        fixture.live.updateCurrentTrack(playbackTrack("three"))
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Loading)
+        assertEquals(1, recorded.size)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        fixture.store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "other")) }
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(31.0, 180.0))
+        assertEquals(listOf("source:two", "source:three", "other:three"), recorded)
+        fixture.live.updateCurrentTrack(playbackTrack("discovery-preview:42"))
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        fixture.live.updateCurrentTrack(app.naviamp.domain.radio.internetRadioTrack(
+            app.naviamp.domain.InternetRadioStation("station", "Station", "https://radio.example")))
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        assertEquals(3, recorded.size)
+
+    }
+
+    @Test
+    fun finalPausedProgressSurvivesImmediateAndDelayedRestoreInsideTheSaveThrottle() = runTest {
+        for (terminationDelayMillis in listOf(0L, 2_000L)) {
+            var now = 10_000L
+            val fixture = playbackFixture(this, nowEpochMillis = { now })
+            val longQueue = fixture.live.state.value.queue.let { queue ->
+                queue.copy(tracks = queue.tracks.map { it.copy(durationSeconds = 600) })
+            }
+            fixture.live.replace(fixture.live.state.value.copy(
+                queue = longQueue, currentTrack = longQueue.current,
+                progress = PlaybackProgress(20.0, 600.0),
+            ))
+            fixture.controller.attachNativePlayback()
+            fixture.effects.observer!!.onProgressChanged(PlaybackProgress(280.297, 600.0))
+            fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+            now += 100L
+            fixture.effects.observer!!.onProgressChanged(PlaybackProgress(282.7, 600.0))
+            assertEquals(282.7, fixture.sessionRepository.sessions["source"]!!.positionSeconds)
+
+            now += terminationDelayMillis
+            val restarted = playbackFixture(this, nowEpochMillis = { now })
+            restarted.sessionRepository.sessions["source"] = fixture.sessionRepository.sessions["source"]
+            restarted.controller.restoreSession("source")
+            assertEquals(282.7, restarted.effects.restoredStartPositionSeconds)
+            assertEquals(listOf("one", "two", "three", "four", "five"),
+                restarted.live.state.value.queue.tracks.map { it.id.value })
+            assertEquals("two", restarted.live.state.value.currentTrack?.id?.value)
+            assertEquals(0, restarted.effects.starts)
+        }
+    }
+
+    @Test
+    fun playingProgressRemainsThrottledAndUnchangedPausedProgressDoesNotWriteAgain() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(30.0, 180.0))
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(31.0, 180.0))
+        assertEquals(30.0, fixture.sessionRepository.sessions["source"]!!.positionSeconds)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(31.5, 180.0))
+        val writes = fixture.sessionRepository.saveCount
+        repeat(5) {
+            fixture.effects.observer!!.onProgressChanged(PlaybackProgress(31.5, 180.0))
+        }
+        assertEquals(31.5, fixture.sessionRepository.sessions["source"]!!.positionSeconds)
+        assertEquals(writes, fixture.sessionRepository.saveCount)
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress.Unknown)
+        assertEquals(writes, fixture.sessionRepository.saveCount)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(32.0, 180.0))
+        assertEquals(31.5, fixture.sessionRepository.sessions["source"]!!.positionSeconds)
+    }
+
+    @Test
+    fun finalProgressBeforePauseAlsoPreservesTheCheckpoint() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(30.0, 180.0))
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(31.5, 180.0))
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        assertEquals(31.5, fixture.sessionRepository.sessions["source"]!!.positionSeconds)
+    }
+
+    @Test fun explicitSeekPersistsInsideThePauseSaveThrottle() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        assertEquals(20.0, fixture.sessionRepository.sessions["source"]!!.positionSeconds)
+        fixture.controller.execute(NaviampCoreCommand.NowPlaying.Playback(
+            NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.Seek, seekSeconds = 60.0)))
+        assertEquals(60.0, fixture.sessionRepository.sessions["source"]!!.positionSeconds)
+        fixture.controller.restoreSession("source")
+        assertEquals(60.0, fixture.live.state.value.progress.positionSeconds)
+        assertEquals(PlaybackState.Idle, fixture.live.state.value.playbackState)
+    }
+
+    @Test
+    fun elevenTrackQueueContinuesThroughTheRealSharedAdapterDespiteLateCompletionCallbacks() = runTest {
+        for (sonic in listOf(true, false)) for (eligible in listOf(true, false)) {
+            val provider = PlaybackTestProvider()
+            val providers = NaviampCoreMediaProviderSource { provider }
+            val settings = PlaybackSettings(sonicAutoplayEnabled = true, sonicAutoplayMinimumTracks = 10,
+                sonicSimilarityEnabled = sonic, sonicSimilarityPreferenceConfigured = true)
+            val store = NaviampCoreStateStore().also { it.updateShell { shell -> shell.copy(
+                connectionSettings = shell.connectionSettings.copy(currentSourceId = "source"),
+                playback = shell.playback.copy(settings = settings)) } }
+            val tracks = (0..10).map { playbackTrack("seed-$it") }
+            val initialQueue = PlaybackQueue(tracks, 10)
+            val live = NaviampLivePlaybackController(NaviampLivePlaybackState(
+                queue = initialQueue, currentTrack = tracks.last(), playbackState = PlaybackState.Idle))
+            val coordinator = NaviampPlaybackQueueCoordinator(live)
+            var callback: ((PlaybackState) -> Unit)? = null
+            val starts = mutableListOf<String?>()
+            val engine = object : app.naviamp.domain.playback.PlaybackEngine by UnavailableNaviampPlaybackEngine {
+                override fun play(scope: kotlinx.coroutines.CoroutineScope, request: app.naviamp.domain.playback.PlaybackRequest,
+                    onStateChanged: (PlaybackState) -> Unit, onProgressChanged: (PlaybackProgress) -> Unit,
+                    onMetadataChanged: (app.naviamp.domain.playback.PlaybackStreamMetadata) -> Unit) {
+                    starts += request.mediaId
+                    callback = onStateChanged
+                    onStateChanged(PlaybackState.Playing)
+                }
+            }
+            val adapter = NaviampCorePlaybackEngineAdapter(this, engine, providers, settings = { settings })
+            val sidecars = PlaybackTestSidecars()
+            val presenter = NaviampCoreNowPlayingPresenter(store, providers, live, coordinator, adapter, sidecars)
+            val controller = NaviampCorePlaybackController(this, store, providers, live, coordinator, adapter,
+                NaviampCorePlaybackSettingsPort { value, _ -> value }, sidecars,
+                NaviampPlaybackSessionController(RecordingPlaybackSessionRepository()), presenter, nowEpochMillis = { 10_000L })
+            val gate = CompletableDeferred<Unit>()
+            val candidates = if (eligible) tracks.take(5) + List(15) { playbackTrack("new-${it % 10}") } else tracks
+            tracks.takeLast(3).forEach { seed ->
+                provider.sonicMatchesBySeed[seed.id.value] = candidates.map { SonicSimilarTrack(it, 0.9) }
+                provider.radioTracksBySeed[seed.id.value] = candidates
+            }
+            if (sonic) provider.beforeSonicRequest = { gate.await() }
+            else provider.beforeRadioRequest = { gate.await() }
+            controller.attachNativePlayback()
+            adapter.playQueueSelection(initialQueue, 10)
+            runCurrent()
+            val completedCallback = checkNotNull(callback)
+            completedCallback(PlaybackState.Finished)
+            runCurrent()
+            completedCallback(PlaybackState.Playing)
+            completedCallback(PlaybackState.Loading)
+            completedCallback(PlaybackState.Finished)
+            assertEquals(PlaybackState.Finished, live.state.value.playbackState)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(if (eligible) 21 else 11, live.state.value.queue.tracks.size)
+            assertEquals(live.state.value.queue.tracks.size, live.state.value.queue.tracks.map { it.id }.distinct().size)
+            assertEquals(if (eligible) "new-0" else "seed-10", live.state.value.currentTrack?.id?.value)
+            assertEquals(if (eligible) PlaybackState.Playing else PlaybackState.Finished, live.state.value.playbackState)
+            assertEquals(if (eligible) 2 else 1, starts.size)
+            if (!eligible) assertEquals(app.naviamp.domain.radio.RadioBuildDiagnostics(
+                app.naviamp.domain.radio.RadioBuildOutcome.Empty, autoplay = true), store.state.value.overlays.radioNotice)
+            adapter.stop()
+        }
+    }
+
+    @Test fun mixedQueueMustNotSendPreviewIdentitiesToPlaylistCreation() = runTest {
+        val fixture = playbackFixture(this)
+        val preview = playbackTrack("discovery-preview:42")
+        val owned = playbackTrack("owned")
+        fixture.live.replace(fixture.live.state.value.copy(currentTrack = owned,
+            queue = PlaybackQueue(listOf(preview, owned), currentIndex = 1)))
+        fixture.controller.execute(NaviampCoreCommand.NowPlaying.Queue(
+            NowPlayingQueueActionRequest(NowPlayingQueueAction.SaveQueueAsPlaylist, playlistName = "Mixed")))
+        assertTrue(fixture.provider.created.none { it.contains("discovery-preview:") },
+            "Playlist writes must exclude preview identities even after a Library track becomes current: ${fixture.provider.created}")
+    }
+
+    @Test
+    fun savedDjAppearsInNowPlayingWithoutAnotherPlaybackEvent() = runTest {
+        val fixture = playbackFixture(this)
+        val previous = fixture.store.state.value.shell.playback.settings
+        val current = previous.copy(radioDjs = listOf(RadioDjPreset("evening", "Evening")))
+        fixture.store.updateShell { shell ->
+            shell.copy(playback = shell.playback.copy(settings = current))
+        }
+
+        fixture.controller.playbackSettingsChanged(previous, current)
+
+        assertEquals(listOf("Evening"), fixture.store.state.value.shell.nowPlaying?.radioDjs?.map { it.name })
+        assertEquals(PlaybackState.Playing, fixture.live.state.value.playbackState)
+    }
+
     @Test
     fun connectCommandsUseCanonicalSeekAndRepeatOwners() = runTest {
         val fixture = playbackFixture(this)
@@ -159,6 +358,87 @@ class NaviampCorePlaybackControllerTest {
         assertTrue(fixture.controller.executeConnectPlayback(NaviampConnectPlay))
         assertEquals(1, fixture.effects.starts)
         assertEquals(0, fixture.effects.resumes)
+    }
+
+    @Test
+    fun handoffRebuildKeepsShuffledFlag() = runTest {
+        val fixture = playbackFixture(this)
+        assertTrue(fixture.controller.handoffConnectQueue(
+            NaviampConnectHandoffQueue(
+                sourceIdentity = NaviampConnectSourceIdentity("navidrome", "https://music.test", "listener"),
+                queue = NaviampConnectQueueSnapshot(
+                    occurrences = listOf(
+                        NaviampConnectQueueOccurrence("0:one", "one", "One", "Artist"),
+                        NaviampConnectQueueOccurrence("1:two", "two", "Two", "Artist"),
+                    ),
+                    currentIndex = 0,
+                    groups = listOf(
+                        NaviampConnectQueueGroup(
+                            groupId = "Album:album",
+                            startIndex = 0,
+                            endIndexExclusive = 2,
+                            targetType = PlaybackProfileTargetType.Album,
+                            targetId = "album",
+                            shuffled = true,
+                        ),
+                    ),
+                ),
+                positionMillis = 0,
+                repeatMode = NaviampConnectRepeatMode.Off,
+                shuffled = true,
+                playing = false,
+            ),
+        ))
+
+        assertTrue(fixture.live.state.value.queue.groups.single().shuffled)
+    }
+
+    @Test
+    fun unshufflingAfterHandoffKeepsPlayNextOnceAndAlbumGroup() = runTest {
+        val fixture = playbackFixture(this)
+        assertTrue(fixture.controller.handoffConnectQueue(
+            NaviampConnectHandoffQueue(
+                sourceIdentity = NaviampConnectSourceIdentity("navidrome", "https://music.test", "listener"),
+                queue = NaviampConnectQueueSnapshot(
+                    occurrences = listOf(
+                        NaviampConnectQueueOccurrence("0:now", "now", "Now", "Artist"),
+                        NaviampConnectQueueOccurrence("1:priority", "priority", "Priority", "Artist"),
+                        NaviampConnectQueueOccurrence("2:three", "three", "Three", "Artist"),
+                        NaviampConnectQueueOccurrence("3:one", "one", "One", "Artist"),
+                        NaviampConnectQueueOccurrence("4:two", "two", "Two", "Artist"),
+                    ),
+                    currentIndex = 0,
+                    playNextCount = 1,
+                    groups = listOf(
+                        NaviampConnectQueueGroup(
+                            groupId = "Album:album",
+                            startIndex = 2,
+                            endIndexExclusive = 5,
+                            targetType = PlaybackProfileTargetType.Album,
+                            targetId = "album",
+                            shuffled = true,
+                        ),
+                    ),
+                ),
+                positionMillis = 0,
+                repeatMode = NaviampConnectRepeatMode.Off,
+                shuffled = true,
+                playing = false,
+            ),
+        ))
+
+        assertTrue(fixture.controller.executeConnectPlayback(
+            app.naviamp.domain.connect.NaviampConnectSetShuffle(false),
+        ))
+
+        val queue = fixture.live.state.value.queue
+        assertEquals(listOf("now", "priority", "three", "one", "two"), queue.tracks.map { it.id.value })
+        assertEquals(1, queue.playNextCount)
+        val album = assertNotNull(queue.groupAt(2))
+        assertEquals(PlaybackProfileTargetType.Album, album.target.type)
+        assertEquals(2, album.startIndex)
+        assertEquals(5, album.endIndexExclusive)
+        assertEquals(null, queue.groupAt(1), "the Play next track keeps its own context")
     }
 
     @Test
@@ -366,6 +646,123 @@ class NaviampCorePlaybackControllerTest {
     }
 
     @Test
+    fun streamTitlePublishedBeforeTheSidecarLoadSurvivesIt() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        val metadata = PlaybackStreamMetadata(title = "Artist - Live title")
+
+        // A live stream reports Playing and then its first ICY title on the next poll, before the
+        // sidecar load launched by Playing runs and resets the track's sidecars.
+        fixture.effects.observer?.onStateChanged(PlaybackState.Playing)
+        fixture.effects.observer?.onMetadataChanged(metadata)
+        runCurrent()
+
+        assertEquals(listOf("two"), fixture.sidecars.loadedTracks)
+        assertEquals(metadata, fixture.sidecars.snapshot().streamMetadata)
+    }
+
+    @Test
+    fun streamTitleOfThePreviousTrackIsNotRestoredForTheNextTrack() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer?.onMetadataChanged(PlaybackStreamMetadata(title = "Previous title"))
+        val next = fixture.live.state.value.queue.copy(currentIndex = 2)
+        fixture.live.replace(fixture.live.state.value.copy(currentTrack = next.current, queue = next))
+
+        fixture.effects.observer?.onStateChanged(PlaybackState.Playing)
+        runCurrent()
+
+        assertEquals(listOf("three"), fixture.sidecars.loadedTracks)
+        assertEquals(PlaybackStreamMetadata(), fixture.sidecars.snapshot().streamMetadata)
+    }
+
+    @Test
+    fun returningToAnEarlierStationDoesNotRestoreItsPreviousTitle() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+
+        // Station A ("two") publishes its first title; its sidecar load consumes the cached restore.
+        fixture.effects.observer?.onStateChanged(PlaybackState.Playing)
+        fixture.effects.observer?.onMetadataChanged(PlaybackStreamMetadata(title = "A - first title"))
+        runCurrent()
+
+        // Switch to station B ("three") before it publishes any metadata, then back to A: A must start
+        // from empty sidecars instead of the title cached from its previous playback session.
+        fun switchTo(index: Int) {
+            val queue = fixture.live.state.value.queue.copy(currentIndex = index)
+            fixture.live.replace(fixture.live.state.value.copy(currentTrack = queue.current, queue = queue))
+            fixture.effects.observer?.onStateChanged(PlaybackState.Playing)
+            runCurrent()
+        }
+        switchTo(2)
+        switchTo(1)
+
+        assertEquals(listOf("two", "three", "two"), fixture.sidecars.loadedTracks)
+        assertEquals(PlaybackStreamMetadata(), fixture.sidecars.snapshot().streamMetadata)
+    }
+
+    @Test
+    fun rapidReturnDoesNotRestoreATitlePublishedAfterTheInitialSidecarLoad() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        runCurrent()
+        fixture.effects.observer!!.onMetadataChanged(PlaybackStreamMetadata(title = "A - later title"))
+        for (index in listOf(2, 1)) {
+            val queue = fixture.live.state.value.queue.copy(currentIndex = index)
+            fixture.live.replace(fixture.live.state.value.copy(currentTrack = queue.current, queue = queue))
+            fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        }
+        runCurrent()
+        assertEquals(listOf("two", "two"), fixture.sidecars.loadedTracks)
+        assertEquals(PlaybackStreamMetadata(), fixture.sidecars.snapshot().streamMetadata)
+    }
+
+    @Test
+    fun leavingAStationBeforeTheNextOnePlaysInvalidatesItsTitle() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        runCurrent()
+        fixture.effects.observer!!.onMetadataChanged(PlaybackStreamMetadata(title = "A - old title"))
+        for (index in listOf(2, 1)) {
+            val queue = fixture.live.state.value.queue.copy(currentIndex = index)
+            fixture.live.replace(fixture.live.state.value.copy(currentTrack = queue.current, queue = queue))
+        }
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        runCurrent()
+        assertEquals(PlaybackStreamMetadata(), fixture.sidecars.snapshot().streamMetadata)
+    }
+
+    @Test
+    fun cancelledOldSidecarLoadCannotOverwriteAFreshTitleAfterReturningToTheStation() = runTest {
+        val releaseOldLoad = CompletableDeferred<Unit>()
+        var first = true
+        val sidecars = PlaybackTestSidecars(beforeLoad = { track ->
+            if (track.id.value == "two" && first) {
+                first = false
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { releaseOldLoad.await() }
+            }
+        })
+        val fixture = playbackFixture(this, sidecars)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer!!.onMetadataChanged(PlaybackStreamMetadata(title = "A - old title"))
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        runCurrent()
+        val fresh = PlaybackStreamMetadata(title = "A - fresh title")
+        for (index in listOf(2, 1)) {
+            val queue = fixture.live.state.value.queue.copy(currentIndex = index)
+            fixture.live.replace(fixture.live.state.value.copy(currentTrack = queue.current, queue = queue))
+            fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+            if (index == 1) fixture.effects.observer!!.onMetadataChanged(fresh)
+            runCurrent()
+        }
+        releaseOldLoad.complete(Unit)
+        runCurrent()
+        assertEquals(fresh, fixture.sidecars.snapshot().streamMetadata)
+    }
+
+    @Test
     fun restoredTrackIsPublishedBeforeItsSidecarsFinishLoading() = runTest {
         val sidecars = PlaybackTestSidecars(blockingTrackId = "long-track")
         val fixture = playbackFixture(this, sidecars)
@@ -387,6 +784,125 @@ class NaviampCorePlaybackControllerTest {
         fixture.controller.resetForSourceChange("source", "other-source")
         runCurrent()
         assertEquals(listOf("long-track"), sidecars.cancelledTracks)
+    }
+
+    @Test
+    fun aTrackThatIsNotDownloadedSkipsToTheNextTrackWithOneNotice() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        val notDownloaded = PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded)
+
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("three", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.SkippedTracksNotDownloaded,
+            fixture.store.state.value.overlays.status?.message,
+        )
+        fixture.store.update { it.copy(overlays = it.overlays.copy(status = null)) }
+
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+
+        assertEquals("four", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(
+            listOf<PlaybackQueueNavigationCommand>(PlaybackQueueNavigationCommand.Next, PlaybackQueueNavigationCommand.Next),
+            fixture.effects.navigation,
+        )
+        assertEquals(null, fixture.store.state.value.overlays.status, "One notice per run of skipped tracks")
+    }
+
+    @Test
+    fun aTrackThatIsNotDownloadedAtTheEndOfTheQueueStopsAndSaysNoDownloadsAreLeft() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.moveToQueueEnd()
+        fixture.controller.attachNativePlayback()
+
+        fixture.effects.observer!!.onStateChanged(
+            PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded),
+        )
+
+        assertEquals("five", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(emptyList<PlaybackQueueNavigationCommand>(), fixture.effects.navigation)
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.NoDownloadedTracksLeft,
+            fixture.store.state.value.overlays.status?.message,
+        )
+    }
+
+    @Test
+    fun aTrackThatIsNotDownloadedAfterPreviousSkipsBackThenForwardOnceSomethingPlays() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.moveToQueueEnd()
+        fixture.controller.attachNativePlayback()
+        val notDownloaded = PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded)
+
+        fixture.live.updateProgress(PlaybackProgress(0.0, 180.0))
+        fixture.controller.execute(playbackCommand(NowPlayingPlaybackAction.Previous))
+        assertEquals("four", fixture.live.state.value.currentTrack?.id?.value)
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("three", fixture.live.state.value.currentTrack?.id?.value, "Previous keeps going back")
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("four", fixture.live.state.value.currentTrack?.id?.value, "Once a track plays, skips go forward again")
+        assertEquals(
+            listOf<PlaybackQueueNavigationCommand>(
+                PlaybackQueueNavigationCommand.Previous,
+                PlaybackQueueNavigationCommand.Previous,
+                PlaybackQueueNavigationCommand.Next,
+            ),
+            fixture.effects.navigation,
+        )
+    }
+
+    @Test
+    fun aTrackThatIsNotDownloadedAtTheStartAfterPreviousTurnsAroundWithOneNotice() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        val notDownloaded = PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded)
+
+        fixture.live.updateProgress(PlaybackProgress(0.0, 180.0))
+        fixture.controller.execute(playbackCommand(NowPlayingPlaybackAction.Previous))
+        assertEquals("one", fixture.live.state.value.currentTrack?.id?.value)
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("two", fixture.live.state.value.currentTrack?.id?.value, "Nothing earlier, so it looks forward")
+        assertEquals(
+            app.naviamp.ui.NaviampStatusMessage.SkippedTracksNotDownloaded,
+            fixture.store.state.value.overlays.status?.message,
+        )
+        fixture.store.update { it.copy(overlays = it.overlays.copy(status = null)) }
+
+        fixture.effects.observer!!.onStateChanged(notDownloaded)
+        assertEquals("three", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(null, fixture.store.state.value.overlays.status, "One notice per run of skipped tracks")
+    }
+
+    @Test
+    fun aRepeatingQueueWithNothingDownloadedTriesEachTrackOnceThenStops() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.live.updateRepeatMode(RepeatMode.Queue)
+        fixture.controller.attachNativePlayback()
+
+        repeat(10) {
+            fixture.effects.observer!!.onStateChanged(
+                PlaybackState.Error(app.naviamp.domain.playback.PlaybackTrackNotDownloaded),
+            )
+            if (fixture.store.state.value.overlays.status?.message ==
+                app.naviamp.ui.NaviampStatusMessage.NoDownloadedTracksLeft
+            ) return@runTest assertEquals(4, fixture.effects.navigation.size, "Every other track was tried once")
+        }
+        error("A queue with nothing downloaded kept skipping")
+    }
+
+    @Test
+    fun anOrdinaryPlaybackErrorDoesNotSkip() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Error("Server error"))
+
+        assertEquals("two", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(emptyList<PlaybackQueueNavigationCommand>(), fixture.effects.navigation)
     }
 
     @Test
@@ -419,6 +935,85 @@ class NaviampCorePlaybackControllerTest {
     }
 
     @Test
+    fun nativeQueueEndReportsSonicProblemsWithoutSubstitution() = runTest {
+        for ((mode, outcome) in listOf("empty" to app.naviamp.domain.radio.RadioBuildOutcome.Empty,
+            "failed" to app.naviamp.domain.radio.RadioBuildOutcome.Failed,
+            "timeout" to app.naviamp.domain.radio.RadioBuildOutcome.TimedOut)) {
+            val fixture = playbackFixture(this, supportsSonicSimilarity = true)
+            fixture.enableSonicAutoplay()
+            fixture.moveToQueueEnd()
+            val expectedQueue = fixture.live.state.value.queue
+            fixture.provider.beforeSonicRequest = {
+                when (mode) {
+                    "failed" -> error("Unavailable Sonic backend")
+                    "timeout" -> kotlinx.coroutines.delay(60_000)
+                }
+            }
+            fixture.provider.radioTracksBySeed["five"] = listOf(playbackTrack("regular"))
+            fixture.controller.attachNativePlayback()
+            fixture.effects.observer?.onStateChanged(PlaybackState.Finished)
+            advanceUntilIdle()
+            assertEquals(emptyList(), fixture.provider.radioRequests)
+            assertEquals(expectedQueue, fixture.live.state.value.queue)
+            assertEquals(emptyList(), fixture.effects.navigation)
+            assertEquals(app.naviamp.domain.radio.RadioBuildDiagnostics(outcome, autoplay = true),
+                fixture.store.state.value.overlays.radioNotice)
+        }
+    }
+
+    @Test
+    fun nativeQueueEndUsesInstantMixWithoutSonicSupportEvenWithASavedSonicPreference() = runTest {
+        for (savedSonic in listOf(false, true)) {
+            val fixture = playbackFixture(this, supportsSonicSimilarity = false)
+            fixture.store.updateShell { it.copy(playback = it.playback.copy(settings =
+                it.playback.settings.copy(sonicAutoplayEnabled = true, sonicSimilarityEnabled = savedSonic))) }
+            fixture.moveToQueueEnd()
+            fixture.provider.radioTracksBySeed["five"] = listOf(playbackTrack("regular"))
+            fixture.controller.attachNativePlayback()
+            fixture.effects.observer?.onStateChanged(PlaybackState.Finished)
+            advanceUntilIdle()
+            assertEquals("regular", fixture.live.state.value.currentTrack?.id?.value)
+            assertEquals(emptyList(), fixture.provider.sonicRequests)
+            assertEquals(null, fixture.store.state.value.overlays.radioNotice)
+        }
+    }
+
+    @Test
+    fun staleOrDisabledInstantMixAutoplayCannotAppendOrRestartPlayback() = runTest {
+        for (change in listOf("queue", "source", "setting", "count", "method")) {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val fixture = playbackFixture(this)
+            fixture.enableSonicAutoplay()
+            fixture.store.updateShell { it.copy(playback = it.playback.copy(settings = it.playback.settings.copy(sonicSimilarityEnabled = false))) }
+            fixture.moveToQueueEnd()
+            fixture.provider.beforeRadioRequest = { started.complete(Unit); release.await() }
+            fixture.provider.radioTracksBySeed["five"] = listOf(playbackTrack("stale"))
+            fixture.controller.attachNativePlayback()
+            fixture.effects.observer?.onStateChanged(PlaybackState.Finished)
+            started.await()
+            when (change) {
+                "queue" -> fixture.live.replace(fixture.live.state.value.copy(
+                    queue = PlaybackQueue(listOf(playbackTrack("replacement")), 0),
+                    currentTrack = playbackTrack("replacement"), playbackState = PlaybackState.Playing))
+                "source" -> fixture.store.updateShell { shell -> shell.copy(
+                    connectionSettings = shell.connectionSettings.copy(currentSourceId = "other")) }
+                "setting" -> fixture.store.updateShell { shell -> shell.copy(
+                    playback = shell.playback.copy(settings = shell.playback.settings.copy(sonicAutoplayEnabled = false))) }
+                "method" -> fixture.store.updateShell { it.copy(playback = it.playback.copy(settings = it.playback.settings.copy(sonicSimilarityEnabled = true))) }
+                "count" -> fixture.store.updateShell { shell -> shell.copy(
+                    playback = shell.playback.copy(settings = shell.playback.settings.copy(sonicAutoplayMinimumTracks = 20))) }
+            }
+            val expectedQueue = fixture.live.state.value.queue
+            release.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(expectedQueue, fixture.live.state.value.queue)
+            assertEquals(emptyList(), fixture.effects.navigation)
+            assertEquals(emptyList(), fixture.effects.queues)
+        }
+    }
+
+    @Test
     fun nativeQueueEndAppendsSonicAutoplayTracksAndStartsTheFirstContinuation() = runTest {
         val fixture = playbackFixture(this, recreateProviderWrapper = true)
         fixture.enableSonicAutoplay()
@@ -433,6 +1028,7 @@ class NaviampCorePlaybackControllerTest {
         advanceUntilIdle()
 
         assertEquals(listOf("five", "four", "three"), fixture.provider.sonicRequests)
+        assertEquals(emptyList(), fixture.provider.radioRequests)
         assertEquals(
             listOf("one", "two", "three", "four", "five", "sonic-one"),
             fixture.live.state.value.queue.tracks.map { it.id.value },
@@ -449,6 +1045,26 @@ class NaviampCorePlaybackControllerTest {
     }
 
     @Test
+    fun nativeQueueEndRetainsShortSonicResultsWithoutTopUp() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.enableSonicAutoplay()
+        fixture.store.updateShell { shell -> shell.copy(playback = shell.playback.copy(settings =
+            shell.playback.settings.copy(radioMinimumTracks = 10, sonicAutoplayMinimumTracks = 30))) }
+        fixture.moveToQueueEnd()
+        fixture.provider.sonicMatchesBySeed["five"] = listOf(SonicSimilarTrack(playbackTrack("sonic"), 0.01))
+        fixture.provider.radioTracksBySeed["five"] = listOf(playbackTrack("five"), playbackTrack("sonic")) +
+            (1..50).map { playbackTrack("regular-$it") }
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer?.onStateChanged(PlaybackState.Finished)
+        advanceUntilIdle()
+        assertEquals(6, fixture.live.state.value.queue.tracks.size)
+        assertEquals("sonic", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals("sonic", fixture.live.state.value.queue.tracks.last().id.value)
+        assertEquals(emptyList(), fixture.provider.radioRequests)
+        assertEquals(6, fixture.live.state.value.queue.tracks.map { it.id }.distinct().size)
+    }
+
+    @Test
     fun nativeQueueEndDoesNotRequestSonicTracksWhenAutoplayIsDisabled() = runTest {
         val fixture = playbackFixture(this)
         fixture.moveToQueueEnd()
@@ -461,6 +1077,7 @@ class NaviampCorePlaybackControllerTest {
         advanceUntilIdle()
 
         assertEquals(emptyList(), fixture.provider.sonicRequests)
+        assertEquals(emptyList(), fixture.provider.radioRequests)
         assertEquals("five", fixture.live.state.value.currentTrack?.id?.value)
         assertEquals(emptyList(), fixture.effects.navigation)
         assertEquals(emptyList(), fixture.effects.queues)
@@ -546,6 +1163,21 @@ class NaviampCorePlaybackControllerTest {
     }
 
     @Test
+    fun rapidSkipCancelsPreviousSidecarsBeforeTheNextStreamStarts() = runTest {
+        val sidecars = PlaybackTestSidecars(blockingTrackId = "two")
+        val fixture = playbackFixture(this, sidecars)
+        fixture.controller.attachNativePlayback()
+        fixture.effects.observer?.onStateChanged(PlaybackState.Playing)
+        runCurrent()
+
+        // Slow (Octo) stream: the engine never reports Playing for "three" before the next skip.
+        fixture.controller.execute(playbackCommand(NowPlayingPlaybackAction.Next))
+        runCurrent()
+
+        assertEquals(listOf("two"), sidecars.cancelledTracks)
+    }
+
+    @Test
     fun changingTracksCancelsThePreviousSidecarWork() = runTest {
         val sidecars = PlaybackTestSidecars(blockingTrackId = "two")
         val fixture = playbackFixture(this, sidecars)
@@ -591,6 +1223,31 @@ class NaviampCorePlaybackControllerTest {
         assertEquals(0, fixture.effects.resumes)
         fixture.controller.execute(playbackCommand(NowPlayingPlaybackAction.Resume))
         assertEquals(1, fixture.effects.resumes)
+    }
+
+    @Test
+    fun connectShuffleSettingIsIdempotentAndReenablingChoosesAFreshOrder() = runTest {
+        val fixture = playbackFixture(this)
+        val original = fixture.live.state.value.queue
+        fun shuffle(enabled: Boolean) = fixture.controller.executeConnectPlayback(
+            app.naviamp.domain.connect.NaviampConnectSetShuffle(enabled),
+        )
+
+        assertTrue(shuffle(true))
+        val first = fixture.live.state.value.queue
+        assertTrue(first.contextUpNext() != original.contextUpNext())
+        assertTrue(shuffle(true))
+        assertEquals(first, fixture.live.state.value.queue)
+        assertTrue(shuffle(false))
+        assertEquals(original, fixture.live.state.value.queue)
+        assertTrue(shuffle(false))
+        assertEquals(original, fixture.live.state.value.queue)
+        assertTrue(shuffle(true))
+        val second = fixture.live.state.value.queue
+        assertTrue(second.contextUpNext() != first.contextUpNext())
+        assertEquals(original.current, second.current)
+        assertEquals(original.backTo(), second.backTo())
+        assertEquals(original.contextUpNext().toSet(), second.contextUpNext().toSet())
     }
 
     @Test
@@ -664,7 +1321,7 @@ class NaviampCorePlaybackControllerTest {
         assertEquals(listOf(33.0), fixture.effects.seeks)
         assertEquals(listOf("one", "two", "three", "four"), fixture.live.state.value.queue.tracks.map { it.id.value })
         assertEquals(listOf("Queue Save:one,two,three,four"), fixture.provider.created)
-        assertEquals("Saved Queue Save.", fixture.store.state.value.shell.nowPlaying?.playlistActionStatus)
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.QueueSaved("Queue Save"), fixture.store.state.value.shell.nowPlaying?.playlistActionStatus)
 
         fixture.controller.execute(
             NaviampCoreCommand.NowPlaying.Queue(
@@ -727,7 +1384,264 @@ class NaviampCorePlaybackControllerTest {
         fixture.controller.expireSleepTimer()
         assertEquals(1, fixture.effects.stops)
         assertEquals(PlaybackState.Stopped, fixture.live.state.value.playbackState)
-        assertEquals("Sleep timer stopped playback.", fixture.store.state.value.overlays.status)
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.SleepTimerStoppedPlayback, fixture.store.state.value.overlays.status?.message)
+    }
+
+
+    @Test
+    fun durationSleepTimerFadesOverItsFinalMinutesAndPausesInSilence() = runTest {
+        val fixture = playbackFixture(this, nowEpochMillis = { testScheduler.currentTime })
+        fixture.controller.attachNativePlayback()
+        fixture.useSleepTimerFade(3)
+
+        fixture.selectSleepTimer(20)
+        advanceTimeBy(17 * Minute)
+        runCurrent()
+        assertTrue(fixture.effects.fades.isEmpty())
+
+        advanceTimeBy(90_000L)
+        runCurrent()
+        val halfway = fixture.effects.fades.last()
+        assertTrue(halfway > 0f && halfway < 1f, "halfway level $halfway")
+        assertEquals(fixture.effects.fades.sortedDescending(), fixture.effects.fades)
+        // The ramp drives the engine only: Now Playing state is not republished for each step.
+        val published = fixture.store.state.value
+        advanceTimeBy(10_000L)
+        runCurrent()
+        assertSame(published, fixture.store.state.value)
+        assertTrue(fixture.effects.fades.size <= 100 * 4 + 1, "steps ${fixture.effects.fades.size}")
+
+        advanceTimeBy(80_000L)
+        runCurrent()
+        assertEquals(0f, fixture.effects.fades.last())
+        assertEquals(1, fixture.effects.pauses)
+        assertEquals(0, fixture.effects.stops)
+        assertFalse(fixture.store.state.value.shell.nowPlaying?.sleepTimer?.active == true)
+        assertTrue(fixture.effects.volumes.isEmpty())
+        assertTrue(fixture.savedSettings.isEmpty())
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        assertEquals(0f, fixture.effects.fades.last())
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        assertEquals(1f, fixture.effects.fades.last())
+    }
+
+    @Test
+    fun pausingDuringTheFadeFreezesTheLevelAndTheDeadline() = runTest {
+        val fixture = playbackFixture(this, nowEpochMillis = { testScheduler.currentTime })
+        fixture.controller.attachNativePlayback()
+        fixture.useSleepTimerFade(3)
+        fixture.selectSleepTimer(20)
+        advanceTimeBy(18 * Minute + 30_000L)
+        runCurrent()
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        val frozen = fixture.effects.fades.last()
+        val steps = fixture.effects.fades.size
+        advanceTimeBy(30 * Minute)
+        runCurrent()
+        assertEquals(steps, fixture.effects.fades.size)
+        assertEquals(0, fixture.effects.pauses)
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        runCurrent()
+        assertEquals(frozen, fixture.effects.fades.last(), 0.01f)
+        advanceTimeBy(89_000L)
+        runCurrent()
+        assertEquals(0, fixture.effects.pauses)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(1, fixture.effects.pauses)
+        assertEquals(0f, fixture.effects.fades.last())
+    }
+
+    @Test
+    fun cancellingOrExtendingDuringTheFadeRestoresTheVolumeImmediately() = runTest {
+        val fixture = playbackFixture(this, nowEpochMillis = { testScheduler.currentTime })
+        fixture.controller.attachNativePlayback()
+        fixture.useSleepTimerFade(3)
+        fixture.selectSleepTimer(20)
+        advanceTimeBy(19 * Minute)
+        runCurrent()
+        assertTrue(fixture.effects.fades.last() < 1f)
+
+        fixture.selectSleepTimer(20)
+        assertEquals(1f, fixture.effects.fades.last())
+        advanceTimeBy(17 * Minute + 30_000L)
+        runCurrent()
+        assertTrue(fixture.effects.fades.last() < 1f)
+        assertEquals(0, fixture.effects.pauses)
+
+        fixture.controller.execute(
+            NaviampCoreCommand.NowPlaying.SleepTimer(NowPlayingSleepTimerActionRequest(NowPlayingSleepTimerAction.Cancel)),
+        )
+        assertEquals(1f, fixture.effects.fades.last())
+        advanceTimeBy(10 * Minute)
+        runCurrent()
+        assertEquals(1f, fixture.effects.fades.last())
+        assertEquals(0, fixture.effects.pauses)
+    }
+
+    @Test
+    fun changingTheVolumeDuringTheFadeKeepsTheTimerAtFullVolume() = runTest {
+        val fixture = playbackFixture(this, nowEpochMillis = { testScheduler.currentTime })
+        fixture.controller.attachNativePlayback()
+        fixture.useSleepTimerFade(5)
+        fixture.selectSleepTimer(10)
+        advanceTimeBy(6 * Minute)
+        runCurrent()
+        assertTrue(fixture.effects.fades.last() < 1f)
+
+        fixture.controller.execute(
+            NaviampCoreCommand.NowPlaying.Playback(
+                NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.ChangeVolume, volumePercent = 70),
+            ),
+        )
+        assertEquals(1f, fixture.effects.fades.last())
+        advanceTimeBy(4 * Minute - 1_000L)
+        runCurrent()
+        assertEquals(1f, fixture.effects.fades.last())
+        assertEquals(0, fixture.effects.pauses)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(1, fixture.effects.pauses)
+    }
+
+    @Test
+    fun changingTheVolumeAfterAFadedEndingRestoresTheLevelWhilePaused() = runTest {
+        val fixture = playbackFixture(this, nowEpochMillis = { testScheduler.currentTime })
+        fixture.controller.attachNativePlayback()
+        fixture.useSleepTimerFade(1)
+        fixture.selectSleepTimer(1)
+        advanceTimeBy(Minute + 1L)
+        runCurrent()
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        assertEquals(0f, fixture.effects.fades.last())
+
+        fixture.controller.execute(
+            NaviampCoreCommand.NowPlaying.Playback(
+                NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.ChangeVolume, volumePercent = 40),
+            ),
+        )
+
+        assertEquals(1f, fixture.effects.fades.last())
+        assertEquals(40, fixture.savedSettings.last().volumePercent)
+    }
+
+    @Test
+    fun sleepTimerWithoutFadeStopsAtTheDeadlineAtFullVolume() = runTest {
+        val fixture = playbackFixture(this, nowEpochMillis = { testScheduler.currentTime })
+        fixture.controller.attachNativePlayback()
+        fixture.selectSleepTimer(20)
+
+        advanceTimeBy(20 * Minute - 1L)
+        runCurrent()
+        assertEquals(0, fixture.effects.stops)
+        advanceTimeBy(2L)
+        runCurrent()
+        assertEquals(1, fixture.effects.stops)
+        assertEquals(0, fixture.effects.pauses)
+        assertTrue(fixture.effects.fades.isEmpty())
+        assertEquals(PlaybackState.Stopped, fixture.live.state.value.playbackState)
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.SleepTimerStoppedPlayback, fixture.store.state.value.overlays.status?.message)
+    }
+
+
+    @Test
+    fun albumEndTimerOnANonGaplessAlbumAdvancesWithinTheAlbumAndEndsAfterItsLastTrack() = runTest {
+        val fixture = albumFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.selectEndTimer(app.naviamp.domain.playback.SleepTimerRequest.AlbumEnd)
+        assertEquals(false, fixture.effects.stopAfterCurrent.lastOrNull() ?: false)
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+        assertEquals(listOf<PlaybackQueueNavigationCommand>(PlaybackQueueNavigationCommand.Next), fixture.effects.navigation)
+        assertEquals("a2", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(true, fixture.effects.stopAfterCurrent.last())
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Loading)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+        assertEquals(1, fixture.effects.navigation.size)
+        assertEquals("a2", fixture.live.state.value.currentTrack?.id?.value)
+        assertFalse(fixture.store.state.value.shell.nowPlaying?.sleepTimer?.active == true)
+        assertEquals(false, fixture.effects.stopAfterCurrent.last())
+        assertEquals(app.naviamp.ui.NaviampStatusMessage.SleepTimerStoppedPlayback, fixture.store.state.value.overlays.status?.message)
+        assertTrue(fixture.effects.fades.isEmpty())
+    }
+
+    @Test
+    fun gaplessAndCrossfadeEnginesAreToldNotToStartTheNextAlbumBeforeTheTimerEnds() = runTest {
+        val fixture = albumFixture(this, currentIndex = 1)
+        fixture.controller.attachNativePlayback()
+
+        fixture.selectEndTimer(app.naviamp.domain.playback.SleepTimerRequest.AlbumEnd)
+
+        // The engine never prepares b1, so neither a gapless join nor a crossfade can begin.
+        assertEquals(listOf(true), fixture.effects.stopAfterCurrent)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+        assertTrue(fixture.effects.navigation.isEmpty())
+        assertEquals(listOf(true, false), fixture.effects.stopAfterCurrent)
+    }
+
+    @Test
+    fun trackEndTimerFollowsSkipsAndEndsWhenTheCurrentTrackFinishes() = runTest {
+        val fixture = albumFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.selectEndTimer(app.naviamp.domain.playback.SleepTimerRequest.TrackEnd)
+        assertEquals(listOf(true), fixture.effects.stopAfterCurrent)
+
+        fixture.controller.execute(
+            NaviampCoreCommand.NowPlaying.Playback(NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.Next)),
+        )
+        assertEquals("a2", fixture.live.state.value.currentTrack?.id?.value)
+        assertTrue(fixture.store.state.value.shell.nowPlaying?.sleepTimer?.active == true)
+        assertEquals(0, fixture.effects.stops)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+        assertEquals(listOf<PlaybackQueueNavigationCommand>(PlaybackQueueNavigationCommand.Next), fixture.effects.navigation)
+        assertEquals("a2", fixture.live.state.value.currentTrack?.id?.value)
+        assertFalse(fixture.store.state.value.shell.nowPlaying?.sleepTimer?.active == true)
+    }
+
+    @Test
+    fun queueEndTimerEndsAfterTheLastTrackWithoutRepeatingOrAutoplay() = runTest {
+        val fixture = albumFixture(this)
+        fixture.enableSonicAutoplay()
+        fixture.live.updateRepeatMode(RepeatMode.Queue)
+        fixture.controller.attachNativePlayback()
+        fixture.selectEndTimer(app.naviamp.domain.playback.SleepTimerRequest.QueueEnd)
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+        assertEquals("b1", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(true, fixture.effects.stopAfterCurrent.last())
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Playing)
+
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+        advanceUntilIdle()
+        assertEquals(2, fixture.effects.navigation.size)
+        assertEquals("b1", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(3, fixture.live.state.value.queue.tracks.size)
+        assertFalse(fixture.store.state.value.shell.nowPlaying?.sleepTimer?.active == true)
+    }
+
+    @Test
+    fun cancellingAnEndOfTrackTimerLetsPlaybackContinue() = runTest {
+        val fixture = albumFixture(this, currentIndex = 1)
+        fixture.controller.attachNativePlayback()
+        fixture.selectEndTimer(app.naviamp.domain.playback.SleepTimerRequest.AlbumEnd)
+
+        fixture.controller.execute(
+            NaviampCoreCommand.NowPlaying.SleepTimer(NowPlayingSleepTimerActionRequest(NowPlayingSleepTimerAction.Cancel)),
+        )
+        assertEquals(listOf(true, false), fixture.effects.stopAfterCurrent)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+
+        assertEquals(listOf<PlaybackQueueNavigationCommand>(PlaybackQueueNavigationCommand.Next), fixture.effects.navigation)
+        assertEquals("b1", fixture.live.state.value.currentTrack?.id?.value)
     }
 
     @Test
@@ -794,6 +1708,7 @@ private fun playbackFixture(
     supportsSonicSimilarity: Boolean = true,
     recreateProviderWrapper: Boolean = false,
     nowEpochMillis: () -> Long = { 10_000L },
+    onTrackPlayed: (String, Track, Long) -> Unit = { _, _, _ -> },
 ): PlaybackFixture {
     val tracks = listOf(
         playbackTrack("one"),
@@ -843,16 +1758,56 @@ private fun playbackFixture(
         sessions = NaviampPlaybackSessionController(sessionRepository),
         presenter = presenter,
         nowEpochMillis = nowEpochMillis,
+        onTrackPlayed = onTrackPlayed,
     )
     presenter.publish()
     return PlaybackFixture(store, provider, live, effects, sidecars, sessionRepository, controller, saved)
+}
+
+private const val Minute = 60_000L
+
+private fun albumFixture(scope: kotlinx.coroutines.CoroutineScope, currentIndex: Int = 0): PlaybackFixture {
+    val fixture = playbackFixture(scope)
+    val tracks = listOf(
+        playbackTrack("a1").copy(albumId = AlbumId("a")),
+        playbackTrack("a2").copy(albumId = AlbumId("a")),
+        playbackTrack("b1").copy(albumId = AlbumId("b")),
+    )
+    val queue = PlaybackQueue(tracks, currentIndex)
+    fixture.live.replace(fixture.live.state.value.copy(currentTrack = queue.current, queue = queue))
+    return fixture
+}
+
+private suspend fun PlaybackFixture.selectEndTimer(request: app.naviamp.domain.playback.SleepTimerRequest) {
+    controller.execute(
+        NaviampCoreCommand.NowPlaying.SleepTimer(
+            NowPlayingSleepTimerActionRequest(NowPlayingSleepTimerAction.Select, request),
+        ),
+    )
+}
+
+private suspend fun PlaybackFixture.selectSleepTimer(minutes: Int) {
+    controller.execute(
+        NaviampCoreCommand.NowPlaying.SleepTimer(
+            NowPlayingSleepTimerActionRequest(
+                NowPlayingSleepTimerAction.Select,
+                app.naviamp.domain.playback.SleepTimerRequest.DurationMinutes(minutes),
+            ),
+        ),
+    )
+}
+
+private fun PlaybackFixture.useSleepTimerFade(minutes: Int) {
+    store.updateShell { shell ->
+        shell.copy(playback = shell.playback.copy(settings = shell.playback.settings.copy(sleepTimerFadeMinutes = minutes)))
+    }
 }
 
 private fun PlaybackFixture.enableSonicAutoplay() {
     store.updateShell { shell ->
         shell.copy(
             playback = shell.playback.copy(
-                settings = shell.playback.settings.copy(sonicAutoplayEnabled = true),
+                settings = shell.playback.settings.copy(sonicAutoplayEnabled = true, sonicSimilarityEnabled = true, sonicSimilarityPreferenceConfigured = true),
             ),
         )
     }
@@ -884,6 +1839,8 @@ private class PlaybackTestEffects : NaviampCorePlaybackEffectPort {
     val seeks = mutableListOf<Double>()
     val replays = mutableListOf<Double>()
     val volumes = mutableListOf<Int>()
+    val fades = mutableListOf<Float>()
+    val stopAfterCurrent = mutableListOf<Boolean>()
     val navigation = mutableListOf<PlaybackQueueNavigationCommand>()
     val queues = mutableListOf<PlaybackQueue>()
     var restoredStartPositionSeconds: Double? = null
@@ -899,6 +1856,8 @@ private class PlaybackTestEffects : NaviampCorePlaybackEffectPort {
     override fun seek(positionSeconds: Double) { seeks += positionSeconds }
     override fun replayCurrent(positionSeconds: Double) { replays += positionSeconds }
     override fun setVolume(percent: Int) { volumes += percent }
+    override fun setOutputFadeFactor(factor: Float) { fades += factor }
+    override fun setStopAfterCurrent(enabled: Boolean) { stopAfterCurrent += enabled }
     override fun stop() { stops += 1 }
     override fun applyQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) { queues += queue }
     override fun restoreQueue(queue: PlaybackQueue, startPositionSeconds: Double?) {
@@ -912,20 +1871,30 @@ private class PlaybackTestEffects : NaviampCorePlaybackEffectPort {
 
 private class RecordingPlaybackSessionRepository : PlaybackSessionRepository {
     val sessions = mutableMapOf<String?, PlaybackSessionSettings?>()
+    var saveCount = 0
     override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = sessions[sourceId]
     override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) {
+        saveCount += 1
         sessions[sourceId] = session
     }
 }
 
 private class PlaybackTestSidecars(
     private val blockingTrackId: String? = null,
+    private val beforeLoad: suspend (Track) -> Unit = {},
 ) : NaviampCoreNowPlayingSidecarPort {
     val loadedTracks = mutableListOf<String>()
     val cancelledTracks = mutableListOf<String>()
-    override fun snapshot() = NaviampCoreNowPlayingSidecars()
+    private var streamMetadata = PlaybackStreamMetadata()
+    override fun snapshot() = NaviampCoreNowPlayingSidecars(streamMetadata = streamMetadata)
+    override fun updateStreamMetadata(metadata: PlaybackStreamMetadata) {
+        streamMetadata = metadata
+    }
     override suspend fun loadForTrack(track: Track) {
+        // Like the production sidecars, a track load starts from empty sidecars.
+        streamMetadata = PlaybackStreamMetadata()
         loadedTracks += track.id.value
+        beforeLoad(track)
         if (track.id.value == blockingTrackId) {
             try {
                 awaitCancellation()
@@ -960,8 +1929,11 @@ private class PlaybackTestProvider(
     val listenTimestamps = mutableListOf<Long>()
     val sonicRequests = mutableListOf<String>()
     val sonicMatchesBySeed = mutableMapOf<String, List<SonicSimilarTrack>>()
+    val radioRequests = mutableListOf<String>()
+    val radioTracksBySeed = mutableMapOf<String, List<Track>>()
     val unavailableTrackIds = mutableSetOf<String>()
     var beforeSonicRequest: suspend () -> Unit = {}
+    var beforeRadioRequest: suspend () -> Unit = {}
     override suspend fun validateConnection() = ConnectionValidation(null, null)
     override suspend fun recentlyAddedAlbums(limit: Int) = emptyList<Album>()
     override suspend fun album(albumId: AlbumId): AlbumDetails = error("Not used")
@@ -975,6 +1947,11 @@ private class PlaybackTestProvider(
         sonicRequests += trackId.value
         beforeSonicRequest()
         return sonicMatchesBySeed[trackId.value].orEmpty().take(count)
+    }
+    override suspend fun trackRadio(trackId: TrackId, count: Int): List<Track> {
+        radioRequests += trackId.value
+        beforeRadioRequest()
+        return radioTracksBySeed[trackId.value].orEmpty().take(count)
     }
     override suspend fun createPlaylist(name: String, trackIds: List<TrackId>): Playlist {
         created += "$name:${trackIds.joinToString(",") { it.value }}"

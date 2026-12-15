@@ -141,13 +141,17 @@ class DesktopNaviampConnectNetwork(
     private var discoveryListener: NaviampConnectDiscoveryListener? = null
     private var discoveryActive = false
     private var registeredService: ServiceInfo? = null
+    /** Services the current browse added and has not removed; a refresh asks JmDNS for each again. */
+    private val knownServiceNames = linkedSetOf<String>()
 
     private val serviceListener = object : ServiceListener {
         override fun serviceAdded(event: ServiceEvent) {
+            synchronized(this@DesktopNaviampConnectNetwork) { if (discoveryActive) knownServiceNames += event.name }
             jmDns?.requestServiceInfo(event.type, event.name, true)
         }
 
         override fun serviceRemoved(event: ServiceEvent) {
+            synchronized(this@DesktopNaviampConnectNetwork) { knownServiceNames -= event.name }
             discoveryListener?.onServiceLost(event.name)
         }
 
@@ -197,7 +201,17 @@ class DesktopNaviampConnectNetwork(
         discoveryListener = null
         if (discoveryActive) runCatching { jmDns?.removeServiceListener(DesktopServiceType, serviceListener) }
         discoveryActive = false
+        knownServiceNames.clear()
         closeIfIdle()
+    }
+
+    /** JmDNS resolves a browsed service once; asking again reports a changed TXT record. */
+    fun refreshDiscovery() {
+        val (dns, names) = synchronized(this) {
+            if (!discoveryActive) return
+            (jmDns ?: return) to knownServiceNames.toList()
+        }
+        names.forEach { name -> runCatching { dns.requestServiceInfo(DesktopServiceType, name, true) } }
     }
 
     @Synchronized
@@ -253,6 +267,8 @@ class DesktopNaviampConnectDiscoveryEffect(
     }
 
     override fun stop() = network.stopDiscovery()
+
+    override fun refresh() = network.refreshDiscovery()
 }
 
 /** Desktop DNS-SD registration adapter backed by the shared JmDNS lifetime. */

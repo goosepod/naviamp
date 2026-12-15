@@ -130,7 +130,7 @@ class NaviampCoreInternetRadioControllerTest {
         assertEquals(listOf("one:Updated"), provider.updated)
         assertEquals(listOf("one"), provider.deleted)
         assertEquals(listOf("two", "created"), fixture.store.state.value.shell.radio.stations.map { it.item.id })
-        assertEquals("Deleted Updated.", fixture.store.state.value.shell.radio.status)
+        assertEquals(app.naviamp.ui.NaviampInternetRadioStatus.Deleted("Updated"), fixture.store.state.value.shell.radio.status)
     }
 
     @Test
@@ -142,7 +142,7 @@ class NaviampCoreInternetRadioControllerTest {
         )
 
         assertTrue(fixture.played.isEmpty())
-        assertEquals("Connect to Navidrome to manage internet radio.", fixture.store.state.value.shell.radio.status)
+        assertEquals(app.naviamp.ui.NaviampInternetRadioStatus.ManageDisconnected, fixture.store.state.value.shell.radio.status)
     }
 
     private fun fixture(provider: RadioTestProvider?): RadioFixture {

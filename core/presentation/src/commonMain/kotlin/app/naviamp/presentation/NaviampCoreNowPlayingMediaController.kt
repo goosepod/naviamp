@@ -2,11 +2,15 @@ package app.naviamp.presentation
 
 import app.naviamp.app.NaviampLivePlaybackController
 import app.naviamp.app.NaviampPlaybackQueueCoordinator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import app.naviamp.domain.Track
 import app.naviamp.domain.media.resolveTrackArtistNavigation
 import app.naviamp.domain.media.favoriteTrackUpdate
 import app.naviamp.domain.media.ratedTrackUpdate
 import app.naviamp.domain.settings.LyricsDisplayPreference
+import app.naviamp.ui.NaviampStatusMessage
 import app.naviamp.ui.NaviampVisualizer
 import app.naviamp.ui.cycleNaviampVisualizer
 import app.naviamp.ui.NowPlayingCurrentTrackAction
@@ -46,6 +50,7 @@ class NaviampCoreNowPlayingMediaController(
     onPlaylistCreated: (app.naviamp.domain.Playlist) -> Unit = {},
     onPlaylistContentsReconciled: (String, List<Track>) -> Unit = { _, _ -> },
     membershipCoordinator: NaviampCorePlaylistMembershipCoordinator? = null,
+    private val queueUndo: NaviampCoreQueueUndoController? = null,
 ) : NaviampCoreCommandController {
     private val membership = membershipCoordinator ?: NaviampCorePlaylistMembershipCoordinator(
         providerSource = providerSource,
@@ -54,6 +59,7 @@ class NaviampCoreNowPlayingMediaController(
         onPlaylistChanged = downloads::playlistTracksChanged,
         onContentsReconciled = onPlaylistContentsReconciled,
         onPlaylistCreated = onPlaylistCreated,
+        offline = stateStore::connectionOffline,
     )
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
@@ -79,7 +85,7 @@ class NaviampCoreNowPlayingMediaController(
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? {
         when (command) {
             is NaviampCoreCommand.NowPlaying.Display -> display(command.request)
-            is NaviampCoreCommand.NowPlaying.CurrentTrack -> currentTrack(command.request)
+            is NaviampCoreCommand.NowPlaying.CurrentTrack -> return currentTrack(command.request)
             is NaviampCoreCommand.NowPlaying.Selection -> selection(command.request)
             is NaviampCoreCommand.NowPlaying.QueueItem -> queueItem(command.request)
             is NaviampCoreCommand.NowPlaying.TogglePlaylistMembership -> membership.toggle(command.playlistId)
@@ -130,13 +136,10 @@ class NaviampCoreNowPlayingMediaController(
             NowPlayingDisplayAction.ChangeLyricsOffset -> {
                 val track = currentTrackOrPublish() ?: return
                 request.lyricsOffsetMillis?.let { sidecars.changeLyricsOffset(track, it) }
-                    ?: publishStatus("Lyrics offset is missing.")
             }
             NowPlayingDisplayAction.SelectLyricsDisplayTiming -> {
                 val preference = request.lyricsDisplayPreference
-                if (preference == null || preference == LyricsDisplayPreference.MatchDownload) {
-                    publishStatus("Lyrics display timing is missing.")
-                } else {
+                if (preference != null && preference != LyricsDisplayPreference.MatchDownload) {
                     val current = stateStore.state.value.shell.playback.settings
                     val updated = settings.apply(
                         current.copy(lyricsDisplayPreference = preference),
@@ -152,9 +155,7 @@ class NaviampCoreNowPlayingMediaController(
                 playbackController.updateDisplay { it.copy(visualizerVisible = !it.visualizerVisible) }
             NowPlayingDisplayAction.SelectVisualizer -> {
                 val visualizer = request.visualizer
-                if (visualizer == null) {
-                    publishStatus("Visualizer selection is missing.")
-                } else {
+                if (visualizer != null) {
                     selectVisualizer(visualizer)
                     if (visualizer == NaviampVisualizer.LyricMirrorTunnel) currentTrack()?.let { sidecars.loadLyrics(it) }
                 }
@@ -179,19 +180,27 @@ class NaviampCoreNowPlayingMediaController(
         }
     }
 
-    private suspend fun currentTrack(request: NowPlayingCurrentTrackUiActionRequest) {
-        val track = currentTrackOrPublish() ?: return
+    private suspend fun currentTrack(request: NowPlayingCurrentTrackUiActionRequest): NaviampCoreCommandResult {
+        val track = currentTrackOrPublish() ?: return NaviampCoreCommandResult.PlaybackActionApplied(false)
+        request.target?.let { target ->
+            if (target.trackId != track.id.value ||
+                target.sourceId != stateStore.state.value.shell.connectionSettings.currentSourceId ||
+                stateStore.state.value.shell.connect.remotePlaybackAuthorityActive ||
+                target.queue?.let { it != playback.state.value.queue } == true) return NaviampCoreCommandResult.PlaybackActionApplied(false)
+        }
         when (request.action) {
-            NowPlayingCurrentTrackAction.StartRadio -> generatedRadio.startTrackRadio(track)
+            NowPlayingCurrentTrackAction.StartRadio -> return NaviampCoreCommandResult.PlaybackActionApplied(generatedRadio.startTrackRadio(track))
             NowPlayingCurrentTrackAction.AddToPlaylist -> request.playlistChoice?.id?.let { addToPlaylist(track, it) }
                 ?: membership.open(track)
             NowPlayingCurrentTrackAction.CreatePlaylistAndAdd -> createPlaylist(track, request.playlistName)
-            NowPlayingCurrentTrackAction.Download -> downloads.downloadTracks(track.title, listOf(track), includeCompletedCount = false)
+            NowPlayingCurrentTrackAction.Download -> downloads.requestDownload(track.title, listOf(track))
             NowPlayingCurrentTrackAction.GoToAlbum -> openAlbum(track)
             NowPlayingCurrentTrackAction.GoToArtist -> openArtist(track, request.artistId, request.artistName)
-            NowPlayingCurrentTrackAction.ToggleFavorite -> toggleFavorite(track)
+            NowPlayingCurrentTrackAction.ToggleFavorite -> return NaviampCoreCommandResult.PlaybackActionApplied(toggleFavorite(track))
             NowPlayingCurrentTrackAction.SetRating -> setRating(track, request.rating)
         }
+        presenter.publish(playbackController.currentDisplay())
+        return NaviampCoreCommandResult.Completed
     }
 
     private suspend fun selection(request: NowPlayingSelectionActionRequest) {
@@ -199,19 +208,19 @@ class NaviampCoreNowPlayingMediaController(
             NowPlayingSelectionAction.SelectQueueItem -> {
                 val index = nowPlayingQueueIndex(request.item)
                 if (index == null || index !in playback.state.value.queue.tracks.indices) {
-                    publishStatus("Queue item is no longer available.")
+                    publishStatus(NaviampStatusMessage.TrackUnavailable)
                 } else {
                     val update = queue.selectIndex(index)
                     if (update.changed) {
                         playback.updateCurrentTrack(update.queue.current)
-                        effects.playQueueSelection(update.queue, update.queue.currentIndex)
+                        effects.selectExistingQueueItem(update.queue, update.queue.currentIndex)
                     }
                 }
             }
             NowPlayingSelectionAction.SelectRelatedItem -> {
                 val related = sidecars.snapshot().relatedTracks
                 val action = app.naviamp.ui.nowPlayingRelatedIndex(request.item)
-                if (action == null || action !in related.indices) publishStatus("Related track is no longer available.")
+                if (action == null || action !in related.indices) publishStatus(NaviampStatusMessage.TrackUnavailable)
                 else startQueue(related, action)
             }
             NowPlayingSelectionAction.SelectRadioStation ->
@@ -254,14 +263,20 @@ class NaviampCoreNowPlayingMediaController(
             } ?: staleTrack()
             NowPlayingItemAction.CreatePlaylistAndAdd -> track?.let { createPlaylist(it, resolved.playlistName) } ?: staleTrack()
             NowPlayingItemAction.Download -> track?.let {
-                downloads.downloadTracks(it.title, listOf(it), includeCompletedCount = false)
+                downloads.requestDownload(it.title, listOf(it))
             } ?: staleTrack()
             NowPlayingItemAction.GoToAlbum -> track?.let { openAlbum(it) } ?: staleTrack()
             NowPlayingItemAction.GoToArtist -> track?.let { openArtist(it, null, null) } ?: staleTrack()
             NowPlayingItemAction.ToggleFavorite -> track?.let { toggleFavorite(it) } ?: staleTrack()
             NowPlayingItemAction.RemoveFromQueue -> {
                 val index = (request.target as? NowPlayingItemTarget.QueueIndex)?.index
-                if (index == null) staleTrack() else applyQueueMutation(queue.removeAt(index))
+                if (index == null) staleTrack() else {
+                    val capture = queueUndo?.capture()?.takeIf { index != live.queue.currentIndex }
+                    val update = queue.removeAt(index)
+                    if (update.changed) queueUndo?.record(capture, app.naviamp.ui.NaviampQueueUndoKind.RemovedTrack,
+                        update.queue, live.queue.tracks.getOrNull(index)?.title)
+                    applyQueueMutation(update)
+                }
             }
         }
     }
@@ -270,7 +285,7 @@ class NaviampCoreNowPlayingMediaController(
         val current = stateStore.state.value.shell.playback.settings
         val selected = id?.let { requested -> current.radioDjs.firstOrNull { it.id == requested } }
         if (id != null && selected == null) {
-            publishStatus("Radio DJ is no longer available.")
+            publishStatus(NaviampStatusMessage.RadioDjUnavailable)
             return
         }
         val updated = current.copy(
@@ -280,7 +295,6 @@ class NaviampCoreNowPlayingMediaController(
         settings.apply(updated, redownload = false)
         stateStore.updateShell { shell -> shell.copy(playback = shell.playback.copy(settings = updated)) }
         currentTrack()?.let { generatedRadio.startTrackRadio(it) }
-        publishStatus(selected?.let { "Selected ${it.name} DJ." } ?: "Default radio selected.")
     }
 
     private fun selectVisualizer(visualizer: NaviampVisualizer) {
@@ -289,41 +303,55 @@ class NaviampCoreNowPlayingMediaController(
     }
 
     private suspend fun addToPlaylist(track: Track, playlistId: String?) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         if (playlistId.isNullOrBlank()) {
-            publishPlaylistStatus("Choose a playlist first.")
+            publishPlaylistStatus(NaviampStatusMessage.ChoosePlaylist)
             return
         }
         runCatching { provider.addTracksToPlaylist(playlistId, listOf(track.id)) }
             .onSuccess {
                 downloads.playlistTracksChanged(playlistId)
-                publishPlaylistStatus("Added ${track.title} to playlist.")
+                publishPlaylistStatus(NaviampStatusMessage.AddedToAPlaylist)
             }
-            .onFailure { publishPlaylistStatus(it.message ?: "Could not add track to playlist.") }
+            .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
     }
 
     private suspend fun createPlaylist(track: Track, requestedName: String?) {
-        val provider = providerOrPublish() ?: return
+        val provider = playlistEditProviderOrPublish() ?: return
         val name = requestedName?.trim().orEmpty()
         if (name.isEmpty()) {
-            publishPlaylistStatus("Playlist name cannot be blank.")
+            publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank)
             return
         }
         runCatching { provider.createPlaylist(name, listOf(track.id)) }
-            .onSuccess { publishPlaylistStatus("Created $name.") }
-            .onFailure { publishPlaylistStatus(it.message ?: "Could not create playlist.") }
+            .onSuccess { publishPlaylistStatus(NaviampStatusMessage.PlaylistCreated(name)) }
+            .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
     }
 
-    private suspend fun toggleFavorite(track: Track) {
-        val provider = providerOrPublish() ?: return
-        runCatching { favoriteTrackUpdate(provider, track, favoritedAtIso8601()) }
-            .onSuccess { updated ->
-                if (updated == null) publishStatus("Track favorites are not supported.") else {
-                    mediaRegistry.updateTrack(updated)
-                    replaceTrack(updated)
-                }
+    private suspend fun toggleFavorite(track: Track): Boolean {
+        val provider = providerOrPublish() ?: return false
+        val source = stateStore.state.value.vehicleSourceKey()
+        try {
+            val updated = favoriteTrackUpdate(provider, track, favoritedAtIso8601())
+            currentCoroutineContext().ensureActive()
+            if (source != stateStore.state.value.vehicleSourceKey() || !providerSource.isCurrent(provider)) return false
+            if (updated == null) {
+                publishStatus(NaviampStatusMessage.FavoritesUnsupported)
+                return false
             }
-            .onFailure { publishStatus(it.message ?: "Could not update favorite.") }
+            mediaRegistry.updateTrack(updated)
+            // A delayed favorite must never replace a newly selected song.
+            if (currentTrack()?.id == updated.id) playback.updateCurrentTrack(updated)
+            val mutation = queue.updateTrack(updated)
+            if (mutation.changed) effects.applyQueue(mutation.queue, mutation.clearPreparedNext)
+            presenter.publish(playbackController.currentDisplay())
+            return true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (source == stateStore.state.value.vehicleSourceKey()) publishStatus(NaviampStatusMessage.FavoriteFailed)
+            return false
+        }
     }
 
     private suspend fun setRating(track: Track, rating: Int?) {
@@ -331,13 +359,13 @@ class NaviampCoreNowPlayingMediaController(
         val normalized = rating?.coerceIn(1, 5)
         runCatching { ratedTrackUpdate(provider, track, normalized) }
             .onSuccess { updated ->
-                if (updated == null) publishStatus("Track ratings are not supported.") else replaceTrack(updated)
+                if (updated == null) publishStatus(NaviampStatusMessage.RatingsUnsupported) else replaceTrack(updated)
             }
-            .onFailure { publishStatus(it.message ?: "Could not update rating.") }
+            .onFailure { publishStatus(NaviampStatusMessage.RatingFailed) }
     }
 
     private suspend fun openAlbum(track: Track) {
-        val albumId = track.albumId ?: run { publishStatus("Album is not available for this track."); return }
+        val albumId = track.albumId ?: run { publishStatus(NaviampStatusMessage.AlbumUnavailable); return }
         mediaDetails.execute(
             NaviampCoreCommand.Media.ItemAction(
                 app.naviamp.ui.NaviampMediaItemActionRequest(
@@ -353,7 +381,7 @@ class NaviampCoreNowPlayingMediaController(
             providerSource.current()?.search(query, limit)?.artists.orEmpty()
         }
         if (artist == null) {
-            publishStatus("Artist is not available for this track.")
+            publishStatus(NaviampStatusMessage.ArtistUnavailable)
             return
         }
         mediaDetails.execute(
@@ -385,28 +413,32 @@ class NaviampCoreNowPlayingMediaController(
     }
 
     private fun applyQueueUpdate(update: app.naviamp.domain.playback.PlaybackQueueUpdate) {
-        publishStatus(update.status)
+        update.outcome?.let { publishStatus(it.statusMessage()) }
         if (update.tracksChanged) effects.applyQueue(update.queue, clearPreparedNext = true)
     }
 
     private fun currentTrack(): Track? = playback.state.value.currentTrack ?: playback.state.value.queue.current
 
     private fun currentTrackOrPublish(): Track? = currentTrack().also {
-        if (it == null) publishStatus("No track is currently selected.")
+        if (it == null) publishStatus(NaviampStatusMessage.TrackUnavailable)
     }
 
     private fun providerOrPublish() = providerSource.current().also {
-        if (it == null) publishStatus("Connect to Navidrome to use this action.")
+        if (it == null) publishStatus(NaviampStatusMessage.ConnectionRequired)
     }
 
-    private fun staleTrack() = publishStatus("Track is no longer available.")
+    /** Playlist changes are made on the server: while offline, say so instead of calling it. */
+    private fun playlistEditProviderOrPublish() =
+        if (stateStore.connectionOffline()) null.also { publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired) }
+        else providerOrPublish()
 
-    private fun publishPlaylistStatus(message: String) {
-        playbackController.updateDisplay { it.copy(playlistActionStatus = message) }
+    private fun staleTrack() = publishStatus(NaviampStatusMessage.TrackUnavailable)
+
+    /** [dialogText] keeps the playlist dialog's existing in-place line; the notice is the translated outcome. */
+    private fun publishPlaylistStatus(message: NaviampStatusMessage, providerMessage: String? = null) {
+        playbackController.updateDisplay { it.copy(playlistActionStatus = app.naviamp.ui.providerMessageOr(providerMessage) { message }) }
         publishStatus(message)
     }
 
-    private fun publishStatus(message: String) {
-        stateStore.update { state -> state.copy(overlays = state.overlays.copy(status = message)) }
-    }
+    private fun publishStatus(message: NaviampStatusMessage) = stateStore.publishStatus(message)
 }

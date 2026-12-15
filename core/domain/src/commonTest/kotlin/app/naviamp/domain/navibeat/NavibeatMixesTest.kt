@@ -66,9 +66,9 @@ class NavibeatMixesTest {
         val fallback = mix("morning", mode = "fallback").navibeatMixOrNull()!!
         val affinity = mix("morning", mode = "affinity").navibeatMixOrNull()!!
 
-        assertEquals("Still learning you", fallback.statusLabel(HomeDate(2026, 220)))
-        assertEquals("Updated today", affinity.statusLabel(HomeDate(2026, 220)))
-        assertEquals("Updated yesterday", affinity.statusLabel(HomeDate(2026, 221)))
+        assertEquals(NavibeatMixStatus.StillLearning, fallback.status(HomeDate(2026, 220)))
+        assertEquals(NavibeatMixStatus.UpdatedToday, affinity.status(HomeDate(2026, 220)))
+        assertEquals(NavibeatMixStatus.UpdatedYesterday, affinity.status(HomeDate(2026, 221)))
     }
 
     private fun mix(slot: String, mode: String = "affinity") = Playlist(

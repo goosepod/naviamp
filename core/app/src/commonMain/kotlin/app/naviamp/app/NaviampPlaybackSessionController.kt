@@ -189,7 +189,7 @@ class NaviampPlaybackSessionController(
             repositoryPerformance.decodeMillis?.let { "Session JSON decode" to it.millisLabel() },
             repositoryPerformance.encodeMillis?.let { "Session JSON encode" to it.millisLabel() },
             repositoryPerformance.writeMillis?.let { "Session database write" to it.millisLabel() },
-            repositoryPerformance.payloadCharacters?.let { "Session payload" to "$it characters" },
+            repositoryPerformance.payloadCharacters?.let { "Session payload characters" to it.toString() },
             repositoryPerformance.queueRewritten?.let { "Session queue rewritten" to it.toString() },
         )
     }

@@ -5,6 +5,14 @@
 	objectVersion = 56;
 	objects = {
 
+		A10000000000000000000001 /* NaviampApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000002 /* NaviampRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampRootView.swift; sourceTree = "<group>"; };
+		A10000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000004 /* Naviamp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Naviamp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000017 /* IosKeychainDeviceIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeychainDeviceIdentity.swift; sourceTree = "<group>"; };
+		A10000000000000000000005 /* IosKeychainCredentialProtector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeychainCredentialProtector.swift; sourceTree = "<group>"; };
+		A10000000000000000000006 /* IosApplicationDirectories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosApplicationDirectories.swift; sourceTree = "<group>"; };
+		A43000000000000000000001 /* NaviampApplicationDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampApplicationDelegate.swift; sourceTree = "<group>"; };
 		D16000000000000000000010 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D16000000000000000000011 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D16000000000000000000012 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -17,22 +25,29 @@
 		D16000000000000000000019 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D1600000000000000000001A /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nl; path = nl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D1600000000000000000001B /* pl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pl; path = pl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		D1600000000000000000001C /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pt-BR; path = pt-BR.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		D1600000000000000000001C /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = pt-BR.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D1600000000000000000001D /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D1600000000000000000001E /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		D1600000000000000000001F /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		D16000000000000000000020 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh-Hans; path = zh-Hans.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		A10000000000000000000001 /* NaviampApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampApp.swift; sourceTree = "<group>"; };
-		A10000000000000000000002 /* NaviampRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampRootView.swift; sourceTree = "<group>"; };
-		A10000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A10000000000000000000004 /* Naviamp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Naviamp.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A10000000000000000000005 /* IosKeychainCredentialProtector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeychainCredentialProtector.swift; sourceTree = "<group>"; };
-		A10000000000000000000006 /* IosApplicationDirectories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosApplicationDirectories.swift; sourceTree = "<group>"; };
+		D16000000000000000000020 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = zh-Hans.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		D16000000000000000000002 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = D16000000000000000000001 /* InfoPlist.strings */; };
+		D16000000000000000000030 /* NaviampSiriMediaHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampSiriMediaHandler.swift; sourceTree = "<group>"; };
+		D16000000000000000000031 /* NaviampSiriMediaHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16000000000000000000030 /* NaviampSiriMediaHandler.swift */; };
+		A43000000000000000000002 /* NaviampCarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampCarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		A43000000000000000000005 /* Naviamp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Naviamp.entitlements; sourceTree = "<group>"; };
+		A43000000000000000000011 /* NaviampApplicationDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43000000000000000000001 /* NaviampApplicationDelegate.swift */; };
+		A43000000000000000000012 /* NaviampCarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43000000000000000000002 /* NaviampCarPlaySceneDelegate.swift */; };
+		A43000000000000000000003 /* NaviampCarPlayTemplateNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampCarPlayTemplateNavigation.swift; sourceTree = "<group>"; };
+		A43000000000000000000004 /* NaviampCarPlayTemplateNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NaviampCarPlayTemplateNavigationTests.swift; sourceTree = "<group>"; };
+		A43000000000000000000013 /* NaviampCarPlayTemplateNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43000000000000000000003 /* NaviampCarPlayTemplateNavigation.swift */; };
+		A43000000000000000000014 /* NaviampCarPlayTemplateNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43000000000000000000003 /* NaviampCarPlayTemplateNavigation.swift */; };
+		A43000000000000000000015 /* NaviampCarPlayTemplateNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43000000000000000000004 /* NaviampCarPlayTemplateNavigationTests.swift */; };
 		B10000000000000000000001 /* IosKeychainCredentialProtectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeychainCredentialProtectorTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000002 /* NaviampTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NaviampTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000014 /* IosKeychainVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeychainVault.swift; sourceTree = "<group>"; };
 		C10000000000000000000001 /* KeychainTestHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainTestHost.swift; sourceTree = "<group>"; };
 		C10000000000000000000002 /* NaviampKeychainTestHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NaviampKeychainTestHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30000000000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A30000000000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000000000000000000000A /* bass.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = bass.xcframework; path = ../../platforms/ios/vendor/bass/bass.xcframework; sourceTree = SOURCE_ROOT; };
 		A1000000000000000000000B /* bassmix.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = bassmix.xcframework; path = ../../platforms/ios/vendor/bass/bassmix.xcframework; sourceTree = SOURCE_ROOT; };
@@ -45,15 +60,16 @@
 		A20000000000000000000005 /* basshls.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = basshls.xcframework; path = ../../platforms/ios/vendor/bass/basshls.xcframework; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000006 /* bassape.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = bassape.xcframework; path = ../../platforms/ios/vendor/bass/bassape.xcframework; sourceTree = SOURCE_ROOT; };
 		A20000000000000000000009 /* bass_mpc.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = bass_mpc.xcframework; path = ../../platforms/ios/vendor/bass/bass_mpc.xcframework; sourceTree = SOURCE_ROOT; };
-		D16000000000000000000002 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = D16000000000000000000001 /* InfoPlist.strings */; };
 		A10000000000000000000011 /* NaviampApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* NaviampApp.swift */; };
 		A10000000000000000000012 /* NaviampRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* NaviampRootView.swift */; };
+		B10000000000000000000018 /* IosKeychainDeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* IosKeychainDeviceIdentity.swift */; };
 		A10000000000000000000013 /* IosKeychainCredentialProtector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* IosKeychainCredentialProtector.swift */; };
 		A10000000000000000000014 /* IosApplicationDirectories.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* IosApplicationDirectories.swift */; };
 		B10000000000000000000003 /* IosKeychainCredentialProtectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* IosKeychainCredentialProtectorTests.swift */; };
 		B10000000000000000000015 /* IosKeychainVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* IosKeychainVault.swift */; };
 		B10000000000000000000016 /* IosKeychainVault.swift in Test Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* IosKeychainVault.swift */; };
 		C10000000000000000000003 /* KeychainTestHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000001 /* KeychainTestHost.swift */; };
+		A30000000000000000000004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000003 /* PrivacyInfo.xcprivacy */; };
 		A30000000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000001 /* Assets.xcassets */; };
 		A10000000000000000000016 /* bass.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000A /* bass.xcframework */; };
 		A10000000000000000000017 /* bassmix.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000B /* bassmix.xcframework */; };
@@ -90,7 +106,7 @@
 		};
 		B10000000000000000000004 /* iosAppTests */ = {
 			isa = PBXGroup;
-			children = (B10000000000000000000001 /* IosKeychainCredentialProtectorTests.swift */, C10000000000000000000001 /* KeychainTestHost.swift */);
+			children = (A43000000000000000000004 /* NaviampCarPlayTemplateNavigationTests.swift */, B10000000000000000000001 /* IosKeychainCredentialProtectorTests.swift */, C10000000000000000000001 /* KeychainTestHost.swift */);
 			path = iosAppTests;
 			sourceTree = "<group>";
 		};
@@ -100,13 +116,44 @@
 				A10000000000000000000001 /* NaviampApp.swift */,
 				A10000000000000000000002 /* NaviampRootView.swift */,
 				A10000000000000000000003 /* Info.plist */,
-				D16000000000000000000001 /* InfoPlist.strings */,
 				A10000000000000000000005 /* IosKeychainCredentialProtector.swift */,
+				B10000000000000000000017 /* IosKeychainDeviceIdentity.swift */,
 				A10000000000000000000006 /* IosApplicationDirectories.swift */,
+				A43000000000000000000001 /* NaviampApplicationDelegate.swift */,
+				D16000000000000000000030 /* NaviampSiriMediaHandler.swift */,
+				D16000000000000000000001 /* InfoPlist.strings */,
+				A43000000000000000000002 /* NaviampCarPlaySceneDelegate.swift */,
+				A43000000000000000000003 /* NaviampCarPlayTemplateNavigation.swift */,
+				A43000000000000000000005 /* Naviamp.entitlements */,
 				B10000000000000000000014 /* IosKeychainVault.swift */,
 				A30000000000000000000001 /* Assets.xcassets */,
+				A30000000000000000000003 /* PrivacyInfo.xcprivacy */,
 			);
 			path = iosApp;
+			sourceTree = "<group>";
+		};
+		D16000000000000000000001 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				D16000000000000000000010 /* en */,
+				D16000000000000000000011 /* ar */,
+				D16000000000000000000012 /* de */,
+				D16000000000000000000013 /* es */,
+				D16000000000000000000014 /* fr */,
+				D16000000000000000000015 /* hi */,
+				D16000000000000000000016 /* id */,
+				D16000000000000000000017 /* it */,
+				D16000000000000000000018 /* ja */,
+				D16000000000000000000019 /* ko */,
+				D1600000000000000000001A /* nl */,
+				D1600000000000000000001B /* pl */,
+				D1600000000000000000001C /* pt-BR */,
+				D1600000000000000000001D /* ru */,
+				D1600000000000000000001E /* tr */,
+				D1600000000000000000001F /* uk */,
+				D16000000000000000000020 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000022 /* Products */ = {
@@ -134,44 +181,25 @@
 			sourceTree = "<group>";
 		};
 
-		D16000000000000000000001 /* InfoPlist.strings */ = {
-			isa = PBXVariantGroup;
-			children = (
-				D16000000000000000000010 /* en */,
-				D16000000000000000000011 /* ar */,
-				D16000000000000000000012 /* de */,
-				D16000000000000000000013 /* es */,
-				D16000000000000000000014 /* fr */,
-				D16000000000000000000015 /* hi */,
-				D16000000000000000000016 /* id */,
-				D16000000000000000000017 /* it */,
-				D16000000000000000000018 /* ja */,
-				D16000000000000000000019 /* ko */,
-				D1600000000000000000001A /* nl */,
-				D1600000000000000000001B /* pl */,
-				D1600000000000000000001C /* pt-BR */,
-				D1600000000000000000001D /* ru */,
-				D1600000000000000000001E /* tr */,
-				D1600000000000000000001F /* uk */,
-				D16000000000000000000020 /* zh-Hans */,
-			);
-			name = InfoPlist.strings;
-			sourceTree = "<group>";
-		};
 		A10000000000000000000030 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000011 /* NaviampApp.swift in Sources */,
 				A10000000000000000000012 /* NaviampRootView.swift in Sources */,
+				A43000000000000000000011 /* NaviampApplicationDelegate.swift in Sources */,
+				A43000000000000000000012 /* NaviampCarPlaySceneDelegate.swift in Sources */,
+				D16000000000000000000031 /* NaviampSiriMediaHandler.swift in Sources */,
+				A43000000000000000000013 /* NaviampCarPlayTemplateNavigation.swift in Sources */,
 				A10000000000000000000013 /* IosKeychainCredentialProtector.swift in Sources */,
+				B10000000000000000000018 /* IosKeychainDeviceIdentity.swift in Sources */,
 				A10000000000000000000014 /* IosApplicationDirectories.swift in Sources */,
 				B10000000000000000000015 /* IosKeychainVault.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A10000000000000000000031 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000016 /* bass.xcframework in Frameworks */, A10000000000000000000017 /* bassmix.xcframework in Frameworks */, A10000000000000000000018 /* bassflac.xcframework in Frameworks */, A10000000000000000000019 /* bassopus.xcframework in Frameworks */, A20000000000000000000011 /* bassmidi.xcframework in Frameworks */, A20000000000000000000012 /* basswv.xcframework in Frameworks */, A20000000000000000000013 /* bassdsd.xcframework in Frameworks */, A20000000000000000000014 /* basswebm.xcframework in Frameworks */, A20000000000000000000015 /* basshls.xcframework in Frameworks */, A20000000000000000000016 /* bassape.xcframework in Frameworks */, A20000000000000000000019 /* bass_mpc.xcframework in Frameworks */); runOnlyForDeploymentPostprocessing = 0; };
-		A10000000000000000000032 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000002 /* Assets.xcassets in Resources */, D16000000000000000000002 /* InfoPlist.strings in Resources */); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000032 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A30000000000000000000002 /* Assets.xcassets in Resources */, A30000000000000000000004 /* PrivacyInfo.xcprivacy in Resources */, D16000000000000000000002 /* InfoPlist.strings in Resources */); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000034 /* Embed Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (A1000000000000000000001A /* bass.xcframework in Embed Frameworks */, A1000000000000000000001B /* bassmix.xcframework in Embed Frameworks */, A1000000000000000000001C /* bassflac.xcframework in Embed Frameworks */, A1000000000000000000001D /* bassopus.xcframework in Embed Frameworks */, A20000000000000000000021 /* bassmidi.xcframework in Embed Frameworks */, A20000000000000000000022 /* basswv.xcframework in Embed Frameworks */, A20000000000000000000023 /* bassdsd.xcframework in Embed Frameworks */, A20000000000000000000024 /* basswebm.xcframework in Embed Frameworks */, A20000000000000000000025 /* basshls.xcframework in Embed Frameworks */, A20000000000000000000026 /* bassape.xcframework in Embed Frameworks */, A20000000000000000000029 /* bass_mpc.xcframework in Embed Frameworks */); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000033 /* Build NaviampShared */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -185,7 +213,7 @@
 			shellPath = /bin/sh;
 			shellScript = "cd \"$SRCROOT/../..\"\n./gradlew :apps:ios:embedAndSignAppleFrameworkForXcode\n";
 		};
-		B10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000003 /* IosKeychainCredentialProtectorTests.swift in Sources */, B10000000000000000000016 /* IosKeychainVault.swift in Test Sources */); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A43000000000000000000014 /* NaviampCarPlayTemplateNavigation.swift in Sources */, A43000000000000000000015 /* NaviampCarPlayTemplateNavigationTests.swift in Sources */, B10000000000000000000003 /* IosKeychainCredentialProtectorTests.swift in Sources */, B10000000000000000000016 /* IosKeychainVault.swift in Test Sources */); runOnlyForDeploymentPostprocessing = 0; };
 		B10000000000000000000006 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000003 /* KeychainTestHost.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000005 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -240,7 +268,7 @@
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
-			knownRegions = (en, ar, de, es, fr, hi, id, it, ja, ko, nl, pl, pt-BR, ru, tr, uk, zh-Hans, Base);
+			knownRegions = (en, ar, de, es, fr, hi, id, it, ja, ko, nl, pl, "pt-BR", ru, tr, uk, "zh-Hans", Base);
 			mainGroup = A10000000000000000000020;
 			productRefGroup = A10000000000000000000022 /* Products */;
 			projectDirPath = "";
@@ -248,8 +276,8 @@
 			targets = (A10000000000000000000040 /* Naviamp */, B10000000000000000000009 /* NaviampTests */, C10000000000000000000009 /* NaviampKeychainTestHost */);
 		};
 
-		A10000000000000000000070 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CLANG_ENABLE_MODULES = YES; CODE_SIGN_ENTITLEMENTS = iosApp/Naviamp.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 44; DEVELOPMENT_TEAM = ""; ENABLE_PREVIEWS = YES; FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"); GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = iosApp/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.2; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); MARKETING_VERSION = 2.0.0; ONLY_ACTIVE_ARCH = YES; OTHER_LDFLAGS = ("$(inherited)", "-framework", NaviampShared, "-lsqlite3"); PRODUCT_BUNDLE_IDENTIFIER = app.naviamp.ios; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
-		A10000000000000000000071 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CLANG_ENABLE_MODULES = YES; CODE_SIGN_ENTITLEMENTS = iosApp/Naviamp.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 44; DEVELOPMENT_TEAM = ""; FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"); GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = iosApp/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.2; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); MARKETING_VERSION = 2.0.0; OTHER_LDFLAGS = ("$(inherited)", "-framework", NaviampShared, "-lsqlite3"); PRODUCT_BUNDLE_IDENTIFIER = app.naviamp.ios; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; VALIDATE_PRODUCT = YES; }; name = Release; };
+		A10000000000000000000070 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CLANG_ENABLE_MODULES = YES; CODE_SIGN_ENTITLEMENTS = iosApp/Naviamp.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 71; DEVELOPMENT_TEAM = ""; ENABLE_PREVIEWS = YES; FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"); GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = iosApp/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.2; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); MARKETING_VERSION = 2.13.3; ONLY_ACTIVE_ARCH = YES; OTHER_LDFLAGS = ("$(inherited)", "-framework", NaviampShared, "-lsqlite3"); PRODUCT_BUNDLE_IDENTIFIER = app.naviamp.ios; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		A10000000000000000000071 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CLANG_ENABLE_MODULES = YES; CODE_SIGN_ENTITLEMENTS = iosApp/Naviamp.entitlements; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 71; DEVELOPMENT_TEAM = ""; FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"); GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = iosApp/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.2; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); MARKETING_VERSION = 2.13.3; OTHER_LDFLAGS = ("$(inherited)", "-framework", NaviampShared, "-lsqlite3"); PRODUCT_BUNDLE_IDENTIFIER = app.naviamp.ios; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_OPTIMIZATION_LEVEL = "-O"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; VALIDATE_PRODUCT = YES; }; name = Release; };
 		A10000000000000000000072 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.2; SDKROOT = iphoneos; }; name = Debug; };
 		A10000000000000000000073 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.2; SDKROOT = iphoneos; }; name = Release; };
 		B10000000000000000000011 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.2; PRODUCT_BUNDLE_IDENTIFIER = app.naviamp.ios.tests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NaviampKeychainTestHost.app/NaviampKeychainTestHost"; }; name = Debug; };

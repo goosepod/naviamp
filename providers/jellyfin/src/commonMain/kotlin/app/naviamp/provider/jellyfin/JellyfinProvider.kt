@@ -11,6 +11,7 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistCredit
 import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.ArtistInfo
 import app.naviamp.domain.media.ArtistDiscography
 import app.naviamp.domain.AudioCodec
 import app.naviamp.domain.AudioInfo
@@ -79,6 +80,7 @@ class JellyfinProvider(
 
     override val id = ProviderId(ProviderIdJellyfin)
     override val displayName: String = "Jellyfin"
+    override val supportsPlaybackByteTransport: Boolean = true
     override val source: String = JellyfinMetadataSource
     override val selectedMusicFolderIds: List<String> = connection.selectedMusicFolderIds
     override val cacheNamespace: String = buildString {
@@ -148,10 +150,21 @@ class JellyfinProvider(
         )
         }
 
+    override suspend fun favoriteArtistsPage(request: MediaPageRequest): MediaPage<Artist> =
+        itemPage(
+            request = request,
+            includeItemTypes = "MusicArtist",
+            extraParameters = listOf("isFavorite" to "true"),
+            mapper = { it.toArtist() },
+        )
+
     override suspend fun albums(limit: Int, offset: Int): List<Album> =
         albumsPage(MediaPageRequest(offset = offset, limit = limit.coerceIn(1, 200))).items
 
     override suspend fun albumsPage(request: MediaPageRequest): MediaPage<Album> = albumPage(request)
+
+    override suspend fun favoriteAlbumsPage(request: MediaPageRequest): MediaPage<Album> =
+        albumPage(request, extraParameters = listOf("isFavorite" to "true"))
 
     override suspend fun albumList(type: AlbumListType, limit: Int): List<Album> {
         val request = MediaPageRequest(limit = limit.coerceIn(1, 200))
@@ -208,6 +221,10 @@ class JellyfinProvider(
     override suspend fun track(trackId: TrackId): Track? =
         runCatching { item(trackId.value).toTrack() }.getOrNull()
 
+    override suspend fun favoriteTracksPage(request: MediaPageRequest): MediaPage<Track> =
+        itemPage(request = request, includeItemTypes = "Audio",
+            extraParameters = listOf("isFavorite" to "true"), mapper = { it.toTrack() })
+
     override suspend fun tracksPage(request: MediaPageRequest): MediaPage<Track> =
         trackPage(request)
 
@@ -252,21 +269,31 @@ class JellyfinProvider(
             },
         ).items().mapNotNull { item -> item.string("Name")?.let(::Genre) }
 
+    // Jellyfin's track ParentId names the album, not the library; Items queries are scoped by parentId instead.
+    override fun tracksInSelectedLibraries(tracks: List<Track>): List<Track> = tracks
+
     override suspend fun randomSongs(
         limit: Int,
         genre: String?,
         fromYear: Int?,
         toYear: Int?,
-    ): List<Track> = itemPage(
-        request = MediaPageRequest(limit = limit.coerceIn(1, 200)),
-        includeItemTypes = "Audio",
-        sortBy = "Random",
-        extraParameters = buildList {
-            genre?.trim()?.takeIf(String::isNotEmpty)?.let { add("genres" to it) }
-            if (fromYear != null && toYear != null) add("years" to (fromYear..toYear).joinToString(","))
-        },
-        mapper = { it.toTrack() },
-    ).items
+    ): List<Track> {
+        val size = limit.coerceIn(1, 200)
+        suspend fun randomPage(parentId: String?) = itemPage(
+            request = MediaPageRequest(limit = size),
+            includeItemTypes = "Audio",
+            parentId = parentId,
+            sortBy = "Random",
+            extraParameters = buildList {
+                genre?.trim()?.takeIf(String::isNotEmpty)?.let { add("genres" to it) }
+                if (fromYear != null && toYear != null) add("years" to (fromYear..toYear).joinToString(","))
+            },
+            mapper = { it.toTrack() },
+        ).items
+        if (selectedMusicFolderIds.size <= 1) return randomPage(selectedMusicFolderIds.singleOrNull())
+        // An unscoped query would also sample the libraries the user hid.
+        return selectedMusicFolderIds.flatMap { randomPage(it) }.distinctBy { it.id }.shuffled().take(size)
+    }
 
     override suspend fun artistRadio(artistId: ArtistId, count: Int): List<Track> =
         instantMix("Artists/${artistId.value}/InstantMix", count)
@@ -337,14 +364,20 @@ class JellyfinProvider(
         return AlbumDetails(albumObject.toAlbum(), tracks)
     }
 
+    override suspend fun albumTracksPage(albumId: AlbumId, request: MediaPageRequest): MediaPage<Track> =
+        trackPage(request = request, parentId = albumId.value)
+
     override suspend fun artist(artistId: ArtistId): ArtistDetails {
         val artistObject = item(artistId.value)
         val albums = albumPage(
             request = MediaPageRequest(limit = 200),
             albumArtistId = artistId.value,
         ).items
-        return ArtistDetails(artistObject.toArtist(), albums)
+        return ArtistDetails(artistObject.toArtist(), albums, info = artistObject.artistArtworkInfo())
     }
+
+    override suspend fun artistAlbumsPage(artistId: ArtistId, request: MediaPageRequest): MediaPage<Album> =
+        albumPage(request = request, albumArtistId = artistId.value)
 
     override suspend fun artistDiscography(artistId: ArtistId): ArtistDiscography {
         val artistObject = item(artistId.value)
@@ -353,6 +386,7 @@ class JellyfinProvider(
             albums = collectBoundedMediaPages { request ->
                 albumPage(request = request, albumArtistId = artistId.value)
             },
+            info = artistObject.artistArtworkInfo(),
         )
         val primaryAlbumIds = primary.albums.mapTo(mutableSetOf()) { it.id }
         val creditedTracks = try {
@@ -420,12 +454,12 @@ class JellyfinProvider(
         trackPage(request, searchTerm = query.trim())
 
     override suspend fun playlists(limit: Int): List<Playlist> =
-        itemPage(
-            request = MediaPageRequest(limit = limit.coerceIn(1, 200)),
-            includeItemTypes = "Playlist",
-            parentId = null,
-            mapper = { it.toPlaylist() },
-        ).items
+        collectBoundedMediaPages(limit) { request ->
+            itemPage(request, includeItemTypes = "Playlist", parentId = null, mapper = { it.toPlaylist() })
+        }
+
+    override suspend fun playlistOwnedByCurrentUser(playlist: Playlist): Boolean =
+        service.ownsPlaylist(readyConnection(), playlist.id)
 
     override suspend fun playlistTracks(playlistId: String): List<Track> =
         playlistItems(playlistId).map { it.toTrack() }
@@ -563,8 +597,10 @@ class JellyfinProvider(
         }.getOrNull()
 
     override suspend fun streamUrl(request: StreamRequest): String {
+        // Players fetch stream URLs without Naviamp's headers, so the token travels in the query.
+        // Jellyfin 12 ignores the legacy api_key parameter unless legacy authorization is enabled.
         val authentication = listOf(
-            "api_key" to connection.accessToken,
+            "ApiKey" to connection.accessToken,
             "deviceId" to connection.deviceId,
         )
         return when (val quality = request.quality) {
@@ -756,6 +792,40 @@ class JellyfinProvider(
         return activeConnection
     }
 
+    /**
+     * Server-provided artist logo and backdrops from the item already loaded. The logo is
+     * requested as PNG so its transparency survives Jellyfin's image processing.
+     */
+    private fun JsonObject.artistArtworkInfo(): ArtistInfo? {
+        val id = string("Id") ?: return null
+        val logo = objectValue("ImageTags")?.string("Logo")?.let { tag ->
+            connection.apiUrl(
+                path = "Items/$id/Images/Logo",
+                parameters = listOf("tag" to tag, "format" to "Png", "maxWidth" to "800", "quality" to "90"),
+            )
+        }
+        // The backdrop index is the tag's position in the array, so keep positions intact.
+        val backdrops = array("BackdropImageTags").mapIndexedNotNull { index, element ->
+            val tag = runCatching { element.jsonPrimitive.contentOrNull?.trim() }.getOrNull()
+                ?.takeIf(String::isNotEmpty) ?: return@mapIndexedNotNull null
+            connection.apiUrl(
+                path = "Items/$id/Images/Backdrop/$index",
+                parameters = listOf("tag" to tag, "maxWidth" to "1920", "quality" to "90"),
+            )
+        }
+        val musicBrainzId = objectValue("ProviderIds")?.string("MusicBrainzArtist")
+        if (logo == null && backdrops.isEmpty() && musicBrainzId == null) return null
+        return ArtistInfo(
+            biography = null,
+            smallImageUrl = null,
+            mediumImageUrl = null,
+            largeImageUrl = null,
+            musicBrainzId = musicBrainzId,
+            logoUrl = logo,
+            backdropUrls = backdrops,
+        )
+    }
+
     private fun JsonObject.toArtist(): Artist = Artist(
         id = ArtistId(string("Id") ?: throw JellyfinException("Jellyfin artist is missing an id.")),
         name = string("Name") ?: "Unknown Artist",
@@ -807,6 +877,8 @@ class JellyfinProvider(
             lastPlayedAtIso8601 = objectValue("UserData")?.string("LastPlayedDate"),
             musicFolderId = string("ParentId"),
             artistCredits = credits,
+            discNumber = int("ParentIndexNumber")?.takeIf { it > 0 },
+            trackNumber = int("IndexNumber")?.takeIf { it > 0 },
         )
     }
 

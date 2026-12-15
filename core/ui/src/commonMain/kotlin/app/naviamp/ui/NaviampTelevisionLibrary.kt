@@ -20,6 +20,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -46,6 +49,9 @@ internal class NaviampTelevisionLibraryState(
 
     fun grid(view: NaviampLibraryView): LazyGridState = grids.getValue(view)
     fun focusedId(view: NaviampLibraryView): String? = focusedIds[view]
+    fun clearFocus(view: NaviampLibraryView) {
+        focusedIds.remove(view)
+    }
     fun record(view: NaviampLibraryView, id: String) {
         focusedIds[view] = id
         restoreContent = true
@@ -79,6 +85,7 @@ internal fun televisionLibraryShortcutRequiresScroll(
 ): Boolean = targetIndex !in visibleItemIndices
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun TelevisionLibrary(
     screen: NaviampLibraryScreenUi,
     colors: NaviampColors,
@@ -100,9 +107,15 @@ internal fun TelevisionLibrary(
     val refreshFocus = remember { FocusRequester() }
     val sourcesFocus = remember { FocusRequester() }
     val sortFocus = remember { FocusRequester() }
+    val addedItemsFocus = remember { FocusRequester() }
+    val addedItems = libraryAddedItems(view, catalog, ids)
+    // Songs never report additions, so only the grids need watching.
+    ReportVisibleAddedItems(view, if (addedItems != null) catalog.addedItemIds else emptyList(),
+        visibleKeys = { viewport.grid(view).layoutInfo.mostlyVisibleKeys() },
+        onSeen = actions.onAddedItemsSeen)
     val showShortcuts = view != NaviampLibraryView.Albums || catalog.albumSortOrder == LibraryAlbumSortOrder.Title
     val shortcuts = if (showShortcuts) televisionLibraryShortcuts() else emptyList()
-    val letterFocus = remember { shortcuts.associateWith { FocusRequester() } }
+    val letterFocus = remember(shortcuts) { shortcuts.associateWith { FocusRequester() } }
     val letterListState = rememberLazyListState()
     val songFocus = remember(ids, view) { ids.associateWith { FocusRequester() } }
     val scope = rememberCoroutineScope()
@@ -182,7 +195,8 @@ internal fun TelevisionLibrary(
         focusSelector()
     }
 
-    LaunchedEffect(view, ids.isNotEmpty()) {
+    LaunchedEffect(view, ids.isNotEmpty(), catalog.refreshGeneration) {
+        if (viewport.lists.hasPendingRefresh(view, catalog.refreshGeneration)) return@LaunchedEffect
         if (viewport.restoreContent) {
             if (ids.isNotEmpty()) focusContent()
             else if (!catalog.syncStatus.isSyncing) focusSelector()
@@ -193,6 +207,17 @@ internal fun TelevisionLibrary(
             withFrameNanos { }
             focusSelector()
             onEntryFocusHandled(it)
+        }
+    }
+    LaunchedEffect(view, catalog.refreshGeneration) {
+        if (viewport.lists.consumeRefresh(view, catalog.refreshGeneration)) {
+            songFocusJob?.cancel()
+            gridRequest = null
+            viewport.restoreContent = false
+            viewport.clearFocus(view)
+            focusSelector()
+            if (view == NaviampLibraryView.Songs) viewport.lists.listState(view).scrollToItem(0)
+            else viewport.grid(view).scrollToItem(0)
         }
     }
     LaunchedEffect(screen.jumpRequest) {
@@ -224,7 +249,8 @@ internal fun TelevisionLibrary(
             }
         },
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val controlPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             NaviampLibraryView.entries.forEachIndexed { index, option ->
                 val label = stringResource(when (option) {
                     NaviampLibraryView.Artists -> Res.string.library_view_artists
@@ -232,7 +258,7 @@ internal fun TelevisionLibrary(
                     NaviampLibraryView.Songs -> Res.string.library_view_songs
                 })
                 val selectionDescription = stringResource(if (option == view) Res.string.library_view_state_selected else Res.string.library_view_state_not_selected)
-                TelevisionTextButton(label, colors, calmFocus = true, fontSize = 18.sp, onClick = {
+                TelevisionTextButton(label, colors, calmFocus = true, fontSize = 18.sp, contentPadding = controlPadding, onClick = {
                     if (option != view) {
                         viewport.restoreContent = viewport.focusedId(option) != null
                         actions.onViewChanged(option)
@@ -256,11 +282,11 @@ internal fun TelevisionLibrary(
                         }
                     })
             }
-            Spacer(Modifier.weight(1f))
             TelevisionTextButton(
                 stringResource(Res.string.library_sources_choose),
                 colors,
                 calmFocus = true,
+                contentPadding = controlPadding,
                 onClick = actions.onOpenSourcePicker,
                 modifier = Modifier.focusRequester(sourcesFocus).onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) false else when (event.key) {
@@ -283,7 +309,7 @@ internal fun TelevisionLibrary(
                         Res.string.library_sort_title
                     },
                 )
-                TelevisionTextButton(sortLabel, colors, calmFocus = true, onClick = {
+                TelevisionTextButton(sortLabel, colors, calmFocus = true, contentPadding = controlPadding, onClick = {
                     actions.onAlbumSortOrderChanged(
                         if (catalog.albumSortOrder == LibraryAlbumSortOrder.Title) {
                             LibraryAlbumSortOrder.RecentlyAdded
@@ -308,15 +334,39 @@ internal fun TelevisionLibrary(
                         else sourcesFocus.requestFocus()
                         true
                     }
-                    Key.DirectionRight -> true
+                    Key.DirectionRight -> { if (addedItems != null) addedItemsFocus.requestFocus(); true }
                     Key.DirectionUp -> { topNavigationFocusRequester.requestFocus(); true }
                     Key.DirectionDown -> { focusContent(); true }
                     else -> false
                 }
             }
             TelevisionTextButton(stringResource(Res.string.library_refresh), colors,
-                enabled = !catalog.syncStatus.isSyncing, onClick = actions.onRefresh,
+                enabled = !catalog.syncStatus.isSyncing, contentPadding = controlPadding, onClick = actions.onRefresh,
                 modifier = refreshModifier)
+            if (addedItems != null) {
+                val showLabel = stringResource(Res.string.library_new_items_show)
+                val generation = catalog.addedItemsGeneration
+                val showAddedItems = {
+                    focusContent(addedItems.firstIndex)
+                    actions.onAddedItemsDismissed(view, generation)
+                }
+                TelevisionTextButton(libraryAddedItemsLabel(view, addedItems.count), colors, calmFocus = true,
+                    contentPadding = controlPadding, onClick = showAddedItems,
+                    modifier = Modifier.focusRequester(addedItemsFocus).testTag(LibraryNewItemsIndicatorTestTag)
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            onClick(label = showLabel) { showAddedItems(); true }
+                        }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                                Key.DirectionLeft -> { refreshFocus.requestFocus(); true }
+                                Key.DirectionRight -> true
+                                Key.DirectionUp -> { topNavigationFocusRequester.requestFocus(); true }
+                                Key.DirectionDown -> { focusContent(); true }
+                                else -> false
+                            }
+                        })
+            }
         }
         NaviampLibraryLoadingStatus(colors, view, catalog)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -387,8 +437,8 @@ internal fun TelevisionLibrary(
                         }
                     } else TelevisionMediaGrid(
                         items = items.map { item -> TelevisionMediaGridItem(
-                            key = item.id, title = item.title, subtitle = item.subtitle, coverArtUrl = item.coverArtUrl,
-                            artworkShape = if (view == NaviampLibraryView.Artists) TelevisionArtworkShape.Circle else TelevisionArtworkShape.RoundedSquare,
+                            key = item.id, title = item.title, subtitle = item.displaySubtitle(), coverArtUrl = item.coverArtUrl,
+                            mediaKind = if (view == NaviampLibraryView.Artists) SharedMediaItemKind.Artist else SharedMediaItemKind.Album,
                             action = {
                                 viewport.record(view, item.id)
                                 mediaActions.onMediaItemAction(if (view == NaviampLibraryView.Artists) {
