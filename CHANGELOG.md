@@ -2,6 +2,23 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
+## v2.13.4
+
+Naviamp 2.13.4 fixes a crash when opening very large playlists on Android and the KDE Plasma taskbar not bringing Naviamp to the front.
+
+### Bug fixes
+
+- Opening a very large playlist, such as one with several thousand songs, no longer closes Naviamp on Android. Naviamp now prepares only the songs near the screen, so large playlists also open faster. (#843)
+- On Linux with KDE Plasma on Wayland, clicking Naviamp in the taskbar brings it to the front again when another window is covering it. (#836)
+
+### Upgrade notes
+
+- No special upgrade steps are required.
+
+### Known issues
+
+- Known issues from 2.13.0 still apply: Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta; on some devices, opening Library → Albums can close Naviamp.
+
 ## v2.13.3
 
 Naviamp 2.13.3 fixes dropouts when playing at Maximum quality on slow connections and a stuttering first song when shuffling a large playlist.

@@ -2959,8 +2959,8 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Playing at Maximum quality no longer drops out on slow connections such as mobile data. Naviamp now reads ahead of what is playing instead of downloading each small piece of the song just before it is needed.",
-            "Starting a large playlist on shuffle no longer makes the first song stutter. Naviamp waits until that song is playing before downloading the next ones, and on mobile data it no longer downloads the song a second time to draw its waveform, so that song shows no waveform.",
+            "Opening a very large playlist, such as one with several thousand songs, no longer closes Naviamp on Android. Naviamp now prepares only the songs near the screen, so large playlists also open faster.",
+            "On Linux with KDE Plasma on Wayland, clicking Naviamp in the taskbar brings it to the front again when another window is covering it.",
         ),
     ),
     NaviampChangelogSectionUi(
