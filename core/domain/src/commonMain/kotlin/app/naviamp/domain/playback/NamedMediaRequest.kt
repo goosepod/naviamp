@@ -234,12 +234,20 @@ fun <T> namedMediaMatch(
     else NamedMediaMatch(NamedMediaMatchStatus.Ambiguous, quality = bestScore)
 }
 
-/** Whether [candidate] names the requested [artist]; either may be the longer credit. */
-fun namedMediaArtistMatches(artist: String, candidate: String): Boolean {
+/**
+ * Whether the requested [artist] is the whole [candidate] credit or one of the artists it names.
+ * Names are compared whole, so "Queen" never matches "Queens of the Stone Age". [credits] are the
+ * provider's structured credits when it has them; otherwise the display credit is split on the
+ * usual joining words.
+ */
+fun namedMediaArtistMatches(artist: String, candidate: String, credits: List<String> = emptyList()): Boolean {
     val wanted = artist.namedMediaKey()
-    val actual = candidate.namedMediaKey()
-    return wanted.isNotBlank() && actual.isNotBlank() && (actual.contains(wanted) || wanted.contains(actual))
+    if (wanted.isBlank()) return false
+    val names = listOf(candidate) + credits + candidate.split(CreditSeparator)
+    return names.any { it.namedMediaKey() == wanted }
 }
+
+private val CreditSeparator = Regex("(?i)\\s*(?:[,;/&]|\\b(?:feat|ft|featuring|with|and|vs|x)\\b\\.?)\\s*")
 
 fun String.namedMediaKey(): String = lowercase()
     .replace("&", "and")

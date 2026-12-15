@@ -13,6 +13,7 @@ import app.naviamp.domain.playback.NamedMediaRequest
 import app.naviamp.domain.playback.VoicePlayIntent
 import app.naviamp.domain.playback.VoicePlayRequest
 import app.naviamp.domain.playback.interpretVoicePlayRequest
+import app.naviamp.domain.ArtistCredit
 import app.naviamp.domain.playback.namedMediaArtistMatches
 import app.naviamp.domain.playback.namedMediaKey
 import app.naviamp.domain.playback.namedMediaMatch
@@ -269,19 +270,19 @@ class NaviampCoreNamedMediaController(
 
         suspend fun album(request: NamedMediaRequest) = namedMediaMatch(
             request.name,
-            search(request.name).albums.filter { request.artist == null || namedMediaArtistMatches(request.artist!!, it.artistName) },
+            search(request.name).albums.filter { request.artist == null || namedMediaArtistMatches(request.artist!!, it.artistName, it.artistCredits.map(ArtistCredit::name)) },
             request.exactOnly,
             // Editions of one album share a title and artist: take the provider's first.
-            sameItem = { it.artistName.namedMediaKey() },
+            sameItem = { "${it.title.namedMediaKey()}|${it.artistName.namedMediaKey()}" },
             name = Album::title,
         )
 
         suspend fun track(request: NamedMediaRequest) = namedMediaMatch(
             request.name,
-            search(request.name).tracks.filter { request.artist == null || namedMediaArtistMatches(request.artist!!, it.artistName) },
+            search(request.name).tracks.filter { request.artist == null || namedMediaArtistMatches(request.artist!!, it.artistName, it.artistCredits.map(ArtistCredit::name)) },
             request.exactOnly,
             // The same song on several releases is one answer, not a question for the driver.
-            sameItem = { it.artistName.namedMediaKey() },
+            sameItem = { "${it.title.namedMediaKey()}|${it.artistName.namedMediaKey()}" },
             name = Track::title,
         )
 

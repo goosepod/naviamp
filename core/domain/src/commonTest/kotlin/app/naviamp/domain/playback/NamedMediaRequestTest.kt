@@ -133,4 +133,16 @@ class NamedMediaRequestTest {
         assertTrue(namedMediaArtistMatches("Daft Punk", "Daft Punk feat. Pharrell Williams"))
         assertTrue(!namedMediaArtistMatches("Daft Punk", "Justice"))
     }
+
+    @Test fun artistQualifiersMatchWholeCreditedNames() {
+        assertTrue(namedMediaArtistMatches("Queen", "Queen & David Bowie"))
+        assertTrue(namedMediaArtistMatches("David Bowie", "Queen & David Bowie"))
+        assertTrue(namedMediaArtistMatches("The Beatles", "Beatles"))
+        assertTrue(namedMediaArtistMatches("Earth, Wind and Fire", "Earth, Wind & Fire"))
+        assertTrue(namedMediaArtistMatches("Pharrell Williams", "Daft Punk", credits = listOf("Daft Punk", "Pharrell Williams")))
+        // A name inside another artist's name is a different artist, in either direction.
+        assertTrue(!namedMediaArtistMatches("Queen", "Queens of the Stone Age"))
+        assertTrue(!namedMediaArtistMatches("Queens of the Stone Age", "Queen"))
+        assertTrue(!namedMediaArtistMatches("", "Queen"))
+    }
 }

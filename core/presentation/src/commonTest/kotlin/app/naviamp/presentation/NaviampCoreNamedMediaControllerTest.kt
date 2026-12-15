@@ -131,6 +131,25 @@ class NaviampCoreNamedMediaControllerTest {
         assertEquals(listOf(NaviampVoiceFailure.Ambiguous), harness.failures)
     }
 
+    @Test fun differentTitlesByOneArtistStayAmbiguous() = runTest {
+        val harness = Harness(VoiceCatalog())
+        // "Blue Sky" and "Blue Moon" match "Blue" equally well; sharing an artist does not make them one song.
+        assertEquals(NaviampNamedMediaStatus.Ambiguous, harness.say("play the song Blue").status)
+        assertEquals(NaviampNamedMediaStatus.Ambiguous, harness.say("play the album Era").status)
+        assertTrue(harness.played.isEmpty())
+        harness.say("play the song Blue Moon")
+        assertEquals("Blue Moon", (harness.played.last() as NaviampNamedMediaSelection.SingleTrack).track.title)
+    }
+
+    @Test fun anArtistQualifierRulesOutSimilarlyNamedArtists() = runTest {
+        val harness = Harness(VoiceCatalog())
+        // The only "Halo" is by Queens of the Stone Age, which is not Queen.
+        assertEquals(NaviampNamedMediaStatus.NoMatch, harness.say("play the song Halo by Queen").status)
+        assertTrue(harness.played.isEmpty())
+        harness.say("play the song Halo by Queens of the Stone Age")
+        assertEquals("Halo", (harness.played.last() as NaviampNamedMediaSelection.SingleTrack).track.title)
+    }
+
     @Test fun unresolvedRequestsReportWithoutStartingAnything() = runTest {
         val harness = Harness(VoiceCatalog(supportsArtistRadio = false))
         assertEquals(NaviampNamedMediaStatus.NoMatch, harness.say("play the album Nothing Like This").status)
@@ -301,14 +320,19 @@ private class VoiceCatalog(
     private val silence = album("silence", "Silence", justice)
     private val woven = album("woven", "Woven", justice)
     private val leafAlbum = album("in-a-safe-place", "In a Safe Place", albumLeaf)
-    val artists = listOf(camelPhat, darkMatterBand, albumLeaf, justice)
-    val albums = listOf(cola, darkMatter, silence, woven, leafAlbum)
+    private val stoneAge = artist("qotsa", "Queens of the Stone Age")
+    private val eraVulgaris = album("era-vulgaris", "Era Vulgaris", stoneAge)
+    private val eraExtraordinary = album("era-extraordinary", "Era Extraordinary", stoneAge)
+    val artists = listOf(camelPhat, darkMatterBand, albumLeaf, justice, stoneAge)
+    val albums = listOf(cola, darkMatter, silence, woven, leafAlbum, eraVulgaris, eraExtraordinary)
     private val albumTracks = mapOf(
         cola.id to listOf(track("cola-track", "Cola", cola)),
         darkMatter.id to listOf(track("dark-matter-1", "Hypnotized", darkMatter), track("home-camelphat", "Home", darkMatter)),
         silence.id to emptyList(),
         woven.id to listOf(track("home-justice", "Home", woven)),
         leafAlbum.id to listOf(track("twentytwofourteen", "Twentytwofourteen", leafAlbum)),
+        eraVulgaris.id to listOf(track("halo", "Halo", eraVulgaris), track("blue-sky", "Blue Sky", eraVulgaris)),
+        eraExtraordinary.id to listOf(track("blue-moon", "Blue Moon", eraExtraordinary)),
     )
     val tracks = albumTracks.values.flatten()
     val playlists = listOf(
