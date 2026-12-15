@@ -137,6 +137,11 @@ internal class LinuxRasterPresenter(
             if (handle != 0L && !managed) LinuxRasterNative.restack(handle, window)
         }
 
+        override fun hide() {
+            check(EventQueue.isDispatchThread())
+            release()
+        }
+
         override fun close() {
             check(EventQueue.isDispatchThread())
             release()

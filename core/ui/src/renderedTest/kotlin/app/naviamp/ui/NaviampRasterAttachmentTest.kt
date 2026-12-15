@@ -27,6 +27,7 @@ class NaviampRasterAttachmentTest {
                 return true
             }
             override fun whenReady(callback: () -> Unit) { ready = callback }
+            override fun hide() {}
             override fun close() {}
         }
         val presenter = object : NaviampRasterPresenter {

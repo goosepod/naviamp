@@ -1,6 +1,7 @@
 package app.naviamp.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
@@ -80,6 +81,46 @@ class NaviampRasterInteractionTest {
             assertTrue(presenter.moves > 0)
             assertEquals(start + Offset(4f, 3f), presenter.bounds.topLeft)
         }
+    }
+
+    /** #825: a waveform scrolled out of its clipping parent must not leave its native pixels behind. */
+    @Test fun scrollingARegionOutOfViewHidesItsNativePixelsUntilItReturns() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val presenter = RecordingPresenter()
+        val scroll = androidx.compose.foundation.ScrollState(0)
+        val image = androidx.compose.ui.graphics.ImageBitmap(100, 10)
+        setContent {
+            CompositionLocalProvider(LocalNaviampRasterPresenter provides presenter, LocalDensity provides Density(1f)) {
+                Box(Modifier.size(100.dp, 50.dp)) {
+                    androidx.compose.foundation.layout.Column(Modifier.size(100.dp, 50.dp)
+                        .verticalScroll(scroll)) {
+                        Box(Modifier.size(100.dp, 30.dp))
+                        NaviampAnimatedRaster(listOf(NaviampRasterLayer(image)), Modifier.size(100.dp, 10.dp))
+                        Box(Modifier.size(100.dp, 300.dp))
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(300)
+        val shown = runOnIdle { presenter.presentations.also { assertTrue(it > 0) } }
+        runOnIdle { kotlinx.coroutines.runBlocking { scroll.scrollTo(200) } }
+        mainClock.advanceTimeBy(300)
+        runOnIdle { assertEquals(1, presenter.hides, "the native region is taken off screen once") }
+        runOnIdle { kotlinx.coroutines.runBlocking { scroll.scrollTo(120) } }
+        mainClock.advanceTimeBy(300)
+        runOnIdle { assertEquals(1, presenter.hides, "still out of view: hidden only once") }
+        runOnIdle { kotlinx.coroutines.runBlocking { scroll.scrollTo(0) } }
+        mainClock.advanceTimeBy(300)
+        runOnIdle {
+            assertEquals(1, presenter.hides)
+            assertTrue(presenter.presentations > shown, "back in view: presented again")
+        }
+    }
+
+    @Test fun aRegionIsOffScreenOnlyWhenNothingOfItIsVisible() {
+        assertTrue(naviampRasterOffScreen(Rect(0f, -40f, 100f, -30f), Rect.Zero))
+        assertTrue(naviampRasterOffScreen(Rect.Zero, Rect(0f, 0f, 10f, 10f)))
+        assertFalse(naviampRasterOffScreen(Rect(0f, -5f, 100f, 5f), Rect(0f, 0f, 100f, 5f)))
     }
 
     @Test fun regionsWithoutMoveSupportStillReceiveTheShiftedPosition() = runComposeUiTest {
@@ -461,8 +502,11 @@ class NaviampRasterInteractionTest {
         val presenter = RecordingPresenter().apply { ready = false }
         setContent {
             CompositionLocalProvider(LocalNaviampRasterPresenter provides presenter) {
-                BouncingTitleText("Cached title", Color.White, 14,
-                    marqueeEnabled = false, modifier = Modifier.offset(30.dp, 40.dp).width(100.dp))
+                // The parent spans the window so the offset title is inside it and has a visible clip.
+                Box(Modifier.size(400.dp)) {
+                    BouncingTitleText("Cached title", Color.White, 14,
+                        marqueeEnabled = false, modifier = Modifier.offset(30.dp, 40.dp).width(100.dp))
+                }
             }
         }
         waitForIdle()
@@ -687,6 +731,7 @@ class NaviampRasterInteractionTest {
         var ready = true
         var supportsMove = true
         var moves = 0
+        var hides = 0
         var notifyReady: () -> Unit = {}
         override fun create() = object : NaviampRasterRegion {
             override val requiresDrawSynchronization = this@RecordingPresenter.requiresDrawSynchronization
@@ -706,6 +751,7 @@ class NaviampRasterInteractionTest {
             }
             override fun translationX(layerIndex: Int) = offset
             override fun setOpacity(opacity: Float) { this@RecordingPresenter.opacity = opacity }
+            override fun hide() { hides++ }
             override fun close() { closed++ }
         }
     }
