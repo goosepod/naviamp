@@ -375,7 +375,7 @@ make android-debug
   App Bundle; see [Android distribution](docs/android-distribution.md).
 - Windows and Linux standalone/installer targets must run on their respective operating systems.
 
-Release operators should use the [v2.13.3 release readiness record](docs/releases/v2.13.3-readiness.md)
+Release operators should use the [v2.13.4 release readiness record](docs/releases/v2.13.4-readiness.md)
 for exact packages, signing and remaining store gates.
 
 The complete test matrix is documented in [Testing Naviamp](docs/testing.md). The shared
