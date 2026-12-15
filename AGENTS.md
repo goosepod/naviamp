@@ -78,21 +78,25 @@ the release readiness document before publication.
 
 ## Release Contributor Acknowledgments
 
-For each GitHub release-note change involving a community contributor, credit the contributor by
-GitHub handle and state their role accurately (for example, reported by, fixed by, or translated by).
-Link the GitHub release-note entry directly to the originating issue and implementation PR; use a
-commit link when there is no issue or PR. Use absolute links in GitHub release notes.
+Credit only community contributors who authored a change that ships in the release: a merged pull
+request or commit, including code, translation, and documentation changes. Do not credit bug
+reports, feature requests, testing, or reports made outside GitHub (for example, on Discord).
+
+For each GitHub release-note change authored by a community contributor, credit the contributor by
+GitHub handle and state their role accurately (for example, fixed by or translated by). Link the
+GitHub release-note entry directly to the originating issue and implementation PR; use a commit
+link when there is no issue or PR. Use absolute links in GitHub release notes.
 
 Track contributors across releases and explicitly welcome first-time contributors. Verify first-time
-status against earlier releases and repository contribution history, including issue reports,
-testing, documentation, and translations; do not rely only on commit authors or GitHub's generated
-first-PR list. A first-time contributor is someone receiving their first release acknowledgment for
-a contribution to Naviamp. Do not announce credits for work that has not shipped.
+status against earlier releases' acknowledgments and the repository's pull request and commit
+history; do not rely only on GitHub's generated first-PR list. A first-time contributor is someone
+receiving their first release acknowledgment for a change to Naviamp. Do not announce credits for
+work that has not shipped.
 
 Include a deduplicated **Thanks** section in the GitHub release notes, shared About-page release
 changelog, Discord announcement, and release Announcements Discussion whenever a release has
-community contributions. Thank everyone who contributed to that release, including reporters and
-testers, and identify first-time contributors. Use public handles or the contributor's preferred
+community contributions. Thank everyone who authored a change in that release, and identify
+first-time contributors. Use public handles or the contributor's preferred
 public attribution; honor requests to remain anonymous. Keep attribution consistent across channels.
 The About-page changelog, Discord posts, and similar announcements retain their existing plain
 bulleted change lists, without issue, PR, or commit references or per-change contributor credits.
