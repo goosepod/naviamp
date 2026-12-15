@@ -48,6 +48,21 @@
             </array>
         </dict>
     </dict>
+    <key>INAlternativeAppNames</key>
+    <array>
+        <dict>
+            <key>INAlternativeAppName</key>
+            <string>Navi Amp</string>
+            <key>INAlternativeAppNamePronunciationHint</key>
+            <string>navvy amp</string>
+        </dict>
+        <dict>
+            <key>INAlternativeAppName</key>
+            <string>Navy Amp</string>
+            <key>INAlternativeAppNamePronunciationHint</key>
+            <string>navy amp</string>
+        </dict>
+    </array>
     <key>INIntentsSupported</key>
     <array>
         <string>INPlayMediaIntent</string>
