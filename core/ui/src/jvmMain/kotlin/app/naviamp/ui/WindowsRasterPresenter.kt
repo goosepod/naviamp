@@ -62,6 +62,9 @@ internal class WindowsRasterPresenter(private val window: Window) : NaviampRaste
         override fun translationX(layerIndex: Int): Float? = currentLayers.getOrNull(layerIndex)?.translation
             ?.valueAt(System.nanoTime() / 1_000_000 - sceneClock.startedMillis)
 
+        // Releasing the DirectComposition visual is the only way to take its pixels off screen.
+        override fun hide() = close()
+
         override fun close() {
             check(EventQueue.isDispatchThread())
             if (handle != 0L) WindowsRasterNative.close(handle)
