@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -1311,6 +1312,9 @@ internal fun TelevisionAboutSettings(
     firstFocusRequester: FocusRequester,
 ) {
     val about = uiState.general.about
+    val updateOffer = LocalNaviampUpdateOffer.current.value
+    val install = LocalNaviampInstallEnvironment.current
+    val uriHandler = LocalUriHandler.current
     TelevisionSettingsList {
         item(key = "version") {
             TelevisionSettingsRow(
@@ -1325,6 +1329,36 @@ internal fun TelevisionAboutSettings(
         }
         if (about.buildNumber.isNotBlank()) {
             item(key = "build") { TelevisionSettingsInfo(stringResource(Res.string.tv_build), about.buildNumber, colors) }
+        }
+        item(key = "install-source") {
+            TelevisionSettingsInfo(
+                stringResource(Res.string.settings_about_install_source),
+                LocalNaviampInstallEnvironment.current.installation.source.label(),
+                colors,
+            )
+        }
+        // The same routed update offer as the standard About page, as TV rows.
+        updateOffer?.let { offer ->
+            item(key = "update-heading") {
+                SettingsSectionTitle(stringResource(Res.string.misc2_update_available_title), colors)
+            }
+            item(key = "update-action") {
+                TelevisionSettingsRow(
+                    title = offer.route.actionLabel.text(),
+                    subtitle = listOfNotNull(
+                        stringResource(Res.string.misc2_update_available_message, offer.available.name, about.version),
+                        if (offer.storePending) stringResource(Res.string.settings_about_update_store_pending) else null,
+                    ).joinToString(" "),
+                    icon = NaviampIcons.ExternalLink,
+                    colors = colors,
+                    onClick = { install.open(offer.route, uriHandler::openUri) },
+                )
+            }
+            offer.route.terminalCommand?.let { command ->
+                item(key = "update-command") {
+                    TelevisionSettingsInfo(stringResource(Res.string.settings_about_update_terminal_command, command), "", colors)
+                }
+            }
         }
         item(key = "libraries") { TelevisionSettingsInfo(stringResource(Res.string.tv_open_source_libraries), about.libraries.size.toString(), colors) }
         item(key = "changelog-heading") {

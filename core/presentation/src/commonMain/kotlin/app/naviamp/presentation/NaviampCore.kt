@@ -124,6 +124,8 @@ class NaviampCore private constructor(
     internal val vehicleCollections: NaviampVehicleCollectionAccess,
     internal val vehicleLibrary: (app.naviamp.ui.NaviampVehicleLibraryLabels) -> NaviampVehicleLibraryAccess,
     internal val vehicleDownloads: (app.naviamp.ui.NaviampVehicleLibraryLabels, app.naviamp.ui.NaviampVehicleDownloadsLabels) -> NaviampVehicleDownloadsAccess,
+    /** Decides when the shared shell may announce an available update on this device. */
+    val updateNotices: app.naviamp.ui.NaviampUpdateNoticeScheduler,
 ) {
     val state: StateFlow<NaviampCoreState> = stateStore.state
 
@@ -1050,6 +1052,7 @@ class NaviampCore private constructor(
                             app.naviamp.domain.playback.PlaybackProfileTarget(app.naviamp.domain.playback.PlaybackProfileTargetType.Album, reference.id) else null,
                         groupLabel = reference.title, downloadedOnly = true) },
                     labels, downloadsLabels, { routedPlaybackEffects.downloadedOnlyQueue }) },
+                updateNotices = app.naviamp.ui.NaviampUpdateNoticeScheduler(services.settings.updateNotices, services.clockEpochMillis),
             )
         }
     }

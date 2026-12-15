@@ -150,16 +150,19 @@ and omit webhook credentials and response bodies.
   complete commit history.
 - Add a GitHub comparison link for the complete commit-level changelog. Link an individual commit
   only when that exact commit is important to understand or audit.
-- In GitHub release notes, credit community contributors on each relevant change by public GitHub handle, distinguishing
-  reporting, implementation, testing, documentation, and translation work. Keep the originating
-  issue and implementation PR links next to that change; use a commit link when neither exists.
+- Credit only community contributors who authored a change in the release: a merged pull request or
+  commit, including code, translation, and documentation changes. Bug reports, feature requests,
+  testing, and reports made outside GitHub (for example, on Discord) do not receive release credit.
+- In GitHub release notes, credit community contributors on each change they authored by public
+  GitHub handle, distinguishing implementation, documentation, and translation work. Keep the
+  originating issue and implementation PR links next to that change; use a commit link when neither
+  exists.
 - Include a deduplicated **Thanks** section for community contributions in the GitHub release,
-  About-page release changelog, Discord announcement, and Announcements Discussion. Include people
-  whose release contributions are not represented by commit authorship, and honor anonymous credit
-  requests. Omit the section when there are no community contributors to thank.
-- Welcome first-time contributors in Thanks. Verify prior release acknowledgments and repository
-  contribution history, including non-code contributions, rather than trusting GitHub's generated
-  first-PR list alone. First-time means the person's first release acknowledgment for contributing
+  About-page release changelog, Discord announcement, and Announcements Discussion, and honor
+  anonymous credit requests. Omit the section when there are no community contributors to thank.
+- Welcome first-time contributors in Thanks. Verify prior release acknowledgments and the
+  repository's pull request and commit history rather than trusting GitHub's generated first-PR
+  list alone. First-time means the person's first release acknowledgment for contributing
   to Naviamp. Use previous release Thanks sections as the durable acknowledgment record, and credit
   only contributions included in the release.
 - Keep About-page changelogs, Discord posts, and similar announcements as their existing plain
