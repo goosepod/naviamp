@@ -1840,6 +1840,8 @@
     <string name="settings_gapless_subtitle">Mantieni continua la riproduzione dell'album quando possibile.</string>
     <string name="settings_player_remove_played">Rimuovi i brani riprodotti da Torna a</string>
     <string name="settings_player_remove_played_subtitle">Accorcia la cronologia di riproduzione man mano che i brani finiscono.</string>
+    <string name="settings_player_resume_on_reconnect">Riprendi quando l'uscita audio si ricollega</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Se un altoparlante Bluetooth, l'auto o le cuffie si scollegano, la riproduzione continua quando un dispositivo si ricollega entro %1$d minuti.</string>
     <string name="settings_player_previous_click_title">Tocco su Precedente</string>
     <string name="settings_player_previous_click_subtitle">Comportamento del pulsante Indietro</string>
     <string name="settings_player_up_next_title">Selezione di Prossimi brani</string>

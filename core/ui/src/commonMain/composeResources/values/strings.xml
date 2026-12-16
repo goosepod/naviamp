@@ -298,6 +298,8 @@
 
     <string name="settings_player_remove_played">Remove played tracks from Back To</string>
     <string name="settings_player_remove_played_subtitle">Keep playback history shorter as tracks finish.</string>
+    <string name="settings_player_resume_on_reconnect">Resume when audio output reconnects</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">If a Bluetooth speaker, car or headset disconnects, continue playing when one reconnects within %1$d minutes.</string>
     <string name="settings_player_previous_click_title">Previous Click</string>
     <string name="settings_player_previous_click_subtitle">Back button behavior</string>
     <string name="settings_player_up_next_title">Up Next Selection</string>

@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -35,6 +37,18 @@ private class AndroidPlaybackFocusEffect(private val context: Context) : Playbac
         }
     }
     private var observingOutput = false
+    // AudioManager replays every attached device once on registration; only later additions are
+    // new connections. External listening outputs are named by AudioDeviceInfo type constants.
+    private var connectionsPrimed = false
+    private val outputConnected = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            if (!connectionsPrimed) { connectionsPrimed = true; return }
+            if (added.any { it.isSink && it.type in ExternalListeningOutputTypes }) {
+                callback?.invoke(PlaybackFocusChange.OutputConnected)
+            }
+        }
+    }
+    private var observingConnections = false
     private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -67,6 +81,17 @@ private class AndroidPlaybackFocusEffect(private val context: Context) : Playbac
         }
     }
 
+    override fun observeOutputConnections(active: Boolean) {
+        if (observingConnections == active) return
+        observingConnections = active
+        if (active) {
+            connectionsPrimed = false
+            manager.registerAudioDeviceCallback(outputConnected, null)
+        } else {
+            manager.unregisterAudioDeviceCallback(outputConnected)
+        }
+    }
+
     private fun observeOutput() {
         if (observingOutput) return
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
@@ -80,6 +105,13 @@ private class AndroidPlaybackFocusEffect(private val context: Context) : Playbac
         }.onFailure { Log.w("NaviampBass", "Could not observe audio output loss", it) }
     }
 }
+
+private val ExternalListeningOutputTypes = setOf(
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
+    AudioDeviceInfo.TYPE_HEARING_AID, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_AUX_LINE,
+    AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL, AudioDeviceInfo.TYPE_DOCK,
+)
 
 private class AndroidPlaybackWakeLockEffect(context: Context) : PlaybackWakeLockEffect {
     private val lock = context.getSystemService(PowerManager::class.java)

@@ -3,13 +3,16 @@ package app.naviamp.domain.playback
 /**
  * Native focus and output-route notifications, translated without playback policy by each host.
  * [OutputLost] means the device that was playing went away (a Bluetooth receiver or headset
- * disconnected) and audio would otherwise move to another output.
+ * disconnected) and audio would otherwise move to another output. [OutputConnected] means an
+ * external listening device (speaker, car, headset) became available.
  */
-enum class PlaybackFocusChange { Gain, TransientLoss, Duck, Loss, OutputLost }
+enum class PlaybackFocusChange { Gain, TransientLoss, Duck, Loss, OutputLost, OutputConnected }
 
 interface PlaybackFocusEffect {
     fun request(onChange: (PlaybackFocusChange) -> Unit): Boolean
     fun abandon()
+    /** Starts or stops reporting [PlaybackFocusChange.OutputConnected]; independent of focus. */
+    fun observeOutputConnections(active: Boolean) {}
 }
 
 /** Timed OS execution lease and monotonic clock; renewal policy belongs to Core. */
@@ -31,6 +34,14 @@ class PlaybackFocusController(
     private val interruption = PlaybackInterruptionPolicy()
     private var ducked = false
     private var acquiredAtMillis = 0L
+    private var outputLostAtMillis: Long? = null
+
+    /** The listener's choice to pick up again when an output returns soon after one was lost. */
+    var resumeOnOutputReconnect = false
+        set(value) {
+            field = value
+            if (!value) cancelReconnectResume()
+        }
 
     fun requestPlayback(): Boolean {
         if (!focus.request(::onFocusChanged)) return false
@@ -84,15 +95,35 @@ class PlaybackFocusController(
             // A lost output ends the session like a permanent focus loss: the listener, not the
             // phone speaker or a later focus gain, decides when music starts again.
             PlaybackFocusChange.Loss, PlaybackFocusChange.OutputLost -> {
+                val wasPlaying = playing
                 clearTransientState()
                 pause()
                 focus.abandon()
                 wakeLock.release()
+                // Only audible playback that this loss stopped is eligible; anything the listener
+                // does next goes through requestPlayback or userPausedOrStopped and cancels it.
+                if (change == PlaybackFocusChange.OutputLost && wasPlaying && resumeOnOutputReconnect) {
+                    outputLostAtMillis = wakeLock.nowMillis()
+                    focus.observeOutputConnections(true)
+                }
+            }
+            PlaybackFocusChange.OutputConnected -> {
+                val lostAt = outputLostAtMillis ?: return
+                cancelReconnectResume()
+                if (wakeLock.nowMillis() - lostAt > OutputReconnectResumeWindowMillis) return
+                if (focus.request(::onFocusChanged)) resume()
             }
         }
     }
 
+    private fun cancelReconnectResume() {
+        if (outputLostAtMillis == null) return
+        outputLostAtMillis = null
+        focus.observeOutputConnections(false)
+    }
+
     private fun clearTransientState() {
+        cancelReconnectResume()
         interruption.cancel()
         if (ducked) outputVolumeFactor(1f)
         ducked = false
@@ -106,3 +137,6 @@ class PlaybackFocusController(
 
 private const val WakeLockTimeoutMillis = 15 * 60 * 1_000L
 private const val WakeLockRenewalMillis = 5 * 60 * 1_000L
+/** Long enough for a fuel stop; short enough that a headset connected hours later stays silent. */
+const val OutputReconnectResumeWindowMinutes = 30
+internal const val OutputReconnectResumeWindowMillis = OutputReconnectResumeWindowMinutes * 60 * 1_000L

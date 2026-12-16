@@ -1840,6 +1840,8 @@
     <string name="settings_gapless_subtitle">Garder la lecture des albums continue lorsque c'est possible.</string>
     <string name="settings_player_remove_played">Retirer les titres lus de « Retour à »</string>
     <string name="settings_player_remove_played_subtitle">Raccourcir l'historique de lecture à mesure que les titres se terminent.</string>
+    <string name="settings_player_resume_on_reconnect">Reprendre quand la sortie audio se reconnecte</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Si une enceinte Bluetooth, une voiture ou un casque se déconnecte, la lecture reprend lorsqu'un appareil se reconnecte dans les %1$d minutes.</string>
     <string name="settings_player_previous_click_title">Clic sur Précédent</string>
     <string name="settings_player_previous_click_subtitle">Comportement du bouton Retour</string>
     <string name="settings_player_up_next_title">Sélection dans À suivre</string>

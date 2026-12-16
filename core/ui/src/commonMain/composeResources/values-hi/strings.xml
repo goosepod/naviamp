@@ -1838,6 +1838,8 @@
     <string name="settings_gapless_subtitle">संभव होने पर एल्बम प्लेबैक को लगातार चलाएँ।</string>
     <string name="settings_player_remove_played">चलाए गए ट्रैक “वापस जाएँ” से हटाएँ</string>
     <string name="settings_player_remove_played_subtitle">ट्रैक पूरे होने पर प्लेबैक इतिहास छोटा रखें।</string>
+    <string name="settings_player_resume_on_reconnect">ऑडियो आउटपुट दोबारा जुड़ने पर फिर से चलाएँ</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">अगर ब्लूटूथ स्पीकर, कार या हेडसेट डिस्कनेक्ट हो जाए, तो %1$d मिनट के भीतर दोबारा जुड़ने पर प्लेबैक जारी रहता है।</string>
     <string name="settings_player_previous_click_title">पिछला क्लिक</string>
     <string name="settings_player_previous_click_subtitle">वापस बटन का व्यवहार</string>
     <string name="settings_player_up_next_title">आगे चयन</string>

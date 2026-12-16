@@ -285,6 +285,8 @@
     <string name="settings_gapless_subtitle">Mantener reproducción continua de álbumes cuando sea posible.</string>
     <string name="settings_player_remove_played">Quitar pistas reproducidas de Atrás</string>
     <string name="settings_player_remove_played_subtitle">Mantener más corto el historial cuando terminan las pistas.</string>
+    <string name="settings_player_resume_on_reconnect">Reanudar cuando se reconecte la salida de audio</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Si se desconecta un altavoz Bluetooth, el coche o unos auriculares, la reproducción continúa cuando se vuelve a conectar uno en un plazo de %1$d minutos.</string>
     <string name="settings_player_previous_click_title">Clic en anterior</string>
     <string name="settings_player_previous_click_subtitle">Comportamiento del botón Atrás</string>
     <string name="settings_player_up_next_title">Selección en A continuación</string>

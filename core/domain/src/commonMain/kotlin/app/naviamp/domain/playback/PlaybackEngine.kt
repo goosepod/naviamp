@@ -96,6 +96,15 @@ interface StereoDownmixPlaybackEngine : PlaybackEngine {
     fun setStereoDownmixEnabled(enabled: Boolean)
 }
 
+/**
+ * An engine whose host reports audio outputs going away and coming back, so playback that an
+ * output loss paused can resume when an output returns. The rules are shared; see
+ * [PlaybackFocusController].
+ */
+interface OutputReconnectResumePlaybackEngine : PlaybackEngine {
+    fun setResumeOnOutputReconnect(enabled: Boolean)
+}
+
 /** Optional native-network effect controlled by Core for the stream about to be opened. */
 interface NetworkCertificateVerificationPlaybackEngine : PlaybackEngine {
     fun setNetworkCertificateVerification(enabled: Boolean)

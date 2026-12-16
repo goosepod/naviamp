@@ -1870,6 +1870,8 @@
     <string name="settings_gapless_subtitle">Utrzymuj ciągłość odtwarzania albumu, gdy to możliwe.</string>
     <string name="settings_player_remove_played">Usuwaj odtworzone utwory z Wstecz do</string>
     <string name="settings_player_remove_played_subtitle">Skracaj historię odtwarzania w miarę kończenia utworów.</string>
+    <string name="settings_player_resume_on_reconnect">Wznów po ponownym połączeniu wyjścia audio</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Jeśli głośnik Bluetooth, samochód lub słuchawki się rozłączą, odtwarzanie zostanie wznowione, gdy urządzenie połączy się ponownie w ciągu %1$d min.</string>
     <string name="settings_player_previous_click_title">Kliknięcie Poprzedni</string>
     <string name="settings_player_previous_click_subtitle">Działanie przycisku wstecz</string>
     <string name="settings_player_up_next_title">Wybór z Następne</string>

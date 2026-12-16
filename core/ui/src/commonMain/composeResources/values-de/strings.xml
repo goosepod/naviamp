@@ -369,6 +369,8 @@
     <string name="settings_gapless_subtitle">Halten Sie die Albumwiedergabe nach Möglichkeit kontinuierlich fort.</string>
     <string name="settings_player_remove_played">Entfernen Sie abgespielte Titel aus „Zurück zu“.</string>
     <string name="settings_player_remove_played_subtitle">Halten Sie den Wiedergabeverlauf kürzer, wenn die Titel zu Ende sind.</string>
+    <string name="settings_player_resume_on_reconnect">Fortsetzen, wenn die Audioausgabe wieder verbunden ist</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Wenn ein Bluetooth-Lautsprecher, ein Auto oder ein Headset die Verbindung trennt, wird die Wiedergabe fortgesetzt, sobald innerhalb von %1$d Minuten wieder eine Verbindung besteht.</string>
     <string name="settings_player_previous_click_title">Vorheriger Klick</string>
     <string name="settings_player_previous_click_subtitle">Verhalten der Zurück-Taste</string>
     <string name="settings_player_up_next_title">Nächste Auswahl</string>

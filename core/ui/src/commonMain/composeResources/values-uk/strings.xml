@@ -1870,6 +1870,8 @@
     <string name="settings_gapless_subtitle">Відтворювати альбом безперервно, коли це можливо.</string>
     <string name="settings_player_remove_played">Прибирати відтворені треки з «Назад до»</string>
     <string name="settings_player_remove_played_subtitle">Скорочувати історію відтворення в міру завершення треків.</string>
+    <string name="settings_player_resume_on_reconnect">Відновлювати після повторного підключення аудіовиходу</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Якщо Bluetooth-колонка, автомобіль або гарнітура від'єднуються, відтворення продовжиться, коли пристрій знову під'єднається протягом %1$d хв.</string>
     <string name="settings_player_previous_click_title">Натискання «Назад»</string>
     <string name="settings_player_previous_click_subtitle">Поведінка кнопки «Назад»</string>
     <string name="settings_player_up_next_title">Вибір у «Далі»</string>

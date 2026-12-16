@@ -1838,6 +1838,8 @@
     <string name="settings_gapless_subtitle">Mümkün olduğunda albüm oynatmasını kesintisiz sürdür.</string>
     <string name="settings_player_remove_played">Çalınan parçaları Geri Dön'den kaldır</string>
     <string name="settings_player_remove_played_subtitle">Parçalar bittikçe oynatma geçmişini kısa tut.</string>
+    <string name="settings_player_resume_on_reconnect">Ses çıkışı yeniden bağlandığında devam et</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Bluetooth hoparlör, araç veya kulaklık bağlantısı kesilirse, %1$d dakika içinde yeniden bağlandığında çalmaya devam edilir.</string>
     <string name="settings_player_previous_click_title">Önceki tıklaması</string>
     <string name="settings_player_previous_click_subtitle">Geri düğmesi davranışı</string>
     <string name="settings_player_up_next_title">Sıradaki seçimi</string>

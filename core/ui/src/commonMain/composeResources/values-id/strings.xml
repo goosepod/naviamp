@@ -1822,6 +1822,8 @@
     <string name="settings_gapless_subtitle">Jaga pemutaran album tetap berkesinambungan bila memungkinkan.</string>
     <string name="settings_player_remove_played">Hapus lagu yang sudah diputar dari Kembali ke</string>
     <string name="settings_player_remove_played_subtitle">Jaga riwayat pemutaran tetap pendek saat lagu selesai.</string>
+    <string name="settings_player_resume_on_reconnect">Lanjutkan saat keluaran audio tersambung kembali</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Jika speaker Bluetooth, mobil, atau headset terputus, pemutaran berlanjut saat salah satunya tersambung kembali dalam %1$d menit.</string>
     <string name="settings_player_previous_click_title">Ketuk Sebelumnya</string>
     <string name="settings_player_previous_click_subtitle">Perilaku tombol kembali</string>
     <string name="settings_player_up_next_title">Pilihan Berikutnya</string>

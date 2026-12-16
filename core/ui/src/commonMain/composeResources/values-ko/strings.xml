@@ -1822,6 +1822,8 @@
     <string name="settings_gapless_subtitle">가능하면 앨범 재생을 끊김 없이 이어갑니다.</string>
     <string name="settings_player_remove_played">재생한 트랙을 '이전 곡'에서 제거</string>
     <string name="settings_player_remove_played_subtitle">트랙이 끝날 때마다 재생 기록을 짧게 유지합니다.</string>
+    <string name="settings_player_resume_on_reconnect">오디오 출력이 다시 연결되면 이어서 재생</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">블루투스 스피커, 차량 또는 헤드셋 연결이 끊긴 경우 %1$d분 이내에 다시 연결되면 재생을 계속합니다.</string>
     <string name="settings_player_previous_click_title">이전 버튼 동작</string>
     <string name="settings_player_previous_click_subtitle">뒤로 버튼의 동작</string>
     <string name="settings_player_up_next_title">다음 곡 선택</string>

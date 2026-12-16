@@ -1822,6 +1822,8 @@
     <string name="settings_gapless_subtitle">可能な限りアルバムを途切れなく再生します。</string>
     <string name="settings_player_remove_played">再生済みの曲を「戻る」から削除</string>
     <string name="settings_player_remove_played_subtitle">曲が終わるたびに再生履歴を短く保ちます。</string>
+    <string name="settings_player_resume_on_reconnect">オーディオ出力の再接続時に再開</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Bluetooth スピーカー、車、ヘッドセットの接続が切れた場合、%1$d 分以内に再接続されると再生を続けます。</string>
     <string name="settings_player_previous_click_title">前へボタンの動作</string>
     <string name="settings_player_previous_click_subtitle">戻るボタンの動作</string>
     <string name="settings_player_up_next_title">次に再生の選択</string>

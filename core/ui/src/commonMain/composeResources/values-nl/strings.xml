@@ -1838,6 +1838,8 @@
     <string name="settings_gapless_subtitle">Houd het afspelen van albums waar mogelijk ononderbroken.</string>
     <string name="settings_player_remove_played">Afgespeelde nummers uit Terug naar verwijderen</string>
     <string name="settings_player_remove_played_subtitle">Houd de afspeelgeschiedenis korter naarmate nummers eindigen.</string>
+    <string name="settings_player_resume_on_reconnect">Hervatten wanneer de audio-uitvoer opnieuw verbindt</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Als een bluetoothspeaker, auto of headset de verbinding verbreekt, gaat het afspelen verder zodra er binnen %1$d minuten weer een is verbonden.</string>
     <string name="settings_player_previous_click_title">Klik op Vorige</string>
     <string name="settings_player_previous_click_subtitle">Gedrag van de terugknop</string>
     <string name="settings_player_up_next_title">Selectie in Hierna</string>

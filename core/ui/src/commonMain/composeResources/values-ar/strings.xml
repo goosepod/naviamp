@@ -1902,6 +1902,8 @@
     <string name="settings_gapless_subtitle">إبقاء تشغيل الألبوم متواصلًا عند الإمكان.</string>
     <string name="settings_player_remove_played">إزالة المقاطع المشغَّلة من «الرجوع إلى»</string>
     <string name="settings_player_remove_played_subtitle">إبقاء سجل التشغيل أقصر مع انتهاء المقاطع.</string>
+    <string name="settings_player_resume_on_reconnect">المتابعة عند إعادة اتصال مخرج الصوت</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">إذا انقطع اتصال مكبر صوت بلوتوث أو السيارة أو سماعة الرأس، يستمر التشغيل عند إعادة الاتصال خلال %1$d دقيقة.</string>
     <string name="settings_player_previous_click_title">نقرة السابق</string>
     <string name="settings_player_previous_click_subtitle">سلوك زر الرجوع</string>
     <string name="settings_player_up_next_title">اختيار التالي</string>

@@ -9,7 +9,7 @@ open class FocusedBassPlaybackEngine(
     runtime: BassPlaybackEngineRuntime,
     focus: PlaybackFocusEffect,
     wakeLock: PlaybackWakeLockEffect,
-) : CoreBassPlaybackEngine(Result.success(bass), runtime) {
+) : CoreBassPlaybackEngine(Result.success(bass), runtime), OutputReconnectResumePlaybackEngine {
     private val focusController = PlaybackFocusController(
         focus, wakeLock,
         // Nothing can be paused before a stream exists, so an interrupted start is cancelled
@@ -24,6 +24,10 @@ open class FocusedBassPlaybackEngine(
         resume = { if (previewActive) super.resumePreview() else super.resume() },
         outputVolumeFactor = ::setTransientOutputVolumeFactor,
     )
+
+    override fun setResumeOnOutputReconnect(enabled: Boolean) {
+        focusController.resumeOnOutputReconnect = enabled
+    }
 
     override fun play(
         scope: CoroutineScope,

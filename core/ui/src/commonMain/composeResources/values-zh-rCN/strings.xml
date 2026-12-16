@@ -1822,6 +1822,8 @@
     <string name="settings_gapless_subtitle">尽可能保持专辑连续播放。</string>
     <string name="settings_player_remove_played">从“返回到”中移除已播放曲目</string>
     <string name="settings_player_remove_played_subtitle">曲目播完后缩短播放历史。</string>
+    <string name="settings_player_resume_on_reconnect">音频输出重新连接时继续播放</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">蓝牙音箱、车载音响或耳机断开后，如果在 %1$d 分钟内重新连接，将继续播放。</string>
     <string name="settings_player_previous_click_title">点击上一首</string>
     <string name="settings_player_previous_click_subtitle">返回按钮的行为</string>
     <string name="settings_player_up_next_title">选择接下来播放</string>

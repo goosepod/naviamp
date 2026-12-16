@@ -134,6 +134,25 @@ class CoreBassPreviewPlaybackTest {
         engine.release()
     }
 
+    @Test fun aReconnectedOutputResumesTheTrackThatOutputLossPausedOnlyWhenEnabled() = runTest {
+        for (enabled in listOf(true, false)) {
+            val bass = PreviewBackend()
+            val focus = PreviewFocus()
+            val engine = FocusedBassPlaybackEngine(bass, PreviewRuntime, focus, PreviewWakeLock())
+            engine.setResumeOnOutputReconnect(enabled)
+            val states = mutableListOf<PlaybackState>()
+            engine.play(backgroundScope, PlaybackRequest("file://owned"), states::add, {})
+            runCurrent()
+            assertEquals(PlaybackState.Playing, states.last())
+            focus.callback!!(PlaybackFocusChange.OutputLost)
+            assertEquals(PlaybackState.Paused, states.last())
+            focus.callback!!(PlaybackFocusChange.OutputConnected)
+            assertEquals(if (enabled) PlaybackState.Playing else PlaybackState.Paused, states.last())
+            assertEquals(if (enabled) 2 else 1, bass.plays)
+            engine.release()
+        }
+    }
+
     @Test fun focusOrOutputLossWhileATrackIsLoadingNeverStartsItLater() = runTest {
         for (change in listOf(PlaybackFocusChange.Loss, PlaybackFocusChange.OutputLost)) {
             val bass = PreviewBackend()
