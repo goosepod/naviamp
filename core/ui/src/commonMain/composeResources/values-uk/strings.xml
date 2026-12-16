@@ -621,7 +621,6 @@
     <string name="playlist_download_failed_mobile_data">Не вдалося завантажити %1$s. Завантаження через мобільні дані вимкнено.</string>
     <string name="playlist_download_already_saved">Усі треки з %1$s уже завантажено.</string>
     <string name="offline_playlist_track_not_downloaded">Цей трек не завантажено. Підключіться знову, щоб відтворити його.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">Показати</string>
     <string name="library_new_items_dismiss">Приховати</string>
     <plurals name="library_new_albums">
