@@ -1735,6 +1735,7 @@
     <string name="settings_player_up_next_subtitle">キュー内の曲を選択したときの動作</string>
     <string name="settings_previous_restart_first">先に頭出し</string>
     <string name="settings_previous_always_previous">常に前の曲へ</string>
+    <string name="settings_previous_restart_first_description">3秒以上再生した後は、「前へ」で現在の曲を頭出しします。もう一度押すと前の曲に戻ります。</string>
     <string name="settings_up_next_move_selected">選択した曲を移動</string>
     <string name="settings_up_next_skip_selected">選択した曲までスキップ</string>
     <string name="settings_up_next_move_selected_subtitle">選択した曲をすぐに再生し、それ以前の「次に再生」の曲は保持します。</string>

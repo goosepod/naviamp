@@ -243,6 +243,7 @@
     <string name="settings_player_up_next_subtitle">Qué ocurre al elegir una pista en cola</string>
     <string name="settings_previous_restart_first">Reiniciar primero</string>
     <string name="settings_previous_always_previous">Siempre anterior</string>
+    <string name="settings_previous_restart_first_description">Tras tres segundos, Anterior reinicia la pista actual. Pulsa de nuevo para volver atrás.</string>
     <string name="settings_up_next_move_selected">Mover seleccionada</string>
     <string name="settings_up_next_skip_selected">Saltar a seleccionada</string>
     <string name="settings_up_next_move_selected_subtitle">Reproducir ahora la canción seleccionada y conservar las anteriores en A continuación.</string>

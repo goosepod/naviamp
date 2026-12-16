@@ -1735,6 +1735,7 @@
     <string name="settings_player_up_next_subtitle">Yang terjadi saat memilih lagu dalam antrean</string>
     <string name="settings_previous_restart_first">Ulangi dulu</string>
     <string name="settings_previous_always_previous">Selalu sebelumnya</string>
+    <string name="settings_previous_restart_first_description">Setelah tiga detik, Sebelumnya mengulang trek saat ini. Tekan lagi untuk kembali.</string>
     <string name="settings_up_next_move_selected">Pindahkan yang dipilih</string>
     <string name="settings_up_next_skip_selected">Lompat ke yang dipilih</string>
     <string name="settings_up_next_move_selected_subtitle">Putar lagu terpilih sekarang dan pertahankan lagu Berikutnya yang sebelumnya.</string>

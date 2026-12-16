@@ -675,6 +675,7 @@
     <string name="settings_player_up_next_subtitle">O que acontece ao escolher uma faixa da fila</string>
     <string name="settings_previous_restart_first">Reiniciar primeiro</string>
     <string name="settings_previous_always_previous">Sempre anterior</string>
+    <string name="settings_previous_restart_first_description">Após três segundos, Anterior reinicia a faixa atual. Pressione de novo para voltar.</string>
     <string name="settings_up_next_move_selected">Mover selecionada</string>
     <string name="settings_up_next_skip_selected">Pular até a selecionada</string>
     <string name="settings_up_next_move_selected_subtitle">Reproduz a música selecionada agora e preserva as músicas anteriores de A seguir.</string>

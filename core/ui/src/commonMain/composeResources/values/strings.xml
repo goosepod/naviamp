@@ -256,6 +256,7 @@
     <string name="settings_player_up_next_subtitle">What happens when choosing a queued track</string>
     <string name="settings_previous_restart_first">Restart first</string>
     <string name="settings_previous_always_previous">Always previous</string>
+    <string name="settings_previous_restart_first_description">After three seconds, Previous restarts the current track. Press again to go back.</string>
     <string name="settings_up_next_move_selected">Move selected</string>
     <string name="settings_up_next_skip_selected">Skip to selected</string>
     <string name="settings_up_next_move_selected_subtitle">Play the selected song now and preserve earlier Up Next songs.</string>

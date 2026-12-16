@@ -1753,6 +1753,7 @@
     <string name="settings_player_up_next_subtitle">Cosa succede quando scegli un brano in coda</string>
     <string name="settings_previous_restart_first">Prima riavvia</string>
     <string name="settings_previous_always_previous">Sempre precedente</string>
+    <string name="settings_previous_restart_first_description">Dopo tre secondi, Precedente riavvia il brano corrente. Premi di nuovo per tornare indietro.</string>
     <string name="settings_up_next_move_selected">Sposta selezionato</string>
     <string name="settings_up_next_skip_selected">Salta al selezionato</string>
     <string name="settings_up_next_move_selected_subtitle">Riproduci subito il brano selezionato e conserva i brani precedenti di Prossimi brani.</string>

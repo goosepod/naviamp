@@ -1783,6 +1783,7 @@
     <string name="settings_player_up_next_subtitle">Що відбувається під час вибору треку з черги</string>
     <string name="settings_previous_restart_first">Спочатку перезапуск</string>
     <string name="settings_previous_always_previous">Завжди попередній</string>
+    <string name="settings_previous_restart_first_description">Через три секунди кнопка «Назад» перезапускає поточний трек. Натисніть ще раз, щоб повернутися.</string>
     <string name="settings_up_next_move_selected">Перемістити вибране</string>
     <string name="settings_up_next_skip_selected">Перейти до вибраного</string>
     <string name="settings_up_next_move_selected_subtitle">Відтворити вибрану пісню зараз і зберегти попередні пісні з «Далі».</string>

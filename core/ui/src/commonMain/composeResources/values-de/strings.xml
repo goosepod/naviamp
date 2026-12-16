@@ -327,6 +327,7 @@
     <string name="settings_player_up_next_subtitle">Was passiert, wenn Sie einen Titel in der Warteschlange auswählen?</string>
     <string name="settings_previous_restart_first">Zuerst neu starten</string>
     <string name="settings_previous_always_previous">Immer vorher</string>
+    <string name="settings_previous_restart_first_description">Nach drei Sekunden startet „Vorherige“ den aktuellen Titel neu. Erneut drücken, um zurückzugehen.</string>
     <string name="settings_up_next_move_selected">Ausgewählte Bewegung</string>
     <string name="settings_up_next_skip_selected">Zur Auswahl springen</string>
     <string name="settings_up_next_move_selected_subtitle">Spielen Sie den ausgewählten Song jetzt ab und behalten Sie frühere Up Next-Songs bei.</string>

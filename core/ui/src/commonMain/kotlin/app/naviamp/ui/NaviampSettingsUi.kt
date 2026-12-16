@@ -2800,6 +2800,7 @@ private fun SourceSubpageRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = NaviampMinimumTouchTarget)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = SettingsDetailRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -4180,6 +4181,7 @@ internal fun SelectableSettingsRow(
                 color = if (selected && enabled) colors.accent.copy(alpha = 0.16f) else colors.background.copy(alpha = 0f),
                 shape = RoundedCornerShape(6.dp),
             )
+            .heightIn(min = NaviampMinimumTouchTarget)
             .semantics { this.selected = selected }
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = SettingsDetailRowVerticalPadding),
@@ -4221,6 +4223,7 @@ private fun SelectableTextOption(
                 color = if (selected && enabled) colors.accent.copy(alpha = 0.16f) else colors.background.copy(alpha = 0f),
                 shape = RoundedCornerShape(6.dp),
             )
+            .heightIn(min = NaviampMinimumTouchTarget)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = SettingsDetailRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -4626,6 +4629,12 @@ private fun PlayerExperienceSettings(
                 SelectableSettingsRow(
                     colors = colors,
                     title = behavior.label(),
+                    // The restart threshold isn't obvious from the option name alone.
+                    subtitle = if (behavior == PreviousButtonBehavior.RestartThenPrevious) {
+                        stringResource(Res.string.settings_previous_restart_first_description)
+                    } else {
+                        null
+                    },
                     selected = playbackSettings.previousButtonBehavior == behavior,
                 ) {
                     onPlaybackSettingsChanged(playbackSettings.copy(previousButtonBehavior = behavior))
@@ -5947,6 +5956,7 @@ internal fun SettingsCheckboxRow(
         modifier = Modifier
             .padding(horizontal = SettingsRowHorizontalPadding)
             .fillMaxWidth()
+            .heightIn(min = NaviampMinimumTouchTarget)
             .naviampToggleRow(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
             .padding(vertical = SettingsDetailRowVerticalPadding),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -6017,6 +6027,7 @@ fun SettingsRow(
         modifier = Modifier
             .padding(horizontal = SettingsRowHorizontalPadding)
             .fillMaxWidth()
+            .heightIn(min = NaviampMinimumTouchTarget)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = SettingsDetailRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,

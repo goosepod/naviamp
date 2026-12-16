@@ -1815,6 +1815,7 @@
     <string name="settings_player_up_next_subtitle">ما يحدث عند اختيار مقطع في قائمة الانتظار</string>
     <string name="settings_previous_restart_first">إعادة البدء أولًا</string>
     <string name="settings_previous_always_previous">السابق دائمًا</string>
+    <string name="settings_previous_restart_first_description">بعد ثلاث ثوانٍ، يعيد زر «السابق» تشغيل المقطع الحالي من البداية. اضغط مرة أخرى للرجوع.</string>
     <string name="settings_up_next_move_selected">نقل المحدد</string>
     <string name="settings_up_next_skip_selected">التخطي إلى المحدد</string>
     <string name="settings_up_next_move_selected_subtitle">تشغيل الأغنية المحددة الآن مع الإبقاء على أغاني «التالي» السابقة.</string>

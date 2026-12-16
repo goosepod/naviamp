@@ -1751,6 +1751,7 @@
     <string name="settings_player_up_next_subtitle">Wat er gebeurt bij het kiezen van een nummer in de wachtrij</string>
     <string name="settings_previous_restart_first">Eerst opnieuw starten</string>
     <string name="settings_previous_always_previous">Altijd vorige</string>
+    <string name="settings_previous_restart_first_description">Na drie seconden start Vorige het huidige nummer opnieuw. Druk nogmaals om terug te gaan.</string>
     <string name="settings_up_next_move_selected">Geselecteerde verplaatsen</string>
     <string name="settings_up_next_skip_selected">Naar geselecteerde springen</string>
     <string name="settings_up_next_move_selected_subtitle">Speel het geselecteerde nummer nu af en behoud eerdere nummers in Hierna.</string>

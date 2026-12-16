@@ -1735,6 +1735,7 @@
     <string name="settings_player_up_next_subtitle">选择队列中的曲目时的行为</string>
     <string name="settings_previous_restart_first">先重新开始</string>
     <string name="settings_previous_always_previous">始终上一首</string>
+    <string name="settings_previous_restart_first_description">播放超过三秒后，“上一个”会从头重新播放当前曲目。再按一次即可返回上一首。</string>
     <string name="settings_up_next_move_selected">移动所选</string>
     <string name="settings_up_next_skip_selected">跳到所选</string>
     <string name="settings_up_next_move_selected_subtitle">立即播放所选歌曲，并保留之前的“接下来播放”歌曲。</string>

@@ -1751,6 +1751,7 @@
     <string name="settings_player_up_next_subtitle">कतार का ट्रैक चुनने पर क्या होता है</string>
     <string name="settings_previous_restart_first">पहले दोबारा शुरू करें</string>
     <string name="settings_previous_always_previous">हमेशा पिछला</string>
+    <string name="settings_previous_restart_first_description">तीन सेकंड के बाद, पिछला मौजूदा ट्रैक को शुरू से चलाता है। वापस जाने के लिए फिर से दबाएँ।</string>
     <string name="settings_up_next_move_selected">चुना हुआ ले जाएँ</string>
     <string name="settings_up_next_skip_selected">चुने हुए पर जाएँ</string>
     <string name="settings_up_next_move_selected_subtitle">चुना हुआ गाना अभी चलाएँ और पहले के आगे वाले गाने बनाए रखें।</string>

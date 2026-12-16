@@ -1783,6 +1783,7 @@
     <string name="settings_player_up_next_subtitle">Co się dzieje po wybraniu utworu z kolejki</string>
     <string name="settings_previous_restart_first">Najpierw od początku</string>
     <string name="settings_previous_always_previous">Zawsze poprzedni</string>
+    <string name="settings_previous_restart_first_description">Po trzech sekundach Wstecz odtwarza bieżący utwór od początku. Naciśnij ponownie, aby wrócić.</string>
     <string name="settings_up_next_move_selected">Przenieś wybrany</string>
     <string name="settings_up_next_skip_selected">Przejdź do wybranego</string>
     <string name="settings_up_next_move_selected_subtitle">Odtwórz wybrany utwór teraz i zachowaj wcześniejsze utwory z Następne.</string>

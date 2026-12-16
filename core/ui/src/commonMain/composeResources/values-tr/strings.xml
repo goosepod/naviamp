@@ -1751,6 +1751,7 @@
     <string name="settings_player_up_next_subtitle">Sıradaki bir parça seçildiğinde ne olacağı</string>
     <string name="settings_previous_restart_first">Önce başa sar</string>
     <string name="settings_previous_always_previous">Her zaman önceki</string>
+    <string name="settings_previous_restart_first_description">Üç saniyeden sonra Önceki, geçerli parçayı başa sarar. Geri gitmek için tekrar basın.</string>
     <string name="settings_up_next_move_selected">Seçileni taşı</string>
     <string name="settings_up_next_skip_selected">Seçilene atla</string>
     <string name="settings_up_next_move_selected_subtitle">Seçilen şarkıyı şimdi çal ve önceki Sıradaki şarkıları koru.</string>

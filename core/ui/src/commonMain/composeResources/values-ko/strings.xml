@@ -1735,6 +1735,7 @@
     <string name="settings_player_up_next_subtitle">대기 중인 트랙을 선택했을 때의 동작</string>
     <string name="settings_previous_restart_first">먼저 처음부터</string>
     <string name="settings_previous_always_previous">항상 이전 곡</string>
+    <string name="settings_previous_restart_first_description">3초가 지나면 이전 버튼이 현재 트랙을 처음부터 재생합니다. 다시 누르면 이전 트랙으로 돌아갑니다.</string>
     <string name="settings_up_next_move_selected">선택 항목 이동</string>
     <string name="settings_up_next_skip_selected">선택 항목으로 건너뛰기</string>
     <string name="settings_up_next_move_selected_subtitle">선택한 곡을 지금 재생하고 앞선 다음 곡 목록은 그대로 둡니다.</string>

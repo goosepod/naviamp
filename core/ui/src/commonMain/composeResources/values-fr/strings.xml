@@ -1753,6 +1753,7 @@
     <string name="settings_player_up_next_subtitle">Ce qui se passe lorsque vous choisissez un titre de la file</string>
     <string name="settings_previous_restart_first">Redémarrer d'abord</string>
     <string name="settings_previous_always_previous">Toujours précédent</string>
+    <string name="settings_previous_restart_first_description">Après trois secondes, Précédent redémarre le morceau en cours. Appuyez à nouveau pour revenir en arrière.</string>
     <string name="settings_up_next_move_selected">Déplacer la sélection</string>
     <string name="settings_up_next_skip_selected">Passer à la sélection</string>
     <string name="settings_up_next_move_selected_subtitle">Lire le morceau sélectionné maintenant et conserver les morceaux précédents de À suivre.</string>
