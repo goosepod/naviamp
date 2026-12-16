@@ -44,6 +44,36 @@ class PlaybackFocusControllerTest {
         assertTrue(f.focus.abandoned > 0)
     }
 
+    @Test fun outputLossPausesReleasesFocusAndNeverAutoResumes() {
+        val f = Fixture()
+        f.start()
+        f.change(PlaybackFocusChange.OutputLost)
+        assertEquals(1, f.pauses)
+        assertEquals(1, f.focus.abandoned)
+        assertFalse(f.wake.isHeld)
+        f.change(PlaybackFocusChange.Gain)
+        assertEquals(0, f.resumes)
+    }
+
+    @Test fun outputLossDuringTransientInterruptionCancelsItsResume() {
+        val f = Fixture()
+        f.start()
+        f.change(PlaybackFocusChange.TransientLoss)
+        f.change(PlaybackFocusChange.OutputLost)
+        f.change(PlaybackFocusChange.Gain)
+        assertEquals(0, f.resumes)
+        assertEquals(1, f.focus.abandoned)
+    }
+
+    @Test fun outputLossWhileDuckedRestoresVolumeBeforePausing() {
+        val f = Fixture()
+        f.start()
+        f.change(PlaybackFocusChange.Duck)
+        f.change(PlaybackFocusChange.OutputLost)
+        assertEquals(listOf(0.25f, 1f), f.factors)
+        assertEquals(1, f.pauses)
+    }
+
     @Test fun deniedFocusAndAlreadyPausedPlaybackNeverAutoResume() {
         val f = Fixture()
         f.focus.granted = false

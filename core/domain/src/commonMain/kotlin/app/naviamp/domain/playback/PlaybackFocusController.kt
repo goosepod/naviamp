@@ -1,7 +1,11 @@
 package app.naviamp.domain.playback
 
-/** Native focus notifications, translated without playback policy by each host. */
-enum class PlaybackFocusChange { Gain, TransientLoss, Duck, Loss }
+/**
+ * Native focus and output-route notifications, translated without playback policy by each host.
+ * [OutputLost] means the device that was playing went away (a Bluetooth receiver or headset
+ * disconnected) and audio would otherwise move to another output.
+ */
+enum class PlaybackFocusChange { Gain, TransientLoss, Duck, Loss, OutputLost }
 
 interface PlaybackFocusEffect {
     fun request(onChange: (PlaybackFocusChange) -> Unit): Boolean
@@ -77,7 +81,9 @@ class PlaybackFocusController(
                 ducked = true
                 outputVolumeFactor(0.25f)
             }
-            PlaybackFocusChange.Loss -> {
+            // A lost output ends the session like a permanent focus loss: the listener, not the
+            // phone speaker or a later focus gain, decides when music starts again.
+            PlaybackFocusChange.Loss, PlaybackFocusChange.OutputLost -> {
                 clearTransientState()
                 pause()
                 focus.abandon()
