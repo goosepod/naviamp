@@ -37,15 +37,12 @@ class NaviampArtistTopTracksUiTest {
         val viewport = onNodeWithTag("artist-settings-viewport").fetchSemanticsNode().boundsInRoot
         val title = onNodeWithText("Maximum Top Tracks", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val value = onNodeWithText("50 tracks", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val help = onNodeWithText("Show up to this many matching tracks from your library.", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
         val toggle = onNodeWithText("Show Top Tracks on artist pages", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         fun aligned(expected: Float, actual: Float) = assertTrue(kotlin.math.abs(expected - actual) <= 1f,
             "Expected aligned edges: $expected and $actual at width $width")
         aligned(toggle.left, title.left)
         aligned(toggle.left, control.left)
-        aligned(toggle.left, help.left)
         aligned(control.right, value.right)
         // Slider semantics include extra space for endpoint accessibility. Keep that
         // hit area inside the page, while its visible control follows the row gutters.

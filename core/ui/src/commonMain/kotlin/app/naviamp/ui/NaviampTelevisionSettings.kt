@@ -93,17 +93,17 @@ import app.naviamp.domain.settings.homeSectionPresentation
 
 internal enum class TelevisionSettingsCategory(
     val label: org.jetbrains.compose.resources.StringResource,
-    val subtitle: org.jetbrains.compose.resources.StringResource,
+    val subtitle: org.jetbrains.compose.resources.StringResource?,
     val icon: ImageVector,
 ) {
     Sources(Res.string.tv_sources, Res.string.tv_servers_and_music_libraries, NaviampIcons.Library),
-    Home(Res.string.home_music_title, Res.string.tv_sections_visibility_and_order, NaviampIcons.Home),
+    Home(Res.string.home_music_title, null, NaviampIcons.Home),
     Display(Res.string.tv_display, Res.string.tv_background_and_now_playing, NaviampIcons.Experience),
-    Playback(Res.string.settings_category_playback_title, Res.string.tv_audio_and_queue_behavior, NaviampTransportIcons.Play),
-    Lyrics(Res.string.settings_lyrics_title, Res.string.tv_sources_and_synchronization, NaviampTransportIcons.Lyrics),
-    Devices(Res.string.settings_devices_title, Res.string.settings_devices_subtitle, NaviampIcons.Player),
+    Playback(Res.string.settings_category_playback_title, null, NaviampTransportIcons.Play),
+    Lyrics(Res.string.settings_lyrics_title, null, NaviampTransportIcons.Lyrics),
+    Devices(Res.string.settings_devices_title, null, NaviampIcons.Player),
     Diagnostics(Res.string.tv_diagnostics, Res.string.tv_connection_and_local_health, NaviampIcons.Bug),
-    About(Res.string.settings_category_about_title, Res.string.tv_version_and_build_information, NaviampIcons.AppMark),
+    About(Res.string.settings_category_about_title, null, NaviampIcons.AppMark),
 }
 
 internal fun televisionSettingsCategories(controllersAvailable: Boolean): List<TelevisionSettingsCategory> =
@@ -332,7 +332,7 @@ internal fun TelevisionSettingsRoot(
         items(categories, key = { it.name }) { category ->
             TelevisionSettingsRow(
                 title = stringResource(category.label),
-                subtitle = stringResource(category.subtitle),
+                subtitle = category.subtitle?.let { stringResource(it) }.orEmpty(),
                 value = televisionSettingsCategoryValue(category, uiState),
                 icon = category.icon,
                 disclosure = true,
@@ -820,7 +820,6 @@ private fun TelevisionSourcesSettings(
         item(key = "edit-current-source") {
             TelevisionSettingsRow(
                 title = stringResource(Res.string.tv_edit_current_source),
-                subtitle = stringResource(Res.string.tv_server_account_and_libraries),
                 icon = NaviampIcons.Edit,
                 enabled = connection.connected,
                 colors = colors,
@@ -835,7 +834,6 @@ private fun TelevisionSourcesSettings(
         item(key = "add-source") {
             TelevisionSettingsRow(
                 title = stringResource(Res.string.tv_add_source),
-                subtitle = stringResource(Res.string.tv_connect_another_media_server),
                 icon = NaviampIcons.Plus,
                 colors = colors,
                 onClick = actions.onNewConnection,
@@ -899,15 +897,14 @@ internal fun TelevisionPlaybackSettings(
             item(key = "gapless") {
                 TelevisionSettingsToggleRow(
                     stringResource(Res.string.tv_gapless_playback),
-                    stringResource(Res.string.tv_keep_continuous_albums_seamless),
-                    settings.gaplessEnabled,
-                    colors,
-                    {
+                    checked = settings.gaplessEnabled,
+                    colors = colors,
+                    onClick = {
                         actions.onPlaybackSettingsChanged(
                             televisionPlaybackSettingsWithGapless(settings, !settings.gaplessEnabled),
                         )
                     },
-                    if (!capability.replayGainAvailable) Modifier.focusRequester(firstFocusRequester) else Modifier,
+                    modifier = if (!capability.replayGainAvailable) Modifier.focusRequester(firstFocusRequester) else Modifier,
                 )
             }
         }
@@ -915,9 +912,8 @@ internal fun TelevisionPlaybackSettings(
             item(key = "crossfade") {
                 TelevisionSettingsRow(
                     stringResource(Res.string.settings_crossfade_title),
-                    stringResource(Res.string.tv_blend_the_end_and_beginning_of_tracks),
-                    televisionCrossfadeLabel(settings.crossfadeDurationSeconds),
-                    NaviampIcons.Experience,
+                    value = televisionCrossfadeLabel(settings.crossfadeDurationSeconds),
+                    icon = NaviampIcons.Experience,
                     disclosure = true,
                     colors = colors,
                     onClick = { onChoiceSelected(TelevisionSettingsChoicePage.Crossfade) },
@@ -952,9 +948,8 @@ internal fun TelevisionPlaybackSettings(
         item(key = "sleep-timer-fade") {
             TelevisionSettingsRow(
                 stringResource(Res.string.settings_sleep_timer_fade_title),
-                stringResource(Res.string.settings_sleep_timer_fade_subtitle),
-                sleepTimerFadeLabel(settings.sleepTimerFadeMinutes),
-                NaviampIcons.Experience,
+                value = sleepTimerFadeLabel(settings.sleepTimerFadeMinutes),
+                icon = NaviampIcons.Experience,
                 disclosure = true,
                 colors = colors,
                 onClick = { onChoiceSelected(TelevisionSettingsChoicePage.SleepTimerFade) },
@@ -995,10 +990,9 @@ internal fun TelevisionPlaybackSettings(
         item(key = "remove-played") {
             TelevisionSettingsToggleRow(
                 stringResource(Res.string.tv_remove_played_tracks),
-                stringResource(Res.string.tv_keep_the_queue_focused_on_what_is_next),
-                settings.removePlayedTracksFromQueue,
-                colors,
-                {
+                checked = settings.removePlayedTracksFromQueue,
+                colors = colors,
+                onClick = {
                     actions.onPlaybackSettingsChanged(
                         settings.copy(removePlayedTracksFromQueue = !settings.removePlayedTracksFromQueue),
                     )
@@ -1082,7 +1076,6 @@ internal fun TelevisionDisplaySettings(
         item(key = "language") {
             TelevisionSettingsRow(
                 title = stringResource(Res.string.settings_language_title),
-                subtitle = stringResource(Res.string.settings_language_subtitle),
                 value = naviampLanguagePack(settings.language).languageTitle(settings.language),
                 icon = NaviampIcons.Experience,
                 disclosure = true,
@@ -1124,9 +1117,8 @@ internal fun TelevisionDisplaySettings(
         item(key = "background") {
             TelevisionSettingsRow(
                 stringResource(Res.string.tv_background),
-                stringResource(Res.string.tv_choose_the_living_room_backdrop),
-                televisionBackgroundLabel(settings.appBackgroundStyle),
-                NaviampIcons.Experience,
+                value = televisionBackgroundLabel(settings.appBackgroundStyle),
+                icon = NaviampIcons.Experience,
                 disclosure = true,
                 colors = colors,
                 onClick = { onChoiceSelected(TelevisionSettingsChoicePage.Background) },
@@ -1138,9 +1130,8 @@ internal fun TelevisionDisplaySettings(
         item(key = "album-sort-order") {
             TelevisionSettingsRow(
                 stringResource(Res.string.tv_album_sort_order),
-                stringResource(Res.string.tv_album_sort_order_description),
-                televisionAlbumSortOrderLabel(settings.albumSortOrder),
-                NaviampIcons.Library,
+                value = televisionAlbumSortOrderLabel(settings.albumSortOrder),
+                icon = NaviampIcons.Library,
                 disclosure = true,
                 colors = colors,
                 onClick = { onChoiceSelected(TelevisionSettingsChoicePage.AlbumSortOrder) },
@@ -1152,9 +1143,8 @@ internal fun TelevisionDisplaySettings(
         item(key = "square-album-artwork") {
             TelevisionSettingsToggleRow(
                 stringResource(Res.string.settings_square_album_artwork),
-                stringResource(Res.string.settings_square_album_artwork_description),
-                settings.squareAlbumArtwork, colors,
-                { actions.onInterfaceSettingsChanged(settings.copy(squareAlbumArtwork = !settings.squareAlbumArtwork)) },
+                checked = settings.squareAlbumArtwork, colors = colors,
+                onClick = { actions.onInterfaceSettingsChanged(settings.copy(squareAlbumArtwork = !settings.squareAlbumArtwork)) },
             )
         }
         item(key = "album-release-grouping") {
@@ -1173,9 +1163,8 @@ internal fun TelevisionDisplaySettings(
         item(key = "waveform-density") {
             TelevisionSettingsRow(
                 stringResource(Res.string.tv_waveform_density),
-                stringResource(Res.string.tv_choose_the_detail_level_of_the_now_playing_waveform),
-                televisionWaveformDensityLabel(uiState.cache.settings.waveformBucketCount),
-                NaviampIcons.Experience,
+                value = televisionWaveformDensityLabel(uiState.cache.settings.waveformBucketCount),
+                icon = NaviampIcons.Experience,
                 disclosure = true,
                 colors = colors,
                 onClick = { onChoiceSelected(TelevisionSettingsChoicePage.WaveformDensity) },
@@ -1189,10 +1178,9 @@ internal fun TelevisionDisplaySettings(
         item(key = "album-year") {
             TelevisionSettingsToggleRow(
                 stringResource(Res.string.settings_now_playing_show_album_year),
-                stringResource(Res.string.tv_include_release_context_in_now_playing),
-                nowPlaying.showAlbumYear,
-                colors,
-                {
+                checked = nowPlaying.showAlbumYear,
+                colors = colors,
+                onClick = {
                     actions.onInterfaceSettingsChanged(
                         settings.copy(nowPlaying = nowPlaying.copy(showAlbumYear = !nowPlaying.showAlbumYear)),
                     )
@@ -1228,10 +1216,9 @@ internal fun TelevisionDisplaySettings(
         item(key = "track-cover") {
             TelevisionSettingsToggleRow(
                 stringResource(Res.string.tv_prefer_track_artwork),
-                stringResource(Res.string.tv_use_track_specific_art_when_available),
-                nowPlaying.showTrackCover,
-                colors,
-                {
+                checked = nowPlaying.showTrackCover,
+                colors = colors,
+                onClick = {
                     actions.onInterfaceSettingsChanged(
                         settings.copy(nowPlaying = nowPlaying.copy(showTrackCover = !nowPlaying.showTrackCover)),
                     )
@@ -1241,10 +1228,9 @@ internal fun TelevisionDisplaySettings(
         item(key = "keep-controls-visible") {
             TelevisionSettingsToggleRow(
                 stringResource(Res.string.tv_keep_now_playing_controls_visible),
-                stringResource(Res.string.tv_keep_now_playing_controls_visible_description),
-                nowPlaying.keepTelevisionControlsVisible,
-                colors,
-                {
+                checked = nowPlaying.keepTelevisionControlsVisible,
+                colors = colors,
+                onClick = {
                     actions.onInterfaceSettingsChanged(
                         settings.copy(
                             nowPlaying = nowPlaying.copy(
@@ -1281,7 +1267,6 @@ private fun TelevisionDiagnosticsSettings(
         item(key = "refresh-library") {
             TelevisionSettingsRow(
                 stringResource(Res.string.tv_refresh_library),
-                stringResource(Res.string.tv_reload_provider_content_for_this_tv),
                 icon = NaviampIcons.Refresh,
                 colors = colors,
                 onClick = actions.onRefreshLibrary,
@@ -1883,7 +1868,7 @@ private fun televisionSettingsChoices(
 @Composable
 internal fun TelevisionSettingsToggleRow(
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     checked: Boolean,
     colors: NaviampColors,
     onClick: () -> Unit,

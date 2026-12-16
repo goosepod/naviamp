@@ -28,7 +28,7 @@ class NaviampSleepTimerFadeSettingsUiTest {
         }
         onNodeWithText("Fades").performClick()
         onNodeWithText("Sleep timer fade-out").performScrollTo().performClick()
-        onNodeWithText("Stop playback when the timer ends.").assertIsDisplayed()
+        onNodeWithText("Off").assertIsDisplayed()
         onNodeWithText("3 min").performScrollTo().performClick()
         runOnIdle { assertEquals(3, settings.value.sleepTimerFadeMinutes) }
     }
