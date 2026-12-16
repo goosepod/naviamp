@@ -71,6 +71,12 @@ internal interface NaviampRasterRegion {
     fun whenReady(callback: () -> Unit) {}
     /** Commit prepared native changes; only drawing-dependent regions defer this to a draw pass. */
     fun synchronizeDraw() {}
+    /**
+     * Take the presented pixels off screen, keeping nothing visible of the region. The shared owner
+     * calls this once when the region leaves the visible window (for example scrolled out of its
+     * clipping parent); a later [present] shows it again.
+     */
+    fun hide()
     fun setOpacity(opacity: Float) {}
     fun translationX(layerIndex: Int): Float? = null
     fun close()
@@ -96,6 +102,8 @@ private fun RasterSubmission.isTranslatedTo(next: RasterSubmission): Boolean =
         next.bounds.topLeft - bounds.topLeft == next.clip.topLeft - clip.topLeft
 private class RasterSubmissionState {
     var latest: RasterSubmission? = null
+    /** Nothing is on screen until the first presentation, so there is nothing to hide yet. */
+    var hidden = true
     var fallbackRevealOffsets = emptyList<Long>()
 }
 private class RasterContentState { var layers: List<NaviampRasterLayer> = emptyList() }
@@ -142,8 +150,16 @@ internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifie
             submission.latest = next
             // Moving unchanged pixels (for example a TV pixel shift) must not re-decode them or
             // restart native motion.
-            val moved = presented && previous?.isTranslatedTo(next) == true && region?.move(bounds, clip) == true
-            if (!moved) presented = region?.present(rasterContent.layers.map { it.forPresentation() }, bounds, clip, cornerRadius) == true
+            if (naviampRasterOffScreen(bounds, clip)) {
+                // Nothing of the region is visible; native pixels must not stay at their last place.
+                if (!submission.hidden) region?.hide()
+                submission.hidden = true
+                presented = false
+            } else {
+                submission.hidden = false
+                val moved = presented && previous?.isTranslatedTo(next) == true && region?.move(bounds, clip) == true
+                if (!moved) presented = region?.present(rasterContent.layers.map { it.forPresentation() }, bounds, clip, cornerRadius) == true
+            }
             if (region?.requiresDrawSynchronization == true) drawRevision++
             else region?.synchronizeDraw()
             if (!presented) {
@@ -218,6 +234,9 @@ internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifie
         }
     }
 }
+
+/** True when no part of a region is inside the window, such as when it is scrolled out of its clip. */
+internal fun naviampRasterOffScreen(bounds: Rect, clip: Rect): Boolean = bounds.isEmpty || clip.isEmpty
 
 /** Visibility policy stays shared; native hosts publish only window/overlay facts. */
 @Composable
