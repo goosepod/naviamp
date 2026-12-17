@@ -219,6 +219,29 @@ class NaviampCorePlaylistBrowseController(
         providerSource.current()?.let { savedPlaylists.store(it, playlistsById.values.toList()) }
     }
 
+    /**
+     * Records a confirmed server change in [provider]'s saved copies, whichever account is on
+     * screen now, so a switch during the change cannot leave that account's copies stale.
+     */
+    internal fun saveRenamed(provider: app.naviamp.domain.provider.MediaProvider, playlistId: String, name: String) {
+        savedPlaylists.saved(provider)?.let { list ->
+            savedPlaylists.store(provider, list.map { if (it.id == playlistId) it.copy(name = name) else it })
+        }
+        savedMemberships.storeRenamed(provider, playlistId, name)
+    }
+
+    internal fun saveDeleted(provider: app.naviamp.domain.provider.MediaProvider, playlistId: String) {
+        savedPlaylists.saved(provider)?.let { list -> savedPlaylists.store(provider, list.filterNot { it.id == playlistId }) }
+        savedMemberships.storeDeleted(provider, playlistId)
+    }
+
+    internal fun saveCreated(provider: app.naviamp.domain.provider.MediaProvider, playlist: Playlist) {
+        savedPlaylists.saved(provider)?.let { list ->
+            savedPlaylists.store(provider, list.filterNot { it.id == playlist.id } + playlist)
+        }
+        savedMemberships.storeListed(provider, playlist)
+    }
+
     /** Shows a rename at once; the refresh that follows confirms it. */
     internal fun publishRenamed(playlistId: String, name: String) {
         val playlist = playlistsById[playlistId] ?: return

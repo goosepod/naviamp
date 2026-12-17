@@ -190,6 +190,9 @@ class NaviampCorePlaylistMembershipCoordinator(
                         if (contents.none { it.id == id }) provider.addTracksToPlaylist(row.playlist.id, listOf(id))
                     } else provider.removeTrackFromPlaylist(row.playlist.id, id)
                 }
+                // The write may have landed even if its response or the next read is lost: the saved
+                // songs are unknown until a current read confirms them, whatever happens next.
+                savedMemberships.forget(provider, row.playlist.id)
                 if (!isCurrent(request, key)) return
                 val contents = attempt { provider.playlistTracks(row.playlist.id) }
                 if (!isCurrent(request, key)) return
@@ -225,9 +228,10 @@ class NaviampCorePlaylistMembershipCoordinator(
         publish(editor.copy(saving = true, creationFailed = false))
         try {
             val created = attempt { provider.createPlaylist(trimmed, listOf(TrackId(editor.trackId))) }
+            // Saved for the account that created it, even if the editor has since moved on.
+            created.onSuccess { savedMemberships.storeCreated(provider, it, listOf(editor.trackId)) }
             if (!isCurrent(request, key)) return
             created.fold(onSuccess = { playlist ->
-                savedMemberships.storeCreated(provider, playlist, listOf(editor.trackId))
                 onPlaylistCreated(playlist)
                 publish(editor.copy(rows = editor.rows + NaviampPlaylistMembershipRowUi(
                     playlist.toPlaylistChoiceUi(), selected = true, originallySelected = true,

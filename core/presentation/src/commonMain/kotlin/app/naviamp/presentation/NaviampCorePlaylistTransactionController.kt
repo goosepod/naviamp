@@ -206,12 +206,13 @@ class NaviampCorePlaylistTransactionController(
                 is NaviampPlaylistDetailCommand.AddToPlaylist -> {
                     val tracks = provider.playlistTracks(playlist.id)
                     provider.addTracksToPlaylist(command.choice.id, tracks.map(Track::id))
+                    // Unknown for the account that changed it until a current read confirms it.
+                    browseController.forgetContents(provider, command.choice.id)
                     if (!isCurrent()) return
                     // Read the destination back so Add to playlists shows the songs it now holds.
                     val destination = runCatching { provider.playlistTracks(command.choice.id) }
                     if (!isCurrent()) return
                     destination.onSuccess { browseController.reconcileContents(command.choice.id, it) }
-                        .onFailure { browseController.forgetContents(provider, command.choice.id) }
                     onPlaylistTracksChanged(command.choice.id)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.AddedTracks(tracks.size, command.choice.name))
                     return
@@ -219,6 +220,7 @@ class NaviampCorePlaylistTransactionController(
                 is NaviampPlaylistDetailCommand.CreatePlaylistAndAdd -> {
                     val tracks = provider.playlistTracks(playlist.id)
                     val created = provider.createPlaylist(requireName(command.name), tracks.map(Track::id))
+                    browseController.saveCreated(provider, created)
                     if (!isCurrent()) return
                     browseController.publishCreated(created)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Created(command.name.trim()))
@@ -228,6 +230,7 @@ class NaviampCorePlaylistTransactionController(
                     val tracks = provider.playlistTracks(playlist.id)
                     val copiedTracks = if (command.deduplicate) tracks.distinctBy { it.id } else tracks
                     val created = provider.createPlaylist(requireName(command.name), copiedTracks.map(Track::id))
+                    browseController.saveCreated(provider, created)
                     if (!isCurrent()) return
                     browseController.publishCreated(created)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Copied(playlist.name))
@@ -237,6 +240,7 @@ class NaviampCorePlaylistTransactionController(
                     if (!playlist.canEdit) throw UnsupportedOperationException()
                     val name = requireName(command.name)
                     provider.renamePlaylist(playlist.id, name)
+                    browseController.saveRenamed(provider, playlist.id, name)
                     if (!isCurrent()) return
                     browseController.publishRenamed(playlist.id, name)
                     // Before the refresh: an account switch during it must not rename the new selection.
@@ -247,6 +251,7 @@ class NaviampCorePlaylistTransactionController(
                 NaviampPlaylistDetailCommand.Delete -> {
                     if (!playlist.canManage) throw UnsupportedOperationException()
                     provider.deletePlaylist(playlist.id)
+                    browseController.saveDeleted(provider, playlist.id)
                     if (!isCurrent()) return
                     browseController.publishDeleted(playlist.id)
                     // Before the refresh: an account switch during it must not clear the new selection.
@@ -327,13 +332,13 @@ class NaviampCorePlaylistTransactionController(
                 currentTrackIds = currentTrackIds,
                 trackIds = requestedTrackIds,
             )
+            browseController.forgetContents(provider, playlist.id)
             if (!isCurrent()) throw CancellationException()
             onPlaylistTracksChanged(playlist.id)
             if (!isCurrent()) throw CancellationException()
             val tracksById = currentTracks.associateBy(Track::id)
             val savedTracks = requestedTrackIds.mapNotNull(tracksById::get)
             if (savedTracks.size == requestedTrackIds.size) browseController.reconcileContents(playlist.id, savedTracks)
-            else browseController.forgetContents(provider, playlist.id)
             browseController.refreshAfterMutation(NaviampPlaylistStatus.Updated)
             if (isCurrent()) publishStatus(NaviampPlaylistStatus.Updated)
         } catch (cause: Throwable) {

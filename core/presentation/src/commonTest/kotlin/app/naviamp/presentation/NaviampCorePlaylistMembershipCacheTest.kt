@@ -184,6 +184,34 @@ class NaviampCorePlaylistMembershipCacheTest {
     }
 
     @Test
+    fun aSaveWhoseCheckReadFailsLeavesThePlaylistUnknown() = runTest {
+        val store = MemoryResponseStore()
+        fun index() = PlaylistMembershipIndex(ProviderResponseCacheService(store) { 0L })
+        val provider = ChangeReportingProvider()
+        // The add lands, then the read that checks it times out.
+        val checkFails = object : MediaProvider by provider {
+            override suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<TrackId>) {
+                provider.addTracksToPlaylist(playlistId, trackIds)
+                provider.failingContents += playlistId
+            }
+        }
+        val shared = index()
+        val editor = Editor({ checkFails }, shared)
+        editor.coordinator.open(nowPlayingTrack("fresh"))
+        editor.coordinator.toggle("playlist-2")
+        editor.coordinator.apply()
+        assertTrue(editor.state!!.rows.single { it.playlist.id == "playlist-2" }.failed)
+        assertTrue(provider.base.playlistContents.getValue("playlist-2").any { it.id == TrackId("fresh") })
+        editor.coordinator.dismiss()
+
+        provider.listFailure = IllegalStateException("timeout")
+        for (reopened in listOf(Editor({ provider }, shared), Editor({ provider }, index()))) { // And after a restart.
+            reopened.coordinator.open(nowPlayingTrack("fresh"))
+            assertTrue(reopened.state!!.rows.single { it.playlist.id == "playlist-2" }.failed)
+        }
+    }
+
+    @Test
     fun aPlaylistNeverReadIsUnknownRatherThanUnchecked() = runTest {
         val provider = ChangeReportingProvider()
         provider.failingContents += "playlist-2"
