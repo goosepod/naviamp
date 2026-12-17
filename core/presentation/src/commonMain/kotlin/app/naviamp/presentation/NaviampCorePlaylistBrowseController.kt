@@ -444,8 +444,15 @@ class NaviampCorePlaylistBrowseController(
         }
     }
 
+    /** Marks [playlistId]'s saved songs unknown after a change whose result Naviamp did not read. */
+    internal fun forgetContents(provider: app.naviamp.domain.provider.MediaProvider, playlistId: String) {
+        savedMemberships.forget(provider, playlistId)
+    }
+
     internal fun reconcileContents(playlistId: String, tracks: List<app.naviamp.domain.Track>) {
         val provider = providerSource.current() ?: return
+        // The songs are confirmed by the server read that produced them.
+        savedMemberships.storeChanged(provider, playlistId, tracks.map { it.id.value })
         val selected = stateStore.state.value.shell.playlistDetail.selectedPlaylist
         val playlist = playlistsById[playlistId]
             ?: selected?.takeIf { it.id == playlistId }?.let(::resolvePlaylist)
@@ -455,8 +462,6 @@ class NaviampCorePlaylistBrowseController(
         playlistsById = playlistsById + (playlistId to updated)
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
         saveLocalChange()
-        // The songs are confirmed by the server read that produced them.
-        savedMemberships.storeChanged(provider, playlistId, tracks.map { it.id.value })
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
         val mapped = updated.toSharedMediaItemUi(
             coverArtUrl = coverArtUrl,

@@ -108,6 +108,15 @@ class PlaylistMembershipIndex(
         storeList(provider, updated, truncated)
     }
 
+    /**
+     * Forgets a playlist's songs after Naviamp changed them without learning the result; the
+     * playlist shows as unknown until it is read again.
+     */
+    fun forget(provider: MediaProvider, playlistId: String) {
+        contents.getOrPut(provider.cacheNamespace) { mutableMapOf() }[playlistId] = null
+        cache?.invalidateProviderResponse(provider, ContentsResourceType, playlistId)
+    }
+
     private fun list(provider: MediaProvider): Pair<List<Playlist>, Boolean>? {
         val namespace = provider.cacheNamespace
         lists[namespace]?.let { return it }

@@ -450,6 +450,47 @@ class NaviampCorePlaylistTransactionControllerTest {
     }
 
     @Test
+    fun addingAPlaylistsSongsToAnotherUpdatesAddToPlaylistsForThatSong() = runTest {
+        for (readBackFails in listOf(false, true)) {
+            val responses = MemoryResponseStore()
+            fun memberships() = app.naviamp.domain.cache.PlaylistMembershipIndex(
+                app.naviamp.domain.cache.ProviderResponseCacheService(responses) { 0L })
+            val shared = memberships()
+            val fixture = fixture(memberships = shared)
+            fixture.provider.createPlaylist("Second", emptyList())
+            fixture.browse.execute(NaviampCoreCommand.Playlists.Refresh)
+            val song = Track(id = TrackId("track-1"), title = "Song", artistName = "Artist", albumTitle = "Album",
+                durationSeconds = 180, coverArtId = null, audioInfo = null, replayGain = null)
+            fun reopen(index: app.naviamp.domain.cache.PlaylistMembershipIndex): app.naviamp.ui.NaviampPlaylistMembershipRowUi {
+                var state: app.naviamp.ui.NaviampTrackPlaylistMembershipUi? = null
+                kotlinx.coroutines.runBlocking {
+                    NaviampCorePlaylistMembershipCoordinator({ fixture.provider }, { state }, { state = it },
+                        savedMemberships = index).open(song)
+                }
+                return state!!.rows.single { it.playlist.id == "created-1" }
+            }
+            assertFalse(reopen(shared).selected)
+
+            if (readBackFails) fixture.provider.failingReads += "created-1"
+            fixture.controller.execute(detail(playlistItem("playlist-a", "Playlist A"),
+                NaviampPlaylistDetailCommand.AddToPlaylist(app.naviamp.ui.NaviampPlaylistChoiceUi("created-1", "Second"))))
+            assertTrue(fixture.provider.createdContents.getValue("created-1").any { it.id == song.id })
+            fixture.provider.playlistListFailure = IllegalStateException("timeout")
+
+            for (index in listOf(shared, memberships())) { // Reopened, and after a restart.
+                val row = reopen(index)
+                if (readBackFails) {
+                    // Unknown and retryable rather than a stale unchecked box.
+                    assertTrue(row.failed)
+                } else {
+                    assertTrue(row.selected)
+                    assertFalse(row.failed)
+                }
+            }
+        }
+    }
+
+    @Test
     fun playlistsCreatedFromADetailReachThePickerWithoutWaitingForARefresh() = runTest {
         for (command in listOf(
             NaviampPlaylistDetailCommand.CreatePlaylistAndAdd("New"),
@@ -647,6 +688,8 @@ private class TransactionTestProvider(override val cacheNamespace: String = "ori
     }
     override suspend fun playlistTracks(playlistId: String): List<Track> {
         beforeRead()
+        if (playlistId in failingReads) error("timeout")
+        createdContents[playlistId]?.let { return it.toList() }
         return when (playlistId) {
         "playlist-a" -> storedTracks ?: listOf(track("track-1"), track("track-2"), track("track-2"))
         "smart" -> listOf(track("smart-track"))
@@ -654,12 +697,18 @@ private class TransactionTestProvider(override val cacheNamespace: String = "ori
         }
     }
 
+    /** Songs of playlists created in a test; other playlists keep their fixed contents. */
+    val createdContents = mutableMapOf<String, MutableList<Track>>()
+    val failingReads = mutableSetOf<String>()
+
     override suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<TrackId>) {
         addedTrackIds += trackIds
+        createdContents[playlistId]?.addAll(trackIds.map { track(it.value) })
     }
 
     override suspend fun createPlaylist(name: String, trackIds: List<TrackId>): Playlist {
         created += name to trackIds
+        createdContents["created-${created.size}"] = trackIds.map { track(it.value) }.toMutableList()
         return Playlist("created-${created.size}", name, trackIds.size).also(playlistItems::add)
     }
 

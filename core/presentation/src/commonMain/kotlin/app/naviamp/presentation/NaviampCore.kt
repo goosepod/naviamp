@@ -549,6 +549,7 @@ class NaviampCore private constructor(
                 NaviampCoreDownloadedPlaybackPort { tracks, index -> queuePlayback.play(tracks, index) },
                 services.downloads.network,
                 services.downloads.offlinePlaylists,
+                onPlaylistContentsChanged = playlistBrowse::forgetContents,
             )
             val publishPlaylistQueueUpdate: () -> Unit = nowPlayingPresenter::publish
             val playlistTransactions = NaviampCorePlaylistTransactionController(
@@ -635,6 +636,7 @@ class NaviampCore private constructor(
                 onFavoriteArtistActivityChanged = { scope.launch { home.refreshAfterConnection() } },
                 onAlbumUpdated = { provider, album -> services.content.albumIndex?.updateAlbum(provider, album) },
                 queueUndo = queueUndo,
+                onPlaylistContentsChanged = playlistBrowse::forgetContents,
                 onAlbumDownloadFinished = { album, outcome ->
                     scope.launch {
                         val result = services.playlists.messages.downloadResult(album.title, outcome)
@@ -674,6 +676,7 @@ class NaviampCore private constructor(
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 membershipCoordinator = playlistMembership,
                 queueUndo = queueUndo,
+                onPlaylistContentsChanged = playlistBrowse::forgetContents,
             )
             val connectCatalog = NaviampCoreConnectCatalogController(
                 providerSource = providerSource,

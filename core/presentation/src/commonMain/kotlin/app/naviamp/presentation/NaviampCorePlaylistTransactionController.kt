@@ -206,6 +206,12 @@ class NaviampCorePlaylistTransactionController(
                 is NaviampPlaylistDetailCommand.AddToPlaylist -> {
                     val tracks = provider.playlistTracks(playlist.id)
                     provider.addTracksToPlaylist(command.choice.id, tracks.map(Track::id))
+                    if (!isCurrent()) return
+                    // Read the destination back so Add to playlists shows the songs it now holds.
+                    val destination = runCatching { provider.playlistTracks(command.choice.id) }
+                    if (!isCurrent()) return
+                    destination.onSuccess { browseController.reconcileContents(command.choice.id, it) }
+                        .onFailure { browseController.forgetContents(provider, command.choice.id) }
                     onPlaylistTracksChanged(command.choice.id)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.AddedTracks(tracks.size, command.choice.name))
                     return
@@ -327,6 +333,7 @@ class NaviampCorePlaylistTransactionController(
             val tracksById = currentTracks.associateBy(Track::id)
             val savedTracks = requestedTrackIds.mapNotNull(tracksById::get)
             if (savedTracks.size == requestedTrackIds.size) browseController.reconcileContents(playlist.id, savedTracks)
+            else browseController.forgetContents(provider, playlist.id)
             browseController.refreshAfterMutation(NaviampPlaylistStatus.Updated)
             if (isCurrent()) publishStatus(NaviampPlaylistStatus.Updated)
         } catch (cause: Throwable) {
