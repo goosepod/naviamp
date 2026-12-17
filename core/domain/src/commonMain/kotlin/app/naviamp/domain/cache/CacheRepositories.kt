@@ -111,6 +111,20 @@ interface AudioCacheRepository<CachedFile, CachedMetadata> {
         track: Track,
         quality: StreamQuality,
     ): CachedFile
+
+    /**
+     * Saves the [lengthBytes] that playback is already streaming for [track] as its cached copy, so
+     * the track is not downloaded a second time (#830). [feed] writes the ranges as they arrive and
+     * returns once every byte is in place; cancelling it discards the partial file. Returns null,
+     * without calling [feed], when a copy already exists or the store cannot place ranges.
+     */
+    suspend fun cacheStreamedAudioTrack(
+        sourceId: String,
+        track: Track,
+        quality: StreamQuality,
+        lengthBytes: Long,
+        feed: suspend (AudioRangeFile) -> Unit,
+    ): CachedFile? = null
 }
 
 interface AudioWaveformCacheRepository {
@@ -202,6 +216,14 @@ fun interface AudioByteWriter {
     suspend fun write(bytes: ByteArray, count: Int)
 }
 
+/** One temporary audio file whose bytes arrive out of order, as when playback fetches ranges. */
+interface AudioRangeFile {
+    suspend fun write(offset: Long, bytes: ByteArray, count: Int)
+
+    /** Up to [count] bytes at [offset]; fewer only where the file ends. */
+    suspend fun read(offset: Long, count: Int): ByteArray
+}
+
 /** Native filesystem effect for one audio directory. Core chooses names, validates, and records ownership. */
 interface AudioByteStore {
     /** Absolute path that [fileName] has in the store's current directory; touches no file. */
@@ -216,6 +238,17 @@ interface AudioByteStore {
         errorMessage: String,
         writeBytes: suspend (AudioByteWriter) -> String,
     ): StoredAudioBytes
+
+    /**
+     * [writeAudioBytes] for bytes that arrive out of order: [writeRanges] places and may re-read
+     * them, and returns the validated file name. A store without positional access does not
+     * support it.
+     */
+    suspend fun writeAudioRanges(
+        temporaryFileName: String,
+        errorMessage: String,
+        writeRanges: suspend (AudioRangeFile) -> String,
+    ): StoredAudioBytes = throw UnsupportedOperationException(errorMessage)
 
     fun deleteAudioBytes(filePath: String)
 }

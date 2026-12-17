@@ -1,6 +1,7 @@
 package app.naviamp.storage
 
 import app.naviamp.domain.cache.AudioByteStore
+import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.cache.AudioByteWriter
 import app.naviamp.domain.cache.StoredAudioBytes
 
@@ -34,6 +35,36 @@ internal class MemoryAudioByteStore(
             val target = audioFilePath(fileName)
             files[target] = files.remove(temporary)!!
             afterRename()
+            return StoredAudioBytes(target, files.getValue(target).size.toLong())
+        } catch (failure: Throwable) {
+            files.remove(temporary)
+            throw failure
+        }
+    }
+
+    override suspend fun writeAudioRanges(
+        temporaryFileName: String,
+        errorMessage: String,
+        writeRanges: suspend (AudioRangeFile) -> String,
+    ): StoredAudioBytes {
+        val temporary = audioFilePath(temporaryFileName)
+        files[temporary] = byteArrayOf()
+        try {
+            val fileName = writeRanges(object : AudioRangeFile {
+                override suspend fun write(offset: Long, bytes: ByteArray, count: Int) {
+                    val current = files.getValue(temporary)
+                    val grown = current.copyOf(maxOf(current.size, offset.toInt() + count))
+                    bytes.copyInto(grown, offset.toInt(), 0, count)
+                    files[temporary] = grown
+                }
+
+                override suspend fun read(offset: Long, count: Int): ByteArray {
+                    val current = files.getValue(temporary)
+                    return current.copyOfRange(minOf(offset.toInt(), current.size), minOf(offset.toInt() + count, current.size))
+                }
+            })
+            val target = audioFilePath(fileName)
+            files[target] = files.remove(temporary)!!
             return StoredAudioBytes(target, files.getValue(target).size.toLong())
         } catch (failure: Throwable) {
             files.remove(temporary)

@@ -458,6 +458,64 @@ class AudioWaveformServiceTest {
         assertEquals(1, repository.stored.size)
     }
 
+    @Test
+    fun theStreamThatPlaysTheTrackAlsoDrawsItsWaveform() = runTest {
+        // #830: the playing stream saves the track; no second download and no network gate.
+        val analyzer = RecordingWaveformAnalyzer(AudioWaveform(listOf(0.5f)))
+        var downloads = 0
+        var gateAsked = 0
+        var streamSaved = false
+        val assets = object : PlaybackAudioAssetRepository {
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId): PlaybackLocalAudio? = null
+            override suspend fun downloadedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality): PlaybackLocalAudio? = null
+            override suspend fun cachedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality): PlaybackLocalAudio? =
+                if (streamSaved) localAudio("cache/streamed.flac") else null
+        }
+        val service = AudioWaveformService(
+            waveformRepository = RecordingWaveformRepository(),
+            audioAssets = assets,
+            analyzer = analyzer,
+            cacheAudioForWaveform = { _, _, _, _ -> downloads++; localAudio("cache/second.flac") },
+            remoteAudioAllowed = { gateAsked++; false },
+            streamedAudioCached = { streamSaved = true; true },
+        )
+
+        val result = service.loadOrCreateWaveform(
+            sourceId = "source",
+            provider = FakeMediaProvider(),
+            track = track(),
+            quality = StreamQuality.Original,
+            audioCachingEnabled = true,
+        )
+
+        assertEquals(listOf(0.5f), result.waveform?.amplitudes)
+        assertEquals("cache/streamed.flac", result.localAudio?.path)
+        assertEquals(listOf("file://cache/streamed.flac"), analyzer.analyzedUrls)
+        assertEquals(0, downloads)
+        assertEquals(0, gateAsked)
+    }
+
+    @Test
+    fun aStreamThatIsNotSavedKeepsTheGatedFallback() = runTest {
+        val analyzer = RecordingWaveformAnalyzer(AudioWaveform(listOf(0.5f)))
+        var downloads = 0
+        var asked = 0
+        val service = AudioWaveformService(
+            waveformRepository = RecordingWaveformRepository(),
+            audioAssets = RecordingAudioAssets(),
+            analyzer = analyzer,
+            cacheAudioForWaveform = { _, _, _, _ -> downloads++; localAudio("cache/second.flac") },
+            streamedAudioCached = { asked++; false },
+        )
+
+        service.loadOrCreateWaveform("source", FakeMediaProvider(), track(), StreamQuality.Original, audioCachingEnabled = true)
+        // With caching off nothing is being saved, so the stream is not waited for.
+        service.loadOrCreateWaveform("source", FakeMediaProvider(), track(), StreamQuality.Original, audioCachingEnabled = false)
+
+        assertEquals(1, asked)
+        assertEquals(1, downloads)
+    }
+
     private fun service(
         repository: RecordingWaveformRepository,
         analyzer: RecordingWaveformAnalyzer,

@@ -863,7 +863,7 @@ data class CacheSettings(
     val audioCachingEnabled: Boolean = true,
     val offlineModeEnabled: Boolean = false,
     val unmeteredAudioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
-    val meteredAudioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
+    val meteredAudioPrefetchDepth: Int = DefaultMeteredAudioPrefetchDepth,
     val waveformsEnabled: Boolean = true,
     val waveformBucketCount: Int = DefaultWaveformBucketCount,
     val maxAudioCacheBytes: Long = DefaultAudioCacheBytes,
@@ -884,6 +884,12 @@ data class CacheSettings(
 }
 
 const val DefaultAudioPrefetchDepth = 2
+
+/**
+ * On mobile data only the next track is fetched ahead: enough for gapless playback, while the
+ * playing stream shares the connection with one upcoming track instead of two (#830).
+ */
+const val DefaultMeteredAudioPrefetchDepth = 1
 const val DefaultAudioCacheBytes = 256L * 1024L * 1024L
 const val DefaultDownloadStorageBytes = 512L * 1024L * 1024L
 const val DefaultWaveformBucketCount = 180

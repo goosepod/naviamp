@@ -9,6 +9,7 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.AudioByteStoreService
+import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.cache.AudioCacheRepository
 import app.naviamp.domain.cache.CachedAudioEvictionCandidate
 import app.naviamp.domain.cache.DownloadRepository
@@ -192,29 +193,73 @@ class StorageAudioStore(
                     originalSizeBytes = originalSizeBytes,
                 )
             },
-        ) { stored ->
-            val now = nowEpochMillis()
-            queries.transaction {
-                queries.upsertCachedAudio(
-                    source_id = sourceId,
-                    remote_track_id = track.id.value,
-                    quality_key = qualityKey,
-                    file_path = stored.filePath,
-                    size_bytes = stored.sizeBytes,
-                    content_type = stored.contentType,
-                    created_at_epoch_millis = now,
-                    last_accessed_epoch_millis = now,
-                )
-                queries.setCachedAudioServedOriginalFile(
-                    served_original_file = if (stored.servedOriginalFile) 1L else 0L,
-                    source_id = sourceId,
-                    remote_track_id = track.id.value,
-                    quality_key = qualityKey,
-                )
+        ) { stored -> recordCachedAudio(sourceId, track.id, qualityKey, stored) }
+    }
+
+    override suspend fun cacheStreamedAudioTrack(
+        sourceId: String,
+        track: Track,
+        quality: StreamQuality,
+        lengthBytes: Long,
+        feed: suspend (AudioRangeFile) -> Unit,
+    ): StorageCachedAudioFile? = withContext(workContext) {
+        if (lengthBytes <= 0L || cachedAudioFile(sourceId, track.id, quality) != null) return@withContext null
+        val qualityKey = quality.cacheKey()
+        try {
+            writeTrackedAudio(
+                storeKind = CacheStoreKind,
+                write = { recordPendingFile ->
+                    audioCacheByteStoreService.writeStreamedAudio(
+                        sourceId = sourceId,
+                        trackId = track.id,
+                        qualityKey = qualityKey,
+                        contentType = quality.downloadContentType(track.audioInfo?.contentType),
+                        errorMessage = "Could not cache audio track.",
+                        lengthBytes = lengthBytes,
+                        originalSizeBytes = track.audioInfo?.sizeBytes,
+                        recordPendingFile = recordPendingFile,
+                        feed = feed,
+                    )
+                },
+            ) { stored ->
+                // A download of the same track may have finished while this one streamed: keep that
+                // copy, and leave this file unreferenced so the pending-file journal removes it.
+                queries.selectCachedAudio(sourceId, track.id.value, qualityKey).executeAsOneOrNull()
+                    ?.takeIf { cachedAudioFileExists(it.file_path) }?.toCachedAudioFile()
+                    ?: recordCachedAudio(sourceId, track.id, qualityKey, stored)
             }
-            trimAudioStore()
-            StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
+        } catch (_: UnsupportedOperationException) {
+            null
         }
+    }
+
+    private fun recordCachedAudio(
+        sourceId: String,
+        trackId: TrackId,
+        qualityKey: String,
+        stored: StoredAudioBytes,
+    ): StorageCachedAudioFile {
+        val now = nowEpochMillis()
+        queries.transaction {
+            queries.upsertCachedAudio(
+                source_id = sourceId,
+                remote_track_id = trackId.value,
+                quality_key = qualityKey,
+                file_path = stored.filePath,
+                size_bytes = stored.sizeBytes,
+                content_type = stored.contentType,
+                created_at_epoch_millis = now,
+                last_accessed_epoch_millis = now,
+            )
+            queries.setCachedAudioServedOriginalFile(
+                served_original_file = if (stored.servedOriginalFile) 1L else 0L,
+                source_id = sourceId,
+                remote_track_id = trackId.value,
+                quality_key = qualityKey,
+            )
+        }
+        trimAudioStore()
+        return StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
     }
 
     override suspend fun downloadedAudioFile(

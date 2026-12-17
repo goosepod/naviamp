@@ -37,6 +37,8 @@ internal class NaviampProviderRandomAccessSource(
     private val lifetime: Job,
     private val isCurrentProvider: (MediaProvider) -> Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Saves every fetched block, and is read instead of the network for blocks it already holds. */
+    private val capture: NaviampPlaybackStreamCapture? = null,
 ) : PlaybackRandomAccessSource {
     private class Requested(val block: CompletableDeferred<ByteArray>, val fresh: Boolean)
 
@@ -95,6 +97,10 @@ internal class NaviampProviderRandomAccessSource(
             blocks.remove(start)
             block = null
         }
+        if (block == null) {
+            // Already saved by the capture: read it back instead of fetching it again.
+            capture?.read(start)?.let { saved -> block = CompletableDeferred(saved).also { blocks[start] = it } }
+        }
         val fresh = block == null
         if (block == null) {
             // Not buffered: abandon unfinished read-ahead and request this block first.
@@ -132,23 +138,35 @@ internal class NaviampProviderRandomAccessSource(
      */
     private suspend fun readAhead() {
         while (true) {
-            val run = state.withLock {
+            val run: List<Pair<Long, CompletableDeferred<ByteArray>?>> = state.withLock {
                 // A restart cancels this job under the same lock; checking here keeps a superseded
                 // read-ahead from claiming the new window's blocks.
                 currentCoroutineContext().ensureActive()
                 fetching.clear()
                 val windowEnd = minOf(lengthBytes, readPosition + ReadAheadBytes)
                 var first = readPosition
-                while (first < windowEnd && blocks[first]?.let { it.isCompleted || first in fetching } == true) {
+                while (first < windowEnd &&
+                    (blocks[first]?.let { it.isCompleted || first in fetching } == true || capture?.has(first) == true)) {
                     first += BLOCK_SIZE
                 }
-                if (first >= windowEnd) return
+                if (first >= windowEnd) {
+                    // Playback has its window: spend the idle connection on the blocks the saved
+                    // copy still lacks, so the file completes without a second download (#830).
+                    val missing = capture?.firstMissing(readPosition) ?: return
+                    val starts = mutableListOf(missing)
+                    while (starts.size < REQUEST_BLOCKS) {
+                        val next = starts.last() + BLOCK_SIZE
+                        if (next >= lengthBytes || blocks[next] != null || capture.has(next)) break
+                        starts += next
+                    }
+                    return@withLock starts.map { it to null }
+                }
                 // A block playback is already waiting for is fetched alone, so it arrives soonest.
                 val demanded = blocks[first] != null
                 val starts = mutableListOf(first)
                 while (!demanded && starts.size < REQUEST_BLOCKS) {
                     val next = starts.last() + BLOCK_SIZE
-                    if (next >= windowEnd || blocks[next] != null) break
+                    if (next >= windowEnd || blocks[next] != null || capture?.has(next) == true) break
                     starts += next
                 }
                 fetching += starts
@@ -162,7 +180,10 @@ internal class NaviampProviderRandomAccessSource(
                     // Each block is usable as soon as its own bytes have arrived.
                     while (published < run.size && received >= minOf((published + 1) * BLOCK_SIZE, size)) {
                         val from = published * BLOCK_SIZE.toInt()
-                        run[published].second.complete(bytes.copyOfRange(from, minOf(from + BLOCK_SIZE.toInt(), size.toInt())))
+                        val block = bytes.copyOfRange(from, minOf(from + BLOCK_SIZE.toInt(), size.toInt()))
+                        // A block fetched only for the saved copy has no waiter and is not kept in memory.
+                        run[published].second?.complete(block)
+                        capture?.offer(run[published].first, block)
                         published++
                     }
                 }
@@ -170,17 +191,17 @@ internal class NaviampProviderRandomAccessSource(
                     blocks.entries.removeAll { it.value.isCompleted && it.value.getCompletionExceptionOrNull() != null }
                 }
             } catch (cancelled: CancellationException) {
-                run.drop(published).forEach { (_, block) -> block.cancel(cancelled) }
+                run.drop(published).forEach { (_, block) -> block?.cancel(cancelled) }
                 throw cancelled
             } catch (failure: Exception) {
-                run.drop(published).forEach { (_, block) -> block.completeExceptionally(failure) }
+                run.drop(published).forEach { (_, block) -> block?.completeExceptionally(failure) }
                 return
             }
         }
     }
 
     /** Fetches one range, reporting the buffer and the bytes received so far after each chunk. */
-    private suspend fun fetch(start: Long, size: Long, onReceived: (ByteArray, Int) -> Unit = { _, _ -> }): ByteArray {
+    private suspend fun fetch(start: Long, size: Long, onReceived: suspend (ByteArray, Int) -> Unit = { _, _ -> }): ByteArray {
         val end = start + size - 1
         val bytes = ByteArray((end - start + 1).toInt())
         var received = 0
@@ -220,6 +241,7 @@ internal class NaviampProviderRandomAccessSource(
         suspend fun open(provider: MediaProvider, request: StreamRequest, lifetime: Job,
             onProbe: (ProviderMediaByteResponse) -> Unit = {},
             dispatcher: CoroutineDispatcher = Dispatchers.Default,
+            capture: (lengthBytes: Long) -> NaviampPlaybackStreamCapture? = { null },
             isCurrentProvider: (MediaProvider) -> Boolean): NaviampProviderRandomAccessSource? {
             var total: Long? = null
             val job = currentCoroutineContext()[Job]!!
@@ -232,7 +254,7 @@ internal class NaviampProviderRandomAccessSource(
                         total = response.contentRange?.substringAfter('/')?.toLongOrNull()?.takeIf { it > 0 }
                     }
                 }, writeChunk = { _, _ -> })
-                return if (completed) total?.let { NaviampProviderRandomAccessSource(provider, request, it, lifetime, isCurrentProvider, dispatcher) } else null
+                return if (completed) total?.let { NaviampProviderRandomAccessSource(provider, request, it, lifetime, isCurrentProvider, dispatcher, capture(it)) } else null
             } finally { revoked.dispose() }
         }
     }

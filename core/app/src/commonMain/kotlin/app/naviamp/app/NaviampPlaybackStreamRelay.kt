@@ -45,7 +45,14 @@ class NaviampPlaybackStreamRelay(
 ) {
     enum class Slot { Current, PreparedNext }
 
-    private class Lease(val provider: MediaProvider, val request: StreamRequest, val token: String, val job: Job) {
+    private class Lease(
+        val provider: MediaProvider,
+        val request: StreamRequest,
+        val token: String,
+        val job: Job,
+        val captureFor: (lengthBytes: Long) -> NaviampPlaybackStreamCapture?,
+    ) {
+        var capture: NaviampPlaybackStreamCapture? = null
         val preparation = Mutex()
         var source: PlaybackRandomAccessSource? = null
         var prepared = false
@@ -61,7 +68,16 @@ class NaviampPlaybackStreamRelay(
     private var selector: SelectorManager? = null
 
     @OptIn(ExperimentalUuidApi::class)
-    suspend fun url(slot: Slot, provider: MediaProvider, request: StreamRequest): String {
+    /**
+     * [capture] may supply a collector for the stream's bytes once its length is known. It is asked
+     * only for a stream read through [randomAccessSource], and abandoned when the lease ends.
+     */
+    suspend fun url(
+        slot: Slot,
+        provider: MediaProvider,
+        request: StreamRequest,
+        capture: (lengthBytes: Long) -> NaviampPlaybackStreamCapture? = { null },
+    ): String {
         val before = state.value
         return startup.withLock {
             currentCoroutineContext().ensureActive()
@@ -95,7 +111,7 @@ class NaviampPlaybackStreamRelay(
             if (snapshot.epoch != before.epoch ||
                 (slot == Slot.PreparedNext && snapshot.preparedEpoch != before.preparedEpoch)) throw CancellationException("Stream relay slot was superseded")
             val lease = snapshot.slots.values.firstOrNull { it.provider === provider && it.request == request }
-                ?: Lease(provider, request, Uuid.random().toString() + Uuid.random().toString(), SupervisorJob(lifetime))
+                ?: Lease(provider, request, Uuid.random().toString() + Uuid.random().toString(), SupervisorJob(lifetime), capture)
             val next = snapshot.copy(slots = snapshot.slots + (slot to lease))
             if (!state.compareAndSet(snapshot, next)) {
                 if (lease !in snapshot.slots.values) lease.job.cancel()
@@ -118,7 +134,9 @@ class NaviampPlaybackStreamRelay(
             lease.job.ensureActive()
             if (!lease.prepared) {
                 lease.source = NaviampProviderRandomAccessSource.open(lease.provider, lease.request, lease.job,
-                    onProbe = { response -> lease.probe = response }, isCurrentProvider = isCurrentProvider)
+                    onProbe = { response -> lease.probe = response },
+                    capture = { length -> lease.captureFor(length)?.also { lease.capture = it } },
+                    isCurrentProvider = isCurrentProvider)
                 lease.prepared = true
             }
             lease.source
@@ -139,14 +157,14 @@ class NaviampPlaybackStreamRelay(
 
     fun close() {
         val previous = state.getAndUpdate { State(epoch = it.epoch + 1) }
-        previous.slots.values.forEach { it.job.cancel() }
+        previous.slots.values.forEach { it.job.cancel(); it.capture?.abandon() }
         lifetime.cancel()
         listener?.close()
         selector?.close()
     }
 
     private fun releaseUnused(previous: State, next: State) {
-        previous.slots.values.filter { it !in next.slots.values }.forEach { it.job.cancel() }
+        previous.slots.values.filter { it !in next.slots.values }.forEach { it.job.cancel(); it.capture?.abandon() }
     }
 
     private suspend fun serve(socket: Socket, port: Int) {

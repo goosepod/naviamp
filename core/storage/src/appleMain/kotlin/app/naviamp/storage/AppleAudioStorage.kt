@@ -3,6 +3,7 @@
 package app.naviamp.storage
 
 import app.naviamp.domain.cache.AudioByteStore
+import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.cache.AudioByteWriter
 import app.naviamp.domain.cache.StoredAudioBytes
 import kotlinx.cinterop.addressOf
@@ -17,7 +18,10 @@ import platform.Foundation.NSURL
 import platform.posix.fclose
 import platform.posix.fflush
 import platform.posix.fileno
+import platform.posix.SEEK_SET
 import platform.posix.fopen
+import platform.posix.fread
+import platform.posix.fseeko
 import platform.posix.fsync
 import platform.posix.fwrite
 import platform.posix.rename
@@ -54,6 +58,61 @@ class AppleAudioByteStore(
                 }
             }
             val fileName = writeBytes(writer)
+            require('/' !in fileName) { "Audio file names must not contain path separators." }
+            check(fflush(handle) == 0) { errorMessage }
+            check(fsync(fileno(handle)) == 0) { errorMessage }
+            check(fclose(handle) == 0) { errorMessage }
+            handleOpen = false
+            val targetPath = childPath(fileName)
+            if (rename(temporaryPath, targetPath) != 0) throw IllegalStateException(errorMessage)
+            StoredAudioBytes(
+                filePath = targetPath,
+                sizeBytes = requireNotNull(AppleAudioFileSystem.fileSize(targetPath)) { errorMessage },
+            )
+        } catch (failure: Throwable) {
+            if (handleOpen) runCatching { fclose(handle) }
+            manager.removeItemAtPath(temporaryPath, null)
+            throw failure
+        }
+    }
+
+    override suspend fun writeAudioRanges(
+        temporaryFileName: String,
+        errorMessage: String,
+        writeRanges: suspend (AudioRangeFile) -> String,
+    ): StoredAudioBytes {
+        require('/' !in temporaryFileName) { "Audio file names must not contain path separators." }
+        val manager = NSFileManager.defaultManager
+        check(manager.createDirectoryAtPath(directoryPath, true, null, null)) {
+            "Could not create the audio storage directory."
+        }
+        val temporaryPath = childPath(temporaryFileName)
+        manager.removeItemAtPath(temporaryPath, null)
+        val handle = requireNotNull(fopen(temporaryPath, "w+b")) { errorMessage }
+        var handleOpen = true
+        return try {
+            val ranges = object : AudioRangeFile {
+                override suspend fun write(offset: Long, bytes: ByteArray, count: Int) {
+                    require(count in 0..bytes.size)
+                    if (count == 0) return
+                    check(fseeko(handle, offset, SEEK_SET) == 0) { errorMessage }
+                    val written = bytes.usePinned { pinned ->
+                        fwrite(pinned.addressOf(0), 1.convert(), count.convert(), handle)
+                    }
+                    check(written.toLong() == count.toLong()) { errorMessage }
+                }
+
+                override suspend fun read(offset: Long, count: Int): ByteArray {
+                    if (count <= 0) return ByteArray(0)
+                    check(fseeko(handle, offset, SEEK_SET) == 0) { errorMessage }
+                    val bytes = ByteArray(count)
+                    val read = bytes.usePinned { pinned ->
+                        fread(pinned.addressOf(0), 1.convert(), count.convert(), handle)
+                    }
+                    return bytes.copyOf(read.toInt())
+                }
+            }
+            val fileName = writeRanges(ranges)
             require('/' !in fileName) { "Audio file names must not contain path separators." }
             check(fflush(handle) == 0) { errorMessage }
             check(fsync(fileno(handle)) == 0) { errorMessage }

@@ -115,6 +115,9 @@ class AndroidNaviampCoreCatalog private constructor(
                     storage.cacheAudioTrack(sourceId, provider, track, quality)
                         .toPlaybackLocalAudio { File(it).toPlaybackLocalAudio() }
                 },
+                cacheStreamedAudio = { sourceId, track, quality, lengthBytes, feed ->
+                    storage.cacheStreamedAudioTrack(sourceId, track, quality, lengthBytes, feed) != null
+                },
                 waveformRepository = storage,
                 waveformAnalyzer = waveformAnalyzer,
                 audioFiles = JvmAudioFileByteSources,

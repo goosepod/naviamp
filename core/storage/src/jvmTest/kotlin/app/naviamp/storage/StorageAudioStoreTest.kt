@@ -36,6 +36,68 @@ class StorageAudioStoreTest {
         }
     }
 
+    private fun streamedTrack(sizeBytes: Long? = null) = Track(id = TrackId("track"), title = "Track", artistName = "Artist",
+        albumTitle = "Album", durationSeconds = 120, coverArtId = null,
+        audioInfo = sizeBytes?.let { AudioInfo(codec = "flac", bitrateKbps = null, contentType = "audio/flac", sizeBytes = it) },
+        replayGain = null)
+
+    @Test
+    fun aStreamedTrackBecomesTheCachedCopyOnceEveryByteArrived() = runBlocking {
+        val bytes = MemoryAudioByteStore("/cache")
+        fixture(fileExists = bytes::exists, byteStore = bytes).use { fixture ->
+            val audio = ByteArray(40) { (it + 1).toByte() }
+            val stored = assertNotNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(40), StreamQuality.Original, 40) { file ->
+                // Playback order: the end first, then the start.
+                file.write(24, audio.copyOfRange(24, 40), 16)
+                file.write(0, audio.copyOfRange(0, 24), 24)
+            })
+            assertContentEquals(audio, bytes.files.getValue(stored.filePath))
+            assertEquals(40L, stored.sizeBytes)
+            assertEquals(true, stored.servedOriginalFile)
+            assertEquals(stored.filePath, fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original)?.filePath)
+            assertEquals(0L, fixture.queries.selectPendingAudioFiles().executeAsList().size.toLong())
+            // A copy already exists: the stream is not saved again.
+            var fed = false
+            assertNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(40), StreamQuality.Original, 40) { fed = true })
+            assertEquals(false, fed)
+        }
+    }
+
+    @Test
+    fun anAbandonedOrIncompleteStreamLeavesNoCachedCopy() = runBlocking {
+        val bytes = MemoryAudioByteStore("/cache")
+        fixture(fileExists = bytes::exists, byteStore = bytes).use { fixture ->
+            assertFailsWith<kotlinx.coroutines.CancellationException> {
+                fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Original, 40) { file ->
+                    file.write(0, ByteArray(16) { 7 }, 16)
+                    throw kotlinx.coroutines.CancellationException("playback moved on")
+                }
+            }
+            // A feed that returns before the whole length arrived fails validation.
+            assertFailsWith<IllegalStateException> {
+                fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Original, 40) { file ->
+                    file.write(0, ByteArray(16) { 7 }, 16)
+                }
+            }
+            assertNull(fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original))
+            assertEquals(emptyMap(), bytes.files)
+            assertEquals(0L, fixture.queries.selectPendingAudioFiles().executeAsList().size.toLong())
+        }
+    }
+
+    @Test
+    fun aStoreWithoutPositionalAccessSavesNoStream() = runBlocking {
+        val sequentialOnly = object : AudioByteStore {
+            override fun audioFilePath(fileName: String) = "/cache/$fileName"
+            override suspend fun writeAudioBytes(temporaryFileName: String, errorMessage: String,
+                writeBytes: suspend (AudioByteWriter) -> String): StoredAudioBytes = error("unused")
+            override fun deleteAudioBytes(filePath: String) = Unit
+        }
+        fixture(fileExists = { false }, byteStore = sequentialOnly).use { fixture ->
+            assertNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Original, 40) { error("unused") })
+        }
+    }
+
     @Test
     fun interruptedCacheUpgradePreservesTheExistingQualityAndFile() = runBlocking {
         var receivedBytes = 0
