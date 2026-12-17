@@ -93,6 +93,25 @@ class NaviampCoreNamedMediaControllerTest {
         assertEquals(1, harness.played.size)
     }
 
+    @Test fun anUnsupportedKindChangesNothingAndSaysSo() = runTest {
+        val harness = Harness(VoiceCatalog())
+        val result = harness.controller.play(VoicePlayRequest("Home", NamedMediaHints(title = "Home"), unsupportedKind = true))
+        assertEquals(NaviampNamedMediaStatus.Unsupported, result.status)
+        assertTrue(harness.played.isEmpty())
+        assertEquals(0, harness.resumed)
+    }
+
+    @Test fun aSongByAnArtistWithNoTitleNeverResumesUnrelatedMusic() = runTest {
+        val harness = Harness(VoiceCatalog())
+        val justice = harness.controller.play(VoicePlayRequest("", NamedMediaHints(NamedMediaKind.Track, artist = "Justice")))
+        assertEquals(NaviampNamedMediaStatus.Started, justice.status)
+        assertIs<NaviampNamedMediaSelection.ArtistCatalog>(harness.played.single())
+        val unknown = harness.controller.play(VoicePlayRequest("", NamedMediaHints(NamedMediaKind.Track, artist = "Nobody Here")))
+        assertEquals(NaviampNamedMediaStatus.NoMatch, unknown.status)
+        assertEquals(1, harness.played.size)
+        assertEquals(0, harness.resumed)
+    }
+
     @Test fun everyNamedKindStartsItsOwnSharedAction() = runTest {
         val harness = Harness(VoiceCatalog(supportsArtistRadio = true))
         val expectations = listOf(

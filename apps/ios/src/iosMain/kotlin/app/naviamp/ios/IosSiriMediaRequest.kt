@@ -14,6 +14,7 @@ import platform.Intents.INMediaItemTypePlaylist
 import platform.Intents.INMediaItemTypeRadioStation
 import platform.Intents.INMediaItemTypeSong
 import platform.Intents.INMediaItemTypeStation
+import platform.Intents.INMediaItemTypeUnknown
 import platform.Intents.INPlayMediaIntentResponseCode
 import platform.Intents.INPlayMediaIntentResponseCodeFailure
 import platform.Intents.INPlayMediaIntentResponseCodeFailureNoUnplayedContent
@@ -44,6 +45,8 @@ internal fun iosVoicePlayRequest(
     }
     return VoicePlayRequest(
         query = name.orEmpty(),
+        // Podcasts, audiobooks, music videos and the like: only an unknown type is left to Core to guess.
+        unsupportedKind = focus == null && type != INMediaItemTypeUnknown,
         hints = NamedMediaHints(
             focus = focus,
             title = name,

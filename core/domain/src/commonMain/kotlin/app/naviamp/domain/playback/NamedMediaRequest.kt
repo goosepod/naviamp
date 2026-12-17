@@ -31,6 +31,11 @@ data class VoicePlayRequest(
     val query: String,
     val hints: NamedMediaHints = NamedMediaHints(),
     val structuredKind: NamedMediaKind? = null,
+    /**
+     * The host's assistant named a kind Naviamp does not play, such as a podcast or audiobook. Such
+     * a request is unsupported rather than guessed, so a podcast named "Home" never plays the album.
+     */
+    val unsupportedKind: Boolean = false,
 )
 
 sealed interface VoicePlayIntent {
@@ -39,6 +44,9 @@ sealed interface VoicePlayIntent {
 
     /** A structured request arrived without the name it requires. */
     data object Unrecognized : VoicePlayIntent
+
+    /** The assistant asked for a kind of media Naviamp does not play. */
+    data object Unsupported : VoicePlayIntent
 
     /** Interpretations in the order Core tries them; the first that finds something is played. */
     data class Named(val attempts: List<NamedMediaRequest>) : VoicePlayIntent {
@@ -59,11 +67,13 @@ sealed interface VoicePlayIntent {
  *   is: the typed name exactly, the whole phrase as an exact unqualified name, then the typed name
  *   partially.
  * - "play", "play music" and an empty query resume; a structured request without a name is
- *   unrecognized.
+ *   unrecognized; a song or album with only an artist plays that artist; a kind Naviamp does not
+ *   play is unsupported.
  * - A track, album or unqualified name containing " by " is tried whole first, then as
  *   title and artist.
  */
 fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
+    if (request.unsupportedKind) return VoicePlayIntent.Unsupported
     val spoken = request.query.trim()
     val hints = request.hints
     request.structuredKind?.let { kind ->
@@ -80,6 +90,13 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         return VoicePlayIntent.Named(withArtistSplit(hinted))
     }
     val words = spoken.spokenMediaWords()
+    // "Play songs by Justice": a song or album kind with no title but an artist names that artist,
+    // and must never fall through to resuming unrelated music.
+    val artistOnly = hints.artist?.trim()?.takeIf(String::isNotEmpty)
+    if (words.isBlank() && hintedName == null && artistOnly != null &&
+        (hintedKind == NamedMediaKind.Track || hintedKind == NamedMediaKind.Album)) {
+        return VoicePlayIntent.Named(listOf(NamedMediaRequest(NamedMediaKind.Artist, artistOnly, spoken, exactOnly = true)))
+    }
     // "Play", "play music" and an empty search all ask for music without naming any.
     if (hintedName == null && (words.isBlank() || words.lowercase() in UnnamedMusic)) return VoicePlayIntent.Resume
     fun anyOf(name: String, exactOnly: Boolean, artist: String? = null) =

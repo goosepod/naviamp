@@ -134,6 +134,10 @@ class NaviampCoreNamedMediaController(
                 latestRequest++
                 reported(NaviampNamedMediaResult(NaviampNamedMediaStatus.NoMatch, request.structuredKind ?: NamedMediaKind.Any, ""))
             }
+            VoicePlayIntent.Unsupported -> {
+                latestRequest++
+                reported(NaviampNamedMediaResult(NaviampNamedMediaStatus.Unsupported, NamedMediaKind.Any, request.query.trim()))
+            }
             is VoicePlayIntent.Named -> play(intent.attempts)
         }
 

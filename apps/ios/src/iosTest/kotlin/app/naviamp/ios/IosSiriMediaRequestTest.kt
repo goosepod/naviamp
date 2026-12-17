@@ -7,6 +7,8 @@ import app.naviamp.domain.playback.interpretVoicePlayRequest
 import app.naviamp.presentation.NaviampNamedMediaStatus
 import platform.Intents.INMediaItemTypeAlbum
 import platform.Intents.INMediaItemTypeArtist
+import platform.Intents.INMediaItemTypePodcastShow
+import platform.Intents.INMediaItemTypeAudioBook
 import platform.Intents.INMediaItemTypeMusicStation
 import platform.Intents.INMediaItemTypePlaylist
 import platform.Intents.INMediaItemTypeSong
@@ -37,6 +39,16 @@ class IosSiriMediaRequestTest {
             first(INMediaItemTypeUnknown, "Discovery", artist = "Daft Punk"))
         assertEquals(NamedMediaKind.Genre, first(INMediaItemTypeUnknown, null, genre = "Jazz").kind)
         assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypeUnknown, null, null, null, null)))
+    }
+
+    @Test fun aTypeNaviampCannotPlayIsReportedUnsupported() {
+        assertEquals(VoicePlayIntent.Unsupported,
+            interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypePodcastShow, "Home", null, null, null)))
+        assertEquals(VoicePlayIntent.Unsupported,
+            interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypeAudioBook, "Home", null, null, null)))
+        // Song with only an artist plays the artist instead of resuming the queue.
+        assertEquals(NamedMediaRequest(NamedMediaKind.Artist, "Justice", "", exactOnly = true),
+            (interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypeSong, null, "Justice", null, null)) as VoicePlayIntent.Named).primary)
     }
 
     @Test fun outcomesBecomeSiriResponseCodes() {
