@@ -82,7 +82,8 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
     val words = spoken.spokenMediaWords()
     // "Play", "play music" and an empty search all ask for music without naming any.
     if (hintedName == null && (words.isBlank() || words.lowercase() in UnnamedMusic)) return VoicePlayIntent.Resume
-    fun anyOf(name: String, exactOnly: Boolean) = NamedMediaRequest(NamedMediaKind.Any, name, spoken, exactOnly = exactOnly)
+    fun anyOf(name: String, exactOnly: Boolean, artist: String? = null) =
+        NamedMediaRequest(NamedMediaKind.Any, name, spoken, artist, exactOnly = exactOnly)
 
     val station = StationPrefix.matchEntire(words)?.groupValues?.get(2)
         ?: StationSuffix.matchEntire(words)?.groupValues?.get(1)
@@ -116,12 +117,14 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         }
         val name = typed.second.trim()
         if (name.isNotEmpty()) {
-            val typedRequest = NamedMediaRequest(kind, name, spoken)
+            // An artist the assistant heard ("song Home" by Justice) limits every attempt that can match a song.
+            val artist = hints.artistFor(kind)
+            val typedRequest = NamedMediaRequest(kind, name, spoken, artist)
             // An exact typed name, then the whole phrase as a name, and only then a partial typed name,
             // so "play The Album Leaf" finds the artist before any album that merely contains "Leaf".
             return VoicePlayIntent.Named(
                 withArtistSplit(typedRequest.copy(exactOnly = true)) +
-                    anyOf(words, exactOnly = true) +
+                    anyOf(words, exactOnly = true, artist = artist) +
                     withArtistSplit(typedRequest),
             )
         }

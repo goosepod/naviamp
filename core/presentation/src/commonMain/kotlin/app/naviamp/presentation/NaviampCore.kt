@@ -1043,7 +1043,7 @@ class NaviampCore private constructor(
                     }
                 },
                 isCurrent = providerSource::isCurrent,
-                playback = NaviampNamedMediaPlayback { selection ->
+                playback = NaviampNamedMediaPlayback { selection, stillWanted ->
                     val remoteCommand = selection.destinationCommand()
                     val route = if (remoteCommand == null) NaviampCoreConnectMediaStartRoute.Local
                     else connect?.mediaStartRoute() ?: NaviampCoreConnectMediaStartRoute.Local
@@ -1062,9 +1062,9 @@ class NaviampCore private constructor(
                             val before = stateStore.state.value.playbackSelectionGeneration
                             val accepted = when (selection) {
                                 is NaviampNamedMediaSelection.ArtistRadio ->
-                                    mediaTransactions.startArtistRadio(selection.artist)
+                                    mediaTransactions.startArtistRadio(selection.artist, stillWanted)
                                 is NaviampNamedMediaSelection.GenreRadio ->
-                                    mediaTransactions.startGenreRadio(selection.genre.name)
+                                    mediaTransactions.startGenreRadio(selection.genre.name, stillWanted)
                                 is NaviampNamedMediaSelection.ArtistCatalog -> queuePlayback.play(selection.tracks)
                                 is NaviampNamedMediaSelection.SingleTrack -> queuePlayback.play(listOf(selection.track))
                                 is NaviampNamedMediaSelection.AlbumCatalog -> queuePlayback.play(
@@ -1080,6 +1080,7 @@ class NaviampCore private constructor(
                                 is NaviampNamedMediaSelection.Station -> radio.startStation(selection.station)
                             }
                             when {
+                                !accepted && !stillWanted() -> NaviampNamedMediaStart.Superseded
                                 !accepted -> NaviampNamedMediaStart.Failed
                                 // A live stream reports through its own port, which has already answered.
                                 selection is NaviampNamedMediaSelection.Station -> NaviampNamedMediaStart.Started

@@ -122,6 +122,32 @@ class NamedMediaRequestTest {
         assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints())))
     }
 
+    @Test fun aSpokenTypeKeepsTheAssistantsArtist() {
+        val attempts = attempts("song Home", NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = "Justice"))
+        // Every interpretation that could match a song stays limited to Justice.
+        assertEquals(listOf("Justice", "Justice", "Justice"), attempts.map { it.artist })
+        assertEquals(listOf(NamedMediaKind.Track, NamedMediaKind.Any, NamedMediaKind.Track), attempts.map { it.kind })
+        assertEquals("Home", attempts.first().name)
+        // Without an artist hint the typed request is unchanged.
+        assertEquals(listOf(null, null, null), attempts("song Home").map { it.artist })
+    }
+
+    @Test fun aKindNaviampCannotPlayIsUnsupportedNotGuessed() {
+        // A podcast named Home must not play the album or song called Home.
+        assertEquals(VoicePlayIntent.Unsupported,
+            interpretVoicePlayRequest(VoicePlayRequest("Home", NamedMediaHints(title = "Home"), unsupportedKind = true)))
+        assertEquals(VoicePlayIntent.Unsupported, interpretVoicePlayRequest(VoicePlayRequest("", unsupportedKind = true)))
+    }
+
+    @Test fun aSongOrAlbumWithOnlyAnArtistPlaysThatArtistNotTheQueue() {
+        for (kind in listOf(NamedMediaKind.Track, NamedMediaKind.Album)) {
+            val intent = interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints(kind, artist = "Justice")))
+            assertEquals(VoicePlayIntent.Named(listOf(NamedMediaRequest(NamedMediaKind.Artist, "Justice", "", exactOnly = true))), intent)
+        }
+        // Nothing named at all still resumes.
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints(NamedMediaKind.Track))))
+    }
+
     @Test fun tiesNeverSelectAnUnrelatedItem() {
         assertEquals(NamedMediaMatchStatus.Matched,
             namedMediaMatch("Chemical Brothers", listOf("The Chemical Brothers", "Chemical Brothers Live")) { it }.status)
