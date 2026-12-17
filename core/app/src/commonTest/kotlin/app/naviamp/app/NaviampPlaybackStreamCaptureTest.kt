@@ -9,6 +9,8 @@ import app.naviamp.domain.provider.ProviderMediaByteResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
@@ -23,15 +25,122 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** A file in memory; [closed] makes every use fail, as a handle the store has closed would. */
+internal class MemoryRangeFile(size: Int) : AudioRangeFile {
+    var bytes = ByteArray(size)
+    var failWrites = false
+    var closed = false
+    override suspend fun write(offset: Long, bytes: ByteArray, count: Int) {
+        check(!closed) { "closed" }
+        if (failWrites) error("disk full")
+        if (offset.toInt() + count > this.bytes.size) this.bytes = this.bytes.copyOf(offset.toInt() + count)
+        bytes.copyInto(this.bytes, offset.toInt(), 0, count)
+    }
+    override suspend fun read(offset: Long, count: Int): ByteArray {
+        check(!closed) { "closed" }
+        return bytes.copyOfRange(minOf(offset.toInt(), bytes.size), minOf(offset.toInt() + count, bytes.size))
+    }
+}
+
 class NaviampPlaybackStreamCaptureTest {
-    private class MemoryRangeFile(size: Int) : AudioRangeFile {
-        val bytes = ByteArray(size)
-        var failWrites = false
-        override suspend fun write(offset: Long, bytes: ByteArray, count: Int) {
-            if (failWrites) error("disk full")
-            bytes.copyInto(this.bytes, offset.toInt(), 0, count)
-        }
-        override suspend fun read(offset: Long, count: Int) = bytes.copyOfRange(offset.toInt(), offset.toInt() + count)
+    @Test fun theTemporaryFileIsNotTouchedAfterTheStoreTakesItBack() = runTest {
+        val capture = NaviampPlaybackStreamCapture(lengthBytes = 8, blockBytes = 4)
+        val file = MemoryRangeFile(8)
+        val collected = async { capture.collect(file) }
+        capture.offer(0, byteArrayOf(1, 2, 3, 4))
+        while (!capture.has(0)) yield()
+        capture.offer(4, byteArrayOf(5, 6, 7, 8))
+        assertEquals(8L, collected.await())
+        // The store validates, closes and renames the file; until it reports back nothing is read.
+        file.closed = true
+        assertFalse(capture.has(0))
+        assertNull(capture.read(0))
+        capture.offer(0, byteArrayOf(9, 9, 9, 9))
+        val committed = file.bytes.copyOf()
+        capture.saved { offset, count -> committed.copyOfRange(offset.toInt(), offset.toInt() + count) }
+        assertTrue(capture.has(4))
+        assertContentEquals(byteArrayOf(5, 6, 7, 8), capture.read(4))
+        // Abandoning after the copy was saved keeps it readable.
+        capture.abandon()
+        assertContentEquals(byteArrayOf(1, 2, 3, 4), capture.read(0))
+
+        // A capture abandoned mid-way lets go of the file as well.
+        val dropped = NaviampPlaybackStreamCapture(lengthBytes = 8, blockBytes = 4)
+        val partial = MemoryRangeFile(8)
+        val collecting = async { runCatching { dropped.collect(partial) } }
+        dropped.offer(0, byteArrayOf(1, 2, 3, 4))
+        while (!dropped.has(0)) yield()
+        dropped.abandon()
+        assertTrue(collecting.await().isFailure)
+        partial.closed = true
+        dropped.offer(4, byteArrayOf(5, 6, 7, 8))
+        assertNull(dropped.read(0))
+    }
+
+    @Test fun aSpooledStreamIsReadBehindItsOwnDownload() = runTest {
+        val spool = NaviampPlaybackStreamSpool()
+        val file = MemoryRangeFile(0)
+        val collected = async { spool.collect(file) }
+        assertTrue(spool.awaitFile())
+        val waiting = async { spool.read(0, 100) }
+        yield()
+        assertFalse(waiting.isCompleted, "A read waits for bytes that have not arrived")
+        spool.append(byteArrayOf(1, 2, 3, 0), 3)
+        assertContentEquals(byteArrayOf(1, 2, 3), waiting.await())
+        spool.append(byteArrayOf(4, 5), 2)
+        assertContentEquals(byteArrayOf(2, 3), spool.read(1, 2))
+        spool.finish()
+        assertEquals(5L, collected.await())
+        // The store has the file now: the reader waits for the committed copy, then continues.
+        file.closed = true
+        val afterCommit = async { spool.read(3, 100) }
+        yield()
+        assertFalse(afterCommit.isCompleted)
+        val committed = file.bytes.copyOf()
+        spool.saved { offset, count -> committed.copyOfRange(offset.toInt(), minOf(offset.toInt() + count, committed.size)) }
+        assertContentEquals(byteArrayOf(4, 5), afterCommit.await())
+        assertEquals(0, spool.read(5, 100).size, "The end of the stream is an empty read")
+        spool.abandon()
+        assertContentEquals(byteArrayOf(1, 2, 3, 4, 5), spool.read(0, 100))
+    }
+
+    @Test fun aSpoolWithoutASavedCopyFailsItsReader() = runTest {
+        // The stream ended but the store rejected the copy.
+        val rejected = NaviampPlaybackStreamSpool()
+        val file = MemoryRangeFile(0)
+        val collected = async { rejected.collect(file) }
+        assertTrue(rejected.awaitFile())
+        rejected.append(byteArrayOf(1, 2), 2)
+        rejected.finish()
+        collected.await()
+        file.closed = true
+        rejected.abandon()
+        assertFailsWith<CancellationException> { rejected.read(0, 10) }
+
+        // Playback moved on mid-stream.
+        val dropped = NaviampPlaybackStreamSpool()
+        val partial = MemoryRangeFile(0)
+        val collecting = async { runCatching { dropped.collect(partial) } }
+        assertTrue(dropped.awaitFile())
+        dropped.append(byteArrayOf(1, 2), 2)
+        dropped.abandon()
+        assertTrue(collecting.await().isFailure)
+        assertFailsWith<CancellationException> { dropped.read(0, 10) }
+        assertFailsWith<CancellationException> { dropped.append(byteArrayOf(3), 1) }
+
+        // No file was ever opened: nothing may be appended.
+        val unopened = NaviampPlaybackStreamSpool()
+        unopened.abandon()
+        assertFalse(unopened.awaitFile())
+
+        // A failing disk ends the stream for its reader too.
+        val failing = NaviampPlaybackStreamSpool()
+        val full = MemoryRangeFile(0).also { it.failWrites = true }
+        val failed = async { runCatching { failing.collect(full) } }
+        assertTrue(failing.awaitFile())
+        assertFailsWith<IllegalStateException> { failing.append(byteArrayOf(1), 1) }
+        assertTrue(failed.await().isFailure)
+        assertFailsWith<IllegalStateException> { failing.read(0, 10) }
     }
 
     /** Serves byte ranges of [bytes] and records each range's first byte and length. */
@@ -97,6 +206,33 @@ class NaviampPlaybackStreamCaptureTest {
         failing.offer(0, byteArrayOf(1, 2, 3, 4))
         assertFailsWith<IllegalStateException> { failing.completed.await() }
         assertNull(failing.firstMissing(0))
+    }
+
+    @Test fun aReadRacingTheSavedCopyIsAlwaysAnswered() = runTest {
+        // The block playback asks for can arrive through the request that was filling the saved
+        // copy, just after playback found it missing. Repeated, because the order is a race.
+        withContext(Dispatchers.Default) {
+            val block = NaviampProviderRandomAccessSource.BlockBytes.toInt()
+            val bytes = ByteArray(6 * block + 500) { (it % 239).toByte() }
+            repeat(200) {
+                val server = RangeServer(bytes)
+                var capture: NaviampPlaybackStreamCapture? = null
+                val lifetime = Job()
+                try {
+                    val source = assertNotNull(NaviampProviderRandomAccessSource.open(
+                        server, StreamRequest(TrackId("track"), StreamQuality.Original), lifetime,
+                        capture = { length -> NaviampPlaybackStreamCapture(length).also { capture = it } },
+                    ) { true })
+                    assertNotNull(capture).attach(MemoryRangeFile(bytes.size))
+                    val tail = bytes.size - 100
+                    source.read(tail.toLong(), 100)
+                    for (start in listOf(0, 3 * block, block, 5 * block, 2 * block)) {
+                        assertContentEquals(bytes.copyOfRange(start, start + 64),
+                            withTimeout(10_000) { source.read(start.toLong(), 64) })
+                    }
+                } finally { lifetime.cancel() }
+            }
+        }
     }
 
     @Test fun playbackAndTheSavedCopyShareOneDownload() = runTest {

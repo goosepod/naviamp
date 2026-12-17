@@ -141,9 +141,10 @@ class AudioByteStoreService(
     }
 
     /**
-     * Saves audio that another reader is already streaming. [feed] places the ranges and returns
-     * when all [lengthBytes] are present; the file is then read back in order and validated exactly
-     * as a download is, before the store renames it into place.
+     * Saves audio that another reader is already streaming. [feed] places the bytes and returns
+     * the stream's length when all of them are present; the file is then read back in order and
+     * validated exactly as a download is, before the store renames it into place. A stored file
+     * read by ranges has an [expectedLengthBytes] the result must match.
      */
     suspend fun writeStreamedAudio(
         sourceId: String,
@@ -151,17 +152,21 @@ class AudioByteStoreService(
         qualityKey: String,
         contentType: String?,
         errorMessage: String,
-        lengthBytes: Long,
+        expectedLengthBytes: Long?,
         originalSizeBytes: Long?,
         recordPendingFile: (String) -> Unit = {},
-        feed: suspend (AudioRangeFile) -> Unit,
+        feed: suspend (AudioRangeFile) -> Long,
     ): StoredAudioBytes {
         val stem = stableAudioFileName(sourceId, trackId.value, qualityKey) + uniqueSuffix()
         val temporaryFileName = stem + TemporaryAudioExtension
         recordPendingFile(store.audioFilePath(temporaryFileName))
         var observed: ObservedAudioMedia? = null
+        var lengthBytes = 0L
         val stored = store.writeAudioRanges(temporaryFileName, errorMessage) { file ->
-            feed(file)
+            lengthBytes = feed(file)
+            if (lengthBytes <= 0L || (expectedLengthBytes != null && lengthBytes != expectedLengthBytes)) {
+                throw IllegalStateException(errorMessage)
+            }
             val inspector = AudioMediaInspector()
             var offset = 0L
             while (offset < lengthBytes) {
@@ -183,9 +188,12 @@ class AudioByteStoreService(
         return stored.copy(
             contentType = media.savedContentType(contentType),
             // Byte ranges of a file exactly as long as the original are the original file.
-            servedOriginalFile = originalSizeBytes != null && lengthBytes == originalSizeBytes,
+            servedOriginalFile = expectedLengthBytes != null && lengthBytes == originalSizeBytes,
         )
     }
+
+    suspend fun readAudio(filePath: String, offset: Long, count: Int): ByteArray =
+        store.readAudioBytes(filePath, offset, count)
 
     fun deleteAudio(filePath: String) {
         store.deleteAudioBytes(filePath)

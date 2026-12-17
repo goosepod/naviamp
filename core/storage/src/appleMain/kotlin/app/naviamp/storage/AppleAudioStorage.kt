@@ -131,6 +131,21 @@ class AppleAudioByteStore(
         }
     }
 
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray {
+        if (count <= 0) return ByteArray(0)
+        val handle = checkNotNull(fopen(filePath, "rb")) { "Could not open the audio file." }
+        try {
+            check(fseeko(handle, offset, SEEK_SET) == 0) { "Could not read the audio file." }
+            val bytes = ByteArray(count)
+            val read = bytes.usePinned { pinned ->
+                fread(pinned.addressOf(0), 1.convert(), count.convert(), handle)
+            }
+            return bytes.copyOf(read.toInt())
+        } finally {
+            fclose(handle)
+        }
+    }
+
     override fun deleteAudioBytes(filePath: String) {
         AppleAudioFileSystem.deleteKnownRegularFile(directoryPath, filePath)
     }

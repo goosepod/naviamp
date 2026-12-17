@@ -145,8 +145,15 @@ internal class NaviampProviderRandomAccessSource(
                 fetching.clear()
                 val windowEnd = minOf(lengthBytes, readPosition + ReadAheadBytes)
                 var first = readPosition
-                while (first < windowEnd &&
-                    (blocks[first]?.let { it.isCompleted || first in fetching } == true || capture?.has(first) == true)) {
+                while (first < windowEnd) {
+                    val waiting = blocks[first]
+                    // A block playback already waits for may reach the saved copy through a request
+                    // that was superseded: hand it over, or the waiter would never be answered.
+                    if (waiting != null && !waiting.isCompleted && capture?.has(first) == true) {
+                        capture.read(first)?.let(waiting::complete)
+                    }
+                    val satisfied = if (waiting != null) waiting.isCompleted else capture?.has(first) == true
+                    if (!satisfied) break
                     first += BLOCK_SIZE
                 }
                 if (first >= windowEnd) {

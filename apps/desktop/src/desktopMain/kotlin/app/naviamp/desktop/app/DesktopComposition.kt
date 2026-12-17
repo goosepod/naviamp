@@ -209,7 +209,7 @@ internal class DesktopComposition private constructor(
                         .toPlaybackLocalAudio { Path.of(it).toPlaybackLocalAudio() }
                 },
                 cacheStreamedAudio = { sourceId, track, quality, lengthBytes, feed ->
-                    storage.audioStore.cacheStreamedAudioTrack(sourceId, track, quality, lengthBytes, feed) != null
+                    storage.audioStore.saveStreamedAudioTrack(sourceId, track, quality, lengthBytes, feed)
                 },
                 waveformRepository = storage.audioWaveforms,
                 waveformAnalyzer = waveformAnalyzer,

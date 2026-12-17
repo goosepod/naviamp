@@ -135,9 +135,9 @@ class NaviampCorePlaybackEngineAdapter(
         sourceId: String,
         track: app.naviamp.domain.Track,
         quality: app.naviamp.domain.StreamQuality,
-        lengthBytes: Long,
-        feed: suspend (app.naviamp.domain.cache.AudioRangeFile) -> Unit,
-    ) -> Boolean = { _, _, _, _, _ -> false },
+        expectedLengthBytes: Long?,
+        feed: suspend (app.naviamp.domain.cache.AudioRangeFile) -> Long,
+    ) -> app.naviamp.domain.cache.AudioRangeReader? = { _, _, _, _, _ -> null },
     private val preparePrefetchedSidecars: suspend (
         sourceId: String,
         provider: app.naviamp.domain.provider.MediaProvider,
@@ -881,25 +881,29 @@ class NaviampCorePlaybackEngineAdapter(
         return streamCaptures.value[trackId]?.await() == true
     }
 
+    /** Whether [track]'s stream for [request] may be saved as its cached copy. */
+    private fun savesStream(track: app.naviamp.domain.Track, request: app.naviamp.domain.StreamRequest): Boolean =
+        activeSourceId() != null && cacheSettings().audioCachingEnabled && !track.id.isDiscoveryPreview() &&
+            // Only a stream from the start of the track is the track: one that begins at an offset is not.
+            (request.startPositionSeconds ?: 0.0) <= 0.0 && streamCaptures.value[track.id]?.isActive != true
+
     /**
-     * A collector for [track]'s stream of [lengthBytes], or null when the stream must not be saved.
-     * Only a stream from the start of the file is the file: one that begins at an offset is not.
+     * Has [collector] save [track]'s stream as its cached copy, or returns null when the stream must
+     * not be saved. [expectedLengthBytes] is null for a stream whose length is known only at its end.
      */
-    private fun streamCapture(
+    private fun <T : app.naviamp.app.NaviampPlaybackStreamCollector> saveStream(
         track: app.naviamp.domain.Track,
         request: app.naviamp.domain.StreamRequest,
-        lengthBytes: Long,
-    ): app.naviamp.app.NaviampPlaybackStreamCapture? {
+        expectedLengthBytes: Long?,
+        collector: T,
+    ): T? {
         val sourceId = activeSourceId() ?: return null
-        if (!cacheSettings().audioCachingEnabled || track.id.isDiscoveryPreview() ||
-            (request.startPositionSeconds ?: 0.0) > 0.0 || streamCaptures.value[track.id]?.isActive == true) return null
-        val capture = app.naviamp.app.NaviampPlaybackStreamCapture(lengthBytes)
+        if (!savesStream(track, request)) return null
         val saved = scope.async {
             try {
-                cacheStreamedAudio(sourceId, track, request.quality, lengthBytes) { file ->
-                    capture.attach(file)
-                    capture.completed.await()
-                }
+                val reader = cacheStreamedAudio(sourceId, track, request.quality, expectedLengthBytes, collector::collect)
+                if (reader != null) collector.saved(reader)
+                reader != null
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 // Abandoned because playback moved on; only this scope's own cancellation propagates.
                 currentCoroutineContext().ensureActive()
@@ -907,12 +911,12 @@ class NaviampCorePlaybackEngineAdapter(
             } catch (_: Exception) {
                 false
             } finally {
-                capture.abandon()
+                collector.abandon()
             }
         }
         streamCaptures.update { it + (track.id to saved) }
         saved.invokeOnCompletion { streamCaptures.update { captures -> if (captures[track.id] === saved) captures - track.id else captures } }
-        return capture
+        return collector
     }
 
     private fun cancelAudioPrefetch(): Job? {
@@ -1062,8 +1066,7 @@ class NaviampCorePlaybackEngineAdapter(
                 track,
             )
         }
-        val usesTransport = provider.usesProviderPlaybackTransport(request)
-        val url = playbackStreamUrl(provider, request, slot, track)
+        val (url, usesTransport) = playbackStreamUrl(provider, request, slot, track)
         val randomAccess = if (usesTransport) authenticatedStreams?.randomAccessSource(url) else null
         if (request.expectsOriginalFile && randomAccess == null &&
             authenticatedStreams?.probeShowsLiveTranscode(url) == true) {
@@ -1111,18 +1114,24 @@ class NaviampCorePlaybackEngineAdapter(
         request: app.naviamp.domain.StreamRequest,
         slot: NaviampPlaybackStreamRelay.Slot,
         track: app.naviamp.domain.Track,
-    ): String {
-        if (!provider.usesProviderPlaybackTransport(request)) return provider.streamUrl(request)
-        val relay = authenticatedStreams ?: NaviampPlaybackStreamRelay(scope) { candidate ->
-            providerSource.current() === candidate
-        }.also { authenticatedStreams = it }
+    ): Pair<String, Boolean> {
         // The next track is normally saved by audio prefetch; saving its prepared stream as well
         // would download it twice, so that stream is saved only when prefetch is off.
         val saveStream = slot == NaviampPlaybackStreamRelay.Slot.Current ||
             cacheSettings().audioPrefetchDepthFor(networkMetering) == 0
-        return relay.url(slot, provider, request) { lengthBytes ->
-            if (saveStream) streamCapture(track, request, lengthBytes) else null
-        }
+        // A live transcode can be saved only when its bytes pass through the relay.
+        val spools = saveStream && provider.supportsPlaybackByteTransport && !request.requestsOriginalFile &&
+            savesStream(track, request)
+        if (!spools && !provider.usesProviderPlaybackTransport(request)) return provider.streamUrl(request) to false
+        val relay = authenticatedStreams ?: NaviampPlaybackStreamRelay(scope) { candidate ->
+            providerSource.current() === candidate
+        }.also { authenticatedStreams = it }
+        return relay.url(slot, provider, request,
+            capture = { lengthBytes ->
+                if (saveStream) saveStream(track, request, lengthBytes, app.naviamp.app.NaviampPlaybackStreamCapture(lengthBytes)) else null
+            },
+            spool = { if (spools) saveStream(track, request, null, app.naviamp.app.NaviampPlaybackStreamSpool()) else null },
+        ) to true
     }
 
     private fun app.naviamp.domain.provider.MediaProvider.usesProviderPlaybackTransport(

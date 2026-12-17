@@ -201,7 +201,7 @@ class NaviampStoredApplication(
             }
         },
         cacheStreamedAudio = { sourceId, track, quality, lengthBytes, feed ->
-            audioStore.cacheStreamedAudioTrack(sourceId, track, quality, lengthBytes, feed) != null
+            audioStore.saveStreamedAudioTrack(sourceId, track, quality, lengthBytes, feed)
         },
         waveformRepository = repositories.audioWaveforms,
         waveformAnalyzer = BassAudioWaveformAnalyzer(

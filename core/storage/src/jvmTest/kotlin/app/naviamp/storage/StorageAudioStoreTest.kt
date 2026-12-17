@@ -50,7 +50,10 @@ class StorageAudioStoreTest {
                 // Playback order: the end first, then the start.
                 file.write(24, audio.copyOfRange(24, 40), 16)
                 file.write(0, audio.copyOfRange(0, 24), 24)
+                40
             })
+            // Playback keeps reading the committed copy after the temporary file is gone.
+            assertContentEquals(audio.copyOfRange(30, 40), fixture.store.cachedAudioReader(stored).read(30, 100))
             assertContentEquals(audio, bytes.files.getValue(stored.filePath))
             assertEquals(40L, stored.sizeBytes)
             assertEquals(true, stored.servedOriginalFile)
@@ -58,8 +61,32 @@ class StorageAudioStoreTest {
             assertEquals(0L, fixture.queries.selectPendingAudioFiles().executeAsList().size.toLong())
             // A copy already exists: the stream is not saved again.
             var fed = false
-            assertNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(40), StreamQuality.Original, 40) { fed = true })
+            assertNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(40), StreamQuality.Original, 40) { fed = true; 40 })
             assertEquals(false, fed)
+        }
+    }
+
+    @Test
+    fun aLiveTranscodeIsSavedUnderItsOwnQualityWithTheLengthItEndedAt() = runBlocking {
+        val bytes = MemoryAudioByteStore("/cache")
+        fixture(fileExists = bytes::exists, byteStore = bytes).use { fixture ->
+            val quality = StreamQuality.Transcoded(AudioCodec.Opus, 128)
+            val audio = ByteArray(40) { (it + 1).toByte() }
+            // The original happens to be as long as the transcode: it is still not the original file.
+            val reader = assertNotNull(fixture.store.saveStreamedAudioTrack("source", streamedTrack(40), quality, null) { file ->
+                file.write(0, audio, 40)
+                40
+            })
+            assertContentEquals(audio, reader.read(0, 100))
+            val stored = assertNotNull(fixture.store.cachedAudioFile("source", TrackId("track"), quality))
+            assertEquals(40L, stored.sizeBytes)
+            assertEquals(false, stored.servedOriginalFile)
+            assertNull(fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original))
+            // A stream that ended with nothing is not a copy.
+            assertFailsWith<IllegalStateException> {
+                fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Transcoded(AudioCodec.Mp3, 192), null) { 0 }
+            }
+            Unit
         }
     }
 
@@ -77,6 +104,7 @@ class StorageAudioStoreTest {
             assertFailsWith<IllegalStateException> {
                 fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Original, 40) { file ->
                     file.write(0, ByteArray(16) { 7 }, 16)
+                    16
                 }
             }
             assertNull(fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original))

@@ -113,18 +113,33 @@ interface AudioCacheRepository<CachedFile, CachedMetadata> {
     ): CachedFile
 
     /**
-     * Saves the [lengthBytes] that playback is already streaming for [track] as its cached copy, so
-     * the track is not downloaded a second time (#830). [feed] writes the ranges as they arrive and
-     * returns once every byte is in place; cancelling it discards the partial file. Returns null,
+     * Saves the bytes that playback is already streaming for [track] as its cached copy, so the
+     * track is not downloaded a second time (#830). [feed] writes the bytes as they arrive and
+     * returns the stream's length once every byte is in place; cancelling it discards the partial
+     * file. [expectedLengthBytes] is the length of a stored file read by ranges, or null for a
+     * stream whose length is known only when it ends, such as a live transcode. Returns null,
      * without calling [feed], when a copy already exists or the store cannot place ranges.
      */
     suspend fun cacheStreamedAudioTrack(
         sourceId: String,
         track: Track,
         quality: StreamQuality,
-        lengthBytes: Long,
-        feed: suspend (AudioRangeFile) -> Unit,
+        expectedLengthBytes: Long?,
+        feed: suspend (AudioRangeFile) -> Long,
     ): CachedFile? = null
+
+    /** Positional reads of a copy [cacheStreamedAudioTrack] saved; they fail once the file is gone. */
+    fun cachedAudioReader(file: CachedFile): AudioRangeReader? = null
+
+    /** [cacheStreamedAudioTrack], returning the reader playback continues from. */
+    suspend fun saveStreamedAudioTrack(
+        sourceId: String,
+        track: Track,
+        quality: StreamQuality,
+        expectedLengthBytes: Long?,
+        feed: suspend (AudioRangeFile) -> Long,
+    ): AudioRangeReader? =
+        cacheStreamedAudioTrack(sourceId, track, quality, expectedLengthBytes, feed)?.let(::cachedAudioReader)
 }
 
 interface AudioWaveformCacheRepository {
@@ -216,12 +231,18 @@ fun interface AudioByteWriter {
     suspend fun write(bytes: ByteArray, count: Int)
 }
 
-/** One temporary audio file whose bytes arrive out of order, as when playback fetches ranges. */
-interface AudioRangeFile {
-    suspend fun write(offset: Long, bytes: ByteArray, count: Int)
-
+/** Positional reads of one audio file. */
+fun interface AudioRangeReader {
     /** Up to [count] bytes at [offset]; fewer only where the file ends. */
     suspend fun read(offset: Long, count: Int): ByteArray
+}
+
+/**
+ * One temporary audio file whose bytes arrive out of order, as when playback fetches ranges. It is
+ * usable only while the store's write call is running.
+ */
+interface AudioRangeFile : AudioRangeReader {
+    suspend fun write(offset: Long, bytes: ByteArray, count: Int)
 }
 
 /** Native filesystem effect for one audio directory. Core chooses names, validates, and records ownership. */
@@ -249,6 +270,10 @@ interface AudioByteStore {
         errorMessage: String,
         writeRanges: suspend (AudioRangeFile) -> String,
     ): StoredAudioBytes = throw UnsupportedOperationException(errorMessage)
+
+    /** Up to [count] bytes at [offset] of the stored file at [filePath]; fewer only where it ends. */
+    suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray =
+        throw UnsupportedOperationException("This audio store has no positional access.")
 
     fun deleteAudioBytes(filePath: String)
 }

@@ -102,6 +102,18 @@ class DesktopAudioByteStore(
         }
     }
 
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray =
+        FileChannel.open(Path.of(filePath), StandardOpenOption.READ).use { channel ->
+            val buffer = ByteBuffer.allocate(count)
+            var position = offset
+            while (buffer.hasRemaining()) {
+                val read = channel.read(buffer, position)
+                if (read < 0) break
+                position += read
+            }
+            buffer.array().copyOf(buffer.position())
+        }
+
     override fun deleteAudioBytes(filePath: String) {
         runCatching {
             val root = directory.toAbsolutePath().normalize()
@@ -137,6 +149,9 @@ class DesktopMutableAudioByteStore(
         errorMessage: String,
         writeRanges: suspend (AudioRangeFile) -> String,
     ): StoredAudioBytes = store.writeAudioRanges(temporaryFileName, errorMessage, writeRanges)
+
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray =
+        store.readAudioBytes(filePath, offset, count)
 
     override fun deleteAudioBytes(filePath: String) {
         store.deleteAudioBytes(filePath)

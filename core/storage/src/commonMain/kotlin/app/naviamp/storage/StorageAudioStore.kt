@@ -200,10 +200,11 @@ class StorageAudioStore(
         sourceId: String,
         track: Track,
         quality: StreamQuality,
-        lengthBytes: Long,
-        feed: suspend (AudioRangeFile) -> Unit,
+        expectedLengthBytes: Long?,
+        feed: suspend (AudioRangeFile) -> Long,
     ): StorageCachedAudioFile? = withContext(workContext) {
-        if (lengthBytes <= 0L || cachedAudioFile(sourceId, track.id, quality) != null) return@withContext null
+        if ((expectedLengthBytes != null && expectedLengthBytes <= 0L) ||
+            cachedAudioFile(sourceId, track.id, quality) != null) return@withContext null
         val qualityKey = quality.cacheKey()
         try {
             writeTrackedAudio(
@@ -215,7 +216,7 @@ class StorageAudioStore(
                         qualityKey = qualityKey,
                         contentType = quality.downloadContentType(track.audioInfo?.contentType),
                         errorMessage = "Could not cache audio track.",
-                        lengthBytes = lengthBytes,
+                        expectedLengthBytes = expectedLengthBytes,
                         originalSizeBytes = track.audioInfo?.sizeBytes,
                         recordPendingFile = recordPendingFile,
                         feed = feed,
@@ -232,6 +233,11 @@ class StorageAudioStore(
             null
         }
     }
+
+    override fun cachedAudioReader(file: StorageCachedAudioFile): app.naviamp.domain.cache.AudioRangeReader =
+        app.naviamp.domain.cache.AudioRangeReader { offset, count ->
+            withContext(workContext) { audioCacheByteStoreService.readAudio(file.filePath, offset, count) }
+        }
 
     private fun recordCachedAudio(
         sourceId: String,

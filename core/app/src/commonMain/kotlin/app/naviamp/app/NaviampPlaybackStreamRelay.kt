@@ -30,13 +30,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
  * Local playback transport. The provider owns upstream authentication; this owner forwards bytes
- * with backpressure and never stores a complete track. Only current/prepared streams have leases.
+ * with backpressure. It keeps no track itself: a caller may supply a collector that saves the
+ * stream as it plays. Only current/prepared streams have leases.
  * Ktor's common socket API supplies the same loopback-only boundary on every host.
  */
 class NaviampPlaybackStreamRelay(
@@ -51,8 +54,13 @@ class NaviampPlaybackStreamRelay(
         val token: String,
         val job: Job,
         val captureFor: (lengthBytes: Long) -> NaviampPlaybackStreamCapture?,
+        val spoolFor: () -> NaviampPlaybackStreamSpool?,
     ) {
         var capture: NaviampPlaybackStreamCapture? = null
+        var spoolAsked = false
+        var spool: NaviampPlaybackStreamSpool? = null
+        /** The upstream response behind [spool]; null when the request failed before one arrived. */
+        val spoolResponse = CompletableDeferred<ProviderMediaByteResponse?>()
         val preparation = Mutex()
         var source: PlaybackRandomAccessSource? = null
         var prepared = false
@@ -71,12 +79,15 @@ class NaviampPlaybackStreamRelay(
     /**
      * [capture] may supply a collector for the stream's bytes once its length is known. It is asked
      * only for a stream read through [randomAccessSource], and abandoned when the lease ends.
+     * [spool] may supply one for a stream that is not an original file and so has no known length:
+     * its single download then starts at once and playback reads the spooled bytes.
      */
     suspend fun url(
         slot: Slot,
         provider: MediaProvider,
         request: StreamRequest,
         capture: (lengthBytes: Long) -> NaviampPlaybackStreamCapture? = { null },
+        spool: () -> NaviampPlaybackStreamSpool? = { null },
     ): String {
         val before = state.value
         return startup.withLock {
@@ -111,13 +122,15 @@ class NaviampPlaybackStreamRelay(
             if (snapshot.epoch != before.epoch ||
                 (slot == Slot.PreparedNext && snapshot.preparedEpoch != before.preparedEpoch)) throw CancellationException("Stream relay slot was superseded")
             val lease = snapshot.slots.values.firstOrNull { it.provider === provider && it.request == request }
-                ?: Lease(provider, request, Uuid.random().toString() + Uuid.random().toString(), SupervisorJob(lifetime), capture)
+                ?: Lease(provider, request, Uuid.random().toString() + Uuid.random().toString(), SupervisorJob(lifetime), capture, spool)
             val next = snapshot.copy(slots = snapshot.slots + (slot to lease))
             if (!state.compareAndSet(snapshot, next)) {
                 if (lease !in snapshot.slots.values) lease.job.cancel()
                 throw CancellationException("Stream relay slot changed concurrently")
             }
             releaseUnused(snapshot, next)
+            // The download behind a spooled stream does not wait for the player to connect.
+            if (!request.requestsOriginalFile) workers.launch(lease.job) { spooled(lease) }
             "http://127.0.0.1:${server.port}/playback/${lease.token}"
         }
     }
@@ -157,14 +170,56 @@ class NaviampPlaybackStreamRelay(
 
     fun close() {
         val previous = state.getAndUpdate { State(epoch = it.epoch + 1) }
-        previous.slots.values.forEach { it.job.cancel(); it.capture?.abandon() }
+        previous.slots.values.forEach { it.job.cancel(); it.capture?.abandon(); it.spool?.abandon() }
         lifetime.cancel()
         listener?.close()
         selector?.close()
     }
 
     private fun releaseUnused(previous: State, next: State) {
-        previous.slots.values.filter { it !in next.slots.values }.forEach { it.job.cancel(); it.capture?.abandon() }
+        previous.slots.values.filter { it !in next.slots.values }.forEach { it.job.cancel(); it.capture?.abandon(); it.spool?.abandon() }
+    }
+
+    /**
+     * The spool [lease]'s stream is read from, starting its one upstream download on first use; null
+     * when the stream is not being saved, and each request is then forwarded on its own.
+     */
+    private suspend fun spooled(lease: Lease): NaviampPlaybackStreamSpool? = lease.preparation.withLock {
+        lease.job.ensureActive()
+        if (lease.spoolAsked) return@withLock lease.spool
+        lease.spoolAsked = true
+        if (lease.request.requestsOriginalFile) return@withLock null
+        val spool = lease.spoolFor() ?: return@withLock null
+        // Playback must not wait on a slow store: without a file in time the stream is only forwarded.
+        if (withTimeoutOrNull(SpoolFileWaitMillis) { spool.awaitFile() } != true) {
+            spool.abandon()
+            return@withLock null
+        }
+        lease.spool = spool
+        workers.launch(lease.job) {
+            try {
+                val success = lease.provider.streamTrackBytes(lease.request, null, false,
+                    onResponse = { upstream ->
+                        check(isCurrentProvider(lease.provider))
+                        lease.spoolResponse.complete(upstream)
+                        check(upstream.statusCode == 200)
+                    },
+                    writeChunk = { bytes, count ->
+                        check(count in 0..bytes.size && isCurrentProvider(lease.provider))
+                        spool.append(bytes, count)
+                    },
+                )
+                if (success) spool.finish() else spool.abandon()
+            } catch (cancelled: CancellationException) {
+                spool.abandon()
+                throw cancelled
+            } catch (_: Exception) {
+                spool.abandon()
+            } finally {
+                lease.spoolResponse.complete(null)
+            }
+        }
+        spool
     }
 
     private suspend fun serve(socket: Socket, port: Int) {
@@ -213,6 +268,27 @@ class NaviampPlaybackStreamRelay(
             val requestJob = currentCoroutineContext()[Job]!!
             val revocation = lease.job.invokeOnCompletion { requestJob.cancel() }
             try {
+                val spool = spooled(lease)
+                if (spool != null) {
+                    // A stream of unknown length has no ranges: every request gets it from the start.
+                    val upstream = lease.spoolResponse.await()
+                    if (upstream == null) { begin(502); return }
+                    if (upstream.statusCode != 200) { begin(upstream.statusCode); return }
+                    begin(200, buildMap {
+                        put("Accept-Ranges", "none")
+                        upstream.contentType?.takeIf(::safePlaybackHeader)?.let { put("Content-Type", it) }
+                    })
+                    var offset = 0L
+                    while (method != "HEAD") {
+                        val bytes = spool.read(offset, SpoolReadBytes)
+                        if (bytes.isEmpty()) break
+                        check(isCurrentProvider(lease.provider))
+                        output.writeFully(bytes, 0, bytes.size)
+                        output.flush()
+                        offset += bytes.size
+                    }
+                    return
+                }
                 val success = lease.provider.streamTrackBytes(lease.request, range, method == "HEAD",
                     onResponse = { upstream ->
                         check(isCurrentProvider(lease.provider) && lease.job.isActive)
@@ -238,6 +314,9 @@ class NaviampPlaybackStreamRelay(
         } finally { runCatching { output.flushAndClose() } }
     }
 }
+
+private const val SpoolFileWaitMillis = 2_000L
+private const val SpoolReadBytes = 65_536
 
 internal fun safePlaybackHeader(value: String): Boolean = value.length <= 1_024 && value.all { it.code in 32..126 }
 

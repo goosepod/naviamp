@@ -72,6 +72,11 @@ internal class MemoryAudioByteStore(
         }
     }
 
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray {
+        val current = files.getValue(filePath)
+        return current.copyOfRange(minOf(offset.toInt(), current.size), minOf(offset.toInt() + count, current.size))
+    }
+
     override fun deleteAudioBytes(filePath: String) {
         files.remove(filePath)
     }
