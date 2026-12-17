@@ -18,6 +18,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class StorageAudioStoreTest {
     @Test
@@ -87,6 +89,46 @@ class StorageAudioStoreTest {
                 fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Transcoded(AudioCodec.Mp3, 192), null) { 0 }
             }
             Unit
+        }
+    }
+
+    @Test
+    fun playbackKeepsReadingItsOwnStreamWhenAnotherCopyIsSavedFirst() = runBlocking {
+        val bytes = MemoryAudioByteStore("/cache")
+        fixture(fileExists = bytes::exists, deleteCache = { bytes.files.remove(it) != null }, byteStore = bytes).use { fixture ->
+            val quality = StreamQuality.Transcoded(AudioCodec.Opus, 128)
+            val ours = ByteArray(40) { (it + 1).toByte() }
+            // Two live encodes of one track need not match byte for byte.
+            bytes.files["/cache/other"] = ByteArray(36) { 9 }
+            val reader = assertNotNull(fixture.store.saveStreamedAudioTrack("source", streamedTrack(), quality, null) { file ->
+                file.write(0, ours, 40)
+                // Another download of the same track and quality finishes while this one streams.
+                fixture.insertCached("/cache/other", "transcoded:opus:128")
+                40
+            })
+            // The player continues on the bytes it started with, through to their own end.
+            assertContentEquals(ours.copyOfRange(20, 40), reader.read(20, 100))
+            assertEquals("/cache/other", fixture.store.cachedAudioFile("source", TrackId("track"), quality)?.filePath)
+            // The unreferenced copy outlives this session's playback and is removed at the next launch.
+            val journaled = fixture.queries.selectPendingAudioFiles().executeAsList().map { it.file_path }
+            assertEquals(1, journaled.size)
+            assertTrue(bytes.exists(journaled.single()))
+            val relaunched = StorageAudioStore(
+                queries = fixture.queries,
+                audioCacheByteStoreService = AudioByteStoreService(bytes, UnusedSharedHttpClient),
+                downloadAudioByteStoreService = AudioByteStoreService(bytes, UnusedSharedHttpClient),
+                nowEpochMillis = { 200L },
+                cachedAudioFileExists = bytes::exists,
+                downloadedAudioFileExists = bytes::exists,
+                deleteKnownAudioCacheFile = { bytes.files.remove(it) != null },
+                deleteKnownDownloadFile = { true },
+                maxAudioCacheBytes = 1024L,
+                protectedTrackIds = { emptySet() },
+            )
+            relaunched.reconcileInterruptedAudioWrites()
+            assertFalse(bytes.exists(journaled.single()))
+            assertTrue(bytes.exists("/cache/other"))
+            assertEquals(0, fixture.queries.selectPendingAudioFiles().executeAsList().size)
         }
     }
 

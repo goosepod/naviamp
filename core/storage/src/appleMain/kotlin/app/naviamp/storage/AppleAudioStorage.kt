@@ -61,8 +61,10 @@ class AppleAudioByteStore(
             require('/' !in fileName) { "Audio file names must not contain path separators." }
             check(fflush(handle) == 0) { errorMessage }
             check(fsync(fileno(handle)) == 0) { errorMessage }
-            check(fclose(handle) == 0) { errorMessage }
+            // fclose releases the stream even when it reports an error: never close it twice.
+            val closed = fclose(handle)
             handleOpen = false
+            check(closed == 0) { errorMessage }
             val targetPath = childPath(fileName)
             if (rename(temporaryPath, targetPath) != 0) throw IllegalStateException(errorMessage)
             StoredAudioBytes(
@@ -116,8 +118,10 @@ class AppleAudioByteStore(
             require('/' !in fileName) { "Audio file names must not contain path separators." }
             check(fflush(handle) == 0) { errorMessage }
             check(fsync(fileno(handle)) == 0) { errorMessage }
-            check(fclose(handle) == 0) { errorMessage }
+            // fclose releases the stream even when it reports an error: never close it twice.
+            val closed = fclose(handle)
             handleOpen = false
+            check(closed == 0) { errorMessage }
             val targetPath = childPath(fileName)
             if (rename(temporaryPath, targetPath) != 0) throw IllegalStateException(errorMessage)
             StoredAudioBytes(

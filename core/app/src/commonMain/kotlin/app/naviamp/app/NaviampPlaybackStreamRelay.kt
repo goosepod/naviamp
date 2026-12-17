@@ -148,7 +148,7 @@ class NaviampPlaybackStreamRelay(
             if (!lease.prepared) {
                 lease.source = NaviampProviderRandomAccessSource.open(lease.provider, lease.request, lease.job,
                     onProbe = { response -> lease.probe = response },
-                    capture = { length -> lease.captureFor(length)?.also { lease.capture = it } },
+                    capture = { length -> lease.captureFor(length)?.also { lease.capture = it; abandonWithLease(lease, it) } },
                     isCurrentProvider = isCurrentProvider)
                 lease.prepared = true
             }
@@ -176,6 +176,14 @@ class NaviampPlaybackStreamRelay(
         selector?.close()
     }
 
+    /**
+     * Abandons [collector] when [lease] ends. A collector created while the lease is being released
+     * would otherwise miss [releaseUnused], and its writer would wait for bytes that never come.
+     */
+    private fun abandonWithLease(lease: Lease, collector: NaviampPlaybackStreamCollector) {
+        lease.job.invokeOnCompletion { collector.abandon() }
+    }
+
     private fun releaseUnused(previous: State, next: State) {
         previous.slots.values.filter { it !in next.slots.values }.forEach { it.job.cancel(); it.capture?.abandon(); it.spool?.abandon() }
     }
@@ -190,6 +198,8 @@ class NaviampPlaybackStreamRelay(
         lease.spoolAsked = true
         if (lease.request.requestsOriginalFile) return@withLock null
         val spool = lease.spoolFor() ?: return@withLock null
+        // From here on the lease's end abandons the spool, including a skip while the file opens.
+        abandonWithLease(lease, spool)
         // Playback must not wait on a slow store: without a file in time the stream is only forwarded.
         if (withTimeoutOrNull(SpoolFileWaitMillis) { spool.awaitFile() } != true) {
             spool.abandon()

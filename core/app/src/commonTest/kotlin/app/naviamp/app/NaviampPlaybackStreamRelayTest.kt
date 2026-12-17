@@ -209,6 +209,34 @@ class NaviampPlaybackStreamRelayTest {
         }
     }
 
+    @Test fun aSpoolStillWaitingForItsFileIsAbandonedWhenPlaybackMovesOn() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val transcode = StreamRequest(TrackId("private-track"), StreamQuality.Transcoded(AudioCodec.Opus, 128))
+                var downloads = 0
+                val provider = provider { _, _, respond, write ->
+                    downloads++
+                    respond(ProviderMediaByteResponse(200, "audio/ogg", null, null, "none"))
+                    write("abcdef".encodeToByteArray(), 6)
+                    true
+                }
+                val spool = NaviampPlaybackStreamSpool()
+                val asked = CompletableDeferred<Unit>()
+                val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                try {
+                    relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode, spool = { asked.complete(Unit); spool })
+                    // The store is slow to open the file, and the track is skipped meanwhile.
+                    withTimeout(5_000) { asked.await() }
+                    relay.clearCurrent()
+                    // The file opens late: its writer must not wait for a download that never starts.
+                    val collected = async { runCatching { spool.collect(MemoryRangeFile(0)) } }
+                    assertTrue(withTimeout(5_000) { collected.await() }.isFailure)
+                    assertEquals(0, downloads)
+                } finally { relay.close() }
+            }
+        }
+    }
+
     @Test fun aTranscodeThatCannotBeSavedIsForwardedAsBefore() = runTest {
         withContext(Dispatchers.Default) {
             coroutineScope {
