@@ -1,5 +1,6 @@
 package app.naviamp.presentation
 
+import kotlinx.coroutines.flow.update
 import app.naviamp.domain.network.NetworkMetering
 import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.playback.PlaybackEngine
@@ -661,13 +662,13 @@ class NaviampCorePlaybackEngineAdapterTest {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
                 val audio = ByteArray(200_000) { (it % 211).toByte() }
-                val downloads = java.util.concurrent.atomic.AtomicInteger()
+                val downloads = kotlinx.coroutines.flow.MutableStateFlow(0)
                 val provider = object : MediaProvider by fixture {
                     override val supportsPlaybackByteTransport = true
                     override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
                         onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
                         writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
-                        downloads.incrementAndGet()
+                        downloads.update { it + 1 }
                         onResponse(app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none"))
                         for (start in audio.indices step 50_000) writeChunk(audio.copyOfRange(start, start + 50_000), 50_000)
                         return true
@@ -722,12 +723,12 @@ class NaviampCorePlaybackEngineAdapterTest {
                         assertContentEquals(audio, saved)
                         assertEquals(StreamQuality.Transcoded(AudioCodec.Mp3, 320), savedQuality)
                         assertEquals(null, expectedLength)
-                        assertEquals(1, downloads.get())
+                        assertEquals(1, downloads.value)
                     } else {
                         // Nothing is saved, so the player keeps fetching the transcode itself.
                         assertTrue(!url.startsWith("http://127.0.0.1:"))
                         assertEquals(1, fixture.streamRequests.size)
-                        assertEquals(0, downloads.get())
+                        assertEquals(0, downloads.value)
                         assertEquals(null, saved)
                     }
                 } finally { adapter.stop() }
