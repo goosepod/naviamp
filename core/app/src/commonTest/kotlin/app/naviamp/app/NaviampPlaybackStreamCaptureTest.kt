@@ -7,6 +7,8 @@ import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -144,9 +146,15 @@ class NaviampPlaybackStreamCaptureTest {
     }
 
     /** Serves byte ranges of [bytes] and records each range's first byte and length. */
-    private class RangeServer(val bytes: ByteArray) : MediaProvider by RecordingProvider(false) {
+    /** Serves ranges of [bytes]; a range matching [hold] waits for [released] before its bytes arrive. */
+    private class RangeServer(
+        val bytes: ByteArray,
+        private val hold: (first: Int, size: Int) -> Boolean = { _, _ -> false },
+    ) : MediaProvider by RecordingProvider(false) {
         private val lock = Mutex()
         val ranges = mutableListOf<Pair<Int, Int>>()
+        val held = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<Unit>()
         override suspend fun streamTrackBytes(request: StreamRequest, rangeHeader: String?, headOnly: Boolean,
             onResponse: suspend (ProviderMediaByteResponse) -> Unit, writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
             val range = requireNotNull(rangeHeader)
@@ -155,6 +163,10 @@ class NaviampPlaybackStreamCaptureTest {
             onResponse(ProviderMediaByteResponse(206, "audio/flac", (last - first + 1).toLong(), "bytes $first-$last/${bytes.size}"))
             if (!headOnly) {
                 lock.withLock { ranges += first to (last - first + 1) }
+                if (hold(first, last - first + 1)) {
+                    held.complete(Unit)
+                    released.await()
+                }
                 writeChunk(bytes.copyOfRange(first, last + 1), last - first + 1)
             }
             return true
@@ -264,6 +276,38 @@ class NaviampPlaybackStreamCaptureTest {
                 assertContentEquals(bytes.copyOfRange(middle, middle + 5_000), source.read(middle.toLong(), 5_000))
                 assertContentEquals(bytes.copyOfRange(tail, bytes.size), source.read(tail.toLong(), 100))
                 assertEquals(bytes.size.toLong(), server.fetchedBytes())
+            } finally { lifetime.cancel() }
+        }
+    }
+
+    @Test fun playbackWaitsForTheSavedCopysRequestInsteadOfFetchingItsBlockAgain() = runTest {
+        withContext(Dispatchers.Default) {
+            val block = NaviampProviderRandomAccessSource.BlockBytes.toInt()
+            val bytes = ByteArray(NaviampProviderRandomAccessSource.ReadAheadBytes.toInt() + 12 * block + 1_000) { (it % 251).toByte() }
+            // Hold the idle request that fills the saved copy from the start of the file.
+            val server = RangeServer(bytes) { first, size -> first == 0 && size > block }
+            val file = MemoryRangeFile(bytes.size)
+            var capture: NaviampPlaybackStreamCapture? = null
+            val lifetime = Job()
+            try {
+                val source = assertNotNull(NaviampProviderRandomAccessSource.open(
+                    server, StreamRequest(TrackId("track"), StreamQuality.Original), lifetime,
+                    capture = { length -> NaviampPlaybackStreamCapture(length).also { capture = it } },
+                ) { true })
+                val collector = assertNotNull(capture)
+                collector.attach(file)
+                val tail = bytes.size - 100
+                source.read(tail.toLong(), 100)
+                withTimeout(10_000) { server.held.await() }
+                // Playback reaches the start while that request is still downloading it.
+                val start = async { source.read(0, 4_096) }
+                delay(200)
+                server.released.complete(Unit)
+                assertContentEquals(bytes.copyOfRange(0, 4_096), withTimeout(10_000) { start.await() })
+                withTimeout(10_000) { collector.completed.await() }
+                assertContentEquals(bytes, file.bytes)
+                assertEquals(1, server.ranges.count { it.first == 0 }, "The first block is requested once")
+                assertEquals(bytes.size.toLong(), server.fetchedBytes(), "Every byte is downloaded exactly once")
             } finally { lifetime.cancel() }
         }
     }

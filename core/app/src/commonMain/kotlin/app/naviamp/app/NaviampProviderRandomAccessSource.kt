@@ -7,6 +7,8 @@ import app.naviamp.domain.provider.ProviderMediaByteResponse
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -43,11 +45,16 @@ internal class NaviampProviderRandomAccessSource(
     private class Requested(val block: CompletableDeferred<ByteArray>, val fresh: Boolean)
 
     private val reads = Mutex()
-    /** Guards [blocks], [fetching], [recentlyRead], [readAhead] and [readPosition]. */
+    /** Guards [blocks], [fetching], [filling], [recentlyRead], [readAhead] and [readPosition]. */
     private val state = Mutex()
     private val blocks = linkedMapOf<Long, CompletableDeferred<ByteArray>>()
     /** Block starts covered by read-ahead's request in flight. */
     private val fetching = mutableSetOf<Long>()
+    /**
+     * Blocks the request in flight fetches only for the saved copy. They are not kept in memory,
+     * but playback that reaches one waits for that request instead of fetching the block again.
+     */
+    private val filling = mutableMapOf<Long, CompletableDeferred<ByteArray>>()
     /** Starts of the last distinct blocks playback read, kept outside the window. */
     private val recentlyRead = ArrayDeque<Long>()
     private val readAheadScope = CoroutineScope(dispatcher + SupervisorJob(lifetime))
@@ -101,12 +108,17 @@ internal class NaviampProviderRandomAccessSource(
             // Already saved by the capture: read it back instead of fetching it again.
             capture?.read(start)?.let { saved -> block = CompletableDeferred(saved).also { blocks[start] = it } }
         }
+        if (block == null) {
+            // Being fetched for the saved copy: wait for that request rather than downloading twice.
+            filling[start]?.let { arriving -> block = arriving.also { blocks[start] = it } }
+        }
         val fresh = block == null
         if (block == null) {
             // Not buffered: abandon unfinished read-ahead and request this block first.
             readAhead?.cancel()
             readAhead = null
             fetching.clear()
+            filling.clear()
             blocks.values.filterNot { it.isCompleted }.forEach { it.cancel() }
             blocks.entries.removeAll { !it.value.isCompleted }
             block = CompletableDeferred<ByteArray>().also { blocks[start] = it }
@@ -166,7 +178,7 @@ internal class NaviampProviderRandomAccessSource(
                         if (next >= lengthBytes || blocks[next] != null || capture.has(next)) break
                         starts += next
                     }
-                    return@withLock starts.map { it to null }
+                    return@withLock starts.map { start -> start to CompletableDeferred<ByteArray>().also { filling[start] = it } }
                 }
                 // A block playback is already waiting for is fetched alone, so it arrives soonest.
                 val demanded = blocks[first] != null
@@ -188,7 +200,8 @@ internal class NaviampProviderRandomAccessSource(
                     while (published < run.size && received >= minOf((published + 1) * BLOCK_SIZE, size)) {
                         val from = published * BLOCK_SIZE.toInt()
                         val block = bytes.copyOfRange(from, minOf(from + BLOCK_SIZE.toInt(), size.toInt()))
-                        // A block fetched only for the saved copy has no waiter and is not kept in memory.
+                        // A block fetched only for the saved copy is not kept in memory unless playback
+                        // reached it while it was arriving.
                         run[published].second?.complete(block)
                         capture?.offer(run[published].first, block)
                         published++
@@ -203,6 +216,11 @@ internal class NaviampProviderRandomAccessSource(
             } catch (failure: Exception) {
                 run.drop(published).forEach { (_, block) -> block?.completeExceptionally(failure) }
                 return
+            } finally {
+                // Only this request's entries: a newer request may already have claimed others.
+                withContext(NonCancellable) {
+                    state.withLock { run.forEach { (start, block) -> if (filling[start] === block) filling.remove(start) } }
+                }
             }
         }
     }
