@@ -644,6 +644,8 @@ class NaviampCore private constructor(
                 onContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 offline = stateStore::connectionOffline,
+                savedMemberships = services.content.providerResponses?.playlistMembershipIndex()
+                    ?: app.naviamp.domain.cache.PlaylistMembershipIndex(),
             )
             val nowPlaying = NaviampCoreNowPlayingMediaController(
                 stateStore,

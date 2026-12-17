@@ -1360,6 +1360,8 @@ data class NaviampTrackPlaylistMembershipUi(
     val creationFailed: Boolean = false,
     val rows: List<NaviampPlaylistMembershipRowUi> = emptyList(),
     val loading: Boolean = false,
+    /** Saved memberships are shown and usable while the server copy is checked for changes. */
+    val refreshing: Boolean = false,
     val saving: Boolean = false,
     val unavailable: Boolean = false,
     /** Unavailable because the session is offline; the editor asks the user to reconnect. */
