@@ -81,6 +81,33 @@ class PlaylistMembershipIndex(
         storeChanged(provider, playlist.id, trackIds)
     }
 
+    /** Records a rename Naviamp made; nothing changes when this connection's playlists were never listed. */
+    fun storeRenamed(provider: MediaProvider, playlistId: String, name: String) {
+        val (playlists, truncated) = list(provider) ?: return
+        storeList(provider, playlists.map { if (it.id == playlistId) it.copy(name = name) else it }, truncated)
+    }
+
+    /** Records a deletion Naviamp made, forgetting the playlist's songs. */
+    fun storeDeleted(provider: MediaProvider, playlistId: String) {
+        val (playlists, truncated) = list(provider) ?: return
+        storeList(provider, playlists.filterNot { it.id == playlistId }, truncated)
+    }
+
+    /**
+     * Records a playlist Naviamp created or whose details it learned, keeping any saved songs.
+     * Its songs stay unknown until read; a playlist that cannot take songs is dropped.
+     */
+    fun storeListed(provider: MediaProvider, playlist: Playlist) {
+        val (playlists, truncated) = list(provider) ?: return
+        val editable = playlist.canEdit && !playlist.isSmart
+        val updated = when {
+            !editable -> playlists.filterNot { it.id == playlist.id }
+            playlists.any { it.id == playlist.id } -> playlists.map { if (it.id == playlist.id) playlist else it }
+            else -> playlists + playlist
+        }
+        storeList(provider, updated, truncated)
+    }
+
     private fun list(provider: MediaProvider): Pair<List<Playlist>, Boolean>? {
         val namespace = provider.cacheNamespace
         lists[namespace]?.let { return it }

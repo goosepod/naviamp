@@ -470,6 +470,9 @@ class NaviampCore private constructor(
                     ),
                 )
             }
+            // One saved copy, shared so changes made on playlist pages reach Add to playlists.
+            val playlistMemberships = services.content.providerResponses?.playlistMembershipIndex()
+                ?: app.naviamp.domain.cache.PlaylistMembershipIndex()
             val playlistBrowse = NaviampCorePlaylistBrowseController(
                 stateStore,
                 providerSource,
@@ -479,6 +482,7 @@ class NaviampCore private constructor(
                 playbackProfiles = playbackProfiles,
                 savedPlaylists = services.content.providerResponses?.savedPlaylistList()
                     ?: app.naviamp.domain.cache.SavedPlaylistList(),
+                savedMemberships = playlistMemberships,
                 offlinePlaylists = NaviampCoreOfflinePlaylistSource(services.downloads.offlinePlaylists) { sourceId ->
                     services.downloads.storage.availableDownloads(sourceId)
                         ?.filter { it.sizeBytes > 0L }?.mapTo(mutableSetOf()) { it.track.id.value }
@@ -646,8 +650,7 @@ class NaviampCore private constructor(
                 onContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 offline = stateStore::connectionOffline,
-                savedMemberships = services.content.providerResponses?.playlistMembershipIndex()
-                    ?: app.naviamp.domain.cache.PlaylistMembershipIndex(),
+                savedMemberships = playlistMemberships,
             )
             val nowPlaying = NaviampCoreNowPlayingMediaController(
                 stateStore,

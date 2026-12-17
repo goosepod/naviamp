@@ -5,6 +5,7 @@ import app.naviamp.ui.NaviampPlaylistStatus
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedRepository
+import app.naviamp.domain.cache.PlaylistMembershipIndex
 import app.naviamp.domain.cache.SavedPlaylistList
 import app.naviamp.domain.navibeat.navibeatMixOrNull
 import app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption
@@ -65,6 +66,8 @@ class NaviampCorePlaylistBrowseController(
     private val offlinePlaylists: NaviampCoreOfflinePlaylistSource = NaviampCoreOfflinePlaylistSource(),
     /** The last loaded list, shown at once while the server list refreshes. */
     private val savedPlaylists: SavedPlaylistList = SavedPlaylistList(),
+    /** The Add to playlists saved copy, kept in step with changes Naviamp makes. */
+    private val savedMemberships: PlaylistMembershipIndex = PlaylistMembershipIndex(),
 ) : NaviampCoreCommandController {
     // Mutations capture this separately from ordinary list/detail refresh generations.
     internal var sourceGeneration = 0L
@@ -223,6 +226,7 @@ class NaviampCorePlaylistBrowseController(
         playlistsById = playlistsById + (playlistId to playlist.copy(name = name))
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
         saveLocalChange()
+        providerSource.current()?.let { savedMemberships.storeRenamed(it, playlistId, name) }
         stateStore.updateShell { shell ->
             shell.copy(
                 playlists = shell.playlists.copy(
@@ -239,6 +243,7 @@ class NaviampCorePlaylistBrowseController(
         playlistsById = playlistsById - playlistId
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
         saveLocalChange()
+        providerSource.current()?.let { savedMemberships.storeDeleted(it, playlistId) }
         stateStore.updateShell { shell ->
             shell.copy(
                 playlists = shell.playlists.copy(playlists = shell.playlists.playlists.filterNot { it.id == playlistId }),
@@ -425,6 +430,7 @@ class NaviampCorePlaylistBrowseController(
         playlistsById = playlistsById + (playlist.id to playlist)
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
         saveLocalChange()
+        savedMemberships.storeListed(provider, playlist)
         val mapped = playlist.toSharedMediaItemUi(coverArtUrl = { id -> id?.let(provider::coverArtUrl) })
         stateStore.updateShell { shell ->
             shell.copy(
@@ -449,6 +455,8 @@ class NaviampCorePlaylistBrowseController(
         playlistsById = playlistsById + (playlistId to updated)
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
         saveLocalChange()
+        // The songs are confirmed by the server read that produced them.
+        savedMemberships.storeChanged(provider, playlistId, tracks.map { it.id.value })
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
         val mapped = updated.toSharedMediaItemUi(
             coverArtUrl = coverArtUrl,

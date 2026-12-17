@@ -233,8 +233,9 @@ class NaviampCorePlaylistTransactionController(
                     provider.renamePlaylist(playlist.id, name)
                     if (!isCurrent()) return
                     browseController.publishRenamed(playlist.id, name)
-                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Renamed)
+                    // Before the refresh: an account switch during it must not rename the new selection.
                     updateSelectedPlaylistName(playlist.id, name)
+                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Renamed)
                     return
                 }
                 NaviampPlaylistDetailCommand.Delete -> {
@@ -242,8 +243,9 @@ class NaviampCorePlaylistTransactionController(
                     provider.deletePlaylist(playlist.id)
                     if (!isCurrent()) return
                     browseController.publishDeleted(playlist.id)
-                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Deleted)
+                    // Before the refresh: an account switch during it must not clear the new selection.
                     clearDeletedSelection(playlist.id)
+                    browseController.refreshAfterMutation(NaviampPlaylistStatus.Deleted)
                     return
                 }
                 is NaviampPlaylistDetailCommand.SavePlaybackProfile -> {
@@ -251,9 +253,10 @@ class NaviampCorePlaylistTransactionController(
                     return
                 }
             }
-            publishStatus(NaviampPlaylistStatus.Connected)
+            if (isCurrent()) publishStatus(NaviampPlaylistStatus.Connected)
         }.onFailure { cause ->
-            publishStatus(cause.playlistStatus { NaviampPlaylistStatus.ActionFailed(it) })
+            // A late failure belongs to the account that started it.
+            if (isCurrent()) publishStatus(cause.playlistStatus { NaviampPlaylistStatus.ActionFailed(it) })
         }
     }
 

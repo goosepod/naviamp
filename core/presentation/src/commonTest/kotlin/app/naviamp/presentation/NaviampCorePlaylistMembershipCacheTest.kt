@@ -231,23 +231,24 @@ class NaviampCorePlaylistMembershipCacheTest {
         otherGate.complete(Unit)
         otherOpening.join()
     }
+}
 
-    private class MemoryResponseStore : ProviderResponseStore {
-        private class Entry(val providerId: String, val resourceType: String, val resourceId: String, val response: CachedProviderResponse)
-        private val entries = mutableMapOf<String, Entry>()
-        override fun cachedResponse(cacheKey: String) = entries[cacheKey]?.response
-        override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
-        override fun upsertResponse(
-            cacheKey: String, providerId: String, resourceType: String, resourceId: String,
-            payload: String, createdAtEpochMillis: Long, lastAccessedEpochMillis: Long,
-        ) {
-            entries[cacheKey] = Entry(providerId, resourceType, resourceId, CachedProviderResponse(payload, createdAtEpochMillis))
-        }
-        override fun deleteResponsesByProviderAndType(providerId: String, resourceType: String) {
-            entries.values.removeAll { it.providerId == providerId && it.resourceType == resourceType }
-        }
-        override fun deleteResponseByProviderTypeAndId(providerId: String, resourceType: String, resourceId: String) {
-            entries.values.removeAll { it.providerId == providerId && it.resourceType == resourceType && it.resourceId == resourceId }
-        }
+/** An in-memory response store standing in for the app database across a restart. */
+internal class MemoryResponseStore : ProviderResponseStore {
+    private class Entry(val providerId: String, val resourceType: String, val resourceId: String, val response: CachedProviderResponse)
+    private val entries = mutableMapOf<String, Entry>()
+    override fun cachedResponse(cacheKey: String) = entries[cacheKey]?.response
+    override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
+    override fun upsertResponse(
+        cacheKey: String, providerId: String, resourceType: String, resourceId: String,
+        payload: String, createdAtEpochMillis: Long, lastAccessedEpochMillis: Long,
+    ) {
+        entries[cacheKey] = Entry(providerId, resourceType, resourceId, CachedProviderResponse(payload, createdAtEpochMillis))
+    }
+    override fun deleteResponsesByProviderAndType(providerId: String, resourceType: String) {
+        entries.values.removeAll { it.providerId == providerId && it.resourceType == resourceType }
+    }
+    override fun deleteResponseByProviderTypeAndId(providerId: String, resourceType: String, resourceId: String) {
+        entries.values.removeAll { it.providerId == providerId && it.resourceType == resourceType && it.resourceId == resourceId }
     }
 }
