@@ -186,13 +186,19 @@ class NaviampCorePlaylistMembershipCoordinator(
                     val contents = provider.playlistTracks(row.playlist.id)
                     if (!isCurrent(request, key)) return@attempt
                     val id = TrackId(editor.trackId)
+                    // From here the write may land even if its response or the next read is lost, so
+                    // the saved songs are unknown until a current read confirms them. A failure
+                    // before this point changed nothing and keeps the saved songs.
                     if (row.selected) {
-                        if (contents.none { it.id == id }) provider.addTracksToPlaylist(row.playlist.id, listOf(id))
-                    } else provider.removeTrackFromPlaylist(row.playlist.id, id)
+                        if (contents.none { it.id == id }) {
+                            savedMemberships.forget(provider, row.playlist.id)
+                            provider.addTracksToPlaylist(row.playlist.id, listOf(id))
+                        }
+                    } else {
+                        savedMemberships.forget(provider, row.playlist.id)
+                        provider.removeTrackFromPlaylist(row.playlist.id, id)
+                    }
                 }
-                // The write may have landed even if its response or the next read is lost: the saved
-                // songs are unknown until a current read confirms them, whatever happens next.
-                savedMemberships.forget(provider, row.playlist.id)
                 if (!isCurrent(request, key)) return
                 val contents = attempt { provider.playlistTracks(row.playlist.id) }
                 if (!isCurrent(request, key)) return

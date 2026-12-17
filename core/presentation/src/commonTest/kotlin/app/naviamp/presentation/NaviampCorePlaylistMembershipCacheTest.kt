@@ -212,6 +212,35 @@ class NaviampCorePlaylistMembershipCacheTest {
     }
 
     @Test
+    fun aSaveThatTimesOutBeforeWritingKeepsTheLastKnownMembership() = runTest {
+        val store = MemoryResponseStore()
+        fun index() = PlaylistMembershipIndex(ProviderResponseCacheService(store) { 0L })
+        val provider = ChangeReportingProvider()
+        val shared = index()
+        val editor = Editor({ provider }, shared)
+        editor.coordinator.open(nowPlayingTrack("fresh"))
+        editor.coordinator.toggle("playlist-2")
+        // Both reads in the save time out, so nothing is written.
+        provider.failingContents += "playlist-2"
+        editor.coordinator.apply()
+        assertTrue(editor.state!!.rows.single { it.playlist.id == "playlist-2" }.failed)
+        assertFalse(provider.base.playlistContents.getValue("playlist-2").any { it.id == TrackId("fresh") })
+        editor.coordinator.dismiss()
+
+        provider.listFailure = IllegalStateException("timeout")
+        for (reopened in listOf(Editor({ provider }, shared), Editor({ provider }, index()))) { // And after a restart.
+            // The last known membership stays, for this song and for one the playlist holds.
+            reopened.coordinator.open(nowPlayingTrack("fresh"))
+            val row = reopened.state!!.rows.single { it.playlist.id == "playlist-2" }
+            assertFalse(row.failed)
+            assertFalse(row.selected)
+            reopened.coordinator.dismiss()
+            reopened.coordinator.open(nowPlayingTrack("past"))
+            assertTrue(reopened.selected("playlist-2"))
+        }
+    }
+
+    @Test
     fun aPlaylistNeverReadIsUnknownRatherThanUnchecked() = runTest {
         val provider = ChangeReportingProvider()
         provider.failingContents += "playlist-2"
