@@ -1,5 +1,20 @@
 # Direct GPU visualizer presentation, iteration 1
 
+## Cadence key
+
+The shared production cadence is **45 FPS** (`LocalNaviampVisualizerFps` in
+`NaviampGpuVisualizer.kt`). Probes can override it, so each result below is read by the cadence it
+requested, not by the current default:
+
+| Results | Requested cadence |
+|---|---|
+| November 9 sections | 45 FPS shared default |
+| October 8 follow-up experiments, physical-device resumption, backend and pacing comparison, attachment crossover | 45 FPS shared default (candidate, later adopted) |
+| Mac measurements, Pixel 10a measurements, real-player integration, Android ordinary-playback baseline, October 8 visible consumers | 60 FPS, the October 7 checkpoint's default; rows labelled 45 FPS used the probe override |
+
+The owner-accepted Mac checkpoint was a 60 FPS result. It does not describe the 45 FPS behaviour
+that ships.
+
 ## November 9 composition-test synchronization
 
 The refreshed full UI suite initially reports 743 tests with one failure in
