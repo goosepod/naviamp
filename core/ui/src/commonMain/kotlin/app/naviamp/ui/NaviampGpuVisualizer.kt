@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.roundToIntRect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -160,11 +161,17 @@ internal fun NaviampPresentedVisualizerSurface(
     val observer by rememberUpdatedState(LocalNaviampVisualizerSubmissionObserver.current)
     val fps = LocalNaviampVisualizerFps.current.coerceIn(1, 60)
     DisposableEffect(region) { onDispose { region?.close() } }
+    // The live window flow is authoritative: Compose's visibility flags can lag a hide, and a
+    // recomposition or layout pass must not show the native region again while it is hidden.
+    fun shown() = visibility.value && permitted && !clip.isEmpty
     SideEffect {
         region?.place(bounds, clip, 0f)
-        region?.setVisible(permitted && !clip.isEmpty)
+        region?.setVisible(shown())
     }
-    LaunchedEffect(region, permitted, active, bounds.size, clip.isEmpty, fps, visibility) {
+    // A paused surface draws one frame and stops; a scroll that reveals more of it at the same
+    // size must draw once more, or the newly exposed pixels stay blank until playback resumes.
+    val pausedCrop = if (active || bounds.isEmpty) null else clip.translate(-bounds.left, -bounds.top).roundToIntRect()
+    LaunchedEffect(region, permitted, active, bounds.size, clip.isEmpty, pausedCrop, fps, visibility) {
         // Compose's UI dispatcher can defer a timer continuation until a later window
         // frame. Native presentation uses its own deadlines and must not inherit that
         // parent-window batching; native geometry and submission still run on Main.
@@ -204,7 +211,7 @@ internal fun NaviampPresentedVisualizerSurface(
         bounds = Rect(it.positionInWindow(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
         clip = it.boundsInWindow()
         region.place(bounds, clip, 0f)
-        region.setVisible(permitted && !clip.isEmpty)
+        region.setVisible(shown())
     }) {
         if (presenter != null) NaviampGpuVisualizerContent(presenter, region)
         if (!permitted && visible) PlatformLiveVisualizerSurface(coverArtUrl, bandsProvider, visualizer,
