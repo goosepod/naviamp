@@ -107,6 +107,16 @@ class NamedMediaRequestTest {
         assertEquals(Triple(NamedMediaKind.Any, "Kind of Blue", false), genre.last().shape())
     }
 
+    @Test fun aSpokenTypeKeepsTheAssistantsArtist() {
+        val attempts = attempts("song Home", NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = "Justice"))
+        // Every interpretation that could match a song stays limited to Justice.
+        assertEquals(listOf("Justice", "Justice", "Justice"), attempts.map { it.artist })
+        assertEquals(listOf(NamedMediaKind.Track, NamedMediaKind.Any, NamedMediaKind.Track), attempts.map { it.kind })
+        assertEquals("Home", attempts.first().name)
+        // Without an artist hint the typed request is unchanged.
+        assertEquals(listOf(null, null, null), attempts("song Home").map { it.artist })
+    }
+
     @Test fun tiesNeverSelectAnUnrelatedItem() {
         assertEquals(NamedMediaMatchStatus.Matched,
             namedMediaMatch("Chemical Brothers", listOf("The Chemical Brothers", "Chemical Brothers Live")) { it }.status)

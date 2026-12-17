@@ -87,7 +87,11 @@ sealed interface NaviampNamedMediaSelection {
 enum class NaviampNamedMediaStart { Started, Failed, RemoteUnavailable, Superseded }
 
 fun interface NaviampNamedMediaPlayback {
-    suspend fun play(selection: NaviampNamedMediaSelection): NaviampNamedMediaStart
+    /**
+     * Starts [selection]. A start that suspends before changing the queue, such as radio looking up
+     * its seed, checks [stillWanted] first: false means a newer request or a source change took over.
+     */
+    suspend fun play(selection: NaviampNamedMediaSelection, stillWanted: () -> Boolean): NaviampNamedMediaStart
 }
 
 /**
@@ -162,7 +166,7 @@ class NaviampCoreNamedMediaController(
         if (!isCurrent(provider)) return reported(result(NaviampNamedMediaStatus.SourceChanged, request), serial)
         if (selection.tracks()?.isEmpty() == true) return reported(result(NaviampNamedMediaStatus.Empty, request), serial)
         val start = try {
-            playback.play(selection)
+            playback.play(selection) { serial == latestRequest && isCurrent(provider) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

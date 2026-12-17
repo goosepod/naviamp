@@ -341,7 +341,11 @@ class NaviampCoreMediaTransactions(
         return seed?.let { it to loadedTracks }
     }
 
-    suspend fun startArtistRadio(artist: Artist): Boolean {
+    /**
+     * [stillWanted] is checked after the seed lookup, which can be slow: a request that was
+     * overtaken meanwhile leaves the queue alone and returns false.
+     */
+    suspend fun startArtistRadio(artist: Artist, stillWanted: () -> Boolean = { true }): Boolean {
         val cachedPopularTracks = registry.artistPopularTracks.takeIf {
             registry.artistDetails?.artist?.id == artist.id
         }.orEmpty()
@@ -354,10 +358,11 @@ class NaviampCoreMediaTransactions(
                 val album = albums.randomOrNull() ?: return@runCatching emptyList()
                 provider.album(album.id).tracks
             }.getOrElse {
-                publish(NaviampStatusMessage.RadioFailed)
+                if (stillWanted()) publish(NaviampStatusMessage.RadioFailed)
                 return false
             }
         }
+        if (!stillWanted()) return false
         val seed = selectRadioSeed(popularTracks)
         if (seed == null) {
             publish(NaviampStatusMessage.NoTracksToPlay(artist.name))
@@ -382,17 +387,21 @@ class NaviampCoreMediaTransactions(
         )
     }
 
-    /** Returns whether a genre station was started, for callers that report the outcome. */
-    suspend fun startGenreRadio(genre: String): Boolean {
+    /**
+     * Returns whether a genre station was started, for callers that report the outcome.
+     * [stillWanted] is checked after the seed lookup, as for [startArtistRadio].
+     */
+    suspend fun startGenreRadio(genre: String, stillWanted: () -> Boolean = { true }): Boolean {
         val provider = radioProviderOrPublish() ?: return false
         val seed = runCatching {
             val album = provider.albumsByGenre(genre, limit = 10).randomOrNull()
                 ?: return@runCatching null
             selectRadioSeed(provider.album(album.id).tracks)
         }.getOrElse {
-            publish(NaviampStatusMessage.RadioFailed)
+            if (stillWanted()) publish(NaviampStatusMessage.RadioFailed)
             return false
         }
+        if (!stillWanted()) return false
         if (seed == null) {
             publish(NaviampStatusMessage.NoTracksAvailable)
             return false

@@ -13,6 +13,7 @@ import app.naviamp.domain.ProviderId
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.playback.NamedMediaHints
 import app.naviamp.domain.playback.NamedMediaKind
 import app.naviamp.domain.playback.NamedMediaRequest
 import app.naviamp.domain.playback.VoicePlayRequest
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -44,15 +46,51 @@ class NaviampCoreNamedMediaControllerTest {
         var resumed = 0
         var current = true
         var awaitSource: CompletableDeferred<MediaProvider?>? = null
+        var playGate: CompletableDeferred<Unit>? = null
+        val wanted = mutableListOf<() -> Boolean>()
         val controller = NaviampCoreNamedMediaController(
             awaitProvider = { provider ?: awaitSource?.await() },
             isCurrent = { current },
-            playback = NaviampNamedMediaPlayback { played += it; start },
+            playback = NaviampNamedMediaPlayback { selection, stillWanted ->
+                played += selection
+                wanted += stillWanted
+                playGate?.await()
+                start
+            },
             resume = { resumed++; resumes },
             publishFailure = { failures += it },
         )
 
         suspend fun say(query: String) = controller.play(VoicePlayRequest(query))
+    }
+
+    @Test fun playbackLearnsWhenANewerRequestOvertakesIt() = runTest {
+        val harness = Harness(VoiceCatalog(supportsArtistRadio = true))
+        val firstGate = CompletableDeferred<Unit>()
+        harness.playGate = firstGate
+        val first = async { harness.say("play CamelPhat radio") }
+        runCurrent()
+        // Starting radio looks up its seed: the request must still be the newest when it plays.
+        assertTrue(harness.wanted.single()())
+        harness.playGate = null
+        assertEquals(NaviampNamedMediaStatus.Started, harness.say("play the song Cola").status)
+        assertFalse(harness.wanted.first()())
+        assertTrue(harness.wanted.last()())
+        harness.current = false
+        assertFalse(harness.wanted.last()(), "A source change also ends the request")
+        harness.current = true
+        firstGate.complete(Unit)
+        assertEquals(NaviampNamedMediaStatus.Superseded, first.await().status)
+    }
+
+    @Test fun aSpokenSongTypeStillHonoursTheAssistantsArtist() = runTest {
+        val harness = Harness(VoiceCatalog())
+        fun song(artist: String) = VoicePlayRequest("song Home", NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = artist))
+        assertEquals(NaviampNamedMediaStatus.Started, harness.controller.play(song("Justice")).status)
+        assertEquals(TrackId("home-justice"), (harness.played.single() as NaviampNamedMediaSelection.SingleTrack).track.id)
+        // Only other artists have a song called Home: nothing plays.
+        assertEquals(NaviampNamedMediaStatus.NoMatch, harness.controller.play(song("Queens of the Stone Age")).status)
+        assertEquals(1, harness.played.size)
     }
 
     @Test fun everyNamedKindStartsItsOwnSharedAction() = runTest {
@@ -202,7 +240,7 @@ class NaviampCoreNamedMediaControllerTest {
         val throwing = NaviampCoreNamedMediaController(
             awaitProvider = { VoiceCatalog() },
             isCurrent = { true },
-            playback = NaviampNamedMediaPlayback { error("engine") },
+            playback = NaviampNamedMediaPlayback { _, _ -> error("engine") },
         )
         assertEquals(NaviampNamedMediaStatus.Failed,
             throwing.play(NamedMediaRequest(NamedMediaKind.Album, "Dark Matter")).status)
