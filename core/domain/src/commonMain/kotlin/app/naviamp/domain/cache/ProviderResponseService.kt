@@ -100,6 +100,9 @@ class ProviderResponseService(
     /** A saved copy of playlist memberships, kept in this response cache. */
     fun playlistMembershipIndex(): PlaylistMembershipIndex = PlaylistMembershipIndex(cacheRepository, json)
 
+    /** The last playlist list each connection loaded, kept in this response cache. */
+    fun savedPlaylistList(): SavedPlaylistList = SavedPlaylistList(cacheRepository, json)
+
     fun invalidatePlaylists(provider: MediaProvider) {
         cacheRepository.invalidateProviderResponses(provider, PlaylistsResourceType)
     }

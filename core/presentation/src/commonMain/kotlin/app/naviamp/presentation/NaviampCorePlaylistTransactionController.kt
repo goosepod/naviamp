@@ -224,6 +224,7 @@ class NaviampCorePlaylistTransactionController(
                     if (!playlist.canEdit) throw UnsupportedOperationException()
                     val name = requireName(command.name)
                     provider.renamePlaylist(playlist.id, name)
+                    browseController.publishRenamed(playlist.id, name)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Renamed)
                     updateSelectedPlaylistName(playlist.id, name)
                     return
@@ -231,6 +232,7 @@ class NaviampCorePlaylistTransactionController(
                 NaviampPlaylistDetailCommand.Delete -> {
                     if (!playlist.canManage) throw UnsupportedOperationException()
                     provider.deletePlaylist(playlist.id)
+                    browseController.publishDeleted(playlist.id)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Deleted)
                     clearDeletedSelection(playlist.id)
                     return

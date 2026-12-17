@@ -5,6 +5,7 @@ import app.naviamp.ui.NaviampPlaylistStatus
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedRepository
+import app.naviamp.domain.cache.SavedPlaylistList
 import app.naviamp.domain.navibeat.navibeatMixOrNull
 import app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption
 import app.naviamp.ui.NaviampAlbumDetailScreenUi
@@ -17,6 +18,8 @@ import app.naviamp.ui.SharedPlaylistSortMode
 import app.naviamp.ui.toSharedMediaItemUi
 import app.naviamp.ui.toSharedTrackRowUi
 import app.naviamp.ui.toPlaylistChoiceUi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 data class NaviampCorePlaylistBrowseSupplement(
     val recentPlaylistIds: List<String> = emptyList(),
@@ -60,6 +63,8 @@ class NaviampCorePlaylistBrowseController(
     private val playbackProfiles: NaviampCorePlaybackProfileController =
         NaviampCorePlaybackProfileController(stateStore),
     private val offlinePlaylists: NaviampCoreOfflinePlaylistSource = NaviampCoreOfflinePlaylistSource(),
+    /** The last loaded list, shown at once while the server list refreshes. */
+    private val savedPlaylists: SavedPlaylistList = SavedPlaylistList(),
 ) : NaviampCoreCommandController {
     // Mutations capture this separately from ordinary list/detail refresh generations.
     internal var sourceGeneration = 0L
@@ -139,42 +144,103 @@ class NaviampCorePlaylistBrowseController(
             }
             return
         }
+        // The saved list is shown at once; the server list only refreshes it.
+        val showingSaved = playlistsById.isEmpty() && savedPlaylists.saved(provider)?.let { saved ->
+            playlistsById = saved.associateBy(Playlist::id)
+            mediaRegistry.updatePlaylists(saved)
+            publishList(provider, supplement, status = null, refreshing = true)
+            true
+        } == true
+        coroutineScope {
+            // Library names are optional and must not hold up the playlist list.
+            launch { loadLibraries(provider) }
+            runCatching { provider.playlists(playlistLimit) }
+                .onSuccess { playlists ->
+                    if (generation != listGeneration || !providerSource.isCurrent(provider)) return@onSuccess
+                    playlistsById = playlists.associateBy(Playlist::id)
+                    offlinePlaylistIds = emptySet()
+                    mediaRegistry.updatePlaylists(playlists)
+                    savedPlaylists.store(provider, playlists)
+                    currentSourceId()?.let { sourceId -> runCatching { offlinePlaylists.refreshDetails(sourceId, playlists) } }
+                    publishList(provider, supplement, status = finalStatus, refreshing = false)
+                }
+                .onFailure { cause ->
+                    if (cause is kotlinx.coroutines.CancellationException) throw cause
+                    if (generation != listGeneration || !providerSource.isCurrent(provider)) return@onFailure
+                    // A failed refresh leaves the saved list in place.
+                    if (showingSaved) stateStore.updateShell { shell ->
+                        shell.copy(playlists = shell.playlists.copy(refreshing = false, status = finalStatus))
+                    } else if (!publishOfflineList(generation, provider, supplement)) {
+                        publishListFailure(NaviampPlaylistStatus.ListLoadFailed(cause.message))
+                    }
+                }
+        }
+    }
+
+    /** Publishes [playlistsById] as the Playlists page and the playlist picker choices. */
+    private fun publishList(
+        provider: app.naviamp.domain.provider.MediaProvider,
+        supplement: NaviampCorePlaylistBrowseSupplement,
+        status: NaviampLabel?,
+        refreshing: Boolean,
+    ) {
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
-        loadLibraries(provider)
-        runCatching { provider.playlists(playlistLimit) }
-            .onSuccess { playlists ->
-                if (generation != listGeneration || !providerSource.isCurrent(provider)) return@onSuccess
-                playlistsById = playlists.associateBy(Playlist::id)
-                offlinePlaylistIds = emptySet()
-                mediaRegistry.updatePlaylists(playlists)
-                currentSourceId()?.let { sourceId -> runCatching { offlinePlaylists.refreshDetails(sourceId, playlists) } }
-                val visiblePlaylists = playlists.filter { it.navibeatMixOrNull() == null }
-                stateStore.updateShell { shell ->
-                    shell.copy(
-                        playlists = shell.playlists.copy(
-                            playlists = visiblePlaylists.map { playlist ->
-                                playlist.toSharedMediaItemUi(
-                                    coverArtUrl = coverArtUrl,
-                                    keepDownloadedActive = playlist.id in supplement.keepDownloadedPlaylistIds,
-                                )
-                            },
-                            recentPlaylistIds = supplement.recentPlaylistIds,
-                            status = finalStatus,
-                            refreshing = false,
-                        ),
-                        playlistChoices = visiblePlaylists
-                            .filterNot(Playlist::isSmart)
-                            .filter(Playlist::canEdit)
-                            .map(Playlist::toPlaylistChoiceUi),
-                    )
-                }
-            }
-            .onFailure { cause ->
-                if (generation == listGeneration && providerSource.isCurrent(provider) &&
-                    !publishOfflineList(generation, provider, supplement)) {
-                    publishListFailure(NaviampPlaylistStatus.ListLoadFailed(cause.message))
-                }
-            }
+        val visiblePlaylists = playlistsById.values.filter { it.navibeatMixOrNull() == null }
+        stateStore.updateShell { shell ->
+            shell.copy(
+                playlists = shell.playlists.copy(
+                    playlists = visiblePlaylists.map { playlist ->
+                        playlist.toSharedMediaItemUi(
+                            coverArtUrl = coverArtUrl,
+                            keepDownloadedActive = playlist.id in supplement.keepDownloadedPlaylistIds,
+                        )
+                    },
+                    recentPlaylistIds = supplement.recentPlaylistIds,
+                    status = status,
+                    refreshing = refreshing,
+                ),
+                playlistChoices = visiblePlaylists
+                    .filterNot(Playlist::isSmart)
+                    .filter(Playlist::canEdit)
+                    .map(Playlist::toPlaylistChoiceUi),
+            )
+        }
+    }
+
+    /** Saves the list as Naviamp changed it, so the next start shows the change before a refresh. */
+    private fun saveLocalChange() {
+        providerSource.current()?.let { savedPlaylists.store(it, playlistsById.values.toList()) }
+    }
+
+    /** Shows a rename at once; the refresh that follows confirms it. */
+    internal fun publishRenamed(playlistId: String, name: String) {
+        val playlist = playlistsById[playlistId] ?: return
+        ++listGeneration // An older list response cannot restore the old name.
+        playlistsById = playlistsById + (playlistId to playlist.copy(name = name))
+        mediaRegistry.updatePlaylists(playlistsById.values.toList())
+        saveLocalChange()
+        stateStore.updateShell { shell ->
+            shell.copy(
+                playlists = shell.playlists.copy(
+                    playlists = shell.playlists.playlists.map { if (it.id == playlistId) it.copy(title = name) else it },
+                ),
+                playlistChoices = shell.playlistChoices.map { if (it.id == playlistId) it.copy(name = name) else it },
+            )
+        }
+    }
+
+    /** Removes a deleted playlist at once; the refresh that follows confirms it. */
+    internal fun publishDeleted(playlistId: String) {
+        ++listGeneration // An older list response cannot restore the deleted playlist.
+        playlistsById = playlistsById - playlistId
+        mediaRegistry.updatePlaylists(playlistsById.values.toList())
+        saveLocalChange()
+        stateStore.updateShell { shell ->
+            shell.copy(
+                playlists = shell.playlists.copy(playlists = shell.playlists.playlists.filterNot { it.id == playlistId }),
+                playlistChoices = shell.playlistChoices.filterNot { it.id == playlistId },
+            )
+        }
     }
 
     internal fun isPresentedOffline(playlistId: String): Boolean = playlistId in offlinePlaylistIds
@@ -337,6 +403,7 @@ class NaviampCorePlaylistBrowseController(
         ++listGeneration
         playlistsById = playlistsById + (created.id to corrected)
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
+        saveLocalChange()
         val mapped = corrected.toSharedMediaItemUi(coverArtUrl = { id -> id?.let(provider::coverArtUrl) })
         stateStore.updateShell { shell ->
             shell.copy(
@@ -353,6 +420,7 @@ class NaviampCorePlaylistBrowseController(
         ++listGeneration // A refresh begun before creation must not remove the new playlist.
         playlistsById = playlistsById + (playlist.id to playlist)
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
+        saveLocalChange()
         val mapped = playlist.toSharedMediaItemUi(coverArtUrl = { id -> id?.let(provider::coverArtUrl) })
         stateStore.updateShell { shell ->
             shell.copy(
@@ -376,6 +444,7 @@ class NaviampCorePlaylistBrowseController(
         ++listGeneration // An older list response cannot restore pre-mutation counts.
         playlistsById = playlistsById + (playlistId to updated)
         mediaRegistry.updatePlaylists(playlistsById.values.toList())
+        saveLocalChange()
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
         val mapped = updated.toSharedMediaItemUi(
             coverArtUrl = coverArtUrl,

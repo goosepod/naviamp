@@ -477,6 +477,8 @@ class NaviampCore private constructor(
                 services.content.playlistSupplement,
                 mediaRegistry = mediaRegistry,
                 playbackProfiles = playbackProfiles,
+                savedPlaylists = services.content.providerResponses?.savedPlaylistList()
+                    ?: app.naviamp.domain.cache.SavedPlaylistList(),
                 offlinePlaylists = NaviampCoreOfflinePlaylistSource(services.downloads.offlinePlaylists) { sourceId ->
                     services.downloads.storage.availableDownloads(sourceId)
                         ?.filter { it.sizeBytes > 0L }?.mapTo(mutableSetOf()) { it.track.id.value }

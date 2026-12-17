@@ -380,9 +380,107 @@ class NaviampCorePlaylistBrowseControllerTest {
         assertEquals("playlist-a", store.state.value.shell.playlistDetail.detail?.playlist?.id)
     }
 
+    @Test
+    fun savedListIsShownAtStartAndAFailedRefreshKeepsIt() = runTest {
+        val store = SavedListStore()
+        val saved = { app.naviamp.domain.cache.SavedPlaylistList(app.naviamp.domain.cache.ProviderResponseCacheService(store) { 0L }) }
+        controller(PlaylistBrowseTestProvider(), savedPlaylists = saved()).second
+            .execute(NaviampCoreCommand.Playlists.Refresh)
+
+        // After a restart the saved list and picker are shown before the server answers.
+        val gate = CompletableDeferred<Unit>()
+        var fail = false
+        val slow = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun playlists(limit: Int): List<Playlist> {
+                gate.await()
+                if (fail) error("timeout")
+                return listOf(Playlist("playlist-c", "Playlist C", 3))
+            }
+        }
+        val (shellStore, restarted) = controller(slow, savedPlaylists = saved())
+        val refresh = launch { restarted.refreshAfterConnection() }
+        runCurrent()
+        assertEquals(listOf("playlist-a", "playlist-b"), shellStore.state.value.shell.playlists.playlists.map { it.id })
+        assertEquals(listOf("playlist-a"), shellStore.state.value.shell.playlistChoices.map { it.id })
+        assertTrue(shellStore.state.value.shell.playlists.refreshing)
+
+        // A successful refresh replaces it, including removals.
+        gate.complete(Unit)
+        refresh.join()
+        assertEquals(listOf("playlist-c"), shellStore.state.value.shell.playlists.playlists.map { it.id })
+        assertEquals(listOf("playlist-c"), shellStore.state.value.shell.playlistChoices.map { it.id })
+
+        fail = true
+        val (failedStore, failed) = controller(slow, savedPlaylists = saved())
+        failed.refreshAfterConnection()
+        assertEquals(listOf("playlist-c"), failedStore.state.value.shell.playlistChoices.map { it.id })
+        assertFalse(failedStore.state.value.shell.playlists.refreshing)
+        assertNull(failedStore.state.value.shell.playlists.status)
+    }
+
+    @Test
+    fun savedListIsPerAccountAndFollowsChangesMadeInNaviamp() = runTest {
+        val saved = app.naviamp.domain.cache.SavedPlaylistList()
+        val (_, first) = controller(PlaylistBrowseTestProvider(), savedPlaylists = saved)
+        first.execute(NaviampCoreCommand.Playlists.Refresh)
+        first.publishRenamed("playlist-a", "Renamed")
+        first.publishCreated(Playlist("playlist-new", "New", 1))
+        first.publishDeleted("playlist-b")
+
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun playlists(limit: Int): List<Playlist> { gate.await(); return emptyList() }
+        }
+        val (store, restarted) = controller(slow, savedPlaylists = saved)
+        val refresh = launch { restarted.refreshAfterConnection() }
+        runCurrent()
+        assertEquals(listOf("Renamed", "New"), store.state.value.shell.playlistChoices.map { it.name })
+        gate.complete(Unit)
+        refresh.join()
+
+        val otherAccount = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override val cacheNamespace = "other-account"
+            override suspend fun playlists(limit: Int): List<Playlist> { awaitCancellationForever(); return emptyList() }
+        }
+        val (otherStore, other) = controller(otherAccount, savedPlaylists = saved)
+        val otherRefresh = launch { other.refreshAfterConnection() }
+        runCurrent()
+        assertTrue(otherStore.state.value.shell.playlistChoices.isEmpty())
+        otherRefresh.cancel()
+    }
+
+    @Test
+    fun aSlowLibraryLookupDoesNotHoldUpThePlaylistList() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun libraries(): List<app.naviamp.domain.provider.MediaLibrary> { gate.await(); return emptyList() }
+        }
+        val (store, controller) = controller(provider)
+        val refresh = launch { controller.execute(NaviampCoreCommand.Playlists.Refresh) }
+        runCurrent()
+        assertEquals(listOf("playlist-a"), store.state.value.shell.playlistChoices.map { it.id })
+        gate.complete(Unit)
+        refresh.join()
+    }
+
+    private suspend fun awaitCancellationForever(): Nothing = kotlinx.coroutines.awaitCancellation()
+
+    private class SavedListStore : app.naviamp.domain.cache.ProviderResponseStore {
+        private val entries = mutableMapOf<String, app.naviamp.domain.cache.CachedProviderResponse>()
+        override fun cachedResponse(cacheKey: String) = entries[cacheKey]
+        override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
+        override fun upsertResponse(
+            cacheKey: String, providerId: String, resourceType: String, resourceId: String,
+            payload: String, createdAtEpochMillis: Long, lastAccessedEpochMillis: Long,
+        ) { entries[cacheKey] = app.naviamp.domain.cache.CachedProviderResponse(payload, createdAtEpochMillis) }
+        override fun deleteResponsesByProviderAndType(providerId: String, resourceType: String) = Unit
+        override fun deleteResponseByProviderTypeAndId(providerId: String, resourceType: String, resourceId: String) = Unit
+    }
+
     private fun controller(
         provider: MediaProvider?,
         mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
+        savedPlaylists: app.naviamp.domain.cache.SavedPlaylistList = app.naviamp.domain.cache.SavedPlaylistList(),
     ): Pair<NaviampCoreStateStore, NaviampCorePlaylistBrowseController> {
         val store = NaviampCoreStateStore()
         val navigation = NaviampCoreNavigationController(
@@ -393,6 +491,7 @@ class NaviampCorePlaylistBrowseControllerTest {
         return store to NaviampCorePlaylistBrowseController(
             stateStore = store,
             mediaRegistry = mediaRegistry,
+            savedPlaylists = savedPlaylists,
             providerSource = NaviampCoreMediaProviderSource { provider },
             navigationController = navigation,
             supplementSource = NaviampCorePlaylistBrowseSupplementSource {
