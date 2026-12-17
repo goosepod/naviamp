@@ -197,7 +197,11 @@ class NaviampCorePlaybackEngineAdapter(
     private val externalStreamUrls = mutableMapOf<TrackId, String>()
     private var stopAfterCurrent = false
     private var authenticatedStreams: NaviampPlaybackStreamRelay? = null
-    /** Streams being saved as cached copies while they play, by track (#830). */
+    /**
+     * Streams being saved as cached copies while they play, by track (#830). A finished outcome is
+     * kept for the current playback selection, so a waiter that arrives after a fast copy completes
+     * still learns it was saved; a new selection or stop replaces it.
+     */
     private val streamCaptures =
         kotlinx.coroutines.flow.MutableStateFlow<Map<TrackId, kotlinx.coroutines.Deferred<Boolean>>>(emptyMap())
     private val liveTranscodes = app.naviamp.domain.playback.PlaybackLiveTranscodeMemory()
@@ -306,6 +310,7 @@ class NaviampCorePlaybackEngineAdapter(
         generation += 1
         // The invalidated engine callback can no longer end the start, so end it here.
         startingTrackId.value = null
+        replaceStreamCaptureOutcomes(keep = null)
         resolutionJob?.cancel()
         resolutionJob = null
         unstreamableRecoveryJob?.cancel()
@@ -491,6 +496,7 @@ class NaviampCorePlaybackEngineAdapter(
         }
         resumePositionSeconds = startPositionSeconds
         val requestGeneration = ++generation
+        replaceStreamCaptureOutcomes(keep = track.id)
         startingTrackId.value = track.id
         val preparedNextInvalidation = preparedNextBarrier.currentInvalidation()
         resolutionJob?.cancel()
@@ -914,9 +920,16 @@ class NaviampCorePlaybackEngineAdapter(
                 collector.abandon()
             }
         }
+        // Registered before the relay hands the stream to the engine (a spool) or before its first
+        // byte (a capture), so before playback can report that the start has ended. The outcome stays
+        // until the selection changes, even once it completes.
         streamCaptures.update { it + (track.id to saved) }
-        saved.invokeOnCompletion { streamCaptures.update { captures -> if (captures[track.id] === saved) captures - track.id else captures } }
         return collector
+    }
+
+    /** Drops finished capture outcomes of every track but [keep]; captures still saving stay. */
+    private fun replaceStreamCaptureOutcomes(keep: TrackId?) {
+        streamCaptures.update { captures -> captures.filter { (id, saved) -> saved.isActive || id == keep } }
     }
 
     private fun cancelAudioPrefetch(): Job? {

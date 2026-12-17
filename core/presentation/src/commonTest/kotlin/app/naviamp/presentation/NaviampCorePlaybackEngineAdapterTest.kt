@@ -717,9 +717,17 @@ class NaviampCorePlaybackEngineAdapterTest {
                     if (caching) {
                         assertTrue(url.startsWith("http://127.0.0.1:"), "A saved transcode is read through the relay")
                         assertTrue(fixture.streamRequests.isEmpty())
+                        // The copy completes at network speed, without the player having read a byte,
+                        // and here before playback even reports Playing: its outcome must outlive that.
+                        kotlinx.coroutines.withTimeout(5_000) { while (saved == null) kotlinx.coroutines.delay(5) }
+                        kotlinx.coroutines.delay(50)
                         engine.emitState(PlaybackState.Playing)
-                        // The copy completes at network speed, without the player having read a byte.
                         assertTrue(kotlinx.coroutines.withTimeout(5_000) { adapter.awaitStreamedAudioCached(flac.id) })
+                        // A later look-up, such as the waveform's second try, sees the same outcome.
+                        assertTrue(adapter.awaitStreamedAudioCached(flac.id))
+                        // A new selection replaces it: a track that is no longer chosen has no outcome.
+                        adapter.stop()
+                        assertFalse(adapter.awaitStreamedAudioCached(flac.id))
                         assertContentEquals(audio, saved)
                         assertEquals(StreamQuality.Transcoded(AudioCodec.Mp3, 320), savedQuality)
                         assertEquals(null, expectedLength)
