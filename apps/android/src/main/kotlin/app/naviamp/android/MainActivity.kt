@@ -88,6 +88,7 @@ class MainActivity : FragmentActivity() {
                             applicationSurface = naviampApplicationSurface(),
                             screenAwakeEffect = remember(window) { AndroidScreenAwakeEffect(window) },
                             applicationUpdateChecker = runtime.applicationUpdateChecker,
+                            installHost = remember { AndroidNaviampInstallHost(applicationContext) },
                             qrScanner = remember { AndroidNaviampQrScanner(this@MainActivity) },
                         )
                         if (runtime.core.castAvailable) {

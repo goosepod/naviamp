@@ -46,6 +46,7 @@ fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: 
             environment = mapOf(
                 "WAYLAND_DISPLAY" to System.getenv("WAYLAND_DISPLAY"),
                 "XDG_SESSION_TYPE" to System.getenv("XDG_SESSION_TYPE"),
+                "XDG_CURRENT_DESKTOP" to System.getenv("XDG_CURRENT_DESKTOP"),
             ),
             forceSkia = forceSkia,
             macLayerAvailable = probeNative && os.contains("Mac") && NativeMetalVisualizerHost.libraryAvailable(),
@@ -58,7 +59,10 @@ fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: 
             NaviampDesktopRasterBackend.Skia -> DesktopSkiaRasterPresenter(window)
             NaviampDesktopRasterBackend.WindowsOverlay -> WindowsRasterPresenter(window)
             NaviampDesktopRasterBackend.LinuxX11Overlay -> LinuxRasterPresenter(window)
-            NaviampDesktopRasterBackend.LinuxManagedX11Overlay -> LinuxRasterPresenter(window, managed = true)
+            NaviampDesktopRasterBackend.LinuxManagedX11Overlay ->
+                LinuxRasterPresenter(window, LinuxRasterAttachment.Transient)
+            NaviampDesktopRasterBackend.LinuxGroupedX11Overlay ->
+                LinuxRasterPresenter(window, LinuxRasterAttachment.GroupHub)
             NaviampDesktopRasterBackend.SharedFallback -> null
         }
     }
@@ -223,6 +227,11 @@ private class DesktopSkiaRasterRegion(
         return motion.valueAt((System.nanoTime() - current.startedAtNanos) / 1_000_000L)
     }
 
+    override fun hide() {
+        scene = null
+        overlay.isVisible = false
+    }
+
     override fun close() {
         scene = null
         overlay.dispose()
@@ -313,6 +322,9 @@ private class MacRasterPresenter(private val window: Window) : NaviampRasterPres
             val motion = presentedLayers.getOrNull(layerIndex)?.translation ?: return 0f
             return motion.valueAt((System.nanoTime() - startedAtNanos) / 1_000_000L)
         }
+
+        // Releasing the CALayer is the only way to take its pixels off screen.
+        override fun hide() = close()
 
         override fun close() {
             if (handle != 0L) DesktopRasterNative.close(handle)

@@ -7,6 +7,7 @@ import app.naviamp.domain.app.PlatformCapabilityStatus
 import app.naviamp.domain.playback.EqualizerPlaybackEngine
 import app.naviamp.domain.playback.EqualizerSettings
 import app.naviamp.domain.playback.PlaybackEngine
+import app.naviamp.domain.playback.OutputReconnectResumePlaybackEngine
 import app.naviamp.domain.playback.StereoDownmixPlaybackEngine
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.playback.PlaybackRequest
@@ -96,6 +97,20 @@ class NaviampShellCapabilityMapperTest {
 
         assertFalse(playback.softwareVolumeControlAvailable)
         assertFalse(playback.stereoDownmixAvailable)
+    }
+
+    @Test
+    fun resumeOnOutputReconnectRequiresAnEngineThatObservesOutputs() {
+        val presentation = NaviampCapabilityPresentation(PlatformCapabilities())
+        assertFalse(presentation.toShellCapabilitiesUi(TestPlaybackEngine, false).resumeOnOutputReconnect)
+        val engine = object : PlaybackEngine by TestPlaybackEngine, OutputReconnectResumePlaybackEngine {
+            override fun setResumeOnOutputReconnect(enabled: Boolean) = Unit
+        }
+        val capabilities = presentation.toShellCapabilitiesUi(engine, false)
+        assertTrue(capabilities.resumeOnOutputReconnect)
+        assertTrue(NaviampCoreInitialState().withShellCapabilities(capabilities)
+            .product.shell.playback.resumeOnOutputReconnectAvailable)
+        assertFalse(NaviampCoreInitialState().product.shell.playback.resumeOnOutputReconnectAvailable)
     }
 
     @Test

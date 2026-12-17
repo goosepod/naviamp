@@ -10,6 +10,7 @@ import app.naviamp.domain.playback.PlaybackRequest
 import app.naviamp.domain.playback.PlaybackState
 import app.naviamp.domain.playback.PlaybackStreamMetadata
 import app.naviamp.domain.playback.ReplayGainMode
+import app.naviamp.domain.playback.OutputReconnectResumePlaybackEngine
 import app.naviamp.domain.playback.StereoDownmixPlaybackEngine
 import app.naviamp.domain.playback.targetOutputSampleRate
 import kotlinx.coroutines.CoroutineScope
@@ -269,6 +270,7 @@ class PlaybackSettingsTest {
                 lrclibLyricsEnabled = true,
                 volumePercent = 25,
                 stereoDownmixEnabled = true,
+                resumeOnOutputReconnect = true,
             ),
         )
 
@@ -276,6 +278,15 @@ class PlaybackSettingsTest {
         assertEquals(current, saved)
         assertEquals(1, reloadCount)
         assertEquals(true, engine.stereoDownmixEnabled)
+        assertEquals(true, engine.resumeOnOutputReconnect)
+    }
+
+    @Test
+    fun resumeOnOutputReconnectStaysSavedOnEnginesThatCannotResume() {
+        val saved = PlaybackSettings(resumeOnOutputReconnect = true)
+        val withoutSupport = object : PlaybackEngine by FakePlaybackEngine() {}
+        assertTrue(saved.effectiveForEngine(withoutSupport).resumeOnOutputReconnect)
+        assertFalse(PlaybackSettings().resumeOnOutputReconnect)
     }
 
     @Test
@@ -310,9 +321,12 @@ class PlaybackSettingsTest {
         override val supportsCrossfade: Boolean = true,
         override val supportsReplayGain: Boolean = true,
         override val supportsSoftwareVolume: Boolean = true,
-    ) : PlaybackEngine, StereoDownmixPlaybackEngine {
+    ) : PlaybackEngine, StereoDownmixPlaybackEngine, OutputReconnectResumePlaybackEngine {
         var stereoDownmixEnabled: Boolean = false
             private set
+        var resumeOnOutputReconnect: Boolean = false
+            private set
+        override fun setResumeOnOutputReconnect(enabled: Boolean) { resumeOnOutputReconnect = enabled }
         override val name: String = "Fake"
         override val supportsPause: Boolean = true
         override val supportsSeek: Boolean = true
