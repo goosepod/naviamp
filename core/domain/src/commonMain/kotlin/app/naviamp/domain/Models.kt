@@ -41,6 +41,11 @@ data class ArtistInfo(
     val smallImageUrl: String?,
     val mediumImageUrl: String?,
     val largeImageUrl: String?,
+    val musicBrainzId: String? = null,
+    /** A transparent wordmark served by the provider, drawn exactly as served. */
+    val logoUrl: String? = null,
+    /** Wide artist images (usually 16:9), best first. */
+    val backdropUrls: List<String> = emptyList(),
 )
 
 @Serializable
@@ -170,7 +175,18 @@ data class AudioInfo(
     val contentType: String?,
     val bitDepth: Int? = null,
     val samplingRateHz: Int? = null,
+    /** Size of the original file on the server, when the provider reports it. */
+    val sizeBytes: Long? = null,
 )
+
+/**
+ * Whether a served file of [lengthBytes] is this track's original file. A server can also serve a
+ * stored transcode with byte ranges, so only a length equal to the original size confirms it.
+ */
+fun Track.isOriginalFileLength(lengthBytes: Long?): Boolean {
+    val original = audioInfo?.sizeBytes?.takeIf { it > 0L } ?: return false
+    return lengthBytes == original
+}
 
 @Serializable
 data class ReplayGain(
@@ -246,6 +262,11 @@ data class Playlist(
     val public: Boolean? = null,
     val canEdit: Boolean = true,
     val canManage: Boolean = canEdit,
+    /**
+     * The provider could not confirm whether this is a smart playlist, for example while its native
+     * session has lapsed. It grants neither smart status nor management until a reconnect confirms it.
+     */
+    val kindUnresolved: Boolean = false,
 )
 
 data class Genre(
@@ -267,7 +288,16 @@ data class StreamRequest(
     val trackId: TrackId,
     val quality: StreamQuality,
     val startPositionSeconds: Double? = null,
-)
+    /**
+     * The provider predicts that the server answers this [quality] with the original file. The
+     * request keeps its format and bit rate, so server-side player limits still apply, but playback
+     * may try random access and local seeking.
+     */
+    val expectsOriginalFile: Boolean = false,
+) {
+    /** Whether the response should be the original file, which supports byte-range random access. */
+    val requestsOriginalFile: Boolean get() = quality == StreamQuality.Original || expectsOriginalFile
+}
 
 sealed interface StreamQuality {
     data object Original : StreamQuality

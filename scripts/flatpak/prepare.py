@@ -10,6 +10,7 @@ from pathlib import Path
 APP_ID = "io.github.goosepod.Naviamp"
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGING = ROOT / "packaging/flatpak"
+UTF8_LOCALE = "naviamp-utf8-locale.sh"
 
 
 def release_source(release):
@@ -41,6 +42,7 @@ def prepare(release, output):
     for name in ("naviamp", f"{APP_ID}.desktop", "libsecret-COPYING", "THIRD-PARTY.txt"):
         shutil.copyfile(PACKAGING / name, output / name)
     shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
+    shutil.copyfile(ROOT / "packaging/linux" / UTF8_LOCALE, output / UTF8_LOCALE)
     shutil.copyfile(ROOT / "platforms/desktop/src/desktopMain/resources/icons/naviamp.png",
                     output / "naviamp.png")
     metadata = ET.parse(PACKAGING / f"{APP_ID}.metainfo.xml")
@@ -74,6 +76,7 @@ def prepare(release, output):
                  "cp -a Naviamp/. /app/lib/naviamp/",
                  "chmod +x /app/lib/naviamp/bin/Naviamp /app/lib/naviamp/lib/runtime/lib/jspawnhelper",
                  "install -Dm755 naviamp /app/bin/naviamp",
+                 f"install -Dm644 {UTF8_LOCALE} /app/share/naviamp/{UTF8_LOCALE}",
                  f"install -Dm644 {APP_ID}.desktop /app/share/applications/{APP_ID}.desktop",
                  f"install -Dm644 naviamp.png /app/share/icons/hicolor/512x512/apps/{APP_ID}.png",
                  f"install -Dm644 {APP_ID}.metainfo.xml /app/share/metainfo/{APP_ID}.metainfo.xml",
@@ -83,7 +86,7 @@ def prepare(release, output):
                  f"install -Dm644 source.json /app/share/licenses/{APP_ID}/source.json"],
              "sources": [{"type": "archive", "url": url, "sha256": digest, "strip-components": 0}]
                         + [{"type": "file", "path": name} for name in
-                           ("naviamp", f"{APP_ID}.desktop", f"{APP_ID}.metainfo.xml",
+                           ("naviamp", UTF8_LOCALE, f"{APP_ID}.desktop", f"{APP_ID}.metainfo.xml",
                             "naviamp.png", "LICENSE", "libsecret-COPYING", "THIRD-PARTY.txt", "source.json")]}
         ]}
     (output / f"{APP_ID}.json").write_text(json.dumps(manifest, indent=2) + "\n")

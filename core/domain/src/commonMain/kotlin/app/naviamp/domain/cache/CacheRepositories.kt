@@ -51,6 +51,8 @@ interface ProviderResponseCacheRepository {
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
+        /** False keeps the previous entry and returns the fetched value without storing it. */
+        cacheable: (T) -> Boolean = { true },
     ): T
 
     suspend fun <T> revalidatedProviderResponse(
@@ -61,7 +63,9 @@ interface ProviderResponseCacheRepository {
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
-    ): T = cachedProviderResponse(provider, resourceType, resourceId, decode, encode, fetch)
+        /** False keeps the previous entry and returns the fetched value without storing it. */
+        cacheable: (T) -> Boolean = { true },
+    ): T = cachedProviderResponse(provider, resourceType, resourceId, decode, encode, fetch, cacheable)
 
     fun invalidateProviderResponses(
         provider: MediaProvider,
@@ -73,6 +77,12 @@ interface ProviderResponseCacheRepository {
         resourceType: String,
         resourceId: String,
     )
+
+    /** A response from a service outside the media server (for example fanart.tv), shared by every connection. */
+    fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? = null
+
+    /** Stores [payload] for [cachedExternalResponse], created at the current time. */
+    fun storeExternalResponse(namespace: String, resourceType: String, resourceId: String, payload: String) = Unit
 }
 
 interface AudioCacheRepository<CachedFile, CachedMetadata> {
@@ -182,17 +192,29 @@ interface SidecarStatusRepository {
 data class StoredAudioBytes(
     val filePath: String,
     val sizeBytes: Long,
+    /** Type observed in the saved bytes, or the unverified expectation when the probe cannot tell. */
+    val contentType: String? = null,
+    /** The server confirmed it sent the original file rather than the requested transcode. */
+    val servedOriginalFile: Boolean = false,
 )
 
 fun interface AudioByteWriter {
     suspend fun write(bytes: ByteArray, count: Int)
 }
 
+/** Native filesystem effect for one audio directory. Core chooses names, validates, and records ownership. */
 interface AudioByteStore {
+    /** Absolute path that [fileName] has in the store's current directory; touches no file. */
+    fun audioFilePath(fileName: String): String
+
+    /**
+     * Streams into [temporaryFileName], durably flushes it, then renames it within the directory to the
+     * name [writeBytes] returns after validation. The temporary file is removed if any step fails.
+     */
     suspend fun writeAudioBytes(
-        fileName: String,
+        temporaryFileName: String,
         errorMessage: String,
-        writeBytes: suspend (AudioByteWriter) -> Boolean,
+        writeBytes: suspend (AudioByteWriter) -> String,
     ): StoredAudioBytes
 
     fun deleteAudioBytes(filePath: String)
@@ -219,6 +241,9 @@ interface DownloadRepository<DownloadedFile, DownloadedTrack> {
     ): DownloadedFile
 
     fun downloadedTracks(sourceId: String): List<DownloadedTrack>
+
+    /** Bytes saved downloads use across every source, as the download storage limit counts them; null if unknown. */
+    fun downloadedAudioBytes(): Long? = null
 
     fun removeDownloadedAudio(
         sourceId: String,
@@ -257,6 +282,10 @@ interface TrackMetadataRepository {
 }
 
 interface MediaSourceRepository {
+    fun updateAurralCompanion(sourceId: String, companion: app.naviamp.domain.source.AurralCompanion) {
+        error("Companion persistence is unavailable.")
+    }
+
     fun latestMediaSource(): SavedMediaSource?
 
     fun mediaSources(): List<SavedMediaSource>
@@ -279,6 +308,7 @@ data class ProviderMediaSourceConnection(
     val customHeaders: List<ConnectionHeaderDefinition> = emptyList(),
     val selectedMusicFolderIds: List<String> = emptyList(),
     val authenticationMode: String = app.naviamp.domain.source.SubsonicAuthToken,
+    val aurralCompanion: app.naviamp.domain.source.AurralCompanion? = null,
 ) {
     fun serverConnectionKey(providerId: String): String =
         stableServerConnectionKey(
@@ -412,7 +442,10 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
 
     fun searchLibrary(sourceId: String, query: String, limit: Long = 50, offset: Long = 0): LibrarySnapshot
 
+    /** Actual listening history, independent of stale provider catalog play-date metadata. */
     fun recentlyPlayedLibraryTracks(sourceId: String, limit: Long = 50): List<Track> = emptyList()
+
+    fun recordLibraryTrackPlayed(sourceId: String, track: Track, playedAtEpochMillis: Long) = Unit
 
     fun randomLibraryTrackForAlbum(sourceId: String, albumId: AlbumId): Track?
 

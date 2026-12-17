@@ -9,6 +9,157 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class NaviampConnectProtocolTest {
+    @Test fun accountTransferIsAdvertisedAdditivelyAndOlderWelcomesDoNotOfferIt() {
+        val welcome = NaviampConnectWelcome("session", 1, targetDevice(), emptySet(), snapshot(0),
+            accountTransferSupported = true)
+        val encoded = NaviampConnectWireCodec.encode(NaviampConnectEnvelope(1, "session", 1, message = welcome))
+        assertTrue((NaviampConnectWireCodec.decode(encoded).message as NaviampConnectWelcome).accountTransferSupported)
+        val legacy = encoded.replace(",\"accountTransferSupported\":true", "")
+        assertFalse((NaviampConnectWireCodec.decode(legacy).message as NaviampConnectWelcome).accountTransferSupported)
+    }
+
+    @Test fun accountTransferRoundTripsEveryAccountAndRedactsSecrets() {
+        val transfer = NaviampConnectAccountTransfer(
+            document = app.naviamp.domain.settings.SettingsSyncDocument(
+                updatedAtEpochMillis = 1L,
+                lastWriterDeviceId = "phone",
+                serverProfiles = listOf(
+                    app.naviamp.domain.settings.SettingsSyncServerProfile(
+                        id = "home", displayName = "Home", username = "ana", primaryUrl = "https://home.example"),
+                    app.naviamp.domain.settings.SettingsSyncServerProfile(
+                        id = "work", providerId = "jellyfin", displayName = "Work", username = "ana",
+                        primaryUrl = "https://work.example"),
+                ),
+            ),
+            credentials = listOf(
+                NaviampConnectAccountCredential("home", NaviampConnectCredentialKind.ApiKey, "key-123",
+                    headerSecrets = mapOf("X-Token" to "header-secret")),
+                NaviampConnectAccountCredential("work", NaviampConnectCredentialKind.Password, "pw-456"),
+            ),
+            activeProfileId = "home",
+            includeSettings = true,
+            skipped = listOf(NaviampConnectSkippedAccount("Office", "navidrome",
+                NaviampConnectAccountSkipReason.SetUpOnDevice)),
+        )
+        val offer = NaviampConnectEnvelope(1, "session", 2,
+            message = NaviampConnectCommandRequest(NaviampConnectOfferAccountTransfer("t-1", transfer)))
+        val decoded = NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(offer))
+        assertEquals(offer, decoded)
+        val request = NaviampConnectEnvelope(1, "session", 3,
+            message = NaviampConnectCommandRequest(NaviampConnectRequestAccountTransfer("t-2", includeSettings = true)))
+        assertEquals(request, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(request)))
+        for (message in listOf(
+            NaviampConnectAccountTransferPayload("t-2", transfer),
+            NaviampConnectAccountTransferResult("t-1", listOf(
+                NaviampConnectAccountResult("Home", "navidrome", NaviampConnectAccountOutcome.Added)),
+                settingsApplied = true, activated = true),
+        )) {
+            val envelope = NaviampConnectEnvelope(1, "session", 4, message = message)
+            assertEquals(envelope, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(envelope)))
+        }
+        val printed = "$transfer ${transfer.credentials} ${NaviampConnectAccountTransferPayload("t", transfer)}"
+        listOf("key-123", "pw-456", "header-secret").forEach { secret ->
+            assertFalse(secret in printed, "Logs must never contain a transferred secret")
+        }
+        assertEquals(NaviampConnectCapability.ConnectionProvisioning,
+            NaviampConnectOfferAccountTransfer("t", transfer).requiredCapability())
+        assertEquals(NaviampConnectCapability.ConnectionProvisioning,
+            NaviampConnectRequestAccountTransfer("t").requiredCapability())
+        assertFailsWith<IllegalArgumentException> {
+            NaviampConnectAccountCredential("home", NaviampConnectCredentialKind.Password, " ")
+        }
+    }
+
+    @Test fun companionNegotiationIsAdditiveAndOlderOffersHaveNoCompanion() {
+        val welcome = NaviampConnectWelcome("session", 1, targetDevice(), emptySet(), snapshot(0),
+            companionProvisioningSupported = true)
+        val envelope = NaviampConnectEnvelope(1, "session", 1, message = welcome)
+        val encoded = NaviampConnectWireCodec.encode(envelope)
+        assertEquals(envelope, NaviampConnectWireCodec.decode(encoded))
+        val legacy = encoded.replace(",\"companionProvisioningSupported\":true", "")
+        assertFalse((NaviampConnectWireCodec.decode(legacy).message as NaviampConnectWelcome).companionProvisioningSupported)
+        val oldOffer = NaviampConnectEnvelope(1, "session", 1, message = NaviampConnectCommandRequest(
+            NaviampConnectOfferConnectionProvisioning(NaviampConnectProvisioningProfile(
+                "navidrome", "Home", "https://primary.example", "primary", "secret"))))
+        val decoded = NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(oldOffer))
+        assertNull(((decoded.message as NaviampConnectCommandRequest).command as NaviampConnectOfferConnectionProvisioning).profile.aurralCompanion)
+    }
+
+    @Test
+    fun startPlaybackProfileIsAdditiveAndOptional() {
+        val start = NaviampConnectStartMedia(
+            mediaType = NaviampConnectMediaType.Playlist,
+            mediaId = "mix",
+            sourceIdentity = sourceIdentity(),
+            playbackProfile = NaviampConnectPlaybackProfile.from(app.naviamp.domain.playback.PlaybackProfile(
+                app.naviamp.domain.playback.PlaybackTransitionMode.Crossfade, crossfadeDurationSeconds = 4)),
+        )
+        val envelope = NaviampConnectEnvelope(1, "session", 1, message = NaviampConnectCommandRequest(start))
+        val encoded = NaviampConnectWireCodec.encode(envelope)
+        assertEquals(envelope, NaviampConnectWireCodec.decode(encoded))
+
+        // Commands from controllers that predate the field decode with no profile.
+        val withoutProfile = NaviampConnectWireCodec.encode(
+            NaviampConnectEnvelope(1, "session", 1, message = NaviampConnectCommandRequest(start.copy(playbackProfile = null))))
+        assertFalse("playbackProfile" in withoutProfile)
+        val legacy = (NaviampConnectWireCodec.decode(withoutProfile).message as NaviampConnectCommandRequest)
+            .command as NaviampConnectStartMedia
+        assertNull(legacy.playbackProfile)
+    }
+
+    @Test
+    fun aProfileWithAModeFromANewerReleaseDecodesAndIsIgnoredInsteadOfRejectingTheFrame() {
+        val current = NaviampConnectEnvelope(1, "session", 1, message = NaviampConnectCommandRequest(NaviampConnectStartMedia(
+            mediaType = NaviampConnectMediaType.Album,
+            mediaId = "album",
+            sourceIdentity = sourceIdentity(),
+            playbackProfile = NaviampConnectPlaybackProfile.from(app.naviamp.domain.playback.PlaybackProfile(
+                app.naviamp.domain.playback.PlaybackTransitionMode.Gapless)),
+        )))
+        val encoded = NaviampConnectWireCodec.encode(current)
+        assertTrue("\"transitionMode\":\"Gapless\"" in encoded)
+        val future = encoded.replace("\"transitionMode\":\"Gapless\"", "\"transitionMode\":\"Smart\"")
+
+        val start = (NaviampConnectWireCodec.decode(future).message as NaviampConnectCommandRequest)
+            .command as NaviampConnectStartMedia
+        assertEquals("album", start.mediaId, "The start itself still decodes")
+        assertNull(start.playbackProfile?.toPlaybackProfile(), "An unknown mode means no profile, so the target uses its own")
+        assertNull(NaviampConnectPlaybackProfile("Gapless", null, "Loudness").toPlaybackProfile())
+    }
+
+    @Test
+    fun aSentProfileIsNormalizedLikeASavedOne() {
+        val profile = NaviampConnectPlaybackProfile("Crossfade", 30, "Album").toPlaybackProfile()
+        assertEquals(app.naviamp.domain.playback.MaxPlaybackProfileCrossfadeSeconds, profile?.crossfadeDurationSeconds)
+        assertNull(NaviampConnectPlaybackProfile("Gapless", 8, "Inherit").toPlaybackProfile()?.crossfadeDurationSeconds,
+            "A crossfade length only applies to Crossfade")
+    }
+
+    @Test
+    fun trackSelectionContextIsAdditiveAndLegacyCommandsStaySingleTrack() {
+        val selected = NaviampConnectStartMedia(
+            mediaType = NaviampConnectMediaType.Track,
+            mediaId = "track-3",
+            sourceIdentity = sourceIdentity(),
+            context = NaviampConnectPlaybackContext(NaviampConnectMediaType.Album, "album"),
+        )
+        val envelope = NaviampConnectEnvelope(1, "session", 1, message = NaviampConnectCommandRequest(selected))
+        val encoded = NaviampConnectWireCodec.encode(envelope)
+        assertEquals(envelope, NaviampConnectWireCodec.decode(encoded))
+
+        val legacyEncoded = encoded.replace(",\"context\":{\"mediaType\":\"Album\",\"mediaId\":\"album\"}", "")
+        assertFalse("context" in legacyEncoded)
+        val legacy = (NaviampConnectWireCodec.decode(legacyEncoded).message as NaviampConnectCommandRequest)
+            .command as NaviampConnectStartMedia
+        assertNull(legacy.context)
+        assertEquals(selected.copy(context = null), legacy)
+
+        val withoutContext = NaviampConnectWireCodec.encode(
+            NaviampConnectEnvelope(1, "session", 1, message = NaviampConnectCommandRequest(selected.copy(context = null))),
+        )
+        assertFalse("context" in withoutContext, "An absent context must stay off the wire for older peers")
+    }
+
     @Test
     fun setupRejectionIsAdditiveAndLegacyFailureRemainsUnclassified() {
         val result = NaviampConnectConnectionProvisioningResult(false, "", "setup", rejected = true)
@@ -204,6 +355,99 @@ class NaviampConnectProtocolTest {
         }
     }
 
+    private fun controllerResumeHello(purpose: NaviampConnectResumePurpose?) = NaviampConnectResumeHello(
+        NaviampConnectDevice("controller", "Phone", NaviampConnectDeviceRole.Controller),
+        NaviampConnectPublicIdentity("controller", "controller-fingerprint", "controller-key"),
+        NaviampConnectProtocolRange(),
+        controllerNonce = "fresh-controller-challenge",
+        purpose = purpose,
+    )
+
+    @Test
+    fun aControlResumeHelloOmitsPurpose() {
+        val encoded = NaviampConnectWireCodec.encode(
+            NaviampConnectEnvelope(1, sequence = 0, message = controllerResumeHello(null)),
+        )
+        assertFalse(encoded.contains("\"purpose\""), encoded)
+    }
+
+    @Test
+    fun presenceResumeHelloRoundTrips() {
+        val encoded = NaviampConnectWireCodec.encode(
+            NaviampConnectEnvelope(1, sequence = 0, message = controllerResumeHello(NaviampConnectResumePurpose.Presence)),
+        )
+        assertTrue(encoded.contains("\"purpose\":\"presence\""), encoded)
+        val hello = NaviampConnectWireCodec.decode(encoded).message as NaviampConnectResumeHello
+        assertEquals(NaviampConnectResumePurpose.Presence, hello.purpose)
+        val forget = NaviampConnectWireCodec.decode(
+            NaviampConnectWireCodec.encode(
+                NaviampConnectEnvelope(1, sequence = 0, message = controllerResumeHello(NaviampConnectResumePurpose.Forget)),
+            ),
+        ).message as NaviampConnectResumeHello
+        assertEquals(NaviampConnectResumePurpose.Forget, forget.purpose)
+    }
+
+    @Test
+    fun presenceStatusRejectsOversizeTitle() {
+        assertFailsWith<IllegalArgumentException> {
+            NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Playing, title = "t".repeat(201))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Playing, artist = "a".repeat(201))
+        }
+        val original = NaviampConnectEnvelope(
+            1,
+            sequence = 1,
+            message = NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Paused, "t".repeat(200), "Artist"),
+        )
+        assertEquals(original, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(original)))
+        val idle = NaviampConnectEnvelope(1, sequence = 2, message = NaviampConnectPresenceStatus(NaviampConnectPresencePlayback.Idle))
+        assertEquals(idle, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(idle)))
+    }
+
+    @Test
+    fun forgetCompleteRoundTrips() {
+        val original = NaviampConnectEnvelope(1, sequence = 3, message = NaviampConnectForgetComplete)
+        assertEquals(original, NaviampConnectWireCodec.decode(NaviampConnectWireCodec.encode(original)))
+        val error = NaviampConnectEnvelope(
+            1,
+            sequence = 4,
+            message = NaviampConnectErrorMessage(NaviampConnectErrorCode.NotTrusted, "Not trusted."),
+        )
+        val encoded = NaviampConnectWireCodec.encode(error)
+        assertTrue(encoded.contains("\"not_trusted\""), encoded)
+        assertEquals(error, NaviampConnectWireCodec.decode(encoded))
+    }
+
+    @Test
+    fun aResumeRefusalRoundTrips() {
+        val refusal = NaviampConnectEnvelope(
+            1,
+            sequence = 0,
+            message = NaviampConnectResumeRefusal(
+                controllerNonce = "nonce",
+                identity = NaviampConnectPublicIdentity("tv", "tv-fingerprint", "tv-key"),
+                signatureBase64 = "c2lnbmF0dXJl",
+            ),
+        )
+        val encoded = NaviampConnectWireCodec.encode(refusal)
+        assertTrue(encoded.contains("\"resume_refused\""), encoded)
+        assertEquals(refusal, NaviampConnectWireCodec.decode(encoded))
+    }
+
+    @Test
+    fun anOlderDecoderIgnoresPurpose() {
+        // An older build lacks `purpose`, so it reads a presence resume as a control resume. This is
+        // why a controller must only send a purpose to a target that advertises the capability.
+        @kotlinx.serialization.Serializable
+        data class OlderResumeHello(val controllerNonce: String)
+        val older = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val decoded = older.decodeFromString<OlderResumeHello>(
+            """{"type":"resume_hello","controllerNonce":"n","purpose":"presence"}""",
+        )
+        assertEquals("n", decoded.controllerNonce)
+    }
+
     @Test
     fun wireRoundTripPreservesADeviceThatCanControlAndPlay() {
         val device = NaviampConnectDevice(
@@ -327,6 +571,42 @@ class NaviampConnectProtocolTest {
             )
         }
     }
+
+    @Test
+    fun olderDecoderIgnoresShuffledFlag() {
+        val group = NaviampConnectQueueGroup(
+            groupId = "group-1",
+            startIndex = 0,
+            endIndexExclusive = 2,
+            targetType = app.naviamp.domain.playback.PlaybackProfileTargetType.Album,
+            targetId = "album-1",
+            shuffled = true,
+        )
+        val lenient = kotlinx.serialization.json.Json {
+            encodeDefaults = true
+            explicitNulls = false
+            ignoreUnknownKeys = true
+        }
+        val encoded = lenient.encodeToString(NaviampConnectQueueGroup.serializer(), group)
+        assertTrue("\"shuffled\":true" in encoded)
+
+        val older = lenient.decodeFromString(OlderConnectQueueGroup.serializer(), encoded)
+        assertEquals("group-1", older.groupId)
+        assertEquals(false, lenient.decodeFromString(NaviampConnectQueueGroup.serializer(),
+            encoded.replace(",\"shuffled\":true", "")).shuffled)
+    }
+
+    /** The wire shape of a queue group before the shuffled flag existed. */
+    @kotlinx.serialization.Serializable
+    private data class OlderConnectQueueGroup(
+        val groupId: String,
+        val label: String? = null,
+        val startIndex: Int,
+        val endIndexExclusive: Int,
+        val targetType: app.naviamp.domain.playback.PlaybackProfileTargetType,
+        val targetId: String,
+        val playbackProfile: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
+    )
 
     private fun snapshot(revision: Long) = NaviampConnectTargetSnapshot(
         revision = revision,

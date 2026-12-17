@@ -9,6 +9,7 @@ import app.naviamp.ui.generated.resources.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -46,16 +47,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -63,6 +71,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,9 +91,16 @@ fun NaviampTelevisionAppShell(
     visualizerBandsProvider: () -> List<Float> = { uiState.nowPlaying?.visualizerFrame?.bands.orEmpty() },
     actions: NaviampAppShellActions,
     syncActions: NaviampSettingsSyncActions,
+    applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    updateNotices: NaviampUpdateNoticeScheduler? = null,
 ) {
-    NaviampBackNavigation(uiState, actions, modifier) { contentModifier ->
-        NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
+    NaviampApplicationUpdates(uiState.shellChrome, uiState.general.interfaceSettings, uiState.general.about.version,
+        applicationUpdateChecker, updateNotices) {
+        NaviampBackNavigation(uiState, actions,
+            modifier.naviampTelevisionPlaybackKeys(uiState.nowPlaying, onPlayback = actions.nowPlayingActions.onPlaybackAction),
+            remoteKeys = true) { contentModifier ->
+            NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
+        }
     }
 }
 
@@ -163,9 +180,6 @@ private fun NaviampTelevisionAppShellContent(
     var observedControllerDeviceId by remember {
         mutableStateOf(uiState.connect.connectedControllerDeviceId)
     }
-    var observedProvisioningController by remember {
-        mutableStateOf(uiState.connect.pendingProvisioningControllerName)
-    }
     var observedConnected by remember { mutableStateOf(connection.connected) }
     LaunchedEffect(nowPlaying?.id) {
         if (nowPlaying == null) nowPlayingPreview = false
@@ -230,20 +244,13 @@ private fun NaviampTelevisionAppShellContent(
         }
     }
     // Playback and media-identity changes must leave the active settings page and focus intact.
-    LaunchedEffect(
-        uiState.connect.connectedControllerDeviceId,
-        uiState.connect.pendingProvisioningControllerName,
-    ) {
+    LaunchedEffect(uiState.connect.connectedControllerDeviceId) {
         val connectedControllerDeviceId = uiState.connect.connectedControllerDeviceId
-        val provisioningController = uiState.connect.pendingProvisioningControllerName
         val dismiss = televisionSettingsShouldDismissForControllerActivity(
             previousControllerDeviceId = observedControllerDeviceId,
             controllerDeviceId = connectedControllerDeviceId,
-            previousProvisioningController = observedProvisioningController,
-            provisioningController = provisioningController,
         )
         observedControllerDeviceId = connectedControllerDeviceId
-        observedProvisioningController = provisioningController
         if (settingsOpen && dismiss) {
             settingsOpen = false
             restoreSettingsFocus = false
@@ -270,7 +277,7 @@ private fun NaviampTelevisionAppShellContent(
             onBackground = colors.primaryText,
             onSurface = colors.primaryText,
         ),
-        typography = rememberNaviampTypography(),
+        typography = rememberNaviampTypography(interfaceSettings),
     ) {
         Box(
             modifier = modifier.fillMaxSize(),
@@ -281,209 +288,228 @@ private fun NaviampTelevisionAppShellContent(
                 playerColors = backgroundPlayerColors,
             )
             TelevisionReadingSurface(colors)
-            when {
-                connection.restoringConnection && !connection.editingConnection -> TelevisionStatusScreen(
-                    title = stringResource(Res.string.tv_restoring_naviamp_tv),
-                    message = connection.status.orEmpty(),
-                    colors = colors,
-                )
-                !connection.connected || connection.editingConnection -> TelevisionConnectionScreen(
-                    uiState = uiState,
-                    settingsSync = settingsSync,
-                    actions = actions,
-                    syncActions = syncActions,
-                    colors = colors,
-                )
-                else -> {
-                    val transientContentOpen = uiState.shellChrome.nowPlayingOpen ||
-                        settingsOpen ||
-                        uiState.home.collectionPage != null ||
-                        uiState.albumDetail.selectedAlbum != null ||
-                        uiState.artistDetail.selectedArtist != null ||
-                        uiState.playlistDetail.selectedPlaylist != null
-                    val albumDetailOpen = uiState.albumDetail.selectedAlbum != null
-                    val artistDetailOpen = uiState.artistDetail.selectedArtist != null
-                    val playlistDetailOpen = uiState.playlistDetail.selectedPlaylist != null
-                    val homeCollectionOpen = uiState.home.collectionPage != null
-                    NaviampSystemBackHandler(
-                        enabled = returnToNowPlayingFromSearch || nowPlayingPreview ||
-                            albumDetailOpen || artistDetailOpen || playlistDetailOpen || homeCollectionOpen ||
-                            (!transientContentOpen && !navigationFocused),
-                    ) {
-                        if (
-                            returnToNowPlayingFromSearch &&
-                            uiState.shellChrome.selectedRoute == SharedRoute.Search &&
-                            !albumDetailOpen && !artistDetailOpen && !playlistDetailOpen
+            val contentInsets = Modifier.naviampContentInsets()
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    connection.restoringConnection && !connection.editingConnection -> Box(contentInsets) {
+                        TelevisionStatusScreen(
+                            title = stringResource(Res.string.tv_restoring_naviamp_tv),
+                            message = connection.status?.text().orEmpty(),
+                            colors = colors,
+                        )
+                    }
+                    !connection.connected || connection.editingConnection -> Box(contentInsets) {
+                        TelevisionConnectionScreen(
+                            uiState = uiState,
+                            settingsSync = settingsSync,
+                            actions = actions,
+                            syncActions = syncActions,
+                            colors = colors,
+                        )
+                    }
+                    else -> {
+                        val transientContentOpen = uiState.shellChrome.nowPlayingOpen ||
+                            settingsOpen ||
+                            uiState.home.collectionPage != null ||
+                            uiState.albumDetail.selectedAlbum != null ||
+                            uiState.artistDetail.selectedArtist != null ||
+                            uiState.playlistDetail.selectedPlaylist != null
+                        val albumDetailOpen = uiState.albumDetail.selectedAlbum != null
+                        val artistDetailOpen = uiState.artistDetail.selectedArtist != null
+                        val playlistDetailOpen = uiState.playlistDetail.selectedPlaylist != null
+                        val homeCollectionOpen = uiState.home.collectionPage != null
+                        NaviampSystemBackHandler(
+                            enabled = returnToNowPlayingFromSearch || nowPlayingPreview ||
+                                albumDetailOpen || artistDetailOpen || playlistDetailOpen || homeCollectionOpen ||
+                                (!transientContentOpen && !navigationFocused),
                         ) {
-                            returnToNowPlayingFromSearch = false
-                            nowPlayingPreview = false
-                            actions.navigationActions.onOpenNowPlaying()
-                        } else if (nowPlayingPreview) {
-                            nowPlayingPreview = false
-                            val underlyingDestination = televisionDestinations.firstOrNull {
-                                it.route == uiState.shellChrome.selectedRoute
-                            } ?: NaviampTelevisionDestination.Home
-                            navigationFocusRequesters.getValue(underlyingDestination).requestFocus()
-                        } else {
-                            when {
-                                albumDetailOpen -> actions.albumDetailActions.onBack()
-                                artistDetailOpen -> actions.artistDetailActions.onBack()
-                                playlistDetailOpen -> actions.playlistDetailActions.onBack()
-                                homeCollectionOpen -> actions.homeActions.onCollectionBack()
-                                else -> focusNavigation()
-                            }
-                        }
-                    }
-                    val fullScreenNowPlaying = uiState.shellChrome.nowPlayingOpen && nowPlaying != null
-                    val enterNavigationDestination: (NaviampTelevisionDestination) -> Unit = { destination ->
-                        suppressedFocusActivation = null
-                        returnToNowPlayingFromSearch = false
-                        if (destination == NaviampTelevisionDestination.NowPlaying) {
-                            contentEntryDestination = null
-                            nowPlayingPreview = true
-                            actions.navigationActions.onOpenNowPlaying()
-                        } else {
-                            nowPlayingPreview = false
-                            actions.navigationActions.onCloseNowPlaying()
-                            destination.route?.let(actions.navigationActions.onRouteSelected)
-                            contentEntryDestination = destination
-                            contentEntryGeneration += 1
-                        }
-                    }
-                    AnimatedContent(
-                        targetState = fullScreenNowPlaying,
-                        transitionSpec = {
-                            (fadeIn(tween(520, easing = FastOutSlowInEasing)) +
-                                scaleIn(tween(520, easing = FastOutSlowInEasing), initialScale = 0.94f) +
-                                slideInVertically(tween(520, easing = FastOutSlowInEasing)) { it / 10 })
-                                .togetherWith(
-                                    fadeOut(tween(440, easing = FastOutSlowInEasing)) +
-                                        scaleOut(tween(440, easing = FastOutSlowInEasing), targetScale = 1.04f) +
-                                        slideOutVertically(tween(440, easing = FastOutSlowInEasing)) { -it / 14 },
-                                )
-                        },
-                        label = "TV Now Playing fullscreen transition",
-                    ) { fullscreen ->
-                        if (fullscreen && nowPlaying != null) {
-                            NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
-                                TelevisionNowPlaying(
-                                    nowPlaying = nowPlaying,
-                                    playbackProgress = playbackProgress,
-                                    colors = colors,
-                                    playerColors = backgroundPlayerColors,
-                                    actions = actions.nowPlayingActions,
-                                    onClose = {
-                                        nowPlayingPreview = true
-                                        suppressedFocusActivation = NaviampTelevisionDestination.NowPlaying
-                                        actions.navigationActions.onCloseNowPlaying()
-                                    },
-                                    onOpenSettings = { settingsOpen = true },
-                                    displaySettings = interfaceSettings.nowPlaying,
-                                )
-                            }
-                        } else Column(modifier = Modifier.fillMaxSize()) {
-                            TelevisionNavigationBar(
-                                destinations = televisionDestinations,
-                                focusDestination = navigationFocusDestination,
-                                navigationFocused = navigationFocused,
-                                colors = colors,
-                                focusRequesters = navigationFocusRequesters,
-                                onFocusChanged = { navigationFocused = it },
-                                onFocused = { destination ->
-                                    if (suppressedFocusActivation == destination) return@TelevisionNavigationBar
-                                    suppressedFocusActivation = null
-                                    if (destination != NaviampTelevisionDestination.Search) {
-                                        returnToNowPlayingFromSearch = false
-                                    }
-                                    if (destination == NaviampTelevisionDestination.NowPlaying) {
-                                        nowPlayingPreview = true
-                                    } else {
-                                        nowPlayingPreview = false
-                                        actions.navigationActions.onCloseNowPlaying()
-                                        destination.route
-                                            ?.takeIf { televisionNavigationFocusChangesRoute(it, uiState.shellChrome.selectedRoute) }
-                                            ?.let(actions.navigationActions.onRouteSelected)
-                                    }
-                                },
-                                onClicked = enterNavigationDestination,
-                                onEnterContent = enterNavigationDestination,
-                                onSettingsSelected = {
-                                    contentEntryDestination = null
-                                    returnToNowPlayingFromSearch = false
-                                    settingsOpen = true
-                                },
-                                account = connection.savedConnections.firstOrNull { it.current },
-                                accountFocusRequester = accountFocusRequester,
-                                restoreAccountFocus = restoreAccountFocus,
-                                onAccountsSelected = {
-                                    settingsOpen = false
-                                    actions.connectionActions.onOpenAccounts()
-                                },
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 36.dp, vertical = 18.dp),
+                            if (
+                                returnToNowPlayingFromSearch &&
+                                uiState.shellChrome.selectedRoute == SharedRoute.Search &&
+                                !albumDetailOpen && !artistDetailOpen && !playlistDetailOpen
                             ) {
-                                if (nowPlayingPreview && nowPlaying != null) {
-                                    NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
-                                        TelevisionNowPlaying(
-                                            nowPlaying = nowPlaying,
-                                            playbackProgress = playbackProgress,
+                                returnToNowPlayingFromSearch = false
+                                nowPlayingPreview = false
+                                actions.navigationActions.onOpenNowPlaying()
+                            } else if (nowPlayingPreview) {
+                                nowPlayingPreview = false
+                                val underlyingDestination = televisionDestinations.firstOrNull {
+                                    it.route == uiState.shellChrome.selectedRoute
+                                } ?: NaviampTelevisionDestination.Home
+                                navigationFocusRequesters.getValue(underlyingDestination).requestFocus()
+                            } else {
+                                when {
+                                    albumDetailOpen -> actions.albumDetailActions.onBack()
+                                    artistDetailOpen -> actions.artistDetailActions.onBack()
+                                    playlistDetailOpen -> actions.playlistDetailActions.onBack()
+                                    homeCollectionOpen -> actions.homeActions.onCollectionBack()
+                                    else -> focusNavigation()
+                                }
+                            }
+                        }
+                        val fullScreenNowPlaying = uiState.shellChrome.nowPlayingOpen && nowPlaying != null
+                        val enterNavigationDestination: (NaviampTelevisionDestination) -> Unit = { destination ->
+                            suppressedFocusActivation = null
+                            returnToNowPlayingFromSearch = false
+                            if (destination == NaviampTelevisionDestination.NowPlaying) {
+                                contentEntryDestination = null
+                                nowPlayingPreview = true
+                                actions.navigationActions.onOpenNowPlaying()
+                            } else {
+                                nowPlayingPreview = false
+                                actions.navigationActions.onCloseNowPlaying()
+                                destination.route?.let(actions.navigationActions.onRouteSelected)
+                                contentEntryDestination = destination
+                                contentEntryGeneration += 1
+                            }
+                        }
+                        val playerTransition = updateTransition(fullScreenNowPlaying, label = "TV Now Playing fullscreen")
+                        // Window-owned rasters cannot inherit the incoming and outgoing Compose transforms.
+                        val nativeWaveform = !playerTransition.isRunning &&
+                            playerTransition.currentState == playerTransition.targetState
+                        val reducedMotion = naviampReducedMotion()
+                        playerTransition.AnimatedContent(
+                            transitionSpec = {
+                                // Reduce motion keeps the crossfade and drops the zoom and slide.
+                                if (reducedMotion) {
+                                    fadeIn(tween(520, easing = FastOutSlowInEasing))
+                                        .togetherWith(fadeOut(tween(440, easing = FastOutSlowInEasing)))
+                                } else (fadeIn(tween(520, easing = FastOutSlowInEasing)) +
+                                    scaleIn(tween(520, easing = FastOutSlowInEasing), initialScale = 0.94f) +
+                                    slideInVertically(tween(520, easing = FastOutSlowInEasing)) { it / 10 })
+                                    .togetherWith(
+                                        fadeOut(tween(440, easing = FastOutSlowInEasing)) +
+                                            scaleOut(tween(440, easing = FastOutSlowInEasing), targetScale = 1.04f) +
+                                            slideOutVertically(tween(440, easing = FastOutSlowInEasing)) { -it / 14 },
+                                    )
+                            },
+                        ) { fullscreen ->
+                            if (fullscreen && nowPlaying != null) {
+                                NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
+                                    TelevisionNowPlaying(
+                                        nowPlaying = nowPlaying,
+                                        playbackProgress = playbackProgress,
+                                        colors = colors,
+                                        playerColors = backgroundPlayerColors,
+                                        actions = actions.nowPlayingActions,
+                                        onClose = {
+                                            nowPlayingPreview = true
+                                            suppressedFocusActivation = NaviampTelevisionDestination.NowPlaying
+                                            actions.navigationActions.onCloseNowPlaying()
+                                        },
+                                        onOpenSettings = { settingsOpen = true },
+                                        displaySettings = interfaceSettings.nowPlaying,
+                                        contentInsets = contentInsets,
+                                        nativeWaveform = nativeWaveform,
+                                        showWaveform = fullScreenNowPlaying,
+                                    )
+                                }
+                            } else Column(modifier = Modifier.fillMaxSize().then(contentInsets)) {
+                                TelevisionNavigationBar(
+                                    destinations = televisionDestinations,
+                                    focusDestination = navigationFocusDestination,
+                                    navigationFocused = navigationFocused,
+                                    colors = colors,
+                                    focusRequesters = navigationFocusRequesters,
+                                    onFocusChanged = { navigationFocused = it },
+                                    onFocused = { destination ->
+                                        if (suppressedFocusActivation == destination) return@TelevisionNavigationBar
+                                        suppressedFocusActivation = null
+                                        if (destination != NaviampTelevisionDestination.Search) {
+                                            returnToNowPlayingFromSearch = false
+                                        }
+                                        if (destination == NaviampTelevisionDestination.NowPlaying) {
+                                            nowPlayingPreview = true
+                                        } else {
+                                            nowPlayingPreview = false
+                                            actions.navigationActions.onCloseNowPlaying()
+                                            destination.route
+                                                ?.takeIf { televisionNavigationFocusChangesRoute(it, uiState.shellChrome.selectedRoute) }
+                                                ?.let(actions.navigationActions.onRouteSelected)
+                                        }
+                                    },
+                                    onClicked = enterNavigationDestination,
+                                    onEnterContent = enterNavigationDestination,
+                                    onSettingsSelected = {
+                                        contentEntryDestination = null
+                                        returnToNowPlayingFromSearch = false
+                                        settingsOpen = true
+                                    },
+                                    account = connection.savedConnections.firstOrNull { it.current },
+                                    accountFocusRequester = accountFocusRequester,
+                                    restoreAccountFocus = restoreAccountFocus,
+                                    onAccountsSelected = {
+                                        settingsOpen = false
+                                        actions.connectionActions.onOpenAccounts()
+                                    },
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 36.dp, vertical = 18.dp),
+                                ) {
+                                    if (nowPlayingPreview && nowPlaying != null) {
+                                        NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
+                                            TelevisionNowPlaying(
+                                                nowPlaying = nowPlaying,
+                                                playbackProgress = playbackProgress,
+                                                colors = colors,
+                                                actions = actions.nowPlayingActions,
+                                                interactive = false,
+                                                onClose = { nowPlayingPreview = false },
+                                                onOpenSettings = { settingsOpen = true },
+                                                displaySettings = interfaceSettings.nowPlaying,
+                                                nativeWaveform = nativeWaveform,
+                                                showWaveform = !fullScreenNowPlaying,
+                                            )
+                                        }
+                                    } else {
+                                        TelevisionConnectedContent(
                                             colors = colors,
-                                            actions = actions.nowPlayingActions,
-                                            interactive = false,
-                                            onClose = { nowPlayingPreview = false },
-                                            onOpenSettings = { settingsOpen = true },
-                                            displaySettings = interfaceSettings.nowPlaying,
+                                            uiState = uiState,
+                                            playbackProgress = playbackProgress,
+                                            visualizerBandsProvider = visualizerBandsProvider,
+                                            settingsSync = settingsSync,
+                                            actions = actions,
+                                            syncActions = syncActions,
+                                            libraryViewport = libraryViewport,
+                                            onNavigationActivationSuppressed = { suppressedFocusActivation = it },
+                                            topNavigationFocusRequester = navigationFocusRequesters.getValue(
+                                                navigationFocusDestination,
+                                            ),
+                                            contentEntryDestination = contentEntryDestination,
+                                            contentEntryGeneration = contentEntryGeneration,
+                                            onContentEntryHandled = { generation ->
+                                                if (generation == contentEntryGeneration) {
+                                                    contentEntryDestination = null
+                                                }
+                                            },
                                         )
                                     }
-                                } else {
-                                    TelevisionConnectedContent(
-                                        colors = colors,
-                                        uiState = uiState,
-                                        playbackProgress = playbackProgress,
-                                        visualizerBandsProvider = visualizerBandsProvider,
-                                        settingsSync = settingsSync,
-                                        actions = actions,
-                                        syncActions = syncActions,
-                                        libraryViewport = libraryViewport,
-                                        onNavigationActivationSuppressed = { suppressedFocusActivation = it },
-                                        topNavigationFocusRequester = navigationFocusRequesters.getValue(
-                                            navigationFocusDestination,
-                                        ),
-                                        contentEntryDestination = contentEntryDestination,
-                                        contentEntryGeneration = contentEntryGeneration,
-                                        onContentEntryHandled = { generation ->
-                                            if (generation == contentEntryGeneration) {
-                                                contentEntryDestination = null
-                                            }
-                                        },
-                                    )
                                 }
-                            }
-                            if (nowPlaying != null && !nowPlayingPreview) {
-                                NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
-                                    TelevisionMiniPlayer(
-                                        nowPlaying = nowPlaying,
-                                        colors = colors,
-                                        modifier = Modifier.padding(horizontal = 36.dp, vertical = 4.dp),
-                                    )
+                                if (nowPlaying != null && !nowPlayingPreview) {
+                                    NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
+                                        TelevisionMiniPlayer(
+                                            nowPlaying = nowPlaying,
+                                            colors = colors,
+                                            modifier = Modifier.padding(horizontal = 36.dp, vertical = 4.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (settingsOpen) {
-                        TelevisionSettingsSheet(
-                            uiState = uiState,
-                            colors = colors,
-                            actions = actions,
-                            onDismiss = {
-                                settingsOpen = false
-                                restoreSettingsFocus = !uiState.shellChrome.nowPlayingOpen
-                            },
-                        )
+                        if (settingsOpen) Box(Modifier.fillMaxSize().then(contentInsets)) {
+                            TelevisionSettingsSheet(
+                                uiState = uiState,
+                                colors = colors,
+                                actions = actions,
+                                onDismiss = {
+                                    settingsOpen = false
+                                    restoreSettingsFocus = !uiState.shellChrome.nowPlayingOpen
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -507,11 +533,7 @@ internal fun televisionNavigationFocusChangesRoute(
 internal fun televisionSettingsShouldDismissForControllerActivity(
     previousControllerDeviceId: String?,
     controllerDeviceId: String?,
-    previousProvisioningController: String?,
-    provisioningController: String?,
-): Boolean =
-    (controllerDeviceId != null && controllerDeviceId != previousControllerDeviceId) ||
-        (previousProvisioningController != null && provisioningController == null)
+): Boolean = controllerDeviceId != null && controllerDeviceId != previousControllerDeviceId
 
 @Composable
 private fun TelevisionNavigationBar(
@@ -649,6 +671,17 @@ private fun TelevisionConnectedContent(
             actions.mediaActions.onMediaItemAction(request)
         },
     )
+    val artistId = uiState.artistDetail.selectedArtist?.id
+    val artistViewport = key(artistId) { rememberSaveableStateHolder() }
+    val playlistId = uiState.playlistDetail.selectedPlaylist?.id
+    var playlistReturnFocusId by remember(uiState.connectionSettings.currentSourceId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedContentDestination, playlistId, uiState.connectionSettings.currentSourceId) {
+        if (selectedContentDestination != NaviampTelevisionDestination.Playlists) {
+            playlistReturnFocusId = null
+        } else if (playlistId != null) {
+            playlistReturnFocusId = playlistId
+        }
+    }
     when {
         uiState.albumDetail.selectedAlbum != null -> TelevisionAlbumDetail(
             screen = uiState.albumDetail,
@@ -656,22 +689,19 @@ private fun TelevisionConnectedContent(
             actions = actions.albumDetailActions,
             topNavigationFocusRequester = topNavigationFocusRequester,
         )
-        uiState.artistDetail.selectedArtist != null -> TelevisionArtistDetail(
-            screen = uiState.artistDetail,
-            colors = colors,
-            actions = actions.artistDetailActions,
-            showAlbumYear = uiState.general.interfaceSettings.nowPlaying.showAlbumYear,
-            albumSortOrder = uiState.general.interfaceSettings.albumSortOrder,
-            groupAlbumsByReleaseType = uiState.general.interfaceSettings.groupAlbumsByReleaseType,
-            onAlbumOpening = {
-                onNavigationActivationSuppressed(
-                    naviampSelectedTelevisionDestination(uiState.shellChrome.selectedRoute, false, false)
-                        ?: NaviampTelevisionDestination.Home,
-                )
-            },
-            topNavigationFocusRequester = topNavigationFocusRequester,
-        )
-        uiState.playlistDetail.selectedPlaylist != null -> TelevisionPlaylistDetail(
+        artistId != null -> artistViewport.SaveableStateProvider(artistId) {
+            TelevisionArtistDetail(
+                screen = uiState.artistDetail,
+                colors = colors,
+                actions = actions.artistDetailActions,
+                showAlbumYear = uiState.general.interfaceSettings.nowPlaying.showAlbumYear,
+                albumSortOrder = uiState.general.interfaceSettings.albumSortOrder,
+                groupAlbumsByReleaseType = uiState.general.interfaceSettings.groupAlbumsByReleaseType,
+                onAlbumOpening = { onNavigationActivationSuppressed(selectedContentDestination) },
+                topNavigationFocusRequester = topNavigationFocusRequester,
+            )
+        }
+        playlistId != null -> TelevisionPlaylistDetail(
             screen = uiState.playlistDetail,
             colors = colors,
             actions = actions.playlistDetailActions,
@@ -723,6 +753,8 @@ private fun TelevisionConnectedContent(
             actions = actions.playlistsActions,
             mediaActions = televisionMediaActions,
             topNavigationFocusRequester = topNavigationFocusRequester,
+            returnFocusPlaylistId = playlistReturnFocusId,
+            onReturnFocusHandled = { playlistReturnFocusId = null },
             entryFocusGeneration = contentEntryGeneration.takeIf {
                 contentEntryDestination == NaviampTelevisionDestination.Playlists
             },
@@ -752,7 +784,7 @@ private fun TelevisionConnectedContent(
 }
 
 @Composable
-private fun TelevisionNavigationButton(
+internal fun TelevisionNavigationButton(
     destination: NaviampTelevisionDestination,
     colors: NaviampColors,
     modifier: Modifier = Modifier,
@@ -760,10 +792,14 @@ private fun TelevisionNavigationButton(
     onFocused: () -> Unit,
     onDown: (() -> Unit)? = null,
 ) {
+    val inputModeManager = LocalInputModeManager.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Button(
-        onClick = onClick,
+        onClick = {
+            inputModeManager.requestInputMode(InputMode.Keyboard)
+            onClick()
+        },
         colors = ButtonDefaults.buttonColors(
             containerColor = if (focused) colors.primaryText else Color.Transparent,
             contentColor = if (focused) colors.background else colors.secondaryText,
@@ -773,6 +809,9 @@ private fun TelevisionNavigationButton(
         modifier = modifier
             .onPreviewKeyEvent { event ->
                 if (onDown != null && naviampTelevisionNavigationEntersContent(event.key, event.type)) {
+                    // We consume this direction before Compose's default traversal can switch modes.
+                    // System-defined content cards otherwise reject focus after native text/pointer input.
+                    inputModeManager.requestInputMode(InputMode.Keyboard)
                     onDown()
                     true
                 } else {
@@ -823,19 +862,8 @@ private fun TelevisionConnectionScreen(
                 .widthIn(max = 820.dp)
                 .align(Alignment.CenterHorizontally),
         ) {
-            Text(stringResource(if (addingAccount) Res.string.tv_account_add else Res.string.tv_set_up_naviamp_tv),
-                color = colors.primaryText, fontSize = 36.sp, fontWeight = FontWeight.Black)
-            Text(
-                stringResource(Res.string.tv_direct_setup_description),
-                color = colors.secondaryText,
-                fontSize = 18.sp,
-            )
-            Text(
-                stringResource(Res.string.tv_keyboard_navigation_hint),
-                color = colors.mutedText,
-                fontSize = 14.sp,
-            )
-            if (!addingAccount) TelevisionFirstRunConnectSetup(
+            TelevisionSetupIntro(
+                addingAccount = addingAccount,
                 connect = uiState.connect,
                 actions = actions.connectActions,
                 colors = colors,
@@ -850,15 +878,17 @@ private fun TelevisionConnectionScreen(
                 form = connection.form,
                 colors = colors,
                 isReconnect = connection.editingSavedConnection,
+                saveWithoutReconnect = connection.saveWithoutReconnect,
                 isConnecting = connection.isConnecting,
-                connectionStatus = connection.status,
+                connectionStatus = connection.status?.text(),
                 connectionStatusIsError = connection.statusIsError,
+                connectionErrorOccurrence = connection.errorOccurrence,
                 availableMusicFolders = connection.availableMusicFolders,
-                musicFoldersStatus = connection.musicFoldersStatus,
+                musicFoldersStatus = if (connection.musicFoldersLoadFailed) stringResource(Res.string.connection_music_folders_failed) else null,
                 capabilities = connectionSettings.capabilities,
                 allowLocalFileInputs = false,
                 allowFallbackUrls = false,
-                settingsSyncStatus = settingsSync.status,
+                settingsSyncStatus = settingsSync.statusText(),
                 onFormChanged = actions.connectionActions.onFormChanged,
                 onConnect = actions.connectionActions.onConnect,
                 onImportSettingsSyncFile = null,
@@ -868,70 +898,83 @@ private fun TelevisionConnectionScreen(
     }
 }
 
+/** Title, the phone/computer code box, then the direct-setup alternative and keyboard hint. */
 @Composable
-private fun TelevisionFirstRunConnectSetup(
+internal fun TelevisionSetupIntro(
+    addingAccount: Boolean,
+    connect: NaviampConnectSettingsUi,
+    actions: NaviampConnectSettingsActions?,
+    colors: NaviampColors,
+) {
+    Text(stringResource(if (addingAccount) Res.string.tv_account_add else Res.string.tv_set_up_naviamp_tv),
+        color = colors.primaryText, fontSize = 36.sp, fontWeight = FontWeight.Black)
+    if (!addingAccount) {
+        TelevisionFirstRunConnectSetup(connect = connect, actions = actions, colors = colors)
+        // "Or …" names the alternative, so it follows the code box it is an alternative to.
+        Text(stringResource(Res.string.tv_direct_setup_or), color = colors.secondaryText, fontSize = 18.sp)
+    }
+    Text(stringResource(Res.string.tv_keyboard_navigation_hint), color = colors.mutedText, fontSize = 14.sp)
+}
+
+@Composable
+internal fun TelevisionFirstRunConnectSetup(
     connect: NaviampConnectSettingsUi,
     actions: NaviampConnectSettingsActions?,
     colors: NaviampColors,
 ) {
     if (!connect.available || !connect.canAdvertise || actions == null) return
+    // A fresh TV shows its code as soon as setup is on screen; leaving setup ends the offer.
+    val start by rememberUpdatedState(actions.onStartPairingMode)
+    val stop by rememberUpdatedState(actions.onStopPairingMode)
+    NaviampWhileVisibleEffect(onVisible = { start() }, onHidden = { stop() })
+    // The box takes the remote's first focus, so setup opens scrolled to the code and Up returns to it.
+    val codeBoxFocus = remember { FocusRequester() }
+    var codeBoxFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { runCatching { codeBoxFocus.requestFocus() } }
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("tv-connect-code-box")
+            .focusRequester(codeBoxFocus)
+            .onFocusChanged { codeBoxFocused = it.isFocused }
+            .focusable()
             .background(colors.controlSurface.copy(alpha = 0.72f), RoundedCornerShape(14.dp))
+            .then(if (codeBoxFocused) Modifier.border(2.dp, colors.primaryText, RoundedCornerShape(14.dp)) else Modifier)
             .padding(16.dp),
     ) {
         Text(stringResource(Res.string.tv_set_up_from_a_phone_or_computer), color = colors.primaryText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text(
-            stringResource(Res.string.connect_setup_code_consent),
+            stringResource(if (connect.pairingLink != null) Res.string.connect_show_code_or_scan_instructions
+                else Res.string.connect_show_code_instructions),
             color = colors.secondaryText,
             fontSize = 15.sp,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            TelevisionTextButton(
-                label = if (connect.pairingActive) stringResource(Res.string.tv_stop_pairing) else stringResource(Res.string.tv_show_pairing_code),
-                colors = colors,
-                calmFocus = true,
-                onClick = if (connect.pairingActive) actions.onStopPairingMode else actions.onStartPairingMode,
-            )
-            connect.pairingCode?.let { code ->
+        connect.pairingCode?.let { code ->
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // A phone scans the QR; the code beside it is for devices without a camera.
+                connect.pairingLink?.let { link ->
+                    NaviampConnectQrCode(link, stringResource(Res.string.connect_qr_description, connect.localDeviceName),
+                        size = 220.dp)
+                }
                 Text(
                     formatNaviampConnectPairingCode(code),
                     color = colors.primaryText,
-                    fontSize = 28.sp,
+                    fontSize = 44.sp,
                     fontWeight = FontWeight.Black,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 )
             }
         }
+        Text(connect.localDeviceName, color = colors.secondaryText, fontSize = 15.sp)
         connect.recovery?.let { recovery ->
             NaviampConnectRecoveryPanel(recovery, colors, actions.onRetryConnection,
                 actions.onOpenPermissionSettings, television = true)
         } ?: run {
             connect.displayStatus()?.let { Text(it, color = colors.secondaryText, fontSize = 14.sp) }
-        }
-        if (connect.pairingPhase == NaviampConnectPairingUiPhase.AwaitingApproval) {
-            Text(
-                stringResource(Res.string.tv_controller_asking_to_pair, connect.pendingControllerName ?: stringResource(Res.string.tv_controller_fallback)),
-                color = colors.primaryText,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TelevisionTextButton(stringResource(Res.string.tv_approve_controller), colors, calmFocus = true, onClick = actions.onApproveController)
-                TelevisionTextButton(stringResource(Res.string.tv_reject), colors, calmFocus = true, onClick = actions.onRejectController)
-            }
-        }
-        connect.pendingProvisioningConnectionName?.let { connectionName ->
-            Text(
-                stringResource(Res.string.tv_controller_can_set_up, connect.pendingProvisioningControllerName ?: stringResource(Res.string.tv_paired_controller_fallback), connectionName),
-                color = colors.primaryText,
-                fontSize = 16.sp,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TelevisionTextButton(stringResource(Res.string.tv_set_up_server), colors, calmFocus = true, onClick = actions.onApproveProvisioning)
-                TelevisionTextButton(stringResource(Res.string.tv_reject), colors, calmFocus = true, onClick = actions.onRejectProvisioning)
-            }
         }
     }
 }

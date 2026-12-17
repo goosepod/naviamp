@@ -1,8 +1,13 @@
 package app.naviamp.ui
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertTextEquals
@@ -23,6 +28,29 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampPlaylistDetailSmartEditUiTest {
+    @Test
+    fun televisionPlaylistReturnWaitsForTheListAndFocusesTheSamePlaylistById() = runComposeUiTest {
+        val screen = mutableStateOf(NaviampPlaylistsScreenUi(refreshing = true))
+        val pendingId = mutableStateOf<String?>("target")
+        setContent {
+            TelevisionPlaylists(
+                screen.value, NaviampColors.Dark, NaviampPlaylistsActions({}, {}, testSmartPlaylistActions()),
+                NaviampMediaActions({}, {}), remember { FocusRequester() },
+                returnFocusPlaylistId = pendingId.value,
+                onReturnFocusHandled = { pendingId.value = null },
+            )
+        }
+        runOnIdle {
+            assertEquals("target", pendingId.value)
+            screen.value = NaviampPlaylistsScreenUi(playlists = listOf(
+                SharedMediaItemUi("target", "Zulu", "2 tracks"),
+                SharedMediaItemUi("other", "Alpha", "3 tracks"),
+            ))
+        }
+        onNodeWithTag("television-grid-item:playlist:target").assertIsFocused()
+        assertEquals(null, pendingId.value)
+    }
+
     @Test
     fun ownedReadonlySmartPlaylistShowsManageActions() = runComposeUiTest {
         val playlist = SharedMediaItemUi(
@@ -85,6 +113,49 @@ class NaviampPlaylistDetailSmartEditUiTest {
 
         assertTrue(onAllNodesWithContentDescription("Edit smart playlist").fetchSemanticsNodes().isEmpty())
         assertTrue(onAllNodesWithContentDescription("Delete playlist").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun unresolvedPlaylistKindOffersReconnectWithoutManageActions() = runComposeUiTest {
+        var reconnectPassword: String? = null
+        val playlist = SharedMediaItemUi(
+            id = "synced-or-smart",
+            title = "Work Ambient",
+            subtitle = "500 tracks",
+            isSmartPlaylist = false,
+            canEditPlaylist = false,
+            canManagePlaylist = false,
+            playlistKindUnresolved = true,
+        )
+
+        setContent {
+            NaviampPlaylistDetailContent(
+                colors = NaviampColors(),
+                screen = NaviampPlaylistDetailScreenUi(
+                    selectedPlaylist = playlist,
+                    detail = SharedPlaylistDetailUi(playlist = playlist, tracks = emptyList()),
+                ),
+                actions = testPlaylistDetailActions(),
+                playlistsActions = NaviampPlaylistsActions(
+                    onRefresh = {},
+                    onSortModeChanged = {},
+                    smartPlaylist = testSmartPlaylistActions().copy(onReconnect = { reconnectPassword = it }),
+                ),
+                playlistChoices = emptyList(),
+            )
+        }
+
+        assertTrue(onAllNodesWithContentDescription("Edit smart playlist").fetchSemanticsNodes().isEmpty())
+        assertTrue(onAllNodesWithContentDescription("Delete playlist").fetchSemanticsNodes().isEmpty())
+        onNodeWithText("Reconnect to Navidrome to check whether this is a smart playlist.").assertExists()
+
+        onAllNodesWithContentDescription("Reconnect")[0].performClick()
+        onNodeWithTag(SmartPlaylistReconnectPasswordFieldTestTag).performTextInput("secret")
+        onNodeWithTag(SmartPlaylistReconnectPasswordConfirmTestTag).performClick()
+        waitForIdle()
+
+        assertEquals("secret", reconnectPassword)
+        assertTrue(onAllNodesWithTag(SmartPlaylistReconnectPasswordFieldTestTag).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

@@ -33,6 +33,14 @@ interface PlaybackEngine {
     fun stop()
 }
 
+/**
+ * A gain applied after the user's volume and ReplayGain, so a timed fade never rewrites the saved
+ * volume and carries across track changes, crossfades and seeks.
+ */
+interface OutputFadePlaybackEngine : PlaybackEngine {
+    fun setOutputFadeFactor(factor: Float)
+}
+
 /** Native engines whose buffered timeline requires rebuilding the current stream for exact seeks. */
 interface RestartOnSeekPlaybackEngine : PlaybackEngine
 
@@ -83,7 +91,18 @@ interface SampleRateMatchingPlaybackEngine : PlaybackEngine {
 }
 
 interface StereoDownmixPlaybackEngine : PlaybackEngine {
+    val supportsStereoDownmix: Boolean get() = true
+
     fun setStereoDownmixEnabled(enabled: Boolean)
+}
+
+/**
+ * An engine whose host reports audio outputs going away and coming back, so playback that an
+ * output loss paused can resume when an output returns. The rules are shared; see
+ * [PlaybackFocusController].
+ */
+interface OutputReconnectResumePlaybackEngine : PlaybackEngine {
+    fun setResumeOnOutputReconnect(enabled: Boolean)
 }
 
 /** Optional native-network effect controlled by Core for the stream about to be opened. */
@@ -114,6 +133,14 @@ interface BassPlaybackEngine :
     StereoDownmixPlaybackEngine,
     NetworkCertificateVerificationPlaybackEngine,
     ReleasablePlaybackEngine
+
+/** The current stream's decoder byte cursor against the seconds of audio it has decoded. */
+data class PlaybackStreamByteSample(val fileBytePosition: Long, val decodedSeconds: Double)
+
+/** An engine that can report [PlaybackStreamByteSample]s, so shared code can measure the bit rate. */
+interface StreamByteSamplingPlaybackEngine : PlaybackEngine {
+    fun currentStreamByteSample(): PlaybackStreamByteSample?
+}
 
 /** Optional engine diagnostics consumed by shared or host-native diagnostic presentation. */
 interface PlaybackEngineDiagnostics {
@@ -460,13 +487,11 @@ enum class PlaybackFailureReason {
     UnsupportedFormat,
 }
 
-fun PlaybackState.label(): String =
-    when (this) {
-        PlaybackState.Idle -> "Nothing Playing"
-        PlaybackState.Loading -> "Loading"
-        PlaybackState.Playing -> "Playing"
-        PlaybackState.Paused -> "Paused"
-        PlaybackState.Stopped -> "Stopped"
-        PlaybackState.Finished -> "Finished"
-        is PlaybackState.Error -> message
-    }
+/** The [PlaybackState.Error] message identity for a stream that needs a server connection; the UI words it. */
+const val PlaybackStreamRequiresConnection = "playback_stream_requires_connection"
+
+/**
+ * The [PlaybackState.Error] message identity for a track that must play from a saved file (Offline Mode or
+ * a downloaded-only queue) but has none; the UI words it and playback moves on to the next track.
+ */
+const val PlaybackTrackNotDownloaded = "playback_track_not_downloaded"

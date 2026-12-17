@@ -21,7 +21,11 @@ import app.naviamp.domain.cache.DownloadJobItemStatus
 import app.naviamp.domain.cache.DownloadJobStatus
 import app.naviamp.domain.home.HomeContent
 import app.naviamp.domain.home.HomeDate
+import app.naviamp.domain.navibeat.NavibeatMixStatus
 import app.naviamp.domain.navibeat.navibeatMixOrNull
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.now_playing_related_tab
+import app.naviamp.ui.generated.resources.now_playing_sonic_tab
 import app.naviamp.domain.media.RelatedTracksSource
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.RepeatMode
@@ -138,7 +142,7 @@ class MediaUiMappersTest {
         assertEquals("🟠 Evening", mix.playlist.title)
         assertEquals("timeofday", mix.kind)
         assertEquals("Evening mix", mix.description)
-        assertEquals("Still learning you", mix.statusLabel)
+        assertEquals(NavibeatMixStatus.StillLearning.label(), mix.statusLabel)
         val section = HomeContent(
             date = HomeDate(2026, 220, 20),
             navibeatMixes = listOf(playlist.navibeatMixOrNull()!!),
@@ -200,7 +204,7 @@ class MediaUiMappersTest {
 
     @Test
     fun connectionSettingsCarryConnectionAndTlsCapabilities() {
-        val connection = NaviampShellConnectionUi(status = "Ready")
+        val connection = NaviampShellConnectionUi(status = app.naviamp.domain.source.NaviampConnectionStatus.Connecting)
         val ui = connection.toConnectionSettingsUi(
             capabilities = NaviampShellCapabilitiesUi(
                 connection = NaviampConnectionCapabilitiesUi(clientCertificates = true),
@@ -218,13 +222,13 @@ class MediaUiMappersTest {
         val withoutPicker = settingsSyncUi(
             directoryPath = "sync",
             autoExportEnabled = true,
-            status = "Ready",
+            status = NaviampSettingsSyncStatus.MissingLocation,
             capabilities = NaviampShellCapabilitiesUi(settingsImportExport = true),
         )
         val available = settingsSyncUi(
             directoryPath = "sync",
             autoExportEnabled = true,
-            status = "Ready",
+            status = NaviampSettingsSyncStatus.MissingLocation,
             capabilities = NaviampShellCapabilitiesUi(
                 settingsImportExport = true,
                 fileSelection = true,
@@ -235,7 +239,7 @@ class MediaUiMappersTest {
         assertTrue(available.available)
         assertEquals("sync", available.directoryPath)
         assertTrue(available.autoExportEnabled)
-        assertEquals("Ready", available.status)
+        assertEquals(NaviampSettingsSyncStatus.MissingLocation, available.status)
     }
 
     @Test
@@ -358,12 +362,13 @@ class MediaUiMappersTest {
         val ui = job.toDownloadJobUi()
 
         assertEquals("job-1", ui.id)
-        assertEquals("1 of 2", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Running, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertEquals(0.5f, ui.progress)
         assertTrue(ui.canCancel)
         assertFalse(ui.canRetry)
-        assertEquals("Downloading two", ui.activeItemLabel)
-        assertNull(ui.failedItemLabel)
+        assertEquals("two", ui.activeTrackTitle)
+        assertNull(ui.failedTrackTitle)
     }
 
     @Test
@@ -384,10 +389,11 @@ class MediaUiMappersTest {
 
         val ui = job.toDownloadJobUi()
 
-        assertEquals("Failed - 1 of 2 saved", ui.statusLabel)
+        assertEquals(DownloadJobStatus.Failed, ui.status)
+        assertEquals(1 to 2, ui.completedCount to ui.totalCount)
         assertFalse(ui.canCancel)
         assertTrue(ui.canRetry)
-        assertEquals("two: Network unavailable", ui.failedItemLabel)
+        assertEquals("two" to "Network unavailable", ui.failedTrackTitle to ui.failureMessage)
     }
 
     @Test
@@ -514,6 +520,80 @@ class MediaUiMappersTest {
         assertEquals("Artist biography", ui.biography)
     }
 
+    private val artworkDetails = ArtistDetails(
+        artist = Artist(ArtistId("artist-1"), "Artist One"),
+        albums = emptyList(),
+        info = ArtistInfo(
+            biography = "Bio",
+            smallImageUrl = null,
+            mediumImageUrl = null,
+            largeImageUrl = "https://images.test/large.jpg",
+            logoUrl = "https://server.test/logo.png",
+            backdropUrls = listOf("https://server.test/backdrop0.jpg"),
+        ),
+    )
+
+    @Test
+    fun artistDetailCarriesResolvedArtwork() {
+        val ui = artworkDetails.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" })
+
+        assertEquals(
+            SharedArtistArtworkUi(
+                logoUrl = "https://server.test/logo.png",
+                backdropUrl = "https://server.test/backdrop0.jpg",
+                backdropFallbackUrl = "https://images.test/large.jpg",
+            ),
+            ui.artwork,
+        )
+    }
+
+    @Test
+    fun artistDetailArtworkHidesLogoWhenLogosOff() {
+        val ui = artworkDetails.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" }, showArtistLogos = false)
+
+        assertEquals(null, ui.artwork.logoUrl)
+        assertEquals("https://server.test/backdrop0.jpg", ui.artwork.backdropUrl)
+    }
+
+    @Test
+    fun artistDetailArtworkIgnoresInformationImageWhenInformationOff() {
+        val noBackdrop = artworkDetails.copy(info = artworkDetails.info?.copy(backdropUrls = emptyList()))
+
+        val ui = noBackdrop.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" }, showArtistInformation = false)
+
+        assertEquals("cover://artist-1", ui.artwork.backdropUrl)
+        assertEquals(null, ui.artwork.backdropFallbackUrl)
+    }
+
+    @Test
+    fun serverCoverBackdropUsesHeroSizedArtwork() {
+        val noBackdrop = artworkDetails.copy(info = artworkDetails.info?.copy(backdropUrls = emptyList()))
+
+        val ui = noBackdrop.toSharedArtistDetailUi(
+            coverArtUrl = { "cover://$it" },
+            heroCoverArtUrl = { "hero://$it" },
+            showArtistInformation = false,
+        )
+
+        assertEquals("hero://artist-1", ui.artwork.backdropUrl)
+        assertEquals("cover://artist-1", ui.artist.coverArtUrl)
+    }
+
+    @Test
+    fun standardArtistFieldsUnchangedByArtwork() {
+        val jellyfinStyle = ArtistDetails(
+            artist = Artist(ArtistId("artist-1"), "Artist One"),
+            albums = emptyList(),
+            info = ArtistInfo(null, null, null, null, logoUrl = "logo", backdropUrls = listOf("bd")),
+        )
+
+        val ui = jellyfinStyle.toSharedArtistDetailUi(coverArtUrl = { "cover://$it" })
+
+        assertEquals("cover://artist-1", ui.artist.coverArtUrl)
+        assertEquals(null, ui.artist.fallbackCoverArtUrl)
+        assertEquals(null, ui.biography)
+    }
+
     @Test
     fun albumAndArtistInformationVisibilityAreIndependent() {
         val albumDetails = AlbumDetails(
@@ -538,6 +618,7 @@ class MediaUiMappersTest {
             listOf(false, true).forEach { showAlbum ->
                 val albumUi = albumDetails.toSharedAlbumDetailUi(
                     coverArtUrl = { "cover://$it" },
+                    heroCoverArtUrl = { "hero://$it" },
                     showAlbumInformation = showAlbum,
                 )
                 val artistUi = artistDetails.toSharedArtistDetailUi(
@@ -549,10 +630,10 @@ class MediaUiMappersTest {
                 assertEquals("artist-1", albumUi.artist?.id)
                 assertEquals("Artist", albumUi.artist?.title)
                 assertEquals(
-                    if (showAlbum) "https://images.test/album.jpg" else "cover://cover-1",
+                    "hero://cover-1",
                     albumUi.album.coverArtUrl,
                 )
-                assertEquals(if (showAlbum) "cover://cover-1" else null, albumUi.album.fallbackCoverArtUrl)
+                assertEquals(if (showAlbum) "https://images.test/album.jpg" else null, albumUi.album.fallbackCoverArtUrl)
                 assertEquals(if (showArtist) "Artist biography" else null, artistUi.biography)
                 assertEquals(
                     if (showArtist) "https://images.test/artist.jpg" else "cover://artist-1",
@@ -597,7 +678,7 @@ class MediaUiMappersTest {
             ui.albumSections.map { it.releaseSection },
         )
         assertEquals("2026", ui.albumSections.first().albums.single().meta)
-        assertEquals("2 albums, EPs, and singles", ui.localLibraryLabel)
+        assertEquals(2, ui.albums.size)
         assertEquals("", ui.sourceContextLabel)
     }
 
@@ -844,7 +925,7 @@ class MediaUiMappersTest {
         assertEquals(true, sections.hasPrevious)
         assertEquals(true, sections.hasNext)
         assertEquals(false, sections.shuffleEnabled)
-        assertEquals("RELATED", sections.relatedLabels.tabLabel)
+        assertEquals(naviampLabel(Res.string.now_playing_related_tab), sections.relatedLabels.tabLabel)
     }
 
     @Test
@@ -868,8 +949,8 @@ class MediaUiMappersTest {
         assertEquals(true, sections.hasPrevious)
         assertEquals(true, sections.hasNext)
         assertEquals(false, sections.shuffleEnabled)
-        assertEquals("SONIC", sections.relatedLabels.tabLabel)
-        assertEquals("92% match", sections.related.single().meta)
+        assertEquals(naviampLabel(Res.string.now_playing_sonic_tab), sections.relatedLabels.tabLabel)
+        assertEquals(92, sections.related.single().matchPercent)
     }
 
     @Test
@@ -942,7 +1023,7 @@ class MediaUiMappersTest {
             repeatMode = RepeatMode.Queue,
         )
 
-        assertEquals("RELATED", sections.relatedLabels.tabLabel)
+        assertEquals(naviampLabel(Res.string.now_playing_related_tab), sections.relatedLabels.tabLabel)
         assertEquals("", sections.related.single().meta)
     }
 
@@ -1028,7 +1109,7 @@ class MediaUiMappersTest {
             replayGain = null,
         ).toNowPlayingUi(
             NowPlayingTrackUiConfig(
-                stateLabel = "Paused",
+                playbackState = app.naviamp.domain.playback.PlaybackState.Paused,
                 coverArtUrl = "cover://track",
                 albumCoverArtUrl = "cover://album",
                 albumReleaseYear = 1990,

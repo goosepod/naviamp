@@ -4,6 +4,7 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.playback.PlaybackRandomAccessSource
 import app.naviamp.domain.provider.MediaProvider
+import app.naviamp.domain.provider.ProviderMediaByteResponse
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.ServerSocket
 import io.ktor.network.sockets.Socket
@@ -48,6 +49,7 @@ class NaviampPlaybackStreamRelay(
         val preparation = Mutex()
         var source: PlaybackRandomAccessSource? = null
         var prepared = false
+        var probe: ProviderMediaByteResponse? = null
     }
     private data class State(val epoch: Long = 0, val preparedEpoch: Long = 0, val slots: Map<Slot, Lease> = emptyMap())
     private val state = MutableStateFlow(State())
@@ -91,13 +93,13 @@ class NaviampPlaybackStreamRelay(
             }
             val snapshot = state.value
             if (snapshot.epoch != before.epoch ||
-                (slot == Slot.PreparedNext && snapshot.preparedEpoch != before.preparedEpoch)) throw CancellationException()
+                (slot == Slot.PreparedNext && snapshot.preparedEpoch != before.preparedEpoch)) throw CancellationException("Stream relay slot was superseded")
             val lease = snapshot.slots.values.firstOrNull { it.provider === provider && it.request == request }
                 ?: Lease(provider, request, Uuid.random().toString() + Uuid.random().toString(), SupervisorJob(lifetime))
             val next = snapshot.copy(slots = snapshot.slots + (slot to lease))
             if (!state.compareAndSet(snapshot, next)) {
                 if (lease !in snapshot.slots.values) lease.job.cancel()
-                throw CancellationException()
+                throw CancellationException("Stream relay slot changed concurrently")
             }
             releaseUnused(snapshot, next)
             "http://127.0.0.1:${server.port}/playback/${lease.token}"
@@ -111,16 +113,24 @@ class NaviampPlaybackStreamRelay(
 
     suspend fun randomAccessSource(url: String): PlaybackRandomAccessSource? {
         val lease = state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") } ?: return null
-        if (lease.request.quality != StreamQuality.Original) return null
+        if (!lease.request.requestsOriginalFile) return null
         return lease.preparation.withLock {
             lease.job.ensureActive()
             if (!lease.prepared) {
-                lease.source = NaviampProviderRandomAccessSource.open(lease.provider, lease.request, lease.job, isCurrentProvider)
+                lease.source = NaviampProviderRandomAccessSource.open(lease.provider, lease.request, lease.job,
+                    onProbe = { response -> lease.probe = response }, isCurrentProvider = isCurrentProvider)
                 lease.prepared = true
             }
             lease.source
         }
     }
+
+    /**
+     * Whether the range probe behind [randomAccessSource] established that the stream at [url] is a
+     * live transcode. False when the probe was inconclusive, for example a proxy that ignored the range.
+     */
+    fun probeShowsLiveTranscode(url: String): Boolean =
+        state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") }?.probe?.isLiveTranscode == true
 
     fun clearCurrent() {
         val previous = state.getAndUpdate { it.copy(slots = it.slots - Slot.Current) }

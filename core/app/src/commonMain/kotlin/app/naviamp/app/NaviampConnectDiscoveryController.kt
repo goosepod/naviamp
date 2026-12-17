@@ -67,6 +67,9 @@ data class NaviampConnectDiscoveredTarget(
 interface NaviampConnectDiscoveryEffect {
     fun start(listener: NaviampConnectDiscoveryListener): NaviampConnectDiscoveryStartResult
     fun stop()
+
+    /** Asks the native browser to re-query the network now; hosts without one keep this no-op. */
+    fun refresh() {}
 }
 
 /** Shared discovery lifecycle and presentation-state owner for every controller platform. */
@@ -106,6 +109,11 @@ class NaviampConnectDiscoveryController(
     fun stop() {
         if (mutableState.value.status == NaviampConnectDiscoveryStatus.Discovering) effect.stop()
         mutableState.value = NaviampConnectDiscoveryState()
+    }
+
+    /** Re-queries the network while discovering; results arrive through the usual callbacks. */
+    fun refresh() {
+        if (mutableState.value.status == NaviampConnectDiscoveryStatus.Discovering) effect.refresh()
     }
 
     /** Removes services whose DNS-SD lifetime has elapsed when no native removal callback arrived. */

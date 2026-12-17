@@ -50,6 +50,19 @@ class NaviampLanguageCatalogTest {
         }
     }
 
+    /** The Play on picker is a v2.13.0 Connect surface; every bundled language translates all of it. */
+    @Test fun everyCatalogTranslatesThePlayOnPicker() {
+        val pickerKeys = setOf(
+            "output_picker_title", "now_playing_cast_to_device", "cast_picker_discovery_failed",
+            "cast_picker_connection_failed", "cast_picker_target_lost", "cast_picker_searching",
+            "common_connecting", "output_sign_in_first", "output_continue_on", "common_cancel",
+            "library_sources_retry", "common_close", "connect_this_device", "output_last_used",
+        )
+        resources.listFiles()!!.filter { it.isDirectory && it.name.startsWith("values") }.forEach { directory ->
+            assertEquals(emptySet(), pickerKeys - strings(directory).keys, directory.name)
+        }
+    }
+
     @Test fun theActualLanguageSettingsScrollsToAndSelectsEveryBundledLanguage() {
         val original = Locale.getDefault()
         Locale.setDefault(Locale.ENGLISH)
@@ -77,7 +90,10 @@ class NaviampLanguageCatalogTest {
     @Test fun systemDefaultRestoresTheHostsLayoutDirection() = runComposeUiTest {
         var language by mutableStateOf(InterfaceLanguage.English)
         var direction: LayoutDirection? = null
-        val effect = object : NaviampLocaleEffect { override fun applyLanguage(languageTag: String?) = Unit }
+        val effect = object : NaviampLocaleEffect {
+            override fun applyLanguage(languageTag: String?) = Unit
+            @Composable override fun nativeLocaleRevision(): Any? = null
+        }
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 NaviampLocaleEnvironment(language, effect) {

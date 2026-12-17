@@ -1,5 +1,7 @@
 package app.naviamp.presentation
 
+import app.naviamp.ui.NaviampLabel
+import app.naviamp.ui.NaviampPlaylistStatus
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedRepository
@@ -57,6 +59,7 @@ class NaviampCorePlaylistBrowseController(
     private val mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
     private val playbackProfiles: NaviampCorePlaybackProfileController =
         NaviampCorePlaybackProfileController(stateStore),
+    private val offlinePlaylists: NaviampCoreOfflinePlaylistSource = NaviampCoreOfflinePlaylistSource(),
 ) : NaviampCoreCommandController {
     // Mutations capture this separately from ordinary list/detail refresh generations.
     internal var sourceGeneration = 0L
@@ -64,6 +67,11 @@ class NaviampCorePlaylistBrowseController(
     private var listGeneration = 0L
     private var detailGeneration = 0L
     private var playlistsById = emptyMap<String, Playlist>()
+    // Playlists currently presented from saved snapshots; their actions use only local audio.
+    private var offlinePlaylistIds = emptySet<String>()
+    private var offlineUnavailableTrackIds = emptySet<String>()
+    // The last failed download per playlist; opening its page must show it, not a generic status.
+    private var downloadFailures = emptyMap<String, NaviampLabel>()
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
         NaviampCoreCommand.Playlists.Refresh -> NaviampCoreImmediateCommandResult.Deferred
@@ -97,21 +105,38 @@ class NaviampCorePlaylistBrowseController(
         return NaviampCoreCommandResult.Completed
     }
 
-    private suspend fun refresh(finalStatus: String? = null) {
+    private suspend fun refresh(finalStatus: NaviampLabel? = null) {
         val generation = ++listGeneration
         val supplement = supplementSource.current()
         stateStore.updateShell { shell ->
             shell.copy(
                 playlists = shell.playlists.copy(
                     refreshing = true,
-                    status = "Loading playlists...",
+                    status = NaviampPlaylistStatus.LoadingPlaylists,
                     genreCatalog = supplement.genreCatalog,
                 ),
             )
         }
         val provider = providerSource.current()
-        if (provider == null) {
-            publishListFailure("Connect to Navidrome to load playlists.")
+        if (provider == null || connectionOffline()) {
+            if (publishOfflineList(generation, provider, supplement)) return
+            if (provider == null) {
+                publishListFailure(NaviampPlaylistStatus.ListDisconnected)
+                return
+            }
+            // Offline with nothing downloaded: show no server playlists rather than ask the server.
+            playlistsById = emptyMap()
+            offlinePlaylistIds = emptySet()
+            stateStore.updateShell { shell ->
+                shell.copy(
+                    playlists = shell.playlists.copy(
+                        playlists = emptyList(),
+                        status = NaviampPlaylistStatus.NoneDownloadedOffline,
+                        refreshing = false,
+                    ),
+                    playlistChoices = emptyList(),
+                )
+            }
             return
         }
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
@@ -120,7 +145,9 @@ class NaviampCorePlaylistBrowseController(
             .onSuccess { playlists ->
                 if (generation != listGeneration || !providerSource.isCurrent(provider)) return@onSuccess
                 playlistsById = playlists.associateBy(Playlist::id)
+                offlinePlaylistIds = emptySet()
                 mediaRegistry.updatePlaylists(playlists)
+                currentSourceId()?.let { sourceId -> runCatching { offlinePlaylists.refreshDetails(sourceId, playlists) } }
                 val visiblePlaylists = playlists.filter { it.navibeatMixOrNull() == null }
                 stateStore.updateShell { shell ->
                     shell.copy(
@@ -143,10 +170,122 @@ class NaviampCorePlaylistBrowseController(
                 }
             }
             .onFailure { cause ->
-                if (generation == listGeneration && providerSource.isCurrent(provider)) {
-                    publishListFailure(cause.message ?: "Could not load playlists.")
+                if (generation == listGeneration && providerSource.isCurrent(provider) &&
+                    !publishOfflineList(generation, provider, supplement)) {
+                    publishListFailure(NaviampPlaylistStatus.ListLoadFailed(cause.message))
                 }
             }
+    }
+
+    internal fun isPresentedOffline(playlistId: String): Boolean = playlistId in offlinePlaylistIds
+
+    /** Records how the latest download of [playlistId] ended; null clears an earlier failure. */
+    internal fun recordDownloadFailure(playlistId: String, failure: NaviampLabel?) {
+        downloadFailures = if (failure == null) downloadFailures - playlistId else downloadFailures + (playlistId to failure)
+    }
+
+    /** Shows a notice on the open playlist page, whose status line is rendered and announced. */
+    internal fun publishDetailNotice(message: NaviampLabel) {
+        stateStore.updateShell { shell -> shell.copy(playlistDetail = shell.playlistDetail.copy(status = message)) }
+    }
+
+    /** True for a row of the open saved copy whose audio is not on this device. */
+    internal fun isUnavailableOffline(trackId: String): Boolean = trackId in offlineUnavailableTrackIds
+
+    /** Re-reads availability so a file removed since the page opened is never queued. */
+    internal suspend fun offlinePlayableTracks(playlistId: String): List<app.naviamp.domain.Track> {
+        val sourceId = currentSourceId() ?: return emptyList()
+        return offlinePlaylists.playlist(sourceId, playlistId)?.availability?.playableTracks.orEmpty()
+    }
+
+    private fun currentSourceId(): String? = stateStore.state.value.shell.connectionSettings.currentSourceId
+
+    private fun connectionOffline(): Boolean = stateStore.state.value.shell.connectionSettings.connection.offline
+
+    private fun offlineCoverArtUrl(provider: app.naviamp.domain.provider.MediaProvider?): (String?) -> String? =
+        { id -> id?.let { provider?.coverArtUrl(it) } }
+
+    /** Returns false when nothing is saved, so the caller keeps its ordinary failure. */
+    private suspend fun publishOfflineList(
+        generation: Long,
+        provider: app.naviamp.domain.provider.MediaProvider?,
+        supplement: NaviampCorePlaylistBrowseSupplement,
+    ): Boolean {
+        val sourceId = currentSourceId() ?: return false
+        val listed = runCatching { offlinePlaylists.playlists(sourceId) }.getOrNull().orEmpty()
+        if (listed.isEmpty()) return false
+        if (generation != listGeneration || currentSourceId() != sourceId) return true
+        val coverArtUrl = offlineCoverArtUrl(provider)
+        val playlists = listed.map { it.playlist }
+        playlistsById = playlists.associateBy(Playlist::id)
+        offlinePlaylistIds = playlistsById.keys
+        mediaRegistry.updatePlaylists(playlists)
+        stateStore.updateShell { shell ->
+            shell.copy(
+                playlists = shell.playlists.copy(
+                    playlists = listed.filter { it.playlist.navibeatMixOrNull() == null }.map { listing ->
+                        listing.playlist.toSharedMediaItemUi(
+                            coverArtUrl = coverArtUrl,
+                            keepDownloadedActive = listing.playlist.id in supplement.keepDownloadedPlaylistIds,
+                        ).copy(offlineAvailability = app.naviamp.ui.NaviampOfflineAvailabilityUi(
+                            listing.availableCount, listing.summary.trackIds.size))
+                    },
+                    recentPlaylistIds = supplement.recentPlaylistIds,
+                    status = null,
+                    refreshing = false,
+                ),
+                playlistChoices = emptyList(),
+            )
+        }
+        return true
+    }
+
+    private suspend fun publishOfflineDetail(
+        generation: Long,
+        item: SharedMediaItemUi,
+        provider: app.naviamp.domain.provider.MediaProvider?,
+    ): Boolean {
+        val sourceId = currentSourceId() ?: return false
+        val saved = runCatching { offlinePlaylists.playlist(sourceId, item.id) }.getOrNull() ?: return false
+        if (generation != detailGeneration || currentSourceId() != sourceId) return true
+        if (stateStore.state.value.shell.playlistDetail.selectedPlaylist?.id != item.id) return true
+        val playlist = saved.playlist
+        val availability = saved.availability
+        val coverArtUrl = offlineCoverArtUrl(provider)
+        playlistsById = playlistsById + (playlist.id to playlist)
+        offlinePlaylistIds = offlinePlaylistIds + playlist.id
+        offlineUnavailableTrackIds = availability.entries.filterNot { it.available }.mapTo(mutableSetOf()) { it.track.id.value }
+        mediaRegistry.updateSelectedPlaylist(playlist, availability.playableTracks)
+        val mapped = playlist.toSharedMediaItemUi(
+            coverArtUrl = coverArtUrl,
+            tracks = saved.snapshot.tracks,
+            keepDownloadedActive = playlist.id in supplementSource.current().keepDownloadedPlaylistIds,
+        ).copy(offlineAvailability = app.naviamp.ui.NaviampOfflineAvailabilityUi(
+            availability.availableCount, availability.totalCount))
+        stateStore.updateShell { shell ->
+            shell.copy(
+                playlistDetail = shell.playlistDetail.copy(
+                    trackCapabilities = app.naviamp.ui.PlaylistTrackCapabilities(canAddToQueue = true),
+                    selectedPlaylist = mapped,
+                    detail = SharedPlaylistDetailUi(
+                        playlist = mapped,
+                        tracks = availability.entries.map { entry ->
+                            entry.track.toSharedTrackRowUi(coverArtUrl).copy(
+                                canToggleFavorite = false,
+                                hasAlbum = false,
+                                hasArtist = false,
+                                canStartRadio = false,
+                                unavailableOffline = !entry.available,
+                            )
+                        },
+                    ),
+                    status = downloadFailures[playlist.id],
+                    playbackProfile = playbackProfiles.playlistProfile(playlist.id),
+                    playbackProfileStatus = null,
+                ),
+            )
+        }
+        return true
     }
 
     fun resetForSourceChange() {
@@ -154,6 +293,9 @@ class NaviampCorePlaylistBrowseController(
         listGeneration++
         detailGeneration++
         playlistsById = emptyMap()
+        offlinePlaylistIds = emptySet()
+        offlineUnavailableTrackIds = emptySet()
+        downloadFailures = emptyMap()
         mediaRegistry.updatePlaylists(emptyList())
         mediaRegistry.updateSelectedPlaylist(null, emptyList())
         stateStore.updateShell { shell -> shell.copy(
@@ -168,8 +310,16 @@ class NaviampCorePlaylistBrowseController(
         refresh()
     }
 
-    internal suspend fun refreshAfterMutation(status: String) {
+    internal suspend fun refreshAfterMutation(status: NaviampLabel) {
         refresh(finalStatus = status)
+    }
+
+    /** Reloads playlist kinds after smart-playlist access is renewed, including the open detail. */
+    internal suspend fun refreshAfterReconnect() {
+        refresh(finalStatus = NaviampPlaylistStatus.Connected)
+        stateStore.state.value.shell.playlistDetail.selectedPlaylist
+            ?.takeIf { it.id in playlistsById }
+            ?.let { open(it) }
     }
 
     // Navidrome can expose a newly created smart playlist through OpenSubsonic
@@ -267,6 +417,7 @@ class NaviampCorePlaylistBrowseController(
             isSmart = item.isSmartPlaylist,
             canEdit = item.canEditPlaylist,
             canManage = item.canManagePlaylist,
+            kindUnresolved = item.playlistKindUnresolved,
         )
 
     private suspend fun open(item: SharedMediaItemUi) {
@@ -279,15 +430,19 @@ class NaviampCorePlaylistBrowseController(
                 playlistDetail = shell.playlistDetail.copy(
                     selectedPlaylist = item,
                     detail = null,
-                    status = "Loading ${item.title}...",
+                    status = NaviampPlaylistStatus.Loading(item.title),
                     genreCatalog = supplementSource.current().genreCatalog,
                 ),
             )
         }
         navigationController.openPlaylistDetail()
         val provider = providerSource.current()
-        if (provider == null) {
-            publishDetailFailure(item, "Connect to Navidrome to load a playlist.")
+        if (provider == null || connectionOffline()) {
+            if (publishOfflineDetail(generation, item, provider)) return
+            publishDetailFailure(
+                item,
+                if (provider == null) NaviampPlaylistStatus.DetailDisconnected else NaviampPlaylistStatus.DetailNotDownloadedOffline,
+            )
             return
         }
         val playlist = resolvePlaylist(item)
@@ -296,7 +451,14 @@ class NaviampCorePlaylistBrowseController(
         runCatching { provider.playlistTracks(playlist.id) }
             .onSuccess { tracks ->
                 if (generation != detailGeneration || !providerSource.isCurrent(provider)) return@onSuccess
+                if (stateStore.state.value.shell.playlistDetail.selectedPlaylist?.id != playlist.id) return@onSuccess
                 val resolvedPlaylist = playlist.copy(trackCount = tracks.size)
+                if (playlist.id in playlistsById) {
+                    playlistsById = playlistsById + (playlist.id to resolvedPlaylist)
+                    mediaRegistry.updatePlaylists(playlistsById.values.toList())
+                }
+                offlinePlaylistIds = offlinePlaylistIds - playlist.id
+                offlineUnavailableTrackIds = emptySet()
                 mediaRegistry.updateSelectedPlaylist(resolvedPlaylist, tracks)
                 val mappedPlaylist = resolvedPlaylist.toSharedMediaItemUi(
                     coverArtUrl = coverArtUrl,
@@ -305,6 +467,14 @@ class NaviampCorePlaylistBrowseController(
                 )
                 stateStore.updateShell { shell ->
                     shell.copy(
+                        playlists = shell.playlists.copy(playlists = shell.playlists.playlists.map { card ->
+                            if (card.id == playlist.id) {
+                                card.copy(trackCount = mappedPlaylist.trackCount, subtitle = mappedPlaylist.subtitle)
+                            } else card
+                        }),
+                        playlistChoices = shell.playlistChoices.map { choice ->
+                            if (choice.id == playlist.id) resolvedPlaylist.toPlaylistChoiceUi() else choice
+                        },
                         playlistDetail = shell.playlistDetail.copy(
                             trackCapabilities = app.naviamp.ui.PlaylistTrackCapabilities(
                                 canStartRadio = provider.capabilities.supportsTrackRadio,
@@ -319,7 +489,7 @@ class NaviampCorePlaylistBrowseController(
                                     canToggleFavorite = provider.capabilities.supportsTrackFavorites,
                                 ) },
                             ),
-                            status = "Connected.",
+                            status = downloadFailures[playlist.id] ?: NaviampPlaylistStatus.Connected,
                             playbackProfile = playbackProfiles.playlistProfile(resolvedPlaylist.id),
                             playbackProfileStatus = null,
                         ),
@@ -327,8 +497,9 @@ class NaviampCorePlaylistBrowseController(
                 }
             }
             .onFailure { cause ->
-                if (generation == detailGeneration && providerSource.isCurrent(provider)) {
-                    publishDetailFailure(item, cause.message ?: "Playlist failed to load.")
+                if (generation == detailGeneration && providerSource.isCurrent(provider) &&
+                    !publishOfflineDetail(generation, item, provider)) {
+                    publishDetailFailure(item, NaviampPlaylistStatus.DetailLoadFailed(cause.message))
                 }
             }
     }
@@ -352,13 +523,13 @@ class NaviampCorePlaylistBrowseController(
         ) }
     }
 
-    private fun publishListFailure(status: String) {
+    private fun publishListFailure(status: NaviampLabel) {
         stateStore.updateShell { shell ->
             shell.copy(playlists = shell.playlists.copy(refreshing = false, status = status))
         }
     }
 
-    private fun publishDetailFailure(item: SharedMediaItemUi, status: String) {
+    private fun publishDetailFailure(item: SharedMediaItemUi, status: NaviampLabel) {
         stateStore.updateShell { shell ->
             shell.copy(
                 playlistDetail = shell.playlistDetail.copy(

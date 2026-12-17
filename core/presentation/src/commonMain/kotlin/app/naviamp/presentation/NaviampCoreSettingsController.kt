@@ -6,7 +6,6 @@ import app.naviamp.domain.app.libraryIndexClearedStatus
 import app.naviamp.domain.cache.CacheMaintenanceRepository
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.cache.StorageCacheStats
-import app.naviamp.domain.library.librarySyncCompletedStatus
 import app.naviamp.domain.settings.CacheSettings
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.AlbumArtworkPreference
@@ -14,6 +13,7 @@ import app.naviamp.domain.settings.withAlbumArtworkPreference
 import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.settings.homeSectionPresentation
 import app.naviamp.domain.settings.withHomeSectionPresentation
+import app.naviamp.domain.settings.toSettingsSyncAudioPrefetch
 import app.naviamp.ui.toCacheSettingsUi
 import app.naviamp.ui.NaviampAlbumDetailScreenUi
 import app.naviamp.ui.NaviampArtistDetailScreenUi
@@ -156,6 +156,12 @@ class NaviampCoreSettingsController(
                 )
             }
             NaviampCoreCommand.Settings.OpenStats -> updateStatsVisibility(true)
+            is NaviampCoreCommand.Settings.ShowCategory -> stateStore.updateShell { shell ->
+                shell.copy(general = shell.general.copy(categoryRequest = settings.category))
+            }
+            NaviampCoreCommand.Settings.CategoryShown -> stateStore.updateShell { shell ->
+                shell.copy(general = shell.general.copy(categoryRequest = null))
+            }
             NaviampCoreCommand.Settings.DismissRadioNotice -> stateStore.update {
                 it.copy(overlays = it.overlays.copy(radioNotice = null))
             }
@@ -178,7 +184,7 @@ class NaviampCoreSettingsController(
         if (command == NaviampCoreCommand.Settings.RefreshLibrary) {
             refreshLibrary()
             stateStore.update { state ->
-                state.copy(overlays = state.overlays.copy(status = librarySyncCompletedStatus()))
+                state.withStatus(app.naviamp.ui.NaviampStatusMessage.LibraryRefreshed)
             }
             return NaviampCoreCommandResult.Completed
         }
@@ -245,10 +251,7 @@ class NaviampCoreSettingsController(
             } else {
                 shell
             }
-            state.copy(
-                shell = reconciledShell,
-                overlays = state.overlays.copy(status = result.status),
-            )
+            state.copy(shell = reconciledShell).withStatus(operation.statusMessage())
         }
         return NaviampCoreCommandResult.Completed
     }
@@ -278,6 +281,7 @@ class NaviampCoreSettingsController(
         selectedDownloadLocationId: String? = null,
         selectedAudioCacheLocationId: String? = null,
     ) {
+        val previous = stateStore.state.value.shell.cache.settings
         val settings = cacheSettings.apply(requested)
         stateStore.updateShell { shell ->
             shell.copy(
@@ -296,6 +300,7 @@ class NaviampCoreSettingsController(
                 ),
             )
         }
+        if (previous.toSettingsSyncAudioPrefetch() != settings.toSettingsSyncAudioPrefetch()) onLocalSettingsChanged()
     }
 
     private fun updateStatsVisibility(visible: Boolean) {

@@ -11,7 +11,9 @@ Forgejo ref is an error to investigate, never a reason to force or delete remote
 
 ## Work tracking
 
-- Create a GitHub issue for every feature, bug fix, or meaningful update before implementation.
+- Create one GitHub issue before implementing an independently scoped feature, bug fix, or
+  meaningful update. Handle fixes discovered during implementation or testing that fall within the
+  active feature's scope in its existing issue, branch, and pull request.
 - Document the problem, intended behavior, scope, acceptance criteria, platform impact, and relevant
   evidence in the issue. Keep design decisions and material scope changes in the issue so it remains
   the durable record of the work.
@@ -30,8 +32,11 @@ when they affect released behavior, dependencies, packaging, security, or user d
 
 - Give each issue its own short-lived branch, normally named `feature/<issue>-<slug>`,
   `fix/<issue>-<slug>`, or `chore/<issue>-<slug>`.
-- Keep a branch limited to its issue. If implementation uncovers unrelated work, create and link a
-  separate issue instead of silently expanding the branch.
+- Track unrelated bugs in their own linked issues and address them on separate branches with their
+  own pull requests.
+- Keep implementation, builds, and tests local until the work is ready. Use local checkpoint
+  commits as needed and squash them into one coherent commit before the first push. For later
+  pushes, consolidate unpublished fixups while preserving published history.
 - Open a pull request against `main`, link the issue, and keep the issue's acceptance criteria and
   the pull request's verification results current.
 - Merge only complete, reviewed work whose required automated checks and proportionate manual tests
@@ -55,7 +60,13 @@ integration branch, large late merge conflicts, and fixes that exist only in one
    to an issue and pull request when substantive.
 5. Merge each release fix back into `main` immediately, or fix `main` first and cherry-pick it.
 6. Run the complete release verification matrix against the release branch.
-7. Create `.github/releases/vX.Y.Z.md` from `.github/RELEASE_TEMPLATE.md`.
+7. Create `.github/releases/vX.Y.Z.md` from `.github/RELEASE_TEMPLATE.md`. Audit `README.md`
+   and the public Naviamp website (including feature, compatibility, download and installation
+   pages) against the accepted source and live distribution status. Correct stale information and
+   record source/publication links, checks and remaining limitations in the release readiness
+   document. This audit is required for every release before publication; pending releases must
+   not be presented as already available. Update and render-verify the shared About changelog and
+   run all changelog/About regression suites before tagging.
 8. Tag the accepted commit. The tag workflow builds all artifacts and creates a draft GitHub Release.
 9. Review the draft and verify its name is exactly `Naviamp vX.Y.Z`, with no descriptive suffix.
    Publish it, verify the published name, then create an Announcements Discussion linking to the release.
@@ -104,13 +115,20 @@ in the release body or announcement text.
 Create `.github/releases/vX.Y.Z.md` from [`.github/RELEASE_TEMPLATE.md`](../.github/RELEASE_TEMPLATE.md)
 for the GitHub Release body. The tag workflow uses that versioned file verbatim when it exists. If
 it is absent, GitHub generates a draft from labeled merged pull requests before the workflow uses
-the matching `CHANGELOG.md` section as a compatibility fallback. The project's existing Discord
-**announcements** webhook forwards published GitHub releases. That existing delivery does not by
-itself satisfy the owner's separate-format requirement: before publishing notes with detailed
-GitHub references and credits, ensure Discord delivery uses the plain bulleted announcement plus
-Thanks. A template edit alone does not change webhook formatting. Do not send a second announcement
-without accounting for the existing webhook, and do not claim delivery formatting is implemented
-until that integration has been verified.
+the matching `CHANGELOG.md` section as a compatibility fallback. Discord publication uses
+`.github/workflows/release-announcement.yml` and the versioned
+`.github/releases/vX.Y.Z-announcement.md` plain-list copy, preserving Thanks without detailed
+per-change GitHub references. The existing Discord channel webhook is reused through the
+`NAVIAMP_RELEASE_DISCORD_WEBHOOK` Actions secret; its legacy native GitHub release hook must be
+inactive before publication so each release is announced once. Verify this configuration and a
+`send-release-announcement.py --dry-run` result in release readiness. To verify the production
+secret and destination, run the **Release announcement** workflow manually on `main`. The manual
+run only reads webhook metadata to verify the Naviamp announcements channel. The sender identifies
+itself using Discord's required User-Agent format. The published-event workflow
+checks out the immutable release tag. Require a matching versioned announcement and keep it within
+the single-message description limit. A failed or uncertain POST is not retried automatically;
+inspect channel delivery before retrying. Failure logs report the HTTP status or failure category
+and omit webhook credentials and response bodies.
 
 - Begin with a plain-language summary followed by no more than three highlights. The beginning must
   remain useful if a notification surface shows only part of the body.
@@ -132,16 +150,19 @@ until that integration has been verified.
   complete commit history.
 - Add a GitHub comparison link for the complete commit-level changelog. Link an individual commit
   only when that exact commit is important to understand or audit.
-- In GitHub release notes, credit community contributors on each relevant change by public GitHub handle, distinguishing
-  reporting, implementation, testing, documentation, and translation work. Keep the originating
-  issue and implementation PR links next to that change; use a commit link when neither exists.
+- Credit only community contributors who authored a change in the release: a merged pull request or
+  commit, including code, translation, and documentation changes. Bug reports, feature requests,
+  testing, and reports made outside GitHub (for example, on Discord) do not receive release credit.
+- In GitHub release notes, credit community contributors on each change they authored by public
+  GitHub handle, distinguishing implementation, documentation, and translation work. Keep the
+  originating issue and implementation PR links next to that change; use a commit link when neither
+  exists.
 - Include a deduplicated **Thanks** section for community contributions in the GitHub release,
-  About-page release changelog, Discord announcement, and Announcements Discussion. Include people
-  whose release contributions are not represented by commit authorship, and honor anonymous credit
-  requests. Omit the section when there are no community contributors to thank.
-- Welcome first-time contributors in Thanks. Verify prior release acknowledgments and repository
-  contribution history, including non-code contributions, rather than trusting GitHub's generated
-  first-PR list alone. First-time means the person's first release acknowledgment for contributing
+  About-page release changelog, Discord announcement, and Announcements Discussion, and honor
+  anonymous credit requests. Omit the section when there are no community contributors to thank.
+- Welcome first-time contributors in Thanks. Verify prior release acknowledgments and the
+  repository's pull request and commit history rather than trusting GitHub's generated first-PR
+  list alone. First-time means the person's first release acknowledgment for contributing
   to Naviamp. Use previous release Thanks sections as the durable acknowledgment record, and credit
   only contributions included in the release.
 - Keep About-page changelogs, Discord posts, and similar announcements as their existing plain

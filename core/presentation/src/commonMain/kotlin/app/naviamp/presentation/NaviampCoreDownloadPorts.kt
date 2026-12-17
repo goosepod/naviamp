@@ -16,6 +16,26 @@ data class NaviampCoreDownloadedTrack(
     val qualityLabel: String = "",
 )
 
+/** How a requested download ended; reasons are only those the product reports specifically. */
+sealed interface NaviampCoreDownloadOutcome {
+    data object Completed : NaviampCoreDownloadOutcome
+    /** Every requested track was already saved, so nothing was transferred. */
+    data object AlreadyDownloaded : NaviampCoreDownloadOutcome
+    data object Cancelled : NaviampCoreDownloadOutcome
+    /** [savedCount] of [totalCount] requested tracks were saved before the failure. */
+    data class Failed(
+        val reason: NaviampCoreDownloadFailure,
+        val savedCount: Int = 0,
+        val totalCount: Int = 0,
+    ) : NaviampCoreDownloadOutcome
+}
+
+enum class NaviampCoreDownloadFailure { StorageLimit, MobileDataDisabled, Other }
+
+internal fun downloadFailureFromMessage(message: String?): NaviampCoreDownloadFailure =
+    if (message == app.naviamp.domain.cache.DownloadStorageLimitExceededMessage) NaviampCoreDownloadFailure.StorageLimit
+    else NaviampCoreDownloadFailure.Other
+
 data class NaviampCoreDownloadStorageSnapshot(
     val downloads: List<NaviampCoreDownloadedTrack> = emptyList(),
     val audioCacheCount: Long = 0L,
@@ -26,6 +46,10 @@ data class NaviampCoreDownloadStorageSnapshot(
 /** Filesystem and database effects. Core owns when and why each operation occurs. */
 interface NaviampCoreDownloadStoragePort {
     suspend fun snapshot(sourceId: String): NaviampCoreDownloadStorageSnapshot
+    /** Read-only completed downloads whose native files are currently available; null if unverifiable. */
+    suspend fun availableDownloads(sourceId: String): List<NaviampCoreDownloadedTrack>? = null
+    /** Bytes saved downloads use across every source, as the storage limit counts them; null if unknown. */
+    suspend fun totalDownloadBytes(): Long? = null
     suspend fun pruneMissing(sourceId: String): Int
     suspend fun remove(sourceId: String, track: Track)
     suspend fun deleteAll(sourceId: String): Int
@@ -51,9 +75,12 @@ data class NaviampCoreDownloadTransferResult(val refreshDownloads: Boolean)
 fun interface NaviampCoreDownloadTransferPort {
     suspend fun transfer(
         request: NaviampCoreDownloadTransferRequest,
-        onStatus: (String) -> Unit,
+        onStatus: (app.naviamp.domain.cache.DownloadProgressStatus) -> Unit,
         onJobUpdate: (DownloadJobUpdate) -> Unit,
     ): NaviampCoreDownloadTransferResult
+
+    /** Keeps cover art for [savedTracks] available offline. Core calls it after refreshing the Downloads totals. */
+    suspend fun cacheArtwork(request: NaviampCoreDownloadTransferRequest, savedTracks: List<Track>) = Unit
 }
 
 /** Persistence/repository boundary for the common keep-downloaded policy selected by Core. */

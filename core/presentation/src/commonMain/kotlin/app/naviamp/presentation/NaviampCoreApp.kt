@@ -14,15 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import app.naviamp.ui.NaviampLocaleEnvironment
-import app.naviamp.ui.createNaviampLocaleEffect
 import app.naviamp.ui.NaviampApplicationUpdateChecker
 import app.naviamp.ui.NaviampApplicationSurface
 import app.naviamp.ui.LocalNaviampApplicationSurface
 import app.naviamp.ui.NaviampBusyDialog
+import app.naviamp.ui.resolve
 import app.naviamp.ui.NaviampCastOutputUi
 import app.naviamp.ui.defaultNaviampApplicationUpdateChecker
 import app.naviamp.ui.NaviampDiagnosticsUi
-import app.naviamp.ui.naviampContentInsets
 import app.naviamp.ui.NaviampSharedAppShell
 import app.naviamp.ui.NaviampStatsForNerdsDialog
 import app.naviamp.ui.NaviampTelevisionAppShell
@@ -43,6 +42,8 @@ data class NaviampCoreEnvironment(
     val initialState: NaviampCoreInitialState = NaviampCoreInitialState(),
     val actionAvailability: NaviampCoreActionAvailability = NaviampCoreActionAvailability(),
     val applicationUpdateChecker: NaviampApplicationUpdateChecker? = defaultNaviampApplicationUpdateChecker(),
+    /** Install detection only the host can perform; null leaves the install source unknown. */
+    val installHost: app.naviamp.ui.NaviampInstallHost? = null,
     val onAsyncFailure: (NaviampCoreCommand, Throwable) -> Unit = { command, cause ->
         throw IllegalStateException("Core command failed: $command", cause)
     },
@@ -100,6 +101,10 @@ fun NaviampCoreApp(
         core.visualizerFrame.value?.bands.orEmpty()
     },
     applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    /** Install detection only the host can perform; null leaves the install source unknown. */
+    installHost: app.naviamp.ui.NaviampInstallHost? = null,
+    /** The host's camera scanner for Connect QR codes (#715); null where there is no camera. */
+    qrScanner: app.naviamp.ui.NaviampQrScanner? = null,
     statsForNerdsPresenter: @Composable (State<NaviampDiagnosticsUi>, () -> Unit) -> Unit = { diagnostics, close ->
         NaviampStatsForNerdsDialog(diagnostics.value, close)
     },
@@ -125,59 +130,79 @@ fun NaviampCoreApp(
             core.maintainProviderSession()
         }
     }
-    NaviampLocaleEnvironment(state.shell.general.interfaceSettings.language, remember { createNaviampLocaleEffect() }) {
+    NaviampLocaleEnvironment {
         NaviampScreenAwakeEnvironment(screenAwakeEffect, state.shell.general.interfaceSettings.keepScreenAwake) {
-            CompositionLocalProvider(LocalNaviampApplicationSurface provides applicationSurface) {
+            val noticeAnchor = remember { app.naviamp.ui.NaviampNowPlayingNoticeAnchor() }
+            val installEnvironment = remember(installHost) { app.naviamp.ui.NaviampInstallEnvironment(installHost) }
+            CompositionLocalProvider(
+                LocalNaviampApplicationSurface provides applicationSurface,
+                app.naviamp.ui.LocalNaviampNowPlayingNoticeAnchor provides noticeAnchor,
+                app.naviamp.ui.LocalNaviampQrScanner provides qrScanner,
+                app.naviamp.ui.LocalNaviampInstallEnvironment provides installEnvironment,
+            ) {
               Box(Modifier.fillMaxSize()) {
                 app.naviamp.ui.NaviampWindowEnvironment(
                     controller = windowController,
                     platform = state.shell.capabilities.desktopShortcutPlatform,
-                    overlayVisible = state.overlays.busyMessage != null || state.overlays.statsForNerdsVisible,
+                    overlayVisible = state.overlays.busyMessage != null || state.overlays.statsForNerdsVisible ||
+                        state.overlays.debugReport != null,
                 ) {
                     when (applicationSurface) {
                         NaviampApplicationSurface.Standard -> NaviampSharedAppShell(
-                            modifier = modifier.naviampContentInsets(),
+                            modifier = modifier,
                             uiState = state.shell,
                             settingsSync = state.settingsSync,
-                            playbackProgress = core.playbackProgress,
+                            playbackProgress = core.presentedPlaybackProgress,
                             visualizerBandsProvider = visualizerBandsProvider,
                             actions = core.actions.shell,
                             syncActions = core.actions.settingsSync,
                             applicationUpdateChecker = applicationUpdateChecker,
+                            updateNotices = core.updateNotices,
                             castOutput = castOutput,
                             onCastPicker = core::showCastPicker,
                             onCastSelectLocal = core::selectLocalPlayback,
                         )
                         NaviampApplicationSurface.Television -> NaviampTelevisionAppShell(
-                            modifier = modifier.naviampContentInsets(),
+                            modifier = modifier,
                             uiState = state.shell,
                             settingsSync = state.settingsSync,
-                            playbackProgress = core.playbackProgress,
+                            playbackProgress = core.presentedPlaybackProgress,
                             visualizerBandsProvider = visualizerBandsProvider,
                             actions = core.actions.shell,
                             syncActions = core.actions.settingsSync,
+                            applicationUpdateChecker = applicationUpdateChecker,
+                            updateNotices = core.updateNotices,
                         )
                     }
                 }
-                state.overlays.busyMessage?.let { message ->
-                    NaviampBusyDialog(message)
-                }
-                state.overlays.radioNotice?.let { notice ->
-                    app.naviamp.ui.NaviampRadioNotice(
-                        app.naviamp.ui.NaviampColors.Dark, notice,
-                        onDismiss = { core.dispatch(NaviampCoreCommand.Settings.DismissRadioNotice) },
+                app.naviamp.ui.NaviampTypographyScope(state.shell.general.interfaceSettings) {
+                    state.overlays.busyMessage?.let { message ->
+                        NaviampBusyDialog(message.resolve())
+                    }
+                    NaviampCoreBottomNotices(
+                        overlays = state.overlays,
+                        nowPlayingOpen = state.shell.shellChrome.nowPlayingOpen,
+                        nowPlayingControlsTop = noticeAnchor.controlsTop,
+                        dispatch = { core.dispatch(it) },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
-                }
-                core.castPickerState?.let { pickerState ->
-                    val picker by pickerState.collectAsState()
-                    if (picker.visible) app.naviamp.ui.NaviampCastPickerDialog(
-                        picker, core::selectCastTarget, core::selectLocalPlayback,
-                        core::retryCastDiscovery, core::dismissCastPicker,
+                    val outputPicker by core.outputPickerState.collectAsState()
+                    if (outputPicker.visible) app.naviamp.ui.NaviampPlaybackOutputPickerDialog(
+                        outputPicker, core.outputPicker.actions,
+                        interfaceSettings = state.shell.general.interfaceSettings,
                     )
-                }
-                if (state.overlays.statsForNerdsVisible) {
-                    NaviampCoreDiagnosticsPresentation(core, statsForNerdsPresenter)
+                    if (state.overlays.statsForNerdsVisible) {
+                        NaviampCoreDiagnosticsPresentation(core, statsForNerdsPresenter)
+                    }
+                    state.overlays.debugReport?.let { report ->
+                        app.naviamp.ui.NaviampDebugReportContent(
+                            app.naviamp.ui.NaviampColors.Dark, report,
+                            app.naviamp.ui.NaviampDebugReportActions(
+                                onClose = { core.dispatch(NaviampCoreCommand.Diagnostics.CloseReport) },
+                                onShare = { id -> core.dispatch(NaviampCoreCommand.Diagnostics.ShareReport(id)) },
+                            ),
+                        )
+                    }
                 }
               }
             }
@@ -222,6 +247,7 @@ fun NaviampCoreHost(
         core = core,
         modifier = modifier,
         applicationUpdateChecker = environment.applicationUpdateChecker,
+        installHost = environment.installHost,
         statsForNerdsPresenter = statsForNerdsPresenter,
     )
 }

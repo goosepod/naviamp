@@ -5,6 +5,7 @@ package app.naviamp.presentation
  * A null result means the product has no transient screen to close and the host may leave the app.
  */
 fun NaviampCoreState.systemBackCommand(): NaviampCoreCommand? = when {
+    overlays.debugReport != null -> NaviampCoreCommand.Diagnostics.CloseReport
     overlays.statsForNerdsVisible -> NaviampCoreCommand.Settings.CloseStats
     else -> when (app.naviamp.ui.naviampBackTarget(shell)) {
         app.naviamp.ui.NaviampBackTarget.NowPlaying -> NaviampCoreCommand.Navigation.CloseNowPlaying

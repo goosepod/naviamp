@@ -13,10 +13,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +36,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.min
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 internal data class NaviampDecodedCoverArt(
     val image: ImageBitmap,
@@ -59,10 +63,13 @@ fun NaviampCoverArt(
     decodeSize: Dp = size,
     fallbackUrl: String? = null,
     mediaKind: SharedMediaItemKind,
+    diagnosticLabel: String? = null,
+    onImageLoaded: ((String?) -> Unit)? = null,
 ) {
     val targetSidePx = with(LocalDensity.current) {
-        ceil(decodeSize.toPx()).toInt().coerceIn(MinCoverArtSidePx, MaxCoverArtSidePx)
+        naviampCoverArtDecodeSidePx(decodeSize.toPx())
     }
+    val currentOnImageLoaded by rememberUpdatedState(onImageLoaded)
     // Keep the displayed bitmap while a new URL or decode size is loading. Resetting this
     // state by size exposes the placeholder again after the incoming cover has faded in.
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -76,11 +83,17 @@ fun NaviampCoverArt(
             image = null
             outgoingImage = null
             incomingAlpha.snapTo(1f)
+            currentOnImageLoaded?.invoke(null)
             return@LaunchedEffect
         }
-        val loadedImage = listOfNotNull(url, fallbackUrl)
+        val loaded = listOfNotNull(url, fallbackUrl)
             .distinct()
-            .firstNotNullOfOrNull { candidate -> NaviampCoverArtCache.image(candidate, targetSidePx) }
+            .firstNotNullOfOrNull { candidate ->
+                NaviampCoverArtCache.image(candidate, targetSidePx, diagnosticLabel)?.let { candidate to it }
+            }
+        // Tell the caller which candidate is on screen, or that none decoded.
+        currentOnImageLoaded?.invoke(loaded?.first)
+        val loadedImage = loaded?.second
         if (loadedImage == null) {
             image = null
             outgoingImage = null
@@ -133,8 +146,7 @@ fun NaviampExpandedMediaImage(
     fallbackUrl: String? = null,
 ) {
     val targetSidePx = with(LocalDensity.current) {
-        ceil(maxOf(maxWidth.toPx(), maxHeight.toPx())).toInt()
-            .coerceIn(MinCoverArtSidePx, MaxCoverArtSidePx)
+        naviampCoverArtDecodeSidePx(maxOf(maxWidth.toPx(), maxHeight.toPx()))
     }
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url, fallbackUrl, targetSidePx) {
@@ -158,7 +170,7 @@ fun NaviampExpandedMediaImage(
         image?.let {
             Image(
                 bitmap = it,
-                contentDescription = "Enlarged image",
+                contentDescription = stringResource(Res.string.misc2_enlarged_image),
                 // The parent already has the bitmap's exact aspect ratio. FillBounds avoids
                 // density/rounding differences exposing the placeholder as letterbox bars.
                 contentScale = ContentScale.FillBounds,
@@ -221,11 +233,23 @@ internal suspend fun naviampCoverArtPlayerColors(
 
 internal fun resetNaviampCoverArtCache() = NaviampCoverArtCache.clear()
 
+/** Loads an image through the shared artwork cache, keeping its alpha and aspect ratio. */
+internal suspend fun naviampArtworkImage(url: String, targetSidePx: Int): ImageBitmap? =
+    NaviampCoverArtCache.image(url, targetSidePx)
+
 private object NaviampCoverArtCache {
     private const val MaxImages = 240
     private const val MaxPalettes = 240
     private const val MaxConcurrentLoads = 4
-    private val images = linkedMapOf<String, ImageBitmap>()
+    private val images = NaviampArtworkMemoryCache<ImageBitmap>(64L * 1024 * 1024, MaxImages) { image ->
+        val bytesPerPixel = when (image.config) {
+            ImageBitmapConfig.Argb8888 -> 4
+            ImageBitmapConfig.Rgb565 -> 2
+            ImageBitmapConfig.Alpha8 -> 1
+            else -> 8 // F16 and unknown native formats.
+        }
+        image.width.toLong() * image.height * bytesPerPixel
+    }
     private val palettes = linkedMapOf<String, List<NaviampRgbSample>>()
     private val mutex = Mutex()
     private val loadPermits = Semaphore(MaxConcurrentLoads)
@@ -238,7 +262,7 @@ private object NaviampCoverArtCache {
             ?.let { NaviampPlayerColors.from(it, colors) }
             ?: NaviampPlayerColors.fallback(colors)
 
-    suspend fun image(url: String, targetSidePx: Int): ImageBitmap? {
+    suspend fun image(url: String, targetSidePx: Int, diagnosticLabel: String? = null): ImageBitmap? {
         val cacheKey = "$url#$targetSidePx"
         mutex.withLock { touchImage(cacheKey) }?.let { return it }
         // Join identical requests before taking a network/decode slot. A cancelled, off-screen
@@ -255,7 +279,10 @@ private object NaviampCoverArtCache {
                             platformCoverArtBytes(url)
                                 ?.takeIf { it.isNotEmpty() }
                                 ?.let { bytes ->
-                                    val image = decodePlatformCoverArt(bytes, targetSidePx) ?: return@let null
+                                    val image = decodePlatformCoverArt(bytes, targetSidePx) ?: run {
+                                        logArtworkDecodeFailure(targetSidePx, diagnosticLabel, null)
+                                        return@let null
+                                    }
                                     // Palette input has a fixed resolution, independent of which
                                     // thumbnail or player cover won the loading race.
                                     val samples = mutex.withLock { palettes[url] } ?:
@@ -265,12 +292,13 @@ private object NaviampCoverArtCache {
                                 }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
-                        } catch (_: Exception) {
+                        } catch (failure: Exception) {
+                            logArtworkDecodeFailure(targetSidePx, diagnosticLabel, failure)
                             null
                         }
                     } ?: return@withPermit null
                     mutex.withLock {
-                        putBounded(images, cacheKey, decoded.image, MaxImages)
+                        images.put(cacheKey, decoded.image)
                         putBounded(palettes, url, decoded.rgbSamples, MaxPalettes)
                     }
                     decoded.image
@@ -285,7 +313,7 @@ private object NaviampCoverArtCache {
         }
     }
 
-    private fun touchImage(key: String): ImageBitmap? = images.remove(key)?.also { images[key] = it }
+    private fun touchImage(key: String): ImageBitmap? = images[key]
 
     suspend fun playerColors(url: String, colors: NaviampColors): NaviampPlayerColors {
         if (mutex.withLock { palettes[url] } == null) image(url, PaletteCoverArtSidePx)
@@ -308,5 +336,23 @@ private const val CoverArtTransitionMillis = 280
 private const val CurrentMediaEmptyGraceMillis = 750L
 
 private const val MinCoverArtSidePx = 128
-private const val MaxCoverArtSidePx = 1024
+private val MaxCoverArtSidePx = app.naviamp.domain.provider.CoverArtSize.Hero.pixels
 private const val PaletteCoverArtSidePx = 128
+
+internal fun naviampCoverArtDecodeSidePx(requestedPixels: Float): Int =
+    ceil(requestedPixels).toInt().coerceIn(MinCoverArtSidePx, MaxCoverArtSidePx)
+
+/** The item title is music metadata (filtered); the cover URL is never logged. */
+internal fun logArtworkDecodeFailure(targetSidePx: Int, title: String?, failure: Throwable?) {
+    app.naviamp.domain.diagnostics.NaviampLog.warn(
+        "artwork.decode.failed",
+        *listOfNotNull(
+            "px" to app.naviamp.domain.diagnostics.NaviampLogField.Count(targetSidePx.toLong()),
+            title?.let { "title" to app.naviamp.domain.diagnostics.NaviampLogField.MusicText(it) },
+        ).toTypedArray(),
+        "code" to app.naviamp.domain.diagnostics.NaviampLogField.Code(
+            app.naviamp.domain.diagnostics.NaviampDiagnosticCode.ArtworkDecodeFailed,
+        ),
+        throwable = failure,
+    )
+}

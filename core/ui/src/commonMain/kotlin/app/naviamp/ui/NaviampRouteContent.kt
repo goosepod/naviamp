@@ -1,4 +1,5 @@
 package app.naviamp.ui
+import app.naviamp.domain.provider.SearchStatus
 import app.naviamp.ui.generated.resources.*
 
 import androidx.compose.foundation.background
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
@@ -34,7 +36,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -46,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -81,13 +84,19 @@ fun SharedHome(
     home: SharedHomeUi,
     actions: NaviampHomeActions,
     mediaActions: NaviampMediaActions,
+    discoveryContent: (@Composable () -> Unit)? = null,
 ) {
-    val visibleSections = home.collectionSections.filter { it.visible }
+    val slots = home.homeScreenSlots(discoveryContent != null)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (home.isEmpty || visibleSections.isEmpty()) {
+        if (slots.isEmpty()) {
             PlaceholderTile(stringResource(Res.string.home_empty), colors)
         }
-        visibleSections.forEach { section ->
+        slots.forEach { slot ->
+            val section = slot.collection
+            if (section == null) {
+                discoveryContent?.invoke()
+                return@forEach
+            }
             HomeCollectionSection(
                 section = section,
                 colors = colors,
@@ -357,7 +366,7 @@ internal fun HomeRailArrow(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(32.dp),
+        modifier = Modifier.size(NaviampMinimumTouchTarget),
     ) {
         Icon(
             imageVector = NaviampIcons.ChevronRight,
@@ -414,7 +423,7 @@ internal fun HomeCollectionGridCard(
             )
         }
         Text(
-            text = item.title,
+            text = naviampMediaText(item.displayTitle()),
             color = colors.primaryText,
             fontSize = 12.sp,
             lineHeight = 14.sp,
@@ -424,7 +433,7 @@ internal fun HomeCollectionGridCard(
             modifier = Modifier.padding(horizontal = 2.dp),
         )
         Text(
-            text = item.subtitle,
+            text = naviampMediaText(item.displaySubtitle()),
             color = colors.secondaryText,
             fontSize = 10.sp,
             lineHeight = 12.sp,
@@ -512,6 +521,8 @@ private fun navibeatMixArtwork(kind: String): NavibeatMixArtwork = when (kind) {
 private fun stationArtwork(id: String): NavibeatMixArtwork = when {
     id == "library" -> NavibeatMixArtwork(NaviampIcons.Library, listOf(Color(0xFF526DFF), Color(0xFF6E3BB8)))
     id == "random-album" -> NavibeatMixArtwork(NaviampIcons.Album, listOf(Color(0xFFFF9A3D), Color(0xFFCF3F72)))
+    id == app.naviamp.domain.home.HomeStationSomethingNew ->
+        NavibeatMixArtwork(NaviampIcons.Turntable, listOf(Color(0xFF00B8D4), Color(0xFF5E35B1)))
     id.startsWith("decade:") -> NavibeatMixArtwork(NaviampIcons.Clock, listOf(Color(0xFFFFB13B), Color(0xFF8B46C7)))
     else -> NavibeatMixArtwork(NaviampTransportIcons.Radio, listOf(Color(0xFF20BFA9), Color(0xFF2374C6)))
 }
@@ -523,6 +534,7 @@ internal fun dispatchHomeCollectionItem(
 ) {
     when (item.action) {
         SharedHomeCollectionItemAction.PlayAlbum -> mediaActions.onMediaItemAction(item.mediaItem.playAlbumRequest())
+        SharedHomeCollectionItemAction.PlayAlbumMix -> mediaActions.onMediaItemAction(item.mediaItem.playAlbumMixRequest())
         SharedHomeCollectionItemAction.OpenAlbum ->
             mediaActions.onMediaItemAction(item.mediaItem.albumActionRequest(NaviampArtistAlbumCommand.Select))
         SharedHomeCollectionItemAction.OpenArtist ->
@@ -559,21 +571,29 @@ internal fun dispatchHomeCollectionItem(
     }
 }
 
+@Composable
 private fun homeCollectionMenuItems(
     item: SharedHomeCollectionItemUi,
     actions: NaviampHomeActions,
     mediaActions: NaviampMediaActions,
     includeFavorite: Boolean = false,
-): List<NaviampRowMenuItem> = buildList {
+): List<NaviampRowMenuItem> {
+    val shuffleMix = stringResource(Res.string.home_menu_shuffle_mix)
+    val view = stringResource(Res.string.home_menu_view)
+    val startRadio = stringResource(Res.string.tv_start_radio)
+    val favorite = stringResource(Res.string.tv_favorite)
+    val removeFavorite = stringResource(Res.string.action_remove_favorite)
+    val unfavorite = stringResource(Res.string.playlist_item_unfavorite)
+    return buildList {
     if (item.artwork == SharedHomeCollectionArtwork.NavibeatGenerated) {
-        add(NaviampRowMenuItem("Shuffle mix", NaviampTransportIcons.Shuffle, {
+        add(NaviampRowMenuItem(shuffleMix, NaviampTransportIcons.Shuffle, {
             mediaActions.onMediaItemAction(
                 item.mediaItem.playlistActionRequest(
                     NaviampPlaylistMediaCommand.Detail(NaviampPlaylistDetailCommand.Play(shuffle = true)),
                 ),
             )
         }))
-        add(NaviampRowMenuItem("View", NaviampIcons.Playlist, {
+        add(NaviampRowMenuItem(view, NaviampIcons.Playlist, {
             mediaActions.onMediaItemAction(
                 item.mediaItem.playlistActionRequest(NaviampPlaylistMediaCommand.Select),
             )
@@ -582,14 +602,14 @@ private fun homeCollectionMenuItems(
     }
     when (item.mediaKind) {
         SharedMediaItemKind.Album -> {
-            add(NaviampRowMenuItem("Start Radio", NaviampTransportIcons.Radio, {
+            add(NaviampRowMenuItem(startRadio, NaviampTransportIcons.Radio, {
                 mediaActions.onMediaItemAction(
                     item.mediaItem.albumActionRequest(NaviampArtistAlbumCommand.StartRadio),
                 )
             }))
             if (includeFavorite && item.mediaItem.canFavorite) {
                 add(NaviampRowMenuItem(
-                    if (item.mediaItem.favoriteActive) "Remove favorite" else "Favorite",
+                    if (item.mediaItem.favoriteActive) removeFavorite else favorite,
                     if (item.mediaItem.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                     {
                         mediaActions.onMediaItemAction(
@@ -600,18 +620,19 @@ private fun homeCollectionMenuItems(
             }
         }
         SharedMediaItemKind.Track -> item.track?.let { track ->
-            add(NaviampRowMenuItem("Start Radio", NaviampTransportIcons.Radio, {
+            add(NaviampRowMenuItem(startRadio, NaviampTransportIcons.Radio, {
                 dispatchHomeTrackAction(item, track, SharedTrackRowAction.StartRadio, actions)
             }))
             if (includeFavorite && track.canToggleFavorite) {
                 add(NaviampRowMenuItem(
-                    if (track.favoriteActive) "Unfavorite" else "Favorite",
+                    if (track.favoriteActive) unfavorite else favorite,
                     if (track.favoriteActive) NaviampTransportIcons.HeartFilled else NaviampTransportIcons.Heart,
                     { dispatchHomeTrackAction(item, track, SharedTrackRowAction.ToggleFavorite, actions) },
                 ))
             }
         }
         else -> Unit
+    }
     }
 }
 
@@ -732,7 +753,7 @@ private fun HomeCollectionTitleRow(
         IconButton(onClick = onBack) {
             Icon(
                 imageVector = NaviampIcons.ChevronRight,
-                contentDescription = "Back to Home",
+                contentDescription = stringResource(Res.string.misc2_back_to_home),
                 tint = colors.primaryText,
                 modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = 180f },
             )
@@ -848,7 +869,7 @@ private fun HomeCollectionListRow(
         HomeCollectionArtwork(item, colors, 48.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = item.title,
+                text = naviampMediaText(item.displayTitle()),
                 color = colors.primaryText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -856,7 +877,7 @@ private fun HomeCollectionListRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = item.subtitle,
+                text = naviampMediaText(item.displaySubtitle()),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -1002,10 +1023,10 @@ fun SharedHomeRoute(
             )
             NaviampRowOverflowMenu(
                 colors = colors,
-                items = listOf(NaviampRowMenuItem("Refresh", NaviampIcons.Refresh, actions.onRefresh)),
+                items = listOf(NaviampRowMenuItem(stringResource(Res.string.library_refresh), NaviampIcons.Refresh, actions.onRefresh)),
             )
         }
-        PullToRefreshBox(
+        NaviampPullToRefreshBox(
             isRefreshing = home.refreshing,
             onRefresh = actions.onRefresh,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -1027,17 +1048,19 @@ fun SharedHomeRoute(
                     .verticalScroll(scrollState),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    home.providerDiscovery?.let { discovery ->
-                        NaviampProviderDiscoveryContent(discovery, colors, actions.onDiscoveryArtistSelected,
-                            actions.onDiscoveryArtistDetails, actions.onDiscoveryArtistDismiss,
-                            actions.onDiscoveryFeedback, actions.onDiscoveryLibraryArtist, actions.onDiscoveryAction, discoveryPlayback,
-                            onRequests = actions.onDiscoveryRequests, onBrowse = actions.onDiscoveryBrowse)
-                    }
                     SharedHome(
                         colors = colors,
                         home = home.content,
                         actions = actions,
                         mediaActions = mediaActions,
+                        discoveryContent = home.providerDiscovery?.let { discovery ->
+                            @Composable {
+                                NaviampProviderDiscoveryContent(discovery, colors, actions.onDiscoveryArtistSelected,
+                                    actions.onDiscoveryArtistDetails, actions.onDiscoveryArtistDismiss,
+                                    actions.onDiscoveryFeedback, actions.onDiscoveryLibraryArtist, actions.onDiscoveryAction, discoveryPlayback,
+                                    onRequests = actions.onDiscoveryRequests, onBrowse = actions.onDiscoveryBrowse)
+                            }
+                        },
                     )
                 }
             }
@@ -1129,7 +1152,7 @@ private fun MixBuilderSection(
 ) {
     if (builders.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionHeader("MIX BUILDERS", colors)
+        SectionHeader(stringResource(Res.string.tv_home_mix_builders).uppercase(), colors)
         builders.forEach { builder ->
             MixBuilderRow(
                 builder = builder,
@@ -1173,7 +1196,7 @@ private fun MixBuilderRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                builder.title,
+                naviampMediaText(builder.displayTitle()),
                 color = colors.primaryText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1181,7 +1204,7 @@ private fun MixBuilderRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                builder.subtitle,
+                naviampMediaText(builder.displaySubtitle()),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -1235,6 +1258,7 @@ fun NaviampSearchContent(
     val query = screen.query
     val results = screen.results
     val searchFocusRequester = remember { FocusRequester() }
+    val labelText = rememberNaviampLabelText()
     val mediaMenuItems: (SharedMediaItemUi, SharedMediaItemKind, List<NaviampActionSpec>) -> List<NaviampRowMenuItem> =
         { item, kind, specs ->
             specs.mapNotNull { spec ->
@@ -1245,7 +1269,7 @@ fun NaviampSearchContent(
                 }
                 command?.let {
                     NaviampRowMenuItem(
-                        label = spec.label,
+                        label = labelText(spec.label),
                         icon = spec.icon,
                         onClick = { mediaActions.onMediaItemAction(NaviampMediaItemActionRequest(item, it)) },
                         enabled = spec.enabled,
@@ -1308,8 +1332,8 @@ fun NaviampSearchContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
         ) {
-            screen.status?.let { status ->
-                Text(status, color = colors.secondaryText, fontSize = 12.sp)
+            screen.status?.takeUnless { it == SearchStatus.Searching }?.let { status ->
+                Text(status.label().resolve(), color = colors.secondaryText, fontSize = 12.sp)
             }
             if (screen.searching) {
                 Text(stringResource(Res.string.search_searching), color = colors.secondaryText, fontSize = 12.sp)
@@ -1426,6 +1450,16 @@ fun NaviampLibraryContent(
     val focusIds = if (screen.selectedView == NaviampLibraryView.Songs) filteredTracks.map { it.id } else filteredItems.map { it.id }
     val restoredIndex = focusIds.indexOfFirst { libraryItemFocusTarget(it) == restoredTarget }
     val targetExists = restoredIndex >= 0 || restoredTarget == LibrarySearchFocusTarget
+    val addedItems = libraryAddedItems(screen.selectedView, catalog, focusIds)
+    // Show clears the report, so the requester follows a remembered row rather than the report.
+    var addedItemFocusId by remember(screen.selectedView) { mutableStateOf<String?>(null) }
+    val addedItemFocusRequester = remember(screen.selectedView) { FocusRequester() }
+    var addedItemsNoticeBottom by remember { mutableStateOf<Int?>(null) }
+    ReportVisibleAddedItems(screen.selectedView, if (addedItems != null) catalog.addedItemIds else emptyList(),
+        visibleKeys = {
+            addedItemsNoticeBottom?.let { activeListState.layoutInfo.keysVisibleBelow(it) }.orEmpty()
+        },
+        onSeen = actions.onAddedItemsSeen)
     androidx.compose.runtime.LaunchedEffect(screen.selectedView, targetExists, catalog.refreshGeneration) {
         if (viewportState.hasPendingRefresh(screen.selectedView, catalog.refreshGeneration)) return@LaunchedEffect
         if (restoredTarget == null && (activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0)) return@LaunchedEffect
@@ -1634,11 +1668,13 @@ fun NaviampLibraryContent(
         NaviampLibraryLoadingStatus(colors, screen.selectedView, catalog)
         Row(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            // With the quick index's own leading space this keeps its letters 14dp from the rows.
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+          Box(Modifier.weight(1f).fillMaxHeight()) {
             LazyColumn(
                 state = activeListState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
             if (filteredItems.isEmpty() && filteredTracks.isEmpty() &&
@@ -1731,7 +1767,7 @@ fun NaviampLibraryContent(
                         }
                         command?.let {
                         NaviampRowMenuItem(
-                            label = spec.label,
+                            label = spec.label.resolve(),
                             icon = spec.icon,
                             onClick = {
                                 mediaActions.onMediaItemAction(NaviampMediaItemActionRequest(item, it))
@@ -1761,6 +1797,13 @@ fun NaviampLibraryContent(
                                     Modifier
                                 },
                             )
+                            .then(
+                                if (item.id == addedItemFocusId) {
+                                    Modifier.focusRequester(addedItemFocusRequester)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .onFocusChanged { focus ->
                                 if (focus.isFocused) {
                                     viewportState.recordFocusedTarget(screen.selectedView, focusTarget)
@@ -1777,27 +1820,40 @@ fun NaviampLibraryContent(
                 }
             }
         }
+            if (addedItems != null) {
+                val generation = catalog.addedItemsGeneration
+                NaviampLibraryNewItemsIndicator(colors, screen.selectedView, addedItems,
+                    onShow = {
+                        addedItemFocusId = addedItems.firstId
+                        actions.onAddedItemsDismissed(screen.selectedView, generation)
+                        libraryScope.launch {
+                            activeListState.scrollToItem(addedItems.firstIndex)
+                            // The row picks up the requester when it recomposes with the new focus id.
+                            repeat(5) {
+                                withFrameNanos { }
+                                if (addedItemFocusRequester.requestFocus()) return@launch
+                            }
+                        }
+                    },
+                    onDismiss = { actions.onAddedItemsDismissed(screen.selectedView, generation) },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .onPlaced { addedItemsNoticeBottom = it.boundsInParent().bottom.toInt() },
+                )
+            }
+          }
             if (query.isBlank() && (
                 screen.selectedView != NaviampLibraryView.Albums ||
                     catalog.albumSortOrder == app.naviamp.domain.settings.LibraryAlbumSortOrder.Title
             )) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(36.dp).verticalScroll(rememberScrollState()),
-                ) {
-                    (listOf('#') + ('A'..'Z')).forEach { letter ->
-                        Text(
-                            text = letter.toString(),
-                            color = colors.secondaryText,
-                            fontSize = 10.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable { actions.onJumpToLetter(letter) }
-                                .padding(vertical = 2.dp),
-                        )
+                val songs = screen.selectedView == NaviampLibraryView.Songs
+                val listLetter = remember(activeListState, filteredItems, filteredTracks, songs) {
+                    androidx.compose.runtime.derivedStateOf {
+                        val index = activeListState.firstVisibleItemIndex
+                        val title = if (songs) filteredTracks.getOrNull(index)?.title else filteredItems.getOrNull(index)?.title
+                        title?.let { app.naviamp.domain.library.libraryTitleLetter(it) } ?: NaviampLibraryLetters.first()
                     }
                 }
+                NaviampLibraryLetterRail(colors, listLetter = { listLetter.value }, onJumpToLetter = actions.onJumpToLetter)
             }
         }
     }
@@ -1863,13 +1919,13 @@ fun NaviampDownloadsContent(
             NaviampRowOverflowMenu(
                 colors = colors,
                 items = listOf(
-                    NaviampRowMenuItem("Refresh", NaviampIcons.Refresh, actions.onRefresh),
+                    NaviampRowMenuItem(stringResource(Res.string.library_refresh), NaviampIcons.Refresh, actions.onRefresh),
                     NaviampRowMenuItem(
-                        if (screen.keepFavoritesDownloaded) "Stop keeping favorites downloaded" else "Keep favorites downloaded",
+                        stringResource(if (screen.keepFavoritesDownloaded) Res.string.downloads_stop_keeping_favorites else Res.string.downloads_keep_favorites),
                         NaviampTransportIcons.Heart,
                         actions.onToggleKeepFavoritesDownloaded,
                     ),
-                    NaviampRowMenuItem("Delete All", NaviampIcons.Trash, { confirmDeleteAll = true }, downloads.isNotEmpty()),
+                    NaviampRowMenuItem(stringResource(Res.string.downloads_delete_all), NaviampIcons.Trash, { confirmDeleteAll = true }, downloads.isNotEmpty()),
                 ),
             )
         }
@@ -1887,10 +1943,10 @@ fun NaviampDownloadsContent(
                     .clickable { offlineDashboardExpanded = !offlineDashboardExpanded }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Text("Offline dashboard", color = colors.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(stringResource(Res.string.offline_dashboard_title), color = colors.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Icon(
                     if (offlineDashboardExpanded) NaviampIcons.ChevronUp else NaviampIcons.ChevronDown,
-                    contentDescription = if (offlineDashboardExpanded) "Hide offline dashboard" else "Show offline dashboard",
+                    contentDescription = stringResource(if (offlineDashboardExpanded) Res.string.downloads_hide_offline_dashboard else Res.string.downloads_show_offline_dashboard),
                     tint = colors.secondaryText,
                     modifier = Modifier.size(18.dp),
                 )
@@ -1909,7 +1965,7 @@ fun NaviampDownloadsContent(
         }
         if (screen.jobs.isNotEmpty()) {
             item {
-                Text("DOWNLOAD ACTIVITY", color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(Res.string.downloads_activity_title), color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             items(screen.jobs, key = { job -> job.id }) { job ->
                 DownloadJobCard(
@@ -1920,9 +1976,9 @@ fun NaviampDownloadsContent(
                 )
             }
         }
-        screen.status?.takeIf { it.isNotBlank() }?.let { message ->
+        screen.status?.let { status ->
             item {
-                Text(message, color = colors.secondaryText, fontSize = 12.sp)
+                Text(status.label.resolve(), color = colors.secondaryText, fontSize = 12.sp)
             }
         }
         if (downloads.isEmpty()) {
@@ -1950,8 +2006,8 @@ fun NaviampDownloadsContent(
                 ) {
                     NaviampCoverArt(download.track.coverArtUrl, colors, 42.dp, 4.dp, mediaKind = SharedMediaItemKind.Track)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(download.track.title, color = colors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(download.track.subtitle, color = colors.secondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(download.track.title), color = colors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(naviampMediaText(download.track.subtitle), color = colors.secondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             listOf(download.track.meta, download.qualityLabel, download.sizeBytes.storageBytesLabel()).filter { it.isNotBlank() }.joinToString(" · "),
                             color = colors.mutedText,
@@ -1965,7 +2021,7 @@ fun NaviampDownloadsContent(
                     items = downloadRowActions(canRemove = true, canAddToPlaylist = true).mapNotNull { action ->
                         when (action.action) {
                             NaviampAction.AddToPlaylist -> NaviampRowMenuItem(
-                                label = action.label,
+                                label = action.label.resolve(),
                                 icon = action.icon,
                                 onClick = {
                                     handleDownloadAction(
@@ -1975,7 +2031,7 @@ fun NaviampDownloadsContent(
                                 enabled = action.enabled,
                             )
                             NaviampAction.RemoveDownload -> NaviampRowMenuItem(
-                                label = action.label,
+                                label = action.label.resolve(),
                                 icon = action.icon,
                                 onClick = {
                                     handleDownloadAction(
@@ -2027,23 +2083,23 @@ fun NaviampDownloadsContent(
         NaviampPopupPresence()
         NaviampAlertDialog(
             onDismissRequest = { confirmDeleteAll = false },
-            title = { Text("Delete all downloads?") },
-            text = { Text("This removes every downloaded file shown for the active source. This cannot be undone.") },
+            title = { Text(stringResource(Res.string.downloads_delete_all_title)) },
+            text = { Text(stringResource(Res.string.downloads_delete_all_message)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDeleteAll = false
                 actions.onDeleteAll()
-                }) { Text("Delete All") }
+                }) { Text(stringResource(Res.string.downloads_delete_all)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDeleteAll = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmDeleteAll = false }) { Text(stringResource(Res.string.common_cancel)) }
             },
         )
     }
 }
 
 @Composable
-private fun DownloadJobCard(
+internal fun DownloadJobCard(
     colors: NaviampColors,
     job: NaviampDownloadJobUi,
     onCancel: () -> Unit,
@@ -2059,18 +2115,18 @@ private fun DownloadJobCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(job.label, color = colors.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(job.statusLabel, color = colors.secondaryText, fontSize = 11.sp)
+                Text(downloadJobTitle(job), color = colors.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(downloadJobStatusText(job), color = colors.secondaryText, fontSize = 11.sp)
             }
             val jobActionColors = ButtonDefaults.textButtonColors(
                 containerColor = colors.primaryText.copy(alpha = 0.14f),
                 contentColor = colors.primaryText,
             )
             if (job.canCancel) {
-                TextButton(onClick = onCancel, colors = jobActionColors) { Text("Cancel") }
+                TextButton(onClick = onCancel, colors = jobActionColors) { Text(stringResource(Res.string.common_cancel)) }
             }
             if (job.canRetry) {
-                TextButton(onClick = onRetry, colors = jobActionColors) { Text("Retry") }
+                TextButton(onClick = onRetry, colors = jobActionColors) { Text(stringResource(Res.string.library_sources_retry)) }
             }
         }
         LinearProgressIndicator(
@@ -2079,12 +2135,13 @@ private fun DownloadJobCard(
             color = colors.primaryText,
             trackColor = colors.mutedText.copy(alpha = 0.25f),
         )
-        job.activeItemLabel?.let { label ->
-            Text(label, color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        job.activeTrackTitle?.let { title ->
+            Text(stringResource(Res.string.downloads_job_downloading, title), color = colors.secondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        job.failedItemLabel?.let { label ->
+        job.failedTrackTitle?.let { title ->
             Text(
-                label,
+                stringResource(Res.string.downloads_job_item_failed, title,
+                    downloadFailureText(job.failureMessage)),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
             )

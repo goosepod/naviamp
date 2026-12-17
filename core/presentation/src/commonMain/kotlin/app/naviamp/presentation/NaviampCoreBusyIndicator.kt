@@ -16,10 +16,10 @@ class NaviampCoreBusyOperation internal constructor(internal val id: Long)
  */
 class NaviampCoreBusyIndicator(private val stateStore: NaviampCoreStateStore) {
     private val mutex = Mutex()
-    private val activeOperations = mutableListOf<Pair<NaviampCoreBusyOperation, String>>()
+    private val activeOperations = mutableListOf<Pair<NaviampCoreBusyOperation, app.naviamp.ui.NaviampLabel>>()
     private var nextId = 0L
 
-    suspend fun begin(message: String): NaviampCoreBusyOperation = mutex.withLock {
+    suspend fun begin(message: app.naviamp.ui.NaviampLabel): NaviampCoreBusyOperation = mutex.withLock {
         val operation = NaviampCoreBusyOperation(++nextId)
         activeOperations += operation to message
         publish()
@@ -31,7 +31,7 @@ class NaviampCoreBusyIndicator(private val stateStore: NaviampCoreStateStore) {
         publish()
     }
 
-    suspend fun <T> during(message: String, block: suspend () -> T): T {
+    suspend fun <T> during(message: app.naviamp.ui.NaviampLabel, block: suspend () -> T): T {
         val operation = begin(message)
         return try {
             block()

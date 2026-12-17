@@ -98,6 +98,8 @@ data class DownloadJobItem(
 data class DownloadJob(
     val id: String,
     val label: String,
+    /** The kind of collection this job keeps downloaded, when it is one; the UI words its title from it and [label]. */
+    val keptCollectionKind: KeepDownloadedCollectionKind? = null,
     val items: List<DownloadJobItem>,
     val status: DownloadJobStatus = DownloadJobStatus.Queued,
 ) {
@@ -160,7 +162,7 @@ sealed interface DownloadJobUpdate {
     data object Started : DownloadJobUpdate
     data class TrackStarted(val trackId: String) : DownloadJobUpdate
     data class TrackCompleted(val trackId: String) : DownloadJobUpdate
-    data class Failed(val trackId: String?, val message: String) : DownloadJobUpdate
+    data class Failed(val trackId: String?, val message: String?) : DownloadJobUpdate
     data object Completed : DownloadJobUpdate
     data object Cancelled : DownloadJobUpdate
 }
@@ -169,10 +171,12 @@ fun createDownloadJob(
     id: String,
     label: String,
     tracks: List<Track>,
+    keptCollectionKind: KeepDownloadedCollectionKind? = null,
 ): DownloadJob =
     DownloadJob(
         id = id,
         label = label,
+        keptCollectionKind = keptCollectionKind,
         items = tracks.distinctBy { it.id }.map(::DownloadJobItem),
     )
 

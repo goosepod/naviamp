@@ -35,6 +35,12 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
             return storageStats().copy(downloads = downloads)
         }
 
+        override suspend fun totalDownloadBytes(): Long? = downloadRepository.downloadedAudioBytes()
+
+        override suspend fun availableDownloads(sourceId: String): List<NaviampCoreDownloadedTrack> =
+            downloadRepository.downloadedTracks(sourceId).filter(isStoredDownloadAvailable).map(toCoreDownload)
+                .filter { it.sizeBytes > 0L }
+
         override suspend fun pruneMissing(sourceId: String): Int {
             val missing = downloadRepository.downloadedTracks(sourceId).filterNot(isStoredDownloadAvailable)
             missing.forEach { stored ->
@@ -47,6 +53,7 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
             downloadRepository.removeDownloadedAudio(sourceId, track.id)
             if (downloadRepository.downloadedTracks(sourceId).none { toCoreDownload(it).track.id == track.id }) {
                 keepDownloadedRepository.releaseTrackRetention(sourceId, track.id.value)
+                keepDownloadedRepository.pruneOrphanedOfflinePlaylists(sourceId, track.id.value)
             }
         }
 
@@ -59,47 +66,55 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
                     keepDownloadedRepository.releaseTrackRetention(sourceId, trackId.value)
                 }
             }
+            keepDownloadedRepository.pruneOrphanedOfflinePlaylists(sourceId)
             return downloads.size
         }
     }
-    val transfer = NaviampCoreDownloadTransferPort { request, onStatus, onJobUpdate ->
-        val trackedUpdate: (app.naviamp.domain.cache.DownloadJobUpdate) -> Unit = { update ->
-            if (request.manualRetention && update is app.naviamp.domain.cache.DownloadJobUpdate.TrackCompleted) {
-                keepDownloadedRepository.retainManualTrack(request.sourceId, update.trackId)
+    val transfer = object : NaviampCoreDownloadTransferPort {
+        override suspend fun transfer(
+            request: NaviampCoreDownloadTransferRequest,
+            onStatus: (app.naviamp.domain.cache.DownloadProgressStatus) -> Unit,
+            onJobUpdate: (app.naviamp.domain.cache.DownloadJobUpdate) -> Unit,
+        ): NaviampCoreDownloadTransferResult {
+            val trackedUpdate: (app.naviamp.domain.cache.DownloadJobUpdate) -> Unit = { update ->
+                if (request.manualRetention && update is app.naviamp.domain.cache.DownloadJobUpdate.TrackCompleted) {
+                    keepDownloadedRepository.retainManualTrack(request.sourceId, update.trackId)
+                }
+                onJobUpdate(update)
             }
-            onJobUpdate(update)
+            val result = if (request.replaceExisting) {
+                downloadService.redownloadTracksWithStatus(
+                    sourceId = request.sourceId,
+                    provider = request.provider,
+                    tracks = request.tracks,
+                    quality = request.quality,
+                    maxDownloadBytes = request.maxDownloadBytes,
+                    isActiveNetworkMobileData = request.isActiveNetworkMobileData,
+                    allowMobileDownloads = request.allowMobileDownloads,
+                    setStatus = onStatus,
+                    onJobUpdate = trackedUpdate,
+                )
+            } else {
+                downloadService.downloadTracksWithStatus(
+                    sourceId = request.sourceId,
+                    provider = request.provider,
+                    tracks = request.tracks,
+                    quality = request.quality,
+                    maxDownloadBytes = request.maxDownloadBytes,
+                    label = request.label,
+                    isActiveNetworkMobileData = request.isActiveNetworkMobileData,
+                    allowMobileDownloads = request.allowMobileDownloads,
+                    includeCompletedCount = request.includeCompletedCount,
+                    setStatus = onStatus,
+                    onJobUpdate = trackedUpdate,
+                )
+            }
+            return NaviampCoreDownloadTransferResult(shouldRefreshDownloadsAfter(result))
         }
-        val result = if (request.replaceExisting) {
-            downloadService.redownloadTracksWithStatus(
-                sourceId = request.sourceId,
-                provider = request.provider,
-                tracks = request.tracks,
-                quality = request.quality,
-                maxDownloadBytes = request.maxDownloadBytes,
-                isActiveNetworkMobileData = request.isActiveNetworkMobileData,
-                allowMobileDownloads = request.allowMobileDownloads,
-                setStatus = onStatus,
-                onJobUpdate = trackedUpdate,
-            )
-        } else {
-            downloadService.downloadTracksWithStatus(
-                sourceId = request.sourceId,
-                provider = request.provider,
-                tracks = request.tracks,
-                quality = request.quality,
-                maxDownloadBytes = request.maxDownloadBytes,
-                label = request.label,
-                isActiveNetworkMobileData = request.isActiveNetworkMobileData,
-                allowMobileDownloads = request.allowMobileDownloads,
-                includeCompletedCount = request.includeCompletedCount,
-                setStatus = onStatus,
-                onJobUpdate = trackedUpdate,
-            )
+
+        override suspend fun cacheArtwork(request: NaviampCoreDownloadTransferRequest, savedTracks: List<Track>) {
+            artworkCacheRepository?.let { cache -> cacheDownloadedTrackArtwork(request.provider, savedTracks, cache) }
         }
-        artworkCacheRepository?.let { cache ->
-            cacheDownloadedTrackArtwork(request.provider, request.tracks, cache)
-        }
-        NaviampCoreDownloadTransferResult(shouldRefreshDownloadsAfter(result))
     }
     val keepDownloaded = object : NaviampCoreKeepDownloadedPort {
         override fun savedJobs(sourceId: String) = keepDownloadedRepository.savedDownloadJobs(sourceId)
@@ -161,7 +176,7 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
                 keepDownloadedRepository.unmarkManagedKeepDownloadedTracks(policy.sourceId, plan.trackIdsToRemove)
             }.let { keepDownloadedReconciliationApplication(policy, it) }
     }
-    return NaviampCoreDownloadServices(storage, transfer, keepDownloaded, network)
+    return NaviampCoreDownloadServices(storage, transfer, keepDownloaded, network, offlinePlaylists = keepDownloadedRepository)
 }
 
 internal suspend fun cacheDownloadedTrackArtwork(

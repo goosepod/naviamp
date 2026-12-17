@@ -110,7 +110,7 @@ class NaviampCoreAppSmokeTest {
                 connection = NaviampConnectionRuntimeState(
                     phase = NaviampConnectionPhase.Connected,
                     sourceId = provider.id.value,
-                    status = "Connected.",
+                    status = app.naviamp.domain.source.NaviampConnectionStatus.Connected("Home"),
                 ),
             ),
         )

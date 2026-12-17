@@ -2,6 +2,8 @@
 
 package app.naviamp.ios.settings
 
+import app.naviamp.apple.access.AppleSecurityScopedBookmarks
+import app.naviamp.domain.access.PersistedGrantEffect
 import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncFileName
 import app.naviamp.domain.settings.SettingsSyncJson
@@ -13,10 +15,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.suspendCancellableCoroutine
-import platform.Foundation.NSData
 import platform.Foundation.NSURL
-import platform.Foundation.base64EncodedStringWithOptions
-import platform.Foundation.create
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerMode
 import platform.UIKit.UIDocumentPickerViewController
@@ -88,13 +87,15 @@ class IosCoreSettingsSyncPort(
 
     override val available: Boolean = true
 
+    override val locationGrants: PersistedGrantEffect = AppleSecurityScopedBookmarks
+
     private suspend fun chooseReference(
         contentTypes: List<String>,
         currentPath: String?,
         title: String,
     ): String? = chooseDocumentUrl(contentTypes, currentPath, title)?.let { url ->
-        val scoped = url.startAccessingSecurityScopedResource()
-        try { url.toPersistentReference() } finally { if (scoped) url.stopAccessingSecurityScopedResource() }
+        AppleSecurityScopedBookmarks.token(url)
+            ?: error("iOS could not retain access to the selected settings location.")
     }
 
     internal suspend fun chooseCertificateUrl(): NSURL? = chooseDocumentUrl(listOf("public.data"), null, "")
@@ -112,7 +113,7 @@ class IosCoreSettingsSyncPort(
         ).apply {
             allowsMultipleSelection = false
             shouldShowFileExtensions = true
-            currentPath?.takeIf(String::isNotBlank)?.let(::resolveReference)?.let { directoryURL = it }
+            currentPath?.takeIf(String::isNotBlank)?.let(AppleSecurityScopedBookmarks::url)?.let { directoryURL = it }
             title.takeIf(String::isNotBlank)?.let { this.title = it }
         }
         val delegate = IosDocumentPickerDelegate { url ->
@@ -129,39 +130,9 @@ class IosCoreSettingsSyncPort(
     }
 
     private fun <T> withResolvedReference(reference: String, block: (NSURL) -> T): T {
-        val url = resolveReference(reference)
+        val url = AppleSecurityScopedBookmarks.url(reference)
             ?: error("The selected settings location is no longer available. Choose it again.")
-        val scoped = url.startAccessingSecurityScopedResource()
-        return try {
-            block(url)
-        } finally {
-            if (scoped) url.stopAccessingSecurityScopedResource()
-        }
-    }
-
-    private fun NSURL.toPersistentReference(): String {
-        val bookmark = bookmarkDataWithOptions(
-            options = 0uL,
-            includingResourceValuesForKeys = null,
-            relativeToURL = null,
-            error = null,
-        ) ?: error("iOS could not retain access to the selected settings location.")
-        return BookmarkPrefix + bookmark.base64EncodedStringWithOptions(0uL)
-    }
-
-    private fun resolveReference(reference: String): NSURL? {
-        if (!reference.startsWith(BookmarkPrefix)) {
-            return if (reference.startsWith('/')) NSURL.fileURLWithPath(reference) else NSURL.URLWithString(reference)
-        }
-        val encoded = reference.removePrefix(BookmarkPrefix)
-        val bookmark = NSData.create(base64EncodedString = encoded, options = 0uL) ?: return null
-        return NSURL.URLByResolvingBookmarkData(
-            bookmarkData = bookmark,
-            options = 0uL,
-            relativeToURL = null,
-            bookmarkDataIsStale = null,
-            error = null,
-        )
+        return AppleSecurityScopedBookmarks.withAccess(url, block)
     }
 }
 
@@ -232,7 +203,6 @@ private fun writeUtf8Atomically(url: NSURL, text: String) {
     }
 }
 
-private const val BookmarkPrefix = "ios-bookmark:"
 private const val FolderContentType = "public.folder"
 private const val JsonContentType = "public.json"
 private const val PlainTextContentType = "public.plain-text"

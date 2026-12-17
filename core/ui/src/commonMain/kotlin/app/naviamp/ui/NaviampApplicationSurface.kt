@@ -3,6 +3,8 @@ package app.naviamp.ui
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 
 /** Host-reported display surface; all resulting product composition remains shared. */
 enum class NaviampApplicationSurface {
@@ -14,16 +16,16 @@ val LocalNaviampApplicationSurface = compositionLocalOf { NaviampApplicationSurf
 
 /** Small, stable set of destinations intended for ten-foot navigation. */
 enum class NaviampTelevisionDestination(
-    val label: String,
+    val label: StringResource,
     val route: SharedRoute?,
 ) {
-    Home("Home", SharedRoute.Home),
-    Library("Library", SharedRoute.Library),
-    Playlists("Playlists", SharedRoute.Playlists),
-    Radio("Radio", SharedRoute.Radio),
-    Search("Search", SharedRoute.Search),
-    NowPlaying("Now Playing", null),
-    Settings("Settings", SharedRoute.Settings),
+    Home(Res.string.home_music_title, SharedRoute.Home),
+    Library(Res.string.library_title, SharedRoute.Library),
+    Playlists(Res.string.playlists_title, SharedRoute.Playlists),
+    Radio(Res.string.settings_experience_related_tracks_title, SharedRoute.Radio),
+    Search(Res.string.search_title, SharedRoute.Search),
+    NowPlaying(Res.string.tv_now_playing_uppercase, null),
+    Settings(Res.string.nav_settings, SharedRoute.Settings),
 }
 
 fun naviampTelevisionDestinations(nowPlayingAvailable: Boolean = false): List<NaviampTelevisionDestination> =

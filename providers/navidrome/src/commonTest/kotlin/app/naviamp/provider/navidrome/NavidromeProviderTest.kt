@@ -34,6 +34,11 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import app.naviamp.domain.cache.CachedProviderResponse
+import app.naviamp.domain.cache.ProviderResponseCacheService
+import app.naviamp.domain.cache.ProviderResponseService
+import app.naviamp.domain.cache.ProviderResponseStore
+import app.naviamp.domain.source.SubsonicAuthApiKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -398,13 +403,32 @@ class NavidromeProviderTest {
     }
 
     @Test
-    fun heroCoverArtUrlRequestsA1024PixelImage() {
+    fun thumbnailAndHeroArtworkNeverShareACacheKey() {
+        val provider = NavidromeProvider(connection("https://music.example.test"))
+        assertFalse(provider.artworkCacheKey(provider.coverArtUrl("cover-1")) ==
+            provider.artworkCacheKey(provider.coverArtUrl("cover-1", CoverArtSize.Hero)))
+    }
+
+    @Test
+    fun thumbnailAndHeroArtworkAreTheSameArtwork() {
+        val provider = NavidromeProvider(connection("https://music.example.test"))
+        val rotated = NavidromeProvider(connection("https://music.example.test").copy(token = "new-token", salt = "new-salt"))
+        val thumbnail = provider.artworkCacheKey(provider.coverArtUrl("cover-1"))
+
+        assertEquals(provider.artworkIdentityKey(thumbnail), provider.artworkIdentityKey(provider.coverArtUrl("cover-1", CoverArtSize.Hero)))
+        assertEquals(provider.artworkIdentityKey(thumbnail), rotated.artworkIdentityKey(rotated.coverArtUrl("cover-1", CoverArtSize.Hero)))
+        assertFalse(provider.artworkIdentityKey(thumbnail) == provider.artworkIdentityKey(provider.coverArtUrl("cover-2")))
+        assertEquals("https://elsewhere.example/a.jpg?size=512", provider.artworkIdentityKey("https://elsewhere.example/a.jpg?size=512"))
+    }
+
+    @Test
+    fun heroCoverArtUrlRequestsA2048PixelImage() {
         val provider = NavidromeProvider(connection("https://music.example.test"))
 
         val url = provider.coverArtUrl("cover-1", CoverArtSize.Hero)
 
         assertEquals(
-            "https://music.example.test/rest/getCoverArt.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&id=cover-1&size=1024",
+            "https://music.example.test/rest/getCoverArt.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&id=cover-1&size=2048",
             url,
         )
     }
@@ -760,6 +784,7 @@ class NavidromeProviderTest {
                           "coverArt": "cover-1",
                           "suffix": "flac",
                           "bitRate": 921,
+                          "size": 29812345,
                           "contentType": "audio/flac",
                           "starred": "2026-05-09T13:45:00Z",
                           "userRating": 4,
@@ -808,6 +833,7 @@ class NavidromeProviderTest {
         assertEquals(259, details.tracks.first().durationSeconds)
         assertEquals("FLAC", details.tracks.first().audioInfo?.codec)
         assertEquals(921, details.tracks.first().audioInfo?.bitrateKbps)
+        assertEquals(29_812_345L, details.tracks.first().audioInfo?.sizeBytes)
         assertEquals("2026-05-09T13:45:00Z", details.tracks.first().favoritedAtIso8601)
         assertEquals(4, details.tracks.first().userRating)
         assertEquals(132, details.tracks.first().bpm)
@@ -953,6 +979,28 @@ class NavidromeProviderTest {
         assertEquals(null, info?.largeImageUrl)
     }
 
+    private suspend fun artistInfoWithMusicBrainzId(value: String) = NavidromeProvider(
+        connection = connection("https://music.example.test"),
+        httpClient = SequencedHttpClient(
+            listOf(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"artist-1","name":"Metallica","album":[]}}}""",
+                """{"subsonic-response":{"status":"ok","artistInfo2":{"biography":"Bio","musicBrainzId":"$value"}}}""",
+            ),
+        ),
+    ).artistDiscography(ArtistId("artist-1")).primary.info
+
+    @Test
+    fun artistInfoKeepsMusicBrainzId() = runTest {
+        assertEquals("mb-artist", artistInfoWithMusicBrainzId("mb-artist")?.musicBrainzId)
+    }
+
+    @Test
+    fun artistInfoTreatsBlankMusicBrainzIdAsMissing() = runTest {
+        val info = artistInfoWithMusicBrainzId(" ")
+        assertEquals("Bio", info?.biography)
+        assertEquals(null, info?.musicBrainzId)
+    }
+
     @Test
     fun artistMapsAlbumsAndInfo() = runTest {
         val provider = NavidromeProvider(
@@ -1075,6 +1123,247 @@ class NavidromeProviderTest {
         assertEquals(listOf("other", "selected"),
             discography.appearanceTracks.first().artistCredits.mapNotNull { it.id?.value })
         assertTrue(provider.capabilities.supportsArtistDiscography)
+    }
+
+    // getArtist ignores musicFolderId and returns one album per library holding the same files.
+    private val multiLibraryArtistResponse = """{"subsonic-response":{"status":"ok","artist":{
+        "id":"lingua","name":"Lingua Lustra","album":[
+            {"id":"life2-main","name":"Life2","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":6,"duration":3300},
+            {"id":"life2-aurral","name":"Life2","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":6,"duration":3300},
+            {"id":"city-aurral","name":"Sleeping City","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":8,"duration":4100},
+            {"id":"city-main","name":"Sleeping City","artist":"Lingua Lustra","artistId":"lingua","year":2022,"songCount":8,"duration":4100},
+            {"id":"aurral-only","name":"Playlist Rip","artist":"Lingua Lustra","artistId":"lingua","year":2023,"songCount":3,"duration":900},
+            {"id":"portal","name":"Portal","artist":"Lingua Lustra","artistId":"lingua","year":2018,"songCount":9,"duration":3900}
+        ]}}}"""
+
+    private fun multiLibraryArtistClient(
+        // Navidrome's native REST list is a bare JSON array.
+        nativeAlbums: String? = """[
+            {"id":"life2-main","libraryId":1},{"id":"life2-aurral","libraryId":2},
+            {"id":"city-aurral","libraryId":2},{"id":"city-main","libraryId":1},
+            {"id":"aurral-only","libraryId":2},{"id":"portal","libraryId":1}
+        ]""",
+    ) = object : NavidromeHttpClient {
+        val urls = mutableListOf<String>()
+        override suspend fun get(url: String): String {
+            urls += url
+            return when {
+                "/rest/getArtist.view" in url -> multiLibraryArtistResponse
+                "/rest/getArtistInfo2.view" in url -> """{"subsonic-response":{"status":"ok","artistInfo2":{}}}"""
+                "/api/album?" in url && "artist_id=lingua" in url ->
+                    nativeAlbums ?: throw NavidromeHttpException(401)
+                else -> error("Unexpected URL: $url")
+            }
+        }
+    }
+
+    @Test
+    fun artistAlbumsAreLimitedToTheSelectedLibraries() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = multiLibraryArtistClient(),
+        )
+
+        val albums = provider.artistDiscography(ArtistId("lingua")).primary.albums
+
+        assertEquals(listOf("life2-main", "city-main", "portal"), albums.map { it.id.value })
+    }
+
+    @Test
+    fun artistAlbumsInSeveralSelectedLibrariesAppearOnce() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1", "2")),
+            httpClient = multiLibraryArtistClient(),
+        )
+
+        val albums = provider.artistDiscography(ArtistId("lingua")).primary.albums
+
+        assertEquals(listOf("life2-main", "city-main", "aurral-only", "portal"), albums.map { it.id.value },
+            "Each release keeps the copy from the first selected library.")
+    }
+
+    @Test
+    fun exactArtistAlbumCopiesCollapseWithoutTheNativeApi() = runTest {
+        val client = multiLibraryArtistClient(nativeAlbums = null)
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = client,
+        )
+
+        val albums = provider.artistDiscography(ArtistId("lingua")).primary.albums
+
+        assertEquals(listOf("life2-main", "city-aurral", "aurral-only", "portal"), albums.map { it.id.value })
+        assertFalse(client.urls.any { "/api/" in it }, "Without a native session no native request is made.")
+    }
+
+    @Test
+    fun differentEditionsWithTheSameTitleAreNotCollapsed() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[
+                    {"id":"standard","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400},
+                    {"id":"deluxe","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":14,"duration":3300},
+                    {"id":"reissue","name":"Album","artist":"A","artistId":"a","year":2024,"songCount":10,"duration":2400}
+                ]}}}""",
+            ),
+        )
+
+        assertEquals(listOf("standard", "deluxe", "reissue"),
+            provider.artist(ArtistId("a")).albums.map { it.id.value })
+    }
+
+    private val NativePageFailure = "<fail>"
+
+    private fun libraryScopedArtistClient(
+        artistAlbums: String,
+        nativePages: List<String>,
+        pageSize: Int = 500,
+    ) = object : NavidromeHttpClient {
+        val nativeUrls = mutableListOf<String>()
+        override suspend fun get(url: String): String = when {
+            "/rest/getArtist.view" in url ->
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[$artistAlbums]}}}"""
+            "/rest/getArtistInfo2.view" in url -> """{"subsonic-response":{"status":"ok","artistInfo2":{}}}"""
+            "/api/album?" in url -> {
+                nativeUrls += url
+                val start = Regex("_start=(\\d+)").find(url)!!.groupValues[1].toInt()
+                assertEquals("_end=${start + pageSize}", Regex("_end=\\d+").find(url)!!.value)
+                nativePages.getOrElse(start / pageSize) { "[]" }
+                    .also { if (it == NativePageFailure) throw NavidromeHttpException(503) }
+            }
+            else -> error("Unexpected URL: $url")
+        }
+    }
+
+    @Test
+    fun singleArtistAlbumFromAnUnselectedLibraryIsHidden() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = libraryScopedArtistClient(
+                artistAlbums = """{"id":"elsewhere","name":"Only Copy","artist":"A","artistId":"a","year":2020,"songCount":5,"duration":1200}""",
+                nativePages = listOf("""[{"id":"elsewhere","libraryId":2}]"""),
+            ),
+        )
+
+        assertTrue(provider.artist(ArtistId("a")).albums.isEmpty())
+    }
+
+    private fun pressingsClient(pressingOrder: List<String> = listOf("press-1", "press-2")) = libraryScopedArtistClient(
+        artistAlbums = (pressingOrder + "press-1-copy").joinToString(",\n") { id ->
+            """{"id":"$id","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400}"""
+        },
+        nativePages = listOf("""[
+            {"id":"press-1","libraryId":1},{"id":"press-2","libraryId":1},{"id":"press-1-copy","libraryId":2}
+        ]"""),
+    )
+
+    @Test
+    fun matchingEditionsInTheSameLibraryAreBothKept() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1", "2")),
+            httpClient = pressingsClient(),
+        )
+
+        assertEquals(listOf("press-1", "press-2"), provider.artist(ArtistId("a")).albums.map { it.id.value },
+            "Both pressings in the first library stay; only the other library's copy is dropped.")
+    }
+
+    @Test
+    fun ambiguousPressingsInALowerRankedLibraryAreAllKept() = runTest {
+        // Library 2 has one copy and library 1 has two indistinguishable pressings, so nothing
+        // says which pressing the copy matches. Keep both pressings in either response order.
+        for (order in listOf(listOf("press-1", "press-2"), listOf("press-2", "press-1"))) {
+            val provider = NavidromeProvider(
+                connection = connection("https://music.example.test", nativeToken = "native-token")
+                    .copy(selectedMusicFolderIds = listOf("2", "1")),
+                httpClient = pressingsClient(order),
+            )
+
+            assertEquals(order + "press-1-copy", provider.artist(ArtistId("a")).albums.map { it.id.value },
+                "Response order $order must not decide which pressing is hidden.")
+        }
+    }
+
+    @Test
+    fun resolvedLibrariesSurviveALaterNativePageFailure() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = libraryScopedArtistClient(
+                artistAlbums = """
+                    {"id":"out-of-scope","name":"Elsewhere","artist":"A","artistId":"a","year":2020,"songCount":5,"duration":1200},
+                    {"id":"unresolved","name":"Unknown","artist":"A","artistId":"a","year":2021,"songCount":5,"duration":1300}
+                """,
+                nativePages = listOf(
+                    """[{"id":"out-of-scope","libraryId":2},{"id":"filler","libraryId":1}]""",
+                    NativePageFailure,
+                ),
+                pageSize = 2,
+            ),
+            nativeAlbumPageSize = 2,
+        )
+
+        assertEquals(listOf("unresolved"), provider.artist(ArtistId("a")).albums.map { it.id.value },
+            "The album resolved to an unselected library stays hidden; the unresolved one is kept.")
+    }
+
+    @Test
+    fun conflictingReleaseIdentifiersAreNotCollapsed() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[
+                    {"id":"uk","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400,"musicBrainzId":"release-uk"},
+                    {"id":"us","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10,"duration":2400,"musicBrainzId":"release-us"}
+                ]}}}""",
+            ),
+        )
+
+        assertEquals(listOf("uk", "us"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+    }
+
+    @Test
+    fun albumsWithoutDurationAreNotMatchedAsCopies() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","artist":{"id":"a","name":"A","album":[
+                    {"id":"first","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10},
+                    {"id":"second","name":"Album","artist":"A","artistId":"a","year":2020,"songCount":10}
+                ]}}}""",
+            ),
+        )
+
+        assertEquals(listOf("first", "second"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+    }
+
+    @Test
+    fun nativeLibraryLookupReadsLaterPages() = runTest {
+        val client = libraryScopedArtistClient(
+            artistAlbums = """
+                {"id":"kept","name":"Kept","artist":"A","artistId":"a","year":2020,"songCount":5,"duration":1200},
+                {"id":"late-out-of-scope","name":"Late","artist":"A","artistId":"a","year":2021,"songCount":5,"duration":1300}
+            """,
+            nativePages = listOf(
+                """[{"id":"kept","libraryId":1},{"id":"filler","libraryId":1}]""",
+                """[{"id":"late-out-of-scope","libraryId":2}]""",
+            ),
+            pageSize = 2,
+        )
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token")
+                .copy(selectedMusicFolderIds = listOf("1")),
+            httpClient = client,
+            nativeAlbumPageSize = 2,
+        )
+
+        assertEquals(listOf("kept"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+        assertEquals(2, client.nativeUrls.size, "Paging stops once every requested album is resolved.")
     }
 
     @Test
@@ -1561,6 +1850,106 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun artistPageTreatsNavidromeEmptyCatalogNotFoundAsAnEmptyLibrary() = runTest {
+        // Navidrome returns error 70 from getArtists when a library has no album artists yet.
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Library not found or empty"}}}""",
+            ),
+        )
+
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(emptyList(), page.items)
+        assertFalse(page.hasMore)
+    }
+
+    @Test
+    fun emptyLibraryAmongSelectedMusicFoldersKeepsArtistsFromTheOthers() = runTest {
+        val httpClient = SequencedHttpClient(
+            listOf(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Library not found or empty"}}}""",
+                indexedArtistsResponse("artist-1" to "A"),
+            ),
+        )
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(
+                selectedMusicFolderIds = listOf("new", "archive"),
+            ),
+            httpClient = httpClient,
+        )
+
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(listOf("A"), page.items.map { it.name })
+    }
+
+    @Test
+    fun navidromeMissingLibraryStillFailsInsteadOfLookingEmpty() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(selectedMusicFolderIds = listOf("9")),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","type":"navidrome","error":{"code":70,"message":"Library 9 not found or not accessible"}}}""",
+            ),
+        )
+
+        val error = assertFailsWith<NavidromeException> { provider.artistsPage(MediaPageRequest(limit = 50)) }
+
+        assertEquals(70, error.subsonicErrorCode)
+    }
+
+    @Test
+    fun otherSubsonicServersKeepNotFoundAsAnError() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(providerId = ProviderIdSubsonic),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Library not found or empty"}}}""",
+            ),
+        )
+
+        val error = assertFailsWith<NavidromeException> { provider.artistsPage(MediaPageRequest(limit = 50)) }
+
+        assertEquals(70, error.subsonicErrorCode)
+    }
+
+    @Test
+    fun navidromeConnectedThroughTheGenericProfileGetsItsEmptyIndexRule() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(providerId = ProviderIdSubsonic),
+            httpClient = SequencedHttpClient(
+                listOf(
+                    """{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","openSubsonic":true}}""",
+                    """{"subsonic-response":{"status":"ok","openSubsonicExtensions":[]}}""",
+                    """{"subsonic-response":{"status":"ok","user":{"username":"demo"}}}""",
+                    """{"subsonic-response":{"status":"failed","type":"navidrome","error":{"code":70,"message":"Library not found or empty"}}}""",
+                ),
+            ),
+        )
+
+        provider.validateConnection()
+        val page = provider.artistsPage(MediaPageRequest(limit = 50))
+
+        assertEquals(emptyList(), page.items)
+    }
+
+    @Test
+    fun artistPageStillSurfacesFailuresOtherThanAnEmptyCatalog() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = RecordingResponseHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":50,"message":"Not authorized"}}}""",
+            ),
+        )
+
+        val error = assertFailsWith<NavidromeException> {
+            provider.artistsPage(MediaPageRequest(limit = 50))
+        }
+
+        assertEquals(50, error.subsonicErrorCode)
+    }
+
+    @Test
     fun multiLibraryArtistPagesAdvanceWithoutRefetchingEarlierPages() = runTest {
         val httpClient = SequencedHttpClient(
             listOf(
@@ -1741,6 +2130,233 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun unevaluatedOwnedSmartPlaylistWithTracksUsesNativeDetailWhenNativeListIsUnavailable() = runTest {
+        // Navidrome omits validUntil until a smart playlist is evaluated, and a file-synced
+        // playlist is also read-only for its owner, so only the native detail can tell them apart.
+        val urls = mutableListOf<String>()
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String {
+                urls += url
+                return when {
+                    "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                        {"id":"work","name":"Work Ambient","songCount":500,"readonly":true,"owner":"demo"},
+                        {"id":"synced","name":"Synced M3U","songCount":40,"readonly":true,"owner":"demo"}
+                    ]}}}"""
+                    url.endsWith("/api/playlist") -> throw NavidromeHttpException(500)
+                    url.endsWith("/api/playlist/work") -> """{"data":{"id":"work","rules":{"all":[]}}}"""
+                    url.endsWith("/api/playlist/synced") -> """{"data":{"id":"synced","rules":null,"sync":true}}"""
+                    else -> error("Unexpected URL: $url")
+                }
+            }
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = httpClient,
+        )
+
+        val playlists = provider.playlists().associateBy { it.id }
+
+        assertTrue(playlists.getValue("work").isSmart)
+        assertTrue(playlists.getValue("work").canManage)
+        assertFalse(playlists.getValue("synced").isSmart)
+        assertFalse(playlists.getValue("synced").canManage)
+
+        urls.clear()
+        provider.playlists()
+        assertFalse(urls.any { it.endsWith("/api/playlist/synced") }, "A file-synced playlist is probed once per session.")
+    }
+
+    @Test
+    fun knownSmartPlaylistStaysSmartWhenTheNativeSessionLapses() = runTest {
+        var nativeSessionValid = true
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String = when {
+                "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                    {"id":"work","name":"Work Ambient","songCount":500,"readonly":true,"owner":"demo"}
+                ]}}}"""
+                "/api/" in url && !nativeSessionValid -> throw NavidromeHttpException(401)
+                url.endsWith("/api/playlist") -> """{"data":[{"id":"work","rules":{"all":[]}}]}"""
+                else -> error("Unexpected URL: $url")
+            }
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = httpClient,
+        )
+        assertTrue(provider.playlists().single().isSmart)
+
+        nativeSessionValid = false
+        val refreshed = provider.playlists().single()
+
+        assertTrue(refreshed.isSmart)
+        assertFalse(refreshed.canEdit)
+        assertTrue(refreshed.canManage)
+    }
+
+    @Test
+    fun nativePlaylistListIsReadAsBareArray() = runTest {
+        // Navidrome's GET /api/playlist serializes the collection directly as [...].
+        val urls = mutableListOf<String>()
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String {
+                urls += url
+                return when {
+                    "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                        {"id":"work","name":"Work Ambient","songCount":500,"readonly":true,"owner":"demo"}
+                    ]}}}"""
+                    url.endsWith("/api/playlist") -> """[{"id":"work","name":"Work Ambient","rules":{"all":[]}}]"""
+                    else -> error("Unexpected URL: $url")
+                }
+            }
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = httpClient,
+        )
+
+        val playlist = provider.playlists().single()
+
+        assertTrue(playlist.isSmart)
+        assertTrue(playlist.canManage)
+        assertFalse(urls.any { it.endsWith("/api/playlist/work") }, "The native list answers without a detail probe.")
+    }
+
+    @Test
+    fun firstLoadUnauthorizedLeavesOwnedReadonlyKindsUnresolvedUntilRecoveryThroughTheResponseCache() = runTest {
+        var nativeSessionValid = false
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String = when {
+                "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                    {"id":"work","name":"Work Ambient","songCount":500,"readonly":true,"owner":"demo"},
+                    {"id":"synced","name":"Synced M3U","songCount":40,"readonly":true,"owner":"demo"}
+                ]}}}"""
+                "/api/" in url && !nativeSessionValid -> throw NavidromeHttpException(401)
+                url.endsWith("/api/playlist") -> """[{"id":"work","rules":{"all":[]}},{"id":"synced","rules":null,"sync":true}]"""
+                url.endsWith("/api/playlist/synced") -> """{"data":{"id":"synced","rules":null,"sync":true}}"""
+                else -> error("Unexpected URL: $url")
+            }
+        }
+        val responses = ProviderResponseService(ProviderResponseCacheService(InMemoryProviderResponseStore(), nowMillis = { 1L }))
+        val expired = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "expired-token"),
+            httpClient = httpClient,
+        )
+
+        val unresolved = responses.playlists(expired, limit = 50).associateBy { it.id }
+
+        assertNull(expired.connectionWithCurrentNativeToken().nativeToken)
+        for (id in listOf("work", "synced")) {
+            val playlist = unresolved.getValue(id)
+            assertTrue(playlist.kindUnresolved, "$id kind is unresolved without native access")
+            assertFalse(playlist.isSmart, "$id is not granted smart status")
+            assertFalse(playlist.canEdit, "$id tracks stay read-only")
+            assertFalse(playlist.canManage, "$id offers neither Edit nor Delete")
+        }
+
+        nativeSessionValid = true
+        val renewed = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "renewed-token"),
+            httpClient = httpClient,
+        )
+        val recovered = responses.playlists(renewed, limit = 50).associateBy { it.id }
+
+        val work = recovered.getValue("work")
+        assertFalse(work.kindUnresolved)
+        assertTrue(work.isSmart)
+        assertTrue(work.canManage)
+        val synced = recovered.getValue("synced")
+        assertFalse(synced.kindUnresolved)
+        assertFalse(synced.isSmart)
+        assertFalse(synced.canManage)
+
+        // Confirmed kinds may be cached; a later cache hit keeps them.
+        nativeSessionValid = false
+        assertEquals(recovered, responses.playlists(expired, limit = 50).associateBy { it.id })
+    }
+
+    private class InMemoryProviderResponseStore : ProviderResponseStore {
+        private val responses = mutableMapOf<String, Triple<String, String, CachedProviderResponse>>()
+
+        override fun cachedResponse(cacheKey: String): CachedProviderResponse? = responses[cacheKey]?.third
+
+        override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
+
+        override fun upsertResponse(
+            cacheKey: String,
+            providerId: String,
+            resourceType: String,
+            resourceId: String,
+            payload: String,
+            createdAtEpochMillis: Long,
+            lastAccessedEpochMillis: Long,
+        ) {
+            responses[cacheKey] = Triple(providerId, resourceType, CachedProviderResponse(payload, createdAtEpochMillis))
+        }
+
+        override fun deleteResponsesByProviderAndType(providerId: String, resourceType: String) {
+            responses.entries.removeAll { (_, value) -> value.first == providerId && value.second == resourceType }
+        }
+
+        override fun deleteResponseByProviderTypeAndId(providerId: String, resourceType: String, resourceId: String) {
+            responses.remove("$providerId:$resourceType:$resourceId")
+        }
+    }
+
+    @Test
+    fun apiKeyConnectionKeepsOwnedReadonlyPlaylistResolvedWithoutReconnect() = runTest {
+        val requested = mutableListOf<String>()
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test").copy(authenticationMode = SubsonicAuthApiKey),
+            httpClient = object : NavidromeHttpClient {
+                override suspend fun get(url: String): String {
+                    requested += url
+                    return when {
+                        "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                            {"id":"synced","name":"Synced M3U","songCount":40,"readonly":true,"owner":"demo"}
+                        ]}}}"""
+                        else -> error("Unexpected URL: $url")
+                    }
+                }
+            },
+        )
+
+        val synced = provider.playlists(50).single()
+
+        assertFalse(provider.capabilities.supportsSmartPlaylists)
+        assertFalse(synced.kindUnresolved, "API-key sign-in cannot reconnect with a password")
+        assertFalse(synced.isSmart)
+        assertFalse(synced.canEdit)
+        assertTrue(requested.none { "/api/" in it }, "API-key sign-in makes no native requests")
+    }
+
+    @Test
+    fun confirmedSharedSmartPlaylistStaysSmartWhenTheNativeListFails() = runTest {
+        var nativeListAvailable = true
+        val httpClient = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String = when {
+                "/rest/getPlaylists.view" in url -> """{"subsonic-response":{"status":"ok","playlists":{"playlist":[
+                    {"id":"shared","name":"Shared Smart","songCount":25,"readonly":true,"owner":"someone-else","public":true}
+                ]}}}"""
+                url.endsWith("/api/playlist") && !nativeListAvailable -> throw NavidromeHttpException(500)
+                url.endsWith("/api/playlist") -> """[{"id":"shared","rules":{"all":[]}}]"""
+                else -> error("Unexpected URL: $url")
+            }
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = httpClient,
+        )
+        assertTrue(provider.playlists().single().isSmart)
+
+        nativeListAvailable = false
+        val refreshed = provider.playlists().single()
+
+        assertTrue(refreshed.isSmart)
+        assertFalse(refreshed.canEdit)
+        assertFalse(refreshed.canManage)
+    }
+
+    @Test
     fun playlistsAreFetchedOnceAcrossSelectedMusicFolders() = runTest {
         val http = SequencedHttpClient(listOf(playlistsResponse("playlist-1", "Classical")))
         val provider = NavidromeProvider(connection("https://music.example.test").copy(selectedMusicFolderIds = listOf("2", "4")), http)
@@ -1794,6 +2410,76 @@ class NavidromeProviderTest {
             httpClient.urls.single(),
         )
         assertEquals(listOf("In Scope", "Out Of Scope", "Unknown Scope"), tracks.map { it.title })
+    }
+
+    @Test
+    fun aVeryLargePlaylistKeepsEveryTrackInOrder() = runTest {
+        val entries = (1..5_000).joinToString(",") { index ->
+            """{"id":"track-$index","title":"Song ]} \"$index\" [{","artist":"Artist","duration":$index,"genres":[{"name":"Rock"}]}"""
+        }
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"id":"playlist-1","songCount":5000,"entry":[$entries]}}}""",
+            ),
+        )
+
+        val tracks = provider.playlistTracks("playlist-1")
+
+        assertEquals((1..5_000).map { "track-$it" }, tracks.map { it.id.value })
+        assertEquals("Song ]} \"4999\" [{", tracks[4_998].title)
+        assertEquals(4_999, tracks[4_998].durationSeconds)
+        assertEquals(listOf("Rock"), tracks[4_998].genres)
+    }
+
+    @Test
+    fun aFailedPlaylistResponseThatStillCarriesEntriesIsAnError() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Playlist not found"},"playlist":{"entry":[{"id":"track-1"}]}}}""",
+            ),
+        )
+
+        val failure = assertFailsWith<NavidromeException> { provider.playlistTracks("playlist-1") }
+
+        assertEquals("Playlist not found", failure.message)
+    }
+
+    @Test
+    fun aRepeatedPlaylistEntryKeyKeepsItsLastValue() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"entry":[{"id":"track-1"}],"entry":[]}}}""",
+            ),
+        )
+
+        assertEquals(emptyList(), provider.playlistTracks("playlist-1"))
+    }
+
+    @Test
+    fun aPlaylistEntryKeyRepeatedWithAnEscapeKeepsItsLastValue() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"entry":[{"id":"track-1"}],"${'\\'}u0065ntry":[]}}}""",
+            ),
+        )
+
+        assertEquals(emptyList(), provider.playlistTracks("playlist-1"))
+    }
+
+    @Test
+    fun aPlaylistEntryThatIsNotValidJsonIsAnError() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """{"subsonic-response":{"status":"ok","playlist":{"entry":[{"id":"track-1"},{"id":}]}}}""",
+            ),
+        )
+
+        assertFailsWith<Exception> { provider.playlistTracks("playlist-1") }
     }
 
     @Test
@@ -2215,6 +2901,28 @@ class NavidromeProviderTest {
         assertEquals(listOf("2"), result.definition.libraryIds)
         assertEquals(1, result.definition.rules.size)
         assertTrue(result.originalJson.contains("library_id"))
+    }
+
+    @Test
+    fun duplicatingAnInspectedSmartPlaylistCreatesTheSameRulesWithoutWritingTheSource() = runTest {
+        val rules = """{"all":[{"is":{"library_id":2}},{"any":[{"is":{"loved":true}},{"contains":{"genre":"Jazz"}}]}],"sort":"-rating,title","limitPercent":40,"refreshDelay":"2h"}"""
+        val http = RecordingNativeHttpClient(
+            """{"data":{"id":"smart-1","name":"Evening","comment":"Calm","public":true,"rules":$rules}}""",
+        )
+        val provider = NavidromeProvider(connection("https://music.example.test", nativeToken = "token"), http)
+
+        val source = kotlin.test.assertIs<app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult.Editable>(
+            provider.inspectSmartPlaylist("smart-1")).definition
+        provider.createSmartPlaylist(source.copy(name = "Evening copy"))
+
+        assertTrue(http.putUrls.isEmpty())
+        assertEquals("https://music.example.test/api/playlist", http.postUrls.single())
+        assertEquals(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"name":"Evening copy","comment":"Calm","public":true,"rules":$rules}""",
+            ),
+            kotlinx.serialization.json.Json.parseToJsonElement(http.postBodies.single()),
+        )
     }
 
     @Test
@@ -2687,6 +3395,34 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun internetRadioStationsWithoutArtworkKeepTheStationFallback() = runTest {
+        for (coverArtField in listOf("", "\"coverArt\": null,", "\"coverArt\": \"\",", "\"coverArt\": \"   \",")) {
+            val provider = NavidromeProvider(
+                connection = connection("https://music.example.test"),
+                httpClient = FakeHttpClient(
+                    """
+                    {
+                      "subsonic-response": {
+                        "status": "ok",
+                        "internetRadioStations": {
+                          "internetRadioStation": [{
+                            $coverArtField
+                            "id": "groovesalad",
+                            "name": "Groove Salad",
+                            "streamUrl": "https://ice.somafm.com/groovesalad"
+                          }]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            )
+
+            assertNull(provider.internetRadioStations().single().coverArtUrl, coverArtField)
+        }
+    }
+
+    @Test
     fun createInternetRadioStationSendsStationFields() = runTest {
         val httpClient = RecordingResponseHttpClient(
             """
@@ -2719,9 +3455,33 @@ class NavidromeProviderTest {
         )
 
         assertEquals(
-            "https://music.example.test/rest/createInternetRadioStation.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&name=KEXP&streamUrl=https%3A%2F%2Fkexp.example%2Fstream&homePageUrl=https%3A%2F%2Fkexp.org",
+            "https://music.example.test/rest/createInternetRadioStation.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&name=KEXP&streamUrl=https%3A%2F%2Fkexp.example%2Fstream&homepageUrl=https%3A%2F%2Fkexp.org",
             httpClient.urls.first(),
         )
+    }
+
+    @Test
+    fun stationHomepageEditsUseRequestCasingAndSurviveReloadIncludingClear() = runTest {
+        var homepage = ""
+        val client = object : NavidromeHttpClient {
+            override suspend fun get(url: String): String {
+                if ("/updateInternetRadioStation.view" in url) {
+                    // The actual Subsonic request contract is homepageUrl (lowercase p).
+                    homepage = io.ktor.http.Url(url).parameters["homepageUrl"].orEmpty()
+                }
+                return if ("/getInternetRadioStations.view" in url) {
+                    """{"subsonic-response":{"status":"ok","internetRadioStations":{"internetRadioStation":[
+                        {"id":"rp","name":"Radio Paradise","streamUrl":"https://stream.radioparadise.com/aac-320","homePageUrl":"$homepage"}
+                    ]}}}"""
+                } else """{"subsonic-response":{"status":"ok"}}"""
+            }
+        }
+        val provider = NavidromeProvider(connection("https://music.example.test"), client)
+        val station = app.naviamp.domain.InternetRadioStation("rp", "Radio Paradise", "https://stream.radioparadise.com/aac-320")
+        for (url in listOf(" https://radioparadise.com/ ", "https://radioparadise.com/listen", "", null)) {
+            provider.updateInternetRadioStation(station.copy(homePageUrl = url))
+            assertEquals(url?.trim()?.takeIf { it.isNotBlank() }, provider.internetRadioStations().single().homePageUrl)
+        }
     }
 
     @Test
@@ -2743,7 +3503,7 @@ class NavidromeProviderTest {
         provider.deleteInternetRadioStation("station-1")
 
         assertEquals(
-            "https://music.example.test/rest/updateInternetRadioStation.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&id=station-1&name=KEXP&streamUrl=https%3A%2F%2Fkexp.example%2Fstream",
+            "https://music.example.test/rest/updateInternetRadioStation.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&id=station-1&name=KEXP&streamUrl=https%3A%2F%2Fkexp.example%2Fstream&homepageUrl=",
             httpClient.urls.first(),
         )
         assertEquals(

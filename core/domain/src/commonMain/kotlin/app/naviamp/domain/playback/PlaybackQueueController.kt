@@ -157,7 +157,7 @@ class PlaybackQueueController(
         return applySelection(update)
     }
 
-    fun toggleUpcomingShuffle(shuffledSnapshot: List<Track>?): PlaybackShuffleToggle? {
+    fun toggleUpcomingShuffle(shuffledSnapshot: app.naviamp.domain.queue.UpcomingShuffleSnapshot?): PlaybackShuffleToggle? {
         val update = queueManager.toggleUpcomingShuffle(queue, shuffledSnapshot)
         if (!update.changed) return null
         applyMutation(
@@ -278,5 +278,5 @@ data class PlaybackQueueSelection(
 
 data class PlaybackShuffleToggle(
     val queue: PlaybackQueue,
-    val shuffledSnapshot: List<Track>?,
+    val shuffledSnapshot: app.naviamp.domain.queue.UpcomingShuffleSnapshot?,
 )

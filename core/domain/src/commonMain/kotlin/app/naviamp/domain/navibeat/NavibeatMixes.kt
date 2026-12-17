@@ -91,18 +91,29 @@ fun navibeatTimeSlotForHour(hourOfDay: Int): String = when (hourOfDay.coerceIn(0
     else -> "night"
 }
 
-fun NavibeatMix.statusLabel(currentDate: HomeDate): String {
-    if (metadata.mode == NavibeatFallbackMode) return "Still learning you"
-    val generatedDay = metadata.generatedOn.dayOfYearOrNull() ?: return "Updated ${metadata.generatedOn.iso8601}"
+/** How fresh a Navibeat mix is; the UI words it in the selected language. */
+sealed interface NavibeatMixStatus {
+    /** The mix is a fallback while Navibeat is still learning the listener's taste. */
+    data object StillLearning : NavibeatMixStatus
+    data object UpdatedToday : NavibeatMixStatus
+    data object UpdatedYesterday : NavibeatMixStatus
+    /** [iso8601] is the generation date as the mix metadata records it. */
+    data class UpdatedOn(val iso8601: String) : NavibeatMixStatus
+}
+
+fun NavibeatMix.status(currentDate: HomeDate): NavibeatMixStatus {
+    if (metadata.mode == NavibeatFallbackMode) return NavibeatMixStatus.StillLearning
+    val generatedDay = metadata.generatedOn.dayOfYearOrNull()
+        ?: return NavibeatMixStatus.UpdatedOn(metadata.generatedOn.iso8601)
     val difference = if (metadata.generatedOn.year == currentDate.year) {
         currentDate.dayOfYear - generatedDay
     } else {
         Int.MAX_VALUE
     }
     return when (difference) {
-        0 -> "Updated today"
-        1 -> "Updated yesterday"
-        else -> "Updated ${metadata.generatedOn.iso8601}"
+        0 -> NavibeatMixStatus.UpdatedToday
+        1 -> NavibeatMixStatus.UpdatedYesterday
+        else -> NavibeatMixStatus.UpdatedOn(metadata.generatedOn.iso8601)
     }
 }
 

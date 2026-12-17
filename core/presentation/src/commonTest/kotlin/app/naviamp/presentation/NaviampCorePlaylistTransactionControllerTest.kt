@@ -20,6 +20,7 @@ import app.naviamp.domain.smartplaylist.SmartPlaylistCondition
 import app.naviamp.domain.smartplaylist.SmartPlaylistDefinition
 import app.naviamp.domain.smartplaylist.SmartPlaylistOperator
 import app.naviamp.domain.smartplaylist.SmartPlaylistValue
+import app.naviamp.domain.smartplaylist.duplicateDraft
 import app.naviamp.ui.NaviampPlaylistChoiceUi
 import app.naviamp.ui.NaviampPlaylistDetailActionRequest
 import app.naviamp.ui.NaviampPlaylistDetailCommand
@@ -94,7 +95,7 @@ class NaviampCorePlaylistTransactionControllerTest {
         assertEquals(listOf("playlist-a:lossless"), fixture.effects.downloads)
         assertEquals(listOf("playlist-a"), fixture.store.state.value.shell.playlists.recentPlaylistIds)
         assertTrue(fixture.store.state.value.shell.shellChrome.nowPlayingOpen)
-        assertEquals("Download started.", fixture.store.state.value.shell.playlistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.DownloadStarted, fixture.store.state.value.shell.playlistDetail.status)
     }
 
     @Test
@@ -121,8 +122,8 @@ class NaviampCorePlaylistTransactionControllerTest {
         assertEquals(listOf("track-1", "track-2", "track-2"), fixture.provider.addedTrackIds.map(TrackId::value))
         assertEquals(listOf("track-1", "track-2"), fixture.provider.created.last().second.map(TrackId::value))
         assertEquals(listOf("track-2", "track-1"), fixture.provider.replacementTrackIds.map(TrackId::value))
-        assertEquals("Updated playlist.", fixture.store.state.value.shell.playlists.status)
-        assertEquals("Updated playlist.", fixture.store.state.value.shell.playlistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.Updated, fixture.store.state.value.shell.playlists.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.Updated, fixture.store.state.value.shell.playlistDetail.status)
     }
 
     @Test
@@ -141,7 +142,7 @@ class NaviampCorePlaylistTransactionControllerTest {
         }
 
         assertEquals("Bandcamp update failed.", failure.message)
-        assertEquals("Bandcamp update failed.", fixture.store.state.value.shell.playlistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.UpdateFailed("Bandcamp update failed."), fixture.store.state.value.shell.playlistDetail.status)
     }
 
     @Test
@@ -202,7 +203,7 @@ class NaviampCorePlaylistTransactionControllerTest {
         )
         fixture.provider.afterReplacement = { error("Response lost") }
         assertFailsWith<IllegalStateException> { fixture.controller.execute(command) }
-        assertEquals("Response lost", fixture.store.state.value.shell.playlistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.UpdateFailed("Response lost"), fixture.store.state.value.shell.playlistDetail.status)
         fixture.provider.afterReplacement = {}
         fixture.controller.execute(command)
         assertEquals(requested, fixture.provider.lastReplacementBaseline.map(TrackId::value))
@@ -244,7 +245,7 @@ class NaviampCorePlaylistTransactionControllerTest {
             ))
         }
         assertTrue(fixture.provider.replacementTrackIds.isEmpty())
-        assertEquals("test: reload playlist", fixture.store.state.value.shell.playlistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.UpdateFailed("test: reload playlist"), fixture.store.state.value.shell.playlistDetail.status)
     }
 
     @Test
@@ -278,7 +279,7 @@ class NaviampCorePlaylistTransactionControllerTest {
 
         assertEquals(listOf("playlist-a"), fixture.provider.deleted)
         assertNull(fixture.store.state.value.shell.playlistDetail.selectedPlaylist)
-        assertEquals("Deleted playlist.", fixture.store.state.value.shell.playlists.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.Deleted, fixture.store.state.value.shell.playlists.status)
     }
 
     @Test
@@ -318,6 +319,25 @@ class NaviampCorePlaylistTransactionControllerTest {
     }
 
     @Test
+    fun duplicatingAnInspectedSmartPlaylistCreatesANewPlaylistAndNeverUpdatesTheSource() = runTest {
+        val fixture = fixture()
+        val source = playlistItem("smart", "Smart", smart = true)
+        val definition = smartDefinition("Smart Mix")
+        fixture.provider.inspection = app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult.Editable(definition, "{}")
+
+        val inspected = fixture.controller.execute(NaviampCoreCommand.SmartPlaylist.Inspect(source))
+            as NaviampCoreCommandResult.SmartPlaylistInspected
+        val editable = inspected.editing as app.naviamp.domain.smartplaylist.SmartPlaylistEditingResult.Editable
+        val duplicate = editable.definition.duplicateDraft("Smart Mix copy").toDefinition()
+        fixture.controller.execute(NaviampCoreCommand.SmartPlaylist.Save(duplicate))
+
+        assertEquals(listOf("Smart Mix copy"), fixture.provider.smartCreates)
+        assertTrue(fixture.provider.smartUpdates.isEmpty())
+        assertEquals(definition.rules, duplicate.rules)
+        assertTrue(fixture.store.state.value.shell.playlists.playlists.any { it.id == "smart-created" && it.isSmartPlaylist })
+    }
+
+    @Test
     fun newlyCreatedSmartPlaylistKeepsManagementActionsWhileServerListCatchesUp() = runTest {
         val fixture = fixture()
         fixture.provider.staleSmartCreationList = true
@@ -330,7 +350,7 @@ class NaviampCorePlaylistTransactionControllerTest {
         assertFalse(created.canEditPlaylist)
         assertEquals(12, created.trackCount)
         assertFalse(fixture.store.state.value.shell.playlistChoices.any { it.id == created.id })
-        assertEquals("Saved smart playlist Smart Mix.", fixture.store.state.value.shell.playlists.status)
+        assertEquals(app.naviamp.ui.NaviampPlaylistStatus.SmartSaved("Smart Mix"), fixture.store.state.value.shell.playlists.status)
     }
 
     @Test
@@ -343,7 +363,7 @@ class NaviampCorePlaylistTransactionControllerTest {
 
         assertTrue(fixture.effects.plays.isEmpty())
         assertEquals(
-            "Connect to Navidrome to use playlists.",
+            app.naviamp.ui.NaviampPlaylistStatus.ConnectionRequired,
             fixture.store.state.value.shell.playlistDetail.status,
         )
     }
@@ -455,7 +475,7 @@ private class TransactionTestEffects :
         lastTracks = tracks
     }
 
-    override suspend fun download(playlist: Playlist, tracks: List<Track>, option: String?) {
+    override suspend fun download(playlist: Playlist, tracks: List<Track>, option: String?, onFinished: suspend (NaviampCoreDownloadOutcome) -> Unit) {
         downloads += "${playlist.id}:$option"
         lastTracks = tracks
     }

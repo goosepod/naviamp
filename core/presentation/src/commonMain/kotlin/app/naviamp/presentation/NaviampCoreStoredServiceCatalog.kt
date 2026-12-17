@@ -46,6 +46,9 @@ data class NaviampCoreStoredSettings(
     val saveSyncRuntime: (SettingsSyncRuntimeState) -> Unit,
     val loadRecentPlaylistIds: () -> List<String> = { emptyList() },
     val saveRecentPlaylistIds: (List<String>) -> Unit = {},
+    /** Device-local "update available" notice history; not part of settings sync or export. */
+    val updateNotices: app.naviamp.ui.NaviampUpdateNoticeHistoryStore =
+        app.naviamp.ui.MemoryNaviampUpdateNoticeHistoryStore(),
 )
 
 /** Adds shared repository-backed settings without making a host reconstruct product state. */
@@ -59,8 +62,8 @@ fun NaviampCoreStoredSettings.withStorageBackedSettings(
             delegate.loadPlayback().copy(radioDjs = radioDjPresetRepository.radioDjPresets())
         },
         saveCache = { settings ->
-            onCacheSettingsSaved(settings)
             delegate.saveCache(settings)
+            onCacheSettingsSaved(settings)
         },
     )
 }
@@ -109,7 +112,10 @@ fun naviampCoreStoredServiceCatalog(
     clockEpochMillis: () -> Long,
     favoritedAtIso8601: () -> String,
     diagnostics: NaviampCoreDiagnosticsPort = emptyNaviampCoreDiagnosticsPort(),
+    debugLog: NaviampCoreDiagnosticLogServices = NaviampCoreDiagnosticLogServices(),
     certificateFiles: NaviampCoreCertificateFilePort? = null,
+    settingsPersistenceTransaction: (() -> Unit) -> Unit = { it() },
+    persistImportedPlayback: ((PlaybackSettings) -> Unit)? = null,
 ): NaviampCoreStoredServiceCatalog {
     val initialInterfaceSettings = settings.loadInterface()
     val initialPlaybackSettings = settings.loadPlayback()
@@ -124,6 +130,12 @@ fun naviampCoreStoredServiceCatalog(
             deviceId = settingsSyncDeviceId,
             state = settings.loadSyncRuntime,
             saveState = settings.saveSyncRuntime,
+            persistenceTransaction = settingsPersistenceTransaction,
+            afterDocumentApplied = {
+                if (persistImportedPlayback != null) {
+                    playback.settings.apply(settings.loadPlayback(), redownload = false)
+                }
+            },
             nowEpochMillis = clockEpochMillis,
             snapshot = {
                 SettingsSyncLocalSnapshot(
@@ -135,17 +147,21 @@ fun naviampCoreStoredServiceCatalog(
                     visualizer = settings.loadVisualizer(),
                     recentRadioStreams = settings.loadRecentRadioStreams(),
                     recentInternetRadioStations = settings.loadRecentInternetRadioStations(),
+                    cache = settings.loadCache(),
                 )
             },
             applyDocument = { document ->
                 val applied = applySettingsSyncDocument(
                     document = document,
-                    playbackEngine = playbackEngine,
                     mediaSourceRepository = repositories.providerMediaSources,
                     radioDjPresetRepository = repositories.radioDjPresets,
+                    localPlayback = settings.loadPlayback(),
+                    localCache = settings.loadCache(),
                 )
                 settings.saveInterface(applied.interfaceSettings)
-                playback.settings.apply(applied.playbackSettings, redownload = false)
+                settings.saveCache(applied.cacheSettings)
+                if (persistImportedPlayback == null) playback.settings.apply(applied.playbackSettings, redownload = false)
+                else persistImportedPlayback(applied.playbackSettings)
                 settings.saveVisualizer(applied.visualizer)
                 settings.saveRecentRadioStreams(applied.recentRadioStreams)
                 settings.saveRecentInternetRadioStations(applied.recentInternetRadioStations)
@@ -186,12 +202,22 @@ fun naviampCoreStoredServiceCatalog(
                     recentInternetRadioStations = internetRadioRecents.current(),
                 )
             },
-            artistDiscovery = providerArtistDiscoveryServices(
-                providerSource = providerSource,
-                sourceId = sourceId,
-                libraryIndex = repositories.libraryIndex,
-                nowEpochMillis = clockEpochMillis,
-            ),
+            artistDiscovery = run {
+                // One fanart.tv lookup for the whole app, so every provider source shares its rate limit.
+                val fanartTv = app.naviamp.domain.artwork.naviampFanartTvArtistArtwork(
+                    cache = repositories.providerResponses,
+                    nowMillis = clockEpochMillis,
+                )
+                NaviampCoreArtistDiscoveryFactory { runtimeProviderSource ->
+                    providerArtistDiscoveryServices(
+                        providerSource = runtimeProviderSource,
+                        sourceId = sourceId,
+                        libraryIndex = repositories.libraryIndex,
+                        nowEpochMillis = clockEpochMillis,
+                        externalArtistArtwork = fanartTv,
+                    )
+                }
+            },
             providerResponses = ProviderResponseService(repositories.providerResponses),
             homeLibrary = localLibraryHomeRepository(repositories.libraryIndex),
             playlistSupplement = naviampCorePlaylistBrowseSupplementSource(
@@ -207,8 +233,8 @@ fun naviampCoreStoredServiceCatalog(
             interfaceSettings = NaviampCoreInterfaceSettingsStore(settings.saveInterface),
             cacheSettings = NaviampCoreCacheSettingsPort { requested ->
                 requested.normalized().also { effective ->
-                    repositories.updateAudioCacheLimit(effective.maxAudioCacheBytes)
                     settings.saveCache(effective)
+                    repositories.updateAudioCacheLimit(effective.maxAudioCacheBytes)
                 }
             },
             maintenance = naviampCoreRepositoryMaintenancePort(
@@ -217,6 +243,8 @@ fun naviampCoreStoredServiceCatalog(
                 sourceId = sourceId,
             ),
             sync = sync,
+            diagnostics = debugLog,
+            updateNotices = settings.updateNotices,
         ),
         downloads = downloads,
         playlists = defaults.playlists.copy(

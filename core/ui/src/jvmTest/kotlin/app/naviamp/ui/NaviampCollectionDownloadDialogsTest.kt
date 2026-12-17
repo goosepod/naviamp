@@ -56,6 +56,8 @@ class NaviampCollectionDownloadDialogsTest {
         }
         onNodeWithText("This collection exceeds your download storage budget.").assertIsDisplayed()
         onNodeWithText("Keep downloaded").assertDoesNotExist()
+        onNodeWithText("Free up space").assertIsDisplayed()
+        onNodeWithText("Change limit").assertIsDisplayed()
 
         setContent {
             NaviampCollectionDownloadDialogs(
@@ -71,6 +73,60 @@ class NaviampCollectionDownloadDialogsTest {
         assertEquals(false, removalChoice)
         onNodeWithText("Remove unneeded files").performClick()
         assertEquals(true, removalChoice)
+    }
+
+    @Test
+    fun budgetPromptOffersWhatFitsSpaceAndLimitChoices() = runComposeUiTest {
+        var whatFits = 0
+        var freeSpace = 0
+        var changeLimit = 0
+        var dismissals = 0
+        setContent {
+            NaviampCollectionDownloadDialogs(
+                downloads = NaviampDownloadsScreenUi(budgetPrompt = NaviampDownloadBudgetPromptUi(
+                    subject = NaviampDownloadsCollection.Named("Folk Music"),
+                    newTrackCount = 51, estimatedBytes = 3L * 1024 * 1024 * 1024, assumedTrackCount = 2,
+                    remainingBudgetBytes = 7L * 1024 * 1024, fittingTrackCount = 3, allowPartial = true,
+                )),
+                actions = actions().copy(
+                    onDownloadWhatFits = { whatFits++ },
+                    onFreeDownloadSpace = { freeSpace++ },
+                    onChangeDownloadLimit = { changeLimit++ },
+                    onDismissBudget = { dismissals++ },
+                ),
+                colors = NaviampColors.Dark,
+            )
+        }
+        onNodeWithText("Not enough download space for Folk Music").assertIsDisplayed()
+        onNodeWithText("Estimated new storage: 3.0 GB").assertIsDisplayed()
+        onNodeWithText("Tracks with an assumed size: 2").assertIsDisplayed()
+        onNodeWithText("Download budget remaining: 7 MB").assertIsDisplayed()
+        onNodeWithText("New tracks that fit, in order: 3 of 51").assertIsDisplayed()
+        onNodeWithText("Download what fits").performClick()
+        onNodeWithText("Free up space").performClick()
+        onNodeWithText("Change limit").performClick()
+        onNodeWithText("Cancel").performClick()
+        assertEquals(listOf(1, 1, 1, 1), listOf(whatFits, freeSpace, changeLimit, dismissals))
+    }
+
+    @Test
+    fun budgetPromptWithoutAPartialChoiceOnlyOffersToMakeRoom() = runComposeUiTest {
+        setContent {
+            NaviampCollectionDownloadDialogs(
+                downloads = NaviampDownloadsScreenUi(budgetPrompt = NaviampDownloadBudgetPromptUi(
+                    subject = NaviampDownloadsCollection.Favorites,
+                    newTrackCount = 4, estimatedBytes = 40L * 1024 * 1024, assumedTrackCount = 0,
+                    remainingBudgetBytes = 0, fittingTrackCount = 0, allowPartial = false,
+                )),
+                actions = actions(),
+                colors = NaviampColors.Dark,
+            )
+        }
+        onNodeWithText("Not enough download space for Favorites").assertIsDisplayed()
+        onNodeWithText("Free up space or raise the download storage limit to download this.").assertIsDisplayed()
+        onNodeWithText("Download what fits").assertDoesNotExist()
+        onNodeWithText("Tracks with an assumed size: 0").assertDoesNotExist()
+        onNodeWithText("Change limit").assertIsDisplayed()
     }
 
     private fun actions(

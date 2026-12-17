@@ -51,7 +51,7 @@ class NaviampRadioDjEditorTest {
         }
 
         onAllNodesWithContentDescription("New DJ").assertCountEquals(0)
-        onNodeWithContentDescription("DJs").performClick()
+        onNodeWithContentDescription("Radio DJs").performClick()
         onNodeWithText("Create new DJ").performClick()
         onNodeWithText("DJ name").assertExists()
         onNodeWithText("Cancel").performScrollTo().performClick()
@@ -95,7 +95,7 @@ class NaviampRadioDjEditorTest {
             }
         }
 
-        onNodeWithContentDescription("DJs").performClick()
+        onNodeWithContentDescription("Radio DJs").performClick()
         onNodeWithText("Create new DJ").performClick()
         onNodeWithText("DJ name").performTextInput("Evening")
         onNodeWithText("Save").performClick()
@@ -104,7 +104,7 @@ class NaviampRadioDjEditorTest {
         assertFalse(editorOpen.value)
         assertEquals(0, playbackCommands)
 
-        onNodeWithContentDescription("DJs").performClick()
+        onNodeWithContentDescription("Radio DJs").performClick()
         onNodeWithText("Evening").assertExists()
         onNodeWithText("Create new DJ").performClick()
         onNodeWithText("Cancel").performClick()

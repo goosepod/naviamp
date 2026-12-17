@@ -36,6 +36,22 @@ flatpak run --command=sh "$app" -c '
   test -x /app/lib/naviamp/bin/Naviamp
   test -d /app/lib/naviamp/lib/runtime
 ' > "$work/runtime-check.txt" 2>&1
+if [[ -n "${NAVIAMP_UTF8_PROBE_JDK:-}" ]]; then
+  # Run a JDK inside the installed sandbox under the C locale after the wrapper's locale
+  # selection, and require a non-ASCII file name to round-trip (#700).
+  mkdir -p "$work/utf8-probe"
+  cp -a "$NAVIAMP_UTF8_PROBE_JDK" "$work/utf8-probe/jdk"
+  cp "$root/scripts/linux-locale/Utf8FileNameProbe.java" "$work/utf8-probe/"
+  flatpak run --env=LC_ALL=C --env=LANG=C --filesystem="$work/utf8-probe" --command=sh "$app" -c '
+    set -eu
+    . /app/share/naviamp/naviamp-utf8-locale.sh
+    naviamp_use_utf8_locale
+    exec "$1/jdk/bin/java" -Dfile.encoding=UTF-8 "$1/Utf8FileNameProbe.java" "$1/files"
+  ' sh "$work/utf8-probe" > "$work/utf8-file-names.txt" 2>&1 || { cat "$work/utf8-file-names.txt"; exit 1; }
+  cat "$work/utf8-file-names.txt"
+  grep -qx 'sun.jnu.encoding=UTF-8' "$work/utf8-file-names.txt"
+  rm -rf "$work/utf8-probe"
+fi
 flatpak run "$app" > "$work/application.log" 2>&1 &
 app_pid=$!
 window=
@@ -46,10 +62,25 @@ for ((attempt=0; attempt<120; attempt++)); do
   sleep .25
 done
 test -n "$window"
-sleep 2
-import -window "$window" "$work/application.png"
-colors=$(identify -format '%k' "$work/application.png")
-test "$colors" -gt 200
+# A mapped AWT parent may precede Skiko's first painted frame on a cold hosted runner.
+# Require actual content rather than accepting a window handle or a fixed startup delay.
+painted=false
+paint_started=$SECONDS
+for ((attempt=0; attempt<120 && SECONDS-paint_started<30; attempt++)); do
+  import -window "$window" "$work/application.png"
+  if ((attempt == 0)); then cp "$work/application.png" "$work/application-first.png"; fi
+  colors=$(identify -format '%k' "$work/application.png")
+  printf 'attempt=%s elapsed_seconds=%s colors=%s\n' "$attempt" "$((SECONDS-paint_started))" "$colors" \
+    >> "$work/paint-readiness.txt"
+  if [[ "$colors" -gt 200 ]]; then painted=true; break; fi
+  kill -0 "$app_pid"
+  sleep .25
+done
+if [[ "$painted" != true ]]; then
+  echo 'Flatpak window did not paint application content within 30 seconds' >&2
+  cat "$work/paint-readiness.txt" >&2
+  exit 1
+fi
 gdbus call --session --dest org.mpris.MediaPlayer2.naviamp --object-path /org/mpris/MediaPlayer2 \
   --method org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player PlaybackStatus \
   > "$work/mpris.txt"

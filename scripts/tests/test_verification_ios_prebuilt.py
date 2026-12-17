@@ -63,9 +63,14 @@ class PrebuiltNativeProtocolTest(unittest.TestCase):
         cases = json.loads(path.read_text())
         self.assertEqual(17, len(cases))
         self.assertEqual(17, len(set(map(tuple, cases))))
+        self.assertIn(['app.naviamp.ios.settings.AppleSecurityScopedBookmarksTest',
+                       'bookmarkTokenRoundTripsAndCanBeRecreated'], cases)
         self.assertIn([OWNER, NAME], cases)
         self.assertTrue(any('IosBassDecodeIntegrationTest' in owner for owner, _ in cases))
-        self.assertTrue(any('IosAudioStorageTest' in owner for owner, _ in cases))
+        self.assertIn(['app.naviamp.ios.playback.IosBassPlaybackSessionTest',
+                       'nativeInitializationPreservesTheSessionRequiredBySystemMediaControls'], cases)
+        # Apple audio storage moved to core/storage appleTest, which the aggregate iOS run executes.
+        self.assertFalse(any('IosAudioStorageTest' in owner for owner, _ in cases))
 
 
 class PrebuiltNativeExecutionTest(unittest.TestCase):

@@ -31,7 +31,7 @@ class NaviampCorePlaybackProfileControllerTest {
         val target = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album-1")
         assertEquals(profile, repository.values["source-1" to target])
         assertEquals(profile, store.state.value.shell.albumDetail.playbackProfile)
-        assertEquals("Playback profile saved.", store.state.value.shell.albumDetail.playbackProfileStatus)
+        assertEquals(app.naviamp.ui.NaviampPlaybackProfileStatus.Saved, store.state.value.shell.albumDetail.playbackProfileStatus)
         assertEquals(profile, controller.albumProfile("album-1"))
     }
 
@@ -47,7 +47,7 @@ class NaviampCorePlaybackProfileControllerTest {
 
         assertNull(repository.values["source-1" to target])
         assertEquals(PlaybackProfile(), store.state.value.shell.playlistDetail.playbackProfile)
-        assertEquals("Playback profile cleared.", store.state.value.shell.playlistDetail.playbackProfileStatus)
+        assertEquals(app.naviamp.ui.NaviampPlaybackProfileStatus.Cleared, store.state.value.shell.playlistDetail.playbackProfileStatus)
     }
 }
 

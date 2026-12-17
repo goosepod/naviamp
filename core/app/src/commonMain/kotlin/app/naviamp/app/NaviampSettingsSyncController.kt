@@ -5,9 +5,9 @@ import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncLocalSnapshot
 import app.naviamp.domain.settings.SettingsSyncMirrorDocumentSelection
 import app.naviamp.domain.settings.SettingsSyncOperationResult
-import app.naviamp.domain.settings.SettingsSyncOperationKind
 import app.naviamp.domain.settings.SettingsSyncRuntimeState
 import app.naviamp.domain.settings.buildSettingsSyncDocument
+import app.naviamp.domain.settings.settingsSyncImportNeedsCredentials
 import app.naviamp.domain.settings.selectSettingsSyncMirrorDocument
 
 data class NaviampSettingsSyncReconciliation(
@@ -23,6 +23,8 @@ class NaviampSettingsSyncController(
     nowEpochMillis: () -> Long,
     private val snapshot: () -> SettingsSyncLocalSnapshot,
     applyDocument: (SettingsSyncDocument) -> Unit,
+    persistenceTransaction: (() -> Unit) -> Unit = { it() },
+    afterDocumentApplied: (SettingsSyncDocument) -> Unit = {},
 ) {
     private val coordinator = SettingsSyncCoordinator(
         deviceId = deviceId,
@@ -37,6 +39,9 @@ class NaviampSettingsSyncController(
             )
         },
         applyDocument = applyDocument,
+        persistenceTransaction = persistenceTransaction,
+        afterDocumentApplied = afterDocumentApplied,
+        importNeedsCredentials = { document -> settingsSyncImportNeedsCredentials(document, snapshot().serverProfiles) },
     )
 
     fun markLocalChanged() = coordinator.markLocalChanged()
@@ -72,35 +77,6 @@ class NaviampSettingsSyncController(
         )
     }
 }
-
-fun settingsSyncImportStatus(hasServerProfiles: Boolean): String =
-    if (hasServerProfiles) {
-        "Settings imported. Enter the Navidrome password to finish connecting."
-    } else {
-        "Settings imported."
-    }
-
-fun settingsSyncReconciliationStatus(result: SettingsSyncOperationResult): String =
-    when (result.kind) {
-        SettingsSyncOperationKind.Imported -> settingsSyncImportStatus(result.hasServerProfiles)
-        SettingsSyncOperationKind.Exported -> "Settings sync exported local settings."
-        SettingsSyncOperationKind.NoOp -> "Settings sync is up to date."
-        SettingsSyncOperationKind.UnsupportedSyncFile ->
-            "Settings sync file was created by a newer Naviamp version."
-        SettingsSyncOperationKind.NeedsSetupChoice -> "Choose how to set up Naviamp."
-        SettingsSyncOperationKind.MissingSyncLocation -> "Choose a settings sync folder first."
-    }
-
-fun settingsSyncAutoExportStatus(enabled: Boolean): String =
-    if (enabled) "Auto-sync enabled." else "Auto-sync disabled."
-
-fun settingsSyncLocationStatus(configured: Boolean): String =
-    if (configured) "Settings sync folder selected." else "Settings sync disabled."
-
-fun settingsSyncMissingLocationStatus(): String = "Choose a settings sync folder first."
-
-fun settingsSyncExportStatus(fileName: String, automatic: Boolean): String =
-    if (automatic) "Settings auto-exported to $fileName." else "Settings exported to $fileName."
 
 fun settingsSyncAutoExportEnabled(requested: Boolean, locationConfigured: Boolean): Boolean =
     requested && locationConfigured

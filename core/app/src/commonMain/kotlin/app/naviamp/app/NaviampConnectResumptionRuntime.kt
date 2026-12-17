@@ -8,7 +8,9 @@ import app.naviamp.domain.connect.NaviampConnectErrorCode
 import app.naviamp.domain.connect.NaviampConnectPairingConfirmation
 import app.naviamp.domain.connect.NaviampConnectProtocolRange
 import app.naviamp.domain.connect.NaviampConnectResumeHello
+import app.naviamp.domain.connect.NaviampConnectResumePurpose
 import app.naviamp.domain.connect.NaviampConnectResumeOffer
+import app.naviamp.domain.connect.NaviampConnectResumeRefusal
 import app.naviamp.domain.connect.NaviampConnectTrustRecord
 import app.naviamp.domain.connect.forPeerSessionRole
 import app.naviamp.domain.connect.negotiateNaviampConnectProtocol
@@ -17,6 +19,7 @@ sealed interface NaviampConnectResumptionResult {
     data class Connected(
         val trust: NaviampConnectTrustRecord,
         val session: NaviampConnectAuthenticatedSession,
+        val purpose: NaviampConnectResumePurpose? = null,
     ) : NaviampConnectResumptionResult
 
     data class Failed(val code: NaviampConnectErrorCode) : NaviampConnectResumptionResult
@@ -37,6 +40,7 @@ class NaviampConnectControllerResumptionRuntime(
         trust: NaviampConnectTrustRecord,
         credential: ByteArray,
         controllerNonce: String,
+        purpose: NaviampConnectResumePurpose? = null,
         onConnectionOpened: (NaviampConnectTransportConnection) -> Unit = {},
     ): NaviampConnectResumptionResult {
         var connection: NaviampConnectTransportConnection? = null
@@ -60,10 +64,25 @@ class NaviampConnectControllerResumptionRuntime(
                         localIdentity,
                         localProtocolRange,
                         controllerNonce,
+                        purpose,
                     ),
                 ),
             )
             val offerEnvelope = connection.receivePlaintext()
+            // A target that no longer trusts this device says so instead of closing silently. Only a
+            // refusal signed by the saved target counts: another device now answering at this
+            // address leaves the device's other addresses and later retries untouched.
+            (offerEnvelope.message as? NaviampConnectResumeRefusal)?.let { refusal ->
+                val proven = identityVerifier.verifiesResumeRefusal(
+                    refusal = refusal,
+                    protocolVersion = offerEnvelope.protocolVersion,
+                    controllerNonce = controllerNonce,
+                    controllerIdentity = localIdentity,
+                    trust = trust,
+                )
+                return failed(connection,
+                    if (proven) NaviampConnectErrorCode.NotTrusted else NaviampConnectErrorCode.TargetUnavailable)
+            }
             val offer = offerEnvelope.message as? NaviampConnectResumeOffer
                 ?: return failed(connection, NaviampConnectErrorCode.AuthenticationRequired)
             if (offerEnvelope.sequence != 0L ||
@@ -85,6 +104,8 @@ class NaviampConnectControllerResumptionRuntime(
                 role = NaviampConnectPakeRole.Controller,
                 protocolVersion = protocolVersion,
                 sessionId = offer.sessionId,
+                // The purpose this controller sent, never one echoed back by the target.
+                purpose = purpose,
                 cipherFactory = cipherFactory,
             )
             val refreshedTrust = sessionTrust.copy(
@@ -105,7 +126,7 @@ class NaviampConnectControllerResumptionRuntime(
                 return failed(session, NaviampConnectErrorCode.AuthenticationRequired)
             }
             session.send(NaviampConnectPairingConfirmation(trust.identityFingerprint))
-            NaviampConnectResumptionResult.Connected(refreshedTrust, session).also { session = null }
+            NaviampConnectResumptionResult.Connected(refreshedTrust, session, purpose).also { session = null }
         } catch (_: Exception) {
             NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.AuthenticationRequired)
         } finally {
@@ -179,6 +200,7 @@ class NaviampConnectTargetResumptionRuntime(
                 role = NaviampConnectPakeRole.Target,
                 protocolVersion = protocolVersion,
                 sessionId = sessionId,
+                purpose = hello.purpose,
                 cipherFactory = cipherFactory,
             )
             val refreshedTrust = sessionTrust.copy(
@@ -199,7 +221,7 @@ class NaviampConnectTargetResumptionRuntime(
             if (controllerConfirmation.verifiedIdentityFingerprint != localIdentity.identityFingerprint) {
                 return failed(session, NaviampConnectErrorCode.AuthenticationRequired)
             }
-            NaviampConnectResumptionResult.Connected(refreshedTrust, session).also { session = null }
+            NaviampConnectResumptionResult.Connected(refreshedTrust, session, hello.purpose).also { session = null }
         } catch (_: Exception) {
             NaviampConnectResumptionResult.Failed(NaviampConnectErrorCode.AuthenticationRequired)
         } finally {
@@ -215,11 +237,21 @@ private fun resumeChannel(
     role: NaviampConnectPakeRole,
     protocolVersion: Int,
     sessionId: String,
+    purpose: NaviampConnectResumePurpose?,
     cipherFactory: NaviampConnectAuthenticatedCipherFactory,
 ): NaviampConnectAuthenticatedChannel {
     val secret = NaviampConnectSessionSecret(credential)
-    val cipher = cipherFactory.create(secret, role, protocolVersion, sessionId)
+    // The plaintext hello carries the purpose; binding each side's own view of it into the AEAD
+    // context makes a purpose rewritten in transit fail the confirmation exchange. The envelope
+    // session ID stays unchanged, and a control resume derives exactly the original context.
+    val cipher = cipherFactory.create(secret, role, protocolVersion, resumeCipherContext(sessionId, purpose))
     return NaviampConnectAuthenticatedChannel(protocolVersion, sessionId, role, cipher)
+}
+
+private fun resumeCipherContext(sessionId: String, purpose: NaviampConnectResumePurpose?): String = when (purpose) {
+    null -> sessionId
+    NaviampConnectResumePurpose.Presence -> "$sessionId|purpose:presence"
+    NaviampConnectResumePurpose.Forget -> "$sessionId|purpose:forget"
 }
 
 /** Both peers contribute fresh material to the resumption channel and its AEAD derivation context. */

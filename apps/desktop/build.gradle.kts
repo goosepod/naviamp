@@ -1,3 +1,6 @@
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
+import java.nio.file.Files
 import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.testing.Test
@@ -13,12 +16,32 @@ plugins {
     alias(libs.plugins.kover)
 }
 
+abstract class DesktopPackagingProcess {
+    @get:Inject abstract val operations: ExecOperations
+}
+val desktopPackagingProcess = objects.newInstance<DesktopPackagingProcess>()
+
 val naviampVersionName = rootProject.file("VERSION").readText().trim()
 val naviampVersionCode = rootProject.file("VERSION_CODE").readText().trim().toInt()
 val naviampNativePackageVersion = nativeDistributionPackageVersion(naviampVersionName)
 val naviampWindowsPackageVersion = windowsDistributionPackageVersion(naviampVersionName, naviampVersionCode)
 val naviampLinuxPackageVersion = linuxDistributionPackageVersion(naviampVersionName)
 val desktopExecutableDescription = "Naviamp"
+// CVE-2026-114938 is fixed in the OpenJDK 21.0.13.1 security update.
+val minimumDesktopPackagingJdk = Runtime.Version.parse("21.0.13.1+2")
+val verifyDesktopReleaseJdk by tasks.registering {
+    group = "verification"
+    description = "Verifies the Windows and Linux release packaging JDK."
+    doLast {
+        val version = Runtime.version()
+        check(version.feature() == 21 && version.pre().isEmpty() &&
+            version.compareToIgnoreOptional(minimumDesktopPackagingJdk) >= 0
+        ) {
+            "Windows and Linux release packaging requires patched Java 21 " +
+                "($minimumDesktopPackagingJdk or later). Active JDK: $version."
+        }
+    }
+}
 // Skiko backend initialization is native to the Windows JVM host, including transparent HWNDs.
 val windowsSkikoRenderApi = providers.gradleProperty("naviamp.windows.skiko.renderApi")
     .orElse("OPENGL").map(String::trim)
@@ -51,6 +74,10 @@ val desktopReleaseAppDir = desktopPackagedAppName.flatMap { appName ->
     rootProject.layout.buildDirectory.dir("release/$appName")
 }
 val desktopReleaseArtifactsDir = layout.buildDirectory.dir("release-artifacts")
+// Linux app images start through packaging/linux/Naviamp, which runs this native launcher.
+val linuxJvmLauncherName = "Naviamp-jvm"
+val linuxUtf8LauncherScript = rootProject.file("packaging/linux/Naviamp")
+val linuxUtf8LocaleLibrary = rootProject.file("packaging/linux/naviamp-utf8-locale.sh")
 val desktopDevelopmentDataProfileJvmOption = "-Dnaviamp.developmentDataProfile=true"
 val macSigningIdentity = providers.gradleProperty("naviamp.macos.signingIdentity")
     .map(String::trim).orElse("-")
@@ -138,6 +165,12 @@ compose.desktop {
                 jvmArgs += "-Dnaviamp.visualizer.macosMetal=true"
                 jvmArgs += "-Xdock:icon=\$APPDIR/resources/icons/naviamp.png"
             }
+            desktopNativePlatform.get().startsWith("linux-") -> {
+                // Pin file contents to UTF-8 explicitly. File names follow the process locale
+                // instead: Java ignores -Dsun.jnu.encoding, so packaging/linux/Naviamp selects a
+                // UTF-8 LC_CTYPE before the JVM starts.
+                jvmArgs += "-Dfile.encoding=UTF-8"
+            }
         }
 
         buildTypes {
@@ -218,6 +251,13 @@ tasks.withType<AbstractJPackageTask>().configureEach {
         )
         else -> Unit
     }
+    if (targetFormat == TargetFormat.Deb || targetFormat == TargetFormat.Rpm) {
+        // Package the finished app image, including its UTF-8 launcher. Without an app image,
+        // Compose has jpackage rebuild one from the jars and ships its stock native launcher.
+        val release = name.contains("Release")
+        dependsOn(if (release) "createReleaseDistributable" else "createDistributable")
+        appImage.set(if (release) desktopReleasePackagedAppDir else desktopPackagedAppDir)
+    }
 }
 
 tasks.matching {
@@ -242,8 +282,11 @@ tasks.matching {
         "packageReleaseDistributionForCurrentOS",
     )
 }.configureEach {
+    val releaseArtifact = name.contains("Release")
+    if (releaseArtifact && desktopNativePlatform.get() in setOf("windows-x64", "linux-x64")) {
+        dependsOn(verifyDesktopReleaseJdk)
+    }
     doLast {
-        val releaseArtifact = name.contains("Release")
         val appDirectory = if (releaseArtifact) {
             desktopReleasePackagedAppDir.get().asFile
         } else {
@@ -251,12 +294,38 @@ tasks.matching {
         }
         syncDesktopNativeAppResources(appDirectory)
         markDesktopVisualizerMetalExecutable(appDirectory)
+        installLinuxUtf8Launcher(appDirectory)
         patchMacAppBundleVersion(appDirectory)
         configureDesktopDataProfile(appDirectory, releaseArtifact)
         sealMacAppBundle(appDirectory)
     }
     inputs.files(macLocalNetworkPackagingInputs)
+    inputs.files(linuxUtf8LauncherScript, linuxUtf8LocaleLibrary)
     inputs.property("naviampMacSigningIdentity", macSigningIdentity)
+}
+
+val verifyDesktopReleaseRuntime by tasks.registering {
+    group = "verification"
+    description = "Verifies the Java runtime bundled in the Windows or Linux release app image."
+    dependsOn("createReleaseDistributable")
+    doLast {
+        val platform = desktopNativePlatform.get()
+        val runtimePath = when (platform) {
+            "windows-x64" -> "runtime/release"
+            "linux-x64" -> "lib/runtime/release"
+            else -> return@doLast
+        }
+        // jlink's release file records the version number without the build suffix.
+        val activeVersion = Runtime.version()
+        val runtimeRelease = desktopReleasePackagedAppDir.get().file(runtimePath).asFile
+        val javaVersion = runtimeRelease.useLines { lines ->
+            lines.first { it.startsWith("JAVA_VERSION=") }.substringAfter('=').trim('"')
+        }
+        check(Runtime.Version.parse(javaVersion).version() == activeVersion.version()) {
+            "Bundled Java $javaVersion differs from the verified packaging JDK $activeVersion."
+        }
+        logger.lifecycle("Verified bundled Java $javaVersion for $platform.")
+    }
 }
 
 fun Zip.packageDesktopApp(
@@ -264,13 +333,53 @@ fun Zip.packageDesktopApp(
     release: Boolean = false,
 ) {
     group = "distribution"
-    dependsOn(if (release) "createReleaseDistributable" else "verifyDesktopDistributable")
+    dependsOn(if (release) "verifyDesktopReleaseRuntime" else "verifyDesktopDistributable")
     archiveFileName.set(
         desktopNativePlatform.map { platform -> "Naviamp-$naviampVersionName-$platform-$archiveNameSuffix.zip" },
     )
     destinationDirectory.set(layout.buildDirectory.dir("compose/distributions"))
-    from(if (release) desktopReleasePackagedAppDir else desktopPackagedAppDir) {
+    val appDirectory = if (release) desktopReleasePackagedAppDir else desktopPackagedAppDir
+    // Gradle 9 archives normalize permissions to 0644 unless told otherwise, which strips the
+    // launcher, jspawnhelper and native-library execute bits from the Linux and macOS zips.
+    useFileSystemPermissions()
+    from(appDirectory) {
         into(desktopPackagedAppName)
+    }
+    val platform = desktopNativePlatform
+    val appName = desktopPackagedAppName
+    doLast {
+        if (platform.get().startsWith("windows-")) return@doLast
+        val source = appDirectory.get().asFile
+        val executables = source.walkTopDown()
+            .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && it.canExecute() }
+            .map { "${appName.get()}/${it.relativeTo(source).invariantSeparatorsPath}" }
+            .toList()
+        check(executables.isNotEmpty()) { "Desktop app image ${source.absolutePath} contains no executable files." }
+        val modes = zipUnixModes(archiveFile.get().asFile)
+        val ownerExecute = 0b001_000_000
+        val lost = executables.filter { ((modes[it] ?: 0) and ownerExecute) == 0 }
+        check(lost.isEmpty()) {
+            "Desktop zip lost the execute permission on ${lost.size} file(s): ${lost.take(10).joinToString()}"
+        }
+        logger.lifecycle("Verified execute permissions on ${executables.size} file(s) in ${archiveFileName.get()}.")
+    }
+}
+
+/** Unix permission bits recorded in a zip's central directory, keyed by entry name. */
+fun zipUnixModes(file: File): Map<String, Int> {
+    val bytes = file.readBytes()
+    fun u16(at: Int) = (bytes[at].toInt() and 0xff) or ((bytes[at + 1].toInt() and 0xff) shl 8)
+    fun u32(at: Int) = u16(at).toLong() or (u16(at + 2).toLong() shl 16)
+    val end = (bytes.size - 22 downTo maxOf(0, bytes.size - 65_557)).first { u32(it) == 0x06054b50L }
+    check(u16(end + 10) != 0xffff && u32(end + 16) != 0xffffffffL) { "Zip64 archives are not supported: $file" }
+    var at = u32(end + 16).toInt()
+    return buildMap {
+        repeat(u16(end + 10)) {
+            check(u32(at) == 0x02014b50L) { "Corrupt zip central directory in $file" }
+            val nameLength = u16(at + 28)
+            put(bytes.decodeToString(at + 46, at + 46 + nameLength), ((u32(at + 38) ushr 16).toInt()) and 0xfff)
+            at += 46 + nameLength + u16(at + 30) + u16(at + 32)
+        }
     }
 }
 
@@ -352,6 +461,18 @@ tasks.register("verifyDesktopDistributable") {
             check("jdk.security.auth" in runtimeModules) {
                 "Linux runtime is missing jdk.security.auth, required for D-Bus Unix session authentication."
             }
+            val entryPoint = appDirectory.resolve("bin/Naviamp")
+            check(entryPoint.canExecute() && entryPoint.readText() == linuxUtf8LauncherScript.readText()) {
+                "Linux app image does not start through the UTF-8 locale launcher."
+            }
+            check(appDirectory.resolve("lib/${linuxUtf8LocaleLibrary.name}").readText() == linuxUtf8LocaleLibrary.readText()) {
+                "Linux app image is missing the UTF-8 locale library."
+            }
+            check(appDirectory.resolve("bin/$linuxJvmLauncherName").canExecute() &&
+                appDirectory.resolve("lib/app/$linuxJvmLauncherName.cfg").isFile
+            ) {
+                "Linux app image is missing the native jpackage launcher or its configuration."
+            }
         }
         val bassResourcesDirectory = desktopPackagedResourcesDir(platform, appDirectory).resolve("playback/bass/$platform")
         val requiredLibraries = buildList {
@@ -420,7 +541,7 @@ tasks.register<Zip>("packageReleaseDistributable") {
 fun registerWindowsInstaller(format: String) = tasks.register("packageReleaseWindows${format.uppercase()}") {
     group = "distribution"
     description = "Builds the per-user Windows ${format.uppercase()} installer with an optional post-install launch."
-    dependsOn("createReleaseDistributable")
+    dependsOn(verifyDesktopReleaseRuntime)
 
     val outputDirectory = layout.buildDirectory.dir("compose/binaries/main-release/$format")
     val outputFile = outputDirectory.map { it.file("Naviamp-$naviampWindowsPackageVersion.$format") }
@@ -446,7 +567,7 @@ fun registerWindowsInstaller(format: String) = tasks.register("packageReleaseWin
         val extractedJmodDirectory = resourcesDirectory.resolve("jmod")
         delete(resourcesDirectory)
         resourcesDirectory.mkdirs()
-        project.exec {
+        desktopPackagingProcess.operations.exec {
             commandLine(
                 jmodTool.absolutePath,
                 "extract",
@@ -468,7 +589,7 @@ fun registerWindowsInstaller(format: String) = tasks.register("packageReleaseWin
         val destination = outputDirectory.get().asFile
         delete(destination)
         destination.mkdirs()
-        project.exec {
+        desktopPackagingProcess.operations.exec {
             commandLine(
                 jpackageTool.absolutePath,
                 "--type", format,
@@ -612,11 +733,36 @@ fun markDesktopVisualizerMetalExecutable(appDirectory: File) {
     if (visualizer.isFile) visualizer.setExecutable(true, false)
 }
 
+/**
+ * Java takes its file-name charset from the process locale and ignores -Dsun.jnu.encoding, so
+ * Linux launches go through a shell entry point that selects a UTF-8 LC_CTYPE first. jpackage's
+ * native launcher reads the configuration named after its own executable, so both move together.
+ */
+fun installLinuxUtf8Launcher(appDirectory: File) {
+    if (!desktopNativePlatform.get().startsWith("linux-")) return
+    val bin = appDirectory.resolve("bin")
+    val entryPoint = bin.resolve("Naviamp")
+    val jvmLauncher = bin.resolve(linuxJvmLauncherName)
+    val jvmConfig = appDirectory.resolve("lib/app/$linuxJvmLauncherName.cfg")
+    if (!jvmLauncher.isFile) {
+        val elfMagic = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte())
+        check(entryPoint.isFile && entryPoint.readBytes().copyOf(4).contentEquals(elfMagic)) {
+            "Linux app image has no native jpackage launcher at ${entryPoint.absolutePath}."
+        }
+        check(entryPoint.renameTo(jvmLauncher)) { "Could not move the jpackage launcher to ${jvmLauncher.absolutePath}." }
+        val config = appDirectory.resolve("lib/app/Naviamp.cfg")
+        check(config.renameTo(jvmConfig)) { "Could not move the launcher configuration to ${jvmConfig.absolutePath}." }
+    }
+    linuxUtf8LauncherScript.copyTo(entryPoint, overwrite = true)
+    check(entryPoint.setExecutable(true, false)) { "Could not mark ${entryPoint.absolutePath} executable." }
+    linuxUtf8LocaleLibrary.copyTo(appDirectory.resolve("lib/${linuxUtf8LocaleLibrary.name}"), overwrite = true)
+}
+
 fun configureDesktopDataProfile(appDirectory: File, releaseArtifact: Boolean) {
     val platform = desktopNativePlatform.get()
     val launcherConfig = when {
         platform.startsWith("macos-") -> appDirectory.resolve("Contents/app/Naviamp.cfg")
-        platform.startsWith("linux-") -> appDirectory.resolve("lib/app/Naviamp.cfg")
+        platform.startsWith("linux-") -> appDirectory.resolve("lib/app/$linuxJvmLauncherName.cfg")
         else -> appDirectory.resolve("app/Naviamp.cfg")
     }
     check(launcherConfig.isFile) {
@@ -649,7 +795,7 @@ fun patchMacAppBundleVersion(appDirectory: File) {
 
 fun configureMacLocalNetworkPrivacy(appDirectory: File, checkOnly: Boolean = false) {
     if (!desktopNativePlatform.get().startsWith("macos-")) return
-    project.exec {
+    desktopPackagingProcess.operations.exec {
         commandLine(buildList {
             add("python3")
             add(rootProject.file("scripts/configure-macos-local-network.py").absolutePath)
@@ -662,7 +808,7 @@ fun configureMacLocalNetworkPrivacy(appDirectory: File, checkOnly: Boolean = fal
 fun sealMacAppBundle(appDirectory: File) {
     val platform = desktopNativePlatform.get()
     if (!platform.startsWith("macos-")) return
-    project.exec {
+    desktopPackagingProcess.operations.exec {
         commandLine(
             "/usr/bin/codesign",
             "--force",
@@ -678,7 +824,7 @@ fun sealMacAppBundle(appDirectory: File) {
 }
 
 fun verifyMacAppBundleSeal(appDirectory: File) {
-    project.exec {
+    desktopPackagingProcess.operations.exec {
         commandLine(
             "/usr/bin/codesign",
             "--verify",
@@ -799,5 +945,21 @@ tasks.register<JavaExec>("desktopFullscreenProbe") {
     mainClass.set("app.naviamp.desktop.DesktopFullscreenProbeKt")
     if (System.getProperty("os.name").startsWith("Mac")) {
         jvmArgs(macOsFullscreenJvmArgs)
+    }
+}
+
+// Crash-acceptance hook: only compiled in when explicitly requested; normal builds never contain it.
+if (providers.gradleProperty("naviamp.crashTestHook").orNull == "true") {
+    kotlin.sourceSets.getByName("desktopMain").kotlin.srcDir("src/crashTest/kotlin")
+    // A throwaway home keeps crash tests away from real data; -Pnaviamp.crashTest=throw fires the trigger.
+    val crashTestHome = providers.gradleProperty("naviamp.crashTestHome").orNull
+    val crashTestMode = providers.gradleProperty("naviamp.crashTest").orNull
+    tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+        jvmArgumentProviders.add(CommandLineArgumentProvider {
+            listOfNotNull(
+                crashTestHome?.let { "-Duser.home=$it" },
+                crashTestMode?.let { "-Dnaviamp.crashTest=$it" },
+            )
+        })
     }
 }

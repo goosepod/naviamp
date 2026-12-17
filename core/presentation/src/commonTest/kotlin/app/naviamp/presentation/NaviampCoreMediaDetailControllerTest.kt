@@ -51,6 +51,71 @@ class NaviampCoreMediaDetailControllerTest {
         }
     }
 
+    @Test fun immersiveArtistPageFillsMissingLogoAndBackdropFromFanartTvOnce() = runTest {
+        val mbid = "f4a31f0a-51dd-4fa7-986d-3095c40c5ed9"
+        val lookups = mutableListOf<Pair<String, String?>>()
+        val lookup = app.naviamp.domain.artwork.ExternalArtistArtworkLookup { id, key ->
+            lookups += id to key
+            app.naviamp.domain.artwork.ExternalArtistArtwork("https://fanart.example/logo.png", listOf("https://fanart.example/bg.jpg"))
+        }
+        val immersive = InterfaceSettings(artistPage = app.naviamp.domain.settings.ArtistPageDisplaySettings(
+            style = app.naviamp.domain.settings.ArtistPageStyle.Immersive, fanartTvPersonalKey = "personal"))
+        val (store, controllers) = controller(MediaDetailTestProvider(artistMusicBrainzId = mbid), settings = immersive,
+            externalArtwork = lookup)
+        controllers.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("artist-a", "Artist A")
+            .artistActionRequest(NaviampArtistMediaCommand.Select)))
+        runCurrent()
+        val artwork = store.state.value.shell.artistDetail.detail!!.artwork
+        assertEquals("https://fanart.example/logo.png", artwork.logoUrl)
+        assertEquals("https://fanart.example/bg.jpg", artwork.backdropUrl)
+        assertEquals("https://info.example/artist.jpg", artwork.backdropFallbackUrl)
+        assertEquals(listOf<Pair<String, String?>>(mbid to "personal"), lookups)
+
+        controllers.media.interfaceSettingsChanged(immersive.copy(showArtistTopTracks = false))
+        runCurrent()
+        assertEquals(1, lookups.size)
+        assertEquals("https://fanart.example/logo.png", store.state.value.shell.artistDetail.detail!!.artwork.logoUrl)
+    }
+
+    @Test fun arrivingFanartTvArtworkKeepsFindInAurral() = runTest {
+        val lookup = app.naviamp.domain.artwork.ExternalArtistArtworkLookup { _, _ ->
+            app.naviamp.domain.artwork.ExternalArtistArtwork("https://fanart.example/logo.png")
+        }
+        val immersive = InterfaceSettings(artistPage = app.naviamp.domain.settings.ArtistPageDisplaySettings(
+            style = app.naviamp.domain.settings.ArtistPageStyle.Immersive))
+        val (store, controllers) = controller(
+            MediaDetailTestProvider(artistMusicBrainzId = "f4a31f0a-51dd-4fa7-986d-3095c40c5ed9", withDiscovery = true),
+            settings = immersive, externalArtwork = lookup)
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source-1")) }
+        controllers.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("artist-a", "Artist A")
+            .artistActionRequest(NaviampArtistMediaCommand.Select)))
+        runCurrent()
+        val detail = store.state.value.shell.artistDetail.detail!!
+        assertEquals("https://fanart.example/logo.png", detail.artwork.logoUrl)
+        assertEquals("source-1", detail.aurralSourceId)
+
+        controllers.media.interfaceSettingsChanged(immersive.copy(showArtistTopTracks = false))
+        runCurrent()
+        assertEquals("source-1", store.state.value.shell.artistDetail.detail!!.aurralSourceId)
+    }
+
+    @Test fun standardArtistPageAndArtistsWithoutMusicBrainzIdNeverQueryFanartTv() = runTest {
+        val mbid = "f4a31f0a-51dd-4fa7-986d-3095c40c5ed9"
+        var lookups = 0
+        val lookup = app.naviamp.domain.artwork.ExternalArtistArtworkLookup { _, _ -> lookups++; null }
+        val immersive = InterfaceSettings(artistPage = app.naviamp.domain.settings.ArtistPageDisplaySettings(
+            style = app.naviamp.domain.settings.ArtistPageStyle.Immersive))
+        for ((settings, id) in listOf(InterfaceSettings() to mbid, immersive to null)) {
+            val (store, controllers) = controller(MediaDetailTestProvider(artistMusicBrainzId = id), settings = settings,
+                externalArtwork = lookup)
+            controllers.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("artist-a", "Artist A")
+                .artistActionRequest(NaviampArtistMediaCommand.Select)))
+            runCurrent()
+            assertNull(store.state.value.shell.artistDetail.detail!!.artwork.logoUrl)
+        }
+        assertEquals(0, lookups)
+    }
+
     @Test fun sectionLayoutChangesKeepPartialAppearanceAndPlaylistStateWithoutNewLookups() = runTest {
         val provider = MediaDetailTestProvider()
         var popularReads = 0
@@ -306,7 +371,7 @@ class NaviampCoreMediaDetailControllerTest {
         assertTrue(state.shell.albumDetail.selectedAlbum?.canFavorite == true)
         assertEquals("Track one", state.shell.albumDetail.detail?.tracks?.single()?.title)
         assertTrue(state.shell.albumDetail.detail?.tracks?.single()?.popular == true)
-        assertEquals("Connected.", state.shell.albumDetail.status)
+        assertEquals(app.naviamp.ui.NaviampMediaDetailStatus.Connected, state.shell.albumDetail.status)
     }
 
     @Test
@@ -363,13 +428,13 @@ class NaviampCoreMediaDetailControllerTest {
         controller.media.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("album-1", "Album").albumActionRequest(NaviampArtistAlbumCommand.Select)))
         assertEquals(SharedRoute.Home, store.state.value.shell.shellChrome.selectedRoute)
         assertNull(store.state.value.shell.albumDetail.detail)
-        assertEquals("Connect to Navidrome to load an album.", store.state.value.shell.albumDetail.status)
+        assertEquals(app.naviamp.ui.NaviampMediaDetailStatus.AlbumDisconnected, store.state.value.shell.albumDetail.status)
 
         controller.media.execute(NaviampCoreCommand.Media.ItemAction(mediaItem("artist-a", "Artist").artistActionRequest(NaviampArtistMediaCommand.Select)))
 
         assertNull(store.state.value.shell.albumDetail.selectedAlbum)
         assertNull(store.state.value.shell.artistDetail.detail)
-        assertEquals("Connect to Navidrome to load an artist.", store.state.value.shell.artistDetail.status)
+        assertEquals(app.naviamp.ui.NaviampMediaDetailStatus.ArtistDisconnected, store.state.value.shell.artistDetail.status)
     }
 
     @Test
@@ -514,6 +579,8 @@ class NaviampCoreMediaDetailControllerTest {
             { _, _, _ -> ArtistDiscographyAppearances() },
         settings: InterfaceSettings = InterfaceSettings(),
         popularOverride: (suspend (Artist, Int) -> List<app.naviamp.domain.popular.ArtistPopularTrackMatch>)? = null,
+        externalArtwork: app.naviamp.domain.artwork.ExternalArtistArtworkLookup =
+            app.naviamp.domain.artwork.ExternalArtistArtworkLookup { _, _ -> null },
     ): Pair<NaviampCoreStateStore, MediaDetailControllers> {
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(general = it.general.copy(interfaceSettings = settings)) }
@@ -558,10 +625,13 @@ class NaviampCoreMediaDetailControllerTest {
                     )
                 },
                 discographyAppearances = discographyAppearances,
-                artistTopTracks = { _, artist, limit -> popularOverride?.invoke(artist, limit) ?: run {
-                    popularTracksGate?.await()
-                    topMatches(artist, 1).map { it.copy(matchedTrack = track("popular-${artist.id.value}", "Popular ${artist.name}")) }
-                } },
+                externalArtistArtwork = externalArtwork,
+                artistTopTracks = { _, artist, limit -> app.naviamp.domain.popular.ArtistPopularTracksLookup(
+                    popularOverride?.invoke(artist, limit) ?: run {
+                        popularTracksGate?.await()
+                        topMatches(artist, 1).map { it.copy(matchedTrack = track("popular-${artist.id.value}", "Popular ${artist.name}")) }
+                    },
+                ) },
             ),
         )
         return store to MediaDetailControllers(media, navigation)
@@ -583,7 +653,11 @@ private class MediaDetailTestProvider(
     private val nativeDiscography: Boolean = false,
     private val trackRadioSupported: Boolean = false,
     private val playlistGate: CompletableDeferred<Unit>? = null,
+    private val artistMusicBrainzId: String? = null,
+    private val withDiscovery: Boolean = false,
 ) : MediaProvider {
+    override val discovery: app.naviamp.domain.provider.ProviderDiscovery?
+        get() = if (withDiscovery) app.naviamp.domain.provider.ProviderDiscovery { error("unused") } else null
     var playlistReads = 0
     var cancelledPlaylistReads = 0
     override suspend fun playlists(limit: Int) = listOf(app.naviamp.domain.Playlist("mine", "My playlist", 1))
@@ -630,7 +704,7 @@ private class MediaDetailTestProvider(
         return ArtistDetails(
             artist = artist,
             albums = listOf(Album(AlbumId("album-${artistId.value}"), "Album", artist.name, null, null)),
-            info = ArtistInfo("Artist biography", null, null, "https://info.example/artist.jpg"),
+            info = ArtistInfo("Artist biography", null, null, "https://info.example/artist.jpg", musicBrainzId = artistMusicBrainzId),
         )
     }
 

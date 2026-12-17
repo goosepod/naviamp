@@ -1,12 +1,14 @@
 package app.naviamp.domain.audio
 
+import app.naviamp.audiotags.asAudioByteSource
+import app.naviamp.audiotags.readAudioFileTags
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class AudioTagParserTest {
     @Test
     fun readsAndOrdersId3TextFrames() {
-        val tags = audioTagsFromAudioBytes(
+        val tags = tagsOf(
             id3Tag(
                 textFrame("TCON", "Rock") +
                     textFrame("TALB", "The Album") +
@@ -30,7 +32,7 @@ class AudioTagParserTest {
 
     @Test
     fun skipsUnsupportedBinaryFramesAndContinuesReadingText() {
-        val tags = audioTagsFromAudioBytes(
+        val tags = tagsOf(
             id3Tag(
                 binaryFrame("APIC", ByteArray(256 * 1024) { 1 }) +
                     textFrame("TIT2", "After the artwork"),
@@ -42,7 +44,7 @@ class AudioTagParserTest {
 
     @Test
     fun readsAndOrdersFlacVorbisComments() {
-        val tags = audioTagsFromAudioBytes(
+        val tags = tagsOf(
             flacVorbisCommentBlock(
                 listOf(
                     "MUSICBRAINZ_RELEASEGROUPID=release-group",
@@ -68,7 +70,7 @@ class AudioTagParserTest {
 
     @Test
     fun readsAndOrdersOpusVorbisCommentsAcrossOggPages() {
-        val tags = audioTagsFromAudioBytes(
+        val tags = tagsOf(
             oggOpusTags(
                 listOf(
                     "MUSICBRAINZ_TRACKID=15c45351-8ca8-42d7-b55f-d625d58cbcb",
@@ -96,6 +98,25 @@ class AudioTagParserTest {
     }
 
     @Test
+    fun readsLyricsFromUsltAndTxxxFrames() {
+        val uslt = byteArrayOf(3) + "eng".asciiBytes() + byteArrayOf(0) + "[00:01.00]Synced line\n[00:02.00]Second".encodeToByteArray()
+        val usltLyrics = lyricsFromAudioTags(tagsOf(id3Tag(binaryFrame("USLT", uslt))))
+        assertEquals("Synced line", usltLyrics?.lines?.first()?.text)
+
+        val txxx = tagsOf(id3Tag(textFrame("TXXX", "LYRICS\u0000Plain text lyrics")))
+        assertEquals(listOf("Plain text lyrics"), lyricsFromAudioTags(txxx)?.lines?.map { it.text })
+    }
+
+    @Test
+    fun convertsSynchronizedLyricsFramesToLrc() {
+        val sylt = byteArrayOf(3) + "eng".asciiBytes() + byteArrayOf(2, 1, 0) +
+            "First".encodeToByteArray() + byteArrayOf(0) + 1500.intBeBytes() +
+            "Second".encodeToByteArray() + byteArrayOf(0) + 62_250.intBeBytes()
+        val tags = tagsOf(id3Tag(binaryFrame("SYLT", sylt)))
+        assertEquals(AudioTag("Synced Lyrics", "[00:01.50] First\n[01:02.25] Second"), tags.single())
+    }
+
+    @Test
     fun extractsReplayGainFromTags() {
         val replayGain = replayGainFromAudioTags(
             listOf(
@@ -108,6 +129,8 @@ class AudioTagParserTest {
         assertEquals(0.982, replayGain?.albumPeak)
     }
 }
+
+private fun tagsOf(bytes: ByteArray): List<AudioTag> = readAudioFileTags(bytes.asAudioByteSource()).tags
 
 private fun id3Tag(frames: ByteArray): ByteArray =
     "ID3".asciiBytes() +

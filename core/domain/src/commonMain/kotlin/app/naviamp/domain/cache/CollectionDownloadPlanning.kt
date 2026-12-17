@@ -23,12 +23,9 @@ data class CollectionDownloadPlan(
     val albumCount: Int,
     val alreadyDownloadedCount: Int,
     val newTracks: List<Track>,
-    val knownNewBytes: Long,
-    val unknownSizeCount: Int,
-    val remainingBudgetBytes: Long,
+    val budget: DownloadBudgetEstimate,
 ) {
-    val estimatedNewBytes: Long? get() = knownNewBytes.takeIf { unknownSizeCount == 0 }
-    val knownToExceedBudget: Boolean get() = knownNewBytes > remainingBudgetBytes
+    val exceedsBudget: Boolean get() = !budget.fits
 }
 
 suspend fun planAlbumDownload(
@@ -111,23 +108,11 @@ private fun buildCollectionDownloadPlan(
 ): CollectionDownloadPlan {
     val distinct = tracks.distinctBy(Track::id)
     val newTracks = distinct.filterNot { it.id in downloadedTrackIds }
-    val estimates = newTracks.map { track -> track.estimatedDownloadBytes(quality) }
     return CollectionDownloadPlan(
         tracks = distinct,
         albumCount = albumCount,
         alreadyDownloadedCount = distinct.size - newTracks.size,
         newTracks = newTracks,
-        knownNewBytes = estimates.filterNotNull().sum(),
-        unknownSizeCount = estimates.count { it == null },
-        remainingBudgetBytes = (maxDownloadBytes - currentDownloadBytes).coerceAtLeast(0),
+        budget = estimateDownloadBudget(distinct, quality, downloadedTrackIds, currentDownloadBytes, maxDownloadBytes),
     )
-}
-
-private fun Track.estimatedDownloadBytes(quality: StreamQuality): Long? {
-    val seconds = durationSeconds?.takeIf { it > 0 } ?: return null
-    val bitrate = when (quality) {
-        StreamQuality.Original -> audioInfo?.bitrateKbps
-        is StreamQuality.Transcoded -> quality.bitrateKbps
-    }?.takeIf { it > 0 } ?: return null
-    return seconds.toLong() * bitrate.toLong() * 125L
 }

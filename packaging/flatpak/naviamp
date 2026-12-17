@@ -1,4 +1,8 @@
 #!/bin/sh
 set -eu
+# Java needs a UTF-8 character type for non-ASCII file names. Release images from v2.13.0 also
+# do this in bin/Naviamp; the wrapper covers images that predate it.
+. /app/share/naviamp/naviamp-utf8-locale.sh
+naviamp_use_utf8_locale
 # The released image includes its own Java runtime and native libraries.
 exec /app/lib/naviamp/bin/Naviamp "$@"

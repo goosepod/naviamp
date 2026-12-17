@@ -49,6 +49,7 @@ class ProviderResponseCacheService(
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
+        cacheable: (T) -> Boolean,
     ): T {
         val key = cacheKey(provider, resourceType, resourceId)
         store.cachedResponse(key)?.let { cached ->
@@ -57,6 +58,7 @@ class ProviderResponseCacheService(
         }
 
         val value = fetch()
+        if (!cacheable(value)) return value
         val now = nowMillis()
         store.upsertResponse(
             cacheKey = key,
@@ -78,6 +80,7 @@ class ProviderResponseCacheService(
         decode: (String) -> T,
         encode: (T) -> String,
         fetch: suspend () -> T,
+        cacheable: (T) -> Boolean,
     ): T {
         require(maxAgeMillis >= 0) { "The provider response maximum age cannot be negative." }
         val key = cacheKey(provider, resourceType, resourceId)
@@ -89,6 +92,8 @@ class ProviderResponseCacheService(
         }
         return try {
             fetch().also { value ->
+                // An uncacheable result is returned as is; the last usable entry stays for stale-on-error.
+                if (!cacheable(value)) return value
                 val refreshedAt = nowMillis()
                 store.upsertResponse(
                     cacheKey = key,
@@ -132,6 +137,27 @@ class ProviderResponseCacheService(
             resourceId = resourceId,
         )
     }
+
+    override fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? {
+        val key = externalCacheKey(namespace, resourceType, resourceId)
+        return store.cachedResponse(key)?.also { store.touchResponse(key, nowMillis()) }
+    }
+
+    override fun storeExternalResponse(namespace: String, resourceType: String, resourceId: String, payload: String) {
+        val now = nowMillis()
+        store.upsertResponse(
+            cacheKey = externalCacheKey(namespace, resourceType, resourceId),
+            providerId = namespace,
+            resourceType = resourceType,
+            resourceId = resourceId,
+            payload = payload,
+            createdAtEpochMillis = now,
+            lastAccessedEpochMillis = now,
+        )
+    }
+
+    private fun externalCacheKey(namespace: String, resourceType: String, resourceId: String): String =
+        "external:$namespace:$resourceType:$resourceId"
 
     private fun cacheKey(provider: MediaProvider, resourceType: String, resourceId: String): String =
         "${provider.cacheNamespace}:$resourceType:$resourceId"

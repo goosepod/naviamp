@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import app.naviamp.android.playback.AndroidAudioWaveformAnalyzer
+import app.naviamp.domain.network.NetworkMetering
+import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.android.playback.AndroidBassAudioBackend
 import app.naviamp.android.playback.AndroidBassJni
 import app.naviamp.android.playback.AndroidFocusedBassPlaybackEngine
@@ -16,7 +18,6 @@ import app.naviamp.ui.defaultNaviampApplicationUpdateChecker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 /**
  * Process-owned Android resource graph. The Activity renders this Core instance and the playback
@@ -38,6 +39,7 @@ class AndroidNaviampApplicationRuntime private constructor(context: Context) {
         directoryPicker = AndroidCoreUriPickerRegistry.pickers.directory,
         documentPicker = AndroidCoreUriPickerRegistry.pickers.document,
         isMobileData = ::isMobileData,
+        networkMetering = NetworkMeteringSource(::networkMetering),
         prepareWaveformAnalysis = { bass.init().getOrThrow() },
         waveformWorkContext = Dispatchers.IO,
     )
@@ -48,15 +50,27 @@ class AndroidNaviampApplicationRuntime private constructor(context: Context) {
 
     init {
         AndroidNaviampPlaybackRuntime.install(externalPlayback)
-        if (core.state.value.shell.connectionSettings.currentSourceId != null) {
-            scope.launch { core.maintainProviderSession() }
-        }
+        core.startRuntimeServices()
     }
 
     private fun isMobileData(): Boolean {
         val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
         val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+    }
+
+    /** Translates the ConnectivityManager active network, and its billing capability, for Core. */
+    private fun networkMetering(): NetworkMetering {
+        val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+            ?: return NetworkMetering.Unknown
+        val active = connectivity.activeNetwork ?: return NetworkMetering.Disconnected
+        val capabilities = connectivity.getNetworkCapabilities(active)
+            ?: return NetworkMetering.Disconnected
+        return if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+            NetworkMetering.Unmetered
+        } else {
+            NetworkMetering.Metered
+        }
     }
 
     /** Android's HTTP proxy is an OS network boundary; BASS requires the same endpoint explicitly. */

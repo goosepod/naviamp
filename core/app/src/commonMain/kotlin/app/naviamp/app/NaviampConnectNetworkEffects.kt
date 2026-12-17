@@ -69,6 +69,9 @@ class NaviampConnectNetworkEffects(
                 discoveryGeneration.update { it + 1 }
                 if (!closed.value) operations.trySend { effect.stop() }
             }
+            override fun refresh() {
+                if (!closed.value) operations.trySend { effect.refresh() }
+            }
         }
     }
 

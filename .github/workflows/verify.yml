@@ -122,6 +122,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Restore Gradle caches from main (read only)
+        if: needs.changes.outputs.run_full == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # Only the trusted main-branch Gradle cache workflow writes these entries.
+          cache-read-only: true
+
       - name: Set up Android SDK
         if: needs.changes.outputs.run_full == 'true'
         uses: android-actions/setup-android@v4
@@ -136,7 +143,11 @@ jobs:
 
       - name: Install Android build packages
         if: needs.changes.outputs.run_full == 'true'
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
+        run: |
+          # Older release sources rebuilt through workflow_call predate the retrying installer.
+          install=(sdkmanager)
+          if [ -x scripts/install-android-sdk-packages.sh ]; then install=(scripts/install-android-sdk-packages.sh); fi
+          "${install[@]}" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
 
       - name: Run shared and Android unit tests
         if: needs.changes.outputs.run_full == 'true'
@@ -144,6 +155,7 @@ jobs:
           ./gradlew
           -Pkotlin.native.enableKlibsCrossCompilation=false
           verifyCoreFirstArchitecture
+          verifySharedAndroidSourceGraph
           jvmTest
           :apps:android:testDebugUnitTest
           :apps:android:testReleaseUnitTest
@@ -190,6 +202,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Restore Gradle caches from main (read only)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # Only the trusted main-branch Gradle cache workflow writes these entries.
+          cache-read-only: true
 
       - name: Run Desktop tests with macOS native libraries
         env:
@@ -246,7 +264,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [30, 35]
+        api-level: [26, 30, 35]
     steps:
       - name: Require successful change classification
         if: needs.changes.result != 'success' || (needs.changes.outputs.run_full != 'true' && needs.changes.outputs.run_full != 'false') || (needs.changes.outputs.run_translations != 'true' && needs.changes.outputs.run_translations != 'false')
@@ -272,6 +290,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Restore Gradle caches from main (read only)
+        if: needs.changes.outputs.run_full == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # Only the trusted main-branch Gradle cache workflow writes these entries.
+          cache-read-only: true
+
       - name: Set up Android SDK
         if: needs.changes.outputs.run_full == 'true'
         uses: android-actions/setup-android@v4
@@ -285,7 +310,13 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973" "emulator" "system-images;android-${{ matrix.api-level }};google_apis;x86_64" 2>&1 | tee /tmp/naviamp-sdkmanager.log
+          packages=("platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973" "emulator" "system-images;android-${{ matrix.api-level }};google_apis;x86_64")
+          if [ -x scripts/install-android-sdk-packages.sh ]; then
+            scripts/install-android-sdk-packages.sh --log /tmp/naviamp-sdkmanager.log "${packages[@]}"
+          else
+            # Older release sources rebuilt through workflow_call predate the retrying installer.
+            sdkmanager "${packages[@]}" 2>&1 | tee /tmp/naviamp-sdkmanager.log
+          fi
           echo no | avdmanager create avd --force --name naviamp-ci --package "system-images;android-${{ matrix.api-level }};google_apis;x86_64" 2>&1 | tee /tmp/naviamp-avdmanager.log
 
       - name: Enable KVM access
@@ -333,13 +364,34 @@ jobs:
             echo "$port" >> "$NAVIAMP_MTLS_FIXTURE_BOOTSTRAP_FILE.android-reverse-ports"
           done
 
-      - name: Exercise native boundaries and raster animation
+      - name: Exercise native boundaries and shared UI
         if: needs.changes.outputs.run_full == 'true'
         run: |
+          python3 - <<'PY'
+          import time
+          from pathlib import Path
+          Path('build').mkdir(exist_ok=True)
+          Path('build/android-device-test-start').write_text(str(time.time()))
+          PY
           control_port="$(python3 scripts/mobile-mtls-fixture.py control-port "$NAVIAMP_MTLS_FIXTURE_BOOTSTRAP_FILE")"
-          ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.animationProbe=true \
-            "-Pandroid.testInstrumentationRunnerArguments.naviamp.mtls.controlPort=$control_port" \
-            :apps:android:connectedDebugAndroidTest :core:ui:connectedDebugAndroidTest
+          if [ "${{ matrix.api-level }}" = 26 ]; then
+            ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false \
+              "-Pandroid.testInstrumentationRunnerArguments.naviamp.mtls.controlPort=$control_port" \
+              :apps:android:connectedDebugAndroidTest
+            ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false \
+              -Pandroid.testInstrumentationRunnerArguments.class=app.naviamp.ui.NaviampRasterAttachmentTest,app.naviamp.ui.NaviampDialogInitialFocusTest,app.naviamp.ui.NaviampLanguageResourcesUiTest,app.naviamp.ui.VisualizerCompositionClockTest \
+              :core:ui:connectedAndroidDeviceTest
+          else
+            ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.animationProbe=true \
+              "-Pandroid.testInstrumentationRunnerArguments.naviamp.mtls.controlPort=$control_port" \
+              :apps:android:connectedDebugAndroidTest :core:ui:connectedAndroidDeviceTest
+          fi
+
+      - name: Require fresh shared-runtime execution and retain portable reports
+        if: always() && needs.changes.outputs.run_full == 'true'
+        run: |
+          python3 scripts/collect-android-device-evidence.py \
+            --started-file build/android-device-test-start --output build/android-device-evidence
 
       - name: Require repeated API 30 smart-playlist UI execution
         if: needs.changes.outputs.run_full == 'true' && matrix.api-level == 30 && contains(github.event.pull_request.labels.*.name, 'verify:android-ui-repeat')
@@ -348,14 +400,14 @@ jobs:
           set -o pipefail
           evidence="$PWD/build/android-compose-replays"
           mkdir -p "$evidence"
-          cp -R core/ui/build/outputs/androidTest-results/connected/debug "$evidence/initial"
+          cp -R core/ui/build/outputs/androidTest-results/connected "$evidence/initial"
           for attempt in $(seq 1 10); do
             status=0
             ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false \
               -Pandroid.testInstrumentationRunnerArguments.class=app.naviamp.ui.NaviampSmartPlaylistSummaryUiTest \
-              :core:ui:connectedDebugAndroidTest --rerun --console=plain \
+              :core:ui:connectedAndroidDeviceTest --rerun --console=plain \
               | tee "$evidence/run-$attempt.log" || status=$?
-            cp -R core/ui/build/outputs/androidTest-results/connected/debug "$evidence/run-$attempt"
+            cp -R core/ui/build/outputs/androidTest-results/connected "$evidence/run-$attempt"
             if [ "$status" -ne 0 ]; then exit "$status"; fi
           done
 
@@ -366,14 +418,14 @@ jobs:
           set -o pipefail
           evidence="$PWD/build/android-raster-replays"
           mkdir -p "$evidence"
-          cp -R core/ui/build/outputs/androidTest-results/connected/debug "$evidence/initial"
+          cp -R core/ui/build/outputs/androidTest-results/connected "$evidence/initial"
           for attempt in $(seq 1 10); do
             status=0
             ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.animationProbe=true \
               -Pandroid.testInstrumentationRunnerArguments.class=app.naviamp.ui.AndroidRasterPlacementTest \
-              :core:ui:connectedDebugAndroidTest --rerun --console=plain \
+              :core:ui:connectedAndroidDeviceTest --rerun --console=plain \
               | tee "$evidence/run-$attempt.log" || status=$?
-            cp -R core/ui/build/outputs/androidTest-results/connected/debug "$evidence/run-$attempt"
+            cp -R core/ui/build/outputs/androidTest-results/connected "$evidence/run-$attempt"
             if [ "$status" -ne 0 ]; then exit "$status"; fi
           done
 
@@ -382,13 +434,16 @@ jobs:
         run: |
           adb install -r apps/android/build/outputs/apk/debug/android-debug.apk
           adb install -r apps/android/build/outputs/apk/androidTest/debug/android-debug-androidTest.apk
+          # Every test in the suite must run and pass; an empty, partial or failing run never prints this.
+          expected_tests="$(grep -cE '^\s*@Test\b' apps/android/src/androidTest/kotlin/app/naviamp/android/AndroidNaviampConnectDiscoveryInstrumentedTest.kt)"
+          test "$expected_tests" -gt 0
           for attempt in 1 2 3; do
             echo "DNS-SD repeat $attempt of 3"
             adb shell am instrument -w \
               -e class app.naviamp.android.AndroidNaviampConnectDiscoveryInstrumentedTest \
               app.naviamp.android.v2test.test/androidx.test.runner.AndroidJUnitRunner \
               | tee "/tmp/naviamp-dnssd-repeat-$attempt.txt"
-            grep -q '^OK (5 tests)' "/tmp/naviamp-dnssd-repeat-$attempt.txt"
+            grep -q "^OK ($expected_tests tests)" "/tmp/naviamp-dnssd-repeat-$attempt.txt"
           done
 
       - name: Stop disposable mobile mTLS fixture
@@ -406,6 +461,10 @@ jobs:
         timeout-minutes: 2
         run: python3 scripts/capture-android-diagnostics.py
 
+      - name: Retain portable emulator diagnostics
+        if: always() && needs.changes.outputs.run_full == 'true'
+        run: python3 scripts/collect-android-device-evidence.py --diagnostics-only --output build/android-device-evidence
+
       - name: Upload device reports
         if: always() && needs.changes.outputs.run_full == 'true'
         uses: actions/upload-artifact@v7
@@ -413,18 +472,11 @@ jobs:
           name: android-device-api-${{ matrix.api-level }}-test-reports
           if-no-files-found: error
           path: |
-            apps/android/build/reports/androidTests/**
-            apps/android/build/outputs/androidTest-results/**
-            core/ui/build/reports/androidTests/**
-            core/ui/build/outputs/androidTest-results/**
+            build/android-device-evidence/**
             build/android-emulator-diagnostics/**
             build/android-compose-replays/**
             build/android-raster-replays/**
             build/mobile-mtls-run.*/fixture.log
-            /tmp/naviamp-dnssd-repeat-*.txt
-            /tmp/naviamp-emulator.log
-            /tmp/naviamp-sdkmanager.log
-            /tmp/naviamp-avdmanager.log
 
   desktop-windows:
     name: Desktop native tests (Windows)
@@ -437,11 +489,22 @@ jobs:
         with:
           ref: ${{ inputs.source_ref || github.sha }}
 
-      - name: Set up JDK
+      - name: Install the Windows release JDK
+        if: hashFiles('.github/actions/release-corretto/action.yml') != ''
+        uses: ./.github/actions/release-corretto
+
+      - name: Set up JDK for older release sources
+        if: hashFiles('.github/actions/release-corretto/action.yml') == ''
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Restore Gradle caches from main (read only)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # Only the trusted main-branch Gradle cache workflow writes these entries.
+          cache-read-only: true
 
       - name: Run Desktop tests with Windows native libraries
         shell: powershell
@@ -518,8 +581,14 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Restore Gradle caches from main (read only)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          # Only the trusted main-branch Gradle cache workflow writes these entries.
+          cache-read-only: true
+
       - name: Install native test dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxrender-dev libsecret-tools xcompmgr xvfb dbus-daemon playerctl pulseaudio libasound2-plugins
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxrender-dev libsecret-tools xcompmgr xvfb dbus-daemon playerctl pulseaudio libasound2-plugins fakeroot
 
       - name: Configure clocked headless audio
         run: scripts/configure-linux-test-audio.sh start
@@ -532,6 +601,22 @@ jobs:
 
       - name: Verify Linux packaged runtime and native resources
         run: ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.bass.platform=linux-x64 :apps:desktop:verifyDesktopDistributable
+
+      - name: Verify non-ASCII file names under a non-UTF-8 locale (app image)
+        env:
+          NAVIAMP_REQUIRE_LEGACY_LOCALE: "true"
+        run: scripts/linux-locale/check-utf8-file-names.sh apps/desktop/build/compose/binaries/main/app/Naviamp
+
+      - name: Verify non-ASCII file names under a non-UTF-8 locale (.deb)
+        env:
+          NAVIAMP_REQUIRE_LEGACY_LOCALE: "true"
+        run: |
+          ./gradlew -Pkotlin.native.enableKlibsCrossCompilation=false -Pnaviamp.bass.platform=linux-x64 :apps:desktop:packageDeb
+          deb=$(find apps/desktop/build/compose/binaries/main/deb -name '*.deb' | head -n 1)
+          extracted=$(mktemp -d)
+          dpkg-deb -x "$deb" "$extracted"
+          grep -rx 'Exec=/opt/naviamp/bin/Naviamp.*' "$extracted/opt/naviamp/lib" --include='*.desktop'
+          scripts/linux-locale/check-utf8-file-names.sh "$extracted/opt/naviamp"
 
       - name: Verify X11 integer geometry timing
         run: ctest --test-dir platforms/desktop/build/generated/DesktopRasterX11Build/linux-x64 --output-on-failure
@@ -580,7 +665,12 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Restore Gradle build state
+      - name: Restore compatible compiler caches (read only)
+        if: hashFiles('.github/actions/ios-cache/action.yml') != ''
+        uses: ./.github/actions/ios-cache
+
+      - name: Restore legacy source dependencies (read only)
+        if: inputs.source_ref != '' && hashFiles('.github/actions/ios-cache/action.yml') == ''
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
@@ -591,19 +681,52 @@ jobs:
           packages: platform-tools
 
       - name: Compile both targets and run common simulator tests
+        env:
+          NAVIAMP_VERIFY_SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           mkdir -p build/ci-timings
           started_at="$(date +%s)"
+          cache_flags=()
+          if [ -f scripts/ios-ci-cache.init.gradle.kts ]; then
+            cache_flags=(--build-cache --init-script scripts/ios-ci-cache.init.gradle.kts "-Pkonan.data.dir=$NAVIAMP_KONAN_HOME")
+          elif [ -z "$NAVIAMP_VERIFY_SOURCE_REF" ]; then
+            echo 'Required native test-cache policy is missing from this source.'
+            exit 1
+          fi
           ./gradlew \
             --parallel \
             --max-workers=2 \
             --profile \
+            "${cache_flags[@]}" \
             verifyCoreFirstArchitecture \
             iosSimulatorArm64Test \
             -x :platforms:ios:iosSimulatorArm64Test \
+            -x :apps:ios:iosSimulatorArm64Test \
+            -x :platforms:apple-media:iosSimulatorArm64Test \
             :platforms:ios:linkDebugTestIosSimulatorArm64 \
+            :platforms:apple-media:linkDebugTestIosSimulatorArm64 \
             :platforms:ios:stageIosSimulatorTestBassFrameworks \
+            :apps:ios:linkDebugTestIosSimulatorArm64 \
             :apps:ios:compileKotlinIosArm64
+
+          # Application and system-media tests load native audio frameworks and need a booted
+          # simulator. Run them before starting the separate time-sensitive TLS fixture.
+          if [ -d apps/ios/src/iosTest ] || [ -d platforms/apple-media/src/appleTest ]; then
+            template_id="$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["name"].startswith("iPhone")))')"
+            app_test_device="$(xcrun simctl clone "$template_id" 'Naviamp Application Verification')"
+            cleanup_app_test_device() {
+              xcrun simctl shutdown "$app_test_device" 2>/dev/null || true
+              xcrun simctl delete "$app_test_device"
+            }
+            trap cleanup_app_test_device EXIT
+            xcrun simctl boot "$app_test_device"
+            xcrun simctl bootstatus "$app_test_device" -b
+            ./gradlew --max-workers=2 "${cache_flags[@]}" \
+              "-Pnaviamp.ios.testDevice=$app_test_device" :apps:ios:iosSimulatorArm64Test \
+              :platforms:apple-media:iosSimulatorArm64Test
+            cleanup_app_test_device
+            trap - EXIT
+          fi
           elapsed_seconds="$(($(date +%s) - started_at))"
           printf 'stage\tseconds\nGradle simulator tests and device compile\t%s\n' \
             "$elapsed_seconds" > build/ci-timings/ios.tsv
@@ -626,6 +749,12 @@ jobs:
           echo "NAVIAMP_IOS_TLS_TEST_DEVICE=$device_id" >> "$GITHUB_ENV"
           xcrun simctl boot "$device_id"
           xcrun simctl bootstatus "$device_id" -b
+
+      - name: Require fixture health after simulator boot
+        timeout-minutes: 4
+        run: |
+          python3 scripts/mobile-mtls-fixture.py await-ready "$NAVIAMP_MTLS_FIXTURE_BOOTSTRAP_FILE" \
+            --readiness-report "$(dirname "$NAVIAMP_MTLS_FIXTURE_BOOTSTRAP_FILE")/post-boot-readiness.json"
 
       - name: Exercise native TLS and BASS on the booted simulator
         timeout-minutes: 5
@@ -751,6 +880,8 @@ jobs:
             build/ios-native-replays/run-*/native.log
             build/ios-native-replays/run-*/fixture.log
             build/ios-native-replays/run-*/fixture-startup.json
+            build/ios-native-replays/run-*/post-boot-readiness.json
+            build/ios-native-replays/run-*/post-boot-readiness.log
             build/ios-native-replays/run-*/fixture-readiness.log
             build/ios-native-replays/run-*/fixture.jfr
             build/ios-native-replays/run-*/cleanup-complete
@@ -764,6 +895,7 @@ jobs:
             build/ci-timings/ios.tsv
             build/mobile-mtls-run.*/fixture.log
             build/mobile-mtls-run.*/fixture.jfr
+            build/mobile-mtls-run.*/post-boot-readiness.json
             build/ios-keychain-tests.xcresult
             build/ios-tls-services.log
 

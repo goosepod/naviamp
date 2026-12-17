@@ -12,8 +12,8 @@ import app.naviamp.domain.cache.DownloadReplacementRepository
 import app.naviamp.domain.cache.DownloadRepository
 import app.naviamp.domain.cache.DownloadService
 import app.naviamp.domain.cache.DownloadTracksResult
-import app.naviamp.domain.cache.downloadConnectionRequiredStatus
-import app.naviamp.domain.cache.downloadMobileDataDisabledStatus
+import app.naviamp.domain.cache.DownloadBlockReason
+import app.naviamp.domain.cache.DownloadProgressStatus
 import app.naviamp.domain.cache.KeepDownloadedCollectionPolicy
 import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedReconciliationPlan
@@ -32,6 +32,7 @@ data class NaviampDownloadRetry(
     val tracks: List<Track>,
     val replaceExisting: Boolean,
     val manualRetention: Boolean = true,
+    val keptCollectionKind: KeepDownloadedCollectionKind? = null,
 )
 
 fun naviampDownloadPreflightStatus(
@@ -39,10 +40,10 @@ fun naviampDownloadPreflightStatus(
     sourceId: String?,
     isActiveNetworkMobileData: Boolean,
     allowMobileDownloads: Boolean,
-): String? =
+): DownloadBlockReason? =
     when {
-        !providerAvailable || sourceId == null -> downloadConnectionRequiredStatus()
-        isActiveNetworkMobileData && !allowMobileDownloads -> downloadMobileDataDisabledStatus()
+        !providerAvailable || sourceId == null -> DownloadBlockReason.MissingConnection
+        isActiveNetworkMobileData && !allowMobileDownloads -> DownloadBlockReason.MobileDataDisabled
         else -> null
     }
 
@@ -118,8 +119,9 @@ class NaviampDownloadJobController(
         replaceExisting: Boolean,
         manualRetention: Boolean = true,
         sourceId: String? = null,
+        keptCollectionKind: KeepDownloadedCollectionKind? = null,
     ): DownloadJob? {
-        val job = createDownloadJob(newJobId(sourceId), label, tracks).takeIf { it.items.isNotEmpty() } ?: return null
+        val job = createDownloadJob(newJobId(sourceId), label, tracks, keptCollectionKind).takeIf { it.items.isNotEmpty() } ?: return null
         setJobs(jobs().withDownloadJob(job))
         if (replaceExisting) replacementJobs += job.id
         if (!manualRetention) subscriptionJobs += job.id
@@ -159,6 +161,7 @@ class NaviampDownloadJobController(
             tracks = job.retryTracks,
             replaceExisting = jobId in replacementJobs,
             manualRetention = jobId !in subscriptionJobs,
+            keptCollectionKind = job.keptCollectionKind,
         )
     }
 
@@ -194,10 +197,11 @@ data class NaviampDownloadExecutionRequest(
     val refreshDownloadsAfter: (DownloadTracksResult) -> Boolean = ::shouldRefreshDownloadsAfter,
 )
 
+/** What reconciling a kept collection needs next: tracks to fetch for [keepingCollection], or word that [upToDateCollection] is current. */
 data class NaviampKeepDownloadedReconciliationApplication(
     val tracksToDownload: List<Track>,
-    val downloadLabel: String?,
-    val status: String?,
+    val keepingCollection: String?,
+    val upToDateCollection: String?,
     val refreshDownloads: Boolean,
 )
 
@@ -207,10 +211,8 @@ fun keepDownloadedReconciliationApplication(
 ): NaviampKeepDownloadedReconciliationApplication =
     NaviampKeepDownloadedReconciliationApplication(
         tracksToDownload = plan.tracksToDownload,
-        downloadLabel = plan.tracksToDownload.takeIf { it.isNotEmpty() }
-            ?.let { keepingDownloadedLabel(policy.name) },
-        status = plan.tracksToDownload.takeIf { it.isEmpty() }
-            ?.let { keepDownloadedUpToDateStatus(policy.name) },
+        keepingCollection = policy.name.takeIf { plan.tracksToDownload.isNotEmpty() },
+        upToDateCollection = policy.name.takeIf { plan.tracksToDownload.isEmpty() },
         refreshDownloads = plan.trackIdsToRemove.isNotEmpty(),
     )
 
@@ -228,7 +230,7 @@ class NaviampDownloadCoordinator<DownloadedFile, DownloadedTrack, Stats>(
 
     suspend fun execute(
         request: NaviampDownloadExecutionRequest,
-        setStatus: (String) -> Unit,
+        setStatus: (DownloadProgressStatus) -> Unit,
     ): DownloadExecutionResult<Stats> =
         if (request.replaceExisting) {
             downloads.redownloadTracksWithRefresh(

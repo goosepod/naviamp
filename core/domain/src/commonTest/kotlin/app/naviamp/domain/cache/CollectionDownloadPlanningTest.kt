@@ -31,8 +31,9 @@ class CollectionDownloadPlanningTest {
         assertEquals(2, plan.tracks.size)
         assertEquals(1, plan.alreadyDownloadedCount)
         assertEquals(listOf("two"), plan.newTracks.map { it.id.value })
-        assertEquals(2_880_000L, plan.estimatedNewBytes)
-        assertEquals(4_999_000L, plan.remainingBudgetBytes)
+        assertEquals(2_880_000L, plan.budget.estimatedBytes)
+        assertEquals(0, plan.budget.assumedTrackCount)
+        assertEquals(4_999_000L, plan.budget.remainingBudgetBytes)
     }
 
     @Test
@@ -55,8 +56,9 @@ class CollectionDownloadPlanningTest {
         val plan = assertIs<CollectionDownloadPlanningResult.Ready>(result).plan
         assertEquals(2, plan.albumCount)
         assertEquals(listOf("shared", "one", "two"), plan.tracks.map { it.id.value })
-        assertEquals(3, plan.unknownSizeCount)
-        assertEquals(null, plan.estimatedNewBytes)
+        assertEquals(3, plan.budget.assumedTrackCount)
+        assertEquals(3L * 180 * UnknownOriginalBitrateKbps * 125, plan.budget.estimatedBytes)
+        assertTrue(plan.exceedsBudget)
     }
 
     @Test

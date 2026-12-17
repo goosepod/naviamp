@@ -6,12 +6,10 @@ import app.naviamp.domain.artistmix.artistMixBuilderService
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.genremix.genreMixBuilderService
 import app.naviamp.domain.home.HomeContent
-import app.naviamp.domain.popular.ArtistPopularTracksClient
 import app.naviamp.domain.popular.ArtistPopularTracksService
 import app.naviamp.domain.popular.ProviderArtistPopularTracksClient
 import app.naviamp.domain.popular.ProviderSimilarArtistsClient
 import app.naviamp.domain.popular.SessionArtistPopularTracksRepository
-import app.naviamp.domain.popular.SimilarArtistsClient
 import app.naviamp.domain.popular.SimilarArtistsService
 
 /**
@@ -41,7 +39,7 @@ fun naviampCoreStandardMixServices(
                 }
         },
         client = ProviderArtistPopularTracksClient(
-            clientProvider = { providerSource.current() as? ArtistPopularTracksClient },
+            clientProvider = { providerSource.current()?.artistPopularTracksClient },
         ),
         nowMillis = nowEpochMillis,
     )
@@ -52,7 +50,7 @@ fun naviampCoreStandardMixServices(
                 .orEmpty()
         },
         client = ProviderSimilarArtistsClient {
-            providerSource.current() as? SimilarArtistsClient
+            providerSource.current()?.similarArtistsClient
         },
         fallbackArtistsSearch = { query, limit ->
             providerSource.current()?.search(query, limit.coerceAtMost(500).toInt())?.artists.orEmpty()

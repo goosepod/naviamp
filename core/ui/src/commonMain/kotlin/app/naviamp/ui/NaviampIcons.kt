@@ -122,7 +122,7 @@ object NaviampIcons {
         lineTo(7f, 17f)
         close()
     }
-    val Playlist = icon("Playlist") {
+    val Playlist = icon("Playlist", autoMirror = true) {
         moveTo(5f, 6.5f)
         lineTo(14.5f, 6.5f)
         moveTo(5f, 11.5f)
@@ -195,7 +195,7 @@ object NaviampIcons {
         moveTo(15.5f, 14.8f)
         lineTo(17.2f, 15.4f)
     }
-    val Queue = icon("Queue") {
+    val Queue = icon("Queue", autoMirror = true) {
         moveTo(5f, 6.5f)
         lineTo(15.5f, 6.5f)
         moveTo(5f, 11.5f)
@@ -438,7 +438,7 @@ object NaviampIcons {
         lineTo(10.5f, 3.2f)
         close()
     }
-    val ChevronRight = icon("ChevronRight") {
+    val ChevronRight = icon("ChevronRight", autoMirror = true) {
         moveTo(9f, 6f)
         lineTo(15f, 12f)
         lineTo(9f, 18f)
@@ -467,7 +467,7 @@ object NaviampIcons {
         lineTo(12f, 15f)
         lineTo(18f, 9f)
     }
-    val Back = icon("Back") {
+    val Back = icon("Back", autoMirror = true) {
         moveTo(15f, 5f)
         lineTo(8f, 12f)
         lineTo(15f, 19f)
@@ -500,6 +500,18 @@ object NaviampIcons {
         close()
         moveTo(13.8f, 7f)
         lineTo(17f, 10.2f)
+    }
+    val Duplicate = icon("Duplicate") {
+        moveTo(9f, 9f)
+        lineTo(19f, 9f)
+        lineTo(19f, 19f)
+        lineTo(9f, 19f)
+        close()
+        moveTo(15f, 9f)
+        lineTo(15f, 5f)
+        lineTo(5f, 5f)
+        lineTo(5f, 15f)
+        lineTo(9f, 15f)
     }
     val Alphabetical = icon("Alphabetical") {
         moveTo(5f, 18f)
@@ -595,9 +607,18 @@ object NaviampIcons {
         close()
     }
 
-    private fun icon(name: String, block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit): ImageVector =
+    /**
+     * Builds a stroked icon. Set [autoMirror] for icons whose meaning follows reading direction (back,
+     * forward chevrons, lists with leading bullets), so they flip in right-to-left layouts.
+     */
+    private fun icon(
+        name: String,
+        autoMirror: Boolean = false,
+        block: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,
+    ): ImageVector =
         ImageVector.Builder(
             name = name,
+            autoMirror = autoMirror,
             defaultWidth = IconSize,
             defaultHeight = IconSize,
             viewportWidth = Viewport,

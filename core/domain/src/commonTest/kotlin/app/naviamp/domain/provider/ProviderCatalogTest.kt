@@ -111,7 +111,7 @@ class ProviderCatalogTest {
         assertEquals(ProviderProtocolFamily.Unknown, provider.protocolFamily)
         assertFalse(provider.selectable)
         assertEquals(
-            "future-provider support is not available yet.",
+            "connection_provider_unavailable",
             connectionFormError(form, hasSavedConnectionForLogin = false),
         )
     }

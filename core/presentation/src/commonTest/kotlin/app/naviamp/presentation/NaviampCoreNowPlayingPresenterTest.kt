@@ -35,7 +35,7 @@ class NaviampCoreNowPlayingPresenterTest {
                 synced = false,
                 lines = listOf(LyricLine(null, "Lyrics from first track")),
             ),
-            lyricsStatus = "Loading lyrics...",
+            lyricsStatus = app.naviamp.ui.NaviampLyricsStatus.Loading(online = false),
         )
 
         assertEquals(sidecars, sidecars.lyricsForTrack(TrackId("first")))

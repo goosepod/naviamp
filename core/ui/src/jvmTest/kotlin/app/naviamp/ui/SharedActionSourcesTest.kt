@@ -57,7 +57,6 @@ class SharedActionSourcesTest {
                 SharedSimilarArtistUi(
                     id = "similar-remote",
                     title = "Similar",
-                    subtitle = "In library",
                     localArtistId = "similar-local",
                 ),
             ),

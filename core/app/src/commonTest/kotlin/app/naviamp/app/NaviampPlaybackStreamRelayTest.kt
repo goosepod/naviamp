@@ -1,5 +1,6 @@
 package app.naviamp.app
 
+import app.naviamp.domain.AudioCodec
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.TrackId
@@ -64,6 +65,36 @@ class NaviampPlaybackStreamRelayTest {
                     }
                     assertTrue(observedHead)
                 } finally { finish.complete(Unit); relay.close() }
+            }
+        }
+    }
+
+    @Test fun expectedOriginalFileGetsRandomAccessOnlyWhenTheServerSendsByteRanges() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val requested = StreamRequest(TrackId("private-track"), StreamQuality.Transcoded(AudioCodec.Mp3, 320),
+                    expectsOriginalFile = true)
+                var observed: StreamRequest? = null
+                for ((serverSendsOriginal, transcodeEstablished) in listOf(true to false, false to true)) {
+                    val provider = object : MediaProvider by RecordingProvider(false) {
+                        override suspend fun streamTrackBytes(request: StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                            onResponse: suspend (ProviderMediaByteResponse) -> Unit, writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                            observed = request
+                            // A transcoding server ignores the range and answers 200 without Content-Range.
+                            onResponse(if (serverSendsOriginal) ProviderMediaByteResponse(206, "audio/mpeg", 1, "bytes 0-0/1000", "bytes")
+                                else ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none"))
+                            return true
+                        }
+                    }
+                    val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                    try {
+                        val url = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, requested)
+                        assertEquals(serverSendsOriginal, relay.randomAccessSource(url) != null)
+                        assertEquals(transcodeEstablished, relay.probeShowsLiveTranscode(url))
+                        // The wire request keeps the requested format and bit rate.
+                        assertEquals(requested, observed)
+                    } finally { relay.close() }
+                }
             }
         }
     }

@@ -67,7 +67,8 @@ internal class NaviampCoreCastPickerController(
         show()
     }
 
-    fun select(id: String) {
+    /** [onAccepted] runs once the Cast device accepted, after this picker closed. */
+    fun select(id: String, onAccepted: () -> Unit = {}) {
         if (!state.value.visible || selection?.isActive == true) return
         val target = discovery.target(id)
         if (target == null) { mutableState.value = state.value.copy(problem = NaviampCastPickerProblemUi.TargetLost); return }
@@ -79,7 +80,10 @@ internal class NaviampCoreCastPickerController(
                 if (current != revision) return@launch
                 mutableState.value = state.value.copy(connectingTargetId = null,
                     problem = if (accepted) null else NaviampCastPickerProblemUi.Connection)
-                if (accepted) dismiss()
+                if (accepted) {
+                    dismiss()
+                    onAccepted()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             }

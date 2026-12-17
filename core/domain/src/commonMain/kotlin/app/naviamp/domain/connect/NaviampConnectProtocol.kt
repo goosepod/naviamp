@@ -14,6 +14,9 @@ const val NaviampConnectCurrentProtocolVersion: Int = 1
 const val NaviampConnectMinimumProtocolVersion: Int = 1
 const val NaviampConnectServiceType: String = "_naviamp-connect._tcp"
 
+/** The TCP port a Connect target tries first; a busy port falls back to any free one. */
+const val NaviampConnectDefaultListenPort: Int = 42_430
+
 @Serializable
 data class NaviampConnectProtocolRange(
     val minimum: Int = NaviampConnectMinimumProtocolVersion,
@@ -75,6 +78,7 @@ enum class NaviampConnectCapability {
     DisplayControl,
     QueueHandoff,
     ConnectionProvisioning,
+    Presence,
 }
 
 @Serializable
@@ -128,6 +132,10 @@ data class NaviampConnectAdvertisement(
     val port: Int,
     val identityFingerprint: String,
     val expiresAtEpochMillis: Long,
+    /** True while the device is showing a code that accepts new connections. */
+    val pairable: Boolean = true,
+    /** True when the advertisement carried the flag; protocol-v1 targets omit it. */
+    val codeFlagAdvertised: Boolean = false,
 ) {
     init {
         require(instanceId.isNotBlank()) { "A discovery instance ID is required." }
@@ -184,9 +192,17 @@ data class NaviampConnectHello(
     val protocolRange: NaviampConnectProtocolRange,
     val capabilities: Set<NaviampConnectCapability>,
     val trustedDeviceId: String? = null,
+    /**
+     * Additive (#715): the offer a scanned QR code named. The target then authenticates with that
+     * offer's QR secret instead of the six digits. Only targets that show a QR code receive it.
+     */
+    val pairingOfferId: String? = null,
 ) : NaviampConnectMessage {
     init {
         require(identity.deviceId == device.deviceId) { "The hello identity must belong to the device." }
+        require(pairingOfferId == null || pairingOfferId.isNotBlank() && pairingOfferId.length <= 120) {
+            "A scanned offer ID must be present and bounded."
+        }
     }
 }
 
@@ -199,6 +215,8 @@ data class NaviampConnectResumeHello(
     val protocolRange: NaviampConnectProtocolRange,
     /** Fresh controller contribution that prevents replay of an earlier target resume offer. */
     val controllerNonce: String,
+    /** Additive (#716): null is a control resume, so older builds read it as one. */
+    val purpose: NaviampConnectResumePurpose? = null,
 ) : NaviampConnectMessage {
     init {
         require(identity.deviceId == device.deviceId) { "The resume identity must belong to the device." }
@@ -207,6 +225,60 @@ data class NaviampConnectResumeHello(
         require(controllerNonce.length <= 120) { "The resume controller nonce is too large." }
     }
 }
+
+/** Why a trusted controller is resuming: a lightweight presence probe, or asking to be forgotten. */
+@Serializable
+enum class NaviampConnectResumePurpose {
+    @SerialName("presence")
+    Presence,
+
+    @SerialName("forget")
+    Forget,
+}
+
+@Serializable
+enum class NaviampConnectPresencePlayback {
+    Idle,
+    Playing,
+    Paused,
+}
+
+/** Minimal playback summary a target sends to a presence-purpose resume. */
+@Serializable
+@SerialName("presence_status")
+data class NaviampConnectPresenceStatus(
+    val state: NaviampConnectPresencePlayback,
+    val title: String? = null,
+    val artist: String? = null,
+) : NaviampConnectMessage {
+    init {
+        require(title == null || title.length <= 200) { "The presence title is too large." }
+        require(artist == null || artist.length <= 200) { "The presence artist is too large." }
+    }
+}
+
+/**
+ * A target that has no trust for a resuming controller says so (#716), signed with its durable
+ * identity over the controller's fresh nonce, so the controller can tell its saved device refused
+ * from another device that now answers at the same address.
+ */
+@Serializable
+@SerialName("resume_refused")
+data class NaviampConnectResumeRefusal(
+    val controllerNonce: String,
+    val identity: NaviampConnectPublicIdentity,
+    val signatureBase64: String,
+) : NaviampConnectMessage {
+    init {
+        require(controllerNonce.isNotBlank() && controllerNonce.length <= 120) { "A refusal echoes the controller nonce." }
+        require(signatureBase64.isNotBlank() && signatureBase64.length <= 1_024) { "A refusal requires a signature." }
+    }
+}
+
+/** Acknowledges that a target removed the controller's trust after a forget resume. */
+@Serializable
+@SerialName("forget_complete")
+data object NaviampConnectForgetComplete : NaviampConnectMessage
 
 /** Fresh target-selected session binding for a trusted reconnect. */
 @Serializable
@@ -254,6 +326,12 @@ data class NaviampConnectWelcome(
     val snapshot: NaviampConnectTargetSnapshot,
     /** This code-authenticated session may perform initial setup of an empty target. */
     val initialSetupAllowed: Boolean = false,
+    /** Additive negotiation: older targets must not silently discard an attached account. */
+    val companionProvisioningSupported: Boolean = false,
+    /** Additive: whether the target has any saved account; null from targets that predate it. */
+    val hasSavedAccounts: Boolean? = null,
+    /** Additive (#714): the target receives and serves full account transfers. */
+    val accountTransferSupported: Boolean = false,
 ) : NaviampConnectMessage
 
 /** An opaque PAKE exchange payload. A short code is never placed in a wire message. */
@@ -351,6 +429,9 @@ enum class NaviampConnectErrorCode {
     MediaUnavailable,
     TargetUnavailable,
     InternalFailure,
+
+    @SerialName("not_trusted")
+    NotTrusted,
 }
 
 @Serializable
@@ -438,7 +519,60 @@ data class NaviampConnectStartMedia(
     val startRadio: Boolean = false,
     val shuffle: Boolean = false,
     val sourceIdentity: NaviampConnectSourceIdentity,
+    /**
+     * The catalog list a selected track was chosen from. The target resolves that list itself and
+     * starts at [mediaId], matching local track selection. The field is optional for backward
+     * compatibility: older targets ignore the unknown key and play only the selected track, and
+     * commands from older controllers omit it and keep single-track behavior.
+     */
+    val context: NaviampConnectPlaybackContext? = null,
+    /**
+     * The controller's saved playback profile for the album or playlist being started (directly or
+     * as [context]). The target applies it in preference to its own saved profile, so a profile set
+     * on the phone follows the music. Optional for backward compatibility: older targets ignore the
+     * key, and commands without it fall back to the target's own profile.
+     */
+    val playbackProfile: NaviampConnectPlaybackProfile? = null,
 ) : NaviampConnectCommand
+
+/**
+ * Wire form of a playback profile. Modes travel as plain strings so that a mode added by a newer
+ * controller can never fail to decode: a failed decode would reject the frame and close the secure
+ * session. An unrecognized value makes [toPlaybackProfile] null, and the target uses its own profile.
+ */
+@Serializable
+data class NaviampConnectPlaybackProfile(
+    val transitionMode: String,
+    val crossfadeDurationSeconds: Int? = null,
+    val replayGainMode: String,
+) {
+    fun toPlaybackProfile(): app.naviamp.domain.playback.PlaybackProfile? {
+        val transition = app.naviamp.domain.playback.PlaybackTransitionMode.entries
+            .firstOrNull { it.name == transitionMode } ?: return null
+        val replayGain = app.naviamp.domain.playback.PlaybackReplayGainMode.entries
+            .firstOrNull { it.name == replayGainMode } ?: return null
+        return app.naviamp.domain.playback.PlaybackProfile(transition, crossfadeDurationSeconds, replayGain)
+            .normalized()
+    }
+
+    companion object {
+        fun from(profile: app.naviamp.domain.playback.PlaybackProfile): NaviampConnectPlaybackProfile =
+            profile.normalized().let {
+                NaviampConnectPlaybackProfile(it.transitionMode.name, it.crossfadeDurationSeconds, it.replayGainMode.name)
+            }
+    }
+}
+
+/**
+ * A provider catalog list that a target resolves by ID; controller metadata is never trusted.
+ * Only [NaviampConnectMediaType.Album] and [NaviampConnectMediaType.Playlist] are meaningful;
+ * targets treat any other type as absent so a newer controller cannot make the decode fail.
+ */
+@Serializable
+data class NaviampConnectPlaybackContext(
+    val mediaType: NaviampConnectMediaType,
+    val mediaId: String,
+)
 
 @Serializable
 @SerialName("queue_media")
@@ -447,6 +581,8 @@ data class NaviampConnectQueueMedia(
     val mediaId: String,
     val placement: NaviampConnectQueuePlacement,
     val sourceIdentity: NaviampConnectSourceIdentity,
+    /** As [NaviampConnectStartMedia.playbackProfile], for an album or playlist added to the queue. */
+    val playbackProfile: NaviampConnectPlaybackProfile? = null,
 ) : NaviampConnectCommand {
     init {
         require(mediaType != NaviampConnectMediaType.InternetRadioStation) {
@@ -488,6 +624,7 @@ data class NaviampConnectProvisioningProfile(
     val secondaryUrls: List<NaviampConnectProvisioningEndpoint> = emptyList(),
     val customHeaders: List<NaviampConnectProvisioningHeader> = emptyList(),
     val selectedLibraryIds: List<String> = emptyList(),
+    val aurralCompanion: NaviampConnectProvisioningCompanion? = null,
 ) {
     init {
         require(providerId.isNotBlank()) { "A provisioning provider ID is required." }
@@ -500,7 +637,21 @@ data class NaviampConnectProvisioningProfile(
         "NaviampConnectProvisioningProfile(providerId=$providerId, displayName=$displayName, " +
             "serverUrl=$serverUrl, username=$username, password=<redacted>, " +
             "skipTlsVerification=$skipTlsVerification, secondaryUrls=${secondaryUrls.size}, " +
-            "customHeaders=${customHeaders.size}, selectedLibraryIds=$selectedLibraryIds)"
+            "customHeaders=${customHeaders.size}, selectedLibraryIds=$selectedLibraryIds, " +
+            "aurralCompanion=${aurralCompanion != null})"
+}
+
+/** Secrets travel only in the encrypted setup offer; device-local certificate files have no representation. */
+@Serializable
+data class NaviampConnectProvisioningCompanion(
+    val enabled: Boolean,
+    val serverUrl: String,
+    val username: String,
+    val password: String,
+    val skipTlsVerification: Boolean = false,
+    val customHeaders: List<NaviampConnectProvisioningHeader> = emptyList(),
+) {
+    override fun toString(): String = "NaviampConnectProvisioningCompanion(enabled=$enabled, credentials=<redacted>)"
 }
 
 @Serializable
@@ -584,6 +735,9 @@ fun NaviampConnectCommand.requiredCapability(): NaviampConnectCapability? = when
     }
     is NaviampConnectQueueMedia -> NaviampConnectCapability.QueueEdit
     is NaviampConnectOfferConnectionProvisioning -> NaviampConnectCapability.ConnectionProvisioning
+    is NaviampConnectOfferAccountTransfer,
+    is NaviampConnectRequestAccountTransfer,
+    -> NaviampConnectCapability.ConnectionProvisioning
     is NaviampConnectHandoffQueue -> NaviampConnectCapability.QueueHandoff
 }
 
@@ -686,6 +840,8 @@ data class NaviampConnectQueueGroup(
     val targetType: PlaybackProfileTargetType,
     val targetId: String,
     val playbackProfile: PlaybackProfile = PlaybackProfile(),
+    /** The group's tracks are shuffled, so only its ReplayGain applies. Older targets ignore it. */
+    val shuffled: Boolean = false,
 ) {
     init {
         require(groupId.isNotBlank()) { "A queue group ID is required." }

@@ -51,7 +51,7 @@ fun interface NavidromeProviderSessionOpener {
 
 /** Provider-common implementation of Core's complete provider-session boundary. */
 class NavidromeCoreProviderSessionPort(
-    private val mediaSources: MediaSourceRepository,
+    internal val mediaSources: MediaSourceRepository,
     private val sessionOpener: NavidromeProviderSessionOpener,
     initialSource: SavedMediaSource? = null,
     private val applyTlsDefaults: (NavidromeConnection) -> Unit = {},
@@ -124,6 +124,14 @@ class NavidromeCoreProviderSessionPort(
             musicFoldersLoadFailed = folders.isFailure,
         )
     }
+
+    override suspend fun saveValidatedConnection(form: ConnectionFormState, savedConnectionId: String?): String =
+        // The opened session is discarded: the active provider, account, and caches stay as they are.
+        sessionOpener.open(
+            NaviampCoreConnectionRequest.Form(form, savedConnectionId).toLoginRequest()
+                .copy(pruneUnusedSourceScopes = false),
+            clearProviderData = false,
+        ).sourceId
 
     override suspend fun currentProvisioningConnection(): NaviampCoreEditableConnection? {
         val id = currentSourceId ?: return null
@@ -295,14 +303,14 @@ class NavidromeCoreProviderSessionPort(
 fun subsonicFamilyProviderSessionRouter(
     sessionPort: NavidromeCoreProviderSessionPort,
     additionalRoutes: List<NaviampCoreProviderSessionRoute> = emptyList(),
-): NaviampCoreProviderSessionPort = NaviampCoreProviderSessionRouter(
+): NaviampCoreProviderSessionPort = app.naviamp.provider.aurral.AurralCompanionSessionPort(NaviampCoreProviderSessionRouter(
     routes = listOf(
         NaviampCoreProviderSessionRoute(
             providerIds = setOf(ProviderIdNavidrome, ProviderIdSubsonic, ProviderIdBandcamp, app.naviamp.domain.provider.ProviderIdAurral),
             sessionPort = sessionPort,
         ),
     ) + additionalRoutes,
-)
+), sessionPort.mediaSources)
 
 private fun SavedMediaSource.supportsSubsonicSession(): Boolean = providerDescriptor(providerId).let { provider ->
     provider.selectable && provider.protocolFamily == ProviderProtocolFamily.Subsonic
@@ -328,7 +336,8 @@ fun navidromeProviderSessionOpener(
             smartPlaylistAuthWarning = { it.nativeAuthErrorMessage },
             preferredSourceId = login.savedSourceId,
             clearProviderData = clearProviderData,
-            pruneUnusedSourceScopesBeforeEpochMillis = unusedSourceScopeCleanupCutoff(nowEpochMillis()),
+            pruneUnusedSourceScopesBeforeEpochMillis = unusedSourceScopeCleanupCutoff(nowEpochMillis())
+                .takeIf { login.pruneUnusedSourceScopes },
         ),
         cacheMaintenanceRepository = cacheMaintenanceRepository,
         providerMediaSourceRepository = providerMediaSourceRepository,

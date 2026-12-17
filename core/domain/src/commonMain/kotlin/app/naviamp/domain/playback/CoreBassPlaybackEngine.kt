@@ -90,7 +90,9 @@ open class CoreBassPlaybackEngine(
     BassPlaybackEngine,
     RestartOnSeekPlaybackEngine,
     DownloadFallbackAwarePlaybackEngine,
+    StreamByteSamplingPlaybackEngine,
     AudioOutputDevicePlaybackEngine,
+    OutputFadePlaybackEngine,
     PlaybackEngineDiagnostics,
     PreviewPlaybackEngine {
     private val backend: BassAudioBackend? = backendResult.getOrNull()
@@ -107,6 +109,7 @@ open class CoreBassPlaybackEngine(
 
     override val supportsGapless: Boolean = featureSupport.supportsGapless
     override val supportsCrossfade: Boolean = featureSupport.supportsCrossfade
+    override val supportsStereoDownmix: Boolean = backend?.supportsMixer == true
     override val supportsReplayGain: Boolean = true
     override val supportsEqualizer: Boolean = backend != null
 
@@ -158,6 +161,8 @@ open class CoreBassPlaybackEngine(
     private var equalizerSettings: EqualizerSettings = EqualizerSettings()
     private var selectedOutputDeviceId: String? = null
     private var transientOutputVolumeFactor: Float = 1f
+    private var outputFadeFactor: Float = 1f
+    private var playbackMuted = false
     private var verifyNetworkCertificates: Boolean = true
     private var previewVolumePercent: Int = 100
     private val preview = BassPreviewPlayback(runtime) { verify ->
@@ -168,6 +173,10 @@ open class CoreBassPlaybackEngine(
         bass
     }
     protected val previewActive: Boolean get() = preview.active
+    /** A preview that was requested but has no channel to pause yet. */
+    protected val previewOpening: Boolean get() = preview.opening
+    /** A requested track that has no stream to pause yet and would otherwise start on its own. */
+    protected val startPending: Boolean get() = stream == 0 && job?.isActive == true
 
     override open fun playPreview(scope: CoroutineScope, request: PlaybackRequest, verifyNetworkCertificates: Boolean,
         volumePercent: Int, onStateChanged: (PlaybackState) -> Unit) {
@@ -320,7 +329,10 @@ open class CoreBassPlaybackEngine(
                         }
                         break
                     } catch (exception: Throwable) {
-                        lastFailureReason = bassPlaybackFailureReason(bass.lastErrorCode)
+                        // A rejected/failed provider read can leave BASS's decoder-format error
+                        // behind. Preserve the transport failure instead of requesting a transcode.
+                        lastFailureReason = if (activeRequest.randomAccess?.failure != null) null
+                            else bassPlaybackFailureReason(bass.lastErrorCode)
                         createdPlayback?.let { freeCreatedPlayback(bass, it) }
                         createdPlayback = null
                         if (
@@ -393,6 +405,15 @@ open class CoreBassPlaybackEngine(
         }
     }
 
+    override fun currentStreamByteSample(): PlaybackStreamByteSample? {
+        val bass = backend ?: return null
+        val handle = playbackSourceHandle(stream, currentSourceStream).takeIf { it != 0 } ?: return null
+        val source = BassStreamHandle(handle)
+        val bytes = bass.filePosition(source, BassFilePosition.Current) ?: return null
+        val seconds = bass.positionSeconds(source)?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        return PlaybackStreamByteSample(bytes, seconds)
+    }
+
     override fun seek(positionSeconds: Double) {
         val handle = playbackSourceHandle(stream, currentSourceStream)
         val bass = backend ?: return
@@ -413,7 +434,7 @@ open class CoreBassPlaybackEngine(
     override fun setVolume(percent: Int) {
         volumePercent = percent.coerceIn(0, 100)
         previewVolumePercent = volumePercent
-        preview.setVolume(outputVolumeFactor())
+        preview.setVolume(playbackUserVolumeFactor(previewVolumePercent, transientOutputVolumeFactor))
         val handle = stream
         val bass = backend ?: return
         if (handle != 0) {
@@ -882,7 +903,27 @@ open class CoreBassPlaybackEngine(
     }
 
     private fun outputVolumeFactor(): Float =
-        playbackUserVolumeFactor(volumePercent, transientOutputVolumeFactor)
+        playbackUserVolumeFactor(volumePercent, transientOutputVolumeFactor) * outputFadeFactor
+
+    override fun setOutputFadeFactor(factor: Float) {
+        val normalized = factor.coerceIn(0f, 1f)
+        if (normalized == outputFadeFactor) return
+        outputFadeFactor = normalized
+        val bass = backend ?: return
+        val handle = stream.takeIf { it != 0 } ?: return
+        if (playbackMuted) return
+        // Only the output stream changes: rewriting a mixer source would cancel a crossfade slide.
+        val separateSource = currentSourceStream != 0 && currentSourceStream != handle
+        val plan = playbackVolumeApplicationPlan(
+            userVolumeFactor = outputVolumeFactor(),
+            replayGainFactor = currentReplayGainAdjustment.volumeFactor,
+            hasSeparateSourceStream = separateSource,
+        )
+        bass.setVolume(
+            BassStreamHandle(handle),
+            if (separateSource) plan.outputVolumeFactor else plan.directVolumeFactor,
+        ).onFailure { lastError = it.message }
+    }
 
     protected fun setTransientOutputVolumeFactor(factor: Float) {
         transientOutputVolumeFactor = factor.coerceIn(0f, 1f)
@@ -913,6 +954,7 @@ open class CoreBassPlaybackEngine(
             .onFailure { lastError = it.message }
 
     private fun setPlaybackMuted(bass: BassAudioBackend, muted: Boolean) {
+        playbackMuted = muted
         bass.setBassPlaybackMuted(
             outputStream = stream,
             sourceStream = currentSourceStream,
@@ -928,10 +970,19 @@ open class CoreBassPlaybackEngine(
         currentPlaybackId: Int,
         positionSeconds: Double,
     ): Boolean {
-        repeat(DefaultStartSeekRetryCount) {
+        // A server that ignores byte ranges only lets BASS seek once the download reaches the
+        // target, so keep retrying while the download advances instead of using a fixed window.
+        var wait = BassStartSeekWait()
+        while (wait.shouldKeepWaiting) {
             if (stream != playbackHandle || !execution.isCurrent(currentPlaybackId)) return false
             delay(DefaultStartSeekRetryDelayMillis)
             if (seekCurrentSource(bass, positionSeconds).isSuccess) return true
+            val source = BassStreamHandle(currentSourceStream.takeIf { it != 0 } ?: playbackHandle)
+            wait = wait.afterFailedAttempt(
+                elapsedMillis = DefaultStartSeekRetryDelayMillis,
+                downloadedBytes = bass.filePosition(source, BassFilePosition.Download),
+                fileSizeBytes = bass.filePosition(source, BassFilePosition.Size),
+            )
         }
         return false
     }
@@ -1055,5 +1106,4 @@ private fun Int?.sampleRateDiagnosticLabel(fallback: String): String {
 private fun EqualizerSettings.bandsForBackend(): List<Float> =
     if (enabled) bandsDb else emptyList()
 
-private const val DefaultStartSeekRetryCount = 80
 private const val DefaultStartSeekRetryDelayMillis = 100L

@@ -1,5 +1,6 @@
 package app.naviamp.presentation
 
+import app.naviamp.ui.NaviampPlaybackProfileStatus
 import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
 import app.naviamp.domain.playback.PlaybackProfile
 import app.naviamp.domain.playback.PlaybackProfileRepository
@@ -25,7 +26,8 @@ class NaviampCorePlaybackProfileController(
         save(PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, playlistId), profile)
     }
 
-    private fun profile(target: PlaybackProfileTarget): PlaybackProfile {
+    /** The saved profile for [target] in the current source, or the inherited default. */
+    fun profile(target: PlaybackProfileTarget): PlaybackProfile {
         val sourceId = currentSourceId() ?: return PlaybackProfile()
         return repository.playbackProfile(sourceId, target)?.normalized() ?: PlaybackProfile()
     }
@@ -34,7 +36,7 @@ class NaviampCorePlaybackProfileController(
         val normalized = requested.normalized()
         val sourceId = currentSourceId()
         if (sourceId == null) {
-            publish(target, null, "Connect to a library to save a playback profile.")
+            publish(target, null, NaviampPlaybackProfileStatus.ConnectionRequired)
             return
         }
         repository.savePlaybackProfile(
@@ -45,11 +47,11 @@ class NaviampCorePlaybackProfileController(
         publish(
             target = target,
             profile = normalized,
-            status = if (normalized.isInherited) "Playback profile cleared." else "Playback profile saved.",
+            status = if (normalized.isInherited) NaviampPlaybackProfileStatus.Cleared else NaviampPlaybackProfileStatus.Saved,
         )
     }
 
-    private fun publish(target: PlaybackProfileTarget, profile: PlaybackProfile?, status: String) {
+    private fun publish(target: PlaybackProfileTarget, profile: PlaybackProfile?, status: NaviampPlaybackProfileStatus) {
         stateStore.updateShell { shell ->
             when (target.type) {
                 PlaybackProfileTargetType.Album -> shell.copy(

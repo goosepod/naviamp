@@ -1,8 +1,15 @@
 package app.naviamp.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
@@ -15,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.naviamp.domain.radio.*
@@ -158,6 +166,7 @@ private fun radioNoticeText(result: RadioBuildDiagnostics): String {
         RadioBuildOutcome.Unsupported -> Res.string.settings_related_requires_support
         RadioBuildOutcome.Empty -> Res.string.similarity_radio_empty
         RadioBuildOutcome.Failed -> Res.string.similarity_failed
+        RadioBuildOutcome.Offline -> Res.string.radio_offline
     })
     val label = stringResource(if (result.autoplay) Res.string.settings_related_sonic_autoplay
         else Res.string.settings_experience_related_tracks_title)
@@ -165,9 +174,24 @@ private fun radioNoticeText(result: RadioBuildDiagnostics): String {
 }
 
 @Composable
-fun NaviampRadioNotice(colors: NaviampColors, result: RadioBuildDiagnostics, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.background(colors.background).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(radioNoticeText(result), color = colors.primaryText, modifier = Modifier.weight(1f))
+fun NaviampRadioNotice(
+    colors: NaviampColors,
+    result: RadioBuildDiagnostics,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    systemInsets: WindowInsets = WindowInsets.safeDrawing,
+    onLifetime: (NaviampTimedNoticeAction, Long?) -> Unit = { _, _ -> },
+) {
+    // Shown above the inset-aware shell at the bottom edge, so only the bottom and side bars can overlap it.
+    Row(
+        modifier.timedNotice(result, onLifetime).background(colors.background)
+            .naviampContentInsets(systemInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(radioNoticeText(result), color = colors.primaryText,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_close)) }
     }
 }

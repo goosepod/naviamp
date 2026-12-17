@@ -10,7 +10,14 @@ import app.naviamp.domain.cache.ArtistAlbumScope
 import app.naviamp.ui.generated.resources.Res
 import app.naviamp.ui.generated.resources.common_cancel
 import app.naviamp.ui.generated.resources.download_keep_collection
-import app.naviamp.ui.generated.resources.download_preview_at_least
+import app.naviamp.ui.generated.resources.download_budget_assumed
+import app.naviamp.ui.generated.resources.download_budget_change_limit
+import app.naviamp.ui.generated.resources.download_budget_fitting
+import app.naviamp.ui.generated.resources.download_budget_free_space
+import app.naviamp.ui.generated.resources.download_budget_keep_explanation
+import app.naviamp.ui.generated.resources.download_budget_partial_explanation
+import app.naviamp.ui.generated.resources.download_budget_save_what_fits
+import app.naviamp.ui.generated.resources.download_budget_title
 import app.naviamp.ui.generated.resources.download_preview_budget
 import app.naviamp.ui.generated.resources.download_preview_empty
 import app.naviamp.ui.generated.resources.download_preview_estimate
@@ -62,19 +69,20 @@ internal fun NaviampCollectionDownloadDialogs(
                         NaviampCollectionDownloadPreviewError.StorageLimit -> Res.string.download_preview_storage_limit
                         null -> null
                     }
-                    if (error != null) {
-                        Text(stringResource(error), color = colors.secondaryText)
-                    } else {
+                    if (error != null) Text(stringResource(error), color = colors.secondaryText)
+                    if (error == null || preview.error == NaviampCollectionDownloadPreviewError.StorageLimit) {
                         Text(stringResource(Res.string.download_preview_summary,
                             preview.albumCount, preview.trackCount, preview.alreadyDownloadedCount),
                             color = colors.secondaryText)
-                        val estimate = preview.estimatedNewBytes?.storageBytesLabel()
-                            ?: stringResource(Res.string.download_preview_at_least,
-                                preview.knownNewBytes.storageBytesLabel())
-                        Text(stringResource(Res.string.download_preview_estimate, estimate),
-                            color = colors.secondaryText)
-                        Text(stringResource(Res.string.download_preview_budget,
-                            preview.remainingBudgetBytes.storageBytesLabel()), color = colors.secondaryText)
+                        DownloadBudgetLines(
+                            estimatedBytes = preview.estimatedNewBytes,
+                            assumedTrackCount = preview.assumedTrackCount,
+                            remainingBudgetBytes = preview.remainingBudgetBytes,
+                            colors = colors,
+                        )
+                    }
+                    if (preview.error == NaviampCollectionDownloadPreviewError.StorageLimit) {
+                        Text(stringResource(Res.string.download_budget_keep_explanation), color = colors.secondaryText)
                     }
                 }
             },
@@ -86,7 +94,55 @@ internal fun NaviampCollectionDownloadDialogs(
                 }
             },
             dismissButton = {
+                if (preview.error == NaviampCollectionDownloadPreviewError.StorageLimit) {
+                    DownloadSpaceButtons(actions)
+                }
                 TextButton(onClick = actions.onDismissCollection) {
+                    Text(stringResource(Res.string.common_cancel))
+                }
+            },
+        )
+    }
+    downloads.budgetPrompt?.let { prompt ->
+        NaviampPopupPresence()
+        val offersPartial = prompt.offersSaveWhatFits
+        NaviampAlertDialog(
+            onDismissRequest = actions.onDismissBudget,
+            containerColor = colors.controlSurface,
+            title = {
+                Text(stringResource(Res.string.download_budget_title, prompt.subject.label.resolve()), color = colors.primaryText)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DownloadBudgetLines(
+                        estimatedBytes = prompt.estimatedBytes,
+                        assumedTrackCount = prompt.assumedTrackCount,
+                        remainingBudgetBytes = prompt.remainingBudgetBytes,
+                        colors = colors,
+                    )
+                    if (prompt.allowPartial) {
+                        Text(stringResource(Res.string.download_budget_fitting, prompt.fittingTrackCount, prompt.newTrackCount),
+                            color = colors.secondaryText)
+                    }
+                    Text(
+                        stringResource(
+                            if (offersPartial) Res.string.download_budget_partial_explanation
+                            else Res.string.download_budget_keep_explanation,
+                        ),
+                        color = colors.secondaryText,
+                    )
+                }
+            },
+            confirmButton = {
+                if (offersPartial) {
+                    TextButton(onClick = actions.onDownloadWhatFits) {
+                        Text(stringResource(Res.string.download_budget_save_what_fits))
+                    }
+                }
+            },
+            dismissButton = {
+                DownloadSpaceButtons(actions)
+                TextButton(onClick = actions.onDismissBudget) {
                     Text(stringResource(Res.string.common_cancel))
                 }
             },
@@ -113,5 +169,31 @@ internal fun NaviampCollectionDownloadDialogs(
                 }
             },
         )
+    }
+}
+
+/** The estimate, how many sizes were assumed, and the space left, for every download budget decision. */
+@Composable
+private fun DownloadBudgetLines(
+    estimatedBytes: Long,
+    assumedTrackCount: Int,
+    remainingBudgetBytes: Long,
+    colors: NaviampColors,
+) {
+    Text(stringResource(Res.string.download_preview_estimate, estimatedBytes.storageBytesLabel()), color = colors.secondaryText)
+    if (assumedTrackCount > 0) {
+        Text(stringResource(Res.string.download_budget_assumed, assumedTrackCount), color = colors.secondaryText)
+    }
+    Text(stringResource(Res.string.download_preview_budget, remainingBudgetBytes.storageBytesLabel()), color = colors.secondaryText)
+}
+
+/** Ways to make room: remove saved music in Downloads, or raise the storage limit in Settings. */
+@Composable
+private fun DownloadSpaceButtons(actions: NaviampDownloadsActions) {
+    TextButton(onClick = actions.onFreeDownloadSpace) {
+        Text(stringResource(Res.string.download_budget_free_space))
+    }
+    TextButton(onClick = actions.onChangeDownloadLimit) {
+        Text(stringResource(Res.string.download_budget_change_limit))
     }
 }

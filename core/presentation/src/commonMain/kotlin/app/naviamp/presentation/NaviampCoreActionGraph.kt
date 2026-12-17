@@ -52,6 +52,8 @@ fun createNaviampCoreActions(
             is NaviampCoreCommandResult.SmartPlaylistPreviewed -> result.preview
             NaviampCoreCommandResult.Completed,
             is NaviampCoreCommandResult.SmartPlaylistLoaded,
+            is NaviampCoreCommandResult.PlaybackActionApplied,
+            is NaviampCoreCommandResult.SavedSourceSelected,
             is NaviampCoreCommandResult.SmartPlaylistInspected,
             is NaviampCoreCommandResult.SmartPlaylistReferencesLoaded,
             -> error("Core did not return a smart-playlist preview.")
@@ -60,6 +62,8 @@ fun createNaviampCoreActions(
     suspend fun loadSmartPlaylist(command: NaviampCoreCommand.SmartPlaylist.Load) =
         when (val result = handler.execute(command)) {
             is NaviampCoreCommandResult.SmartPlaylistLoaded -> result.definition
+            is NaviampCoreCommandResult.PlaybackActionApplied,
+            is NaviampCoreCommandResult.SavedSourceSelected,
             is NaviampCoreCommandResult.SmartPlaylistInspected,
             is NaviampCoreCommandResult.SmartPlaylistReferencesLoaded,
             is NaviampCoreCommandResult.SmartPlaylistPreviewed ->
@@ -93,6 +97,7 @@ fun createNaviampCoreActions(
         onLoadWithPassword = { playlist, password ->
             loadSmartPlaylist(NaviampCoreCommand.SmartPlaylist.Load(playlist, password))
         },
+        onReconnect = { password -> handler.execute(NaviampCoreCommand.SmartPlaylist.Reconnect(password)) },
     )
 
     val shell = NaviampAppShellActions(
@@ -104,6 +109,8 @@ fun createNaviampCoreActions(
         ),
         connectionActions = NaviampConnectionSettingsActions(
             onFormChanged = { send(NaviampCoreCommand.Connection.ChangeForm(it)) },
+            onChooseCompanionServerCertificate = if (availability.chooseCertificate) ({ send(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ServerAuthority, companion = true)) }) else null,
+            onChooseCompanionClientCertificate = if (availability.chooseCertificate) ({ send(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity, companion = true)) }) else null,
             onChooseServerCertificate = if (availability.chooseCertificate) ({ send(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ServerAuthority)) }) else null,
             onChooseClientCertificate = if (availability.chooseCertificate) ({ send(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity)) }) else null,
             onConnect = { send(NaviampCoreCommand.Connection.Connect) },
@@ -130,11 +137,14 @@ fun createNaviampCoreActions(
         ),
         maintenanceActions = NaviampSettingsMaintenanceActions(
             onTestSimilarity = { send(NaviampCoreCommand.Settings.TestSimilarity) },
+            onCategoryRequestShown = { send(NaviampCoreCommand.Settings.CategoryShown) },
             onOpenStatsForNerds = { send(NaviampCoreCommand.Settings.OpenStats) },
             onClearCache = { send(NaviampCoreCommand.Settings.ClearCache) },
             onClearLibrary = { send(NaviampCoreCommand.Settings.ClearLibrary) },
             onRefreshLibrary = { send(NaviampCoreCommand.Settings.RefreshLibrary) },
             onResetDatabase = { send(NaviampCoreCommand.Settings.ResetDatabase) },
+            onOpenDebugReport = { send(NaviampCoreCommand.Diagnostics.OpenReport) },
+            onClearDebugLog = { send(NaviampCoreCommand.Diagnostics.ClearLog) },
         ),
         searchActions = NaviampSearchActions(
             onQueryChanged = { send(NaviampCoreCommand.Search.ChangeQuery(it)) },
@@ -210,6 +220,19 @@ fun createNaviampCoreActions(
             onArtistScopeChanged = { send(NaviampCoreCommand.Downloads.ChangeArtistScope(it)) },
             onStopCollection = { send(NaviampCoreCommand.Downloads.StopCollection(it)) },
             onDismissCollection = { send(NaviampCoreCommand.Downloads.DismissCollection) },
+            onDownloadWhatFits = { send(NaviampCoreCommand.Downloads.DownloadWhatFits) },
+            onDismissBudget = { send(NaviampCoreCommand.Downloads.DismissBudget) },
+            onFreeDownloadSpace = {
+                send(NaviampCoreCommand.Downloads.DismissBudget)
+                send(NaviampCoreCommand.Downloads.DismissCollection)
+                send(NaviampCoreCommand.Navigation.SelectRoute(app.naviamp.ui.SharedRoute.Downloads))
+            },
+            onChangeDownloadLimit = {
+                send(NaviampCoreCommand.Downloads.DismissBudget)
+                send(NaviampCoreCommand.Downloads.DismissCollection)
+                send(NaviampCoreCommand.Settings.ShowCategory(app.naviamp.ui.NaviampSettingsCategory.Downloads))
+                send(NaviampCoreCommand.Navigation.SelectRoute(app.naviamp.ui.SharedRoute.Settings))
+            },
         ),
         libraryActions = NaviampLibraryActions(
             onViewChanged = { send(NaviampCoreCommand.Library.ChangeView(it)) },
@@ -224,6 +247,10 @@ fun createNaviampCoreActions(
             onSaveSources = { send(NaviampCoreCommand.Library.SaveSources) },
             onCancelSources = { send(NaviampCoreCommand.Library.CancelSources) },
             onRetrySources = { send(NaviampCoreCommand.Library.RetrySources) },
+            onAddedItemsDismissed = { view, generation ->
+                send(NaviampCoreCommand.Library.AcknowledgeAddedItems(view, generation))
+            },
+            onAddedItemsSeen = { view, ids -> send(NaviampCoreCommand.Library.MarkAddedItemsSeen(view, ids)) },
         ),
         playlistsActions = NaviampPlaylistsActions(
             onRefresh = { send(NaviampCoreCommand.Playlists.Refresh) },
@@ -254,6 +281,7 @@ fun createNaviampCoreActions(
             },
         ),
         artistDetailActions = NaviampArtistDetailActions(
+            onFindInAurral = { source, artist -> send(NaviampCoreCommand.Home.FindInAurral(source, artistId = artist)) },
             onBack = { send(NaviampCoreCommand.Navigation.BackFromArtist) },
             onArtistAction = { send(NaviampCoreCommand.Detail.Artist(it)) },
             onAlbumAction = { send(NaviampCoreCommand.Detail.ArtistAlbum(it)) },
@@ -312,6 +340,7 @@ fun createNaviampCoreActions(
             onVisualizerFrameDemand = { owner, enabled ->
                 send(NaviampCoreCommand.NowPlaying.VisualizerFrameDemand(owner, enabled))
             },
+            onFindInAurral = { source, station, metadata -> send(NaviampCoreCommand.Home.FindInAurral(source, radioId = station, radioMetadata = metadata)) },
             onPlaybackAction = { send(NaviampCoreCommand.NowPlaying.Playback(it)) },
             onDisplayAction = { send(NaviampCoreCommand.NowPlaying.Display(it)) },
             onCurrentTrackAction = { send(NaviampCoreCommand.NowPlaying.CurrentTrack(it)) },
@@ -324,6 +353,7 @@ fun createNaviampCoreActions(
             onPlaylistMembershipRetried = { send(NaviampCoreCommand.NowPlaying.RetryPlaylistMembership) },
             onPlaylistMembershipApplied = { send(NaviampCoreCommand.NowPlaying.ApplyPlaylistMembership) },
             onPlaylistMembershipDismissed = { send(NaviampCoreCommand.NowPlaying.DismissPlaylistMembership) },
+            onPlaySomethingNew = { send(NaviampCoreCommand.Home.PlaySomethingNew) },
         ),
         connectActions = connectActions,
     )

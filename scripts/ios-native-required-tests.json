@@ -1,5 +1,9 @@
 [
   [
+    "app.naviamp.ios.playback.IosBassPlaybackSessionTest",
+    "nativeInitializationPreservesTheSessionRequiredBySystemMediaControls"
+  ],
+  [
     "app.naviamp.ios.platform.IosCapabilityPresentationTest",
     "declaresAppleMediaLifecycleWithoutExposingSoftwareVolume"
   ],
@@ -28,6 +32,10 @@
     "bundledBassMixerAppliesCoreFivePointOneStereoMatrix"
   ],
   [
+    "app.naviamp.ios.playback.IosBassDecodeIntegrationTest",
+    "embeddedTagsReachSharedStreamDetails"
+  ],
+  [
     "app.naviamp.ios.playback.IosBassPluginIntegrationTest",
     "bundledCodecPluginsRegisterWithBass"
   ],
@@ -48,23 +56,15 @@
     "persistsNormalizedCoreConfigurationWithoutOwningSettingsPolicy"
   ],
   [
-    "app.naviamp.ios.storage.IosAudioStorageTest",
-    "deletionRequiresANaviampOwnedFileNameEvenInsideTheAudioDirectory"
+    "app.naviamp.ios.settings.AppleSecurityScopedBookmarksTest",
+    "bookmarkTokenRoundTripsAndCanBeRecreated"
   ],
   [
-    "app.naviamp.ios.storage.IosAudioStorageTest",
-    "exactDirectoryDeletionCannotRemoveAnUnrelatedSibling"
+    "app.naviamp.ios.settings.AppleSecurityScopedBookmarksTest",
+    "plainPathsResolveAsCurrentGrants"
   ],
   [
-    "app.naviamp.ios.storage.IosAudioStorageTest",
-    "failedWriteRemovesTheTemporaryFileAndPublishesNothing"
-  ],
-  [
-    "app.naviamp.ios.storage.IosAudioStorageTest",
-    "storedPathIsRebasedWhenIosRelocatesTheApplicationContainer"
-  ],
-  [
-    "app.naviamp.ios.storage.IosAudioStorageTest",
-    "successfulWriteAtomicallyPublishesTheFinalFile"
+    "app.naviamp.ios.settings.AppleSecurityScopedBookmarksTest",
+    "undecodableBookmarkDoesNotResolve"
   ]
 ]

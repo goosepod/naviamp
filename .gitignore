@@ -1,4 +1,5 @@
 .gradle/
+__pycache__/
 /.gradle-user-home/
 .codex/
 .local-docs/
@@ -28,3 +29,6 @@ apps/desktop/bin/
 /platforms/desktop/bin/
 /tools/genre-ontology/bin/
 /assets/
+
+# Local nested worktrees
+/.worktrees/

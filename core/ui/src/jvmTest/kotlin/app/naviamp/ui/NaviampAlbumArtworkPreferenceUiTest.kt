@@ -50,13 +50,14 @@ class NaviampAlbumArtworkPreferenceUiTest {
         onNodeWithContentDescription("Album artwork preference").assertDoesNotExist()
         onNodeWithContentDescription("Album Settings").performClick()
         onNodeWithText("Album artwork preference").assertIsDisplayed()
+        onNodeWithText("Inherited values follow your album playback defaults", substring = true).assertExists()
         onNodeWithText("Use global preference").assertDoesNotExist()
         onNodeWithText("Track cover").performClick()
         onNodeWithText("Save").performClick()
         assertEquals(listOf(AlbumArtworkPreference.Track), saved)
 
         onNodeWithContentDescription("Album Settings").performClick()
-        onNodeWithText("Use global settings").performClick()
+        onNodeWithText("Use album defaults").performClick()
         assertEquals(listOf(AlbumArtworkPreference.Track, AlbumArtworkPreference.Inherit), saved)
     }
 }

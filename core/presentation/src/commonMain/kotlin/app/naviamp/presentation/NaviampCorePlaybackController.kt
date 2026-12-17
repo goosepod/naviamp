@@ -1,6 +1,8 @@
 package app.naviamp.presentation
+import app.naviamp.ui.NaviampDiagnosticValue
 import app.naviamp.domain.provider.isDiscoveryPreview
 import app.naviamp.domain.radio.radioDiagnostics
+import app.naviamp.domain.radio.whileOffline
 
 import app.naviamp.app.NaviampLivePlaybackController
 import app.naviamp.app.NaviampPlaybackCommandController
@@ -14,11 +16,15 @@ import app.naviamp.app.NaviampPlaybackRepeatCommandController
 import app.naviamp.app.NaviampPlaybackSeekRequest
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackTransitionMode
-import app.naviamp.domain.playback.resolveAgainst
 import app.naviamp.domain.playback.PlaybackQueueFinishedCommand
 import app.naviamp.domain.playback.PlaybackSource
 import app.naviamp.domain.playback.SleepTimerRequest
+import app.naviamp.domain.playback.SleepTimerState
+import app.naviamp.domain.playback.sleepTimerEndsAfterCurrentTrack
+import app.naviamp.domain.playback.sleepTimerFadeProgress
 import app.naviamp.domain.playback.sleepTimerSelection
+import app.naviamp.domain.playback.withPlaybackActive
+import app.naviamp.domain.playback.withoutFade
 import app.naviamp.domain.playback.PlaybackQueueSelectionUpdate
 import app.naviamp.domain.playback.PlaybackState
 import app.naviamp.domain.playback.PlaybackProgress
@@ -44,6 +50,7 @@ import app.naviamp.ui.NowPlayingQueueActionRequest
 import app.naviamp.ui.NowPlayingSleepTimerAction
 import app.naviamp.ui.NowPlayingSleepTimerActionRequest
 import app.naviamp.ui.NaviampVisualizer
+import app.naviamp.ui.NaviampStatusMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -63,6 +70,8 @@ class NaviampCorePlaybackController(
     private val sessions: NaviampPlaybackSessionController,
     private val presenter: NaviampCoreNowPlayingPresenter,
     private val nowEpochMillis: () -> Long,
+    private val onTrackPlayed: (String, app.naviamp.domain.Track, Long) -> Unit = { _, _, _ -> },
+    private val queueUndo: NaviampCoreQueueUndoController? = null,
 ) : NaviampCoreCommandController {
     private var display = NaviampCoreNowPlayingDisplayState()
     private val commands = NaviampPlaybackCommandController(effects, playback)
@@ -82,6 +91,7 @@ class NaviampCorePlaybackController(
     private val listenReporting = app.naviamp.app.NaviampListenReporting()
     private var listenReportJob: Job? = null
     private var reportingSessionId = 0L
+    private var lastHistoryTrack: Pair<String, app.naviamp.domain.TrackId>? = null
     private var reportingTrackId: app.naviamp.domain.TrackId? = null
     private var sidecarTrackId: app.naviamp.domain.TrackId? = null
     private var sidecarLoadJob: Job? = null
@@ -95,6 +105,20 @@ class NaviampCorePlaybackController(
     private var persistedSeekGeneration = 0L
     private var sourceTransitionTargetId: String? = null
     private var connectHandoffAwaitingStart = false
+    private val sleepTimerClock = NaviampCoreSleepTimerClock(
+        scope = scope,
+        nowEpochMillis = nowEpochMillis,
+        applyFadeFactor = effects::setOutputFadeFactor,
+        onDeadline = ::sleepTimerDeadlineReached,
+    )
+    private var sleepTimerFadeAwaitingResume = false
+    private var sleepTimerFadeSawPause = false
+    private var stopAfterCurrentApplied = false
+
+    init {
+        queue.endAfterCurrentTrack = ::sleepTimerHoldsAtTrackEnd
+        queue.onEndedAfterCurrentTrack = ::sleepTimerReachedTrackBoundary
+    }
 
     private val visualizerFrameOwners = mutableSetOf<Any>()
 
@@ -286,6 +310,7 @@ class NaviampCorePlaybackController(
                     startIndex = group.startIndex,
                     endIndexExclusive = group.endIndexExclusive,
                     profile = group.playbackProfile,
+                    shuffled = group.shuffled,
                 )
             },
         )
@@ -312,7 +337,8 @@ class NaviampCorePlaybackController(
                 ),
                 playbackState = if (command.playing) PlaybackState.Playing else PlaybackState.Paused,
                 repeatMode = repeatMode,
-                shuffledUpNextSnapshot = handedOffQueue.upNext().takeIf { command.shuffled },
+                // The controller's original order is not sent, so turning shuffle off keeps this order.
+                shuffledUpNextSnapshot = handedOffQueue.upcomingShuffleSnapshot().takeIf { command.shuffled },
             ),
         )
         effects.restoreQueue(handedOffQueue, positionSeconds)
@@ -357,7 +383,7 @@ class NaviampCorePlaybackController(
     fun diagnostics(): List<Pair<String, String>> =
         effects.diagnostics() + sessions.performanceDiagnostics() + listenReporting.diagnostics()
 
-    fun playbackProfileDiagnostics(): List<Pair<String, String>> {
+    fun playbackProfileDiagnostics(): app.naviamp.ui.NaviampDiagnosticsSectionUi {
         val liveQueue = playback.state.value.queue
         val global = stateStore.state.value.shell.playback.settings
         return playbackProfileDiagnosticRows(liveQueue, global)
@@ -366,8 +392,10 @@ class NaviampCorePlaybackController(
     fun attachNativePlayback() {
         updateVisualizerSampling()
         playback.observe { live ->
+            sleepTimerPlaybackChanged(live.playbackState)
             if (live.currentTrack?.id != observedPlaybackTrackId) {
                 observedPlaybackTrackId = live.currentTrack?.id
+                lastHistoryTrack = null
                 // Invalidate synchronously when leaving a track, even if the next track never
                 // reaches Playing or its queued sidecar load is cancelled before starting.
                 sidecarLoadJob?.cancel()
@@ -380,6 +408,12 @@ class NaviampCorePlaybackController(
         }
         effects.attach(object : NaviampCorePlaybackObserver {
             override fun onStateChanged(state: PlaybackState) {
+                stateStore.update { current -> current.copy(
+                    readyPlaybackSelectionGeneration = if (state == PlaybackState.Playing)
+                        current.playbackSelectionGeneration else -1L,
+                    failedPlaybackSelectionGeneration = if (state is PlaybackState.Error)
+                        current.playbackSelectionGeneration else -1L,
+                ) }
                 if (state == PlaybackState.Playing) connectHandoffAwaitingStart = false
                 val repeatedFinished = state == PlaybackState.Finished &&
                     playback.state.value.playbackState == PlaybackState.Finished
@@ -393,7 +427,7 @@ class NaviampCorePlaybackController(
                 if (state == PlaybackState.Playing) loadCurrentTrackSidecars()
                 if (state == PlaybackState.Finished && !repeatedFinished) {
                     val finished = queue.finishCurrentTrack()
-                    when (finished.command) {
+                    if (!finished.endedBySleepTimer) when (finished.command) {
                         PlaybackQueueFinishedCommand.ReplayCurrent -> effects.replayCurrent(0.0)
                         PlaybackQueueFinishedCommand.PlayNext -> {
                             playback.updateCurrentTrack(finished.queue.current)
@@ -406,6 +440,7 @@ class NaviampCorePlaybackController(
                     }
                 }
                 presenter.publish(display)
+                trackNotDownloadedStateChanged(state)
             }
 
             override fun onProgressChanged(progress: PlaybackProgress) {
@@ -455,6 +490,7 @@ class NaviampCorePlaybackController(
         persistedQueue = PlaybackQueue()
         persistedStationId = null
         display = NaviampCoreNowPlayingDisplayState()
+        replaceSleepTimer(null)
         presenter.publish(display)
     }
 
@@ -477,11 +513,14 @@ class NaviampCorePlaybackController(
         persistedQueue = PlaybackQueue()
         persistedStationId = null
         display = NaviampCoreNowPlayingDisplayState()
+        replaceSleepTimer(null)
         presenter.publish(display)
     }
 
-    suspend fun restoreSession(sourceId: String): Boolean {
-        when (val restored = sessions.restorePlan(sourceId)) {
+    suspend fun restoreSession(sourceId: String, allowAutoPlay: Boolean = true): Boolean {
+        val restored = sessions.restorePlan(sourceId)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        when (restored) {
             PlaybackSessionRestorePlan.None -> {
                 if (sourceTransitionTargetId == sourceId) sourceTransitionTargetId = null
                 presenter.publish(display)
@@ -505,10 +544,9 @@ class NaviampCorePlaybackController(
                 // lyrics, and tag loading can be expensive for long tracks, so resume that work
                 // in the controller's cancellable background sidecar job.
                 loadCurrentTrackSidecars()
-                if (stateStore.state.value.shell.general.interfaceSettings.startPlayingOnLaunch) {
+                if (allowAutoPlay && stateStore.state.value.shell.general.interfaceSettings.startPlayingOnLaunch) {
                     effects.startOrRestore()
                 }
-                publishStatus(restored.status)
             }
             is PlaybackSessionRestorePlan.InternetRadio -> {
                 val track = restored.currentTrack ?: internetRadioTrack(restored.station)
@@ -526,10 +564,9 @@ class NaviampCorePlaybackController(
                 effects.restoreInternetRadio(restored.station)
                 persistedQueue = restoredQueue
                 persistedStationId = restored.station.id
-                if (stateStore.state.value.shell.general.interfaceSettings.startPlayingOnLaunch) {
+                if (allowAutoPlay && stateStore.state.value.shell.general.interfaceSettings.startPlayingOnLaunch) {
                     effects.startOrRestore()
                 }
-                publishStatus(restored.status)
             }
         }
         if (sourceTransitionTargetId == sourceId) sourceTransitionTargetId = null
@@ -590,6 +627,8 @@ class NaviampCorePlaybackController(
         val expectedSettings = stateStore.state.value.shell.playback.settings
         if (!expectedSettings.sonicAutoplayEnabled) return
         if (expectedProvider == null) return
+        // Continuation tracks come from the server; offline, the queue just ends.
+        if (stateStore.state.value.shell.connectionSettings.connection.offline) return
 
         sonicAutoplayJob?.cancel()
         sonicAutoplayJob = scope.launch {
@@ -610,10 +649,13 @@ class NaviampCorePlaybackController(
                     providerSource.isCurrent(expectedProvider)
             if (!requestIsCurrent) return@launch
 
-            stateStore.update { state -> state.copy(
-                shell = state.shell.copy(playback = state.shell.playback.copy(radioDiagnostics = diagnostics)),
-                overlays = state.overlays.copy(radioNotice = diagnostics),
-            ) }
+            stateStore.update { state ->
+                val notice = diagnostics?.whileOffline(state.shell.connectionSettings.connection.offline)
+                state.copy(
+                    shell = state.shell.copy(playback = state.shell.playback.copy(radioDiagnostics = notice)),
+                    overlays = state.overlays.copy(radioNotice = notice),
+                )
+            }
             val update = queue.appendSonicContinuationTracks(tracks)
             if (!update.tracksChanged) return@launch
             effects.applyQueue(update.queue, clearPreparedNext = true)
@@ -661,6 +703,13 @@ class NaviampCorePlaybackController(
             reportingSessionId += 1
         }
         val now = nowEpochMillis()
+        val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
+        val historyTrack = sourceId?.let { it to track.id }
+        if (state == PlaybackState.Playing && historyTrack != null && historyTrack != lastHistoryTrack &&
+            !track.isInternetRadioTrack() && !track.id.isDiscoveryPreview()) {
+            lastHistoryTrack = historyTrack
+            onTrackPlayed(historyTrack.first, track, now)
+        }
         val presenceReport = reporting.stateReport(
             NaviampPlaybackStateReportRequest(
                 sessionId = reportingSessionId,
@@ -695,7 +744,7 @@ class NaviampCorePlaybackController(
             NowPlayingPlaybackAction.TogglePlayPause -> commands.playPause()
             NowPlayingPlaybackAction.Resume,
             NowPlayingPlaybackAction.PlayCurrent,
-            -> if (!commands.play()) publishStatus("Nothing is available to play.")
+            -> if (!commands.play()) publishStatus(NaviampStatusMessage.NoTracksAvailable)
             NowPlayingPlaybackAction.Seek -> request.seekSeconds?.let { seconds ->
                 commands.seek(
                     NaviampPlaybackSeekRequest(
@@ -705,26 +754,31 @@ class NaviampCorePlaybackController(
                         playbackSource = effects.playbackSource,
                         issuedAtMillis = nowEpochMillis(),
                     ),
-                ) ?: publishStatus("This stream cannot be seeked.")
-            } ?: publishStatus("Seek position is missing.")
+                ) ?: publishStatus(NaviampStatusMessage.StreamNotSeekable)
+            }
             NowPlayingPlaybackAction.Previous ->
                 navigate(queue.previousCommand(playbackSettings.previousButtonBehavior))
-                    .publishIfUnavailable("No previous track is available.")
+                    .publishIfUnavailable(NaviampStatusMessage.NoPreviousTrack)
             NowPlayingPlaybackAction.Next ->
-                navigate(queue.nextCommand()).publishIfUnavailable("No next track is available.")
+                navigate(queue.nextCommand()).publishIfUnavailable(NaviampStatusMessage.NoNextTrack)
             NowPlayingPlaybackAction.ToggleShuffle -> {
                 val update = queue.toggleUpcomingShuffle()
                 if (update.changed) effects.applyQueue(update.queue, clearPreparedNext = true)
-                else publishStatus("There are not enough upcoming tracks to shuffle.")
+                else publishStatus(NaviampStatusMessage.ShuffleNeedsMoreTracks)
             }
             NowPlayingPlaybackAction.CycleRepeatMode -> repeat.cycle()
             NowPlayingPlaybackAction.ChangeVolume -> {
                 val requested = request.volumePercent
-                if (requested == null) {
-                    publishStatus("Volume value is missing.")
-                } else {
+                if (requested != null) {
                     val softwareVolumeEnabled = effects.capabilities.supportsSoftwareVolume &&
                         stateStore.state.value.shell.capabilities.softwareVolumeControl
+                    display.sleepTimer
+                        ?.takeIf { sleepTimerFadeProgress(it, nowEpochMillis()) > 0f }
+                        ?.let { replaceSleepTimer(it.withoutFade(nowEpochMillis())) }
+                    if (sleepTimerFadeAwaitingResume) {
+                        sleepTimerFadeAwaitingResume = false
+                        sleepTimerClock.restore()
+                    }
                     val command = commands.changeVolume(requested, softwareVolumeEnabled)
                     val updated = playbackSettings.copy(volumePercent = command.volumePercent)
                     settings.apply(updated, redownload = false)
@@ -738,39 +792,49 @@ class NaviampCorePlaybackController(
         when (request.action) {
             NowPlayingQueueAction.SaveQueueAsPlaylist -> saveQueue(request.playlistName)
             NowPlayingQueueAction.MoveToNext -> request.queueIndex?.let(mutations::moveToNext)
-                ?: publishStatus("Queue position is missing.")
             NowPlayingQueueAction.MoveQueueItem -> {
                 if (request.expectedQueue != null && request.expectedQueue != playback.state.value.queue) return
                 val fromIndex = request.queueIndex
                 val toIndex = request.destinationQueueIndex
-                if (fromIndex == null || toIndex == null) publishStatus("Queue positions are missing.")
-                else mutations.moveUpcoming(fromIndex, toIndex)
+                if (fromIndex != null && toIndex != null) mutations.moveUpcoming(fromIndex, toIndex)
             }
-            NowPlayingQueueAction.RemoveFromQueue -> request.queueIndex?.let(mutations::removeAt)
-                ?: publishStatus("Queue position is missing.")
+            NowPlayingQueueAction.RemoveFromQueue -> request.queueIndex?.let(::removeFromQueue)
             NowPlayingQueueAction.EmptyQueue -> {
+                val capture = queueUndo?.capture()
                 val update = queue.retainCurrentOnly()
                 if (update.changed) {
+                    queueUndo?.record(capture, app.naviamp.ui.NaviampQueueUndoKind.ClearedQueue, update.queue)
                     effects.applyQueue(update.queue, update.clearPreparedNext)
                 }
             }
         }
     }
 
+    private fun removeFromQueue(index: Int) {
+        val current = playback.state.value.queue
+        val capture = queueUndo?.capture()?.takeIf { index != current.currentIndex }
+        val update = mutations.removeAt(index)
+        if (update.changed) {
+            queueUndo?.record(capture, app.naviamp.ui.NaviampQueueUndoKind.RemovedTrack, update.queue,
+                current.tracks.getOrNull(index)?.title)
+        }
+    }
+
     private suspend fun saveQueue(requestedName: String?) {
         val provider = providerSource.current()
-        if (provider == null) {
-            publishPlaylistStatus("Connect to Navidrome to save the queue.")
+        // Saving the queue creates a playlist on the server: while offline, say so instead of calling it.
+        if (provider == null || stateStore.connectionOffline()) {
+            publishPlaylistStatus(NaviampStatusMessage.ConnectionRequired)
             return
         }
         val name = requestedName?.trim().orEmpty()
         val tracks = playback.state.value.queue.tracks.filterNot { it.id.isDiscoveryPreview() }
         when {
-            name.isEmpty() -> publishPlaylistStatus("Playlist name cannot be blank.")
-            tracks.isEmpty() -> publishPlaylistStatus("The queue is empty.")
+            name.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.PlaylistNameBlank)
+            tracks.isEmpty() -> publishPlaylistStatus(NaviampStatusMessage.QueueEmpty)
             else -> runCatching { provider.createPlaylist(name, tracks.map { it.id }) }
-                .onSuccess { publishPlaylistStatus("Saved $name.") }
-                .onFailure { publishPlaylistStatus(it.message ?: "Could not save queue.") }
+                .onSuccess { publishPlaylistStatus(NaviampStatusMessage.QueueSaved(name)) }
+                .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
         }
     }
 
@@ -778,17 +842,13 @@ class NaviampCorePlaybackController(
         when (request.action) {
             NowPlayingSleepTimerAction.Select -> {
                 val selectionRequest = request.request
-                if (selectionRequest == null) {
-                    publishStatus("Sleep timer selection is missing.")
-                    return
-                }
+                if (selectionRequest == null) return
                 display = display.withSleepTimer(selectionRequest)
-                publishStatus(display.sleepTimer?.let { app.naviamp.domain.playback.sleepTimerDisplayLabel(it, display.sleepTimerNowEpochMillis) }
-                    ?: "Sleep timer")
+                replaceSleepTimer(display.sleepTimer)
             }
             NowPlayingSleepTimerAction.Cancel -> {
-                display = display.copy(sleepTimer = null, sleepTimerNowEpochMillis = nowEpochMillis())
-                publishStatus("Sleep timer canceled.")
+                display = display.copy(sleepTimerNowEpochMillis = nowEpochMillis())
+                replaceSleepTimer(null)
             }
         }
     }
@@ -796,9 +856,70 @@ class NaviampCorePlaybackController(
     fun expireSleepTimer() {
         commands.stop()
         playback.updatePlaybackState(PlaybackState.Stopped)
-        display = display.copy(sleepTimer = null, sleepTimerNowEpochMillis = nowEpochMillis())
-        publishStatus("Sleep timer stopped playback.")
+        display = display.copy(sleepTimerNowEpochMillis = nowEpochMillis())
+        replaceSleepTimer(null)
+        publishStatus(NaviampStatusMessage.SleepTimerStoppedPlayback)
         presenter.publish(display)
+    }
+
+    private fun sleepTimerDeadlineReached(timer: SleepTimerState) {
+        if (display.sleepTimer != timer) return
+        if (!timer.pauseAtEnd) {
+            expireSleepTimer()
+            return
+        }
+        // A track that is still loading cannot pause, and must not start audibly after the timer.
+        if (!commands.pause()) {
+            commands.stop()
+            playback.updatePlaybackState(PlaybackState.Stopped)
+        }
+        // The clock has already silenced the output; keep it silent until the listener resumes.
+        display = display.copy(sleepTimer = null, sleepTimerNowEpochMillis = nowEpochMillis())
+        sleepTimerFadeAwaitingResume = true
+        sleepTimerFadeSawPause = false
+        publishStatus(NaviampStatusMessage.SleepTimerStoppedPlayback)
+        presenter.publish(display)
+    }
+
+    private fun replaceSleepTimer(timer: SleepTimerState?) {
+        display = display.copy(sleepTimer = timer)
+        sleepTimerFadeAwaitingResume = false
+        sleepTimerClock.schedule(timer)
+        refreshSleepTimerBoundary()
+    }
+
+    private fun sleepTimerHoldsAtTrackEnd(): Boolean = playback.state.value.let { live ->
+        sleepTimerEndsAfterCurrentTrack(display.sleepTimer, live.queue, live.repeatMode)
+    }
+
+    private fun refreshSleepTimerBoundary() {
+        val stop = sleepTimerHoldsAtTrackEnd()
+        if (stop == stopAfterCurrentApplied) return
+        stopAfterCurrentApplied = stop
+        effects.setStopAfterCurrent(stop)
+    }
+
+    /** The finished track stays current, so Play starts it again rather than the next item. */
+    private fun sleepTimerReachedTrackBoundary() {
+        display = display.copy(sleepTimerNowEpochMillis = nowEpochMillis())
+        replaceSleepTimer(null)
+        publishStatus(NaviampStatusMessage.SleepTimerStoppedPlayback)
+        presenter.publish(display)
+    }
+
+    private fun sleepTimerPlaybackChanged(state: PlaybackState) {
+        refreshSleepTimerBoundary()
+        val playing = state == PlaybackState.Playing
+        if (sleepTimerFadeAwaitingResume) {
+            if (!playing) sleepTimerFadeSawPause = true
+            else if (sleepTimerFadeSawPause) {
+                sleepTimerFadeAwaitingResume = false
+                sleepTimerClock.restore()
+            }
+        }
+        val timer = display.sleepTimer?.takeIf { it.fadeMillis > 0L } ?: return
+        val updated = timer.withPlaybackActive(playing, nowEpochMillis())
+        if (updated != timer) replaceSleepTimer(updated)
     }
 
     fun tickSleepTimer(nowMillis: Long) {
@@ -817,11 +938,12 @@ class NaviampCorePlaybackController(
             playbackQueue = live.queue,
             playbackProgress = live.progress,
             playbackState = live.playbackState,
+            fadeMinutes = stateStore.state.value.shell.playback.settings.sleepTimerFadeMinutes,
         )
         return copy(sleepTimer = selection.timer, sleepTimerNowEpochMillis = selection.nowEpochMillis)
     }
 
-    private fun PlaybackQueueNavigationCommand.publishIfUnavailable(message: String) {
+    private fun PlaybackQueueNavigationCommand.publishIfUnavailable(message: NaviampStatusMessage) {
         if (this == PlaybackQueueNavigationCommand.None) publishStatus(message)
     }
 
@@ -837,6 +959,11 @@ class NaviampCorePlaybackController(
             PlaybackQueueNavigationCommand.RestartCurrent,
             PlaybackQueueNavigationCommand.None,
             -> null
+        }
+        when (command) {
+            PlaybackQueueNavigationCommand.Previous -> skippingBackward = true
+            PlaybackQueueNavigationCommand.Next, is PlaybackQueueNavigationCommand.JumpTo -> skippingBackward = false
+            PlaybackQueueNavigationCommand.RestartCurrent, PlaybackQueueNavigationCommand.None -> Unit
         }
         selection?.applyToLivePlayback()
         if (command != PlaybackQueueNavigationCommand.None) {
@@ -855,47 +982,121 @@ class NaviampCorePlaybackController(
         playback.updateCurrentTrack(queue.current)
     }
 
-    private fun publishPlaylistStatus(message: String) {
-        display = display.copy(playlistActionStatus = message)
+    /** [dialogText] keeps the playlist dialog's existing in-place line; the notice is the translated outcome. */
+    private fun publishPlaylistStatus(message: NaviampStatusMessage, providerMessage: String? = null) {
+        display = display.copy(playlistActionStatus = app.naviamp.ui.providerMessageOr(providerMessage) { message })
         publishStatus(message)
     }
 
-    private fun publishStatus(message: String) {
-        stateStore.update { state -> state.copy(overlays = state.overlays.copy(status = message)) }
+    private fun publishStatus(message: NaviampStatusMessage) = stateStore.publishStatus(message)
+
+    /** Tracks passed over in a row because they had no saved file; reset once something plays. */
+    private var tracksNotDownloadedSkipped = 0
+
+    /** The last move was Previous, so a track without a saved file is passed over toward the start. */
+    private var skippingBackward = false
+
+    /** The skip notice was shown for the current run of skips, which may turn around once. */
+    private var skipNoticeShown = false
+
+    /**
+     * Offline Mode and downloaded-only queues play saved files only. A track without one moves on to
+     * the next track instead of stopping, with one notice per run of skips, until the whole queue has
+     * been tried or there is no next track. After Previous it moves on in that direction instead; when
+     * no earlier track is left it turns around once and goes forward.
+     */
+    private fun trackNotDownloadedStateChanged(state: PlaybackState) {
+        if (state == PlaybackState.Playing) {
+            tracksNotDownloadedSkipped = 0
+            skippingBackward = false
+            skipNoticeShown = false
+        }
+        if (state !is PlaybackState.Error || state.message != app.naviamp.domain.playback.PlaybackTrackNotDownloaded) return
+        var command = if (skippingBackward) {
+            queue.previousCommand(app.naviamp.domain.settings.PreviousButtonBehavior.AlwaysPrevious)
+        } else {
+            queue.nextCommand()
+        }
+        if (skippingBackward && command == PlaybackQueueNavigationCommand.None) {
+            // Nothing earlier is downloaded: turn around and look forward from here instead.
+            skippingBackward = false
+            tracksNotDownloadedSkipped = 0
+            command = queue.nextCommand()
+        }
+        tracksNotDownloadedSkipped += 1
+        if (command == PlaybackQueueNavigationCommand.None ||
+            tracksNotDownloadedSkipped >= playback.state.value.queue.tracks.size
+        ) {
+            tracksNotDownloadedSkipped = 0
+            skippingBackward = false
+            skipNoticeShown = false
+            publishStatus(NaviampStatusMessage.NoDownloadedTracksLeft)
+            return
+        }
+        if (!skipNoticeShown) publishStatus(NaviampStatusMessage.SkippedTracksNotDownloaded)
+        skipNoticeShown = true
+        navigate(command)
     }
 }
 
 internal fun playbackProfileDiagnosticRows(
     queue: PlaybackQueue,
     global: PlaybackSettings,
-): List<Pair<String, String>> {
+): app.naviamp.ui.NaviampDiagnosticsSectionUi {
     val group = queue.groupAt()
-    val resolvedTrack = group?.profile?.resolveAgainst(global) ?: global
+    val trackProfile = app.naviamp.domain.playback.resolvePlaybackProfile(group, global)
+    val resolvedTrack = trackProfile.settings
+    val replayGainSource = when {
+        group == null -> NaviampDiagnosticValue.GlobalPlayerSettings
+        else -> when (trackProfile.replayGainSource) {
+            app.naviamp.domain.playback.PlaybackProfileLayer.Group -> NaviampDiagnosticValue.CustomGroupProfile
+            app.naviamp.domain.playback.PlaybackProfileLayer.AlbumDefaults -> NaviampDiagnosticValue.AlbumPlaybackDefault
+            app.naviamp.domain.playback.PlaybackProfileLayer.Global -> NaviampDiagnosticValue.GroupInheritsGlobal
+        }
+    }
     val nextIndex = queue.nextIndex(repeatTrack = false)
     val transitionGroup = nextIndex?.let { queue.groupForTransition(toIndex = it) }
-    val resolvedTransition = transitionGroup?.profile?.resolveAgainst(global) ?: global
+    val transition = app.naviamp.domain.playback.resolvePlaybackProfile(transitionGroup, global)
+    val resolvedTransition = transition.settings
     val transitionSource = when {
-        nextIndex == null -> "No next track"
-        transitionGroup != null && !transitionGroup.profile.isInherited -> "Custom group profile"
-        transitionGroup != null -> "Group inherits global"
-        group != null -> "Global at group boundary"
-        else -> "Global player settings"
+        nextIndex == null -> NaviampDiagnosticValue.NoNextTrack
+        transitionGroup != null -> when (transition.transitionSource) {
+            app.naviamp.domain.playback.PlaybackProfileLayer.Group -> NaviampDiagnosticValue.CustomGroupProfile
+            app.naviamp.domain.playback.PlaybackProfileLayer.AlbumDefaults -> NaviampDiagnosticValue.AlbumPlaybackDefault
+            app.naviamp.domain.playback.PlaybackProfileLayer.Global -> NaviampDiagnosticValue.GroupInheritsGlobal
+        }
+        group != null -> NaviampDiagnosticValue.GlobalAtGroupBoundary
+        else -> NaviampDiagnosticValue.GlobalPlayerSettings
     }
-    return listOf(
-        "Custom profile active" to (group?.profile?.isInherited == false).toString(),
-        "Queue group" to (group?.label?.ifBlank { group.target.type.name } ?: "None"),
-        "Profile target" to group?.let { "${it.target.type.name}: ${it.target.id}" }.orEmpty().ifBlank { "None" },
-        "Transition override" to (group?.profile?.transitionMode?.name ?: "None"),
-        "ReplayGain override" to (group?.profile?.replayGainMode?.name ?: "None"),
-        "Resolved ReplayGain" to resolvedTrack.replayGainMode.displayName,
-        "Next transition source" to transitionSource,
-        "Next transition" to when {
-            nextIndex == null -> "None"
-            resolvedTransition.crossfadeDurationSeconds > 0 -> "Crossfade ${resolvedTransition.crossfadeDurationSeconds}s"
-            resolvedTransition.gaplessEnabled -> PlaybackTransitionMode.Gapless.name
-            else -> "Track break"
-        },
-    )
+    return app.naviamp.ui.naviampDiagnosticsSection("Playback profile") {
+        row("Custom profile active", group?.profile?.isInherited == false)
+        val groupLabel = group?.label?.ifBlank { group.target.type.name }
+        if (groupLabel == null) row("Queue group", NaviampDiagnosticValue.None) else row("Queue group", groupLabel)
+        val target = group?.let { "${it.target.type.name}: ${it.target.id}" }
+        if (target.isNullOrBlank()) row("Profile target", NaviampDiagnosticValue.None) else row("Profile target", target)
+        group?.profile?.transitionMode?.name?.let { row("Transition override", it) }
+            ?: row("Transition override", NaviampDiagnosticValue.None)
+        group?.profile?.replayGainMode?.name?.let { row("ReplayGain override", it) }
+            ?: row("ReplayGain override", NaviampDiagnosticValue.None)
+        row("Resolved ReplayGain", resolvedTrack.replayGainMode.displayName)
+        row("ReplayGain source", replayGainSource)
+        row("Shuffled group", group?.shuffled == true)
+        row("Next transition source", transitionSource)
+        when {
+            nextIndex == null -> row("Next transition", NaviampDiagnosticValue.None)
+            resolvedTransition.crossfadeDurationSeconds > 0 -> row(
+                "Next transition",
+                app.naviamp.ui.naviampDiagnosticCrossfade(resolvedTransition.crossfadeDurationSeconds),
+                "Crossfade ${resolvedTransition.crossfadeDurationSeconds}s",
+            )
+            resolvedTransition.gaplessEnabled -> row(
+                "Next transition",
+                app.naviamp.ui.naviampDiagnosticGapless(),
+                PlaybackTransitionMode.Gapless.name,
+            )
+            else -> row("Next transition", NaviampDiagnosticValue.TrackBreak)
+        }
+    }
 }
 
 private const val PlaybackSessionSaveIntervalMillis = 5_000L

@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <jawt.h>
 #include <jawt_md.h>
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrender.h>
@@ -12,11 +13,14 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #include "naviamp_x11_geometry_timing.hpp"
 
@@ -512,10 +516,348 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_present(
     } catch (const std::exception& error) { report(env, error); }
 }
 
-// Override-redirect raster windows have no WM input frame. Keep them immediately above
-// their owner's real X11 frame, rather than above unrelated applications or owned dialogs.
+namespace {
+bool readLongs(Display* display, Window window, Atom property, Atom type, std::vector<unsigned long>& values) {
+    Atom actualType = None;
+    int format = 0;
+    unsigned long count = 0, remaining = 0;
+    unsigned char* data = nullptr;
+    const bool found = XGetWindowProperty(display, window, property, 0, 65536, False, type,
+        &actualType, &format, &count, &remaining, &data) == Success && actualType == type && format == 32;
+    values.clear();
+    if (found && data) {
+        const auto* longs = reinterpret_cast<const unsigned long*>(data);
+        values.assign(longs, longs + count);
+    }
+    if (data) XFree(data);
+    return found;
+}
+
+// The window manager's client is the nearest ancestor-or-self carrying WM_STATE.
+Window managedClient(Display* display, Window window) {
+    const Atom wmState = XInternAtom(display, "WM_STATE", False);
+    std::vector<unsigned long> state;
+    for (Window current = window; current;) {
+        if (readLongs(display, current, wmState, wmState, state)) return current;
+        Window root = 0, parent = 0;
+        Window* children = nullptr;
+        unsigned int count = 0;
+        const Status found = XQueryTree(display, current, &root, &parent, &children, &count);
+        if (children) XFree(children);
+        if (!found || !parent || parent == root) return 0;
+        current = parent;
+    }
+    return 0;
+}
+
+// Returns the window group, or 0 when the hints name none.
+Window windowGroup(Display* display, Window window) {
+    XWMHints* hints = XGetWMHints(display, window);
+    const Window group = hints && (hints->flags & WindowGroupHint) ? hints->window_group : 0;
+    if (hints) XFree(hints);
+    return group;
+}
+
+void setWindowGroup(Display* display, Window window, Window group) {
+    XWMHints* hints = XGetWMHints(display, window);
+    XWMHints fresh{};
+    XWMHints* target = hints ? hints : &fresh;
+    target->flags |= WindowGroupHint;
+    target->window_group = group;
+    XSetWMHints(display, window, target);
+    if (hints) XFree(hints);
+}
+
+void setAtoms(Display* display, Window window, const char* property, std::initializer_list<const char*> names) {
+    std::vector<unsigned long> values;
+    for (const char* name : names) values.push_back(XInternAtom(display, name, False));
+    XChangeProperty(display, window, XInternAtom(display, property, False), XA_ATOM, 32, PropModeReplace,
+        reinterpret_cast<const unsigned char*>(values.data()), static_cast<int>(values.size()));
+}
+
+void setTransientFor(Display* display, Window window, Window parent) {
+    std::vector<unsigned long> values;
+    if (readLongs(display, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, values) && values.size() == 1 && values[0] == parent) {
+        return;
+    }
+    const unsigned long value = parent;
+    XChangeProperty(display, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, PropModeReplace,
+        reinterpret_cast<const unsigned char*>(&value), 1);
+}
+
+// The top-level client AWT creates for a window: the highest ancestor-or-self carrying WM_CLASS.
+// It is found before the window manager has mapped it; window manager frames carry no WM_CLASS.
+Window toplevelClient(Display* display, Window window) {
+    Window client = 0;
+    for (Window current = window; current;) {
+        XClassHint hint{};
+        if (XGetClassHint(display, current, &hint)) {
+            client = current;
+            if (hint.res_name) XFree(hint.res_name);
+            if (hint.res_class) XFree(hint.res_class);
+        }
+        Window root = 0, parent = 0;
+        Window* children = nullptr;
+        unsigned int count = 0;
+        const Status found = XQueryTree(display, current, &root, &parent, &children, &count);
+        if (children) XFree(children);
+        if (!found || !parent || parent == root) break;
+        current = parent;
+    }
+    return client;
+}
+
+// libxcb has a stable C ABI and is loaded at runtime, like the Shape extension. Its connection
+// reports protocol errors as events, so a window destroyed under the watcher cannot reach AWT's
+// process-wide Xlib error handler from a thread the JVM does not know.
+struct XcbApi {
+    using Connect = void* (*)(const char*, int*);
+    using HasError = int (*)(void*);
+    using ChangeAttributes = unsigned int (*)(void*, uint32_t, uint32_t, const uint32_t*);
+    using ChangeProperty = unsigned int (*)(void*, uint8_t, uint32_t, uint32_t, uint32_t, uint8_t, uint32_t, const void*);
+    using GetProperty = unsigned int (*)(void*, uint8_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+    using GetPropertyReply = void* (*)(void*, unsigned int, void**);
+    using PropertyValue = void* (*)(const void*);
+    using PropertyLength = int (*)(const void*);
+    using Flush = int (*)(void*);
+    using WaitForEvent = void* (*)(void*);
+
+    void* library = nullptr;
+    Connect connect = nullptr;
+    HasError hasError = nullptr;
+    ChangeAttributes changeAttributes = nullptr;
+    ChangeProperty changeProperty = nullptr;
+    GetProperty getProperty = nullptr;
+    GetPropertyReply getPropertyReply = nullptr;
+    PropertyValue propertyValue = nullptr;
+    PropertyLength propertyLength = nullptr;
+    Flush flush = nullptr;
+    WaitForEvent waitForEvent = nullptr;
+
+    XcbApi() {
+        library = dlopen("libxcb.so.1", RTLD_LAZY | RTLD_LOCAL);
+        if (!library) return;
+        connect = reinterpret_cast<Connect>(dlsym(library, "xcb_connect"));
+        hasError = reinterpret_cast<HasError>(dlsym(library, "xcb_connection_has_error"));
+        changeAttributes = reinterpret_cast<ChangeAttributes>(dlsym(library, "xcb_change_window_attributes"));
+        changeProperty = reinterpret_cast<ChangeProperty>(dlsym(library, "xcb_change_property"));
+        getProperty = reinterpret_cast<GetProperty>(dlsym(library, "xcb_get_property"));
+        getPropertyReply = reinterpret_cast<GetPropertyReply>(dlsym(library, "xcb_get_property_reply"));
+        propertyValue = reinterpret_cast<PropertyValue>(dlsym(library, "xcb_get_property_value"));
+        propertyLength = reinterpret_cast<PropertyLength>(dlsym(library, "xcb_get_property_value_length"));
+        flush = reinterpret_cast<Flush>(dlsym(library, "xcb_flush"));
+        waitForEvent = reinterpret_cast<WaitForEvent>(dlsym(library, "xcb_wait_for_event"));
+    }
+
+    bool available() const {
+        return connect && hasError && changeAttributes && changeProperty && getProperty &&
+            getPropertyReply && propertyValue && propertyLength && flush && waitForEvent;
+    }
+};
+
+// AWT names a window's Java owner as its WM_TRANSIENT_FOR again at every ICCCM state change
+// (XWindowPeer.stateChanged), including the first map, which it requests asynchronously. A
+// write made once after show can therefore be lost. The keeper watches each overlay client on
+// its own connection and names the hub again whenever WM_TRANSIENT_FOR or WM_STATE changes.
+class TransientKeeper {
+public:
+    static TransientKeeper& instance() {
+        static auto* keeper = new TransientKeeper(); // Lives until exit; its thread never joins.
+        return *keeper;
+    }
+
+    // Returns false when the keeper cannot run; the caller then writes the property itself.
+    bool keep(Display* display, Window window, Window parent) {
+        if (!start(display)) return false;
+        {
+            std::lock_guard lock(mutex);
+            auto& kept = parents[static_cast<uint32_t>(window)];
+            if (kept == static_cast<uint32_t>(parent)) return true; // Already watched.
+            kept = static_cast<uint32_t>(parent);
+        }
+        const uint32_t mask = EventMaskStructureNotify | EventMaskPropertyChange;
+        xcb.changeAttributes(connection, static_cast<uint32_t>(window), WindowAttributeEventMask, &mask);
+        assertParent(static_cast<uint32_t>(window), static_cast<uint32_t>(parent));
+        xcb.flush(connection);
+        return true;
+    }
+
+private:
+    static constexpr uint32_t WindowAttributeEventMask = 1u << 11;
+    static constexpr uint32_t EventMaskStructureNotify = 1u << 17;
+    static constexpr uint32_t EventMaskPropertyChange = 1u << 22;
+    static constexpr uint8_t DestroyNotifyEvent = 17;
+    static constexpr uint8_t PropertyNotifyEvent = 28;
+
+    XcbApi xcb;
+    std::mutex startMutex;
+    bool started = false;
+    void* connection = nullptr;
+    uint32_t stateAtom = 0;
+    std::mutex mutex;
+    std::unordered_map<uint32_t, uint32_t> parents;
+
+    bool start(Display* display) {
+        std::lock_guard lock(startMutex);
+        if (started) return connection != nullptr;
+        started = true;
+        if (!xcb.available()) return false;
+        stateAtom = static_cast<uint32_t>(XInternAtom(display, "WM_STATE", False));
+        int screen = 0;
+        void* next = xcb.connect(DisplayString(display), &screen);
+        if (!next || xcb.hasError(next)) return false;
+        connection = next;
+        std::thread([this] { run(); }).detach();
+        return true;
+    }
+
+    void assertParent(uint32_t window, uint32_t parent) {
+        const unsigned int cookie = xcb.getProperty(connection, 0, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, 0, 1);
+        void* error = nullptr;
+        void* reply = xcb.getPropertyReply(connection, cookie, &error);
+        if (error) std::free(error);
+        if (!reply) return; // The window is gone.
+        uint32_t current = 0;
+        if (xcb.propertyLength(reply) >= 4) std::memcpy(&current, xcb.propertyValue(reply), sizeof(current));
+        std::free(reply);
+        if (current == parent) return;
+        xcb.changeProperty(connection, 0, window, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, 1, &parent);
+    }
+
+    // keep() reads a reply on this connection from another thread, which can move an overlay's
+    // notification into libxcb's queue while the socket stays idle. xcb_wait_for_event waits on that
+    // queue, not the socket, so a queued rewrite is never left unanswered.
+    void run() {
+        while (auto* event = static_cast<uint8_t*>(xcb.waitForEvent(connection))) {
+            const uint8_t type = event[0] & 0x7f;
+            uint32_t window = 0;
+            if (type == PropertyNotifyEvent || type == DestroyNotifyEvent) {
+                std::memcpy(&window, event + (type == PropertyNotifyEvent ? 4 : 8), sizeof(window));
+            }
+            uint32_t parent = 0;
+            if (type == DestroyNotifyEvent) {
+                std::lock_guard lock(mutex);
+                parents.erase(window);
+            } else if (type == PropertyNotifyEvent) {
+                uint32_t atom = 0;
+                std::memcpy(&atom, event + 8, sizeof(atom));
+                if (atom == XA_WM_TRANSIENT_FOR || atom == stateAtom) {
+                    std::lock_guard lock(mutex);
+                    const auto found = parents.find(window);
+                    if (found != parents.end()) parent = found->second;
+                }
+            }
+            std::free(event);
+            if (parent) {
+                assertParent(window, parent);
+                xcb.flush(connection);
+            }
+        }
+    }
+};
+
+// Plasma's task manager activates a task's transient instead of the task itself, and the
+// window manager will not activate an input-less overlay, so an overlay that is a transient
+// of the owner blocks taskbar activation. A transient for the owner's window group names no
+// parent (NETWM 7.3), but the window manager attaches each group transient to the group's
+// earlier group transients rather than to the owner, a chain that it does not repair when
+// one of them goes. So one transparent, input-less hub per owner is the only group transient:
+// a utility window, which the window manager keeps above its group, unlike a non-modal
+// dialog. The overlays are ordinary transients of the hub, which carries them with the owner
+// across desktops, minimizing and stacking.
+struct GroupHub {
+    Display* display = nullptr;
+    Window owner = 0;
+    Window hub = 0;
+    Window leader = 0;
+    Colormap colormap = 0;
+};
+GroupHub groupHub;
+
+Window ensureHub(X11RasterRegion& region, Window owner) {
+    Display* display = region.display;
+    const Window root = DefaultRootWindow(display);
+    if (groupHub.display == display && groupHub.owner != owner) {
+        if (groupHub.hub) XDestroyWindow(display, groupHub.hub);
+        if (groupHub.leader) XDestroyWindow(display, groupHub.leader);
+        if (groupHub.colormap) XFreeColormap(display, groupHub.colormap);
+        groupHub = GroupHub{};
+    }
+    if (groupHub.display != display) groupHub = GroupHub{display, owner};
+    // The window manager reads WM_HINTS when it handles each change notification, so a value
+    // that is changed and then restored can reach it as no change at all. The owner joins a
+    // group led by a new, never-mapped window whenever its hints lost it, and the hub follows,
+    // so the hub always joins after the owner: group transients attach to earlier members.
+    if (!groupHub.leader || windowGroup(display, owner) != groupHub.leader) {
+        XSetWindowAttributes attributes{};
+        attributes.override_redirect = True;
+        const Window leader = XCreateWindow(display, root, -1, -1, 1, 1, 0, 0, InputOnly, CopyFromParent,
+            CWOverrideRedirect, &attributes);
+        if (!leader) return 0;
+        setWindowGroup(display, owner, leader);
+        if (groupHub.hub) setWindowGroup(display, groupHub.hub, leader);
+        if (groupHub.leader) XDestroyWindow(display, groupHub.leader);
+        groupHub.leader = leader;
+    }
+    if (!groupHub.hub) {
+        groupHub.colormap = XCreateColormap(display, root, region.visual, AllocNone);
+        XSetWindowAttributes attributes{};
+        attributes.colormap = groupHub.colormap;
+        attributes.background_pixel = 0;
+        attributes.border_pixel = 0;
+        const Window hub = XCreateWindow(display, root, 0, 0, 1, 1, 0, region.depth, InputOutput, region.visual,
+            CWColormap | CWBackPixel | CWBorderPixel, &attributes);
+        if (!hub) return 0;
+        XStoreName(display, hub, "naviamp-raster-hub");
+        XClassHint* ownerClass = XAllocClassHint();
+        if (ownerClass && XGetClassHint(display, owner, ownerClass)) {
+            XSetClassHint(display, hub, ownerClass);
+            if (ownerClass->res_name) XFree(ownerClass->res_name);
+            if (ownerClass->res_class) XFree(ownerClass->res_class);
+        }
+        if (ownerClass) XFree(ownerClass);
+        XWMHints hints{};
+        hints.flags = InputHint | StateHint | WindowGroupHint;
+        hints.input = False;
+        hints.initial_state = NormalState;
+        hints.window_group = groupHub.leader;
+        XSetWMHints(display, hub, &hints);
+        setAtoms(display, hub, "_NET_WM_WINDOW_TYPE", {"_NET_WM_WINDOW_TYPE_UTILITY"});
+        setAtoms(display, hub, "_NET_WM_STATE", {"_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER"});
+        // Motif hints: decorations are given (flags bit 1) and are none.
+        const unsigned long motif[5] = {2, 0, 0, 0, 0};
+        const Atom motifAtom = XInternAtom(display, "_MOTIF_WM_HINTS", False);
+        XChangeProperty(display, hub, motifAtom, motifAtom, 32, PropModeReplace,
+            reinterpret_cast<const unsigned char*>(motif), 5);
+        setTransientFor(display, hub, root);
+        region.clearInput(hub);
+        XMapWindow(display, hub);
+        groupHub.hub = hub;
+    }
+    return groupHub.hub;
+}
+
+void restackGrouped(X11RasterRegion& region, Window ownerDrawable) {
+    // The overlay may not be mapped yet: AWT requests the map asynchronously.
+    const Window overlay = toplevelClient(region.display, region.parent);
+    const Window owner = managedClient(region.display, ownerDrawable);
+    if (!overlay || !owner || overlay == owner) return;
+    const Window hub = ensureHub(region, owner);
+    if (!hub) return;
+    if (!TransientKeeper::instance().keep(region.display, overlay, hub)) setTransientFor(region.display, overlay, hub);
+}
+
+// Attachment modes Core selects; they match LinuxRasterAttachment.ordinal.
+constexpr jint AttachOverrideRedirect = 0;
+constexpr jint AttachGroupHub = 2;
+}
+
+// Keep raster windows immediately above their owner, rather than above unrelated applications
+// or owned dialogs. Override-redirect windows have no WM frame and are restacked directly. The
+// window manager stacks a managed overlay with its transient parent and ignores direct restacking:
+// AWT names the owner, or, when Core asks for a group hub, restackGrouped names the hub.
 extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
-    JNIEnv* env, jobject, jlong handle, jobject ownerComponent) {
+    JNIEnv* env, jobject, jlong handle, jobject ownerComponent, jint attachment) {
     try {
         auto* region = reinterpret_cast<X11RasterRegion*>(handle);
         if (!region) return;
@@ -523,6 +865,14 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_restack(
         if (!owner.display || !owner.drawable || owner.display != region->display) return;
         std::lock_guard lock(region->mutex);
         XLockDisplay(region->display);
+        if (attachment != AttachOverrideRedirect) {
+            if (attachment == AttachGroupHub) {
+                restackGrouped(*region, owner.drawable);
+                XFlush(region->display);
+            }
+            XUnlockDisplay(region->display);
+            return;
+        }
         Window sibling = owner.drawable;
         Window root = 0, parent = 0;
         for (;;) {

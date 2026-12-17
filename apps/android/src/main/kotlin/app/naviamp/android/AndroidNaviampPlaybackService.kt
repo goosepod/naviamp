@@ -24,6 +24,7 @@ import app.naviamp.presentation.NaviampExternalPlaybackSnapshot
 import app.naviamp.presentation.NaviampExternalPlaybackPublicationPlanner
 import app.naviamp.presentation.NaviampPlaybackServicePresentationCoordinator
 import app.naviamp.presentation.NaviampExternalPlaybackState
+import app.naviamp.presentation.NaviampExternalTransportAction
 import app.naviamp.presentation.NaviampExternalQueueId
 import app.naviamp.presentation.NaviampExternalPlaylistsId
 import app.naviamp.presentation.NaviampExternalRadioId
@@ -31,6 +32,10 @@ import app.naviamp.presentation.NaviampExternalRecentAlbumsId
 import app.naviamp.presentation.NaviampExternalRecentTracksId
 import app.naviamp.presentation.automotiveQueue
 import app.naviamp.ui.NaviampRepeatMode
+import app.naviamp.ui.NaviampExternalPlaybackAction
+import app.naviamp.ui.NaviampExternalPlaybackLabels
+import app.naviamp.ui.NaviampExternalTransportLabel
+import app.naviamp.ui.naviampExternalPlaybackLabelUpdates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +51,7 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
     private var bridge: NaviampCoreExternalPlaybackBridge? = null
     private var snapshot = NaviampExternalPlaybackSnapshot()
     private var snapshotJob: Job? = null
+    private var labels: NaviampExternalPlaybackLabels? = null
     private val publicationPlanner = NaviampExternalPlaybackPublicationPlanner()
     private val presentation = NaviampPlaybackServicePresentationCoordinator(
         establish = { startForeground(NotificationId, notification(it)) },
@@ -56,12 +62,22 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
     override fun onCreate() {
         super.onCreate()
         AndroidNaviampApplicationRuntime.get(this)
-        createNotificationChannel()
+        ensureNotificationChannel()
         session = MediaSessionCompat(this, MediaSessionTag).apply {
             setCallback(mediaSessionCallback())
         }
         sessionToken = session.sessionToken
         attachBridge()
+        scope.launch {
+            naviampExternalPlaybackLabelUpdates().collect { next ->
+                labels = next
+                describeNotificationChannel(next)
+                notifyChildrenChanged(NaviampExternalMediaRootId)
+                publishSessionContent(snapshot)
+                publishPlaybackState(snapshot)
+                presentation.publish(snapshot, notificationChanged = true)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -103,7 +119,8 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         parentId: String,
         result: Result<MutableList<MediaBrowserCompat.MediaItem>>,
     ) {
-        result.sendResult(children(parentId))
+        result.detach()
+        scope.launch { result.sendResult(children(parentId)) }
     }
 
     override fun onLoadChildren(
@@ -111,7 +128,8 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         result: Result<MutableList<MediaBrowserCompat.MediaItem>>,
         options: Bundle,
     ) {
-        result.sendResult(children(parentId).paginated(options))
+        result.detach()
+        scope.launch { result.sendResult(children(parentId).paginated(options)) }
     }
 
     override fun onSearch(
@@ -186,10 +204,14 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         session.setQueue(value.automotiveQueue().mapIndexed { index, item ->
             MediaSessionCompat.QueueItem(item.description(), item.queueIndex?.toLong() ?: index.toLong())
         })
-        session.setQueueTitle("Queue")
+        session.setQueueTitle(labels?.queueTitle)
     }
 
     private fun publishPlaybackState(value: NaviampExternalPlaybackSnapshot) {
+        session.setExtras(Bundle().apply {
+            putBoolean(MediaConstants.SESSION_EXTRAS_KEY_SLOT_RESERVATION_SKIP_TO_PREV, value.reserveTransportSlots)
+            putBoolean(MediaConstants.SESSION_EXTRAS_KEY_SLOT_RESERVATION_SKIP_TO_NEXT, value.reserveTransportSlots)
+        })
         session.setPlaybackState(playbackState(value))
         session.setShuffleMode(
             if (value.shuffleActive) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE,
@@ -206,34 +228,13 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
 
     private fun playbackState(value: NaviampExternalPlaybackSnapshot): PlaybackStateCompat =
         PlaybackStateCompat.Builder()
-            .setActions(
-                PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
-                    PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or
-                    PlaybackStateCompat.ACTION_REWIND or PlaybackStateCompat.ACTION_FAST_FORWARD or
-                    PlaybackStateCompat.ACTION_SEEK_TO or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-                    PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM or
-                    PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH or
-                    PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE or PlaybackStateCompat.ACTION_SET_REPEAT_MODE,
-            )
-            .addCustomAction(
-                CustomActionFavorite,
-                if (value.favorite) "Unfavorite" else "Favorite",
-                if (value.favorite) R.drawable.ic_favorite_filled_24 else R.drawable.ic_favorite_24,
-            )
-            .addCustomAction(
-                CustomActionShuffle,
-                if (value.shuffleActive) "Shuffle on" else "Shuffle off",
-                R.drawable.ic_shuffle_24,
-            )
-            .addCustomAction(
-                CustomActionRepeat,
-                when (value.repeatMode) {
-                    NaviampRepeatMode.Off -> "Repeat off"
-                    NaviampRepeatMode.Queue -> "Repeat queue"
-                    NaviampRepeatMode.Track -> "Repeat track"
-                },
-                R.drawable.ic_repeat_24,
-            )
+            .setActions(value.androidPlaybackActions())
+            .apply {
+                value.customActions.forEach { action ->
+                    val label = labels?.actions?.get(action) ?: return@forEach
+                    addCustomAction(action.androidCustomActionId(), label, action.androidCustomActionIcon())
+                }
+            }
             .setState(
                 when (value.state) {
                     NaviampExternalPlaybackState.Idle -> PlaybackStateCompat.STATE_STOPPED
@@ -272,6 +273,7 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         }
         override fun onCustomAction(action: String, extras: Bundle?) {
             when (action) {
+                CustomActionRadio -> bridge?.startRadio()
                 CustomActionFavorite -> bridge?.toggleFavorite()
                 CustomActionShuffle -> bridge?.toggleShuffle()
                 CustomActionRepeat -> bridge?.cycleRepeatMode()
@@ -285,7 +287,7 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         }
     }
 
-    private fun children(parentId: String): MutableList<MediaBrowserCompat.MediaItem> =
+    private suspend fun children(parentId: String): MutableList<MediaBrowserCompat.MediaItem> =
         bridge?.browseChildren(parentId).orEmpty().map { item ->
             if (item.playable) playableItem(item) else browsableItem(item.mediaId, item.title, item.subtitle)
         }.toMutableList()
@@ -301,25 +303,27 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
     private fun notification(value: NaviampExternalPlaybackSnapshot): Notification {
         val current = value.current
         val playPause = if (value.state == NaviampExternalPlaybackState.Playing) {
-            notificationAction(ActionPlayPause, android.R.drawable.ic_media_pause, "Pause")
+            notificationAction(ActionPlayPause, android.R.drawable.ic_media_pause, transportLabel(NaviampExternalTransportLabel.Pause))
         } else {
-            notificationAction(ActionPlayPause, android.R.drawable.ic_media_play, "Play")
+            notificationAction(ActionPlayPause, android.R.drawable.ic_media_play, transportLabel(NaviampExternalTransportLabel.Play))
         }
         return Notification.Builder(this, NotificationChannelId)
             .setContentTitle(current?.title ?: "Naviamp")
-            .setContentText(current?.subtitle ?: "Playback")
+            .setContentText(current?.subtitle ?: labels?.playback.orEmpty())
             .setSubText(current?.description?.takeIf(String::isNotBlank))
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(contentIntent())
             .setDeleteIntent(servicePendingIntent(ActionStop, 5))
-            .addAction(notificationAction(ActionPrevious, android.R.drawable.ic_media_previous, "Previous"))
+            .addAction(notificationAction(ActionPrevious, android.R.drawable.ic_media_previous, transportLabel(NaviampExternalTransportLabel.Previous)))
             .addAction(playPause)
-            .addAction(notificationAction(ActionNext, android.R.drawable.ic_media_next, "Next"))
+            .addAction(notificationAction(ActionNext, android.R.drawable.ic_media_next, transportLabel(NaviampExternalTransportLabel.Next)))
             .addAction(
                 notificationAction(
                     ActionFavorite,
                     if (value.favorite) R.drawable.ic_favorite_filled_24 else R.drawable.ic_favorite_24,
-                    if (value.favorite) "Unfavorite" else "Favorite",
+                    labels?.actions?.get(
+                        if (value.favorite) NaviampExternalPlaybackAction.Unfavorite else NaviampExternalPlaybackAction.Favorite,
+                    ).orEmpty(),
                 ),
             )
             .setStyle(
@@ -333,6 +337,8 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .build()
     }
+
+    private fun transportLabel(label: NaviampExternalTransportLabel): String = labels?.transport?.get(label).orEmpty()
 
     private fun notificationAction(action: String, icon: Int, title: String): Notification.Action =
         Notification.Action.Builder(
@@ -365,14 +371,24 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         presentation.release()
     }
 
-    private fun createNotificationChannel() {
+    // A foreground notification needs its channel before the shared labels load. On a first install
+    // the app name holds its place; describeNotificationChannel renames it in the selected language.
+    private fun ensureNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(NotificationChannelId) == null) {
+            createNotificationChannel(applicationInfo.loadLabel(packageManager), null)
+        }
+    }
+
+    // Re-creating a channel with the same ID updates its name and description in system settings.
+    private fun describeNotificationChannel(labels: NaviampExternalPlaybackLabels) {
+        if (labels.playback.isNotBlank()) createNotificationChannel(labels.playback, labels.notificationChannelDescription)
+    }
+
+    private fun createNotificationChannel(name: CharSequence, description: String?) {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(
-                NotificationChannelId,
-                "Playback",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = "Playback controls"
+            NotificationChannel(NotificationChannelId, name, NotificationManager.IMPORTANCE_LOW).apply {
+                this.description = description
                 setShowBadge(false)
             },
         )
@@ -420,9 +436,10 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         private const val NotificationChannelId = "naviamp-playback-v2"
         private const val NotificationId = 2001
         private const val MediaSessionTag = "NaviampCorePlayback"
-        private const val CustomActionFavorite = "app.naviamp.action.FAVORITE"
-        private const val CustomActionShuffle = "app.naviamp.action.SHUFFLE"
-        private const val CustomActionRepeat = "app.naviamp.action.REPEAT"
+        internal const val CustomActionRadio = "app.naviamp.action.START_RADIO"
+        internal const val CustomActionFavorite = "app.naviamp.action.FAVORITE"
+        internal const val CustomActionShuffle = "app.naviamp.action.SHUFFLE"
+        internal const val CustomActionRepeat = "app.naviamp.action.REPEAT"
 
         fun refreshIntent(context: Context): Intent = context.naviampPlaybackServiceIntent(ActionRefresh)
         fun foregroundStartIntent(context: Context): Intent =
@@ -430,4 +447,37 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         fun releaseForegroundIntent(context: Context): Intent =
             context.naviampPlaybackServiceIntent(ActionReleaseForeground)
     }
+}
+
+/** Only Android's MediaSession ABI constants belong here; availability/priority are in Core. */
+internal fun NaviampExternalPlaybackSnapshot.androidPlaybackActions(): Long = transportActions.fold(0L) { flags, action ->
+    flags or when (action) {
+        NaviampExternalTransportAction.PlayFromMediaId -> PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
+        NaviampExternalTransportAction.PlayFromSearch -> PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
+        NaviampExternalTransportAction.PlayPause -> PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE
+        NaviampExternalTransportAction.Stop -> PlaybackStateCompat.ACTION_STOP
+        NaviampExternalTransportAction.Seek -> PlaybackStateCompat.ACTION_SEEK_TO or PlaybackStateCompat.ACTION_REWIND or PlaybackStateCompat.ACTION_FAST_FORWARD
+        NaviampExternalTransportAction.Previous -> PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+        NaviampExternalTransportAction.Next -> PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+        NaviampExternalTransportAction.SelectQueueItem -> PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM
+        NaviampExternalTransportAction.Shuffle -> PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE
+        NaviampExternalTransportAction.Repeat -> PlaybackStateCompat.ACTION_SET_REPEAT_MODE
+    }
+}
+
+internal fun NaviampExternalPlaybackAction.androidCustomActionId(): String = when (this) {
+    NaviampExternalPlaybackAction.StartRadio -> AndroidNaviampPlaybackService.CustomActionRadio
+    NaviampExternalPlaybackAction.Favorite, NaviampExternalPlaybackAction.Unfavorite -> AndroidNaviampPlaybackService.CustomActionFavorite
+    NaviampExternalPlaybackAction.ShuffleOn, NaviampExternalPlaybackAction.ShuffleOff -> AndroidNaviampPlaybackService.CustomActionShuffle
+    NaviampExternalPlaybackAction.RepeatOff, NaviampExternalPlaybackAction.RepeatQueue, NaviampExternalPlaybackAction.RepeatTrack -> AndroidNaviampPlaybackService.CustomActionRepeat
+}
+
+internal fun NaviampExternalPlaybackAction.androidCustomActionIcon(): Int = when (this) {
+    NaviampExternalPlaybackAction.StartRadio -> R.drawable.ic_radio_24
+    NaviampExternalPlaybackAction.Favorite -> R.drawable.ic_favorite_24
+    NaviampExternalPlaybackAction.Unfavorite -> R.drawable.ic_favorite_filled_24
+    NaviampExternalPlaybackAction.ShuffleOn, NaviampExternalPlaybackAction.ShuffleOff -> R.drawable.ic_shuffle_24
+    NaviampExternalPlaybackAction.RepeatOff -> R.drawable.ic_repeat_off_24
+    NaviampExternalPlaybackAction.RepeatQueue -> R.drawable.ic_repeat_24
+    NaviampExternalPlaybackAction.RepeatTrack -> R.drawable.ic_repeat_one_24
 }

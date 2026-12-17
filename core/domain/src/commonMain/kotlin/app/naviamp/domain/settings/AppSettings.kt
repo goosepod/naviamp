@@ -12,6 +12,7 @@ import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.EqualizerSettings
+import app.naviamp.domain.playback.MaxAudioPrefetchDepth
 import app.naviamp.domain.playback.PlaybackEngine
 import app.naviamp.domain.playback.ReplayGainPlaybackEngine
 import app.naviamp.domain.playback.ReplayGainMode
@@ -25,6 +26,8 @@ import app.naviamp.domain.provider.providerDescriptor
 import app.naviamp.domain.source.ConnectionHeaderDefinition
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.source.normalizedMusicFolderIds
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -63,6 +66,7 @@ data class ConnectionFormState(
     val selectedMusicFolderIds: List<String> = emptyList(),
     val apiKey: String = "",
     val authenticationMode: String = app.naviamp.domain.source.SubsonicAuthToken,
+    val aurralCompanion: app.naviamp.domain.source.AurralCompanion? = null,
 )
 
 fun ConnectionFormState.selectProvider(providerId: String): ConnectionFormState {
@@ -160,14 +164,9 @@ enum class ApplicationUpdateChannel {
     Beta,
 }
 
-@Serializable
-enum class InterfaceFontSize(val scale: Float) {
-    Small(0.9f),
-    Standard(1f),
-    Large(1.15f),
-}
-
-@Serializable
+@OptIn(ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = InterfaceSettingsSerializer::class)
 data class InterfaceSettings(
     val favoriteArtistSort: FavoriteArtistSort = FavoriteArtistSort.Name,
     val language: InterfaceLanguage = InterfaceLanguage.System,
@@ -196,10 +195,14 @@ data class InterfaceSettings(
     val groupAlbumsByReleaseType: Boolean = true,
     val generalFontSize: InterfaceFontSize = InterfaceFontSize.Standard,
     val nowPlayingFontSize: InterfaceFontSize = InterfaceFontSize.Standard,
+    val fontFamily: InterfaceFontFamily = InterfaceFontFamily.NunitoSans,
+    /** An installed font family name; it syncs with the other font settings and falls back where missing. */
+    val installedFontFamily: String? = null,
     val homeSectionPresentations: Map<String, HomeSectionPresentationSettings> = emptyMap(),
     val homeSectionOrder: List<String> = emptyList(),
     val globalKeyboardShortcuts: GlobalKeyboardShortcutSettings = GlobalKeyboardShortcutSettings(),
     val nowPlaying: NowPlayingDisplaySettings = NowPlayingDisplaySettings(),
+    val artistPage: ArtistPageDisplaySettings = ArtistPageDisplaySettings(),
     val albumArtworkOverrides: List<AlbumArtworkOverride> = emptyList(),
     val trackSwipes: TrackSwipeSettings = TrackSwipeSettings(),
 ) {
@@ -210,6 +213,7 @@ data class InterfaceSettings(
         albumBlurRadiusDp = albumBlurRadiusDp.coerceIn(MinAlbumBlurRadiusDp, MaxAlbumBlurRadiusDp),
         singleColorHex = normalizedSingleColorHex(singleColorHex),
         nowPlaying = nowPlaying.normalized(),
+        artistPage = artistPage.normalized(),
         albumArtworkOverrides = albumArtworkOverrides.mapNotNull(AlbumArtworkOverride::normalized)
             .distinctBy { it.sourceId to it.albumId },
         homeSectionPresentations = homeSectionPresentations
@@ -218,6 +222,9 @@ data class InterfaceSettings(
             .toMap(),
         homeSectionOrder = homeSectionOrder.map(String::trim).filter(String::isNotBlank).distinct(),
         globalKeyboardShortcuts = globalKeyboardShortcuts.normalized(),
+        generalFontSize = generalFontSize.normalized(),
+        nowPlayingFontSize = nowPlayingFontSize.normalized(),
+        installedFontFamily = normalizedInstalledFontFamily(installedFontFamily),
     )
 }
 
@@ -283,7 +290,11 @@ fun InterfaceSettings.withHomeSectionPresentation(
 
 fun InterfaceSettings.resolvedHomeSectionOrder(
     availableSectionIds: List<String> = DefaultHomeSectionOrder,
-): List<String> = (homeSectionOrder + availableSectionIds).distinct()
+): List<String> {
+    val newAurralEntry = if (HomeSectionIds.Aurral in availableSectionIds && HomeSectionIds.Aurral !in homeSectionOrder)
+        listOf(HomeSectionIds.Aurral) else emptyList()
+    return (newAurralEntry + homeSectionOrder + availableSectionIds).distinct()
+}
 
 fun InterfaceSettings.withHomeSectionOrder(order: List<String>): InterfaceSettings =
     copy(homeSectionOrder = order).normalized()
@@ -292,6 +303,7 @@ fun InterfaceSettings.withHomeSectionOrder(order: List<String>): InterfaceSettin
 enum class FavoriteArtistSort { Name, DateFavorited, LastRadioPlayed }
 
 object HomeSectionIds {
+    const val Aurral = "aurral"
     const val FavoriteArtists = "favorite-artists"
     const val MixesForYou = "mixes-for-you"
     const val NavibeatMixes = "navibeat-mixes"
@@ -313,6 +325,7 @@ object HomeSectionIds {
 }
 
 val DefaultHomeSectionOrder = listOf(
+    HomeSectionIds.Aurral,
     HomeSectionIds.FavoriteArtists,
     HomeSectionIds.MixesForYou,
     HomeSectionIds.NavibeatMixes,
@@ -509,6 +522,8 @@ data class PlaybackSettings(
     val previousButtonBehavior: PreviousButtonBehavior = PreviousButtonBehavior.RestartThenPrevious,
     val upNextSelectionBehavior: UpNextSelectionBehavior = UpNextSelectionBehavior.MoveSelectedToCurrent,
     val removePlayedTracksFromQueue: Boolean = false,
+    /** Resume when an output connects shortly after a disconnect paused playback. Off by default. */
+    val resumeOnOutputReconnect: Boolean = false,
     val radioTuning: RadioTuningSettings = RadioTuningSettings(),
     val radioDjs: List<RadioDjPreset> = emptyList(),
     val activeRadioDjId: String? = null,
@@ -522,10 +537,19 @@ data class PlaybackSettings(
     val downloadQuality: StreamQualityPreference = StreamQualityPreference(),
     val downloadedTrackPlayback: DownloadedTrackPlayback = DownloadedTrackPlayback.PreferDownloaded,
     val allowMobileDownloads: Boolean = false,
+    /** Minutes over which a duration sleep timer fades out; 0 stops without fading. */
+    val sleepTimerFadeMinutes: Int = 0,
+    /** Album playback defaults, between global settings and individual album profiles. */
+    val albumDefaults: app.naviamp.domain.playback.PlaybackProfile = app.naviamp.domain.playback.PlaybackProfile(),
 )
 
 fun PlaybackSettings.normalized(): PlaybackSettings =
     copy(
+        albumDefaults = albumDefaults.normalized(),
+        sleepTimerFadeMinutes = app.naviamp.domain.playback.normalizedSleepTimerFadeMinutes(sleepTimerFadeMinutes),
+        replayGainPreampDb = replayGainPreampDb.coerceIn(MinReplayGainPreampDb, MaxReplayGainPreampDb),
+        crossfadeDurationSeconds = crossfadeDurationSeconds.coerceIn(0, 12),
+        volumePercent = volumePercent.coerceIn(0, 100),
         sonicSimilarityPreferenceConfigured = true,
         radioMinimumTracks = app.naviamp.domain.radio.normalizedRadioMinimumTracks(radioMinimumTracks),
         sonicAutoplayMinimumTracks = app.naviamp.domain.radio.normalizedRadioMinimumTracks(sonicAutoplayMinimumTracks),
@@ -682,6 +706,8 @@ fun PlaybackSettings.effectiveForEngine(playbackEngine: PlaybackEngine): Playbac
             0f
         },
         gaplessEnabled = effectiveGapless,
+        stereoDownmixEnabled = stereoDownmixEnabled &&
+            (playbackEngine as? app.naviamp.domain.playback.StereoDownmixPlaybackEngine)?.supportsStereoDownmix == true,
         crossfadeDurationSeconds = if (playbackEngine.supportsCrossfade) {
             if (effectiveGapless) 0 else crossfadeDurationSeconds.coerceIn(0, 12)
         } else {
@@ -753,6 +779,8 @@ class PlaybackSettingsMaintenanceController(
             ?.setSampleRateMatching(effectiveSettings.sampleRateMatching)
         (playbackEngine as? app.naviamp.domain.playback.StereoDownmixPlaybackEngine)
             ?.setStereoDownmixEnabled(effectiveSettings.stereoDownmixEnabled)
+        (playbackEngine as? app.naviamp.domain.playback.OutputReconnectResumePlaybackEngine)
+            ?.setResumeOnOutputReconnect(effectiveSettings.resumeOnOutputReconnect)
         return effectiveSettings
     }
 
@@ -832,11 +860,14 @@ enum class UpNextSelectionBehavior {
     SkipToSelected,
 }
 
-@Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = CacheSettingsSerializer::class)
 data class CacheSettings(
     val audioCachingEnabled: Boolean = true,
     val offlineModeEnabled: Boolean = false,
-    val audioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
+    val unmeteredAudioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
+    val meteredAudioPrefetchDepth: Int = DefaultAudioPrefetchDepth,
     val waveformsEnabled: Boolean = true,
     val waveformBucketCount: Int = DefaultWaveformBucketCount,
     val maxAudioCacheBytes: Long = DefaultAudioCacheBytes,
@@ -846,7 +877,8 @@ data class CacheSettings(
 ) {
     fun normalized(): CacheSettings =
         copy(
-            audioPrefetchDepth = audioPrefetchDepth.coerceIn(0, 25),
+            unmeteredAudioPrefetchDepth = unmeteredAudioPrefetchDepth.coerceIn(0, MaxAudioPrefetchDepth),
+            meteredAudioPrefetchDepth = meteredAudioPrefetchDepth.coerceIn(0, MaxAudioPrefetchDepth),
             waveformBucketCount = waveformBucketCount.coerceIn(MinWaveformBucketCount, MaxWaveformBucketCount),
             maxAudioCacheBytes = maxAudioCacheBytes.coerceIn(DefaultAudioCacheBytes, 20L * 1024L * 1024L * 1024L),
             maxDownloadBytes = maxDownloadBytes.coerceIn(DefaultDownloadStorageBytes, 100L * 1024L * 1024L * 1024L),
@@ -895,10 +927,13 @@ data class RecentRadioStream(
     val coverArtIds: List<String> = emptyList(),
     /** The media source that generated this session. Null identifies legacy seed-only history. */
     val sourceId: String? = null,
-    /** Start time used to preserve repeated runs of the same radio seed as distinct sessions. */
+    /** Most recent successful start/replay, independent of the station identity. */
     val startedAtEpochMillis: Long? = null,
     /** The exact generated queue. Empty for history saved by older Naviamp versions. */
     val sessionTracks: List<SavedTrack> = emptyList(),
+    /** Explicit multi-seed membership; older composite IDs are retained conservatively. */
+    val stationSeedIds: List<String> = emptyList(),
+    val generationOptions: app.naviamp.domain.radio.RecentRadioGenerationOptions? = null,
 )
 
 @Serializable
