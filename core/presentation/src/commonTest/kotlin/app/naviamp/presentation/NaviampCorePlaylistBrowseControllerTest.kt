@@ -419,6 +419,48 @@ class NaviampCorePlaylistBrowseControllerTest {
     }
 
     @Test
+    fun aPlaylistCreatedBeforeVisitingPlaylistsJoinsTheSavedList() = runTest {
+        val store = SavedListStore()
+        val saved = { app.naviamp.domain.cache.SavedPlaylistList(app.naviamp.domain.cache.ProviderResponseCacheService(store) { 0L }) }
+        controller(PlaylistBrowseTestProvider(), savedPlaylists = saved()).second
+            .execute(NaviampCoreCommand.Playlists.Refresh)
+
+        // After a restart, Add to playlists creates a playlist before the list was ever shown.
+        val failing = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun playlists(limit: Int): List<Playlist> = error("timeout")
+        }
+        val (shellStore, restarted) = controller(failing, savedPlaylists = saved())
+        restarted.publishCreated(Playlist("playlist-c", "Playlist C", 1))
+        // The first refresh fails: the saved playlists stay beside the new one.
+        restarted.refreshAfterConnection()
+        assertEquals(listOf("playlist-a", "playlist-b", "playlist-c"), shellStore.state.value.shell.playlists.playlists.map { it.id })
+        assertEquals(listOf("playlist-a", "playlist-c"), shellStore.state.value.shell.playlistChoices.map { it.id })
+        assertFalse(shellStore.state.value.shell.playlists.refreshing)
+
+        val (nextStore, next) = controller(failing, savedPlaylists = saved())
+        next.refreshAfterConnection()
+        assertEquals(listOf("playlist-a", "playlist-b", "playlist-c"), nextStore.state.value.shell.playlists.playlists.map { it.id })
+    }
+
+    @Test
+    fun aSavedListThatCannotBeWrittenDoesNotHoldUpTheServerList() = runTest {
+        val full = object : app.naviamp.domain.cache.ProviderResponseStore by SavedListStore() {
+            override fun upsertResponse(
+                cacheKey: String, providerId: String, resourceType: String, resourceId: String,
+                payload: String, createdAtEpochMillis: Long, lastAccessedEpochMillis: Long,
+            ): Unit = error("database or disk is full")
+        }
+        val saved = app.naviamp.domain.cache.SavedPlaylistList(app.naviamp.domain.cache.ProviderResponseCacheService(full) { 0L })
+        val (store, controller) = controller(PlaylistBrowseTestProvider(), savedPlaylists = saved)
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        assertEquals(listOf("playlist-a", "playlist-b"), store.state.value.shell.playlists.playlists.map { it.id })
+        assertFalse(store.state.value.shell.playlists.refreshing)
+        // Changes made in Naviamp still show when they cannot be saved for the next start.
+        controller.publishCreated(Playlist("playlist-c", "Playlist C", 1))
+        assertEquals(listOf("playlist-a", "playlist-c"), store.state.value.shell.playlistChoices.map { it.id })
+    }
+
+    @Test
     fun savedListIsPerAccountAndFollowsChangesMadeInNaviamp() = runTest {
         val saved = app.naviamp.domain.cache.SavedPlaylistList()
         val (_, first) = controller(PlaylistBrowseTestProvider(), savedPlaylists = saved)

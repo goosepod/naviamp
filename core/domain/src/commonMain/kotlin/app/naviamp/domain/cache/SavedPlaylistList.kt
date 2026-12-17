@@ -19,7 +19,7 @@ class SavedPlaylistList(
     /** The saved list for [provider]'s connection, or null when it never loaded one. */
     fun saved(provider: MediaProvider): List<Playlist>? {
         lists[provider.cacheNamespace]?.let { return it }
-        val payload = cache?.cachedProviderPayload(provider, ResourceType, ResourceId)?.payload ?: return null
+        val payload = savedCopyOrNull { cache?.cachedProviderPayload(provider, ResourceType, ResourceId)?.payload } ?: return null
         val playlists = try {
             json.decodeFromString<List<PlaylistDto>>(payload).map(PlaylistDto::toPlaylist)
         } catch (_: Exception) {
@@ -35,12 +35,27 @@ class SavedPlaylistList(
     fun store(provider: MediaProvider, playlists: List<Playlist>) {
         if (playlists.any(Playlist::kindUnresolved)) return
         lists[provider.cacheNamespace] = playlists
-        cache?.storeProviderPayload(provider, ResourceType, ResourceId,
-            json.encodeToString(playlists.map(PlaylistDto::fromPlaylist)))
+        savedCopyOrNull {
+            cache?.storeProviderPayload(provider, ResourceType, ResourceId,
+                json.encodeToString(playlists.map(PlaylistDto::fromPlaylist)))
+        }
     }
 
     private companion object {
         const val ResourceType = "savedPlaylistList"
         const val ResourceId = "all"
     }
+}
+
+/**
+ * Runs one read or write of a saved copy. The copy only lets the app answer before the server
+ * does, so a storage failure such as a full disk is ignored rather than holding up the server's
+ * answer; cancellation still propagates.
+ */
+internal inline fun <T> savedCopyOrNull(access: () -> T): T? = try {
+    access()
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
 }

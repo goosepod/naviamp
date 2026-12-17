@@ -49,11 +49,13 @@ class PlaylistMembershipIndex(
         val namespace = provider.cacheNamespace
         val removed = list(provider)?.first.orEmpty().map(Playlist::id).toSet() - playlists.map(Playlist::id).toSet()
         lists[namespace] = playlists to truncated
-        cache?.storeProviderPayload(provider, ListResourceType, ListResourceId,
-            json.encodeToString(ListDto(playlists.map(PlaylistDto::fromPlaylist), truncated)))
+        savedCopyOrNull {
+            cache?.storeProviderPayload(provider, ListResourceType, ListResourceId,
+                json.encodeToString(ListDto(playlists.map(PlaylistDto::fromPlaylist), truncated)))
+        }
         removed.forEach { id ->
             contents.getOrPut(namespace) { mutableMapOf() }[id] = null
-            cache?.invalidateProviderResponse(provider, ContentsResourceType, id)
+            savedCopyOrNull { cache?.invalidateProviderResponse(provider, ContentsResourceType, id) }
         }
     }
 
@@ -70,8 +72,10 @@ class PlaylistMembershipIndex(
 
     private fun store(provider: MediaProvider, playlistId: String, saved: Saved) {
         contents.getOrPut(provider.cacheNamespace) { mutableMapOf() }[playlistId] = saved
-        cache?.storeProviderPayload(provider, ContentsResourceType, playlistId,
-            json.encodeToString(ContentsDto(saved.changedIso8601, saved.trackCount, saved.trackIds.toList())))
+        savedCopyOrNull {
+            cache?.storeProviderPayload(provider, ContentsResourceType, playlistId,
+                json.encodeToString(ContentsDto(saved.changedIso8601, saved.trackCount, saved.trackIds.toList())))
+        }
     }
 
     /** Adds a playlist Naviamp created, holding [trackIds], to the saved copy. */
@@ -114,13 +118,13 @@ class PlaylistMembershipIndex(
      */
     fun forget(provider: MediaProvider, playlistId: String) {
         contents.getOrPut(provider.cacheNamespace) { mutableMapOf() }[playlistId] = null
-        cache?.invalidateProviderResponse(provider, ContentsResourceType, playlistId)
+        savedCopyOrNull { cache?.invalidateProviderResponse(provider, ContentsResourceType, playlistId) }
     }
 
     private fun list(provider: MediaProvider): Pair<List<Playlist>, Boolean>? {
         val namespace = provider.cacheNamespace
         lists[namespace]?.let { return it }
-        val dto = cache?.cachedProviderPayload(provider, ListResourceType, ListResourceId)
+        val dto = savedCopyOrNull { cache?.cachedProviderPayload(provider, ListResourceType, ListResourceId) }
             ?.let { decodeOrNull<ListDto>(it.payload) } ?: return null
         return (dto.playlists.map(PlaylistDto::toPlaylist) to dto.truncated).also { lists[namespace] = it }
     }
@@ -128,7 +132,7 @@ class PlaylistMembershipIndex(
     private fun saved(provider: MediaProvider, playlistId: String): Saved? {
         val known = contents.getOrPut(provider.cacheNamespace) { mutableMapOf() }
         if (playlistId in known) return known[playlistId]
-        val dto = cache?.cachedProviderPayload(provider, ContentsResourceType, playlistId)
+        val dto = savedCopyOrNull { cache?.cachedProviderPayload(provider, ContentsResourceType, playlistId) }
             ?.let { decodeOrNull<ContentsDto>(it.payload) }
         return dto?.let { Saved(it.changedIso8601, it.trackCount, it.trackIds.toSet()) }.also { known[playlistId] = it }
     }

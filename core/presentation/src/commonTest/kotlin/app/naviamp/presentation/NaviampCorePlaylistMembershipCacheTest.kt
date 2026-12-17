@@ -212,6 +212,29 @@ class NaviampCorePlaylistMembershipCacheTest {
     }
 
     @Test
+    fun aSavedCopyThatCannotBeWrittenStillShowsAndSavesMemberships() = runTest {
+        val full = object : ProviderResponseStore by MemoryResponseStore() {
+            override fun upsertResponse(
+                cacheKey: String, providerId: String, resourceType: String, resourceId: String,
+                payload: String, createdAtEpochMillis: Long, lastAccessedEpochMillis: Long,
+            ): Unit = error("database or disk is full")
+            override fun deleteResponseByProviderTypeAndId(providerId: String, resourceType: String, resourceId: String): Unit =
+                error("database or disk is full")
+        }
+        val provider = ChangeReportingProvider()
+        val editor = Editor({ provider }, PlaylistMembershipIndex(ProviderResponseCacheService(full) { 0L }))
+        editor.coordinator.open(nowPlayingTrack("fresh"))
+        assertFalse(editor.state!!.loading)
+        assertEquals(listOf("playlist", "playlist-2"), editor.state!!.rows.map { it.playlist.id })
+        assertTrue(editor.state!!.rows.none { it.failed })
+        editor.coordinator.toggle("playlist-2")
+        editor.coordinator.apply()
+        assertTrue(provider.base.playlistContents.getValue("playlist-2").any { it.id == TrackId("fresh") })
+        assertTrue(editor.state!!.rows.none { it.failed })
+        assertTrue(editor.selected("playlist-2"))
+    }
+
+    @Test
     fun aSaveThatTimesOutBeforeWritingKeepsTheLastKnownMembership() = runTest {
         val store = MemoryResponseStore()
         fun index() = PlaylistMembershipIndex(ProviderResponseCacheService(store) { 0L })
