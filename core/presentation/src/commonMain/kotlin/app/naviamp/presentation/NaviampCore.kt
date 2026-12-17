@@ -71,6 +71,7 @@ fun NaviampCoreInitialState.withShellCapabilities(
                 gaplessAvailable = capabilities.gapless,
                 crossfadeAvailable = capabilities.crossfade,
                 stereoDownmixAvailable = capabilities.stereoDownmix,
+                resumeOnOutputReconnectAvailable = capabilities.resumeOnOutputReconnect,
                 equalizerAvailable = capabilities.equalizer,
                 audioOutputDeviceSelectionAvailable = audioOutputDeviceSelectionAvailable,
                 audioOutputDevices = audioOutputDevices,

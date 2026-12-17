@@ -133,6 +133,63 @@ class CoreBassPreviewPlaybackTest {
         assertEquals(0, bass.deviceFrees)
         engine.release()
     }
+
+    @Test fun aReconnectedOutputResumesTheTrackThatOutputLossPausedOnlyWhenEnabled() = runTest {
+        for (enabled in listOf(true, false)) {
+            val bass = PreviewBackend()
+            val focus = PreviewFocus()
+            val engine = FocusedBassPlaybackEngine(bass, PreviewRuntime, focus, PreviewWakeLock())
+            engine.setResumeOnOutputReconnect(enabled)
+            val states = mutableListOf<PlaybackState>()
+            engine.play(backgroundScope, PlaybackRequest("file://owned"), states::add, {})
+            runCurrent()
+            assertEquals(PlaybackState.Playing, states.last())
+            focus.callback!!(PlaybackFocusChange.OutputLost)
+            assertEquals(PlaybackState.Paused, states.last())
+            focus.callback!!(PlaybackFocusChange.OutputConnected)
+            assertEquals(if (enabled) PlaybackState.Playing else PlaybackState.Paused, states.last())
+            assertEquals(if (enabled) 2 else 1, bass.plays)
+            engine.release()
+        }
+    }
+
+    @Test fun focusOrOutputLossWhileATrackIsLoadingNeverStartsItLater() = runTest {
+        for (change in listOf(PlaybackFocusChange.Loss, PlaybackFocusChange.OutputLost)) {
+            val bass = PreviewBackend()
+            val focus = PreviewFocus()
+            val engine = FocusedBassPlaybackEngine(bass, PreviewRuntime, focus, PreviewWakeLock())
+            val states = mutableListOf<PlaybackState>()
+            engine.play(backgroundScope, PlaybackRequest("file://owned"), states::add, {})
+            assertEquals(PlaybackState.Loading, states.last())
+            focus.callback!!(change)
+            runCurrent()
+            testScheduler.advanceTimeBy(1_100)
+            runCurrent()
+            assertEquals(0, bass.plays, "$change must not start the pending track")
+            assertFalse(PlaybackState.Playing in states, "$change must not publish Playing")
+            assertEquals(PlaybackState.Stopped, states.last())
+            engine.release()
+        }
+    }
+
+    @Test fun focusOrOutputLossWhileAPreviewIsOpeningNeverStartsItLater() = runTest {
+        for (change in listOf(PlaybackFocusChange.Loss, PlaybackFocusChange.OutputLost)) {
+            val bass = PreviewBackend()
+            val focus = PreviewFocus()
+            val engine = FocusedBassPlaybackEngine(bass, PreviewRuntime, focus, PreviewWakeLock())
+            val states = mutableListOf<PlaybackState>()
+            engine.playPreview(backgroundScope, PlaybackRequest("https://sample.test/1.mp3"), true, 80, states::add)
+            assertEquals(PlaybackState.Loading, states.last())
+            focus.callback!!(change)
+            runCurrent()
+            testScheduler.advanceTimeBy(1_100)
+            runCurrent()
+            assertEquals(0, bass.plays, "$change must not start the opening preview")
+            assertFalse(PlaybackState.Playing in states, "$change must not publish Playing")
+            assertEquals(PlaybackState.Stopped, states.last())
+            engine.release()
+        }
+    }
 }
 
 private object PreviewRuntime : BassPlaybackEngineRuntime {
@@ -149,6 +206,7 @@ private class PreviewBackend(private val fileFailure: Throwable? = null) : BassA
     val volumes = mutableMapOf<Int, Float>()
     val freed = mutableListOf<Int>()
     var deviceFrees = 0
+    var plays = 0
     val files = mutableListOf<String>()
     val urls = mutableListOf<String>()
     val randomAccess = mutableListOf<PlaybackRandomAccessSource>()
@@ -170,7 +228,7 @@ private class PreviewBackend(private val fileFailure: Throwable? = null) : BassA
     override fun lengthBytes(stream: BassStreamHandle): Long? = null
     override fun readFloatData(stream: BassStreamHandle, buffer: FloatArray) = Result.success(0)
     override fun activeState(stream: BassStreamHandle) = states[stream.value]
-    override fun play(stream: BassStreamHandle): Result<Unit> { states[stream.value] = BassActiveState.Playing; return Result.success(Unit) }
+    override fun play(stream: BassStreamHandle): Result<Unit> { plays++; states[stream.value] = BassActiveState.Playing; return Result.success(Unit) }
     override fun pause(stream: BassStreamHandle): Result<Unit> { states[stream.value] = BassActiveState.Paused; return Result.success(Unit) }
     override fun stop(stream: BassStreamHandle): Result<Unit> { states[stream.value] = BassActiveState.Stopped; return Result.success(Unit) }
     override fun setEndSync(stream: BassStreamHandle, callback: (BassStreamHandle) -> Unit): Result<Int> {

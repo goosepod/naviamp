@@ -619,7 +619,6 @@
     <string name="playlist_download_failed_mobile_data">Impossibile scaricare %1$s. I download con dati mobili sono disattivati.</string>
     <string name="playlist_download_already_saved">Tutti i brani di %1$s sono già scaricati.</string>
     <string name="offline_playlist_track_not_downloaded">Questo brano non è stato scaricato. Riconnettiti per riprodurlo.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">Mostra</string>
     <string name="library_new_items_dismiss">Ignora</string>
     <plurals name="library_new_albums">
@@ -1748,6 +1747,8 @@
     <string name="settings_seconds_short">%1$ds</string>
     <string name="settings_gapless_title">Gapless</string>
     <string name="settings_player_remove_played">Rimuovi i brani riprodotti da Torna a</string>
+    <string name="settings_player_resume_on_reconnect">Riprendi quando l'uscita audio si ricollega</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Se un altoparlante Bluetooth, l'auto o le cuffie si scollegano, la riproduzione continua quando un dispositivo si ricollega entro %1$d minuti.</string>
     <string name="settings_player_previous_click_title">Tocco su Precedente</string>
     <string name="settings_player_up_next_title">Selezione di Prossimi brani</string>
     <string name="settings_player_up_next_subtitle">Cosa succede quando scegli un brano in coda</string>

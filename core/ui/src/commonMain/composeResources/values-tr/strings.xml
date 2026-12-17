@@ -619,7 +619,6 @@
     <string name="playlist_download_failed_mobile_data">%1$s indirilemedi. Mobil veri üzerinden indirme kapalı.</string>
     <string name="playlist_download_already_saved">%1$s içindeki tüm parçalar zaten indirildi.</string>
     <string name="offline_playlist_track_not_downloaded">Bu parça indirilmedi. Çalmak için yeniden bağlanın.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">Göster</string>
     <string name="library_new_items_dismiss">Kapat</string>
     <plurals name="library_new_albums">
@@ -1746,6 +1745,8 @@
     <string name="settings_seconds_short">%1$ds</string>
     <string name="settings_gapless_title">Aralıksız</string>
     <string name="settings_player_remove_played">Çalınan parçaları Geri Dön'den kaldır</string>
+    <string name="settings_player_resume_on_reconnect">Ses çıkışı yeniden bağlandığında devam et</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Bluetooth hoparlör, araç veya kulaklık bağlantısı kesilirse, %1$d dakika içinde yeniden bağlandığında çalmaya devam edilir.</string>
     <string name="settings_player_previous_click_title">Önceki tıklaması</string>
     <string name="settings_player_up_next_title">Sıradaki seçimi</string>
     <string name="settings_player_up_next_subtitle">Sıradaki bir parça seçildiğinde ne olacağı</string>

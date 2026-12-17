@@ -623,7 +623,6 @@
     <string name="playlist_download_failed_mobile_data">تعذّر تنزيل %1$s. التنزيل عبر بيانات الجوال متوقف.</string>
     <string name="playlist_download_already_saved">جميع مقاطع %1$s منزّلة بالفعل.</string>
     <string name="offline_playlist_track_not_downloaded">هذا المقطع غير منزّل. أعد الاتصال لتشغيله.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">عرض</string>
     <string name="library_new_items_dismiss">تجاهل</string>
     <plurals name="library_new_albums">
@@ -1810,6 +1809,8 @@
     <string name="settings_seconds_short">%1$d ث</string>
     <string name="settings_gapless_title">بلا فجوات</string>
     <string name="settings_player_remove_played">إزالة المقاطع المشغَّلة من «الرجوع إلى»</string>
+    <string name="settings_player_resume_on_reconnect">المتابعة عند إعادة اتصال مخرج الصوت</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">إذا انقطع اتصال مكبر صوت بلوتوث أو السيارة أو سماعة الرأس، يستمر التشغيل عند إعادة الاتصال خلال %1$d دقيقة.</string>
     <string name="settings_player_previous_click_title">نقرة السابق</string>
     <string name="settings_player_up_next_title">اختيار التالي</string>
     <string name="settings_player_up_next_subtitle">ما يحدث عند اختيار مقطع في قائمة الانتظار</string>
