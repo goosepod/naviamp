@@ -182,25 +182,24 @@ class NaviampCorePlaylistMembershipCoordinator(
             for ((index, row) in rows.withIndex()) {
                 if (!isCurrent(request, key)) return
                 if (row.ruleBased || row.failed || row.selected == row.originallySelected) continue
+                // Holds the playlist's songs when the first read already shows the requested state,
+                // or null once a write was sent and the result still needs a read to confirm it.
                 val mutation = attempt {
                     val contents = provider.playlistTracks(row.playlist.id)
-                    if (!isCurrent(request, key)) return@attempt
+                    if (!isCurrent(request, key)) return@attempt null
                     val id = TrackId(editor.trackId)
+                    if (contents.any { it.id == id } == row.selected) return@attempt contents
                     // From here the write may land even if its response or the next read is lost, so
                     // the saved songs are unknown until a current read confirms them. A failure
                     // before this point changed nothing and keeps the saved songs.
-                    if (row.selected) {
-                        if (contents.none { it.id == id }) {
-                            savedMemberships.forget(provider, row.playlist.id)
-                            provider.addTracksToPlaylist(row.playlist.id, listOf(id))
-                        }
-                    } else {
-                        savedMemberships.forget(provider, row.playlist.id)
-                        provider.removeTrackFromPlaylist(row.playlist.id, id)
-                    }
+                    savedMemberships.forget(provider, row.playlist.id)
+                    if (row.selected) provider.addTracksToPlaylist(row.playlist.id, listOf(id))
+                    else provider.removeTrackFromPlaylist(row.playlist.id, id)
+                    null
                 }
                 if (!isCurrent(request, key)) return
-                val contents = attempt { provider.playlistTracks(row.playlist.id) }
+                val contents = mutation.getOrNull()?.let { Result.success(it) }
+                    ?: attempt { provider.playlistTracks(row.playlist.id) }
                 if (!isCurrent(request, key)) return
                 contents.onSuccess { tracks -> savedMemberships.storeChanged(provider, row.playlist.id, tracks.map { it.id.value }) }
                 val selected = contents.getOrNull()?.any { it.id.value == editor.trackId }

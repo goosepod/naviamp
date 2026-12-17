@@ -241,6 +241,44 @@ class NaviampCorePlaylistMembershipCacheTest {
     }
 
     @Test
+    fun aSaveFindingTheSongAlreadyAddedKeepsThatConfirmedState() = runTest {
+        val store = MemoryResponseStore()
+        fun index() = PlaylistMembershipIndex(ProviderResponseCacheService(store) { 0L })
+        val provider = ChangeReportingProvider()
+        var reads = 0
+        // The first read in the save succeeds; any later read times out.
+        val secondReadFails = object : MediaProvider by provider {
+            override suspend fun playlistTracks(playlistId: String): List<Track> {
+                if (playlistId == "playlist-2" && ++reads > 1) error("timeout")
+                return provider.playlistTracks(playlistId)
+            }
+            override suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<TrackId>) = error("No duplicate add")
+        }
+        val shared = index()
+        val editor = Editor({ provider }, shared)
+        editor.coordinator.open(nowPlayingTrack("fresh"))
+        editor.coordinator.dismiss()
+        val saving = Editor({ secondReadFails }, shared)
+        saving.coordinator.open(nowPlayingTrack("fresh"))
+        reads = 0
+        saving.coordinator.toggle("playlist-2")
+        // Another client adds the song before the save.
+        provider.base.playlistContents.getValue("playlist-2").add(nowPlayingTrack("fresh"))
+        saving.coordinator.apply()
+        val row = saving.state!!.rows.single { it.playlist.id == "playlist-2" }
+        assertTrue(row.selected)
+        assertFalse(row.failed)
+        assertEquals(1, reads)
+        saving.coordinator.dismiss()
+
+        provider.listFailure = IllegalStateException("timeout")
+        for (reopened in listOf(Editor({ provider }, shared), Editor({ provider }, index()))) { // And after a restart.
+            reopened.coordinator.open(nowPlayingTrack("fresh"))
+            assertTrue(reopened.selected("playlist-2"))
+        }
+    }
+
+    @Test
     fun aPlaylistNeverReadIsUnknownRatherThanUnchecked() = runTest {
         val provider = ChangeReportingProvider()
         provider.failingContents += "playlist-2"
