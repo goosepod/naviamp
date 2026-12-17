@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.naviamp.ui.LocalNaviampWindowGroupActive
+import app.naviamp.desktop.platform.DesktopInstallHost
 import app.naviamp.desktop.platform.DesktopMprisService
 import app.naviamp.desktop.platform.desktopGlobalShortcutRegistrar
 import app.naviamp.desktop.platform.desktopScreenAwakeEffect
@@ -176,6 +177,7 @@ internal fun DesktopNaviampCoreHost(
             windowController = windowController,
             screenAwakeEffect = remember(window) { desktopScreenAwakeEffect() },
             applicationUpdateChecker = environment.applicationUpdateChecker,
+            installHost = remember { DesktopInstallHost() },
             statsForNerdsPresenter = { diagnostics, close ->
                 DesktopStatsForNerdsWindow(diagnostics, close)
             },

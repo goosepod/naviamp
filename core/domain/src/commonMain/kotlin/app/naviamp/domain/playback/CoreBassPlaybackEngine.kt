@@ -173,6 +173,10 @@ open class CoreBassPlaybackEngine(
         bass
     }
     protected val previewActive: Boolean get() = preview.active
+    /** A preview that was requested but has no channel to pause yet. */
+    protected val previewOpening: Boolean get() = preview.opening
+    /** A requested track that has no stream to pause yet and would otherwise start on its own. */
+    protected val startPending: Boolean get() = stream == 0 && job?.isActive == true
 
     override open fun playPreview(scope: CoroutineScope, request: PlaybackRequest, verifyNetworkCertificates: Boolean,
         volumePercent: Int, onStateChanged: (PlaybackState) -> Unit) {

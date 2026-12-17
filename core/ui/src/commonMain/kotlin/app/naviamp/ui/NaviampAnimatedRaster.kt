@@ -14,7 +14,10 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import kotlin.jvm.JvmName
+import kotlin.math.roundToLong
 import kotlin.time.TimeMark
+import kotlinx.coroutines.delay
 
 /**
  * Shared sRGB pixels and motion; hosts only present these declarative layers. Coordinates are pixels
@@ -68,6 +71,12 @@ internal interface NaviampRasterRegion {
     fun whenReady(callback: () -> Unit) {}
     /** Commit prepared native changes; only drawing-dependent regions defer this to a draw pass. */
     fun synchronizeDraw() {}
+    /**
+     * Take the presented pixels off screen, keeping nothing visible of the region. The shared owner
+     * calls this once when the region leaves the visible window (for example scrolled out of its
+     * clipping parent); a later [present] shows it again.
+     */
+    fun hide()
     fun setOpacity(opacity: Float) {}
     fun translationX(layerIndex: Int): Float? = null
     fun close()
@@ -93,6 +102,8 @@ private fun RasterSubmission.isTranslatedTo(next: RasterSubmission): Boolean =
         next.bounds.topLeft - bounds.topLeft == next.clip.topLeft - clip.topLeft
 private class RasterSubmissionState {
     var latest: RasterSubmission? = null
+    /** Nothing is on screen until the first presentation, so there is nothing to hide yet. */
+    var hidden = true
     var fallbackRevealOffsets = emptyList<Long>()
 }
 private class RasterContentState { var layers: List<NaviampRasterLayer> = emptyList() }
@@ -139,8 +150,16 @@ internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifie
             submission.latest = next
             // Moving unchanged pixels (for example a TV pixel shift) must not re-decode them or
             // restart native motion.
-            val moved = presented && previous?.isTranslatedTo(next) == true && region?.move(bounds, clip) == true
-            if (!moved) presented = region?.present(rasterContent.layers.map { it.forPresentation() }, bounds, clip, cornerRadius) == true
+            if (naviampRasterOffScreen(bounds, clip)) {
+                // Nothing of the region is visible; native pixels must not stay at their last place.
+                if (!submission.hidden) region?.hide()
+                submission.hidden = true
+                presented = false
+            } else {
+                submission.hidden = false
+                val moved = presented && previous?.isTranslatedTo(next) == true && region?.move(bounds, clip) == true
+                if (!moved) presented = region?.present(rasterContent.layers.map { it.forPresentation() }, bounds, clip, cornerRadius) == true
+            }
             if (region?.requiresDrawSynchronization == true) drawRevision++
             else region?.synchronizeDraw()
             if (!presented) {
@@ -189,22 +208,25 @@ internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifie
                 val motions = rasterContent.layers.flatMap { listOfNotNull(it.translation, it.revealMotion) }
                 if (motions.isEmpty()) return@LaunchedEffect
                 val start = withFrameNanos { it }
-                do {
-                    elapsed = withFrameNanos { (it - start) / 1_000_000L }
-                } while (rasterContent.layers.withIndex().any { (index, layer) ->
-                    layer.translation?.let { it.repeat || elapsed < it.durationMillis } == true ||
-                        layer.revealMotion?.let {
-                            it.repeat || elapsed + submission.fallbackRevealOffsets.getOrElse(index) { 0L } < it.durationMillis
-                        } == true
-                })
+                var now = 0L
+                while (true) {
+                    // Redraw the window only when the fallback's drawn pixels change. A slow
+                    // progress reveal reaches its next pixel about once a second, not every frame.
+                    val next = naviampFallbackNextDrawMillis(rasterContent.layers,
+                        submission.fallbackRevealOffsets, now, bounds.width) ?: break
+                    if (next > now) delay(next - now)
+                    now = withFrameNanos { (it - start) / 1_000_000L }
+                    elapsed = now
+                }
             }
             Canvas(Modifier.fillMaxSize()) {
                 fallbackRevision
                 val frameElapsed = elapsed
                 rasterContent.layers.forEachIndexed { index, layer ->
                     val fraction = layer.revealMotion?.valueAt(frameElapsed + submission.fallbackRevealOffsets.getOrElse(index) { 0L }) ?: layer.reveal
-                    clipRect(left = if (layer.clipFromStart) size.width * fraction else 0f,
-                        right = if (layer.clipFromStart) size.width else size.width * fraction) {
+                    val edge = naviampRevealEdge(fraction, size.width)
+                    clipRect(left = if (layer.clipFromStart) edge else 0f,
+                        right = if (layer.clipFromStart) size.width else edge) {
                         drawImage(layer.image, topLeft = layer.origin + Offset(layer.translation?.valueAt(frameElapsed) ?: 0f, 0f))
                     }
                 }
@@ -212,6 +234,9 @@ internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifie
         }
     }
 }
+
+/** True when no part of a region is inside the window, such as when it is scrolled out of its clip. */
+internal fun naviampRasterOffScreen(bounds: Rect, clip: Rect): Boolean = bounds.isEmpty || clip.isEmpty
 
 /** Visibility policy stays shared; native hosts publish only window/overlay facts. */
 @Composable
@@ -238,3 +263,40 @@ internal fun NaviampRasterEnvironment(
         content = content,
     )
 }
+
+/**
+ * Fallback reveal edges move in whole-pixel steps, like the native Linux compositor regions,
+ * so a slow progress reveal repaints the window only when its edge reaches the next pixel.
+ */
+internal fun naviampRevealEdge(fraction: Float, widthPixels: Float): Float = naviampRevealStep(fraction, widthPixels).toFloat()
+
+internal fun naviampRevealStep(fraction: Float, widthPixels: Float): Long = (fraction * widthPixels).roundToLong()
+
+/**
+ * Elapsed time of the next fallback frame whose pixels differ from the current one, or null when
+ * every motion has finished. Translations (such as a marquee) move every frame; reveals only when
+ * their drawn edge reaches the next step.
+ */
+internal fun naviampFallbackNextDrawMillis(
+    layers: List<NaviampRasterLayer>, revealOffsets: List<Long>, elapsedMillis: Long, widthPixels: Float,
+): Long? = naviampFallbackNextDrawMillis(
+    layers.map { NaviampFallbackLayerMotion(it.translation, it.revealMotion) },
+    revealOffsets, elapsedMillis, widthPixels,
+)
+
+/** The motions of one fallback layer; the schedule depends on nothing else about the layer. */
+internal data class NaviampFallbackLayerMotion(
+    val translation: NaviampLayerMotion? = null,
+    val reveal: NaviampLayerMotion? = null,
+)
+
+@JvmName("naviampFallbackNextDrawMillisForMotions")
+internal fun naviampFallbackNextDrawMillis(
+    motions: List<NaviampFallbackLayerMotion>, revealOffsets: List<Long>, elapsedMillis: Long, widthPixels: Float,
+): Long? = motions.withIndex().mapNotNull { (index, layer) ->
+    val translation = layer.translation?.takeIf { it.repeat || elapsedMillis < it.durationMillis }
+    if (translation != null) return@mapNotNull elapsedMillis
+    val offset = revealOffsets.getOrElse(index) { 0L }
+    layer.reveal?.nextQuantizedChangeMillis(elapsedMillis + offset) { naviampRevealStep(it, widthPixels) }
+        ?.minus(offset)
+}.minOrNull()

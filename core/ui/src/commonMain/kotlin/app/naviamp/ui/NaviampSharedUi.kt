@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -80,12 +79,13 @@ fun NaviampSharedAppShell(
     actions: NaviampAppShellActions,
     syncActions: NaviampSettingsSyncActions,
     applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    updateNotices: NaviampUpdateNoticeScheduler? = null,
     castOutput: NaviampCastOutputUi = NaviampCastOutputUi(),
     onCastPicker: () -> Unit = {},
     onCastSelectLocal: () -> Unit = {},
 ) {
     NaviampBackNavigation(uiState, actions, modifier) { contentModifier ->
-        NaviampSharedAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions, applicationUpdateChecker = applicationUpdateChecker, castOutput = castOutput, onCastPicker = onCastPicker, onCastSelectLocal = onCastSelectLocal)
+        NaviampSharedAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions, applicationUpdateChecker = applicationUpdateChecker, updateNotices = updateNotices, castOutput = castOutput, onCastPicker = onCastPicker, onCastSelectLocal = onCastSelectLocal)
     }
 }
 
@@ -99,6 +99,7 @@ private fun NaviampSharedAppShellContent(
     actions: NaviampAppShellActions,
     syncActions: NaviampSettingsSyncActions,
     applicationUpdateChecker: NaviampApplicationUpdateChecker? = null,
+    updateNotices: NaviampUpdateNoticeScheduler? = null,
     castOutput: NaviampCastOutputUi = NaviampCastOutputUi(),
     onCastPicker: () -> Unit = {},
     onCastSelectLocal: () -> Unit = {},
@@ -171,7 +172,6 @@ private fun NaviampSharedAppShellContent(
     )
     PreloadNaviampNowPlayingArtwork(nowPlaying)
     val supportsDownloads = shellChrome.supportsDownloads
-    val supportsApplicationUpdates = shellChrome.supportsApplicationUpdates
     val selectedRoute = shellChrome.selectedRoute
     val nowPlayingOpen = shellChrome.nowPlayingOpen
     val connection = connectionSettings.connection
@@ -211,17 +211,12 @@ private fun NaviampSharedAppShellContent(
         fontSize = interfaceSettings.generalFontSize,
         includeStandardScale = true,
     ) {
+    NaviampApplicationUpdates(shellChrome, interfaceSettings, about.version, applicationUpdateChecker, updateNotices) {
     CompositionLocalProvider(
         LocalSquareAlbumArtwork provides interfaceSettings.squareAlbumArtwork,
         LocalTrackSwipeSettings provides interfaceSettings.trackSwipes,
         LocalNaviampTooltipsEnabled provides interfaceSettings.showDesktopTooltips,
     ) {
-    NaviampApplicationUpdateEffect(
-        enabled = supportsApplicationUpdates && interfaceSettings.checkForUpdates,
-        currentVersion = about.version,
-        channel = interfaceSettings.applicationUpdateChannel ?: defaultApplicationUpdateChannel(about.version),
-        checker = applicationUpdateChecker,
-    )
     val canShowNowPlaying = sharedCanShowNowPlaying(
         connected = connected,
         remoteNowPlayingAvailable = remoteNowPlaying != null,
@@ -479,6 +474,7 @@ private fun NaviampSharedAppShellContent(
     }
 
     }
+}
 }
 }
 
@@ -1078,7 +1074,7 @@ private fun PullToRefreshRoute(
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     content: @Composable () -> Unit,
 ) {
-    PullToRefreshBox(
+    NaviampPullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize(),
@@ -1226,6 +1222,7 @@ fun NaviampSettingsContent(
         onOpenDebugReport = maintenanceActions.onOpenDebugReport,
         onClearDebugLog = maintenanceActions.onClearDebugLog,
         showSoftwareVolumePreference = playback.softwareVolumeControlAvailable,
+        supportsResumeOnOutputReconnect = playback.resumeOnOutputReconnectAvailable,
         showTooltipPreference = playback.hoverTooltipsAvailable,
         desktopShortcutPlatform = desktopShortcutPlatform,
         globalShortcutStatuses = general.globalShortcutStatuses,

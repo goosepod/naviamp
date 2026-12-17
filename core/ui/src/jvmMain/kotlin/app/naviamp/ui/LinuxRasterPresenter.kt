@@ -17,15 +17,24 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 
 /** JAWT/X11 child-window attachment, cached pixel upload, and native surface lifetime only. */
-internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterPresenter {
+internal class LinuxRasterPresenter(
+    private val window: Window,
+    /** How the overlay stays with [window]; see [LinuxRasterAttachment]. */
+    private val attachment: LinuxRasterAttachment = LinuxRasterAttachment.OverrideRedirect,
+) : NaviampRasterPresenter {
     // AWT-owned top-level windows cannot guarantee stacking below every owned popup.
     // The shared raster environment already handles that presentation fallback.
 
     private val regions = mutableSetOf<LinuxRasterRegion>()
-    override fun create(): NaviampRasterRegion = LinuxRasterRegion(window) { regions.remove(it) }.also(regions::add)
+    override fun create(): NaviampRasterRegion =
+        LinuxRasterRegion(window, attachment) { regions.remove(it) }.also(regions::add)
     fun reposition() = regions.toList().forEach(LinuxRasterRegion::reposition)
 
-    private class LinuxRasterRegion(private val window: Window, private val removed: (LinuxRasterRegion) -> Unit) : NaviampRasterRegion {
+    private class LinuxRasterRegion(
+        private val window: Window,
+        private val attachment: LinuxRasterAttachment,
+        private val removed: (LinuxRasterRegion) -> Unit,
+    ) : NaviampRasterRegion {
         // X11 copies child pixels into their parent without blending. Preserve their alpha in
         // an ARGB top-level window, which the desktop compositor blends over the application.
         private var overlay: JWindow? = null
@@ -47,7 +56,12 @@ internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterP
                     name = RasterOverlayWindowName
                     // X11 override-redirect avoids a WM frame with its own nonempty input
                     // region. The adapter-owned client keeps the native empty input shape.
-                    type = Window.Type.POPUP
+                    // Wayland compositors stack override-redirect windows above every
+                    // application, so there AWT maps an undecorated utility window instead:
+                    // a transient that the window manager keeps with its owner. On Plasma the
+                    // native restack makes it a transient of a hub in the owner's window group.
+                    type = if (attachment == LinuxRasterAttachment.OverrideRedirect) Window.Type.POPUP
+                    else Window.Type.UTILITY
                     focusableWindowState = false
                     // This can fail on unsupported X11 visuals; let the shared owner fall back.
                     background = Color(0, 0, 0, 0)
@@ -95,7 +109,9 @@ internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterP
                 // need another show nor change stacking; reposition() has already restacked it.
                 if (!surface.isVisible) {
                     surface.isVisible = true
-                    LinuxRasterNative.restack(handle, window)
+                    if (attachment != LinuxRasterAttachment.Transient) {
+                        LinuxRasterNative.restack(handle, window, attachment.ordinal)
+                    }
                 }
                 cachedImages = images
                 currentLayers = layers
@@ -122,7 +138,16 @@ internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterP
                 origin.x + (clip.left / scale).toInt(), origin.y + (clip.top / scale).toInt(),
                 (clip.width / scale).toInt().coerceAtLeast(1), (clip.height / scale).toInt().coerceAtLeast(1),
             )
-            if (handle != 0L) LinuxRasterNative.restack(handle, window)
+            // The window manager keeps a managed transient above its owner. Owner events arrive
+            // here after AWT may have rewritten the hints that keep a hub transient with it.
+            if (handle != 0L && attachment != LinuxRasterAttachment.Transient) {
+                LinuxRasterNative.restack(handle, window, attachment.ordinal)
+            }
+        }
+
+        override fun hide() {
+            check(EventQueue.isDispatchThread())
+            release()
         }
 
         override fun close() {
@@ -159,6 +184,19 @@ internal class LinuxRasterPresenter(private val window: Window) : NaviampRasterP
     }
 }
 
+/** X11 window relationships for an overlay; the ordinal is the native attachment mode. */
+internal enum class LinuxRasterAttachment {
+    /** An unmanaged window restacked directly above its owner. */
+    OverrideRedirect,
+    /** A window-manager-managed transient whose parent AWT names. */
+    Transient,
+    /**
+     * A window-manager-managed transient of a hidden hub that is a transient of its owner's
+     * window group, so that the owner has no transient of its own.
+     */
+    GroupHub,
+}
+
 private data class LinuxRasterPixels(val width: Int, val height: Int, val bytes: ByteArray)
 
 private fun ImageBitmap.toLinuxRasterPixels(): LinuxRasterPixels {
@@ -190,7 +228,8 @@ private object LinuxRasterNative {
         repeats: BooleanArray,
         restart: Boolean,
     )
-    external fun restack(handle: Long, owner: Component)
+    /** [attachment] is a [LinuxRasterAttachment] ordinal. */
+    external fun restack(handle: Long, owner: Component, attachment: Int)
     external fun close(handle: Long)
 }
 

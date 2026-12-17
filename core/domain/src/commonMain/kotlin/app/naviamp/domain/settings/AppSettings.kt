@@ -522,6 +522,8 @@ data class PlaybackSettings(
     val previousButtonBehavior: PreviousButtonBehavior = PreviousButtonBehavior.RestartThenPrevious,
     val upNextSelectionBehavior: UpNextSelectionBehavior = UpNextSelectionBehavior.MoveSelectedToCurrent,
     val removePlayedTracksFromQueue: Boolean = false,
+    /** Resume when an output connects shortly after a disconnect paused playback. Off by default. */
+    val resumeOnOutputReconnect: Boolean = false,
     val radioTuning: RadioTuningSettings = RadioTuningSettings(),
     val radioDjs: List<RadioDjPreset> = emptyList(),
     val activeRadioDjId: String? = null,
@@ -777,6 +779,8 @@ class PlaybackSettingsMaintenanceController(
             ?.setSampleRateMatching(effectiveSettings.sampleRateMatching)
         (playbackEngine as? app.naviamp.domain.playback.StereoDownmixPlaybackEngine)
             ?.setStereoDownmixEnabled(effectiveSettings.stereoDownmixEnabled)
+        (playbackEngine as? app.naviamp.domain.playback.OutputReconnectResumePlaybackEngine)
+            ?.setResumeOnOutputReconnect(effectiveSettings.resumeOnOutputReconnect)
         return effectiveSettings
     }
 

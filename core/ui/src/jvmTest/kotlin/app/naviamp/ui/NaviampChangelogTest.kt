@@ -5,17 +5,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class NaviampChangelogTest {
-    @Test fun release2131FixesArtistTopTracksAndNowPlayingActionSpacing() {
+    @Test fun release2134FixesLargePlaylistCrashAndPlasmaTaskbarActivation() {
         val about = NaviampAboutUi()
-        assertEquals("v2.13.1", about.version)
-        assertEquals("69", about.buildNumber)
+        assertEquals("v2.13.4", about.version)
+        assertEquals("72", about.buildNumber)
         assertEquals(listOf("Bug fixes", "Known issues"), about.changelog.map { it.title })
         val sections = about.changelog.associate { it.title to it.entries }
         val fixes = sections.getValue("Bug fixes")
         assertEquals(2, fixes.size)
-        assertTrue(fixes[0].startsWith("Artist pages show the artist's top tracks") && fixes[0].contains("similar artists") &&
-            fixes[0].contains("Offline"))
-        assertTrue(fixes[1].contains("Now Playing") && fixes[1].contains("collapse button"))
+        assertTrue(fixes[0].startsWith("Opening a very large playlist") && fixes[0].contains("Android") &&
+            fixes[0].contains("open faster"))
+        assertTrue(fixes[1].contains("KDE Plasma") && fixes[1].contains("Wayland") && fixes[1].contains("taskbar"))
         val known = sections.getValue("Known issues")
         assertTrue(known.first().contains("Naviamp Connect is beta") && known.first().contains("iPhone"))
         assertTrue(known.any { it.contains("Library → Albums") })

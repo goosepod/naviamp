@@ -18,6 +18,8 @@ import app.naviamp.ios.settings.IosCoreSettingsSyncPort
 import app.naviamp.ios.settings.IosCoreSettingsValueStore
 import app.naviamp.presentation.AppleCoreExternalUriPort
 import app.naviamp.presentation.AppleHomeDateSource
+import app.naviamp.presentation.AppleInstallHost
+import app.naviamp.ui.NaviampInstallPlatform
 import app.naviamp.presentation.AppleNetworkMeteringSource
 import app.naviamp.presentation.AppleScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreApp
@@ -147,6 +149,7 @@ class NaviampIosApplication(
                         core = application.core,
                         screenAwakeEffect = remember { AppleScreenAwakeEffect() },
                         applicationUpdateChecker = application.environment.applicationUpdateChecker,
+                        installHost = remember { AppleInstallHost(NaviampInstallPlatform.Ios) },
                     )
                 }
             }

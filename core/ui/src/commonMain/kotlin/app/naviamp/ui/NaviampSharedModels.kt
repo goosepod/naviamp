@@ -287,6 +287,8 @@ data class SharedMediaItemUi(
     val isSmartPlaylist: Boolean = false,
     val canEditPlaylist: Boolean = true,
     val canManagePlaylist: Boolean = canEditPlaylist,
+    /** The server could not yet confirm whether this playlist is smart; offer a reconnect instead of management. */
+    val playlistKindUnresolved: Boolean = false,
     val keepDownloadedActive: Boolean = false,
     val favoriteActive: Boolean = false,
     val canFavorite: Boolean = false,
@@ -618,6 +620,8 @@ data class NaviampSmartPlaylistActions(
     val onInspectWithPassword: suspend (SharedMediaItemUi, String) -> SmartPlaylistEditingResult = { item, password ->
         onLoadWithPassword(item, password).editingResult()
     },
+    /** Renews smart-playlist access with the account password, then reloads playlist kinds. */
+    val onReconnect: suspend (String) -> Unit = {},
 )
 
 data class NaviampPlaylistsActions(
@@ -1619,6 +1623,7 @@ data class NaviampPlaybackSettingsUi(
     val gaplessAvailable: Boolean = true,
     val crossfadeAvailable: Boolean = false,
     val stereoDownmixAvailable: Boolean = true,
+    val resumeOnOutputReconnectAvailable: Boolean = false,
     val equalizerAvailable: Boolean = false,
     val audioOutputDeviceSelectionAvailable: Boolean = false,
     val audioOutputDevices: List<AudioOutputDevice> = emptyList(),
@@ -1649,6 +1654,7 @@ data class NaviampShellCapabilitiesUi(
     val gapless: Boolean = true,
     val crossfade: Boolean = false,
     val stereoDownmix: Boolean = true,
+    val resumeOnOutputReconnect: Boolean = false,
     val equalizer: Boolean = false,
     val sonicSimilarity: Boolean = false,
     val softwareVolumeControl: Boolean = true,
@@ -1705,6 +1711,7 @@ fun PlaybackSettings.toPlaybackSettingsUi(
         gaplessAvailable = capabilities.gapless,
         crossfadeAvailable = capabilities.crossfade,
         stereoDownmixAvailable = capabilities.stereoDownmix,
+        resumeOnOutputReconnectAvailable = capabilities.resumeOnOutputReconnect,
         equalizerAvailable = capabilities.equalizer,
         audioOutputDeviceSelectionAvailable = audioOutputDeviceSelectionAvailable,
         audioOutputDevices = audioOutputDevices,

@@ -37,16 +37,34 @@ fun NaviampDesktopRasterHost(window: Window, windowState: WindowState, content: 
     val presentation = remember(window) { NaviampSurfacePresentation() }
     val presenter = remember(window) {
         configureNaviampDesktopPopupRenderer(window)
+        val os = System.getProperty("os.name")
         val forceSkia = System.getenv("NAVIAMP_RASTER_FORCE_SKIA") == "true"
-        val mac = System.getProperty("os.name").contains("Mac")
-        val windows = System.getProperty("os.name").startsWith("Windows")
-        val linux = System.getProperty("os.name").contains("Linux")
-        if (!forceSkia && mac && NativeMetalVisualizerHost.libraryAvailable()) {
-            MacRasterPresenter(window)
-        } else if (forceSkia) DesktopSkiaRasterPresenter(window)
-        else if (windows && NativeOpenGlVisualizerHost.libraryAvailable()) WindowsRasterPresenter(window)
-        else if (linux && LinuxRasterPresenter.libraryAvailable()) LinuxRasterPresenter(window)
-        else null
+        // A forced-Skia diagnostic run must not search for or load any native raster library.
+        val probeNative = !forceSkia
+        val facts = NaviampDesktopRasterFacts(
+            operatingSystem = os,
+            environment = mapOf(
+                "WAYLAND_DISPLAY" to System.getenv("WAYLAND_DISPLAY"),
+                "XDG_SESSION_TYPE" to System.getenv("XDG_SESSION_TYPE"),
+                "XDG_CURRENT_DESKTOP" to System.getenv("XDG_CURRENT_DESKTOP"),
+            ),
+            forceSkia = forceSkia,
+            macLayerAvailable = probeNative && os.contains("Mac") && NativeMetalVisualizerHost.libraryAvailable(),
+            windowsOverlayAvailable = probeNative && os.startsWith("Windows") &&
+                NativeOpenGlVisualizerHost.libraryAvailable(),
+            linuxX11OverlayAvailable = probeNative && os.contains("Linux") && LinuxRasterPresenter.libraryAvailable(),
+        )
+        when (naviampDesktopRasterBackend(facts)) {
+            NaviampDesktopRasterBackend.MacLayer -> MacRasterPresenter(window)
+            NaviampDesktopRasterBackend.Skia -> DesktopSkiaRasterPresenter(window)
+            NaviampDesktopRasterBackend.WindowsOverlay -> WindowsRasterPresenter(window)
+            NaviampDesktopRasterBackend.LinuxX11Overlay -> LinuxRasterPresenter(window)
+            NaviampDesktopRasterBackend.LinuxManagedX11Overlay ->
+                LinuxRasterPresenter(window, LinuxRasterAttachment.Transient)
+            NaviampDesktopRasterBackend.LinuxGroupedX11Overlay ->
+                LinuxRasterPresenter(window, LinuxRasterAttachment.GroupHub)
+            NaviampDesktopRasterBackend.SharedFallback -> null
+        }
     }
     var visible by remember(window) { mutableStateOf(window.isShowing) }
     var overlay by remember(window) { mutableStateOf(false) }
@@ -209,6 +227,11 @@ private class DesktopSkiaRasterRegion(
         return motion.valueAt((System.nanoTime() - current.startedAtNanos) / 1_000_000L)
     }
 
+    override fun hide() {
+        scene = null
+        overlay.isVisible = false
+    }
+
     override fun close() {
         scene = null
         overlay.dispose()
@@ -299,6 +322,9 @@ private class MacRasterPresenter(private val window: Window) : NaviampRasterPres
             val motion = presentedLayers.getOrNull(layerIndex)?.translation ?: return 0f
             return motion.valueAt((System.nanoTime() - startedAtNanos) / 1_000_000L)
         }
+
+        // Releasing the CALayer is the only way to take its pixels off screen.
+        override fun hide() = close()
 
         override fun close() {
             if (handle != 0L) DesktopRasterNative.close(handle)

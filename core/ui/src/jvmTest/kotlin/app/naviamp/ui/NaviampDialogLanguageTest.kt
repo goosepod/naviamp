@@ -39,9 +39,10 @@ class NaviampDialogLanguageTest {
                 Text(org.jetbrains.compose.resources.stringResource(NaviampVisualizer.VinylGroove.labelResource))
             }
         }
+        onNodeWithText("Song").assertExists()
         onNodeWithText("Titel=Fixture").assertExists()
         onNodeWithText("Jahr=1999").assertExists()
         onNodeWithText("Vinylrille").assertExists()
-        listOf("Song", "Year=1999", "Vinyl Groove").forEach { onAllNodesWithText(it).assertCountEquals(0) }
+        listOf("Title=Fixture", "Year=1999", "Vinyl Groove").forEach { onAllNodesWithText(it).assertCountEquals(0) }
     }
 }

@@ -29,7 +29,7 @@ and share feedback.
 ### Linux Flatpak
 
 Install the official Linux x86_64 Flatpak from Naviamp's signed GitHub Pages repository.
-The signed package contains v2.13.1, including Java, and runs on X11 or XWayland.
+The signed package contains v2.13.4, including Java, and runs on X11 or XWayland.
 Existing Flatpak installations can update through the same signed remote.
 [Bundles, checksums and release information](https://github.com/goosepod/naviamp-flatpak/releases)
 are hosted on GitHub Releases. A Flathub listing is not required; Flathub supplies the
@@ -303,6 +303,29 @@ Get Naviamp for Windows from the [Microsoft Store](https://apps.microsoft.com/de
 Store and beta channels can carry different versions and have separate review or tester eligibility
 requirements. Store publication follows each store’s own release process.
 
+### Updating Naviamp
+
+Naviamp sends you back to where your copy was installed from. **Settings → About** shows the install
+source and, when a newer release exists, a button that opens the right place:
+
+| Installed from | Update button opens |
+|---|---|
+| Google Play | The Google Play listing |
+| F-Droid or a compatible client | Naviamp's page in that client |
+| Mac App Store | The Mac App Store page |
+| TestFlight (iPhone, iPad, Mac) | TestFlight |
+| Microsoft Store | The Microsoft Store listing |
+| Flatpak | Your software center; About also shows the `flatpak update` command |
+| A direct download (APK, IPA, DMG, MSI/EXE, portable ZIP, DEB, RPM) or an unrecognized source | The GitHub release |
+
+Direct downloads get an **Update available** notice as soon as a release is published. A Mac App
+Store copy gets the notice once the Mac App Store lists a newer version. The notice appears at most
+three times for each release: when it's found, then a day later, then three days after that. Google Play, F-Droid,
+TestFlight, Microsoft Store and Flatpak copies get no pop-up, because Naviamp cannot tell when those
+stores have the release; About still shows it, and the store may need a little longer to offer it.
+Choose stable or beta announcements, or turn them off, under **Settings → Experience → Update
+Notifications**.
+
 Direct downloads for all available platforms are on [GitHub Releases](https://github.com/goosepod/naviamp/releases/latest).
 Windows and macOS desktop packages downloaded from GitHub are not publisher-signed and may show
 an operating-system warning. The Windows installers on GitHub install only for the current user
@@ -375,7 +398,7 @@ make android-debug
   App Bundle; see [Android distribution](docs/android-distribution.md).
 - Windows and Linux standalone/installer targets must run on their respective operating systems.
 
-Release operators should use the [v2.13.1 release readiness record](docs/releases/v2.13.1-readiness.md)
+Release operators should use the [v2.13.4 release readiness record](docs/releases/v2.13.4-readiness.md)
 for exact packages, signing and remaining store gates.
 
 The complete test matrix is documented in [Testing Naviamp](docs/testing.md). The shared
