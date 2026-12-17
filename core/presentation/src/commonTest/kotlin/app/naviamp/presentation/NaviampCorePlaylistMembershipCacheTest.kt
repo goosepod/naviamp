@@ -49,9 +49,9 @@ class NaviampCorePlaylistMembershipCacheTest {
         }
     }
 
-    private class Editor(provider: () -> MediaProvider, index: PlaylistMembershipIndex = PlaylistMembershipIndex()) {
+    private class Editor(provider: () -> MediaProvider, val savedMemberships: PlaylistMembershipIndex = PlaylistMembershipIndex()) {
         var state: NaviampTrackPlaylistMembershipUi? = null
-        val coordinator = NaviampCorePlaylistMembershipCoordinator(provider, { state }, { state = it }, savedMemberships = index)
+        val coordinator = NaviampCorePlaylistMembershipCoordinator(provider, { state }, { state = it }, savedMemberships = savedMemberships)
         fun selected(id: String) = state!!.rows.single { it.playlist.id == id }.selected
     }
 
@@ -145,6 +145,62 @@ class NaviampCorePlaylistMembershipCacheTest {
         gate.complete(Unit)
         opening.join()
         assertEquals(listOf("playlist-2"), editor.state!!.rows.map { it.playlist.id })
+        assertTrue(editor.selected("playlist-2"))
+    }
+
+    @Test
+    fun aRefreshReadFromBeforeASaveCannotOverwriteTheSavedResult() = runTest {
+        val provider = ChangeReportingProvider()
+        val editor = Editor({ provider })
+        editor.coordinator.open(nowPlayingTrack("fresh"))
+        editor.coordinator.dismiss()
+
+        // Hold a read of the pre-save contents while the save runs and reconciles.
+        provider.changeOnServer("playlist-2")
+        val heldRead = CompletableDeferred<Unit>()
+        val gated = object : MediaProvider by provider {
+            var holdNext = true
+            override suspend fun playlistTracks(playlistId: String): List<Track> {
+                // A copy: the server's answer must not follow later changes.
+                val before = provider.playlistTracks(playlistId).toList()
+                if (holdNext && playlistId == "playlist-2") { holdNext = false; heldRead.await() }
+                return before
+            }
+        }
+        val gatedEditor = Editor({ gated }, editor.savedMemberships)
+        val opening = launch { gatedEditor.coordinator.open(nowPlayingTrack("fresh")) }
+        runCurrent()
+        gatedEditor.coordinator.toggle("playlist-2")
+        gatedEditor.coordinator.apply()
+        assertTrue(gatedEditor.selected("playlist-2"))
+        heldRead.complete(Unit)
+        opening.join()
+        gatedEditor.coordinator.dismiss()
+
+        // With the list unreachable, the reopened editor shows the saved result of the save.
+        provider.listFailure = IllegalStateException("timeout")
+        gatedEditor.coordinator.open(nowPlayingTrack("fresh"))
+        assertTrue(gatedEditor.selected("playlist-2"))
+    }
+
+    @Test
+    fun aPlaylistNeverReadIsUnknownRatherThanUnchecked() = runTest {
+        val provider = ChangeReportingProvider()
+        provider.failingContents += "playlist-2"
+        val editor = Editor({ provider })
+        editor.coordinator.open(nowPlayingTrack("past"))
+        editor.coordinator.dismiss()
+
+        provider.listFailure = IllegalStateException("timeout")
+        editor.coordinator.open(nowPlayingTrack("past"))
+        val row = editor.state!!.rows.single { it.playlist.id == "playlist-2" }
+        assertTrue(row.failed)
+        editor.coordinator.toggle("playlist-2")
+        assertFalse(editor.selected("playlist-2"))
+
+        provider.failingContents.clear()
+        editor.coordinator.retry()
+        assertFalse(editor.state!!.rows.single { it.playlist.id == "playlist-2" }.failed)
         assertTrue(editor.selected("playlist-2"))
     }
 

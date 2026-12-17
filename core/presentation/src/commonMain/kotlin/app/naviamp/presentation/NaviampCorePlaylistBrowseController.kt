@@ -151,6 +151,8 @@ class NaviampCorePlaylistBrowseController(
             publishList(provider, supplement, status = null, refreshing = true)
             true
         } == true
+        // A failed refresh keeps a server list already on screen rather than falling back to downloads.
+        val showingServerList = showingSaved || (playlistsById.isNotEmpty() && offlinePlaylistIds.isEmpty())
         coroutineScope {
             // Library names are optional and must not hold up the playlist list.
             launch { loadLibraries(provider) }
@@ -170,6 +172,8 @@ class NaviampCorePlaylistBrowseController(
                     // A failed refresh leaves the saved list in place.
                     if (showingSaved) stateStore.updateShell { shell ->
                         shell.copy(playlists = shell.playlists.copy(refreshing = false, status = finalStatus))
+                    } else if (showingServerList) {
+                        publishListFailure(NaviampPlaylistStatus.ListLoadFailed(cause.message))
                     } else if (!publishOfflineList(generation, provider, supplement)) {
                         publishListFailure(NaviampPlaylistStatus.ListLoadFailed(cause.message))
                     }

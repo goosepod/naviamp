@@ -48,7 +48,11 @@ class NaviampCorePlaylistMembershipCoordinator(
         // The saved copy opens the editor at once; the server copy only revalidates it.
         val saved = savedMemberships.saved(provider)
         publish(if (saved == null) editor.copy(loading = true) else editor.copy(
-            rows = saved.playlists.map { it.membershipRow(saved.trackIds[it.id]?.contains(track.id.value), failed = false) },
+            // A playlist never read is unknown, not unchecked: it stays disabled and retryable until read.
+            rows = saved.playlists.map { playlist ->
+                val member = saved.trackIds[playlist.id]?.contains(track.id.value)
+                playlist.membershipRow(member, failed = member == null)
+            },
             truncated = saved.truncated, refreshing = true,
         ))
         refresh(provider, request, track)
@@ -98,6 +102,9 @@ class NaviampCorePlaylistMembershipCoordinator(
                     chunk.map { playlist -> async {
                         playlist to attempt { provider.playlistTracks(playlist.id) }
                     } }.awaitAll()
+                }.also {
+                    // A save or newer open may have changed these playlists since the reads began.
+                    if (!isCurrent(request, key)) return
                 }.forEach { (playlist, contents) ->
                     contents.onSuccess { tracks -> savedMemberships.storeContents(provider, playlist, tracks.map { it.id.value }) }
                         .onFailure { failed += playlist.id }
@@ -141,6 +148,7 @@ class NaviampCorePlaylistMembershipCoordinator(
                 if (!isCurrent(request, key)) return
                 if (!row.failed) row else {
                     val result = attempt { provider.playlistTracks(row.playlist.id) }
+                    if (!isCurrent(request, key)) return
                     result.onSuccess { tracks -> savedMemberships.storeChanged(provider, row.playlist.id, tracks.map { it.id.value }) }
                     val selected = result.getOrNull()?.any { it.id.value == editor.trackId }
                     row.copy(selected = selected ?: row.selected,
@@ -184,6 +192,7 @@ class NaviampCorePlaylistMembershipCoordinator(
                 }
                 if (!isCurrent(request, key)) return
                 val contents = attempt { provider.playlistTracks(row.playlist.id) }
+                if (!isCurrent(request, key)) return
                 contents.onSuccess { tracks -> savedMemberships.storeChanged(provider, row.playlist.id, tracks.map { it.id.value }) }
                 val selected = contents.getOrNull()?.any { it.id.value == editor.trackId }
                 rows[index] = row.copy(selected = selected ?: row.selected,

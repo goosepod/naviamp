@@ -30,6 +30,7 @@ import app.naviamp.ui.SharedTrackRowUi
 import app.naviamp.ui.playlistActionRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -368,7 +369,57 @@ class NaviampCorePlaylistTransactionControllerTest {
         )
     }
 
-    private fun fixture(provider: TransactionTestProvider? = TransactionTestProvider()): TransactionFixture {
+    @Test
+    fun aRenameOrDeleteFinishingAfterAnAccountSwitchLeavesTheNewAccountAlone() = runTest {
+        for (command in listOf(NaviampPlaylistDetailCommand.Rename("Renamed"), NaviampPlaylistDetailCommand.Delete)) {
+            val saved = app.naviamp.domain.cache.SavedPlaylistList()
+            val fixture = fixture(saved = saved)
+            fixture.browse.execute(NaviampCoreCommand.Playlists.Refresh)
+            val gate = CompletableDeferred<Unit>()
+            fixture.provider.beforeMutation = { gate.await() }
+            val mutation = launch { fixture.controller.execute(detail(playlistItem("playlist-a", "Playlist A"), command)) }
+            runCurrent()
+
+            // Account B shares the playlist id.
+            val other = TransactionTestProvider(cacheNamespace = "other")
+            fixture.switchSource(other)
+            fixture.browse.refreshAfterConnection()
+            // B's list then becomes unreachable, so the follow-up refresh cannot hide a wrong write.
+            other.playlistListFailure = IllegalStateException("timeout")
+            gate.complete(Unit)
+            mutation.join()
+
+            val shell = fixture.store.state.value.shell
+            assertEquals("Playlist A", shell.playlistChoices.single { it.id == "playlist-a" }.name)
+            assertEquals("Playlist A", shell.playlists.playlists.single { it.id == "playlist-a" }.title)
+            assertEquals("Playlist A", saved.saved(other)!!.single { it.id == "playlist-a" }.name)
+        }
+    }
+
+    @Test
+    fun playlistsCreatedFromADetailReachThePickerWithoutWaitingForARefresh() = runTest {
+        for (command in listOf(
+            NaviampPlaylistDetailCommand.CreatePlaylistAndAdd("New"),
+            NaviampPlaylistDetailCommand.Copy("New", deduplicate = false),
+        )) {
+            val saved = app.naviamp.domain.cache.SavedPlaylistList()
+            val fixture = fixture(saved = saved)
+            fixture.browse.execute(NaviampCoreCommand.Playlists.Refresh)
+            val gate = CompletableDeferred<Unit>()
+            fixture.provider.beforePlaylistList = { gate.await() }
+            val creating = launch { fixture.controller.execute(detail(playlistItem("playlist-a", "Playlist A"), command)) }
+            runCurrent()
+            assertTrue(fixture.store.state.value.shell.playlistChoices.any { it.name == "New" })
+            assertTrue(saved.saved(fixture.provider)!!.any { it.name == "New" })
+            gate.complete(Unit)
+            creating.join()
+        }
+    }
+
+    private fun fixture(
+        provider: TransactionTestProvider? = TransactionTestProvider(),
+        saved: app.naviamp.domain.cache.SavedPlaylistList = app.naviamp.domain.cache.SavedPlaylistList(),
+    ): TransactionFixture {
         val store = NaviampCoreStateStore()
         val navigation = NaviampCoreNavigationController(
             NaviampNavigationController(),
@@ -377,7 +428,7 @@ class NaviampCorePlaylistTransactionControllerTest {
         )
         var active: MediaProvider? = provider
         val source = NaviampCoreMediaProviderSource { active }
-        val browse = NaviampCorePlaylistBrowseController(store, source, navigation)
+        val browse = NaviampCorePlaylistBrowseController(store, source, navigation, savedPlaylists = saved)
         val effects = TransactionTestEffects()
         val passwords = mutableListOf<String?>()
         var persistedSessions = 0
@@ -571,12 +622,16 @@ private class TransactionTestProvider(override val cacheNamespace: String = "ori
         afterReplacement()
     }
 
+    var beforeMutation: suspend () -> Unit = {}
+
     override suspend fun renamePlaylist(playlistId: String, name: String) {
+        beforeMutation()
         val index = playlistItems.indexOfFirst { it.id == playlistId }
         playlistItems[index] = playlistItems[index].copy(name = name)
     }
 
     override suspend fun deletePlaylist(playlistId: String) {
+        beforeMutation()
         deleted += playlistId
         playlistItems.removeAll { it.id == playlistId }
     }

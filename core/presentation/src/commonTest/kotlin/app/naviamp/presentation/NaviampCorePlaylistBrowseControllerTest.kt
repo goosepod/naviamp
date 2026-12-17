@@ -463,6 +463,36 @@ class NaviampCorePlaylistBrowseControllerTest {
         refresh.join()
     }
 
+    @Test
+    fun aLaterFailedRefreshKeepsTheServerListInsteadOfTheDownloadedSubset() = runTest {
+        var fail = false
+        val provider = object : MediaProvider by PlaylistBrowseTestProvider() {
+            override suspend fun playlists(limit: Int): List<Playlist> {
+                if (fail) error("timeout")
+                return PlaylistBrowseTestProvider().playlists(limit)
+            }
+        }
+        val (store, controller) = controller(provider, offlinePlaylists = offlineSnapshotOf("playlist-a"))
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        fail = true
+        controller.execute(NaviampCoreCommand.Playlists.Refresh)
+        val shell = store.state.value.shell
+        assertEquals(listOf("playlist-a", "playlist-b"), shell.playlists.playlists.map { it.id })
+        assertEquals(listOf("playlist-a"), shell.playlistChoices.map { it.id })
+        assertFalse(controller.isPresentedOffline("playlist-a"))
+    }
+
+    private fun offlineSnapshotOf(playlistId: String): NaviampCoreOfflinePlaylistSource {
+        val snapshot = app.naviamp.domain.cache.OfflinePlaylistSnapshot("source", Playlist(playlistId, playlistId, 1), emptyList())
+        val repository = object : app.naviamp.domain.cache.OfflinePlaylistRepository by app.naviamp.domain.cache.EmptyOfflinePlaylistRepository {
+            override fun offlinePlaylistSummaries(sourceId: String) =
+                listOf(app.naviamp.domain.cache.OfflinePlaylistSummary(sourceId, snapshot.playlist, emptyList()))
+            override fun offlinePlaylist(sourceId: String, playlistId: String) = snapshot.takeIf { playlistId == it.playlist.id }
+        }
+        return NaviampCoreOfflinePlaylistSource(repository) { emptySet() }
+    }
+
     private suspend fun awaitCancellationForever(): Nothing = kotlinx.coroutines.awaitCancellation()
 
     private class SavedListStore : app.naviamp.domain.cache.ProviderResponseStore {
@@ -481,6 +511,7 @@ class NaviampCorePlaylistBrowseControllerTest {
         provider: MediaProvider?,
         mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
         savedPlaylists: app.naviamp.domain.cache.SavedPlaylistList = app.naviamp.domain.cache.SavedPlaylistList(),
+        offlinePlaylists: NaviampCoreOfflinePlaylistSource = NaviampCoreOfflinePlaylistSource(),
     ): Pair<NaviampCoreStateStore, NaviampCorePlaylistBrowseController> {
         val store = NaviampCoreStateStore()
         val navigation = NaviampCoreNavigationController(
@@ -492,6 +523,7 @@ class NaviampCorePlaylistBrowseControllerTest {
             stateStore = store,
             mediaRegistry = mediaRegistry,
             savedPlaylists = savedPlaylists,
+            offlinePlaylists = offlinePlaylists,
             providerSource = NaviampCoreMediaProviderSource { provider },
             navigationController = navigation,
             supplementSource = NaviampCorePlaylistBrowseSupplementSource {

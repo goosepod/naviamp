@@ -174,6 +174,9 @@ class NaviampCorePlaylistTransactionController(
         }
         val provider = providerOrPublish() ?: return
         val playlist = browseController.resolvePlaylist(request.playlist)
+        // A change that finishes after an account switch must not touch the new account's lists.
+        val generation = browseController.sourceGeneration
+        fun isCurrent() = generation == browseController.sourceGeneration && providerSource.isCurrent(provider)
         publishStatus(NaviampPlaylistStatus.Loading(playlist.name))
         runCatching {
             when (val command = request.command) {
@@ -209,14 +212,18 @@ class NaviampCorePlaylistTransactionController(
                 }
                 is NaviampPlaylistDetailCommand.CreatePlaylistAndAdd -> {
                     val tracks = provider.playlistTracks(playlist.id)
-                    provider.createPlaylist(requireName(command.name), tracks.map(Track::id))
+                    val created = provider.createPlaylist(requireName(command.name), tracks.map(Track::id))
+                    if (!isCurrent()) return
+                    browseController.publishCreated(created)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Created(command.name.trim()))
                     return
                 }
                 is NaviampPlaylistDetailCommand.Copy -> {
                     val tracks = provider.playlistTracks(playlist.id)
                     val copiedTracks = if (command.deduplicate) tracks.distinctBy { it.id } else tracks
-                    provider.createPlaylist(requireName(command.name), copiedTracks.map(Track::id))
+                    val created = provider.createPlaylist(requireName(command.name), copiedTracks.map(Track::id))
+                    if (!isCurrent()) return
+                    browseController.publishCreated(created)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Copied(playlist.name))
                     return
                 }
@@ -224,6 +231,7 @@ class NaviampCorePlaylistTransactionController(
                     if (!playlist.canEdit) throw UnsupportedOperationException()
                     val name = requireName(command.name)
                     provider.renamePlaylist(playlist.id, name)
+                    if (!isCurrent()) return
                     browseController.publishRenamed(playlist.id, name)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Renamed)
                     updateSelectedPlaylistName(playlist.id, name)
@@ -232,6 +240,7 @@ class NaviampCorePlaylistTransactionController(
                 NaviampPlaylistDetailCommand.Delete -> {
                     if (!playlist.canManage) throw UnsupportedOperationException()
                     provider.deletePlaylist(playlist.id)
+                    if (!isCurrent()) return
                     browseController.publishDeleted(playlist.id)
                     browseController.refreshAfterMutation(NaviampPlaylistStatus.Deleted)
                     clearDeletedSelection(playlist.id)
