@@ -694,7 +694,6 @@
     <string name="playlist_download_failed_mobile_data">Nie udało się pobrać: %1$s. Pobieranie przez dane komórkowe jest wyłączone.</string>
     <string name="playlist_download_already_saved">Wszystkie utwory z %1$s są już pobrane.</string>
     <string name="offline_playlist_track_not_downloaded">Ten utwór nie jest pobrany. Połącz się ponownie, aby go odtworzyć.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">Pokaż</string>
     <string name="library_new_items_dismiss">Odrzuć</string>
     <plurals name="library_new_albums">
@@ -1778,6 +1777,8 @@
     <string name="settings_seconds_short">%1$d s</string>
     <string name="settings_gapless_title">Bez przerw</string>
     <string name="settings_player_remove_played">Usuwaj odtworzone utwory z Wstecz do</string>
+    <string name="settings_player_resume_on_reconnect">Wznów po ponownym połączeniu wyjścia audio</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Jeśli głośnik Bluetooth, samochód lub słuchawki się rozłączą, odtwarzanie zostanie wznowione, gdy urządzenie połączy się ponownie w ciągu %1$d min.</string>
     <string name="settings_player_previous_click_title">Kliknięcie Poprzedni</string>
     <string name="settings_player_up_next_title">Wybór z Następne</string>
     <string name="settings_player_up_next_subtitle">Co się dzieje po wybraniu utworu z kolejki</string>

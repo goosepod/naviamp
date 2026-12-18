@@ -39,6 +39,7 @@ import app.naviamp.domain.playback.ReplayGainSource
 import app.naviamp.domain.playback.RestartOnSeekPlaybackEngine
 import app.naviamp.domain.playback.SampleRateConverterPlaybackEngine
 import app.naviamp.domain.playback.SampleRateMatchingPlaybackEngine
+import app.naviamp.domain.playback.OutputReconnectResumePlaybackEngine
 import app.naviamp.domain.playback.StereoDownmixPlaybackEngine
 import app.naviamp.domain.playback.VisualizerPlaybackEngine
 import app.naviamp.ui.NaviampLyricsStatus
@@ -1266,6 +1267,7 @@ class NaviampCorePlaybackEngineSettings(
         (engine as? SampleRateConverterPlaybackEngine)?.setSampleRateConverter(settings.sampleRateConverter)
         (engine as? SampleRateMatchingPlaybackEngine)?.setSampleRateMatching(settings.sampleRateMatching)
         (engine as? StereoDownmixPlaybackEngine)?.setStereoDownmixEnabled(settings.stereoDownmixEnabled)
+        (engine as? OutputReconnectResumePlaybackEngine)?.setResumeOnOutputReconnect(settings.resumeOnOutputReconnect)
         (engine as? AudioOutputDevicePlaybackEngine)?.let { output ->
             val deviceId = settings.outputDevice.deviceId
                 .takeIf { settings.outputDevice.mode == AudioOutputDeviceMode.Pinned }

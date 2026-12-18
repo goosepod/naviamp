@@ -235,6 +235,19 @@ class SettingsSyncMappingTest {
     }
 
     @Test
+    fun resumeOnOutputReconnectRoundTripsAndDefaultsOffForOlderExports() {
+        for (enabled in listOf(true, false)) {
+            val document = buildSettingsSyncDocument(
+                SettingsSyncLocalSnapshot(playback = PlaybackSettings(resumeOnOutputReconnect = enabled)), 1L, "test")
+            val applied = applySettingsSyncDocument(SettingsSyncJson.decode(SettingsSyncJson.encode(document)),
+                RecordingProviderMediaSourceRepository(), RecordingRadioDjPresetRepository()).playbackSettings
+            assertEquals(enabled, applied.resumeOnOutputReconnect)
+        }
+        assertFalse(SettingsSyncJson.decode("""{"preferences":{"playback":{"gaplessEnabled":true}}}""")
+            .preferences.playback.resumeOnOutputReconnect)
+    }
+
+    @Test
     fun sleepTimerFadeRoundTripsWithOlderDefaultsAndImportedNormalization() {
         for (minutes in listOf(0, 1, 3, 5, 10)) {
             val document = buildSettingsSyncDocument(

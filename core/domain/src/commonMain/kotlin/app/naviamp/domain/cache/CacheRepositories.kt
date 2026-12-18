@@ -78,6 +78,12 @@ interface ProviderResponseCacheRepository {
         resourceId: String,
     )
 
+    /** The saved payload for this connection's resource, without fetching; null when none is saved. */
+    fun cachedProviderPayload(provider: MediaProvider, resourceType: String, resourceId: String): CachedProviderResponse? = null
+
+    /** Saves [payload] for [cachedProviderPayload], created at the current time. */
+    fun storeProviderPayload(provider: MediaProvider, resourceType: String, resourceId: String, payload: String) = Unit
+
     /** A response from a service outside the media server (for example fanart.tv), shared by every connection. */
     fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? = null
 

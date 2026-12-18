@@ -621,7 +621,6 @@
     <string name="playlist_download_failed_mobile_data">Не вдалося завантажити %1$s. Завантаження через мобільні дані вимкнено.</string>
     <string name="playlist_download_already_saved">Усі треки з %1$s уже завантажено.</string>
     <string name="offline_playlist_track_not_downloaded">Цей трек не завантажено. Підключіться знову, щоб відтворити його.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">Показати</string>
     <string name="library_new_items_dismiss">Приховати</string>
     <plurals name="library_new_albums">
@@ -1778,6 +1777,8 @@
     <string name="settings_seconds_short">%1$d с</string>
     <string name="settings_gapless_title">Без пауз</string>
     <string name="settings_player_remove_played">Прибирати відтворені треки з «Назад до»</string>
+    <string name="settings_player_resume_on_reconnect">Відновлювати після повторного підключення аудіовиходу</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Якщо Bluetooth-колонка, автомобіль або гарнітура від'єднуються, відтворення продовжиться, коли пристрій знову під'єднається протягом %1$d хв.</string>
     <string name="settings_player_previous_click_title">Натискання «Назад»</string>
     <string name="settings_player_up_next_title">Вибір у «Далі»</string>
     <string name="settings_player_up_next_subtitle">Що відбувається під час вибору треку з черги</string>

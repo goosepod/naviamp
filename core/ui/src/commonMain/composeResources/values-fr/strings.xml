@@ -619,7 +619,6 @@
     <string name="playlist_download_failed_mobile_data">Impossible de télécharger %1$s. Les téléchargements via les données mobiles sont désactivés.</string>
     <string name="playlist_download_already_saved">Tous les titres de %1$s sont déjà téléchargés.</string>
     <string name="offline_playlist_track_not_downloaded">Cette piste n’est pas téléchargée. Reconnectez-vous pour la lire.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">Afficher</string>
     <string name="library_new_items_dismiss">Ignorer</string>
     <plurals name="library_new_albums">
@@ -1748,6 +1747,8 @@
     <string name="settings_seconds_short">%1$d s</string>
     <string name="settings_gapless_title">Sans coupure</string>
     <string name="settings_player_remove_played">Retirer les titres lus de « Retour à »</string>
+    <string name="settings_player_resume_on_reconnect">Reprendre quand la sortie audio se reconnecte</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Si une enceinte Bluetooth, une voiture ou un casque se déconnecte, la lecture reprend lorsqu'un appareil se reconnecte dans les %1$d minutes.</string>
     <string name="settings_player_previous_click_title">Clic sur Précédent</string>
     <string name="settings_player_up_next_title">Sélection dans À suivre</string>
     <string name="settings_player_up_next_subtitle">Ce qui se passe lorsque vous choisissez un titre de la file</string>

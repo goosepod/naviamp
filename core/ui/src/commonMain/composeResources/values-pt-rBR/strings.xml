@@ -670,6 +670,8 @@
     <string name="settings_seconds_short">%1$ds</string>
     <string name="settings_gapless_title">Sem pausas (gapless)</string>
     <string name="settings_player_remove_played">Remover faixas reproduzidas de Voltar para</string>
+    <string name="settings_player_resume_on_reconnect">Retomar quando a saída de áudio reconectar</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Se uma caixa de som Bluetooth, o carro ou um fone de ouvido desconectar, a reprodução continua quando um deles reconectar em até %1$d minutos.</string>
     <string name="settings_player_previous_click_title">Clique em Anterior</string>
     <string name="settings_player_up_next_title">Seleção em A seguir</string>
     <string name="settings_player_up_next_subtitle">O que acontece ao escolher uma faixa da fila</string>

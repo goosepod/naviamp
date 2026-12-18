@@ -618,7 +618,6 @@
     <string name="playlist_download_failed_mobile_data">无法下载 %1$s。已关闭通过移动数据下载。</string>
     <string name="playlist_download_already_saved">%1$s 中的所有曲目均已下载。</string>
     <string name="offline_playlist_track_not_downloaded">此曲目尚未下载。重新连接后即可播放。</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">查看</string>
     <string name="library_new_items_dismiss">关闭</string>
     <plurals name="library_new_albums">
@@ -1730,6 +1729,8 @@
     <string name="settings_seconds_short">%1$d 秒</string>
     <string name="settings_gapless_title">无缝播放</string>
     <string name="settings_player_remove_played">从“返回到”中移除已播放曲目</string>
+    <string name="settings_player_resume_on_reconnect">音频输出重新连接时继续播放</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">蓝牙音箱、车载音响或耳机断开后，如果在 %1$d 分钟内重新连接，将继续播放。</string>
     <string name="settings_player_previous_click_title">点击上一首</string>
     <string name="settings_player_up_next_title">选择接下来播放</string>
     <string name="settings_player_up_next_subtitle">选择队列中的曲目时的行为</string>

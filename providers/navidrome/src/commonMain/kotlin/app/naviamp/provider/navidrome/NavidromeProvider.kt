@@ -2575,6 +2575,7 @@ class NavidromeProvider(
                 booleanValue("readonly")?.not()
                     ?: (stringValue("owner")?.let { it == authenticatedUsername } ?: true)
             },
+            changedIso8601 = stringValue("changed"),
         )
 
     private fun JsonObject.toInternetRadioStation(): InternetRadioStation =

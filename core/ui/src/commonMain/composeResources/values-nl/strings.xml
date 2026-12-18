@@ -619,7 +619,6 @@
     <string name="playlist_download_failed_mobile_data">Kan %1$s niet downloaden. Downloaden via mobiele data staat uit.</string>
     <string name="playlist_download_already_saved">Alle nummers in %1$s zijn al gedownload.</string>
     <string name="offline_playlist_track_not_downloaded">Dit nummer is niet gedownload. Maak opnieuw verbinding om het af te spelen.</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">Tonen</string>
     <string name="library_new_items_dismiss">Sluiten</string>
     <plurals name="library_new_albums">
@@ -1746,6 +1745,8 @@
     <string name="settings_seconds_short">%1$ds</string>
     <string name="settings_gapless_title">Naadloos</string>
     <string name="settings_player_remove_played">Afgespeelde nummers uit Terug naar verwijderen</string>
+    <string name="settings_player_resume_on_reconnect">Hervatten wanneer de audio-uitvoer opnieuw verbindt</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Als een bluetoothspeaker, auto of headset de verbinding verbreekt, gaat het afspelen verder zodra er binnen %1$d minuten weer een is verbonden.</string>
     <string name="settings_player_previous_click_title">Klik op Vorige</string>
     <string name="settings_player_up_next_title">Selectie in Hierna</string>
     <string name="settings_player_up_next_subtitle">Wat er gebeurt bij het kiezen van een nummer in de wachtrij</string>

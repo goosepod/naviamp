@@ -618,7 +618,6 @@
     <string name="playlist_download_failed_mobile_data">%1$s をダウンロードできませんでした。モバイルデータでのダウンロードはオフになっています。</string>
     <string name="playlist_download_already_saved">%1$s のすべてのトラックはダウンロード済みです。</string>
     <string name="offline_playlist_track_not_downloaded">この曲はダウンロードされていません。再生するには再接続してください。</string>
-||||||| parent of 4a7840640 (Return Library to the top after refresh and show newly added items (#707))
     <string name="library_new_items_show">表示</string>
     <string name="library_new_items_dismiss">閉じる</string>
     <plurals name="library_new_albums">
@@ -1730,6 +1729,8 @@
     <string name="settings_seconds_short">%1$ds</string>
     <string name="settings_gapless_title">ギャップレス</string>
     <string name="settings_player_remove_played">再生済みの曲を「戻る」から削除</string>
+    <string name="settings_player_resume_on_reconnect">オーディオ出力の再接続時に再開</string>
+    <string name="settings_player_resume_on_reconnect_subtitle">Bluetooth スピーカー、車、ヘッドセットの接続が切れた場合、%1$d 分以内に再接続されると再生を続けます。</string>
     <string name="settings_player_previous_click_title">前へボタンの動作</string>
     <string name="settings_player_up_next_title">次に再生の選択</string>
     <string name="settings_player_up_next_subtitle">キュー内の曲を選択したときの動作</string>
