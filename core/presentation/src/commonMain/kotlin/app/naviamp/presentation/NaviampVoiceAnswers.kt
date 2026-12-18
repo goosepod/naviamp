@@ -65,12 +65,14 @@ fun <T> CoroutineScope.answerVoiceRequest(
 /**
  * Plays an assistant's requests within its time limit. A request still searching or starting at
  * [HandleDeadline] answers [NaviampVoiceAnswer.StillWorking]; the assistant then hands the request to
- * the app, which collects the outcome with [finish] instead of starting it again.
+ * the app, which collects the outcome with [finish] instead of starting it again. Requests are told
+ * apart by the assistant's own [key], so two that overlap never report each other's outcome.
  */
 class NaviampVoiceAnswers(private val scope: CoroutineScope) {
-    private var pending: Deferred<NaviampNamedMediaStatus?>? = null
+    private val pending = LinkedHashMap<String?, Deferred<NaviampNamedMediaStatus?>>()
 
     fun play(
+        key: String?,
         request: suspend () -> NaviampNamedMediaStatus?,
         deadline: Duration? = HandleDeadline,
         answer: (NaviampVoiceAnswer<NaviampNamedMediaStatus>) -> Unit,
@@ -78,19 +80,25 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
         var work: Deferred<NaviampNamedMediaStatus?>? = null
         work = scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed, deadline) { result ->
             // Answered in time: no later hand-over will ask for this request.
-            if (result is NaviampVoiceAnswer.Finished && pending === work) pending = null
+            if (result is NaviampVoiceAnswer.Finished && pending[key] === work) pending.remove(key)
             answer(result)
         }
-        if (!work.isCompleted) pending = work
+        if (!work.isCompleted) {
+            pending.remove(key)
+            pending[key] = work
+            // A hand-over the assistant never collects is forgotten once newer ones arrive.
+            while (pending.size > PendingLimit) pending.remove(pending.keys.first())
+        }
     }
 
     /**
-     * The outcome of the request that answered [NaviampVoiceAnswer.StillWorking]. When none is
-     * waiting, as when the app was launched just to handle the request, [request] runs now.
+     * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking]. When the key
+     * is unknown but only one request is waiting, that one is collected. When none is waiting, as when
+     * the app was launched just to handle the request, [request] runs now.
      */
-    fun finish(request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
-        val waiting = pending
-        pending = null
+    fun finish(key: String?, request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
+        val waitingKey = if (key in pending) key else pending.keys.singleOrNull()
+        val waiting = if (waitingKey in pending) pending.remove(waitingKey) else null
         val work = waiting ?: scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         work.invokeOnCompletion { cause -> answer(if (cause == null) work.getCompleted() else null) }
@@ -101,5 +109,6 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
         val ResolveDeadline: Duration = 4.seconds
         /** Time an assistant's play step may take before the request is handed to the app. */
         val HandleDeadline: Duration = 5.seconds
+        private const val PendingLimit = 4
     }
 }

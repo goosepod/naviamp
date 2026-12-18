@@ -471,6 +471,13 @@ class NaviampCoreNamedMediaControllerTest {
         assertEquals(listOf(true, false), harness.resumedShuffled)
     }
 
+    @Test fun aSongCalledShufflePlaysInsteadOfResuming() = runTest {
+        val harness = Harness(VoiceCatalog())
+        assertEquals(NaviampNamedMediaStatus.Started, harness.say("play Shuffle").status)
+        assertEquals("Shuffle", (harness.played.single() as NaviampNamedMediaSelection.SingleTrack).track.title)
+        assertEquals(emptyList(), harness.resumedShuffled)
+    }
+
     @Test fun playNextJoinsALoadedQueueAndReportsQueued() = runTest {
         val harness = Harness(VoiceCatalog(), start = NaviampNamedMediaStart.Queued)
         harness.queueLoaded = true
@@ -626,7 +633,7 @@ private class VoiceCatalog(
         cola.id to listOf(track("cola-track", "Cola", cola)),
         darkMatter.id to listOf(track("dark-matter-1", "Hypnotized", darkMatter), track("home-camelphat", "Home", darkMatter)),
         silence.id to emptyList(),
-        woven.id to listOf(track("home-justice", "Home", woven)),
+        woven.id to listOf(track("home-justice", "Home", woven), track("shuffle-justice", "Shuffle", woven)),
         leafAlbum.id to listOf(track("twentytwofourteen", "Twentytwofourteen", leafAlbum)),
         eraVulgaris.id to listOf(track("halo", "Halo", eraVulgaris), track("blue-sky", "Blue Sky", eraVulgaris)),
         eraExtraordinary.id to listOf(track("blue-moon", "Blue Moon", eraExtraordinary)),

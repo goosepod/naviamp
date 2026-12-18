@@ -198,12 +198,12 @@ class NaviampIosApplication(
      * [completion] receives the INPlayMediaIntentResponseCode raw value.
      */
     fun playSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
-        siriAnswers.play(request = { playSiri(intent) }) { answer -> completion(siriHandleCode(answer)) }
+        siriAnswers.play(intent.identifier, request = { playSiri(intent) }) { answer -> completion(siriHandleCode(answer)) }
     }
 
     /** Swift ABI entry point for the app delegate's handle callback after Siri handed a request over. */
     fun finishSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
-        siriAnswers.finish(request = { playSiri(intent) }) { status -> completion(siriResponseCode(status)) }
+        siriAnswers.finish(intent.identifier, request = { playSiri(intent) }) { status -> completion(siriResponseCode(status)) }
     }
 
     private suspend fun playSiri(intent: INPlayMediaIntent) =

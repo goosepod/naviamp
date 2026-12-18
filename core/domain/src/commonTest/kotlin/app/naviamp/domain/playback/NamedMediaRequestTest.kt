@@ -156,8 +156,14 @@ class NamedMediaRequestTest {
 
     @Test fun structuredFieldsWithoutAKindStillNameSomething() {
         // Siri and Android may send an artist beside the name without saying what the name is.
-        assertEquals(listOf(NamedMediaRequest(NamedMediaKind.Any, "Discovery", "Discovery", artist = "Daft Punk")),
-            attempts("Discovery", NamedMediaHints(title = "Discovery", artist = "Daft Punk")))
+        // The artist narrows the search first; the name alone follows in case the artist was misheard.
+        assertEquals(
+            listOf(
+                NamedMediaRequest(NamedMediaKind.Any, "Discovery", "Discovery", artist = "Daft Punk"),
+                NamedMediaRequest(NamedMediaKind.Any, "Discovery", "Discovery"),
+            ),
+            attempts("Discovery", NamedMediaHints(title = "Discovery", artist = "Daft Punk")),
+        )
         // The artist's own name is not a qualifier of itself.
         assertEquals(null, attempts("Daft Punk", NamedMediaHints(title = "Daft Punk", artist = "Daft Punk")).first().artist)
         // No spoken text at all: the populated field says what was named.
@@ -240,7 +246,11 @@ class NamedMediaRequestTest {
             VoicePlayRequest("Daft Punk", placement = VoiceQueuePlacement.Next).options())
         val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("shuffle Daft Punk")))
         assertTrue(named.attempts.any { it.name == "Daft Punk" })
-        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("shuffle")))
+        // "Shuffle" alone may be the song "Shuffle": tried exactly, resuming shuffled when nothing has that name.
+        val shuffle = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("shuffle")))
+        assertEquals(listOf(Triple(NamedMediaKind.Any, "shuffle", true)), shuffle.attempts.map { it.shape() })
+        assertTrue(shuffle.resumeIfMissing)
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("shuffle").options())
         assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("shuffle my music")))
     }
 
@@ -254,5 +264,32 @@ class NamedMediaRequestTest {
         )
         assertEquals(NamedMediaMatchStatus.Ambiguous, match.status)
         assertEquals(listOf("Era Vulgaris", "Era Extraordinary"), match.candidates.map { it.title })
+    }
+
+    @Test fun aSongCalledShuffleIsSearchedNotResumed() {
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("play Shuffle")))
+        assertEquals(listOf(Triple(NamedMediaKind.Any, "Shuffle", true)), named.attempts.map { it.shape() })
+        assertTrue(named.resumeIfMissing)
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("play Shuffle").options())
+    }
+
+    @Test fun aTitleThatStartsWithShuffleIsNotAShuffleRequest() {
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("Shuffle the Deck", nameOnly = true).options())
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("Shuffle the Deck", structuredKind = NamedMediaKind.Album).options())
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("Shuffle the Deck", nameOnly = true, shuffle = true).options())
+    }
+
+    @Test fun anAssistantArtistBesideAnUnqualifiedNameFallsBackToTheNameAlone() {
+        val named = assertIs<VoicePlayIntent.Named>(
+            interpretVoicePlayRequest(VoicePlayRequest("Discovery by Daft Punk", NamedMediaHints(artist = "Daft Punk"))),
+        )
+        val tried = named.attempts.map { Triple(it.name, it.artist, it.exactOnly) }
+        assertEquals(Triple("Discovery by Daft Punk", "Daft Punk", false), tried.first())
+        assertTrue(Triple("Discovery by Daft Punk", null, false) in tried)
+        assertTrue(Triple("Discovery", "Daft Punk", false) in tried)
+        val lucky = assertIs<VoicePlayIntent.Named>(
+            interpretVoicePlayRequest(VoicePlayRequest("Get Lucky", NamedMediaHints(artist = "Daft Pank"), nameOnly = true)),
+        )
+        assertTrue(lucky.attempts.any { it.name == "Get Lucky" && it.artist == null })
     }
 }

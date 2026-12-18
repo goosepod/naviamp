@@ -86,6 +86,8 @@ internal fun iosVoicePlayRequest(
     }
     return VoicePlayRequest(
         query = name.orEmpty(),
+        // Siri sends the name it took out of the sentence; its own shuffle flag says whether to shuffle.
+        nameOnly = true,
         // A podcast, audiobook, video and the like is reported as not music. A general music request
         // ("play jazz music") and an unknown type are left to Core to interpret.
         notMusic = focus == null && type != INMediaItemTypeUnknown && type != INMediaItemTypeMusic,

@@ -94,12 +94,12 @@ class NaviampVoiceAnswerTest {
         val gate = CompletableDeferred<Unit>()
         var runs = 0
         val handle = mutableListOf<NaviampVoiceAnswer<NaviampNamedMediaStatus>>()
-        answers.play({ runs++; gate.await(); started }) { handle += it }
+        answers.play("a", { runs++; gate.await(); started }) { handle += it }
         testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
         testScheduler.runCurrent()
         assertEquals(listOf<NaviampVoiceAnswer<NaviampNamedMediaStatus>>(NaviampVoiceAnswer.StillWorking), handle)
         val finished = mutableListOf<NaviampNamedMediaStatus?>()
-        answers.finish({ runs++; NaviampNamedMediaStatus.Failed }) { finished += it }
+        answers.finish("a", { runs++; NaviampNamedMediaStatus.Failed }) { finished += it }
         gate.complete(Unit)
         testScheduler.advanceUntilIdle()
         assertEquals(listOf<NaviampNamedMediaStatus?>(started), finished)
@@ -109,10 +109,40 @@ class NaviampVoiceAnswerTest {
     @Test fun aHandOverWithNothingWaitingRunsTheRequest() = runTest {
         val answers = NaviampVoiceAnswers(appScope())
         // Answered in time: a later hand-over must not reuse this outcome.
-        answers.play({ NaviampNamedMediaStatus.NoMatch }) {}
+        answers.play("a", { NaviampNamedMediaStatus.NoMatch }) {}
         testScheduler.advanceUntilIdle()
         val finished = mutableListOf<NaviampNamedMediaStatus?>()
-        answers.finish({ started }) { finished += it }
+        answers.finish("a", { started }) { finished += it }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf<NaviampNamedMediaStatus?>(started), finished)
+    }
+
+    @Test fun overlappingHandOversReportTheirOwnOutcome() = runTest {
+        val answers = NaviampVoiceAnswers(appScope())
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        answers.play("a", { first.await(); started }) {}
+        answers.play("b", { second.await(); NaviampNamedMediaStatus.NoMatch }) {}
+        testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
+        testScheduler.runCurrent()
+        val finished = mutableListOf<Pair<String, NaviampNamedMediaStatus?>>()
+        answers.finish("a", { error("ran again") }) { finished += "a" to it }
+        answers.finish("b", { error("ran again") }) { finished += "b" to it }
+        second.complete(Unit)
+        first.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("a" to started, "b" to NaviampNamedMediaStatus.NoMatch), finished.toSet())
+    }
+
+    @Test fun aHandOverWithAnUnfamiliarKeyCollectsTheOnlyRequestWaiting() = runTest {
+        val answers = NaviampVoiceAnswers(appScope())
+        val gate = CompletableDeferred<Unit>()
+        answers.play("a", { gate.await(); started }) {}
+        testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
+        testScheduler.runCurrent()
+        val finished = mutableListOf<NaviampNamedMediaStatus?>()
+        answers.finish(null, { error("ran again") }) { finished += it }
+        gate.complete(Unit)
         testScheduler.advanceUntilIdle()
         assertEquals(listOf<NaviampNamedMediaStatus?>(started), finished)
     }

@@ -37,6 +37,11 @@ data class VoicePlayRequest(
      * not guessed at, so a podcast named "Home" never plays the album.
      */
     val notMusic: Boolean = false,
+    /**
+     * [query] is a name the assistant already took out of the sentence, not what the listener said, so
+     * a title such as "Shuffle the Deck" is never read as the word "shuffle".
+     */
+    val nameOnly: Boolean = false,
     /** The assistant asked for the music shuffled, as Siri does for "shuffle X". */
     val shuffle: Boolean = false,
     /** Where the assistant asked the music to go; [VoiceQueuePlacement.Now] replaces the queue. */
@@ -54,7 +59,7 @@ data class VoicePlayOptions(
 
 /** The request's options, with a spoken "shuffle X" counted as shuffle on every platform. */
 fun VoicePlayRequest.options(): VoicePlayOptions = VoicePlayOptions(
-    shuffle = shuffle || ShuffleVerb.containsMatchIn(query.replace(WakeWords, "")),
+    shuffle = shuffle || (!nameOnly && structuredKind == null && ShuffleVerb.containsMatchIn(query.replace(WakeWords, ""))),
     placement = placement,
 )
 
@@ -149,9 +154,11 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         ) {
             return VoicePlayIntent.Resume
         }
-        // "Something" alone, or "Listen to the Music", may be a title: only the whole phrase, exactly.
+        // "Something" or "Shuffle" alone, or "Listen to the Music", may be a title: only the whole phrase,
+        // exactly. "Play Shuffle" looks for "Shuffle": the verb cannot be part of a song named after it.
         if (words.lowercase() in GenericMusicWords) {
-            return VoicePlayIntent.Named(listOf(anyOf(bare, exactOnly = true)), resumeIfMissing = true)
+            val name = if (words.equals("shuffle", ignoreCase = true)) words else bare
+            return VoicePlayIntent.Named(listOf(anyOf(name, exactOnly = true)), resumeIfMissing = true)
         }
     }
     // "Start Me Up" and "My Way" lose their first word with the request words: try them whole first.
@@ -224,9 +231,12 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         val fallback = words.takeIf(String::isNotBlank)?.let { withArtistSplit(anyOf(it, exactOnly = false)) }.orEmpty()
         return VoicePlayIntent.Named(withArtistSplit(hinted) + fallback)
     }
-    // An artist the assistant supplied beside an unqualified name is a qualifier, as in "X by Y".
+    // An artist the assistant supplied beside an unqualified name is a qualifier, as in "X by Y". It
+    // may be misheard or credited differently in the library, so the name alone is tried after it.
     val artist = hints.artist?.trim()?.takeIf { it.isNotEmpty() && !it.equals(words, ignoreCase = true) }
-    if (artist != null) return named(listOf(anyOf(words, exactOnly = false).copy(artist = artist)))
+    if (artist != null) {
+        return named(listOf(anyOf(words, exactOnly = false, artist = artist)) + withArtistSplit(anyOf(words, exactOnly = false)))
+    }
     return named(withArtistSplit(anyOf(words, exactOnly = false)))
 }
 
@@ -287,13 +297,13 @@ private val TypedPrefix = Regex("(?i)^(artist|album|playlist|song|track|genre)\\
 private val TypedSuffix = Regex("(?i)^(.+?)\\s+(album|playlist)$")
 // Requests for music without a name, as the whole phrase or after a spoken play verb.
 private val UnnamedMusic = setOf(
-    "play", "shuffle", "music", "songs", "some music", "my music", "some songs", "my songs",
+    "play", "music", "songs", "some music", "my music", "some songs", "my songs",
     "play music", "play some music", "play my music", "play songs", "play something", "play anything",
 )
 // Unnamed only after a spoken verb ("play something"); alone they are titles ("Something").
 private val UnnamedAfterVerb = setOf("something", "anything")
 // Words that ask for any music but are also titles, so a phrase ending in one is searched only exactly.
-private val GenericMusicWords = setOf("play", "music", "songs", "something", "anything")
+private val GenericMusicWords = setOf("play", "shuffle", "music", "songs", "something", "anything")
 // "artist X radio" and "genre X radio" ask for radio; the other type words name the item itself.
 private val RadioCapableTypeWords = setOf("artist", "genre")
 private val BySplit = Regex("(?i)^(.+)\\s+by\\s+(.+)$")

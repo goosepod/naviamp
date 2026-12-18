@@ -793,6 +793,20 @@ class NaviampCoreNowPlayingMediaControllerTest {
     }
 
     @Test
+    fun voiceQueuedMusicGoesNextOrLastWithoutInterruptingTheCurrentSong() = runTest {
+        val fixture = mediaFixture(this)
+        val ids = { fixture.live.state.value.queue.tracks.map { it.id.value } }
+        assertTrue(fixture.transactions.enqueue(listOf(nowPlayingTrack("song")), next = true))
+        assertEquals(listOf("past", "current", "song", "next"), ids())
+        val album = PlaybackProfileTarget(PlaybackProfileTargetType.Album, "album")
+        assertTrue(fixture.transactions.enqueue(listOf(nowPlayingTrack("a1"), nowPlayingTrack("a2")), next = false, album, "Album"))
+        assertEquals(listOf("past", "current", "song", "next", "a1", "a2"), ids())
+        assertEquals("current", fixture.live.state.value.queue.current?.id?.value)
+        assertEquals(PlaybackState.Playing, fixture.live.state.value.playbackState)
+        assertEquals(false, fixture.transactions.enqueue(emptyList<Track>(), next = false))
+    }
+
+    @Test
     fun relatedQueueAndRadioSelectionsUseOneCoreQueuePolicy() = runTest {
         val fixture = mediaFixture(this)
         fixture.controller.execute(currentCommand(NowPlayingCurrentTrackAction.StartRadio))
