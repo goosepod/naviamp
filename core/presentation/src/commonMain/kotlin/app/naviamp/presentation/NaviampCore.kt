@@ -39,12 +39,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 data class NaviampCoreInitialState(
     val product: NaviampCoreState = NaviampCoreState(),
@@ -1044,14 +1042,7 @@ class NaviampCore private constructor(
             val externalBridge = NaviampCoreExternalPlaybackBridge(stateStore.state, commandHandler::dispatch, livePlayback.progress)
             val namedMedia = NaviampCoreNamedMediaController(
                 awaitProvider = {
-                    val settings = { stateStore.state.value.shell.connectionSettings }
-                    val reconnecting = { settings().connection.let { it.isConnecting || it.restoringConnection } }
-                    // A request can arrive with the process: give the saved source time to reconnect.
-                    providerSource.current() ?: if (settings().currentSourceId == null && !reconnecting()) null
-                    else withTimeoutOrNull(NamedMediaSourceReadyTimeoutMillis) {
-                        stateStore.state.first { providerSource.current() != null || (it.shell.connectionSettings.currentSourceId == null && !reconnecting()) }
-                        providerSource.current()
-                    }
+                    awaitNamedMediaSource(stateStore.state, providerSource::current, pendingSessionRestore = { connectionRestore })
                 },
                 isCurrent = providerSource::isCurrent,
                 playback = NaviampNamedMediaPlayback { selection, stillWanted ->

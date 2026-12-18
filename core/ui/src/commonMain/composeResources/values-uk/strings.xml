@@ -2202,4 +2202,5 @@
     <string name="voice_ambiguous">Знайдено кілька збігів. Назвіть точнішу назву.</string>
     <string name="voice_unsupported">Радіо виконавця недоступне для цього джерела.</string>
     <string name="voice_playback_failed">Не вдалося почати відтворення. Спробуйте ще раз.</string>
+    <string name="voice_empty">Тут немає треків для відтворення.</string>
 </resources>

@@ -2170,4 +2170,5 @@
     <string name="voice_ambiguous">कई परिणाम मिले। अधिक विशिष्ट नाम बोलें।</string>
     <string name="voice_unsupported">इस स्रोत पर कलाकार रेडियो उपलब्ध नहीं है।</string>
     <string name="voice_playback_failed">प्लेबैक शुरू नहीं हो सका। फिर कोशिश करें।</string>
+    <string name="voice_empty">इसमें चलाने के लिए कोई गाना नहीं है।</string>
 </resources>

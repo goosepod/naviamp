@@ -32,6 +32,7 @@ import app.naviamp.ui.SharedTrackRowAction
 import app.naviamp.ui.SharedTrackRowActionRequest
 import app.naviamp.ui.SharedTrackRowUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -67,7 +68,7 @@ fun NaviampNamedMediaStatus.voiceFailure(): NaviampVoiceFailure? = when (this) {
     NaviampNamedMediaStatus.Unsupported -> NaviampVoiceFailure.Unsupported
     NaviampNamedMediaStatus.CatalogUnavailable -> NaviampVoiceFailure.CatalogUnavailable
     NaviampNamedMediaStatus.RemoteUnavailable -> NaviampVoiceFailure.RemoteUnavailable
-    NaviampNamedMediaStatus.Empty,
+    NaviampNamedMediaStatus.Empty -> NaviampVoiceFailure.Empty
     NaviampNamedMediaStatus.Failed,
     NaviampNamedMediaStatus.SourceChanged,
     -> NaviampVoiceFailure.PlaybackFailed
@@ -416,6 +417,32 @@ internal suspend fun StateFlow<NaviampCoreState>.awaitNamedMediaStart(
 }
 
 internal const val NamedMediaStartTimeoutMillis = 30_000L
+
+/**
+ * The source a voice request should search once start-up has settled. A request can arrive with the
+ * process, before the saved source has reconnected. The saved playback session is restored as that
+ * connection completes, and a restore that lands after the request would replace what the listener
+ * asked for with the previous queue, so the reconnection and [pendingSessionRestore] finish first.
+ * Null when no source is selected, or when the saved one does not come back within [timeoutMillis].
+ */
+internal suspend fun awaitNamedMediaSource(
+    state: StateFlow<NaviampCoreState>,
+    current: () -> MediaProvider?,
+    pendingSessionRestore: () -> Job?,
+    timeoutMillis: Long = NamedMediaSourceReadyTimeoutMillis,
+): MediaProvider? {
+    fun settled(value: NaviampCoreState): Boolean {
+        val settings = value.shell.connectionSettings
+        val connection = settings.connection
+        return if (current() != null) !connection.restoringConnection
+        else settings.currentSourceId == null && !connection.isConnecting && !connection.restoringConnection
+    }
+    withTimeoutOrNull(timeoutMillis) {
+        if (!settled(state.value)) state.first(::settled)
+        pendingSessionRestore()?.join()
+    }
+    return current()
+}
 
 /** How long a request that arrives with the process waits for the saved source to reconnect. */
 internal const val NamedMediaSourceReadyTimeoutMillis = 15_000L

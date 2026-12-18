@@ -2172,4 +2172,5 @@
     <string name="voice_ambiguous">Plusieurs résultats trouvés. Dites un nom plus précis.</string>
     <string name="voice_unsupported">La radio de cet artiste est indisponible pour cette source.</string>
     <string name="voice_playback_failed">Impossible de lancer la lecture. Réessayez.</string>
+    <string name="voice_empty">Il n'y a aucun titre à lire.</string>
 </resources>

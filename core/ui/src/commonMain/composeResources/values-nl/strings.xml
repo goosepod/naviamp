@@ -2170,4 +2170,5 @@
     <string name="voice_ambiguous">Meerdere resultaten gevonden. Zeg een specifiekere naam.</string>
     <string name="voice_unsupported">Artiestenradio is niet beschikbaar voor deze bron.</string>
     <string name="voice_playback_failed">Afspelen kon niet worden gestart. Probeer het opnieuw.</string>
+    <string name="voice_empty">Er zijn geen nummers om af te spelen.</string>
 </resources>

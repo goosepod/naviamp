@@ -2154,4 +2154,5 @@
     <string name="voice_ambiguous">找到多个匹配项。请说出更具体的名称。</string>
     <string name="voice_unsupported">此来源不支持艺人电台。</string>
     <string name="voice_playback_failed">无法开始播放。请重试。</string>
+    <string name="voice_empty">其中没有可播放的歌曲。</string>
 </resources>

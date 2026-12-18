@@ -25,6 +25,7 @@ import app.naviamp.ui.NaviampMediaItemCommand
 import app.naviamp.ui.NaviampVoiceFailure
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -199,7 +200,7 @@ class NaviampCoreNamedMediaControllerTest {
         assertTrue(harness.played.isEmpty())
         assertEquals(
             listOf(NaviampVoiceFailure.NoMatch, NaviampVoiceFailure.NoMatch, NaviampVoiceFailure.Unsupported,
-                NaviampVoiceFailure.PlaybackFailed, NaviampVoiceFailure.NoMatch),
+                NaviampVoiceFailure.Empty, NaviampVoiceFailure.NoMatch),
             harness.failures,
         )
     }
@@ -294,6 +295,53 @@ class NaviampCoreNamedMediaControllerTest {
 
         val silent = async { state.awaitNamedMediaStart(before = 7L, timeoutMillis = 1_000L) }
         assertEquals(NaviampNamedMediaStart.Failed, silent.await())
+    }
+
+    @Test fun aLaunchRequestWaitsForTheSavedSourceAndItsRestoredSession() = runTest {
+        fun state(sourceId: String?, restoring: Boolean = false, connecting: Boolean = restoring) = NaviampCoreState(
+            shell = app.naviamp.ui.NaviampAppShellUiState(
+                connectionSettings = app.naviamp.ui.NaviampConnectionSettingsUi(
+                    connection = app.naviamp.ui.NaviampShellConnectionUi(
+                        restoringConnection = restoring,
+                        isConnecting = connecting,
+                    ),
+                    currentSourceId = sourceId,
+                ),
+            ),
+        )
+        val catalog = VoiceCatalog()
+        var provider: MediaProvider? = null
+        var restore: kotlinx.coroutines.Job? = null
+
+        // No source is selected: report at once instead of waiting.
+        val none = MutableStateFlow(state(sourceId = null))
+        assertNull(awaitNamedMediaSource(none, { provider }, { restore }))
+
+        // The saved source is reconnecting with the process; the saved session restores as it connects.
+        val startup = MutableStateFlow(state(sourceId = "saved", restoring = true))
+        val waiting = async { awaitNamedMediaSource(startup, { provider }, { restore }) }
+        runCurrent()
+        assertFalse(waiting.isCompleted)
+        // The provider can exist before the restoring connection has finished.
+        provider = catalog
+        runCurrent()
+        assertFalse(waiting.isCompleted)
+        val restoring = CompletableDeferred<Unit>()
+        restore = launch { restoring.await() }
+        startup.value = state(sourceId = "saved")
+        runCurrent()
+        // Connected, but the restored session has not landed: it would replace the requested media.
+        assertFalse(waiting.isCompleted)
+        restoring.complete(Unit)
+        assertEquals(catalog, waiting.await())
+
+        // Already connected with nothing restoring: no wait.
+        assertEquals(catalog, awaitNamedMediaSource(MutableStateFlow(state(sourceId = "saved")), { provider }, { restore }))
+
+        // A saved source that never comes back ends as no source instead of waiting forever.
+        provider = null
+        val offline = MutableStateFlow(state(sourceId = "saved"))
+        assertNull(awaitNamedMediaSource(offline, { provider }, { null }, timeoutMillis = 1_000L))
     }
 
     @Test fun hostsReceiveASentenceOnlyWhenNothingPlayed() = runTest {
