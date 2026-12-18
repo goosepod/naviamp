@@ -3,8 +3,8 @@ import NaviampShared
 
 /// Hands SiriKit play requests to the shared runtime. Core owns search, matching and playback.
 final class NaviampSiriMediaHandler: NSObject, INPlayMediaIntentHandling {
-    /// Naviamp searches the library when it handles the request, so what Siri heard is accepted as is.
-    /// Items Siri already resolved (a shortcut or a follow-up) keep their artist and type.
+    /// Core searches the library so Siri can confirm the match or ask which one. Items Siri already
+    /// resolved (a choice the listener made, a shortcut) are confirmed as they are.
     func resolveMediaItems(
         for intent: INPlayMediaIntent,
         with completion: @escaping ([INPlayMediaMediaItemResolutionResult]) -> Void
@@ -13,9 +13,28 @@ final class NaviampSiriMediaHandler: NSObject, INPlayMediaIntentHandling {
             completion(INPlayMediaMediaItemResolutionResult.successes(with: items))
             return
         }
-        let search = intent.mediaSearch
-        let item = INMediaItem(identifier: nil, title: search?.mediaName, type: search?.mediaType ?? .unknown, artwork: nil)
-        completion(INPlayMediaMediaItemResolutionResult.successes(with: [item]))
+        Task { @MainActor in
+            NaviampApplicationDelegate.runtime.application().resolveSiriMedia(intent: intent) { resolution in
+                completion(Self.results(resolution))
+            }
+        }
+    }
+
+    /// Only SiriKit's result types are built here; what to answer is decided in shared code.
+    private static func results(_ resolution: IosSiriMediaResolution) -> [INPlayMediaMediaItemResolutionResult] {
+        if resolution.succeeded {
+            return INPlayMediaMediaItemResolutionResult.successes(with: resolution.items)
+        }
+        if resolution.needsChoice {
+            return [INPlayMediaMediaItemResolutionResult(
+                mediaItemResolutionResult: .disambiguation(with: resolution.items)
+            )]
+        }
+        if let reason = INPlayMediaMediaItemUnsupportedReason(rawValue: Int(resolution.unsupportedReason)),
+           resolution.unsupportedReason != 0 {
+            return [INPlayMediaMediaItemResolutionResult.unsupported(forReason: reason)]
+        }
+        return [INPlayMediaMediaItemResolutionResult(mediaItemResolutionResult: .unsupported())]
     }
 
     func handle(intent: INPlayMediaIntent, completion: @escaping (INPlayMediaIntentResponse) -> Void) {

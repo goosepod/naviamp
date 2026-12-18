@@ -37,6 +37,25 @@ data class VoicePlayRequest(
      * not guessed at, so a podcast named "Home" never plays the album.
      */
     val notMusic: Boolean = false,
+    /** The assistant asked for the music shuffled, as Siri does for "shuffle X". */
+    val shuffle: Boolean = false,
+    /** Where the assistant asked the music to go; [VoiceQueuePlacement.Now] replaces the queue. */
+    val placement: VoiceQueuePlacement = VoiceQueuePlacement.Now,
+)
+
+/** Where requested music goes: replacing the queue, straight after the current song, or at its end. */
+enum class VoiceQueuePlacement { Now, Next, Later }
+
+/** How a found item is played. Core applies it; hosts only report what the assistant asked. */
+data class VoicePlayOptions(
+    val shuffle: Boolean = false,
+    val placement: VoiceQueuePlacement = VoiceQueuePlacement.Now,
+)
+
+/** The request's options, with a spoken "shuffle X" counted as shuffle on every platform. */
+fun VoicePlayRequest.options(): VoicePlayOptions = VoicePlayOptions(
+    shuffle = shuffle || ShuffleVerb.containsMatchIn(query.replace(WakeWords, "")),
+    placement = placement,
 )
 
 sealed interface VoicePlayIntent {
@@ -257,7 +276,8 @@ private fun withArtistSplit(request: NamedMediaRequest): List<NamedMediaRequest>
 
 private val WakeWords = Regex("(?i)^\\s*(hey google|ok google|okay google|hey siri)[, ]*")
 private val AppSuffix = Regex("(?i)\\s+(on|in|from|using|with)\\s+naviamp\\s*$")
-private val PlayVerb = Regex("(?i)^\\s*(play|start|listen to|put on)\\s+")
+private val PlayVerb = Regex("(?i)^\\s*(play|start|listen to|put on|shuffle)\\s+")
+private val ShuffleVerb = Regex("(?i)^\\s*shuffle\\b")
 private val Determiner = Regex("(?i)^\\s*(my|the|some)\\s+")
 private val ArtistPrefix = Regex("(?i)^artist\\s+")
 private val StationPrefix = Regex("(?i)^(radio station|station)\\s+(.+)$")
@@ -267,7 +287,7 @@ private val TypedPrefix = Regex("(?i)^(artist|album|playlist|song|track|genre)\\
 private val TypedSuffix = Regex("(?i)^(.+?)\\s+(album|playlist)$")
 // Requests for music without a name, as the whole phrase or after a spoken play verb.
 private val UnnamedMusic = setOf(
-    "play", "music", "songs", "some music", "my music", "some songs", "my songs",
+    "play", "shuffle", "music", "songs", "some music", "my music", "some songs", "my songs",
     "play music", "play some music", "play my music", "play songs", "play something", "play anything",
 )
 // Unnamed only after a spoken verb ("play something"); alone they are titles ("Something").
@@ -285,6 +305,8 @@ data class NamedMediaMatch<T>(
     val item: T? = null,
     /** 0 whole name, 1 name starts with the request, 2 name contains it; null when missing. */
     val quality: Int? = null,
+    /** The equally good candidates when ambiguous, one per distinct item, for an assistant to offer. */
+    val candidates: List<T> = emptyList(),
 )
 
 /**
@@ -318,7 +340,11 @@ fun <T> namedMediaMatch(
     val identities = best.map(sameItem)
     val single = best.size == 1 || (identities.none { it == null } && identities.distinct().size == 1)
     return if (single) NamedMediaMatch(NamedMediaMatchStatus.Matched, best.first(), bestScore)
-    else NamedMediaMatch(NamedMediaMatchStatus.Ambiguous, quality = bestScore)
+    else NamedMediaMatch(
+        NamedMediaMatchStatus.Ambiguous,
+        quality = bestScore,
+        candidates = best.distinctBy { sameItem(it) ?: it },
+    )
 }
 
 /**

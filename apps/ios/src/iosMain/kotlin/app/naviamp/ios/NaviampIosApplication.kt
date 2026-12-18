@@ -23,6 +23,7 @@ import app.naviamp.ui.NaviampInstallPlatform
 import app.naviamp.presentation.AppleNetworkMeteringSource
 import app.naviamp.presentation.AppleScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreApp
+import app.naviamp.presentation.NaviampVoiceAnswers
 import app.naviamp.presentation.answerVoiceRequest
 import app.naviamp.presentation.vehicleBrowseController
 import app.naviamp.storage.AppleAudioFileByteSources
@@ -71,6 +72,7 @@ class NaviampIosApplication(
 
     private val deviceIdentityValueStore = IosDeviceIdentityValueStore(deviceIdentityKeychain)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val siriAnswers = NaviampVoiceAnswers(scope)
     private val databaseLocation = StorageDatabaseLocation(applicationSupportDirectory)
     private val settingsValueStore = IosCoreSettingsValueStore()
     private val contentViewControllers = mutableListOf<WeakReference<UIViewController>>()
@@ -179,15 +181,33 @@ class NaviampIosApplication(
     }, changed)
 
     /**
+     * Swift ABI entry point for SiriKit's resolve step. Core searches the library so Siri can confirm
+     * the match or ask which one; past Core's deadline the spoken words are confirmed as heard.
+     */
+    fun resolveSiriMedia(intent: INPlayMediaIntent, completion: (IosSiriMediaResolution) -> Unit) {
+        scope.answerVoiceRequest(
+            request = { controller.awaitApplication()?.core?.resolveVoiceRequest(iosVoicePlayRequest(intent)) },
+            failed = null,
+            deadline = NaviampVoiceAnswers.ResolveDeadline,
+            cancelAtDeadline = true,
+        ) { answer -> completion(siriMediaResolution(siriSpokenItem(intent), answer)) }
+    }
+
+    /**
      * Swift ABI entry point for a SiriKit play request. Core interprets the request and plays it;
      * [completion] receives the INPlayMediaIntentResponseCode raw value.
      */
     fun playSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
-        scope.answerVoiceRequest(
-            request = { controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent))?.status },
-            answer = { status -> completion(siriResponseCode(status)) },
-        )
+        siriAnswers.play(request = { playSiri(intent) }) { answer -> completion(siriHandleCode(answer)) }
     }
+
+    /** Swift ABI entry point for the app delegate's handle callback after Siri handed a request over. */
+    fun finishSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
+        siriAnswers.finish(request = { playSiri(intent) }) { status -> completion(siriResponseCode(status)) }
+    }
+
+    private suspend fun playSiri(intent: INPlayMediaIntent) =
+        controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent), siriResolvedItemId(intent))?.status
 
     fun close() {
         controller.close()

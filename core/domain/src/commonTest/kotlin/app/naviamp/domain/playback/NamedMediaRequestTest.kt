@@ -231,4 +231,28 @@ class NamedMediaRequestTest {
         assertTrue(!namedMediaArtistMatches("Queens of the Stone Age", "Queen"))
         assertTrue(!namedMediaArtistMatches("", "Queen"))
     }
+
+    @Test fun aSpokenShuffleIsAnOptionNotPartOfTheName() {
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("shuffle Daft Punk").options())
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("hey Siri, shuffle the album Discovery").options())
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("play Daft Punk").options())
+        assertEquals(VoicePlayOptions(placement = VoiceQueuePlacement.Next),
+            VoicePlayRequest("Daft Punk", placement = VoiceQueuePlacement.Next).options())
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("shuffle Daft Punk")))
+        assertTrue(named.attempts.any { it.name == "Daft Punk" })
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("shuffle")))
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("shuffle my music")))
+    }
+
+    @Test fun anAmbiguousMatchKeepsOneCandidatePerItem() {
+        data class Album(val title: String, val artist: String)
+        val match = namedMediaMatch(
+            "Era",
+            listOf(Album("Era Vulgaris", "QOTSA"), Album("Era Vulgaris", "QOTSA"), Album("Era Extraordinary", "QOTSA")),
+            sameItem = { "${it.title}|${it.artist}" },
+            name = Album::title,
+        )
+        assertEquals(NamedMediaMatchStatus.Ambiguous, match.status)
+        assertEquals(listOf("Era Vulgaris", "Era Extraordinary"), match.candidates.map { it.title })
+    }
 }

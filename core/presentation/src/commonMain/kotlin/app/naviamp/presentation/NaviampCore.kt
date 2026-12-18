@@ -22,6 +22,8 @@ import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.playback.VoicePlayRequest
+import app.naviamp.domain.playback.VoiceQueuePlacement
+import app.naviamp.domain.playback.options
 import app.naviamp.domain.settings.hasStoredCredentials
 import app.naviamp.domain.settings.toConnectionFormState
 import app.naviamp.domain.settings.toSettingsSyncServerProfile
@@ -185,6 +187,16 @@ class NaviampCore private constructor(
      * structured action enters here; the result is ready to report without further interpretation.
      */
     suspend fun playVoiceRequest(request: VoicePlayRequest): NaviampNamedMediaResult = namedMedia.play(request)
+
+    /**
+     * Plays what an assistant confirmed earlier with [resolveVoiceRequest], named by [resolvedItemId].
+     * An unknown or expired id plays [request] as said, so the listener is never left with nothing.
+     */
+    suspend fun playVoiceRequest(request: VoicePlayRequest, resolvedItemId: String?): NaviampNamedMediaResult =
+        resolvedItemId?.let { namedMedia.playResolved(it, request.options()) } ?: namedMedia.play(request)
+
+    /** Finds what a voice request names without playing it, for an assistant's confirm-and-choose step. */
+    suspend fun resolveVoiceRequest(request: VoicePlayRequest): NaviampVoiceResolution = namedMedia.resolve(request)
 
     /**
      * Starts a voice request on the runtime scope, for hosts whose entry point (an Activity intent)
@@ -1045,37 +1057,66 @@ class NaviampCore private constructor(
                     awaitNamedMediaSource(stateStore.state, providerSource::current, pendingSessionRestore = { connectionRestore })
                 },
                 isCurrent = providerSource::isCurrent,
-                playback = NaviampNamedMediaPlayback { selection, stillWanted ->
-                    val remoteCommand = selection.destinationCommand()
+                playback = NaviampNamedMediaPlayback { selection, options, stillWanted ->
+                    val queued = options.placement != VoiceQueuePlacement.Now
+                    val remoteCommand = selection.destinationCommand(options)
                     val route = if (remoteCommand == null) NaviampCoreConnectMediaStartRoute.Local
                     else connect?.mediaStartRoute() ?: NaviampCoreConnectMediaStartRoute.Local
                     when (route) {
                         // The target resolves and reports its own playback; its acceptance is the result.
                         NaviampCoreConnectMediaStartRoute.Remote -> {
                             commandHandler.execute(checkNotNull(remoteCommand))
-                            NaviampNamedMediaStart.Started
+                            if (queued) NaviampNamedMediaStart.Queued else NaviampNamedMediaStart.Started
                         }
                         NaviampCoreConnectMediaStartRoute.RemoteUnavailable -> {
                             // Publishes the shared "device unavailable" notice, as a tap would.
                             commandHandler.dispatch(checkNotNull(remoteCommand))
                             NaviampNamedMediaStart.RemoteUnavailable
                         }
-                        NaviampCoreConnectMediaStartRoute.Local -> {
+                        // Core queues only songs; radio and stations always arrive with placement Now.
+                        NaviampCoreConnectMediaStartRoute.Local -> if (queued) {
+                            val next = options.placement == VoiceQueuePlacement.Next
+                            fun songs(tracks: List<app.naviamp.domain.Track>) = if (options.shuffle) tracks.shuffled() else tracks
+                            val added = when (selection) {
+                                is NaviampNamedMediaSelection.ArtistCatalog ->
+                                    mediaTransactions.enqueue(songs(selection.tracks), next)
+                                is NaviampNamedMediaSelection.SingleTrack ->
+                                    mediaTransactions.enqueue(listOf(selection.track), next)
+                                is NaviampNamedMediaSelection.AlbumCatalog -> mediaTransactions.enqueue(
+                                    songs(selection.tracks), next,
+                                    PlaybackProfileTarget(PlaybackProfileTargetType.Album, selection.album.id.value),
+                                    selection.album.title,
+                                )
+                                is NaviampNamedMediaSelection.PlaylistCatalog -> mediaTransactions.enqueue(
+                                    songs(selection.tracks), next,
+                                    PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, selection.playlist.id),
+                                    selection.playlist.name,
+                                )
+                                is NaviampNamedMediaSelection.ArtistRadio,
+                                is NaviampNamedMediaSelection.GenreRadio,
+                                is NaviampNamedMediaSelection.Station,
+                                -> false
+                            }
+                            if (added) NaviampNamedMediaStart.Queued else NaviampNamedMediaStart.Failed
+                        } else {
                             val before = stateStore.state.value.playbackSelectionGeneration
                             val accepted = when (selection) {
                                 is NaviampNamedMediaSelection.ArtistRadio ->
                                     mediaTransactions.startArtistRadio(selection.artist, stillWanted)
                                 is NaviampNamedMediaSelection.GenreRadio ->
                                     mediaTransactions.startGenreRadio(selection.genre.name, stillWanted)
-                                is NaviampNamedMediaSelection.ArtistCatalog -> queuePlayback.play(selection.tracks)
+                                is NaviampNamedMediaSelection.ArtistCatalog ->
+                                    queuePlayback.play(selection.tracks, shuffle = options.shuffle)
                                 is NaviampNamedMediaSelection.SingleTrack -> queuePlayback.play(listOf(selection.track))
                                 is NaviampNamedMediaSelection.AlbumCatalog -> queuePlayback.play(
                                     tracks = selection.tracks,
+                                    shuffle = options.shuffle,
                                     groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Album, selection.album.id.value),
                                     groupLabel = selection.album.title,
                                 )
                                 is NaviampNamedMediaSelection.PlaylistCatalog -> queuePlayback.play(
                                     tracks = selection.tracks,
+                                    shuffle = options.shuffle,
                                     groupTarget = PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, selection.playlist.id),
                                     groupLabel = selection.playlist.name,
                                 ).also { started -> if (started) playlistTransactions.recordPlayed(selection.playlist.id) }
@@ -1091,15 +1132,19 @@ class NaviampCore private constructor(
                         }
                     }
                 },
-                resume = {
+                resume = { shuffle ->
                     val before = externalBridge.snapshot()
-                    when {
+                    val resumed = when {
                         before.state == NaviampExternalPlaybackState.Playing -> true
                         before.current != null && before.canPlayPause -> { externalBridge.play(); true }
                         // Nothing is loaded: start the first recent or saved item, as a bare "play" did before.
                         else -> externalBridge.playSearch("")
                     }
+                    // "Shuffle my music" turns shuffle on for what continues.
+                    if (resumed && shuffle) externalBridge.setShuffleActive(true)
+                    resumed
                 },
+                hasQueue = { externalBridge.snapshot().current != null },
                 publishFailure = { stateStore.publishStatus(app.naviamp.ui.NaviampStatusMessage.VoiceRequestFailed(it)) },
                 selectionGeneration = { stateStore.state.value.playbackSelectionGeneration },
             )

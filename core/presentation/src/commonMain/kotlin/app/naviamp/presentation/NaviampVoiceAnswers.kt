@@ -1,0 +1,105 @@
+package app.naviamp.presentation
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** The one answer an assistant that waits, such as Siri, receives for a request. */
+sealed interface NaviampVoiceAnswer<out T> {
+    /** The request ended. [value] is null when it never ran to an end: the app was not running or closed. */
+    data class Finished<out T>(val value: T?) : NaviampVoiceAnswer<T>
+
+    /** The assistant's deadline passed first. The request goes on; its outcome is available later. */
+    data object StillWorking : NaviampVoiceAnswer<Nothing>
+}
+
+/**
+ * Runs [request] and calls [answer] exactly once: [NaviampVoiceAnswer.Finished] with its value,
+ * [failed] when it threw, or null when this scope was cancelled first; or
+ * [NaviampVoiceAnswer.StillWorking] if [deadline] passes before it ends. An assistant left without an
+ * answer would otherwise wait until it gives up. The returned value is the request's own outcome.
+ * With [cancelAtDeadline] the request stops at the deadline, for work only worth having in time.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+fun <T> CoroutineScope.answerVoiceRequest(
+    request: suspend () -> T?,
+    failed: T?,
+    deadline: Duration? = null,
+    cancelAtDeadline: Boolean = false,
+    answer: (NaviampVoiceAnswer<T>) -> Unit,
+): Deferred<T?> {
+    val answered = AtomicBoolean(false)
+    fun once(value: NaviampVoiceAnswer<T>) { if (answered.compareAndSet(false, true)) answer(value) }
+    var outcome: T? = null
+    val work = async {
+        outcome = try {
+            request()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed
+        }
+        outcome
+    }
+    val timer = deadline?.let {
+        launch {
+            delay(it)
+            once(NaviampVoiceAnswer.StillWorking)
+            if (cancelAtDeadline) work.cancel()
+        }
+    }
+    work.invokeOnCompletion { cause ->
+        timer?.cancel()
+        once(NaviampVoiceAnswer.Finished(if (cause == null) outcome else null))
+    }
+    return work
+}
+
+/**
+ * Plays an assistant's requests within its time limit. A request still searching or starting at
+ * [HandleDeadline] answers [NaviampVoiceAnswer.StillWorking]; the assistant then hands the request to
+ * the app, which collects the outcome with [finish] instead of starting it again.
+ */
+class NaviampVoiceAnswers(private val scope: CoroutineScope) {
+    private var pending: Deferred<NaviampNamedMediaStatus?>? = null
+
+    fun play(
+        request: suspend () -> NaviampNamedMediaStatus?,
+        deadline: Duration? = HandleDeadline,
+        answer: (NaviampVoiceAnswer<NaviampNamedMediaStatus>) -> Unit,
+    ) {
+        var work: Deferred<NaviampNamedMediaStatus?>? = null
+        work = scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed, deadline) { result ->
+            // Answered in time: no later hand-over will ask for this request.
+            if (result is NaviampVoiceAnswer.Finished && pending === work) pending = null
+            answer(result)
+        }
+        if (!work.isCompleted) pending = work
+    }
+
+    /**
+     * The outcome of the request that answered [NaviampVoiceAnswer.StillWorking]. When none is
+     * waiting, as when the app was launched just to handle the request, [request] runs now.
+     */
+    fun finish(request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
+        val waiting = pending
+        pending = null
+        val work = waiting ?: scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        work.invokeOnCompletion { cause -> answer(if (cause == null) work.getCompleted() else null) }
+    }
+
+    companion object {
+        /** Time an assistant's resolve step may take before the spoken words are accepted as they are. */
+        val ResolveDeadline: Duration = 4.seconds
+        /** Time an assistant's play step may take before the request is handed to the app. */
+        val HandleDeadline: Duration = 5.seconds
+    }
+}
