@@ -564,6 +564,7 @@
     <string name="search_music_label">Cari musik</string>
     <string name="search_no_matches">Tidak ada hasil.</string>
     <string name="settings_category_downloads_title">Unduhan</string>
+    <string name="settings_category_downloads_subtitle">Musik di mana saja</string>
     <string name="home_empty">Bagian Beranda akan muncul setelah terhubung.</string>
     <string name="home_music_title">Beranda</string>
     <string name="playlists_title">Daftar putar</string>
@@ -658,6 +659,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Hubungkan perangkat ini ke sumber musik yang sama sebelum mengirim antreannya.</string>
     <string name="connect_status_connect_before_sending_queue">Hubungkan ke perangkat pemutaran sebelum mengirim antrean ini.</string>
     <string name="settings_devices_title">Perangkat</string>
+    <string name="settings_devices_subtitle">Hubungkan dan kendalikan perangkat Anda</string>
     <string name="connect_this_device">Perangkat ini</string>
     <string name="connect_device_name">Nama perangkat</string>
     <string name="connect_save_device_name">Simpan nama</string>
@@ -1549,10 +1551,13 @@
     <string name="settings_category_experience_title">Pengalaman</string>
     <string name="settings_category_experience_subtitle">Tampilan dan perilaku</string>
     <string name="settings_category_playback_title">Pemutaran</string>
+    <string name="settings_category_playback_subtitle">Buat telinga Anda senang</string>
     <string name="settings_category_audio_cache_title">Cache audio</string>
+    <string name="settings_category_audio_cache_subtitle">Pramuat dan cache pemutaran</string>
     <string name="settings_category_debugging_title">Debugging</string>
     <string name="settings_category_debugging_subtitle">Diagnostik dan data lokal</string>
     <string name="settings_category_about_title">Tentang</string>
+    <string name="settings_category_about_subtitle">Versi, pustaka, catatan perubahan</string>
     <string name="common_unknown">Tidak diketahui</string>
     <string name="common_back">Kembali</string>
     <string name="common_delete">Hapus</string>

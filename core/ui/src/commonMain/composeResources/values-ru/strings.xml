@@ -564,6 +564,7 @@
     <string name="search_music_label">Поиск музыки</string>
     <string name="search_no_matches">Ничего не найдено.</string>
     <string name="settings_category_downloads_title">Загрузки</string>
+    <string name="settings_category_downloads_subtitle">Музыка в дороге</string>
     <string name="home_empty">Разделы главной страницы появятся после подключения.</string>
     <string name="home_music_title">Главная</string>
     <string name="playlists_title">Плейлисты</string>
@@ -667,6 +668,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Подключите это устройство к тому же источнику музыки, прежде чем отправлять его очередь.</string>
     <string name="connect_status_connect_before_sending_queue">Подключитесь к устройству воспроизведения, прежде чем отправлять эту очередь.</string>
     <string name="settings_devices_title">Устройства</string>
+    <string name="settings_devices_subtitle">Подключение и управление устройствами</string>
     <string name="connect_this_device">Это устройство</string>
     <string name="connect_device_name">Имя устройства</string>
     <string name="connect_save_device_name">Сохранить имя</string>
@@ -1597,10 +1599,13 @@
     <string name="settings_category_experience_title">Интерфейс</string>
     <string name="settings_category_experience_subtitle">Внешний вид и поведение</string>
     <string name="settings_category_playback_title">Воспроизведение</string>
+    <string name="settings_category_playback_subtitle">Порадуйте свои уши</string>
     <string name="settings_category_audio_cache_title">Аудиокэш</string>
+    <string name="settings_category_audio_cache_subtitle">Предзагрузка и кэш воспроизведения</string>
     <string name="settings_category_debugging_title">Отладка</string>
     <string name="settings_category_debugging_subtitle">Диагностика и локальные данные</string>
     <string name="settings_category_about_title">О приложении</string>
+    <string name="settings_category_about_subtitle">Версия, библиотеки, список изменений</string>
     <string name="common_unknown">Неизвестно</string>
     <string name="common_back">Назад</string>
     <string name="common_delete">Удалить</string>

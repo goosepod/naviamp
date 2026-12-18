@@ -54,7 +54,7 @@ class AudioPrefetchDepthSettingsTest {
 
         val defaults = json.decodeFromString(CacheSettings.serializer(), "{}")
         assertEquals(DefaultAudioPrefetchDepth, defaults.unmeteredAudioPrefetchDepth)
-        assertEquals(DefaultAudioPrefetchDepth, defaults.meteredAudioPrefetchDepth)
+        assertEquals(DefaultMeteredAudioPrefetchDepth, defaults.meteredAudioPrefetchDepth)
 
         val saved = CacheSettings(unmeteredAudioPrefetchDepth = 25, meteredAudioPrefetchDepth = 0)
         assertEquals(saved, json.decodeFromString(CacheSettings.serializer(), json.encodeToString(CacheSettings.serializer(), saved)))
@@ -93,6 +93,17 @@ class AudioPrefetchDepthSettingsTest {
             document.preferences.audioPrefetch,
             SettingsSyncJson.decode(SettingsSyncJson.encode(reexported)).preferences.audioPrefetch,
         )
+    }
+
+    @Test
+    fun anExportWithoutAMobileDepthGetsTheMobileDefault() {
+        val raw = SettingsSyncJson.decode("""{"preferences":{"audioPrefetch":{"unmeteredDepth":6}}}""")
+
+        val applied = apply(raw, CacheSettings(unmeteredAudioPrefetchDepth = 3, meteredAudioPrefetchDepth = 3)).cacheSettings
+
+        assertEquals(6, applied.unmeteredAudioPrefetchDepth)
+        assertEquals(DefaultMeteredAudioPrefetchDepth, applied.meteredAudioPrefetchDepth)
+        assertEquals(1, DefaultMeteredAudioPrefetchDepth)
     }
 
     @Test

@@ -40,11 +40,15 @@
     <string name="settings_category_experience_title">Experience</string>
     <string name="settings_category_experience_subtitle">Appearance and behavior</string>
     <string name="settings_category_playback_title">Playback</string>
+    <string name="settings_category_playback_subtitle">Make your ears happy</string>
     <string name="settings_category_downloads_title">Downloads</string>
+    <string name="settings_category_downloads_subtitle">Music on the go</string>
     <string name="settings_category_audio_cache_title">Audio Cache</string>
+    <string name="settings_category_audio_cache_subtitle">Prefetch and playback cache</string>
     <string name="settings_category_debugging_title">Debugging</string>
     <string name="settings_category_debugging_subtitle">Diagnostics and local data</string>
     <string name="settings_category_about_title">About</string>
+    <string name="settings_category_about_subtitle">Version, libraries, changelog</string>
 
     <string name="common_unknown">Unknown</string>
     <string name="common_back">Back</string>
@@ -757,6 +761,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Connect this device to the same music source before sending its queue.</string>
     <string name="connect_status_connect_before_sending_queue">Connect to a playback device before sending this queue.</string>
     <string name="settings_devices_title">Devices</string>
+    <string name="settings_devices_subtitle">Connect and control your devices</string>
     <string name="connect_this_device">This device</string>
     <string name="connect_device_name">Device name</string>
     <string name="connect_save_device_name">Save name</string>

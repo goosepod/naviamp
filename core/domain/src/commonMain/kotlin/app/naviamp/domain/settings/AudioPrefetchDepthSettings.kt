@@ -26,7 +26,7 @@ fun CacheSettings.audioPrefetchDepthFor(meteringSource: NetworkMeteringSource?):
 @Serializable
 data class SettingsSyncAudioPrefetch(
     val unmeteredDepth: Int = DefaultAudioPrefetchDepth,
-    val meteredDepth: Int = DefaultAudioPrefetchDepth,
+    val meteredDepth: Int = DefaultMeteredAudioPrefetchDepth,
 ) {
     fun normalized(): SettingsSyncAudioPrefetch =
         copy(

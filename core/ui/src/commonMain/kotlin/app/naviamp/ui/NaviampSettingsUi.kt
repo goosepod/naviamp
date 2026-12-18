@@ -253,12 +253,12 @@ enum class NaviampSettingsCategory(
     Source("Source", "Servers and libraries", NaviampIcons.Library),
     Language("Language", null, NaviampIcons.Globe),
     Experience("Experience", "Appearance and behavior", NaviampIcons.Experience),
-    Playback("Playback", null, NaviampTransportIcons.Play),
-    Downloads("Downloads", null, NaviampIcons.Downloads),
-    AudioCache("Audio Cache", null, NaviampIcons.Cache),
-    Devices("Devices", null, NaviampIcons.Player),
+    Playback("Playback", "Make your ears happy", NaviampTransportIcons.Play),
+    Downloads("Downloads", "Music on the go", NaviampIcons.Downloads),
+    AudioCache("Audio Cache", "Prefetch and playback cache", NaviampIcons.Cache),
+    Devices("Devices", "Connect and control your devices", NaviampIcons.Player),
     Debugging("Debugging", "Diagnostics and local data", NaviampIcons.Bug),
-    About("About", null, NaviampIcons.AppMark),
+    About("About", "Version, libraries, changelog", NaviampIcons.AppMark),
 }
 
 @Composable
