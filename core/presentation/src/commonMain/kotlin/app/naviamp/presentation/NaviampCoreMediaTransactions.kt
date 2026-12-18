@@ -185,6 +185,8 @@ class NaviampCoreMediaTransactions(
     private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
     private val queueUndo: NaviampCoreQueueUndoController? = null,
     private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
+    /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
+    private val onPlaylistContentsChanged: (app.naviamp.domain.provider.MediaProvider, String) -> Unit = { _, _ -> },
 ) : NaviampCoreTrackRadioTransactions {
     private val trackRadioBuild = Mutex()
     fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) {
@@ -482,6 +484,7 @@ class NaviampCoreMediaTransactions(
         val provider = playlistEditProviderOrPublish() ?: return
         runCatching { provider.addTracksToPlaylist(choice.id, tracks.map(Track::id)) }
             .onSuccess {
+                onPlaylistContentsChanged(provider, choice.id)
                 downloads.playlistTracksChanged(choice.id)
                 publish(NaviampStatusMessage.AddedToPlaylist(choice.name))
             }

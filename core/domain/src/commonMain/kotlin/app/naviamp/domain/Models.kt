@@ -267,6 +267,8 @@ data class Playlist(
      * session has lapsed. It grants neither smart status nor management until a reconnect confirms it.
      */
     val kindUnresolved: Boolean = false,
+    /** When the server last changed this playlist, if it says; a different value means its songs may differ. */
+    val changedIso8601: String? = null,
 )
 
 data class Genre(

@@ -97,6 +97,12 @@ class ProviderResponseService(
             fetch = { provider.playlistTracks(playlistId) },
         )
 
+    /** A saved copy of playlist memberships, kept in this response cache. */
+    fun playlistMembershipIndex(): PlaylistMembershipIndex = PlaylistMembershipIndex(cacheRepository, json)
+
+    /** The last playlist list each connection loaded, kept in this response cache. */
+    fun savedPlaylistList(): SavedPlaylistList = SavedPlaylistList(cacheRepository, json)
+
     fun invalidatePlaylists(provider: MediaProvider) {
         cacheRepository.invalidateProviderResponses(provider, PlaylistsResourceType)
     }
@@ -253,7 +259,7 @@ fun albumsByYearResourceId(fromYear: Int, toYear: Int, limit: Int): String =
 fun limitedResourceId(limit: Int): String =
     limit.toString()
 
-private val ProviderResponseJson = Json {
+internal val ProviderResponseJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
 }
@@ -424,7 +430,7 @@ private data class ArtistInfoDto(
 }
 
 @Serializable
-private data class PlaylistDto(
+internal data class PlaylistDto(
     val id: String,
     val name: String,
     val trackCount: Int,
@@ -437,6 +443,7 @@ private data class PlaylistDto(
     val canEdit: Boolean = true,
     // Absent in entries cached before this field existed; those fall back to canEdit.
     val canManage: Boolean? = null,
+    val changedIso8601: String? = null,
 ) {
     fun toPlaylist(): Playlist =
         Playlist(
@@ -449,6 +456,7 @@ private data class PlaylistDto(
             comment = comment,
             owner = owner, public = public, canEdit = canEdit,
             canManage = canManage ?: canEdit,
+            changedIso8601 = changedIso8601,
         )
 
     companion object {
@@ -463,6 +471,7 @@ private data class PlaylistDto(
                 comment = playlist.comment,
                 owner = playlist.owner, public = playlist.public, canEdit = playlist.canEdit,
                 canManage = playlist.canManage,
+                changedIso8601 = playlist.changedIso8601,
             )
     }
 }
