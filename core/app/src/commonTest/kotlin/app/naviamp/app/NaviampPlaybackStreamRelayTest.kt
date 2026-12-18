@@ -11,17 +11,20 @@ import io.ktor.network.sockets.aSocket
 import io.ktor.network.sockets.openReadChannel
 import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readFully
 import io.ktor.utils.io.readUTF8Line
 import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -160,6 +163,123 @@ class NaviampPlaybackStreamRelayTest {
         }
         assertFalse(safePlaybackHeader("audio/wav\r\nInjected: yes"))
         assertTrue(safePlaybackHeader("audio/flac"))
+    }
+
+    @Test fun aSpooledTranscodeIsDownloadedOnceAheadOfThePlayer() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val transcode = StreamRequest(TrackId("private-track"), StreamQuality.Transcoded(AudioCodec.Opus, 128))
+                val audio = ByteArray(300_000) { (it % 199).toByte() }
+                var downloads = 0
+                val provider = provider { range, _, respond, write ->
+                    downloads++
+                    assertEquals(null, range)
+                    respond(ProviderMediaByteResponse(200, "audio/ogg", null, null, "none"))
+                    for (start in audio.indices step 50_000) write(audio.copyOfRange(start, start + 50_000), 50_000)
+                    true
+                }
+                val file = MemoryRangeFile(0)
+                val spool = NaviampPlaybackStreamSpool()
+                val saved = async {
+                    val length = spool.collect(file)
+                    val committed = file.bytes.copyOf()
+                    file.closed = true
+                    spool.saved { offset, count -> committed.copyOfRange(offset.toInt(), minOf(offset.toInt() + count, committed.size)) }
+                    length
+                }
+                val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                try {
+                    val url = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode, spool = { spool })
+                    // Nothing has connected yet: the copy completes without a player pulling it.
+                    assertEquals(audio.size.toLong(), withTimeout(5_000) { saved.await() })
+                    assertContentEquals(audio, file.bytes)
+                    repeat(2) {
+                        // A range cannot be honoured for a stream of unknown length: it restarts at zero.
+                        wire(url, range = if (it == 1) "bytes=1000-" else null) { code, headers, body ->
+                            assertEquals(200, code)
+                            assertEquals("audio/ogg", headers["content-type"])
+                            assertEquals("none", headers["accept-ranges"])
+                            assertEquals(null, headers["content-length"])
+                            assertContentEquals(audio, body.readAll())
+                        }
+                    }
+                    assertEquals(1, downloads)
+                } finally { relay.close() }
+            }
+        }
+    }
+
+    @Test fun aSpoolStillWaitingForItsFileIsAbandonedWhenPlaybackMovesOn() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val transcode = StreamRequest(TrackId("private-track"), StreamQuality.Transcoded(AudioCodec.Opus, 128))
+                var downloads = 0
+                val provider = provider { _, _, respond, write ->
+                    downloads++
+                    respond(ProviderMediaByteResponse(200, "audio/ogg", null, null, "none"))
+                    write("abcdef".encodeToByteArray(), 6)
+                    true
+                }
+                val spool = NaviampPlaybackStreamSpool()
+                val asked = CompletableDeferred<Unit>()
+                val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                try {
+                    relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode, spool = { asked.complete(Unit); spool })
+                    // The store is slow to open the file, and the track is skipped meanwhile.
+                    withTimeout(5_000) { asked.await() }
+                    relay.clearCurrent()
+                    // The file opens late: its writer must not wait for a download that never starts.
+                    val collected = async { runCatching { spool.collect(MemoryRangeFile(0)) } }
+                    assertTrue(withTimeout(5_000) { collected.await() }.isFailure)
+                    assertEquals(0, downloads)
+                } finally { relay.close() }
+            }
+        }
+    }
+
+    @Test fun aTranscodeThatCannotBeSavedIsForwardedAsBefore() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val transcode = StreamRequest(TrackId("private-track"), StreamQuality.Transcoded(AudioCodec.Opus, 128))
+                var downloads = 0
+                val provider = provider { _, _, respond, write ->
+                    downloads++
+                    respond(ProviderMediaByteResponse(if (downloads == 3) 503 else 200, "audio/ogg", null, null, "none"))
+                    write("abcdef".encodeToByteArray(), 6)
+                    true
+                }
+                val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                try {
+                    // The store opened no file, for example because a copy already exists.
+                    val unsaved = NaviampPlaybackStreamSpool().also { it.abandon() }
+                    val url = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode, spool = { unsaved })
+                    wire(url) { code, _, body -> assertEquals(200, code); assertEquals("abcdef", body.readAll().decodeToString()) }
+                    assertEquals(1, downloads, "Nothing is downloaded until the player asks")
+                    // No collector at all.
+                    relay.clearCurrent()
+                    val plain = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode)
+                    wire(plain) { code, _, body -> assertEquals(200, code); assertEquals("abcdef", body.readAll().decodeToString()) }
+                    assertEquals(2, downloads)
+                    // A server error reaches the player as that status, and nothing is saved.
+                    relay.clearCurrent()
+                    val spool = NaviampPlaybackStreamSpool()
+                    val collected = async { runCatching { spool.collect(MemoryRangeFile(0)) } }
+                    val failing = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode, spool = { spool })
+                    wire(failing) { code, _, _ -> assertEquals(503, code) }
+                    assertTrue(withTimeout(5_000) { collected.await() }.isFailure)
+                } finally { relay.close() }
+            }
+        }
+    }
+
+    private suspend fun ByteReadChannel.readAll(): ByteArray {
+        var all = ByteArray(0)
+        val buffer = ByteArray(16_384)
+        while (true) {
+            val read = readAvailable(buffer, 0, buffer.size)
+            if (read < 0) return all
+            all += buffer.copyOf(read)
+        }
     }
 
     private fun provider(stream: suspend (String?, Boolean, suspend (ProviderMediaByteResponse) -> Unit, suspend (ByteArray, Int) -> Unit) -> Boolean) =

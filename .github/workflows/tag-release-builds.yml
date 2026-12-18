@@ -261,7 +261,7 @@ jobs:
     name: macOS zip and DMG
     needs:
       - version
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -325,7 +325,7 @@ jobs:
     name: iOS unsigned device IPA
     needs:
       - version
-    runs-on: macos-latest
+    runs-on: xcode-27
     # v2.10.0 already used almost 45 minutes; allow cold optimized linking and upload margin.
     # Functional/native assertion deadlines remain in the separate verification workflow.
     timeout-minutes: 90

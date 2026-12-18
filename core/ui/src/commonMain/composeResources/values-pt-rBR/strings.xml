@@ -476,11 +476,15 @@
     <string name="settings_category_experience_title">Experiência</string>
     <string name="settings_category_experience_subtitle">Aparência e comportamento</string>
     <string name="settings_category_playback_title">Reprodução</string>
+    <string name="settings_category_playback_subtitle">Deixe seus ouvidos felizes</string>
     <string name="settings_category_downloads_title">Downloads</string>
+    <string name="settings_category_downloads_subtitle">Música offline</string>
     <string name="settings_category_audio_cache_title">Cache de áudio</string>
+    <string name="settings_category_audio_cache_subtitle">Pré-carregamento e cache de reprodução</string>
     <string name="settings_category_debugging_title">Depuração</string>
     <string name="settings_category_debugging_subtitle">Diagnóstico e dados locais</string>
     <string name="settings_category_about_title">Sobre</string>
+    <string name="settings_category_about_subtitle">Versão, bibliotecas, histórico de alterações</string>
     <string name="common_unknown">Desconhecido</string>
     <string name="common_back">Voltar</string>
     <string name="common_cancel">Cancelar</string>
@@ -1154,6 +1158,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Conecte este dispositivo à mesma fonte de música antes de enviar a fila.</string>
     <string name="connect_status_connect_before_sending_queue">Conecte-se a um dispositivo de reprodução antes de enviar esta fila.</string>
     <string name="settings_devices_title">Dispositivos</string>
+    <string name="settings_devices_subtitle">Conecte e controle seus dispositivos</string>
     <string name="connect_this_device">Este dispositivo</string>
     <string name="connect_device_name">Nome do dispositivo</string>
     <string name="connect_save_device_name">Salvar nome</string>

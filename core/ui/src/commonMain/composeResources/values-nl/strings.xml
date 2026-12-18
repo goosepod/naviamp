@@ -564,6 +564,7 @@
     <string name="search_music_label">Muziek zoeken</string>
     <string name="search_no_matches">Geen resultaten gevonden.</string>
     <string name="settings_category_downloads_title">Downloads</string>
+    <string name="settings_category_downloads_subtitle">Muziek onderweg</string>
     <string name="home_empty">De secties op de startpagina verschijnen na het verbinden.</string>
     <string name="home_music_title">Start</string>
     <string name="playlists_title">Afspeellijsten</string>
@@ -661,6 +662,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Verbind dit apparaat met dezelfde muziekbron voordat je de wachtrij verstuurt.</string>
     <string name="connect_status_connect_before_sending_queue">Maak verbinding met een afspeelapparaat voordat je deze wachtrij verstuurt.</string>
     <string name="settings_devices_title">Apparaten</string>
+    <string name="settings_devices_subtitle">Verbind en bedien je apparaten</string>
     <string name="connect_this_device">Dit apparaat</string>
     <string name="connect_device_name">Apparaatnaam</string>
     <string name="connect_save_device_name">Naam opslaan</string>
@@ -1565,10 +1567,13 @@
     <string name="settings_category_experience_title">Ervaring</string>
     <string name="settings_category_experience_subtitle">Uiterlijk en gedrag</string>
     <string name="settings_category_playback_title">Afspelen</string>
+    <string name="settings_category_playback_subtitle">Maak je oren blij</string>
     <string name="settings_category_audio_cache_title">Audiocache</string>
+    <string name="settings_category_audio_cache_subtitle">Vooraf laden en afspeelcache</string>
     <string name="settings_category_debugging_title">Foutopsporing</string>
     <string name="settings_category_debugging_subtitle">Diagnostiek en lokale gegevens</string>
     <string name="settings_category_about_title">Over</string>
+    <string name="settings_category_about_subtitle">Versie, bibliotheken, wijzigingslog</string>
     <string name="common_unknown">Onbekend</string>
     <string name="common_back">Terug</string>
     <string name="common_delete">Verwijderen</string>

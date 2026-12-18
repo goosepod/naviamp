@@ -564,6 +564,7 @@
     <string name="search_music_label">Cerca musica</string>
     <string name="search_no_matches">Nessun risultato trovato.</string>
     <string name="settings_category_downloads_title">Download</string>
+    <string name="settings_category_downloads_subtitle">Musica sempre con te</string>
     <string name="home_empty">Le sezioni della pagina iniziale appariranno dopo la connessione.</string>
     <string name="home_music_title">Home</string>
     <string name="playlists_title">Playlist</string>
@@ -663,6 +664,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Connetti questo dispositivo alla stessa sorgente musicale prima di inviarne la coda.</string>
     <string name="connect_status_connect_before_sending_queue">Connettiti a un dispositivo di riproduzione prima di inviare questa coda.</string>
     <string name="settings_devices_title">Dispositivi</string>
+    <string name="settings_devices_subtitle">Connetti e controlla i tuoi dispositivi</string>
     <string name="connect_this_device">Questo dispositivo</string>
     <string name="connect_device_name">Nome del dispositivo</string>
     <string name="connect_save_device_name">Salva nome</string>
@@ -1567,10 +1569,13 @@
     <string name="settings_category_experience_title">Esperienza</string>
     <string name="settings_category_experience_subtitle">Aspetto e comportamento</string>
     <string name="settings_category_playback_title">Riproduzione</string>
+    <string name="settings_category_playback_subtitle">Delizia le tue orecchie</string>
     <string name="settings_category_audio_cache_title">Cache audio</string>
+    <string name="settings_category_audio_cache_subtitle">Precaricamento e cache di riproduzione</string>
     <string name="settings_category_debugging_title">Debug</string>
     <string name="settings_category_debugging_subtitle">Diagnostica e dati locali</string>
     <string name="settings_category_about_title">Informazioni</string>
+    <string name="settings_category_about_subtitle">Versione, librerie, novità</string>
     <string name="common_unknown">Sconosciuto</string>
     <string name="common_back">Indietro</string>
     <string name="common_delete">Elimina</string>

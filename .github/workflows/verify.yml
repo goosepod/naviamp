@@ -66,7 +66,7 @@ jobs:
             python3 scripts/select-verification-macos-runner.py >> "$GITHUB_OUTPUT"
           elif [ -z "$MACOS_RUNNER_LABEL" ] && [ "$LOCAL_PR_AUTHORIZED" != true ] && { [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ -n "$SOURCE_REF" ]; }; then
             # Release recovery can check out a public source that predates this helper.
-            printf '%s\n' 'macos_runner="macos-latest"' >> "$GITHUB_OUTPUT"
+            printf '%s\n' 'macos_runner="xcode-27"' >> "$GITHUB_OUTPUT"
           else
             exit 1
           fi
@@ -948,7 +948,7 @@ jobs:
   ios-fixture-lifetime-diagnostic:
     name: iOS fixture diagnosis (daemon=${{ matrix.daemon }}, diagnostic only)
     if: github.event_name == 'workflow_dispatch' && inputs.ios_fixture_lifetime_diagnostic
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 75
     strategy:
       fail-fast: false

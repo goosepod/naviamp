@@ -1,9 +1,11 @@
 package app.naviamp.desktop
 
 import app.naviamp.domain.cache.AudioByteStore
+import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.cache.AudioByteWriter
 import app.naviamp.domain.cache.StoredAudioBytes
 import app.naviamp.domain.cache.isNaviampOwnedAudioFileName
+import java.nio.ByteBuffer
 import java.nio.channels.Channels
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -52,6 +54,66 @@ class DesktopAudioByteStore(
         }
     }
 
+    override suspend fun writeAudioRanges(
+        temporaryFileName: String,
+        errorMessage: String,
+        writeRanges: suspend (AudioRangeFile) -> String,
+    ): StoredAudioBytes {
+        Files.createDirectories(directory)
+        val temporary = directory.resolve(temporaryFileName)
+        return try {
+            val fileName = FileChannel.open(
+                temporary,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.READ,
+                StandardOpenOption.WRITE,
+            ).use { channel ->
+                val ranges = object : AudioRangeFile {
+                    override suspend fun write(offset: Long, bytes: ByteArray, count: Int) {
+                        val buffer = ByteBuffer.wrap(bytes, 0, count)
+                        var position = offset
+                        while (buffer.hasRemaining()) position += channel.write(buffer, position)
+                    }
+
+                    override suspend fun read(offset: Long, count: Int): ByteArray {
+                        val buffer = ByteBuffer.allocate(count)
+                        var position = offset
+                        while (buffer.hasRemaining()) {
+                            val read = channel.read(buffer, position)
+                            if (read < 0) break
+                            position += read
+                        }
+                        return buffer.array().copyOf(buffer.position())
+                    }
+                }
+                writeRanges(ranges).also { channel.force(true) }
+            }
+            val target = directory.resolve(fileName)
+            require(target.parent == temporary.parent) { errorMessage }
+            moveAtomicallyWhenSupported(temporary, target)
+            StoredAudioBytes(
+                filePath = target.toAbsolutePath().toString(),
+                sizeBytes = Files.size(target),
+            )
+        } catch (failure: Throwable) {
+            Files.deleteIfExists(temporary)
+            throw failure
+        }
+    }
+
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray =
+        FileChannel.open(Path.of(filePath), StandardOpenOption.READ).use { channel ->
+            val buffer = ByteBuffer.allocate(count)
+            var position = offset
+            while (buffer.hasRemaining()) {
+                val read = channel.read(buffer, position)
+                if (read < 0) break
+                position += read
+            }
+            buffer.array().copyOf(buffer.position())
+        }
+
     override fun deleteAudioBytes(filePath: String) {
         runCatching {
             val root = directory.toAbsolutePath().normalize()
@@ -81,6 +143,15 @@ class DesktopMutableAudioByteStore(
         errorMessage: String,
         writeBytes: suspend (AudioByteWriter) -> String,
     ): StoredAudioBytes = store.writeAudioBytes(temporaryFileName, errorMessage, writeBytes)
+
+    override suspend fun writeAudioRanges(
+        temporaryFileName: String,
+        errorMessage: String,
+        writeRanges: suspend (AudioRangeFile) -> String,
+    ): StoredAudioBytes = store.writeAudioRanges(temporaryFileName, errorMessage, writeRanges)
+
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray =
+        store.readAudioBytes(filePath, offset, count)
 
     override fun deleteAudioBytes(filePath: String) {
         store.deleteAudioBytes(filePath)

@@ -50,7 +50,7 @@ concurrency:
 jobs:
   native:
     name: Core and public tvOS BASS
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 35
     env:
       TZ: America/Los_Angeles

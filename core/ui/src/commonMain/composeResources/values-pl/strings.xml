@@ -24,11 +24,15 @@
     <string name="settings_category_experience_title">Doświadczenie</string>
     <string name="settings_category_experience_subtitle">Wygląd i zachowanie</string>
     <string name="settings_category_playback_title">Odtwarzanie</string>
+    <string name="settings_category_playback_subtitle">Uciesz swoje uszy</string>
     <string name="settings_category_downloads_title">Pobrane</string>
+    <string name="settings_category_downloads_subtitle">Treści po za domem</string>
     <string name="settings_category_audio_cache_title">Pamięć podręczna dźwięku</string>
+    <string name="settings_category_audio_cache_subtitle">Pamięć podręczna odtwarzania i wczytywania</string>
     <string name="settings_category_debugging_title">Debugging</string>
     <string name="settings_category_debugging_subtitle">Diagnostyka i dane lokalne</string>
     <string name="settings_category_about_title">O aplikacji</string>
+    <string name="settings_category_about_subtitle">Wersje, biblioteki, historia zmian</string>
     <string name="common_unknown">Nieznane</string>
     <string name="common_back">Wstecz</string>
     <string name="common_cancel">Anuluj</string>
@@ -740,6 +744,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Połącz to urządzenie z tym samym źródłem muzyki, zanim wyślesz jego kolejkę.</string>
     <string name="connect_status_connect_before_sending_queue">Połącz się z urządzeniem odtwarzającym, zanim wyślesz tę kolejkę.</string>
     <string name="settings_devices_title">Urządzenia</string>
+    <string name="settings_devices_subtitle">Łącz swoje urządzenia i steruj nimi</string>
     <string name="connect_this_device">To urządzenie</string>
     <string name="connect_device_name">Nazwa urządzenia</string>
     <string name="connect_save_device_name">Zapisz nazwę</string>
