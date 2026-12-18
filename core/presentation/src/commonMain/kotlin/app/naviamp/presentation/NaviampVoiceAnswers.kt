@@ -101,6 +101,17 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
     }
 
     /**
+     * Runs an assistant's resolve step. A search that ends in time answers with what it found; one
+     * still going at [ResolveDeadline] stops, and like a request the app could not run it answers
+     * [NaviampVoiceResolution.Unnamed]: the request is accepted as heard and searched when played.
+     */
+    fun resolve(request: suspend () -> NaviampVoiceResolution?, answer: (NaviampVoiceResolution) -> Unit) {
+        scope.answerVoiceRequest(request, failed = null, deadline = ResolveDeadline, cancelAtDeadline = true) { result ->
+            answer((result as? NaviampVoiceAnswer.Finished)?.value ?: NaviampVoiceResolution.Unnamed)
+        }
+    }
+
+    /**
      * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking]. When the key
      * is unknown but exactly one request is still running, that one is collected; a finished one the
      * assistant never asked for is not. When none is waiting, as when the app was launched just to

@@ -124,14 +124,14 @@ class IosSiriMediaResolution internal constructor(
 )
 
 /**
- * Translates Core's resolution into SiriKit terms. Without one in time, or with nothing named, the
- * items Siri already has ([heard]) are confirmed unchanged and Core searches when Siri asks it to play.
+ * Translates Core's resolution into SiriKit terms. [NaviampVoiceResolution.Unnamed] confirms what
+ * Siri already has ([heard]) unchanged; with nothing heard there is nothing to confirm.
  */
 internal fun siriMediaResolution(
     heard: List<INMediaItem>,
-    answer: NaviampVoiceAnswer<NaviampVoiceResolution>,
-): IosSiriMediaResolution = when (val resolution = (answer as? NaviampVoiceAnswer.Finished)?.value) {
-    null, NaviampVoiceResolution.Unnamed -> IosSiriMediaResolution(succeeded = true, needsChoice = false, items = heard)
+    resolution: NaviampVoiceResolution,
+): IosSiriMediaResolution = when (resolution) {
+    NaviampVoiceResolution.Unnamed -> IosSiriMediaResolution(succeeded = true, needsChoice = false, items = heard)
     is NaviampVoiceResolution.Found ->
         IosSiriMediaResolution(succeeded = true, needsChoice = false, items = listOf(resolution.item.siriItem()))
     is NaviampVoiceResolution.Choices ->
@@ -154,6 +154,7 @@ internal fun siriMediaResolution(
 internal fun siriHeardItems(intent: INPlayMediaIntent): List<INMediaItem> {
     intent.mediaItems?.filterIsInstance<INMediaItem>()?.takeIf { it.isNotEmpty() }?.let { return it }
     val search = intent.mediaSearch
+    if (search?.mediaName.isNullOrBlank() && search?.artistName.isNullOrBlank()) return emptyList()
     return listOf(INMediaItem(
         identifier = null,
         title = search?.mediaName,

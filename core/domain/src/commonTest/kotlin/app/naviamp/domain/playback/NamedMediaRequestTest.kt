@@ -309,9 +309,51 @@ class NamedMediaRequestTest {
     }
 
     @Test fun musicByAnArtistPlaysThatArtist() {
+        // Siri's "Music" by Madonna may be her song "Music": that is tried before her catalog.
         val siri = interpretVoicePlayRequest(VoicePlayRequest("Music", NamedMediaHints(artist = "Madonna"), nameOnly = true))
-        assertEquals(listOf(Triple(NamedMediaKind.Artist, "Madonna", true)), assertIs<VoicePlayIntent.Named>(siri).attempts.map { it.shape() })
+        assertEquals(
+            listOf(Triple(NamedMediaKind.Track, "Music", true), Triple(NamedMediaKind.Artist, "Madonna", true)),
+            assertIs<VoicePlayIntent.Named>(siri).attempts.map { it.shape() },
+        )
+        assertEquals("Madonna", assertIs<VoicePlayIntent.Named>(siri).attempts.first().artist)
         val android = interpretVoicePlayRequest(VoicePlayRequest("play some music", NamedMediaHints(artist = "Madonna")))
         assertEquals(listOf(Triple(NamedMediaKind.Artist, "Madonna", true)), assertIs<VoicePlayIntent.Named>(android).attempts.map { it.shape() })
+    }
+
+    @Test fun aKindTheAssistantGuessedWrongStillFindsTheName() {
+        // Siri calls "Discovery" a song; the library only has the album.
+        val siri = attempts("Discovery", NamedMediaHints(NamedMediaKind.Track, title = "Discovery"))
+        assertEquals(listOf(Triple(NamedMediaKind.Track, "Discovery", false), Triple(NamedMediaKind.Any, "Discovery", false)),
+            siri.map { it.shape() })
+    }
+
+    @Test fun aKindWithNoNameIsNamedByAnotherField() {
+        assertEquals(Triple(NamedMediaKind.Genre, "Jazz", false), attempts("", NamedMediaHints(NamedMediaKind.Track, genre = "Jazz")).first().shape())
+        assertEquals(Triple(NamedMediaKind.Album, "Discovery", false), attempts("", NamedMediaHints(NamedMediaKind.Track, album = "Discovery")).first().shape())
+        assertEquals(Triple(NamedMediaKind.Genre, "Jazz", false), attempts("", NamedMediaHints(NamedMediaKind.Station, genre = "Jazz")).first().shape())
+        // An artist alone still plays that artist, and nothing named still resumes.
+        assertEquals(Triple(NamedMediaKind.Artist, "Justice", true), attempts("", NamedMediaHints(NamedMediaKind.Track, artist = "Justice")).first().shape())
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints(NamedMediaKind.Track))))
+    }
+
+    @Test fun assistantRadioTriesWhatSpokenRadioTries() {
+        val spoken = attempts("CamelPhat radio").map { it.kind }
+        for (name in listOf("CamelPhat", "CamelPhat radio")) {
+            val siri = attempts(name, NamedMediaHints(NamedMediaKind.ArtistRadio, artist = name))
+            assertEquals(Triple(NamedMediaKind.ArtistRadio, "CamelPhat", true), siri.first().shape(), name)
+            assertEquals(spoken.toSet(), siri.map { it.kind }.toSet(), name)
+            assertTrue(siri.any { it.kind == NamedMediaKind.Genre && it.name == "CamelPhat" }, name)
+        }
+    }
+
+    @Test fun shuffleThatBeganTheTitleFoundIsNotShuffle() {
+        val deck = VoicePlayRequest("Shuffle the Deck")
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(deck))
+        assertEquals(VoicePlayOptions(), deck.options(named.attempts.first { it.name == "Shuffle the Deck" }))
+        val daftPunk = VoicePlayRequest("shuffle Daft Punk")
+        assertEquals(VoicePlayOptions(shuffle = true), daftPunk.options(NamedMediaRequest(NamedMediaKind.Any, "Daft Punk")))
+        // The assistant's own shuffle flag always counts.
+        assertEquals(VoicePlayOptions(shuffle = true),
+            VoicePlayRequest("Shuffle the Deck", shuffle = true).options(NamedMediaRequest(NamedMediaKind.Any, "Shuffle the Deck")))
     }
 }

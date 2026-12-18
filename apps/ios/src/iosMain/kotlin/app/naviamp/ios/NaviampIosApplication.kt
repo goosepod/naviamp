@@ -24,7 +24,6 @@ import app.naviamp.presentation.AppleNetworkMeteringSource
 import app.naviamp.presentation.AppleScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreApp
 import app.naviamp.presentation.NaviampVoiceAnswers
-import app.naviamp.presentation.answerVoiceRequest
 import app.naviamp.presentation.vehicleBrowseController
 import app.naviamp.storage.AppleAudioFileByteSources
 import app.naviamp.storage.NativeStorageDriverFactory
@@ -182,15 +181,12 @@ class NaviampIosApplication(
 
     /**
      * Swift ABI entry point for SiriKit's resolve step. Core searches the library so Siri can confirm
-     * the match or ask which one; past Core's deadline the spoken words are confirmed as heard.
+     * the match or ask which one; Core decides what to answer when it cannot in time.
      */
     fun resolveSiriMedia(intent: INPlayMediaIntent, completion: (IosSiriMediaResolution) -> Unit) {
-        scope.answerVoiceRequest(
-            request = { controller.awaitApplication()?.core?.resolveVoiceRequest(iosVoicePlayRequest(intent), siriConfirmedItem(intent)) },
-            failed = null,
-            deadline = NaviampVoiceAnswers.ResolveDeadline,
-            cancelAtDeadline = true,
-        ) { answer -> completion(siriMediaResolution(siriHeardItems(intent), answer)) }
+        siriAnswers.resolve(request = { controller.awaitApplication()?.core?.resolveVoiceRequest(iosVoicePlayRequest(intent), siriConfirmedItem(intent)) }) { resolution ->
+            completion(siriMediaResolution(siriHeardItems(intent), resolution))
+        }
     }
 
     /**

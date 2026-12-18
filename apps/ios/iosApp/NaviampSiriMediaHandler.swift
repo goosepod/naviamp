@@ -19,6 +19,10 @@ final class NaviampSiriMediaHandler: NSObject, INPlayMediaIntentHandling {
     /// Only SiriKit's result types are built here; what to answer is decided in shared code.
     private static func results(_ resolution: IosSiriMediaResolution) -> [INPlayMediaMediaItemResolutionResult] {
         if resolution.succeeded {
+            // An empty success has no SiriKit item to carry, which SiriKit spells as "not required".
+            if resolution.items.isEmpty {
+                return [INPlayMediaMediaItemResolutionResult.notRequired()]
+            }
             return INPlayMediaMediaItemResolutionResult.successes(with: resolution.items)
         }
         if resolution.needsChoice {

@@ -117,13 +117,13 @@ fun interface NaviampNamedMediaPlayback {
     ): NaviampNamedMediaStart
 }
 
-/** Something a voice request found, as an assistant can show it before anything plays. */
 /**
  * An item an assistant confirmed and sends back: the [id] Core gave it and the [title] it was shown
  * under, when the assistant kept one.
  */
 data class NaviampVoiceItemReference(val id: String, val title: String? = null)
 
+/** Something a voice request found, as an assistant can show it before anything plays. */
 data class NaviampVoiceItem(
     /** Names the item to [NaviampCoreNamedMediaController.playResolved] for a short while. */
     val id: String,
@@ -202,7 +202,7 @@ class NaviampCoreNamedMediaController(
                 latestRequest++
                 reported(NaviampNamedMediaResult(NaviampNamedMediaStatus.NotMusic, NamedMediaKind.Any, request.query.trim()))
             }
-            is VoicePlayIntent.Named -> play(intent.attempts, intent.resumeIfMissing, options)
+            is VoicePlayIntent.Named -> play(intent.attempts, intent.resumeIfMissing, options) { request.options(it) }
         }
     }
 
@@ -291,6 +291,7 @@ class NaviampCoreNamedMediaController(
         attempts: List<NamedMediaRequest>,
         resumeIfMissing: Boolean = false,
         options: VoicePlayOptions = VoicePlayOptions(),
+        optionsFor: (NamedMediaRequest) -> VoicePlayOptions = { options },
     ): NaviampNamedMediaResult {
         val serial = ++latestRequest
         val primary = attempts.first()
@@ -313,7 +314,7 @@ class NaviampCoreNamedMediaController(
             else -> reported(result(NaviampNamedMediaStatus.NoMatch), serial)
         }
         val pick = resolution.pick ?: return reported(result(resolution.status, request), serial)
-        return start(serial, provider, generation, catalog, pick, options) { result(it, request) }
+        return start(serial, provider, generation, catalog, pick, optionsFor(request)) { result(it, request) }
     }
 
     /** Loads what [pick] plays and starts it, unless a newer request or selection took over meanwhile. */

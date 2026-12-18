@@ -172,20 +172,21 @@ class IosSiriMediaRequestTest {
     @Test fun coreResolutionsBecomeSiriResolveAnswers() {
         val spoken = INMediaItem(identifier = null, title = "Discovery", type = INMediaItemTypeUnknown, artwork = null, artist = null)
         val item = NaviampVoiceItem("naviamp-voice:1", NamedMediaKind.Album, "Discovery", "Daft Punk")
-        val found = siriMediaResolution(listOf(spoken), NaviampVoiceAnswer.Finished(NaviampVoiceResolution.Found(item)))
+        val found = siriMediaResolution(listOf(spoken), NaviampVoiceResolution.Found(item))
         assertTrue(found.succeeded)
         assertEquals("naviamp-voice:1", found.items.single().identifier)
         assertEquals(INMediaItemTypeAlbum, found.items.single().type)
         val choices = siriMediaResolution(listOf(spoken),
-            NaviampVoiceAnswer.Finished(NaviampVoiceResolution.Choices(listOf(item, item.copy(id = "naviamp-voice:2")))))
+            NaviampVoiceResolution.Choices(listOf(item, item.copy(id = "naviamp-voice:2"))))
         assertTrue(choices.needsChoice)
         assertEquals(2, choices.items.size)
         val notMusic = siriMediaResolution(listOf(spoken),
-            NaviampVoiceAnswer.Finished(NaviampVoiceResolution.Failed(NaviampNamedMediaStatus.NotMusic)))
+            NaviampVoiceResolution.Failed(NaviampNamedMediaStatus.NotMusic))
         assertEquals(INPlayMediaMediaItemUnsupportedReasonUnsupportedMediaType, notMusic.unsupportedReason)
-        // Too slow, or the app not running: what Siri heard is confirmed and Core searches when playing.
-        assertEquals(listOf(spoken), siriMediaResolution(listOf(spoken), NaviampVoiceAnswer.StillWorking).items)
-        assertEquals(listOf(spoken), siriMediaResolution(listOf(spoken), NaviampVoiceAnswer.Finished(null)).items)
+        // Nothing named, too slow, or the app not running: what Siri heard is confirmed and Core searches when playing.
+        assertEquals(listOf(spoken), siriMediaResolution(listOf(spoken), NaviampVoiceResolution.Unnamed).items)
+        assertTrue(siriMediaResolution(emptyList(), NaviampVoiceResolution.Unnamed).succeeded)
+        assertEquals(emptyList(), siriHeardItems(intent(null)))
     }
 
     @Test fun aSlowPlayIsHandedToTheApp() {

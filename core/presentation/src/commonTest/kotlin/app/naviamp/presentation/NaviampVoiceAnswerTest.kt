@@ -1,5 +1,6 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.playback.NamedMediaKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -11,6 +12,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class NaviampVoiceAnswerTest {
@@ -173,5 +175,23 @@ class NaviampVoiceAnswerTest {
         answers.finish("other", { started }) { finished += it }
         testScheduler.advanceUntilIdle()
         assertEquals(listOf<NaviampNamedMediaStatus?>(started), finished)
+    }
+
+    @Test fun aResolveStepAnswersWhatItFoundOrAcceptsTheRequestAsHeard() = runTest {
+        val answers = NaviampVoiceAnswers(appScope())
+        val item = NaviampVoiceItem("naviamp-voice:a-1", NamedMediaKind.Album, "Discovery", "Daft Punk")
+        val resolved = mutableListOf<NaviampVoiceResolution>()
+        answers.resolve({ NaviampVoiceResolution.Found(item) }) { resolved += it }
+        // The app not running yet.
+        answers.resolve({ null }) { resolved += it }
+        // Too slow: stopped at the deadline and searched again when Siri asks to play.
+        var cancelled = false
+        answers.resolve({ try { awaitCancellation() } finally { cancelled = true } }) { resolved += it }
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            listOf(NaviampVoiceResolution.Found(item), NaviampVoiceResolution.Unnamed, NaviampVoiceResolution.Unnamed),
+            resolved,
+        )
+        assertTrue(cancelled)
     }
 }
