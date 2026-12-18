@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import app.naviamp.domain.settings.CacheSettings
+import app.naviamp.domain.settings.InterfaceLanguage
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.PlaybackSettings
 import kotlin.test.Test
@@ -79,5 +80,27 @@ class NaviampSettingsSubtitleUiTest {
         onNodeWithText("After three seconds, Previous restarts the current track. Press again to go back.", substring = false)
             .assertIsDisplayed()
         onNodeWithText("Always previous").assertIsDisplayed()
+    }
+
+    /** The main Settings page keeps these descriptive category subtitles (#857). */
+    @Test
+    fun mainSettingsCategoriesKeepTheirSubtitles() = runDesktopComposeUiTest(600, 900) {
+        val expected = mapOf(
+            NaviampSettingsCategory.Playback to "Make your ears happy",
+            NaviampSettingsCategory.Downloads to "Music on the go",
+            NaviampSettingsCategory.AudioCache to "Prefetch and playback cache",
+            NaviampSettingsCategory.Devices to "Connect and control your devices",
+            NaviampSettingsCategory.About to "Version, libraries, changelog",
+        )
+        setContent {
+            val languagePack = naviampLanguagePack(InterfaceLanguage.entries.first())
+            Column {
+                expected.keys.forEach { category ->
+                    SettingsCategoryRow(category, languagePack, NaviampColors(), enabled = true,
+                        subtitle = languagePack.categorySubtitle(category), onClick = {})
+                }
+            }
+        }
+        expected.values.forEach { onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed() }
     }
 }

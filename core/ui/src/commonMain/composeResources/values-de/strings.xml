@@ -127,11 +127,15 @@
     <string name="settings_category_experience_title">Benutzererlebnis</string>
     <string name="settings_category_experience_subtitle">Aussehen und Verhalten</string>
     <string name="settings_category_playback_title">Wiedergabe</string>
+    <string name="settings_category_playback_subtitle">Freude für die Ohren</string>
     <string name="settings_category_downloads_title">Downloads</string>
+    <string name="settings_category_downloads_subtitle">Musik to go</string>
     <string name="settings_category_audio_cache_title">Audio-Cache</string>
+    <string name="settings_category_audio_cache_subtitle">Vorabladen und Wiedergabe-Cache</string>
     <string name="settings_category_debugging_title">Fehlersuche</string>
     <string name="settings_category_debugging_subtitle">Diagnose und lokale Daten</string>
     <string name="settings_category_about_title">Über Naviamp</string>
+    <string name="settings_category_about_subtitle">Version, Bibliotheken, Änderungsprotokoll</string>
     <string name="common_unknown">Unbekannt</string>
     <string name="common_back">Zurück</string>
     <string name="common_cancel">Abbrechen</string>
@@ -1315,6 +1319,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Verbinde dieses Gerät mit derselben Musikquelle, bevor du seine Warteschlange sendest.</string>
     <string name="connect_status_connect_before_sending_queue">Verbinde dich mit einem Wiedergabegerät, bevor du diese Warteschlange sendest.</string>
     <string name="settings_devices_title">Geräte</string>
+    <string name="settings_devices_subtitle">Deine Geräte verbinden und steuern</string>
     <string name="connect_this_device">Dieses Gerät</string>
     <string name="connect_device_name">Gerätename</string>
     <string name="connect_save_device_name">Namen speichern</string>
