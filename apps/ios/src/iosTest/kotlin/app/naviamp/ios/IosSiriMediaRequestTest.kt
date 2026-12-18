@@ -9,6 +9,7 @@ import platform.Intents.INMediaItemTypeAlbum
 import platform.Intents.INMediaItemTypeArtist
 import platform.Intents.INMediaItemTypePodcastShow
 import platform.Intents.INMediaItemTypeAudioBook
+import platform.Intents.INMediaItemTypeMusic
 import platform.Intents.INMediaItemTypeMusicStation
 import platform.Intents.INMediaItemTypePlaylist
 import platform.Intents.INMediaItemTypeSong
@@ -94,7 +95,7 @@ class IosSiriMediaRequestTest {
         assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", artist = "Daft Punk"), named(intent(null, items = listOf(album))))
         assertEquals(NamedMediaKind.Album, named(intent(search(INMediaItemTypeUnknown, null), container = album)).kind)
         assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(iosVoicePlayRequest(intent(null))))
-        assertEquals(VoicePlayIntent.Unsupported,
+        assertEquals(VoicePlayIntent.NotMusic,
             interpretVoicePlayRequest(iosVoicePlayRequest(intent(search(INMediaItemTypePodcastShow, "Home")))))
     }
 
@@ -106,11 +107,14 @@ class IosSiriMediaRequestTest {
         assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypeUnknown, null, null, null, null)))
     }
 
-    @Test fun aTypeNaviampCannotPlayIsReportedUnsupported() {
-        assertEquals(VoicePlayIntent.Unsupported,
+    @Test fun aTypeThatIsNotMusicIsReportedAsSuch() {
+        assertEquals(VoicePlayIntent.NotMusic,
             interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypePodcastShow, "Home", null, null, null)))
-        assertEquals(VoicePlayIntent.Unsupported,
+        assertEquals(VoicePlayIntent.NotMusic,
             interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypeAudioBook, "Home", null, null, null)))
+        // Siri's general music type is music: "play jazz music" is searched, not refused.
+        assertEquals(NamedMediaRequest(NamedMediaKind.Any, "Discovery"),
+            (interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypeMusic, "Discovery", null, null, null)) as VoicePlayIntent.Named).primary)
         // Song with only an artist plays the artist instead of resuming the queue.
         assertEquals(NamedMediaRequest(NamedMediaKind.Artist, "Justice", "", exactOnly = true),
             (interpretVoicePlayRequest(iosVoicePlayRequest(INMediaItemTypeSong, null, "Justice", null, null)) as VoicePlayIntent.Named).primary)
@@ -120,7 +124,9 @@ class IosSiriMediaRequestTest {
         assertEquals(INPlayMediaIntentResponseCodeSuccess, siriResponseCode(NaviampNamedMediaStatus.Started))
         assertEquals(INPlayMediaIntentResponseCodeSuccess, siriResponseCode(NaviampNamedMediaStatus.Resumed))
         assertEquals(INPlayMediaIntentResponseCodeSuccess, siriResponseCode(NaviampNamedMediaStatus.Superseded))
-        assertEquals(INPlayMediaIntentResponseCodeFailureUnknownMediaType, siriResponseCode(NaviampNamedMediaStatus.Unsupported))
+        assertEquals(INPlayMediaIntentResponseCodeFailureUnknownMediaType, siriResponseCode(NaviampNamedMediaStatus.NotMusic))
+        // Artist radio this server cannot build is music, not an unknown media type.
+        assertEquals(INPlayMediaIntentResponseCodeFailure, siriResponseCode(NaviampNamedMediaStatus.Unsupported))
         assertEquals(INPlayMediaIntentResponseCodeFailureNoUnplayedContent, siriResponseCode(NaviampNamedMediaStatus.Empty))
         assertEquals(INPlayMediaIntentResponseCodeFailureRequiringAppLaunch, siriResponseCode(NaviampNamedMediaStatus.NoSource))
         assertEquals(INPlayMediaIntentResponseCodeFailureRequiringAppLaunch, siriResponseCode(null))

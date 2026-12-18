@@ -54,7 +54,7 @@ internal fun androidVoicePlayRequest(intent: Intent?): VoicePlayRequest? {
 
 /** MediaSession error codes that Android Auto and assistants understand for a failed request. */
 internal fun NaviampVoiceFailure.androidPlaybackErrorCode(): Int = when (this) {
-    NaviampVoiceFailure.Unsupported -> PlaybackStateCompat.ERROR_CODE_NOT_SUPPORTED
+    NaviampVoiceFailure.Unsupported, NaviampVoiceFailure.NotMusic -> PlaybackStateCompat.ERROR_CODE_NOT_SUPPORTED
     else -> PlaybackStateCompat.ERROR_CODE_APP_ERROR
 }
 

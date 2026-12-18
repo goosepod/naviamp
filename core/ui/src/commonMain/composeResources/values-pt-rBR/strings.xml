@@ -2185,4 +2185,5 @@
     <string name="voice_playback_failed">Não foi possível iniciar a reprodução. Tente novamente.</string>
     <string name="voice_siri_usage_description">Use a Siri para reproduzir músicas da sua biblioteca conectada.</string>
     <string name="voice_empty">Não há músicas para tocar.</string>
+    <string name="voice_not_music">O Naviamp reproduz apenas música. Peça uma música, um álbum, um artista, uma playlist ou uma estação.</string>
 </resources>

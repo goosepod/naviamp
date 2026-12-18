@@ -23,6 +23,7 @@ import app.naviamp.ui.NaviampInstallPlatform
 import app.naviamp.presentation.AppleNetworkMeteringSource
 import app.naviamp.presentation.AppleScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreApp
+import app.naviamp.presentation.answerVoiceRequest
 import app.naviamp.presentation.vehicleBrowseController
 import app.naviamp.storage.AppleAudioFileByteSources
 import app.naviamp.storage.NativeStorageDriverFactory
@@ -38,7 +39,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import platform.Intents.INPlayMediaIntent
 import platform.UIKit.UIViewController
 import kotlin.native.ref.WeakReference
@@ -183,10 +183,10 @@ class NaviampIosApplication(
      * [completion] receives the INPlayMediaIntentResponseCode raw value.
      */
     fun playSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
-        scope.launch {
-            val status = controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent))?.status
-            completion(siriResponseCode(status))
-        }
+        scope.answerVoiceRequest(
+            request = { controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent))?.status },
+            answer = { status -> completion(siriResponseCode(status)) },
+        )
     }
 
     fun close() {

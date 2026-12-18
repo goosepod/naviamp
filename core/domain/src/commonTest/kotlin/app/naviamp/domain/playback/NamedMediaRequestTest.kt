@@ -179,9 +179,9 @@ class NamedMediaRequestTest {
 
     @Test fun aKindNaviampCannotPlayIsUnsupportedNotGuessed() {
         // A podcast named Home must not play the album or song called Home.
-        assertEquals(VoicePlayIntent.Unsupported,
-            interpretVoicePlayRequest(VoicePlayRequest("Home", NamedMediaHints(title = "Home"), unsupportedKind = true)))
-        assertEquals(VoicePlayIntent.Unsupported, interpretVoicePlayRequest(VoicePlayRequest("", unsupportedKind = true)))
+        assertEquals(VoicePlayIntent.NotMusic,
+            interpretVoicePlayRequest(VoicePlayRequest("Home", NamedMediaHints(title = "Home"), notMusic = true)))
+        assertEquals(VoicePlayIntent.NotMusic, interpretVoicePlayRequest(VoicePlayRequest("", notMusic = true)))
     }
 
     @Test fun aSongOrAlbumWithOnlyAnArtistPlaysThatArtistNotTheQueue() {

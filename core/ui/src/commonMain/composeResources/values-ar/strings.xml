@@ -2241,4 +2241,5 @@
     <string name="voice_playback_failed">تعذر بدء التشغيل. حاول مرة أخرى.</string>
     <string name="voice_siri_usage_description">استخدم Siri لتشغيل الموسيقى من مكتبتك المتصلة.</string>
     <string name="voice_empty">لا يحتوي على أغانٍ لتشغيلها.</string>
+    <string name="voice_not_music">يشغّل Naviamp الموسيقى فقط. اطلب أغنية أو ألبومًا أو فنانًا أو قائمة تشغيل أو محطة.</string>
 </resources>

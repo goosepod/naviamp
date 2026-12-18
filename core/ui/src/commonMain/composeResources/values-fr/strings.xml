@@ -2179,4 +2179,5 @@
     <string name="voice_playback_failed">Impossible de lancer la lecture. Réessayez.</string>
     <string name="voice_siri_usage_description">Utilisez Siri pour écouter la musique de votre bibliothèque connectée.</string>
     <string name="voice_empty">Il n'y a aucun titre à lire.</string>
+    <string name="voice_not_music">Naviamp ne lit que de la musique. Demandez un titre, un album, un artiste, une playlist ou une station.</string>
 </resources>

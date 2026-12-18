@@ -32,10 +32,11 @@ data class VoicePlayRequest(
     val hints: NamedMediaHints = NamedMediaHints(),
     val structuredKind: NamedMediaKind? = null,
     /**
-     * The host's assistant named a kind Naviamp does not play, such as a podcast or audiobook. Such
-     * a request is unsupported rather than guessed, so a podcast named "Home" never plays the album.
+     * The assistant classified the request as something other than music, such as a podcast,
+     * audiobook or video. Hosts report only that fact; Core decides what it means. Such a request is
+     * not guessed at, so a podcast named "Home" never plays the album.
      */
-    val unsupportedKind: Boolean = false,
+    val notMusic: Boolean = false,
 )
 
 sealed interface VoicePlayIntent {
@@ -45,8 +46,8 @@ sealed interface VoicePlayIntent {
     /** A structured request arrived without the name it requires. */
     data object Unrecognized : VoicePlayIntent
 
-    /** The assistant asked for a kind of media Naviamp does not play. */
-    data object Unsupported : VoicePlayIntent
+    /** The assistant asked for something other than music, which Naviamp does not play. */
+    data object NotMusic : VoicePlayIntent
 
     /**
      * Interpretations in the order Core tries them; the first that finds something is played. With
@@ -91,7 +92,7 @@ sealed interface VoicePlayIntent {
  *   title and artist.
  */
 fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
-    if (request.unsupportedKind) return VoicePlayIntent.Unsupported
+    if (request.notMusic) return VoicePlayIntent.NotMusic
     val spoken = request.query.trim()
     val hints = request.hints
     request.structuredKind?.let { kind ->

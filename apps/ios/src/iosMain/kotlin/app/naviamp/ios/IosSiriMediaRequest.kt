@@ -10,6 +10,7 @@ import platform.Intents.INMediaItemTypeAlbum
 import platform.Intents.INMediaItemTypeAlgorithmicRadioStation
 import platform.Intents.INMediaItemTypeArtist
 import platform.Intents.INMediaItemTypeGenre
+import platform.Intents.INMediaItemTypeMusic
 import platform.Intents.INMediaItemTypeMusicStation
 import platform.Intents.INMediaItemTypePlaylist
 import platform.Intents.INMediaItemTypeRadioStation
@@ -65,8 +66,9 @@ internal fun iosVoicePlayRequest(
     }
     return VoicePlayRequest(
         query = name.orEmpty(),
-        // Podcasts, audiobooks, music videos and the like: only an unknown type is left to Core to guess.
-        unsupportedKind = focus == null && type != INMediaItemTypeUnknown,
+        // A podcast, audiobook, video and the like is reported as not music. A general music request
+        // ("play jazz music") and an unknown type are left to Core to interpret.
+        notMusic = focus == null && type != INMediaItemTypeUnknown && type != INMediaItemTypeMusic,
         hints = NamedMediaHints(
             focus = focus,
             title = name,
@@ -88,7 +90,7 @@ internal fun siriResponseCode(status: NaviampNamedMediaStatus?): INPlayMediaInte
     null, NaviampNamedMediaStatus.NoSource -> INPlayMediaIntentResponseCodeFailureRequiringAppLaunch
     NaviampNamedMediaStatus.Started, NaviampNamedMediaStatus.Resumed, NaviampNamedMediaStatus.Superseded ->
         INPlayMediaIntentResponseCodeSuccess
-    NaviampNamedMediaStatus.Unsupported -> INPlayMediaIntentResponseCodeFailureUnknownMediaType
+    NaviampNamedMediaStatus.NotMusic -> INPlayMediaIntentResponseCodeFailureUnknownMediaType
     NaviampNamedMediaStatus.Empty -> INPlayMediaIntentResponseCodeFailureNoUnplayedContent
     else -> INPlayMediaIntentResponseCodeFailure
 }

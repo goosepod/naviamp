@@ -32,7 +32,9 @@ import app.naviamp.ui.SharedTrackRowAction
 import app.naviamp.ui.SharedTrackRowActionRequest
 import app.naviamp.ui.SharedTrackRowUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,7 +45,11 @@ enum class NaviampNamedMediaStatus {
     Started,
     /** Nothing was named and the current queue resumed. */
     Resumed,
-    NoSource, NoMatch, Ambiguous, Unsupported, Empty, Failed, SourceChanged,
+    NoSource, NoMatch, Ambiguous, Empty, Failed, SourceChanged,
+    /** The named kind exists but this source cannot play it, as artist radio on some servers. */
+    Unsupported,
+    /** The assistant asked for something other than music, such as a podcast or audiobook. */
+    NotMusic,
     /** The source is connected but its catalog could not be read, as when offline or signed out. */
     CatalogUnavailable,
     /** Playback is directed at a remote device that is not reachable. */
@@ -67,12 +73,37 @@ fun NaviampNamedMediaStatus.voiceFailure(): NaviampVoiceFailure? = when (this) {
     NaviampNamedMediaStatus.NoMatch -> NaviampVoiceFailure.NoMatch
     NaviampNamedMediaStatus.Ambiguous -> NaviampVoiceFailure.Ambiguous
     NaviampNamedMediaStatus.Unsupported -> NaviampVoiceFailure.Unsupported
+    NaviampNamedMediaStatus.NotMusic -> NaviampVoiceFailure.NotMusic
     NaviampNamedMediaStatus.CatalogUnavailable -> NaviampVoiceFailure.CatalogUnavailable
     NaviampNamedMediaStatus.RemoteUnavailable -> NaviampVoiceFailure.RemoteUnavailable
     NaviampNamedMediaStatus.Empty -> NaviampVoiceFailure.Empty
     NaviampNamedMediaStatus.Failed,
     NaviampNamedMediaStatus.SourceChanged,
     -> NaviampVoiceFailure.PlaybackFailed
+}
+
+/**
+ * Runs a request from an assistant that waits for an answer, such as Siri, and calls [answer]
+ * exactly once: with the request's status, with [NaviampNamedMediaStatus.Failed] when it threw, or
+ * with null when it never finished because the app closed or this scope was cancelled. Hosts report
+ * null as "open the app". An assistant left without an answer would otherwise wait until it gives up.
+ */
+fun CoroutineScope.answerVoiceRequest(
+    request: suspend () -> NaviampNamedMediaStatus?,
+    answer: (NaviampNamedMediaStatus?) -> Unit,
+): Job {
+    var status: NaviampNamedMediaStatus? = null
+    val job = launch {
+        status = try {
+            request()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            NaviampNamedMediaStatus.Failed
+        }
+    }
+    job.invokeOnCompletion { answer(status) }
+    return job
 }
 
 sealed interface NaviampNamedMediaSelection {
@@ -143,9 +174,9 @@ class NaviampCoreNamedMediaController(
                 latestRequest++
                 reported(NaviampNamedMediaResult(NaviampNamedMediaStatus.NoMatch, request.structuredKind ?: NamedMediaKind.Any, ""))
             }
-            VoicePlayIntent.Unsupported -> {
+            VoicePlayIntent.NotMusic -> {
                 latestRequest++
-                reported(NaviampNamedMediaResult(NaviampNamedMediaStatus.Unsupported, NamedMediaKind.Any, request.query.trim()))
+                reported(NaviampNamedMediaResult(NaviampNamedMediaStatus.NotMusic, NamedMediaKind.Any, request.query.trim()))
             }
             is VoicePlayIntent.Named -> play(intent.attempts, intent.resumeIfMissing)
         }

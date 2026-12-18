@@ -97,10 +97,11 @@ class NaviampCoreNamedMediaControllerTest {
         assertEquals(1, harness.played.size)
     }
 
-    @Test fun anUnsupportedKindChangesNothingAndSaysSo() = runTest {
+    @Test fun aRequestForSomethingOtherThanMusicChangesNothingAndSaysSo() = runTest {
         val harness = Harness(VoiceCatalog())
-        val result = harness.controller.play(VoicePlayRequest("Home", NamedMediaHints(title = "Home"), unsupportedKind = true))
-        assertEquals(NaviampNamedMediaStatus.Unsupported, result.status)
+        val result = harness.controller.play(VoicePlayRequest("Home", NamedMediaHints(title = "Home"), notMusic = true))
+        assertEquals(NaviampNamedMediaStatus.NotMusic, result.status)
+        assertEquals(NaviampVoiceFailure.NotMusic, result.status.voiceFailure())
         assertTrue(harness.played.isEmpty())
         assertEquals(0, harness.resumed)
     }
