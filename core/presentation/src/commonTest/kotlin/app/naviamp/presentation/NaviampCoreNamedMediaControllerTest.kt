@@ -49,6 +49,8 @@ class NaviampCoreNamedMediaControllerTest {
         var awaitSource: CompletableDeferred<MediaProvider?>? = null
         var playGate: CompletableDeferred<Unit>? = null
         val wanted = mutableListOf<() -> Boolean>()
+        /** Bumped by any playback selection, including one made by hand in the app. */
+        var selection = 0L
         val controller = NaviampCoreNamedMediaController(
             awaitProvider = { provider ?: awaitSource?.await() },
             isCurrent = { current },
@@ -60,6 +62,7 @@ class NaviampCoreNamedMediaControllerTest {
             },
             resume = { resumed++; resumes },
             publishFailure = { failures += it },
+            selectionGeneration = { selection },
         )
 
         suspend fun say(query: String) = controller.play(VoicePlayRequest(query))
@@ -257,6 +260,53 @@ class NaviampCoreNamedMediaControllerTest {
         assertTrue(harness.played.isEmpty())
     }
 
+    @Test fun aLaunchPlayResumesTheRestoredSessionNotTheEmptyOne() = runTest {
+        val harness = Harness(provider = null)
+        val source = CompletableDeferred<MediaProvider?>()
+        harness.awaitSource = source
+        val result = async { harness.say("play music on Naviamp") }
+        runCurrent()
+        // The saved source and its session are still coming back: resuming now would find nothing.
+        assertEquals(0, harness.resumed)
+        source.complete(VoiceCatalog())
+        assertEquals(NaviampNamedMediaStatus.Resumed, result.await().status)
+        assertEquals(1, harness.resumed)
+    }
+
+    @Test fun aTitleThatIsAlsoAGenericWordResumesWhenNothingHasThatName() = runTest {
+        val harness = Harness(VoiceCatalog())
+        for (query in listOf("Something", "Listen to the Music")) {
+            assertEquals(NaviampNamedMediaStatus.Resumed, harness.say(query).status, query)
+        }
+        assertEquals(2, harness.resumed)
+        assertTrue(harness.played.isEmpty())
+        assertTrue(harness.failures.isEmpty())
+    }
+
+    @Test fun aSelectionMadeByHandOvertakesASlowVoiceRequest() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val harness = Harness(VoiceCatalog(searchGate = gate))
+        val request = async { harness.say("play the album Dark Matter") }
+        runCurrent()
+        // The listener taps an album while the catalog is still answering.
+        harness.selection++
+        gate.complete(Unit)
+        assertEquals(NaviampNamedMediaStatus.Superseded, request.await().status)
+        assertTrue(harness.played.isEmpty())
+        assertTrue(harness.failures.isEmpty())
+
+        // A transaction that is still looking up its seed learns of the tap through stillWanted.
+        val radio = Harness(VoiceCatalog())
+        radio.playGate = CompletableDeferred()
+        val started = async { radio.say("play Dark Matter") }
+        runCurrent()
+        assertTrue(radio.wanted.single()())
+        radio.selection++
+        assertFalse(radio.wanted.single()())
+        radio.playGate?.complete(Unit)
+        started.await()
+    }
+
     @Test fun anOvertakenRequestNeitherPlaysNorSpeaks() = runTest {
         val gate = CompletableDeferred<Unit>()
         val catalog = VoiceCatalog(searchGate = gate)
@@ -342,6 +392,40 @@ class NaviampCoreNamedMediaControllerTest {
         provider = null
         val offline = MutableStateFlow(state(sourceId = "saved"))
         assertNull(awaitNamedMediaSource(offline, { provider }, { null }, timeoutMillis = 1_000L))
+    }
+
+    /**
+     * Like the main dispatcher Core runs on: a wait resumed from the main thread runs at once, inside
+     * the step that changed the state, while a yield waits for the next turn.
+     */
+    private class ImmediateDispatcher(scheduler: kotlinx.coroutines.test.TestCoroutineScheduler) :
+        kotlinx.coroutines.CoroutineDispatcher() {
+        private val next = kotlinx.coroutines.test.StandardTestDispatcher(scheduler)
+        override fun isDispatchNeeded(context: kotlin.coroutines.CoroutineContext) = false
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: kotlinx.coroutines.Runnable) = next.dispatch(context, block)
+    }
+
+    @Test fun theRestoreStartedJustAfterTheConnectionSettlesIsStillAwaited() = runTest {
+        fun state(restoring: Boolean) = NaviampCoreState(
+            shell = app.naviamp.ui.NaviampAppShellUiState(
+                connectionSettings = app.naviamp.ui.NaviampConnectionSettingsUi(
+                    connection = app.naviamp.ui.NaviampShellConnectionUi(restoringConnection = restoring, isConnecting = restoring),
+                    currentSourceId = "saved",
+                ),
+            ),
+        )
+        val catalog = VoiceCatalog()
+        var restore: kotlinx.coroutines.Job? = null
+        val startup = MutableStateFlow(state(restoring = true))
+        val waiting = async(ImmediateDispatcher(testScheduler)) { awaitNamedMediaSource(startup, { catalog }, { restore }) }
+        // The connection publishes that it has settled, then starts the restore in the same step.
+        val restoring = CompletableDeferred<Unit>()
+        startup.value = state(restoring = false)
+        restore = launch { restoring.await() }
+        runCurrent()
+        assertFalse(waiting.isCompleted)
+        restoring.complete(Unit)
+        assertEquals(catalog, waiting.await())
     }
 
     @Test fun hostsReceiveASentenceOnlyWhenNothingPlayed() = runTest {

@@ -1101,6 +1101,7 @@ class NaviampCore private constructor(
                     }
                 },
                 publishFailure = { stateStore.publishStatus(app.naviamp.ui.NaviampStatusMessage.VoiceRequestFailed(it)) },
+                selectionGeneration = { stateStore.state.value.playbackSelectionGeneration },
             )
             pauseMainForSample = { commandHandler.dispatch(NaviampCoreCommand.NowPlaying.Playback(
                 NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.Pause))) }
