@@ -53,6 +53,8 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
     private var snapshot = NaviampExternalPlaybackSnapshot()
     private var snapshotJob: Job? = null
     private var labels: NaviampExternalPlaybackLabels? = null
+    /** The last voice failure; a PlaybackState is replaced whole, so every rebuild must carry it. */
+    private var voiceError: Pair<Int, String>? = null
     private val publicationPlanner = NaviampExternalPlaybackPublicationPlanner()
     private val presentation = NaviampPlaybackServicePresentationCoordinator(
         establish = { startForeground(NotificationId, notification(it)) },
@@ -167,7 +169,11 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
         snapshot = next
         val publication = publicationPlanner.plan(next)
         if (publication.sessionContent) publishSessionContent(next)
-        if (publication.playbackState) publishPlaybackState(next)
+        if (publication.playbackState) {
+            // A real playback change supersedes a reported voice failure; a label refresh does not.
+            voiceError = null
+            publishPlaybackState(next)
+        }
         if (publication.browseCatalog) {
             notifyChildrenChanged(NaviampExternalMediaRootId)
             notifyChildrenChanged(NaviampExternalQueueId)
@@ -247,6 +253,13 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
                 if (value.state == NaviampExternalPlaybackState.Playing) 1f else 0f,
             )
             .setActiveQueueItemId(value.currentQueueIndex.toLong())
+            .apply {
+                val (code, message) = voiceError ?: return@apply
+                setErrorMessage(code, message)
+                if (value.current == null) {
+                    setState(PlaybackStateCompat.STATE_ERROR, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 0f)
+                }
+            }
             .build()
 
     private fun mediaSessionCallback() = object : MediaSessionCompat.Callback() {
@@ -298,14 +311,12 @@ class AndroidNaviampPlaybackService : MediaBrowserServiceCompat() {
     /**
      * MediaSession error reporting: with nothing loaded the request failed outright (STATE_ERROR,
      * which assistants speak); otherwise the current playback continues and the message is shown
-     * as a non-fatal error. The next playback-state publication replaces it.
+     * as a non-fatal error. It stays until the next real playback change; a label refresh after a
+     * fresh bind rebuilds the state with it rather than erasing it before the caller reads it.
      */
     private fun reportVoiceFailure(code: Int, message: String) {
-        val builder = PlaybackStateCompat.Builder(playbackState(snapshot)).setErrorMessage(code, message)
-        if (snapshot.current == null) {
-            builder.setState(PlaybackStateCompat.STATE_ERROR, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 0f)
-        }
-        session.setPlaybackState(builder.build())
+        voiceError = code to message
+        session.setPlaybackState(playbackState(snapshot))
     }
 
     private suspend fun children(parentId: String): MutableList<MediaBrowserCompat.MediaItem> =

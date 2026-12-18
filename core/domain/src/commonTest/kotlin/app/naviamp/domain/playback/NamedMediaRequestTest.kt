@@ -26,18 +26,21 @@ class NamedMediaRequestTest {
     }
 
     @Test fun stationsAndArtistRadioAreDifferentRequests() {
-        assertEquals(listOf(NamedMediaRequest(NamedMediaKind.Station, "KEXP", "play KEXP radio station on Naviamp")),
-            attempts("play KEXP radio station on Naviamp"))
-        assertEquals(NamedMediaKind.Station, attempts("play KEXP station").single().kind)
-        // "X radio": generated artist radio first, then genre radio, then a saved station, then anything.
+        assertEquals(NamedMediaRequest(NamedMediaKind.Station, "KEXP", "play KEXP radio station on Naviamp"),
+            attempts("play KEXP radio station on Naviamp").first())
+        // A saved station first, then anything named exactly the whole phrase.
+        assertEquals(listOf(Triple(NamedMediaKind.Station, "KEXP", false), Triple(NamedMediaKind.Any, "KEXP station", true)),
+            attempts("play KEXP station").map { it.shape() })
+        // "X radio": generated artist radio first, then genre radio, then a saved station, then
+        // anything named exactly that, and only then radio for an artist whose name contains X.
         assertEquals(
             listOf(
                 Triple(NamedMediaKind.ArtistRadio, "CamelPhat", true),
                 Triple(NamedMediaKind.Genre, "CamelPhat", true),
                 Triple(NamedMediaKind.Station, "CamelPhat radio", false),
                 Triple(NamedMediaKind.Station, "CamelPhat", true),
-                Triple(NamedMediaKind.ArtistRadio, "CamelPhat", false),
                 Triple(NamedMediaKind.Any, "CamelPhat radio", true),
+                Triple(NamedMediaKind.ArtistRadio, "CamelPhat", false),
             ),
             attempts("Hey Google, play CamelPhat radio on Naviamp").map { it.shape() },
         )
@@ -82,6 +85,48 @@ class NamedMediaRequestTest {
         assertEquals(VoicePlayIntent.Unrecognized,
             interpretVoicePlayRequest(VoicePlayRequest("", structuredKind = NamedMediaKind.Album)))
         assertNull(namedMediaRequest("play"))
+    }
+
+    @Test fun typeWordsOutrankStationAndRadioInsideTheName() {
+        assertEquals(Triple(NamedMediaKind.Album, "Station to Station", true),
+            attempts("play the album Station to Station").first().shape())
+        assertEquals(Triple(NamedMediaKind.Track, "Pirate Radio", true),
+            attempts("play the song Pirate Radio on Naviamp").first().shape())
+        assertEquals(Triple(NamedMediaKind.Playlist, "Radio Hits", true),
+            attempts("play my Radio Hits playlist").first().shape())
+        // Without a type word, a station reading still falls back to the whole name.
+        assertEquals(
+            listOf(Triple(NamedMediaKind.Station, "to Station", false), Triple(NamedMediaKind.Any, "Station to Station", true)),
+            attempts("play Station to Station").map { it.shape() },
+        )
+        // "artist X radio" and "genre X radio" remain radio.
+        assertEquals(Triple(NamedMediaKind.ArtistRadio, "CamelPhat", true), attempts("play artist CamelPhat radio").first().shape())
+    }
+
+    @Test fun titlesThatBeginWithRequestWordsAreTriedWhole() {
+        // Assistants often send only the name, with no "play" in front.
+        assertEquals(
+            listOf(Triple(NamedMediaKind.Any, "Start Me Up", true), Triple(NamedMediaKind.Any, "Me Up", false)),
+            attempts("Start Me Up").map { it.shape() },
+        )
+        assertEquals(Triple(NamedMediaKind.Any, "My Way", true), attempts("My Way").first().shape())
+        assertEquals(Triple(NamedMediaKind.Any, "Some Nights", true), attempts("play Some Nights").first().shape())
+        // "Play" and "the" are not kept: they would only add a failed lookup to almost every request.
+        assertEquals(listOf(Triple(NamedMediaKind.Any, "Daft Punk", false)), attempts("play Daft Punk").map { it.shape() })
+        assertEquals(listOf(Triple(NamedMediaKind.Any, "Beatles", false)), attempts("play the Beatles").map { it.shape() })
+    }
+
+    @Test fun genericWordsThatAreAlsoTitlesAreSearchedExactlyThenResume() {
+        for (query in listOf("Something", "Anything", "Listen to the Music", "play the music")) {
+            val intent = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest(query)), query)
+            assertTrue(intent.resumeIfMissing, query)
+            // Only the whole phrase, exactly: "play the music" must not play an album merely containing "music".
+            assertEquals(listOf(Triple(NamedMediaKind.Any, query, true)), intent.attempts.map { it.shape() }, query)
+        }
+        for (query in listOf("start something", "put on some music", "music", "play some songs")) {
+            assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest(query)), query)
+        }
+        assertEquals(false, assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("play Daft Punk"))).resumeIfMissing)
     }
 
     @Test fun structuredRequestsKeepTheirKindAndName() {

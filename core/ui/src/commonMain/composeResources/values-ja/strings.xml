@@ -2160,4 +2160,5 @@
     <string name="voice_unsupported">このソースではアーティストラジオを利用できません。</string>
     <string name="voice_playback_failed">再生を開始できませんでした。もう一度お試しください。</string>
     <string name="voice_siri_usage_description">接続したライブラリの音楽をSiriで再生します。</string>
+    <string name="voice_empty">再生できる曲がありません。</string>
 </resources>

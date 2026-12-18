@@ -32,9 +32,11 @@ import app.naviamp.ui.SharedTrackRowAction
 import app.naviamp.ui.SharedTrackRowActionRequest
 import app.naviamp.ui.SharedTrackRowUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 enum class NaviampNamedMediaStatus {
     /** The requested media is playing here, or the selected remote device accepted it. */
@@ -67,7 +69,7 @@ fun NaviampNamedMediaStatus.voiceFailure(): NaviampVoiceFailure? = when (this) {
     NaviampNamedMediaStatus.Unsupported -> NaviampVoiceFailure.Unsupported
     NaviampNamedMediaStatus.CatalogUnavailable -> NaviampVoiceFailure.CatalogUnavailable
     NaviampNamedMediaStatus.RemoteUnavailable -> NaviampVoiceFailure.RemoteUnavailable
-    NaviampNamedMediaStatus.Empty,
+    NaviampNamedMediaStatus.Empty -> NaviampVoiceFailure.Empty
     NaviampNamedMediaStatus.Failed,
     NaviampNamedMediaStatus.SourceChanged,
     -> NaviampVoiceFailure.PlaybackFailed
@@ -114,6 +116,11 @@ class NaviampCoreNamedMediaController(
     private val resume: () -> Boolean = { false },
     /** Shows a failure in the shared UI; hosts additionally report it through their native channel. */
     private val publishFailure: (NaviampVoiceFailure) -> Unit = {},
+    /**
+     * Changes whenever any playback selection starts. A selection made by hand while a voice request
+     * was still searching overtakes that request, so it must not replace what the listener chose.
+     */
+    private val selectionGeneration: () -> Long = { 0L },
 ) {
     constructor(
         currentProvider: () -> MediaProvider?,
@@ -126,9 +133,11 @@ class NaviampCoreNamedMediaController(
     suspend fun play(request: VoicePlayRequest): NaviampNamedMediaResult =
         when (val intent = interpretVoicePlayRequest(request)) {
             VoicePlayIntent.Resume -> {
-                latestRequest++
-                val status = if (resume()) NaviampNamedMediaStatus.Resumed else NaviampNamedMediaStatus.NoMatch
-                reported(NaviampNamedMediaResult(status, NamedMediaKind.Any, ""))
+                val serial = ++latestRequest
+                // A launch request must continue the restored session, not the empty one before it.
+                awaitProvider()
+                if (serial != latestRequest) NaviampNamedMediaResult(NaviampNamedMediaStatus.Superseded, NamedMediaKind.Any, "")
+                else resumed(serial)
             }
             VoicePlayIntent.Unrecognized -> {
                 latestRequest++
@@ -138,17 +147,25 @@ class NaviampCoreNamedMediaController(
                 latestRequest++
                 reported(NaviampNamedMediaResult(NaviampNamedMediaStatus.Unsupported, NamedMediaKind.Any, request.query.trim()))
             }
-            is VoicePlayIntent.Named -> play(intent.attempts)
+            is VoicePlayIntent.Named -> play(intent.attempts, intent.resumeIfMissing)
         }
 
     suspend fun play(request: NamedMediaRequest): NaviampNamedMediaResult = play(listOf(request))
 
-    private suspend fun play(attempts: List<NamedMediaRequest>): NaviampNamedMediaResult {
+    private fun resumed(serial: Long): NaviampNamedMediaResult {
+        val status = if (resume()) NaviampNamedMediaStatus.Resumed else NaviampNamedMediaStatus.NoMatch
+        return reported(NaviampNamedMediaResult(status, NamedMediaKind.Any, ""), serial)
+    }
+
+    private suspend fun play(attempts: List<NamedMediaRequest>, resumeIfMissing: Boolean = false): NaviampNamedMediaResult {
         val serial = ++latestRequest
         val primary = attempts.first()
         fun result(status: NaviampNamedMediaStatus, request: NamedMediaRequest = primary) =
             NaviampNamedMediaResult(status, request.kind, request.name)
         val provider = awaitProvider() ?: return reported(result(NaviampNamedMediaStatus.NoSource), serial)
+        // Read after the wait: the restored session is a selection too, and it is not the listener's.
+        val generation = selectionGeneration()
+        fun stillWanted() = serial == latestRequest && isCurrent(provider) && selectionGeneration() == generation
         val catalog = Catalog(provider)
         var resolved: Pair<NamedMediaRequest, Resolution>? = null
         try {
@@ -163,14 +180,22 @@ class NaviampCoreNamedMediaController(
         } catch (_: Exception) {
             return reported(result(NaviampNamedMediaStatus.CatalogUnavailable), serial)
         }
-        val (request, resolution) = resolved ?: return reported(result(NaviampNamedMediaStatus.NoMatch), serial)
+        val (request, resolution) = resolved ?: return when {
+            serial != latestRequest -> result(NaviampNamedMediaStatus.Superseded)
+            resumeIfMissing -> resumed(serial)
+            else -> reported(result(NaviampNamedMediaStatus.NoMatch), serial)
+        }
         val selection = resolution.selection ?: return reported(result(resolution.status, request), serial)
-        // A request that lost its place while the catalog answered must not replace the queue.
-        if (serial != latestRequest) return result(NaviampNamedMediaStatus.Superseded, request)
+        // A request that lost its place while the catalog answered must not replace the queue, nor
+        // what the listener picked by hand in the meantime.
+        if (serial != latestRequest || selectionGeneration() != generation) {
+            return result(NaviampNamedMediaStatus.Superseded, request)
+        }
         if (!isCurrent(provider)) return reported(result(NaviampNamedMediaStatus.SourceChanged, request), serial)
         if (selection.tracks()?.isEmpty() == true) return reported(result(NaviampNamedMediaStatus.Empty, request), serial)
         val start = try {
-            playback.play(selection) { serial == latestRequest && isCurrent(provider) }
+            // Transactions consult this after slow lookups and before starting their own selection.
+            playback.play(selection, ::stillWanted)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -420,6 +445,38 @@ internal suspend fun StateFlow<NaviampCoreState>.awaitNamedMediaStart(
 }
 
 internal const val NamedMediaStartTimeoutMillis = 30_000L
+
+/**
+ * The source a voice request should search once start-up has settled. A request can arrive with the
+ * process, before the saved source has reconnected. The saved playback session is restored as that
+ * connection completes, and a restore that lands after the request would replace what the listener
+ * asked for with the previous queue, so the reconnection and [pendingSessionRestore] finish first.
+ * Null when no source is selected, or when the saved one does not come back within [timeoutMillis].
+ */
+internal suspend fun awaitNamedMediaSource(
+    state: StateFlow<NaviampCoreState>,
+    current: () -> MediaProvider?,
+    pendingSessionRestore: () -> Job?,
+    timeoutMillis: Long = NamedMediaSourceReadyTimeoutMillis,
+): MediaProvider? {
+    fun settled(value: NaviampCoreState): Boolean {
+        val settings = value.shell.connectionSettings
+        val connection = settings.connection
+        return if (current() != null) !connection.restoringConnection
+        else settings.currentSourceId == null && !connection.isConnecting && !connection.restoringConnection
+    }
+    withTimeoutOrNull(timeoutMillis) {
+        if (!settled(state.value)) {
+            state.first(::settled)
+            // The connection publishes its settled state just before it starts the session restore,
+            // in the same uninterrupted step. A wait resumed inside that step would look for the
+            // restore too early: let the step finish first.
+            yield()
+        }
+        pendingSessionRestore()?.join()
+    }
+    return current()
+}
 
 /** How long a request that arrives with the process waits for the saved source to reconnect. */
 internal const val NamedMediaSourceReadyTimeoutMillis = 15_000L

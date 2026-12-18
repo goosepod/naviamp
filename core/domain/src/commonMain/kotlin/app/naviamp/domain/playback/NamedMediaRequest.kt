@@ -48,8 +48,15 @@ sealed interface VoicePlayIntent {
     /** The assistant asked for a kind of media Naviamp does not play. */
     data object Unsupported : VoicePlayIntent
 
-    /** Interpretations in the order Core tries them; the first that finds something is played. */
-    data class Named(val attempts: List<NamedMediaRequest>) : VoicePlayIntent {
+    /**
+     * Interpretations in the order Core tries them; the first that finds something is played. With
+     * [resumeIfMissing] the words could equally be a title ("Something") or a request for any music,
+     * so when no attempt finds anything the current queue resumes instead of reporting no match.
+     */
+    data class Named(
+        val attempts: List<NamedMediaRequest>,
+        val resumeIfMissing: Boolean = false,
+    ) : VoicePlayIntent {
         init { require(attempts.isNotEmpty()) }
         val primary: NamedMediaRequest get() = attempts.first()
     }
@@ -59,16 +66,27 @@ sealed interface VoicePlayIntent {
  * Interprets a voice request. Spoken media-type words take precedence over the assistant's hint,
  * and the hint over an unqualified search.
  *
+ * - "album X", "playlist X", "song X", "track X", "X album" and "X playlist" fix the kind before any
+ *   station or radio reading, so "the album Station to Station" and "the song Pirate Radio" are the
+ *   album and the song. "artist X" and "genre X" fix the kind too, after the radio forms, so
+ *   "artist X radio" stays artist radio. Because such a word can belong to a name ("The Album
+ *   Leaf"), the order is: the typed name exactly, the whole phrase as an exact unqualified name,
+ *   then the typed name partially.
  * - "X radio" is generated artist radio for X, then genre radio for X, then a saved station named
- *   "X radio" or "X", and finally anything named "X radio".
- * - "station X", "X station" and "X radio station" are saved internet-radio stations.
- * - "artist X", "album X", "playlist X", "song X", "track X" and "genre X" fix the kind; "X album"
- *   and "X playlist" do too. Because such a word can belong to a name ("The Album Leaf"), the order
- *   is: the typed name exactly, the whole phrase as an exact unqualified name, then the typed name
- *   partially.
- * - "play", "play music" and an empty query resume; a structured request without a name is
- *   unrecognized; a song or album with only an artist plays that artist; a kind Naviamp does not
- *   play is unsupported.
+ *   "X radio" or "X", then anything named exactly "X radio", and only then artist radio for an
+ *   artist whose name merely contains X.
+ * - "station X", "X station" and "X radio station" are saved internet-radio stations, then anything
+ *   named exactly that whole phrase ("Station to Station").
+ * - A leading "play", "start", "listen to" or "put on", and then "my", "the" or "some", are request
+ *   words, but a title can begin with them ("Start Me Up", "My Way"): an unqualified name is first
+ *   tried exactly with them kept. "Play" and "the" are not kept: assistants say "play" for nearly
+ *   every request, and a leading "the" is ignored when names are compared.
+ * - "play", "play music", "play something" and an empty query resume. "Something" on its own, or a
+ *   phrase that ends in such a word ("Listen to the Music"), may be a title: the whole phrase is
+ *   searched exactly, and the queue resumes only when nothing has that name. A structured request
+ *   without a name is unrecognized.
+ * - A song or album request that names only an artist plays that artist; a kind of media Naviamp
+ *   does not play is unsupported.
  * - A track, album or unqualified name containing " by " is tried whole first, then as
  *   title and artist.
  */
@@ -89,7 +107,10 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         val hinted = NamedMediaRequest(hintedKind, hintedName, spoken, hints.artistFor(hintedKind))
         return VoicePlayIntent.Named(withArtistSplit(hinted))
     }
-    val words = spoken.spokenMediaWords()
+    // Request words come off in layers; the layers kept may be part of a title.
+    val bare = spoken.replace(WakeWords, "").replace(AppSuffix, "").trim()
+    val afterVerb = bare.replace(PlayVerb, "").trim()
+    val words = afterVerb.replace(Determiner, "").trim()
     // "Play songs by Justice": a song or album kind with no title but an artist names that artist,
     // and must never fall through to resuming unrelated music.
     val artistOnly = hints.artist?.trim()?.takeIf(String::isNotEmpty)
@@ -97,15 +118,67 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         (hintedKind == NamedMediaKind.Track || hintedKind == NamedMediaKind.Album)) {
         return VoicePlayIntent.Named(listOf(NamedMediaRequest(NamedMediaKind.Artist, artistOnly, spoken, exactOnly = true)))
     }
-    // "Play", "play music" and an empty search all ask for music without naming any.
-    if (hintedName == null && (words.isBlank() || words.lowercase() in UnnamedMusic)) return VoicePlayIntent.Resume
     fun anyOf(name: String, exactOnly: Boolean, artist: String? = null) =
         NamedMediaRequest(NamedMediaKind.Any, name, spoken, artist, exactOnly = exactOnly)
+    if (hintedName == null) {
+        // "Play", "play music", "play something" and an empty search ask for music without naming any.
+        val spokenVerb = afterVerb.length != bare.length
+        val afterVerbKey = afterVerb.lowercase()
+        if (words.isBlank() || bare.lowercase() in UnnamedMusic ||
+            (spokenVerb && (afterVerbKey in UnnamedMusic || afterVerbKey in UnnamedAfterVerb))
+        ) {
+            return VoicePlayIntent.Resume
+        }
+        // "Something" alone, or "Listen to the Music", may be a title: only the whole phrase, exactly.
+        if (words.lowercase() in GenericMusicWords) {
+            return VoicePlayIntent.Named(listOf(anyOf(bare, exactOnly = true)), resumeIfMissing = true)
+        }
+    }
+    // "Start Me Up" and "My Way" lose their first word with the request words: try them whole first.
+    // Assistants say "play" for nearly every request, and a leading "the" is ignored when names are
+    // compared, so neither is kept.
+    val spokenPlay = PlayVerb.find(bare)?.groupValues?.get(1)?.equals("play", ignoreCase = true) == true
+    val keptDeterminer = Determiner.find(afterVerb)?.groupValues?.get(1)?.equals("the", ignoreCase = true) == false
+    val literal = listOfNotNull(
+        afterVerb.takeIf { keptDeterminer },
+        bare.takeIf { afterVerb.length != bare.length && !spokenPlay },
+    ).distinctBy(String::lowercase).map { anyOf(it, exactOnly = true) }
+    fun named(attempts: List<NamedMediaRequest>) = VoicePlayIntent.Named(literal + attempts)
+
+    fun typed(kindWord: String, typedName: String): VoicePlayIntent? {
+        val kind = when (kindWord.lowercase()) {
+            "artist" -> NamedMediaKind.Artist
+            "album" -> NamedMediaKind.Album
+            "playlist" -> NamedMediaKind.Playlist
+            "genre" -> NamedMediaKind.Genre
+            else -> NamedMediaKind.Track
+        }
+        val name = typedName.trim()
+        if (name.isEmpty()) return null
+        // An artist the assistant heard ("song Home" by Justice) limits every attempt that can match a song.
+        val artist = hints.artistFor(kind)
+        val typedRequest = NamedMediaRequest(kind, name, spoken, artist)
+        // An exact typed name, then the whole phrase as a name, and only then a partial typed name,
+        // so "play The Album Leaf" finds the artist before any album that merely contains "Leaf".
+        return VoicePlayIntent.Named(
+            withArtistSplit(typedRequest.copy(exactOnly = true)) +
+                anyOf(words, exactOnly = true, artist = artist) +
+                withArtistSplit(typedRequest),
+        )
+    }
+    val typedPrefix = TypedPrefix.matchEntire(words)?.let { it.groupValues[1] to it.groupValues[2] }
+    val typedSuffix = TypedSuffix.matchEntire(words)?.let { it.groupValues[2] to it.groupValues[1] }
+    // A spoken album, playlist or song word outranks "station" and "radio" inside the name.
+    (typedPrefix?.takeIf { it.first.lowercase() !in RadioCapableTypeWords } ?: typedSuffix)
+        ?.let { (kindWord, name) -> typed(kindWord, name)?.let { return it } }
 
     val station = StationPrefix.matchEntire(words)?.groupValues?.get(2)
         ?: StationSuffix.matchEntire(words)?.groupValues?.get(1)
     if (station != null) {
-        return VoicePlayIntent.Named(listOf(NamedMediaRequest(NamedMediaKind.Station, station.trim(), spoken)))
+        // "Station to Station" is an album before it is a station named "to Station".
+        return VoicePlayIntent.Named(
+            listOf(NamedMediaRequest(NamedMediaKind.Station, station.trim(), spoken), anyOf(words, exactOnly = true)),
+        )
     }
     RadioSuffix.matchEntire(words)?.let { match ->
         val seed = match.groupValues[1].replace(ArtistPrefix, "").trim()
@@ -116,36 +189,14 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
                     NamedMediaRequest(NamedMediaKind.Genre, seed, spoken, exactOnly = true),
                     NamedMediaRequest(NamedMediaKind.Station, words, spoken),
                     NamedMediaRequest(NamedMediaKind.Station, seed, spoken, exactOnly = true),
-                    NamedMediaRequest(NamedMediaKind.ArtistRadio, seed, spoken),
+                    // Something named exactly "Pirate Radio" beats radio for an artist that merely contains "Pirate".
                     anyOf(words, exactOnly = true),
+                    NamedMediaRequest(NamedMediaKind.ArtistRadio, seed, spoken),
                 ),
             )
         }
     }
-    val typed = TypedPrefix.matchEntire(words)?.let { it.groupValues[1] to it.groupValues[2] }
-        ?: TypedSuffix.matchEntire(words)?.let { it.groupValues[2] to it.groupValues[1] }
-    if (typed != null) {
-        val kind = when (typed.first.lowercase()) {
-            "artist" -> NamedMediaKind.Artist
-            "album" -> NamedMediaKind.Album
-            "playlist" -> NamedMediaKind.Playlist
-            "genre" -> NamedMediaKind.Genre
-            else -> NamedMediaKind.Track
-        }
-        val name = typed.second.trim()
-        if (name.isNotEmpty()) {
-            // An artist the assistant heard ("song Home" by Justice) limits every attempt that can match a song.
-            val artist = hints.artistFor(kind)
-            val typedRequest = NamedMediaRequest(kind, name, spoken, artist)
-            // An exact typed name, then the whole phrase as a name, and only then a partial typed name,
-            // so "play The Album Leaf" finds the artist before any album that merely contains "Leaf".
-            return VoicePlayIntent.Named(
-                withArtistSplit(typedRequest.copy(exactOnly = true)) +
-                    anyOf(words, exactOnly = true, artist = artist) +
-                    withArtistSplit(typedRequest),
-            )
-        }
-    }
+    typedPrefix?.let { (kindWord, name) -> typed(kindWord, name)?.let { return it } }
     if (hintedKind != null) {
         val name = hintedName ?: words
         val hinted = NamedMediaRequest(hintedKind, name, spoken, hints.artistFor(hintedKind))
@@ -155,8 +206,8 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
     }
     // An artist the assistant supplied beside an unqualified name is a qualifier, as in "X by Y".
     val artist = hints.artist?.trim()?.takeIf { it.isNotEmpty() && !it.equals(words, ignoreCase = true) }
-    if (artist != null) return VoicePlayIntent.Named(listOf(anyOf(words, exactOnly = false).copy(artist = artist)))
-    return VoicePlayIntent.Named(withArtistSplit(anyOf(words, exactOnly = false)))
+    if (artist != null) return named(listOf(anyOf(words, exactOnly = false).copy(artist = artist)))
+    return named(withArtistSplit(anyOf(words, exactOnly = false)))
 }
 
 /** The first interpretation of [query], or null when nothing was named. */
@@ -203,13 +254,6 @@ private fun withArtistSplit(request: NamedMediaRequest): List<NamedMediaRequest>
     else listOf(request, request.copy(name = title, artist = artist))
 }
 
-private fun String.spokenMediaWords(): String = this
-    .replace(WakeWords, "")
-    .replace(AppSuffix, "")
-    .replace(PlayVerb, "")
-    .replace(Determiner, "")
-    .trim()
-
 private val WakeWords = Regex("(?i)^\\s*(hey google|ok google|okay google|hey siri)[, ]*")
 private val AppSuffix = Regex("(?i)\\s+(on|in|from|using|with)\\s+naviamp\\s*$")
 private val PlayVerb = Regex("(?i)^\\s*(play|start|listen to|put on)\\s+")
@@ -220,7 +264,17 @@ private val StationSuffix = Regex("(?i)^(.+?)\\s+(radio station|station)$")
 private val RadioSuffix = Regex("(?i)^(.+?)\\s+radio$")
 private val TypedPrefix = Regex("(?i)^(artist|album|playlist|song|track|genre)\\s+(.+)$")
 private val TypedSuffix = Regex("(?i)^(.+?)\\s+(album|playlist)$")
-private val UnnamedMusic = setOf("play", "music", "something", "anything", "songs")
+// Requests for music without a name, as the whole phrase or after a spoken play verb.
+private val UnnamedMusic = setOf(
+    "play", "music", "songs", "some music", "my music", "some songs", "my songs",
+    "play music", "play some music", "play my music", "play songs", "play something", "play anything",
+)
+// Unnamed only after a spoken verb ("play something"); alone they are titles ("Something").
+private val UnnamedAfterVerb = setOf("something", "anything")
+// Words that ask for any music but are also titles, so a phrase ending in one is searched only exactly.
+private val GenericMusicWords = setOf("play", "music", "songs", "something", "anything")
+// "artist X radio" and "genre X radio" ask for radio; the other type words name the item itself.
+private val RadioCapableTypeWords = setOf("artist", "genre")
 private val BySplit = Regex("(?i)^(.+)\\s+by\\s+(.+)$")
 
 enum class NamedMediaMatchStatus { Matched, Missing, Ambiguous }
