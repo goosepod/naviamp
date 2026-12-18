@@ -64,8 +64,7 @@ internal fun siriConfirmedItem(intent: INPlayMediaIntent): NaviampVoiceItemRefer
     }
 
 /**
- * Translates SiriKit's media search (INMediaSearch) into the host-neutral request. Siri puts the
- * spoken name in one field whatever was asked for, so it is also filed under the kind Siri reported.
+ * Translates SiriKit's media search (INMediaSearch) into the host-neutral request.
  * Interpretation, matching and fallbacks are Core's; only SiriKit constants are mapped here.
  */
 internal fun iosVoicePlayRequest(
@@ -94,14 +93,7 @@ internal fun iosVoicePlayRequest(
         // A podcast, audiobook, video and the like is reported as not music. A general music request
         // ("play jazz music") and an unknown type are left to Core to interpret.
         notMusic = focus == null && type != INMediaItemTypeUnknown && type != INMediaItemTypeMusic,
-        hints = NamedMediaHints(
-            focus = focus,
-            title = name,
-            artist = artist ?: name.takeIf { focus == NamedMediaKind.Artist || focus == NamedMediaKind.ArtistRadio },
-            album = album ?: name.takeIf { focus == NamedMediaKind.Album },
-            playlist = name.takeIf { focus == NamedMediaKind.Playlist },
-            genre = genre ?: name.takeIf { focus == NamedMediaKind.Genre },
-        ),
+        hints = NamedMediaHints.heardAs(focus, name, artist, album, genre),
         shuffle = shuffle,
         placement = when (queueLocation) {
             INPlaybackQueueLocationNext -> VoiceQueuePlacement.Next

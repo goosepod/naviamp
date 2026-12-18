@@ -21,7 +21,23 @@ data class NamedMediaHints(
     val album: String? = null,
     val playlist: String? = null,
     val genre: String? = null,
-)
+) {
+    companion object {
+        /**
+         * Hints from an assistant that puts the name it heard in one field whatever was asked for, as
+         * Siri does: the name is also filed under the kind it reported ([focus]).
+         */
+        fun heardAs(focus: NamedMediaKind?, name: String?, artist: String?, album: String?, genre: String?) =
+            NamedMediaHints(
+                focus = focus,
+                title = name,
+                artist = artist ?: name.takeIf { focus == NamedMediaKind.Artist || focus == NamedMediaKind.ArtistRadio },
+                album = album ?: name.takeIf { focus == NamedMediaKind.Album },
+                playlist = name.takeIf { focus == NamedMediaKind.Playlist },
+                genre = genre ?: name.takeIf { focus == NamedMediaKind.Genre },
+            )
+    }
+}
 
 /**
  * One hands-free request as a host received it. [structuredKind] is set only when the native entry
@@ -170,7 +186,10 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         // "Play", "play music", "play something" and an empty search ask for music without naming any.
         val spokenVerb = afterVerb.length != bare.length
         val afterVerbKey = afterVerb.lowercase()
-        if (words.isBlank() || bare.lowercase() in UnnamedMusic ||
+        // A name the assistant took out of the sentence, such as Siri's "Music", may be a title: it is
+        // searched exactly below before anything resumes.
+        val extractedTitle = request.nameOnly && artistOnly == null && words.lowercase() in GenericMusicWords
+        if (words.isBlank() || (bare.lowercase() in UnnamedMusic && !extractedTitle) ||
             (spokenVerb && (afterVerbKey in UnnamedMusic || afterVerbKey in UnnamedAfterVerb))
         ) {
             // "Music" by Madonna names the artist, even though the words alone ask for any music. A name

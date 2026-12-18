@@ -70,7 +70,8 @@ fun <T> CoroutineScope.answerVoiceRequest(
  * back, through [finish] or [play] again, and collects the outcome instead of starting it twice.
  * Requests are told apart by the assistant's own key, so two that overlap never report each other's
  * outcome. A handed-over request is kept for [HandOverWindow], long enough for the assistant to come
- * back for it and no longer.
+ * back for it and no longer. A request without a key of its own is kept under one of Core's, where
+ * only [finish] finds it.
  */
 class NaviampVoiceAnswers(
     private val scope: CoroutineScope,
@@ -78,7 +79,8 @@ class NaviampVoiceAnswers(
 ) {
     private class HandedOver(val work: Deferred<NaviampNamedMediaStatus?>, val since: TimeMark)
 
-    private val pending = LinkedHashMap<String?, HandedOver>()
+    private val pending = LinkedHashMap<String, HandedOver>()
+    private var unkeyed = 0L
 
     fun play(
         key: String?,
@@ -96,34 +98,50 @@ class NaviampVoiceAnswers(
             }
             return
         }
+        // Two requests without a key never share an entry, so neither replaces the other's.
+        val slot = key ?: "$UnkeyedPrefix${++unkeyed}"
+        fun handOver(work: Deferred<NaviampNamedMediaStatus?>) {
+            pending.remove(slot)
+            pending[slot] = HandedOver(work, timeSource.markNow())
+            trim()
+        }
         var work: Deferred<NaviampNamedMediaStatus?>? = null
+        // A deadline that passes before the request is even under way is handed over once it is.
+        var handedOverEarly = false
         work = scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed, deadline) { result ->
             when (result) {
                 // Answered in time: no later hand-over will ask for this request.
-                is NaviampVoiceAnswer.Finished -> if (pending[key]?.work === work) pending.remove(key)
-                NaviampVoiceAnswer.StillWorking -> {
-                    pending.remove(key)
-                    pending[key] = HandedOver(work!!, timeSource.markNow())
-                    while (pending.size > PendingLimit) pending.remove(pending.keys.first())
-                }
+                is NaviampVoiceAnswer.Finished -> if (work != null && pending[slot]?.work === work) pending.remove(slot)
+                NaviampVoiceAnswer.StillWorking -> work?.let(::handOver) ?: run { handedOverEarly = true }
             }
             answer(result)
         }
+        if (handedOverEarly) handOver(work)
     }
 
     /**
      * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking]. When the key
-     * is unknown but exactly one request was handed over within [HandOverWindow], running or finished,
-     * that one is collected. When none was, as when the app was launched just to handle the request,
-     * [request] runs now.
+     * is unknown, the request handed over last within [HandOverWindow], running or finished, is
+     * collected: a request is never started twice. When none was, as when the app was launched just
+     * to handle the request, [request] runs now. An outcome still unknown at [FinishDeadline] answers
+     * null, so the assistant is never left waiting.
      */
     fun finish(key: String?, request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
         forgetExpired()
-        val waitingKey = if (key in pending) key else pending.keys.singleOrNull()
-        val waiting = if (waitingKey in pending) pending.remove(waitingKey)?.work else null
+        val waitingKey = key?.takeIf { it in pending } ?: pending.keys.lastOrNull()
+        val waiting = waitingKey?.let(pending::remove)?.work
         val work = waiting ?: scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}
-        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        work.invokeOnCompletion { cause -> answer(if (cause == null) work.getCompleted() else null) }
+        scope.answerVoiceRequest({ work.await() }, NaviampNamedMediaStatus.Failed, FinishDeadline) { result ->
+            answer((result as? NaviampVoiceAnswer.Finished)?.value)
+        }
+    }
+
+    /** Past [PendingLimit], the oldest finished requests go; one still running is kept until it ends. */
+    private fun trim() {
+        while (pending.size > PendingLimit) {
+            val finished = pending.entries.firstOrNull { it.value.work.isCompleted } ?: return
+            pending.remove(finished.key)
+        }
     }
 
     /**
@@ -148,6 +166,9 @@ class NaviampVoiceAnswers(
         val HandleDeadline: Duration = 5.seconds
         /** Time a handed-over request waits for the assistant to come back for its outcome. */
         val HandOverWindow: Duration = 60.seconds
+        /** Time the assistant waits for a handed-over request's outcome before it is told it failed. */
+        val FinishDeadline: Duration = 45.seconds
         private const val PendingLimit = 4
+        private const val UnkeyedPrefix = "naviamp-voice-unkeyed:"
     }
 }

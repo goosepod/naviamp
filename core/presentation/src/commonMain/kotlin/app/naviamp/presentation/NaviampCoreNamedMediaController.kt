@@ -255,14 +255,16 @@ class NaviampCoreNamedMediaController(
 
     /**
      * Plays an item a recent [resolve] returned, as [options] say. Null when [item] is not one this
-     * controller still remembers under that title; the caller then plays the request itself.
+     * controller still remembers under that title, or was found in a source that is no longer the
+     * current one; the caller then plays the request itself.
      */
     suspend fun playResolved(item: NaviampVoiceItemReference, options: VoicePlayOptions = VoicePlayOptions()): NaviampNamedMediaResult? {
         val (provider, pick) = remembered(item)?.let { (id, _) -> resolvedItems.getValue(id) } ?: return null
         val serial = ++latestRequest
         fun result(status: NaviampNamedMediaStatus) = NaviampNamedMediaResult(status, pick.kind, pick.title)
         awaitProvider() ?: return reported(result(NaviampNamedMediaStatus.NoSource), serial)
-        if (!isCurrent(provider)) return reported(result(NaviampNamedMediaStatus.SourceChanged), serial)
+        // Found in a source since replaced: the request is searched again in the new one.
+        if (!isCurrent(provider)) return null
         return start(serial, provider, selectionGeneration(), Catalog(provider), pick, options, ::result)
     }
 

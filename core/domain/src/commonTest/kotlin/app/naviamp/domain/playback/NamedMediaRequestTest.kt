@@ -370,4 +370,28 @@ class NamedMediaRequestTest {
         // Spoken, the same words still pick the kind.
         assertEquals(Triple(NamedMediaKind.Track, "2", true), attempts("song 2").first().shape())
     }
+
+    @Test fun aGenericWordSiriExtractedIsSearchedAsATitleBeforeResuming() {
+        for (name in listOf("Music", "Songs", "Play", "Something")) {
+            val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest(name, nameOnly = true)), name)
+            assertEquals(listOf(Triple(NamedMediaKind.Any, name, true)), named.attempts.map { it.shape() }, name)
+            assertTrue(named.resumeIfMissing, name)
+        }
+        // Spoken, "music" alone still asks for any music, and Siri's "some music" names nothing.
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("music")))
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("some music", nameOnly = true)))
+    }
+
+    @Test fun aNameHeardInOneFieldIsFiledUnderTheKindReported() {
+        assertEquals(NamedMediaHints(NamedMediaKind.Album, title = "Discovery", album = "Discovery"),
+            NamedMediaHints.heardAs(NamedMediaKind.Album, "Discovery", null, null, null))
+        assertEquals(NamedMediaHints(NamedMediaKind.ArtistRadio, title = "Justice", artist = "Justice"),
+            NamedMediaHints.heardAs(NamedMediaKind.ArtistRadio, "Justice", null, null, null))
+        assertEquals(NamedMediaHints(NamedMediaKind.Playlist, title = "Chill", playlist = "Chill"),
+            NamedMediaHints.heardAs(NamedMediaKind.Playlist, "Chill", null, null, null))
+        // A field the assistant filled itself is kept, and an unknown kind files the name nowhere else.
+        assertEquals(NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = "Justice"),
+            NamedMediaHints.heardAs(NamedMediaKind.Track, "Home", "Justice", null, null))
+        assertEquals(NamedMediaHints(null, title = "Jazz", genre = "Bebop"), NamedMediaHints.heardAs(null, "Jazz", null, null, "Bebop"))
+    }
 }

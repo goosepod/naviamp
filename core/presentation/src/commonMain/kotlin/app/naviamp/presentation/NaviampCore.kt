@@ -190,7 +190,8 @@ class NaviampCore private constructor(
 
     /**
      * Plays what an assistant confirmed earlier with [resolveVoiceRequest]. An unknown, expired or
-     * renamed [confirmed] item plays [request] as said, so the listener is never left with nothing.
+     * renamed [confirmed] item, or one found in a source since replaced, plays [request] as said, so
+     * the listener is never left with nothing.
      */
     suspend fun playVoiceRequest(request: VoicePlayRequest, confirmed: NaviampVoiceItemReference?): NaviampNamedMediaResult =
         confirmed?.let { namedMedia.playResolved(it, request) } ?: namedMedia.play(request)

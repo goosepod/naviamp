@@ -545,6 +545,14 @@ class NaviampCoreNamedMediaControllerTest {
         assertEquals(VoicePlayOptions(shuffle = true), harness.playedOptions.single())
     }
 
+    @Test fun aConfirmedItemFromASourceSinceReplacedIsSearchedAgain() = runTest {
+        val harness = Harness(VoiceCatalog())
+        val found = assertIs<NaviampVoiceResolution.Found>(harness.controller.resolve(VoicePlayRequest("Dark Matter"))).item
+        harness.current = false
+        assertNull(harness.controller.playResolved(NaviampVoiceItemReference(found.id, found.title)))
+        assertTrue(harness.played.isEmpty())
+    }
+
     @Test fun anAmbiguousRequestOffersItsChoices() = runTest {
         val harness = Harness(VoiceCatalog())
         val choices = assertIs<NaviampVoiceResolution.Choices>(harness.controller.resolve(VoicePlayRequest("the album Era")))
