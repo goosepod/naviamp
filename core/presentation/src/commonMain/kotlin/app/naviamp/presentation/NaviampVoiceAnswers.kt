@@ -10,6 +10,8 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** The one answer an assistant that waits, such as Siri, receives for a request. */
 sealed interface NaviampVoiceAnswer<out T> {
@@ -64,12 +66,19 @@ fun <T> CoroutineScope.answerVoiceRequest(
 
 /**
  * Plays an assistant's requests within its time limit. A request still searching or starting at
- * [HandleDeadline] answers [NaviampVoiceAnswer.StillWorking]; the assistant then hands the request to
- * the app, which collects the outcome with [finish] instead of starting it again. Requests are told
- * apart by the assistant's own [key], so two that overlap never report each other's outcome.
+ * [HandleDeadline] answers [NaviampVoiceAnswer.StillWorking]; the assistant then hands the request
+ * back, through [finish] or [play] again, and collects the outcome instead of starting it twice.
+ * Requests are told apart by the assistant's own key, so two that overlap never report each other's
+ * outcome. A handed-over request is kept for [HandOverWindow], long enough for the assistant to come
+ * back for it and no longer.
  */
-class NaviampVoiceAnswers(private val scope: CoroutineScope) {
-    private val pending = LinkedHashMap<String?, Deferred<NaviampNamedMediaStatus?>>()
+class NaviampVoiceAnswers(
+    private val scope: CoroutineScope,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+) {
+    private class HandedOver(val work: Deferred<NaviampNamedMediaStatus?>, val since: TimeMark)
+
+    private val pending = LinkedHashMap<String?, HandedOver>()
 
     fun play(
         key: String?,
@@ -77,27 +86,44 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
         deadline: Duration? = HandleDeadline,
         answer: (NaviampVoiceAnswer<NaviampNamedMediaStatus>) -> Unit,
     ) {
-        // The assistant asking again for a request still under way collects it instead of starting it twice.
-        val running = key?.let(pending::get)?.takeUnless { it.isCompleted }
-        if (running != null) {
-            scope.answerVoiceRequest({ running.await() }, NaviampNamedMediaStatus.Failed, deadline) { result ->
-                if (result is NaviampVoiceAnswer.Finished && pending[key] === running) pending.remove(key)
+        forgetExpired()
+        // The assistant asking again for a request it handed over collects it, running or finished.
+        val handedOver = key?.let(pending::get)
+        if (handedOver != null) {
+            scope.answerVoiceRequest({ handedOver.work.await() }, NaviampNamedMediaStatus.Failed, deadline) { result ->
+                if (result is NaviampVoiceAnswer.Finished && pending[key] === handedOver) pending.remove(key)
                 answer(result)
             }
             return
         }
         var work: Deferred<NaviampNamedMediaStatus?>? = null
         work = scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed, deadline) { result ->
-            // Answered in time: no later hand-over will ask for this request.
-            if (result is NaviampVoiceAnswer.Finished && pending[key] === work) pending.remove(key)
+            when (result) {
+                // Answered in time: no later hand-over will ask for this request.
+                is NaviampVoiceAnswer.Finished -> if (pending[key]?.work === work) pending.remove(key)
+                NaviampVoiceAnswer.StillWorking -> {
+                    pending.remove(key)
+                    pending[key] = HandedOver(work!!, timeSource.markNow())
+                    while (pending.size > PendingLimit) pending.remove(pending.keys.first())
+                }
+            }
             answer(result)
         }
-        if (!work.isCompleted) {
-            pending.remove(key)
-            pending[key] = work
-            // A hand-over the assistant never collects is forgotten once newer ones arrive.
-            while (pending.size > PendingLimit) pending.remove(pending.keys.first())
-        }
+    }
+
+    /**
+     * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking]. When the key
+     * is unknown but exactly one request was handed over within [HandOverWindow], running or finished,
+     * that one is collected. When none was, as when the app was launched just to handle the request,
+     * [request] runs now.
+     */
+    fun finish(key: String?, request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
+        forgetExpired()
+        val waitingKey = if (key in pending) key else pending.keys.singleOrNull()
+        val waiting = if (waitingKey in pending) pending.remove(waitingKey)?.work else null
+        val work = waiting ?: scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        work.invokeOnCompletion { cause -> answer(if (cause == null) work.getCompleted() else null) }
     }
 
     /**
@@ -111,18 +137,8 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
         }
     }
 
-    /**
-     * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking]. When the key
-     * is unknown but exactly one request is still running, that one is collected; a finished one the
-     * assistant never asked for is not. When none is waiting, as when the app was launched just to
-     * handle the request, [request] runs now.
-     */
-    fun finish(key: String?, request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
-        val waitingKey = if (key in pending) key else pending.filterValues { !it.isCompleted }.keys.singleOrNull()
-        val waiting = if (waitingKey in pending) pending.remove(waitingKey) else null
-        val work = waiting ?: scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}
-        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        work.invokeOnCompletion { cause -> answer(if (cause == null) work.getCompleted() else null) }
+    private fun forgetExpired() {
+        pending.entries.removeAll { it.value.since.elapsedNow() > HandOverWindow }
     }
 
     companion object {
@@ -130,6 +146,8 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
         val ResolveDeadline: Duration = 4.seconds
         /** Time an assistant's play step may take before the request is handed to the app. */
         val HandleDeadline: Duration = 5.seconds
+        /** Time a handed-over request waits for the assistant to come back for its outcome. */
+        val HandOverWindow: Duration = 60.seconds
         private const val PendingLimit = 4
     }
 }

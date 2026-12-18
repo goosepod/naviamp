@@ -193,7 +193,7 @@ class NaviampCore private constructor(
      * renamed [confirmed] item plays [request] as said, so the listener is never left with nothing.
      */
     suspend fun playVoiceRequest(request: VoicePlayRequest, confirmed: NaviampVoiceItemReference?): NaviampNamedMediaResult =
-        confirmed?.let { namedMedia.playResolved(it, request.options()) } ?: namedMedia.play(request)
+        confirmed?.let { namedMedia.playResolved(it, request) } ?: namedMedia.play(request)
 
     /**
      * Finds what a voice request names without playing it, for an assistant's confirm-and-choose step.

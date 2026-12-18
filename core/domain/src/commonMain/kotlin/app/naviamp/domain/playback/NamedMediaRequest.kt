@@ -149,7 +149,7 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         val hinted = NamedMediaRequest(hintedKind, hintedName, spoken, hints.artistFor(hintedKind))
         // Assistants guess the kind from their own catalog, not this library: the name of any kind follows.
         return VoicePlayIntent.Named(
-            withArtistSplit(hinted) + NamedMediaRequest(NamedMediaKind.Any, hintedName, spoken),
+            withArtistSplit(hinted) + NamedMediaRequest(NamedMediaKind.Any, hintedName, spoken, hints.artistFor(hintedKind)),
         )
     }
     // Request words come off in layers; the layers kept may be part of a title. A name the assistant
@@ -221,21 +221,24 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
                 withArtistSplit(typedRequest),
         )
     }
-    val typedPrefix = TypedPrefix.matchEntire(words)?.let { it.groupValues[1] to it.groupValues[2] }
-    val typedSuffix = TypedSuffix.matchEntire(words)?.let { it.groupValues[2] to it.groupValues[1] }
+    // Type words ("song", "album", "station", "radio") are request words only in a sentence; in a name
+    // the assistant extracted, "Song 2", "The White Album" and "Station to Station" are titles.
+    val sentence = words.takeUnless { request.nameOnly }.orEmpty()
+    val typedPrefix = TypedPrefix.matchEntire(sentence)?.let { it.groupValues[1] to it.groupValues[2] }
+    val typedSuffix = TypedSuffix.matchEntire(sentence)?.let { it.groupValues[2] to it.groupValues[1] }
     // A spoken album, playlist or song word outranks "station" and "radio" inside the name.
     (typedPrefix?.takeIf { it.first.lowercase() !in RadioCapableTypeWords } ?: typedSuffix)
         ?.let { (kindWord, name) -> typed(kindWord, name)?.let { return it } }
 
-    val station = StationPrefix.matchEntire(words)?.groupValues?.get(2)
-        ?: StationSuffix.matchEntire(words)?.groupValues?.get(1)
+    val station = StationPrefix.matchEntire(sentence)?.groupValues?.get(2)
+        ?: StationSuffix.matchEntire(sentence)?.groupValues?.get(1)
     if (station != null) {
         // "Station to Station" is an album before it is a station named "to Station".
         return VoicePlayIntent.Named(
             listOf(NamedMediaRequest(NamedMediaKind.Station, station.trim(), spoken), anyOf(words, exactOnly = true)),
         )
     }
-    if (RadioSuffix.matches(words)) radioAttempts(words, spoken).takeIf { it.isNotEmpty() }?.let { return VoicePlayIntent.Named(it) }
+    if (RadioSuffix.matches(sentence)) radioAttempts(words, spoken).takeIf { it.isNotEmpty() }?.let { return VoicePlayIntent.Named(it) }
     typedPrefix?.let { (kindWord, name) -> typed(kindWord, name)?.let { return it } }
     if (hintedKind != null) {
         val name = hintedName ?: words

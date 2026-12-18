@@ -245,6 +245,15 @@ class NaviampCoreNamedMediaController(
     }
 
     /**
+     * Plays an item a recent [resolve] returned for [request], with the options [request] gives for
+     * that item, as when [play] finds it. Null when the item is not remembered under that title.
+     */
+    suspend fun playResolved(item: NaviampVoiceItemReference, request: VoicePlayRequest): NaviampNamedMediaResult? {
+        val pick = remembered(item)?.second ?: return null
+        return playResolved(item, request.options(NamedMediaRequest(pick.kind, pick.title)))
+    }
+
+    /**
      * Plays an item a recent [resolve] returned, as [options] say. Null when [item] is not one this
      * controller still remembers under that title; the caller then plays the request itself.
      */

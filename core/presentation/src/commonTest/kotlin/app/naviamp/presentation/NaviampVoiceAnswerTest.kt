@@ -164,13 +164,14 @@ class NaviampVoiceAnswerTest {
         assertEquals(1, runs)
     }
 
-    @Test fun aFinishedHandOverNobodyCollectedIsNotGivenToAnotherRequest() = runTest {
-        val answers = NaviampVoiceAnswers(appScope())
+    @Test fun aHandOverNobodyCameBackForIsForgottenAfterItsWindow() = runTest {
+        val answers = NaviampVoiceAnswers(appScope(), testScheduler.timeSource)
         val gate = CompletableDeferred<Unit>()
         answers.play("stale", { gate.await(); NaviampNamedMediaStatus.NoMatch }) {}
         testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
         gate.complete(Unit)
         testScheduler.advanceUntilIdle()
+        testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandOverWindow + 1.seconds)
         val finished = mutableListOf<NaviampNamedMediaStatus?>()
         answers.finish("other", { started }) { finished += it }
         testScheduler.advanceUntilIdle()
@@ -193,5 +194,36 @@ class NaviampVoiceAnswerTest {
             resolved,
         )
         assertTrue(cancelled)
+    }
+
+    @Test fun aFinishedHandOverIsCollectedNotPlayedAgain() = runTest {
+        val answers = NaviampVoiceAnswers(appScope(), testScheduler.timeSource)
+        val gate = CompletableDeferred<Unit>()
+        var runs = 0
+        answers.play("a", { runs++; gate.await(); NaviampNamedMediaStatus.Queued }) {}
+        testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        // The assistant comes back for it through the handler with the same key ...
+        val again = mutableListOf<NaviampVoiceAnswer<NaviampNamedMediaStatus>>()
+        answers.play("a", { runs++; NaviampNamedMediaStatus.Failed }) { again += it }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf<NaviampVoiceAnswer<NaviampNamedMediaStatus>>(NaviampVoiceAnswer.Finished(NaviampNamedMediaStatus.Queued)), again)
+        assertEquals(1, runs)
+    }
+
+    @Test fun aFinishedHandOverIsCollectedUnderAnUnfamiliarKey() = runTest {
+        val answers = NaviampVoiceAnswers(appScope(), testScheduler.timeSource)
+        val gate = CompletableDeferred<Unit>()
+        var runs = 0
+        answers.play("a", { runs++; gate.await(); NaviampNamedMediaStatus.Queued }) {}
+        testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        val finished = mutableListOf<NaviampNamedMediaStatus?>()
+        answers.finish(null, { runs++; NaviampNamedMediaStatus.Failed }) { finished += it }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf<NaviampNamedMediaStatus?>(NaviampNamedMediaStatus.Queued), finished)
+        assertEquals(1, runs)
     }
 }

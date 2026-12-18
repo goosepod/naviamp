@@ -356,4 +356,18 @@ class NamedMediaRequestTest {
         assertEquals(VoicePlayOptions(shuffle = true),
             VoicePlayRequest("Shuffle the Deck", shuffle = true).options(NamedMediaRequest(NamedMediaKind.Any, "Shuffle the Deck")))
     }
+
+    @Test fun theAnyKindFallbackKeepsTheArtistAsked() {
+        val home = attempts("Home", NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = "Justice"))
+        assertEquals(listOf(NamedMediaKind.Track to "Justice", NamedMediaKind.Any to "Justice"), home.map { it.kind to it.artist })
+    }
+
+    @Test fun typeWordsInsideASiriNameAreTitles() {
+        for (name in listOf("Song 2", "The White Album", "Station to Station", "Pirate Radio", "Album Leaf Playlist")) {
+            val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest(name, nameOnly = true)), name)
+            assertTrue(named.attempts.all { it.kind == NamedMediaKind.Any && it.name == name }, "$name: ${named.attempts}")
+        }
+        // Spoken, the same words still pick the kind.
+        assertEquals(Triple(NamedMediaKind.Track, "2", true), attempts("song 2").first().shape())
+    }
 }
