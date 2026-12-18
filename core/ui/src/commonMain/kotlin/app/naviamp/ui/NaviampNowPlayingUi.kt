@@ -3309,7 +3309,8 @@ fun TrackPlaylistMembershipDialog(
                     membership.saved -> Text(stringResource(Res.string.playlist_membership_saved), color = colors.secondaryText)
                     membership.rows.isEmpty() -> Text(stringResource(Res.string.playlist_membership_empty), color = colors.secondaryText)
                 }
-                if (membership.loadingFailed || membership.rows.any { it.failed }) {
+                // Rows still being revalidated are read by the refresh itself; Retry waits for it.
+                if (membership.loadingFailed || (!membership.refreshing && membership.rows.any { it.failed })) {
                     TextButton(enabled = !membership.loading && !membership.saving, onClick = onRetry) {
                         Text(stringResource(Res.string.playlist_membership_retry))
                     }

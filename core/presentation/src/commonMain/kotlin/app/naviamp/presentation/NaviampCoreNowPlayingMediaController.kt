@@ -51,6 +51,8 @@ class NaviampCoreNowPlayingMediaController(
     onPlaylistContentsReconciled: (String, List<Track>) -> Unit = { _, _ -> },
     membershipCoordinator: NaviampCorePlaylistMembershipCoordinator? = null,
     private val queueUndo: NaviampCoreQueueUndoController? = null,
+    /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
+    private val onPlaylistContentsChanged: (app.naviamp.domain.provider.MediaProvider, String) -> Unit = { _, _ -> },
 ) : NaviampCoreCommandController {
     private val membership = membershipCoordinator ?: NaviampCorePlaylistMembershipCoordinator(
         providerSource = providerSource,
@@ -310,6 +312,7 @@ class NaviampCoreNowPlayingMediaController(
         }
         runCatching { provider.addTracksToPlaylist(playlistId, listOf(track.id)) }
             .onSuccess {
+                onPlaylistContentsChanged(provider, playlistId)
                 downloads.playlistTracksChanged(playlistId)
                 publishPlaylistStatus(NaviampStatusMessage.AddedToAPlaylist)
             }

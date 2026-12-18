@@ -1341,7 +1341,7 @@ private class NowPlayingTestSidecars : NaviampCoreNowPlayingSidecarPort {
     override suspend fun changeLyricsOffset(track: Track, offsetMillis: Int) = Unit
 }
 
-private class NowPlayingTestProvider : MediaProvider {
+internal class NowPlayingTestProvider : MediaProvider {
     override val id = ProviderId("now-playing")
     override val displayName = "Now Playing"
     override val capabilities = ProviderCapabilities(
@@ -1468,7 +1468,7 @@ private fun currentCommand(
     NowPlayingCurrentTrackUiActionRequest(action, playlistChoice, playlistName, rating, artistId, artistName),
 )
 
-private fun nowPlayingTrack(id: String) = Track(
+internal fun nowPlayingTrack(id: String) = Track(
     id = TrackId(id),
     title = id,
     artistId = ArtistId("artist"),

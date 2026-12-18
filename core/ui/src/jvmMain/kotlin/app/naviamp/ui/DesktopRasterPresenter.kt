@@ -227,6 +227,11 @@ private class DesktopSkiaRasterRegion(
         return motion.valueAt((System.nanoTime() - current.startedAtNanos) / 1_000_000L)
     }
 
+    override fun hide() {
+        scene = null
+        overlay.isVisible = false
+    }
+
     override fun close() {
         scene = null
         overlay.dispose()
@@ -317,6 +322,9 @@ private class MacRasterPresenter(private val window: Window) : NaviampRasterPres
             val motion = presentedLayers.getOrNull(layerIndex)?.translation ?: return 0f
             return motion.valueAt((System.nanoTime() - startedAtNanos) / 1_000_000L)
         }
+
+        // Releasing the CALayer is the only way to take its pixels off screen.
+        override fun hide() = close()
 
         override fun close() {
             if (handle != 0L) DesktopRasterNative.close(handle)

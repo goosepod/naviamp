@@ -353,6 +353,11 @@ private class AndroidRasterRegion(
         return motion.valueAt(SystemClock.uptimeMillis() - startedAt)
     }
 
+    override fun hide() {
+        requestedLayers = emptyList()
+        releaseLayers()
+    }
+
     override fun close() {
         ready = {}
         needsUpdate = false

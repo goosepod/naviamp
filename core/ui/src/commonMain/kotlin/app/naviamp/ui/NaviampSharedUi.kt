@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -1075,7 +1074,7 @@ private fun PullToRefreshRoute(
     scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     content: @Composable () -> Unit,
 ) {
-    PullToRefreshBox(
+    NaviampPullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize(),
@@ -1223,6 +1222,7 @@ fun NaviampSettingsContent(
         onOpenDebugReport = maintenanceActions.onOpenDebugReport,
         onClearDebugLog = maintenanceActions.onClearDebugLog,
         showSoftwareVolumePreference = playback.softwareVolumeControlAvailable,
+        supportsResumeOnOutputReconnect = playback.resumeOnOutputReconnectAvailable,
         showTooltipPreference = playback.hoverTooltipsAvailable,
         desktopShortcutPlatform = desktopShortcutPlatform,
         globalShortcutStatuses = general.globalShortcutStatuses,

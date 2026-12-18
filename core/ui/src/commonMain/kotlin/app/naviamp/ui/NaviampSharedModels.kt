@@ -1360,6 +1360,8 @@ data class NaviampTrackPlaylistMembershipUi(
     val creationFailed: Boolean = false,
     val rows: List<NaviampPlaylistMembershipRowUi> = emptyList(),
     val loading: Boolean = false,
+    /** Saved memberships are shown and usable while the server copy is checked for changes. */
+    val refreshing: Boolean = false,
     val saving: Boolean = false,
     val unavailable: Boolean = false,
     /** Unavailable because the session is offline; the editor asks the user to reconnect. */
@@ -1623,6 +1625,7 @@ data class NaviampPlaybackSettingsUi(
     val gaplessAvailable: Boolean = true,
     val crossfadeAvailable: Boolean = false,
     val stereoDownmixAvailable: Boolean = true,
+    val resumeOnOutputReconnectAvailable: Boolean = false,
     val equalizerAvailable: Boolean = false,
     val audioOutputDeviceSelectionAvailable: Boolean = false,
     val audioOutputDevices: List<AudioOutputDevice> = emptyList(),
@@ -1653,6 +1656,7 @@ data class NaviampShellCapabilitiesUi(
     val gapless: Boolean = true,
     val crossfade: Boolean = false,
     val stereoDownmix: Boolean = true,
+    val resumeOnOutputReconnect: Boolean = false,
     val equalizer: Boolean = false,
     val sonicSimilarity: Boolean = false,
     val softwareVolumeControl: Boolean = true,
@@ -1709,6 +1713,7 @@ fun PlaybackSettings.toPlaybackSettingsUi(
         gaplessAvailable = capabilities.gapless,
         crossfadeAvailable = capabilities.crossfade,
         stereoDownmixAvailable = capabilities.stereoDownmix,
+        resumeOnOutputReconnectAvailable = capabilities.resumeOnOutputReconnect,
         equalizerAvailable = capabilities.equalizer,
         audioOutputDeviceSelectionAvailable = audioOutputDeviceSelectionAvailable,
         audioOutputDevices = audioOutputDevices,
