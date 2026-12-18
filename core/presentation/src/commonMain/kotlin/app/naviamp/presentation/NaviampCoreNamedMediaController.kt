@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
+import kotlin.random.Random
 
 enum class NaviampNamedMediaStatus {
     /** The requested media is playing here, or the selected remote device accepted it. */
@@ -117,6 +118,12 @@ fun interface NaviampNamedMediaPlayback {
 }
 
 /** Something a voice request found, as an assistant can show it before anything plays. */
+/**
+ * An item an assistant confirmed and sends back: the [id] Core gave it and the [title] it was shown
+ * under, when the assistant kept one.
+ */
+data class NaviampVoiceItemReference(val id: String, val title: String? = null)
+
 data class NaviampVoiceItem(
     /** Names the item to [NaviampCoreNamedMediaController.playResolved] for a short while. */
     val id: String,
@@ -171,6 +178,9 @@ class NaviampCoreNamedMediaController(
 
     private var latestRequest = 0L
     private var nextItemId = 0L
+    // Assistants keep confirmed items and can replay them after a relaunch, when the count restarts:
+    // a per-launch prefix keeps a new item from answering to an old one's id.
+    private val itemIdLaunch = Random.nextLong().toULong().toString(36)
     /** What recent resolve steps found, so an assistant's play step does not search again. */
     private val resolvedItems = LinkedHashMap<String, Pair<MediaProvider, Pick>>()
 
@@ -203,7 +213,9 @@ class NaviampCoreNamedMediaController(
      * choice first. A failure is shown in the app as [play] shows it, since the assistant will not
      * ask Naviamp to play a request it has already refused.
      */
-    suspend fun resolve(request: VoicePlayRequest): NaviampVoiceResolution {
+    suspend fun resolve(request: VoicePlayRequest, confirmed: NaviampVoiceItemReference? = null): NaviampVoiceResolution {
+        // The listener already chose one of the items offered, or the assistant replays one it kept.
+        confirmed?.let(::remembered)?.let { (id, pick) -> return NaviampVoiceResolution.Found(pick.voiceItem(id)) }
         fun failed(status: NaviampNamedMediaStatus): NaviampVoiceResolution {
             status.voiceFailure()?.let(publishFailure)
             return NaviampVoiceResolution.Failed(status)
@@ -233,11 +245,11 @@ class NaviampCoreNamedMediaController(
     }
 
     /**
-     * Plays an item a recent [resolve] returned, as [options] say. Null when [id] is not one this
-     * controller still remembers; the caller then plays the request itself.
+     * Plays an item a recent [resolve] returned, as [options] say. Null when [item] is not one this
+     * controller still remembers under that title; the caller then plays the request itself.
      */
-    suspend fun playResolved(id: String, options: VoicePlayOptions = VoicePlayOptions()): NaviampNamedMediaResult? {
-        val (provider, pick) = resolvedItems[id] ?: return null
+    suspend fun playResolved(item: NaviampVoiceItemReference, options: VoicePlayOptions = VoicePlayOptions()): NaviampNamedMediaResult? {
+        val (provider, pick) = remembered(item)?.let { (id, _) -> resolvedItems.getValue(id) } ?: return null
         val serial = ++latestRequest
         fun result(status: NaviampNamedMediaStatus) = NaviampNamedMediaResult(status, pick.kind, pick.title)
         awaitProvider() ?: return reported(result(NaviampNamedMediaStatus.NoSource), serial)
@@ -246,11 +258,20 @@ class NaviampCoreNamedMediaController(
     }
 
     private fun remember(provider: MediaProvider, pick: Pick): NaviampVoiceItem {
-        val id = "$ResolvedItemPrefix${++nextItemId}"
+        val id = "$ResolvedItemPrefix$itemIdLaunch-${++nextItemId}"
         resolvedItems[id] = provider to pick
         while (resolvedItems.size > ResolvedItemLimit) resolvedItems.remove(resolvedItems.keys.first())
-        return NaviampVoiceItem(id, pick.kind, pick.title, pick.artistName)
+        return pick.voiceItem(id)
     }
+
+    /** A remembered item, only while it still carries the title it was offered under. */
+    private fun remembered(item: NaviampVoiceItemReference): Pair<String, Pick>? {
+        val pick = resolvedItems[item.id]?.second ?: return null
+        if (item.title != null && !item.title.equals(pick.title, ignoreCase = true)) return null
+        return item.id to pick
+    }
+
+    private fun Pick.voiceItem(id: String) = NaviampVoiceItem(id, kind, title, artistName)
 
     private fun resumed(serial: Long, shuffle: Boolean = false): NaviampNamedMediaResult {
         val status = if (resume(shuffle)) NaviampNamedMediaStatus.Resumed else NaviampNamedMediaStatus.NoMatch

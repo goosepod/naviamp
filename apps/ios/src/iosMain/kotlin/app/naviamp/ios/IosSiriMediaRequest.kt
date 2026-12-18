@@ -7,6 +7,7 @@ import app.naviamp.domain.playback.VoiceQueuePlacement
 import app.naviamp.presentation.NaviampNamedMediaStatus
 import app.naviamp.presentation.NaviampVoiceAnswer
 import app.naviamp.presentation.NaviampVoiceItem
+import app.naviamp.presentation.NaviampVoiceItemReference
 import app.naviamp.presentation.NaviampVoiceResolution
 import platform.Intents.INMediaItem
 import platform.Intents.INMediaItemType
@@ -56,9 +57,11 @@ internal fun iosVoicePlayRequest(intent: INPlayMediaIntent): VoicePlayRequest {
     )
 }
 
-/** The item Siri's resolve step confirmed, when it is one Core found; Core forgets it after a while. */
-internal fun siriResolvedItemId(intent: INPlayMediaIntent): String? =
-    (intent.mediaItems?.firstOrNull() as? INMediaItem)?.identifier
+/** The item Siri holds for this request (a choice the listener made, or one Siri kept), as Core named it. */
+internal fun siriConfirmedItem(intent: INPlayMediaIntent): NaviampVoiceItemReference? =
+    (intent.mediaItems?.firstOrNull() as? INMediaItem)?.let { item ->
+        item.identifier?.let { NaviampVoiceItemReference(it, item.title) }
+    }
 
 /**
  * Translates SiriKit's media search (INMediaSearch) into the host-neutral request. Siri puts the
@@ -122,13 +125,13 @@ class IosSiriMediaResolution internal constructor(
 
 /**
  * Translates Core's resolution into SiriKit terms. Without one in time, or with nothing named, the
- * spoken words ([spoken]) are confirmed as heard and Core searches when Siri asks it to play.
+ * items Siri already has ([heard]) are confirmed unchanged and Core searches when Siri asks it to play.
  */
 internal fun siriMediaResolution(
-    spoken: INMediaItem,
+    heard: List<INMediaItem>,
     answer: NaviampVoiceAnswer<NaviampVoiceResolution>,
 ): IosSiriMediaResolution = when (val resolution = (answer as? NaviampVoiceAnswer.Finished)?.value) {
-    null, NaviampVoiceResolution.Unnamed -> IosSiriMediaResolution(succeeded = true, needsChoice = false, items = listOf(spoken))
+    null, NaviampVoiceResolution.Unnamed -> IosSiriMediaResolution(succeeded = true, needsChoice = false, items = heard)
     is NaviampVoiceResolution.Found ->
         IosSiriMediaResolution(succeeded = true, needsChoice = false, items = listOf(resolution.item.siriItem()))
     is NaviampVoiceResolution.Choices ->
@@ -147,16 +150,17 @@ internal fun siriMediaResolution(
     )
 }
 
-/** What Siri heard, as an item, for a resolve step that confirms the words unchanged. */
-internal fun siriSpokenItem(intent: INPlayMediaIntent): INMediaItem {
+/** What Siri has for the request, for a resolve step that confirms it unchanged: its items, or the words heard. */
+internal fun siriHeardItems(intent: INPlayMediaIntent): List<INMediaItem> {
+    intent.mediaItems?.filterIsInstance<INMediaItem>()?.takeIf { it.isNotEmpty() }?.let { return it }
     val search = intent.mediaSearch
-    return INMediaItem(
+    return listOf(INMediaItem(
         identifier = null,
         title = search?.mediaName,
         type = search?.mediaType ?: INMediaItemTypeUnknown,
         artwork = null,
         artist = search?.artistName,
-    )
+    ))
 }
 
 private fun NaviampVoiceItem.siriItem() = INMediaItem(

@@ -3,16 +3,12 @@ import NaviampShared
 
 /// Hands SiriKit play requests to the shared runtime. Core owns search, matching and playback.
 final class NaviampSiriMediaHandler: NSObject, INPlayMediaIntentHandling {
-    /// Core searches the library so Siri can confirm the match or ask which one. Items Siri already
-    /// resolved (a choice the listener made, a shortcut) are confirmed as they are.
+    /// Core searches the library so Siri can confirm the match or ask which one, and decides whether
+    /// an item Siri already holds (a choice the listener made, a kept request) is still the one it names.
     func resolveMediaItems(
         for intent: INPlayMediaIntent,
         with completion: @escaping ([INPlayMediaMediaItemResolutionResult]) -> Void
     ) {
-        if let items = intent.mediaItems, !items.isEmpty {
-            completion(INPlayMediaMediaItemResolutionResult.successes(with: items))
-            return
-        }
         Task { @MainActor in
             NaviampApplicationDelegate.runtime.application().resolveSiriMedia(intent: intent) { resolution in
                 completion(Self.results(resolution))

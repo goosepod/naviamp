@@ -292,4 +292,26 @@ class NamedMediaRequestTest {
         )
         assertTrue(lucky.attempts.any { it.name == "Get Lucky" && it.artist == null })
     }
+
+    @Test fun aShuffleTitleTheAssistantNamedIsNotShuffled() {
+        // Google Assistant sends the album title as both the query and the album field.
+        val google = VoicePlayRequest("Shuffle the Deck", NamedMediaHints(NamedMediaKind.Album, album = "Shuffle the Deck"))
+        assertEquals(VoicePlayOptions(), google.options())
+        assertEquals(VoicePlayOptions(shuffle = true),
+            VoicePlayRequest("shuffle Shuffle the Deck", NamedMediaHints(NamedMediaKind.Album, album = "Shuffle the Deck")).options())
+    }
+
+    @Test fun aNameTheAssistantExtractedIsKeptWhole() {
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("Shuffle the Deck", nameOnly = true)))
+        assertTrue(named.attempts.all { it.name == "Shuffle the Deck" }, named.attempts.toString())
+        val myWay = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("My Way", nameOnly = true)))
+        assertTrue(myWay.attempts.all { it.name == "My Way" }, myWay.attempts.toString())
+    }
+
+    @Test fun musicByAnArtistPlaysThatArtist() {
+        val siri = interpretVoicePlayRequest(VoicePlayRequest("Music", NamedMediaHints(artist = "Madonna"), nameOnly = true))
+        assertEquals(listOf(Triple(NamedMediaKind.Artist, "Madonna", true)), assertIs<VoicePlayIntent.Named>(siri).attempts.map { it.shape() })
+        val android = interpretVoicePlayRequest(VoicePlayRequest("play some music", NamedMediaHints(artist = "Madonna")))
+        assertEquals(listOf(Triple(NamedMediaKind.Artist, "Madonna", true)), assertIs<VoicePlayIntent.Named>(android).attempts.map { it.shape() })
+    }
 }

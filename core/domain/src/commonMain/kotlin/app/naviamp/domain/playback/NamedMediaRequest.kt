@@ -59,7 +59,8 @@ data class VoicePlayOptions(
 
 /** The request's options, with a spoken "shuffle X" counted as shuffle on every platform. */
 fun VoicePlayRequest.options(): VoicePlayOptions = VoicePlayOptions(
-    shuffle = shuffle || (!nameOnly && structuredKind == null && ShuffleVerb.containsMatchIn(query.replace(WakeWords, ""))),
+    shuffle = shuffle || (!nameOnly && structuredKind == null && !hints.names(query) &&
+        ShuffleVerb.containsMatchIn(query.replace(WakeWords, ""))),
     placement = placement,
 )
 
@@ -132,10 +133,11 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         val hinted = NamedMediaRequest(hintedKind, hintedName, spoken, hints.artistFor(hintedKind))
         return VoicePlayIntent.Named(withArtistSplit(hinted))
     }
-    // Request words come off in layers; the layers kept may be part of a title.
-    val bare = spoken.replace(WakeWords, "").replace(AppSuffix, "").trim()
-    val afterVerb = bare.replace(PlayVerb, "").trim()
-    val words = afterVerb.replace(Determiner, "").trim()
+    // Request words come off in layers; the layers kept may be part of a title. A name the assistant
+    // already took out of the sentence has none: "Shuffle the Deck" from Siri is a title, whole.
+    val bare = if (request.nameOnly) spoken else spoken.replace(WakeWords, "").replace(AppSuffix, "").trim()
+    val afterVerb = if (request.nameOnly) bare else bare.replace(PlayVerb, "").trim()
+    val words = if (request.nameOnly) bare else afterVerb.replace(Determiner, "").trim()
     // "Play songs by Justice": a song or album kind with no title but an artist names that artist,
     // and must never fall through to resuming unrelated music.
     val artistOnly = hints.artist?.trim()?.takeIf(String::isNotEmpty)
@@ -152,6 +154,8 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         if (words.isBlank() || bare.lowercase() in UnnamedMusic ||
             (spokenVerb && (afterVerbKey in UnnamedMusic || afterVerbKey in UnnamedAfterVerb))
         ) {
+            // "Music" by Madonna names the artist, even though the words alone ask for any music.
+            artistOnly?.let { return VoicePlayIntent.Named(listOf(NamedMediaRequest(NamedMediaKind.Artist, it, spoken, exactOnly = true))) }
             return VoicePlayIntent.Resume
         }
         // "Something" or "Shuffle" alone, or "Listen to the Music", may be a title: only the whole phrase,
@@ -260,6 +264,11 @@ private fun NamedMediaHints.nameFor(kind: NamedMediaKind): String? = when (kind)
     NamedMediaKind.Playlist -> playlist
     NamedMediaKind.Genre -> genre
     NamedMediaKind.Station, NamedMediaKind.Any -> title
+}
+
+/** The query is exactly a name the assistant extracted, as Google sends "Shuffle the Deck" with the album. */
+private fun NamedMediaHints.names(query: String): Boolean = query.trim().let { spoken ->
+    listOf(title, artist, album, playlist, genre).any { it?.trim()?.equals(spoken, ignoreCase = true) == true }
 }
 
 private fun NamedMediaHints.impliedKind(): NamedMediaKind? = when {

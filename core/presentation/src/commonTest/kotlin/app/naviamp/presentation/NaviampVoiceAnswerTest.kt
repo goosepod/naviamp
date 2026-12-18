@@ -146,4 +146,32 @@ class NaviampVoiceAnswerTest {
         testScheduler.advanceUntilIdle()
         assertEquals(listOf<NaviampNamedMediaStatus?>(started), finished)
     }
+
+    @Test fun askingAgainForARunningRequestCollectsItInsteadOfStartingIt() = runTest {
+        val answers = NaviampVoiceAnswers(appScope())
+        val gate = CompletableDeferred<Unit>()
+        var runs = 0
+        answers.play("a", { runs++; gate.await(); started }) {}
+        testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
+        testScheduler.runCurrent()
+        val again = mutableListOf<NaviampVoiceAnswer<NaviampNamedMediaStatus>>()
+        answers.play("a", { runs++; NaviampNamedMediaStatus.Failed }) { again += it }
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf<NaviampVoiceAnswer<NaviampNamedMediaStatus>>(NaviampVoiceAnswer.Finished(started)), again)
+        assertEquals(1, runs)
+    }
+
+    @Test fun aFinishedHandOverNobodyCollectedIsNotGivenToAnotherRequest() = runTest {
+        val answers = NaviampVoiceAnswers(appScope())
+        val gate = CompletableDeferred<Unit>()
+        answers.play("stale", { gate.await(); NaviampNamedMediaStatus.NoMatch }) {}
+        testScheduler.advanceTimeBy(NaviampVoiceAnswers.HandleDeadline + 1.seconds)
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        val finished = mutableListOf<NaviampNamedMediaStatus?>()
+        answers.finish("other", { started }) { finished += it }
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf<NaviampNamedMediaStatus?>(started), finished)
+    }
 }

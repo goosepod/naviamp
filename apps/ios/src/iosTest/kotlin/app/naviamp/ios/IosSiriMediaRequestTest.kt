@@ -9,6 +9,7 @@ import app.naviamp.domain.playback.VoiceQueuePlacement
 import app.naviamp.domain.playback.options
 import app.naviamp.presentation.NaviampVoiceAnswer
 import app.naviamp.presentation.NaviampVoiceItem
+import app.naviamp.presentation.NaviampVoiceItemReference
 import app.naviamp.presentation.NaviampVoiceResolution
 import platform.Foundation.NSNumber
 import app.naviamp.presentation.NaviampNamedMediaStatus
@@ -154,6 +155,12 @@ class IosSiriMediaRequestTest {
         assertEquals(INPlayMediaIntentResponseCodeFailure, siriResponseCode(NaviampNamedMediaStatus.CatalogUnavailable))
     }
 
+    @Test fun siriNamesAreNamesNotSentences() {
+        val request = iosVoicePlayRequest(intent(search(INMediaItemTypeAlbum, "Shuffle the Deck")))
+        assertTrue(request.nameOnly)
+        assertEquals(VoicePlayOptions(), request.options())
+    }
+
     @Test fun shuffleAndQueuePositionReachCore() {
         val album = search(INMediaItemTypeAlbum, "Discovery")
         assertEquals(VoicePlayOptions(shuffle = true, placement = VoiceQueuePlacement.Next),
@@ -165,26 +172,29 @@ class IosSiriMediaRequestTest {
     @Test fun coreResolutionsBecomeSiriResolveAnswers() {
         val spoken = INMediaItem(identifier = null, title = "Discovery", type = INMediaItemTypeUnknown, artwork = null, artist = null)
         val item = NaviampVoiceItem("naviamp-voice:1", NamedMediaKind.Album, "Discovery", "Daft Punk")
-        val found = siriMediaResolution(spoken, NaviampVoiceAnswer.Finished(NaviampVoiceResolution.Found(item)))
+        val found = siriMediaResolution(listOf(spoken), NaviampVoiceAnswer.Finished(NaviampVoiceResolution.Found(item)))
         assertTrue(found.succeeded)
         assertEquals("naviamp-voice:1", found.items.single().identifier)
         assertEquals(INMediaItemTypeAlbum, found.items.single().type)
-        val choices = siriMediaResolution(spoken,
+        val choices = siriMediaResolution(listOf(spoken),
             NaviampVoiceAnswer.Finished(NaviampVoiceResolution.Choices(listOf(item, item.copy(id = "naviamp-voice:2")))))
         assertTrue(choices.needsChoice)
         assertEquals(2, choices.items.size)
-        val notMusic = siriMediaResolution(spoken,
+        val notMusic = siriMediaResolution(listOf(spoken),
             NaviampVoiceAnswer.Finished(NaviampVoiceResolution.Failed(NaviampNamedMediaStatus.NotMusic)))
         assertEquals(INPlayMediaMediaItemUnsupportedReasonUnsupportedMediaType, notMusic.unsupportedReason)
         // Too slow, or the app not running: what Siri heard is confirmed and Core searches when playing.
-        assertEquals(listOf(spoken), siriMediaResolution(spoken, NaviampVoiceAnswer.StillWorking).items)
-        assertEquals(listOf(spoken), siriMediaResolution(spoken, NaviampVoiceAnswer.Finished(null)).items)
+        assertEquals(listOf(spoken), siriMediaResolution(listOf(spoken), NaviampVoiceAnswer.StillWorking).items)
+        assertEquals(listOf(spoken), siriMediaResolution(listOf(spoken), NaviampVoiceAnswer.Finished(null)).items)
     }
 
     @Test fun aSlowPlayIsHandedToTheApp() {
         assertEquals(INPlayMediaIntentResponseCodeHandleInApp, siriHandleCode(NaviampVoiceAnswer.StillWorking))
         assertEquals(INPlayMediaIntentResponseCodeSuccess, siriHandleCode(NaviampVoiceAnswer.Finished(NaviampNamedMediaStatus.Queued)))
         val confirmed = INMediaItem(identifier = "naviamp-voice:3", title = "Discovery", type = INMediaItemTypeAlbum, artwork = null, artist = null)
-        assertEquals("naviamp-voice:3", siriResolvedItemId(intent(null, items = listOf(confirmed))))
+        assertEquals(NaviampVoiceItemReference("naviamp-voice:3", "Discovery"), siriConfirmedItem(intent(null, items = listOf(confirmed))))
+        // Items Siri already holds are what a resolve step confirms when Core has nothing better in time.
+        assertEquals(listOf(confirmed), siriHeardItems(intent(search(INMediaItemTypeAlbum, "Disco"), items = listOf(confirmed))))
+        assertEquals("Disco", siriHeardItems(intent(search(INMediaItemTypeAlbum, "Disco"))).single().title)
     }
 }

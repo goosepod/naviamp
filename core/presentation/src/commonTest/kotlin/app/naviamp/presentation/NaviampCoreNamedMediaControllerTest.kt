@@ -511,19 +511,37 @@ class NaviampCoreNamedMediaControllerTest {
         assertEquals("Dark Matter", found.item.title)
         assertEquals("CamelPhat", found.item.artist)
         assertTrue(harness.played.isEmpty())
-        val played = harness.controller.playResolved(found.item.id, VoicePlayOptions(shuffle = true))
+        val played = harness.controller.playResolved(NaviampVoiceItemReference(found.item.id, "Dark Matter"), VoicePlayOptions(shuffle = true))
         assertEquals(NaviampNamedMediaStatus.Started, played?.status)
         val album = assertIs<NaviampNamedMediaSelection.AlbumCatalog>(harness.played.single())
         assertEquals(2, album.tracks.size)
         assertEquals(VoicePlayOptions(shuffle = true), harness.playedOptions.single())
-        assertNull(harness.controller.playResolved("naviamp-voice:999"))
+        assertNull(harness.controller.playResolved(NaviampVoiceItemReference("naviamp-voice:999")))
+    }
+
+    @Test fun aKeptItemIsTrustedOnlyByThisLaunchAndUnderItsOwnTitle() = runTest {
+        val first = Harness(VoiceCatalog())
+        val second = Harness(VoiceCatalog())
+        val old = assertIs<NaviampVoiceResolution.Found>(first.controller.resolve(VoicePlayRequest("Dark Matter"))).item
+        val fresh = assertIs<NaviampVoiceResolution.Found>(second.controller.resolve(VoicePlayRequest("Cola"))).item
+        // A relaunch numbers its items afresh; an item kept from before never answers to a new one.
+        assertTrue(old.id != fresh.id)
+        assertNull(second.controller.playResolved(NaviampVoiceItemReference(old.id, old.title)))
+        // The same id under another title is not the item it was offered as.
+        assertNull(second.controller.playResolved(NaviampVoiceItemReference(fresh.id, "Dark Matter")))
+        // A choice the listener made is confirmed without searching again.
+        assertEquals(NaviampVoiceResolution.Found(fresh),
+            second.controller.resolve(VoicePlayRequest("something else"), NaviampVoiceItemReference(fresh.id, "cola")))
+        // An unknown kept item is searched for by what the request says.
+        val searched = second.controller.resolve(VoicePlayRequest("Dark Matter"), NaviampVoiceItemReference(old.id, old.title))
+        assertEquals("Dark Matter", assertIs<NaviampVoiceResolution.Found>(searched).item.title)
     }
 
     @Test fun anAmbiguousRequestOffersItsChoices() = runTest {
         val harness = Harness(VoiceCatalog())
         val choices = assertIs<NaviampVoiceResolution.Choices>(harness.controller.resolve(VoicePlayRequest("the album Era")))
         assertEquals(listOf("Era Vulgaris", "Era Extraordinary"), choices.items.map { it.title })
-        harness.controller.playResolved(choices.items[1].id)
+        harness.controller.playResolved(NaviampVoiceItemReference(choices.items[1].id))
         assertEquals("Era Extraordinary", assertIs<NaviampNamedMediaSelection.AlbumCatalog>(harness.played.single()).album.title)
         // Playing it straight away still reports the ambiguity, as before.
         assertEquals(NaviampNamedMediaStatus.Ambiguous, harness.say("play the album Era").status)

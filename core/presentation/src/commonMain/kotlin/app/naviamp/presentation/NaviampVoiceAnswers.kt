@@ -77,6 +77,15 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
         deadline: Duration? = HandleDeadline,
         answer: (NaviampVoiceAnswer<NaviampNamedMediaStatus>) -> Unit,
     ) {
+        // The assistant asking again for a request still under way collects it instead of starting it twice.
+        val running = key?.let(pending::get)?.takeUnless { it.isCompleted }
+        if (running != null) {
+            scope.answerVoiceRequest({ running.await() }, NaviampNamedMediaStatus.Failed, deadline) { result ->
+                if (result is NaviampVoiceAnswer.Finished && pending[key] === running) pending.remove(key)
+                answer(result)
+            }
+            return
+        }
         var work: Deferred<NaviampNamedMediaStatus?>? = null
         work = scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed, deadline) { result ->
             // Answered in time: no later hand-over will ask for this request.
@@ -93,11 +102,12 @@ class NaviampVoiceAnswers(private val scope: CoroutineScope) {
 
     /**
      * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking]. When the key
-     * is unknown but only one request is waiting, that one is collected. When none is waiting, as when
-     * the app was launched just to handle the request, [request] runs now.
+     * is unknown but exactly one request is still running, that one is collected; a finished one the
+     * assistant never asked for is not. When none is waiting, as when the app was launched just to
+     * handle the request, [request] runs now.
      */
     fun finish(key: String?, request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
-        val waitingKey = if (key in pending) key else pending.keys.singleOrNull()
+        val waitingKey = if (key in pending) key else pending.filterValues { !it.isCompleted }.keys.singleOrNull()
         val waiting = if (waitingKey in pending) pending.remove(waitingKey) else null
         val work = waiting ?: scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

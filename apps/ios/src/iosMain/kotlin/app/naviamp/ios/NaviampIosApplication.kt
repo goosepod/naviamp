@@ -186,11 +186,11 @@ class NaviampIosApplication(
      */
     fun resolveSiriMedia(intent: INPlayMediaIntent, completion: (IosSiriMediaResolution) -> Unit) {
         scope.answerVoiceRequest(
-            request = { controller.awaitApplication()?.core?.resolveVoiceRequest(iosVoicePlayRequest(intent)) },
+            request = { controller.awaitApplication()?.core?.resolveVoiceRequest(iosVoicePlayRequest(intent), siriConfirmedItem(intent)) },
             failed = null,
             deadline = NaviampVoiceAnswers.ResolveDeadline,
             cancelAtDeadline = true,
-        ) { answer -> completion(siriMediaResolution(siriSpokenItem(intent), answer)) }
+        ) { answer -> completion(siriMediaResolution(siriHeardItems(intent), answer)) }
     }
 
     /**
@@ -207,7 +207,7 @@ class NaviampIosApplication(
     }
 
     private suspend fun playSiri(intent: INPlayMediaIntent) =
-        controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent), siriResolvedItemId(intent))?.status
+        controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent), siriConfirmedItem(intent))?.status
 
     fun close() {
         controller.close()

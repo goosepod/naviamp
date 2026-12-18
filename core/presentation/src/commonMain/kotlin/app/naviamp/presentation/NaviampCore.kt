@@ -189,14 +189,18 @@ class NaviampCore private constructor(
     suspend fun playVoiceRequest(request: VoicePlayRequest): NaviampNamedMediaResult = namedMedia.play(request)
 
     /**
-     * Plays what an assistant confirmed earlier with [resolveVoiceRequest], named by [resolvedItemId].
-     * An unknown or expired id plays [request] as said, so the listener is never left with nothing.
+     * Plays what an assistant confirmed earlier with [resolveVoiceRequest]. An unknown, expired or
+     * renamed [confirmed] item plays [request] as said, so the listener is never left with nothing.
      */
-    suspend fun playVoiceRequest(request: VoicePlayRequest, resolvedItemId: String?): NaviampNamedMediaResult =
-        resolvedItemId?.let { namedMedia.playResolved(it, request.options()) } ?: namedMedia.play(request)
+    suspend fun playVoiceRequest(request: VoicePlayRequest, confirmed: NaviampVoiceItemReference?): NaviampNamedMediaResult =
+        confirmed?.let { namedMedia.playResolved(it, request.options()) } ?: namedMedia.play(request)
 
-    /** Finds what a voice request names without playing it, for an assistant's confirm-and-choose step. */
-    suspend fun resolveVoiceRequest(request: VoicePlayRequest): NaviampVoiceResolution = namedMedia.resolve(request)
+    /**
+     * Finds what a voice request names without playing it, for an assistant's confirm-and-choose step.
+     * An item the assistant already holds ([confirmed]) is accepted when Core still knows it.
+     */
+    suspend fun resolveVoiceRequest(request: VoicePlayRequest, confirmed: NaviampVoiceItemReference? = null): NaviampVoiceResolution =
+        namedMedia.resolve(request, confirmed)
 
     /**
      * Starts a voice request on the runtime scope, for hosts whose entry point (an Activity intent)
