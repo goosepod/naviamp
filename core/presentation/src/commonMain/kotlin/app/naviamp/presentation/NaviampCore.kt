@@ -470,6 +470,9 @@ class NaviampCore private constructor(
                     ),
                 )
             }
+            // One saved copy, shared so changes made on playlist pages reach Add to playlists.
+            val playlistMemberships = services.content.providerResponses?.playlistMembershipIndex()
+                ?: app.naviamp.domain.cache.PlaylistMembershipIndex()
             val playlistBrowse = NaviampCorePlaylistBrowseController(
                 stateStore,
                 providerSource,
@@ -477,6 +480,9 @@ class NaviampCore private constructor(
                 services.content.playlistSupplement,
                 mediaRegistry = mediaRegistry,
                 playbackProfiles = playbackProfiles,
+                savedPlaylists = services.content.providerResponses?.savedPlaylistList()
+                    ?: app.naviamp.domain.cache.SavedPlaylistList(),
+                savedMemberships = playlistMemberships,
                 offlinePlaylists = NaviampCoreOfflinePlaylistSource(services.downloads.offlinePlaylists) { sourceId ->
                     services.downloads.storage.availableDownloads(sourceId)
                         ?.filter { it.sizeBytes > 0L }?.mapTo(mutableSetOf()) { it.track.id.value }
@@ -543,6 +549,7 @@ class NaviampCore private constructor(
                 NaviampCoreDownloadedPlaybackPort { tracks, index -> queuePlayback.play(tracks, index) },
                 services.downloads.network,
                 services.downloads.offlinePlaylists,
+                onPlaylistContentsChanged = playlistBrowse::forgetContents,
             )
             val publishPlaylistQueueUpdate: () -> Unit = nowPlayingPresenter::publish
             val playlistTransactions = NaviampCorePlaylistTransactionController(
@@ -629,6 +636,7 @@ class NaviampCore private constructor(
                 onFavoriteArtistActivityChanged = { scope.launch { home.refreshAfterConnection() } },
                 onAlbumUpdated = { provider, album -> services.content.albumIndex?.updateAlbum(provider, album) },
                 queueUndo = queueUndo,
+                onPlaylistContentsChanged = playlistBrowse::forgetContents,
                 onAlbumDownloadFinished = { album, outcome ->
                     scope.launch {
                         val result = services.playlists.messages.downloadResult(album.title, outcome)
@@ -644,6 +652,7 @@ class NaviampCore private constructor(
                 onContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 offline = stateStore::connectionOffline,
+                savedMemberships = playlistMemberships,
             )
             val nowPlaying = NaviampCoreNowPlayingMediaController(
                 stateStore,
@@ -667,6 +676,7 @@ class NaviampCore private constructor(
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 membershipCoordinator = playlistMembership,
                 queueUndo = queueUndo,
+                onPlaylistContentsChanged = playlistBrowse::forgetContents,
             )
             val connectCatalog = NaviampCoreConnectCatalogController(
                 providerSource = providerSource,

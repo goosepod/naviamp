@@ -69,6 +69,8 @@ class NaviampCoreDownloadsController(
     private val playback: NaviampCoreDownloadedPlaybackPort,
     private val network: NaviampCoreMobileNetworkPort = NaviampCoreMobileNetworkPort { false },
     private val offlinePlaylists: OfflinePlaylistRepository = EmptyOfflinePlaylistRepository,
+    /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
+    private val onPlaylistContentsChanged: (app.naviamp.domain.provider.MediaProvider, String) -> Unit = { _, _ -> },
 ) : NaviampCoreCommandController {
     private var downloadedTracks = emptyList<NaviampCoreDownloadedTrack>()
     private var policies = emptyList<KeepDownloadedCollectionPolicy>()
@@ -680,6 +682,7 @@ class NaviampCoreDownloadsController(
         }
         runCatching { provider.addTracksToPlaylist(playlistId, listOf(track.id)) }
             .onSuccess {
+                onPlaylistContentsChanged(provider, playlistId)
                 playlistTracksChanged(playlistId)
                 publishStatus(NaviampDownloadsStatus.AddedToPlaylist(track.title))
             }
