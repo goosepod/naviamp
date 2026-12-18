@@ -10,6 +10,19 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class NaviampRecoverableHostControllerTest {
+    @Test fun outsideRequestsGetTheRunningApplicationOrNullWhenStartupFailed() = runTest {
+        var opened = 0
+        val controller = NaviampRecoverableHostController(
+            open = { _, _ -> if (++opened == 1) error("Database unavailable") else opened },
+            disposeApplication = {}, closeNative = {}, erase = null, context = StandardTestDispatcher(testScheduler),
+        )
+        controller.start()
+        assertNull(controller.awaitApplication())
+        controller.retry()
+        assertEquals(2, controller.awaitApplication())
+        controller.close()
+    }
+
     @Test fun failedCriticalAttachmentRequiresReloadAndLateFailureCannotCloseTheReplacement() = runTest {
         val callbacks = mutableListOf<(Throwable) -> Unit>()
         val closed = mutableListOf<Int>()

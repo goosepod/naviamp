@@ -4,6 +4,7 @@ import app.naviamp.domain.playback.NamedMediaHints
 import app.naviamp.domain.playback.NamedMediaKind
 import app.naviamp.domain.playback.VoicePlayRequest
 import app.naviamp.presentation.NaviampNamedMediaStatus
+import platform.Intents.INMediaItem
 import platform.Intents.INMediaItemType
 import platform.Intents.INMediaItemTypeAlbum
 import platform.Intents.INMediaItemTypeAlgorithmicRadioStation
@@ -15,11 +16,30 @@ import platform.Intents.INMediaItemTypeRadioStation
 import platform.Intents.INMediaItemTypeSong
 import platform.Intents.INMediaItemTypeStation
 import platform.Intents.INMediaItemTypeUnknown
+import platform.Intents.INPlayMediaIntent
 import platform.Intents.INPlayMediaIntentResponseCode
 import platform.Intents.INPlayMediaIntentResponseCodeFailure
 import platform.Intents.INPlayMediaIntentResponseCodeFailureNoUnplayedContent
+import platform.Intents.INPlayMediaIntentResponseCodeFailureRequiringAppLaunch
 import platform.Intents.INPlayMediaIntentResponseCodeFailureUnknownMediaType
 import platform.Intents.INPlayMediaIntentResponseCodeSuccess
+
+/**
+ * Reads a SiriKit play request. Siri normally fills the media search; a request it already resolved
+ * to an item (a container or the first item) supplies the kind and name when the search has none.
+ */
+internal fun iosVoicePlayRequest(intent: INPlayMediaIntent): VoicePlayRequest {
+    val search = intent.mediaSearch
+    val item = intent.mediaContainer ?: intent.mediaItems?.firstOrNull() as? INMediaItem
+    val searchType = search?.mediaType ?: INMediaItemTypeUnknown
+    return iosVoicePlayRequest(
+        type = if (searchType == INMediaItemTypeUnknown) item?.type ?: INMediaItemTypeUnknown else searchType,
+        name = search?.mediaName ?: item?.title,
+        artist = search?.artistName ?: item?.artist,
+        album = search?.albumName,
+        genre = search?.genreNames?.firstOrNull() as? String,
+    )
+}
 
 /**
  * Translates SiriKit's media search (INMediaSearch) into the host-neutral request. Siri puts the
@@ -58,9 +78,16 @@ internal fun iosVoicePlayRequest(
     )
 }
 
-/** The SiriKit response for a finished request; Siri speaks its own sentence for each code. */
-internal fun NaviampNamedMediaStatus.siriResponseCode(): INPlayMediaIntentResponseCode = when (this) {
-    NaviampNamedMediaStatus.Started, NaviampNamedMediaStatus.Resumed -> INPlayMediaIntentResponseCodeSuccess
+/**
+ * The SiriKit response for a finished request; Siri speaks its own localized sentence for each
+ * code. A null status means the app could not start, which, like a missing source, needs the app
+ * opened, so Siri offers to open it. An overtaken request reports success: it stays silent, as Core
+ * reports it on every host.
+ */
+internal fun siriResponseCode(status: NaviampNamedMediaStatus?): INPlayMediaIntentResponseCode = when (status) {
+    null, NaviampNamedMediaStatus.NoSource -> INPlayMediaIntentResponseCodeFailureRequiringAppLaunch
+    NaviampNamedMediaStatus.Started, NaviampNamedMediaStatus.Resumed, NaviampNamedMediaStatus.Superseded ->
+        INPlayMediaIntentResponseCodeSuccess
     NaviampNamedMediaStatus.Unsupported -> INPlayMediaIntentResponseCodeFailureUnknownMediaType
     NaviampNamedMediaStatus.Empty -> INPlayMediaIntentResponseCodeFailureNoUnplayedContent
     else -> INPlayMediaIntentResponseCodeFailure

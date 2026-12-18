@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 
@@ -97,6 +98,15 @@ class NaviampRecoverableHostController<T>(
     }
 
     fun close() { if (!closed) { closed = true; release() } }
+
+    /**
+     * The running application for a request that arrives from outside the UI, such as a voice
+     * assistant. Waits while startup or a retry is under way; null when startup has failed, so the
+     * request can report that the app must be opened instead of waiting for a recovery the user
+     * has not chosen.
+     */
+    suspend fun awaitApplication(): T? =
+        state.first { it.application != null || it.failure != null }.application
 
     private fun release() {
         generation++

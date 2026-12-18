@@ -14,8 +14,20 @@ import platform.Intents.INMediaItemTypePlaylist
 import platform.Intents.INMediaItemTypeSong
 import platform.Intents.INMediaItemTypeUnknown
 import platform.Intents.INPlayMediaIntentResponseCodeFailure
+import platform.Intents.INPlayMediaIntentResponseCodeFailureNoUnplayedContent
+import platform.Intents.INPlayMediaIntentResponseCodeFailureRequiringAppLaunch
 import platform.Intents.INPlayMediaIntentResponseCodeFailureUnknownMediaType
 import platform.Intents.INPlayMediaIntentResponseCodeSuccess
+import platform.Intents.INMediaItem
+import platform.Intents.INMediaItemType
+import platform.Intents.INMediaItemTypeGenre
+import platform.Intents.INMediaItemTypeStation
+import platform.Intents.INMediaReferenceUnknown
+import platform.Intents.INMediaSearch
+import platform.Intents.INMediaSortOrderUnknown
+import platform.Intents.INPlayMediaIntent
+import platform.Intents.INPlaybackQueueLocationUnknown
+import platform.Intents.INPlaybackRepeatModeUnknown
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -31,6 +43,59 @@ class IosSiriMediaRequestTest {
             first(INMediaItemTypeAlbum, "Discovery", artist = "Daft Punk"))
         assertEquals(NamedMediaRequest(NamedMediaKind.Track, "Home", artist = "Justice"),
             first(INMediaItemTypeSong, "Home", artist = "Justice"))
+    }
+
+    private fun intent(search: INMediaSearch?, container: INMediaItem? = null, items: List<INMediaItem>? = null) =
+        INPlayMediaIntent(
+            mediaItems = items,
+            mediaContainer = container,
+            playShuffled = null,
+            playbackRepeatMode = INPlaybackRepeatModeUnknown,
+            resumePlayback = null,
+            playbackQueueLocation = INPlaybackQueueLocationUnknown,
+            playbackSpeed = null,
+            mediaSearch = search,
+        )
+
+    private fun search(type: INMediaItemType, name: String?, artist: String? = null, album: String? = null, genre: String? = null) =
+        INMediaSearch(
+            mediaType = type,
+            sortOrder = INMediaSortOrderUnknown,
+            mediaName = name,
+            artistName = artist,
+            albumName = album,
+            genreNames = genre?.let { listOf(it) },
+            moodNames = null,
+            releaseDate = null,
+            reference = INMediaReferenceUnknown,
+            mediaIdentifier = null,
+        )
+
+    private fun named(intent: INPlayMediaIntent) =
+        (interpretVoicePlayRequest(iosVoicePlayRequest(intent)) as VoicePlayIntent.Named).primary
+
+    /** The issue's spoken examples, as SiriKit delivers them in a real INPlayMediaIntent. */
+    @Test fun siriIntentsReachTheSharedRequest() {
+        assertEquals(NamedMediaRequest(NamedMediaKind.ArtistRadio, "CamelPhat"), named(intent(search(INMediaItemTypeMusicStation, "CamelPhat"))))
+        assertEquals(NamedMediaRequest(NamedMediaKind.Artist, "CamelPhat"), named(intent(search(INMediaItemTypeArtist, "CamelPhat"))))
+        assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", artist = "Daft Punk"),
+            named(intent(search(INMediaItemTypeAlbum, "Discovery", artist = "Daft Punk"))))
+        assertEquals(NamedMediaRequest(NamedMediaKind.Playlist, "Road Trip"), named(intent(search(INMediaItemTypePlaylist, "Road Trip"))))
+        assertEquals(NamedMediaRequest(NamedMediaKind.Track, "Home", artist = "Justice"),
+            named(intent(search(INMediaItemTypeSong, "Home", artist = "Justice"))))
+        assertEquals(NamedMediaKind.Station, named(intent(search(INMediaItemTypeStation, "Radio Paradise"))).kind)
+        assertEquals(NamedMediaKind.Genre, named(intent(search(INMediaItemTypeGenre, "Jazz"))).kind)
+        assertEquals(NamedMediaRequest(NamedMediaKind.Any, "Discovery"), named(intent(search(INMediaItemTypeUnknown, "Discovery"))))
+    }
+
+    @Test fun aResolvedItemFillsInWhatTheSearchLacks() {
+        val album = INMediaItem(identifier = null, title = "Discovery", type = INMediaItemTypeAlbum, artwork = null, artist = "Daft Punk")
+        assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", artist = "Daft Punk"), named(intent(null, container = album)))
+        assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", artist = "Daft Punk"), named(intent(null, items = listOf(album))))
+        assertEquals(NamedMediaKind.Album, named(intent(search(INMediaItemTypeUnknown, null), container = album)).kind)
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(iosVoicePlayRequest(intent(null))))
+        assertEquals(VoicePlayIntent.Unsupported,
+            interpretVoicePlayRequest(iosVoicePlayRequest(intent(search(INMediaItemTypePodcastShow, "Home")))))
     }
 
     @Test fun anUnknownTypeLeavesTheKindToCore() {
@@ -52,9 +117,15 @@ class IosSiriMediaRequestTest {
     }
 
     @Test fun outcomesBecomeSiriResponseCodes() {
-        assertEquals(INPlayMediaIntentResponseCodeSuccess, NaviampNamedMediaStatus.Started.siriResponseCode())
-        assertEquals(INPlayMediaIntentResponseCodeSuccess, NaviampNamedMediaStatus.Resumed.siriResponseCode())
-        assertEquals(INPlayMediaIntentResponseCodeFailureUnknownMediaType, NaviampNamedMediaStatus.Unsupported.siriResponseCode())
-        assertEquals(INPlayMediaIntentResponseCodeFailure, NaviampNamedMediaStatus.NoMatch.siriResponseCode())
+        assertEquals(INPlayMediaIntentResponseCodeSuccess, siriResponseCode(NaviampNamedMediaStatus.Started))
+        assertEquals(INPlayMediaIntentResponseCodeSuccess, siriResponseCode(NaviampNamedMediaStatus.Resumed))
+        assertEquals(INPlayMediaIntentResponseCodeSuccess, siriResponseCode(NaviampNamedMediaStatus.Superseded))
+        assertEquals(INPlayMediaIntentResponseCodeFailureUnknownMediaType, siriResponseCode(NaviampNamedMediaStatus.Unsupported))
+        assertEquals(INPlayMediaIntentResponseCodeFailureNoUnplayedContent, siriResponseCode(NaviampNamedMediaStatus.Empty))
+        assertEquals(INPlayMediaIntentResponseCodeFailureRequiringAppLaunch, siriResponseCode(NaviampNamedMediaStatus.NoSource))
+        assertEquals(INPlayMediaIntentResponseCodeFailureRequiringAppLaunch, siriResponseCode(null))
+        assertEquals(INPlayMediaIntentResponseCodeFailure, siriResponseCode(NaviampNamedMediaStatus.NoMatch))
+        assertEquals(INPlayMediaIntentResponseCodeFailure, siriResponseCode(NaviampNamedMediaStatus.Ambiguous))
+        assertEquals(INPlayMediaIntentResponseCodeFailure, siriResponseCode(NaviampNamedMediaStatus.CatalogUnavailable))
     }
 }

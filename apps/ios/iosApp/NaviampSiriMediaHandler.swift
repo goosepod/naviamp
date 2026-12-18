@@ -14,19 +14,8 @@ final class NaviampSiriMediaHandler: NSObject, INPlayMediaIntentHandling {
     }
 
     func handle(intent: INPlayMediaIntent, completion: @escaping (INPlayMediaIntentResponse) -> Void) {
-        let search = intent.mediaSearch
-        let item = intent.mediaContainer ?? intent.mediaItems?.first
-        let searchType = search?.mediaType ?? .unknown
-        let type = searchType == .unknown ? (item?.type ?? .unknown) : searchType
-        let name = search?.mediaName ?? item?.title
         Task { @MainActor in
-            NaviampApplicationDelegate.runtime.application().playSiriMedia(
-                mediaType: Int64(type.rawValue),
-                name: name,
-                artist: search?.artistName ?? item?.artist,
-                album: search?.albumName,
-                genre: search?.genreNames?.first
-            ) { code in
+            NaviampApplicationDelegate.runtime.application().playSiriMedia(intent: intent) { code in
                 let response = INPlayMediaIntentResponseCode(rawValue: code.intValue) ?? .failure
                 completion(INPlayMediaIntentResponse(code: response, userActivity: nil))
             }

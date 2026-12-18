@@ -39,6 +39,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import platform.Intents.INPlayMediaIntent
 import platform.UIKit.UIViewController
 import kotlin.native.ref.WeakReference
 
@@ -178,21 +179,13 @@ class NaviampIosApplication(
     }, changed)
 
     /**
-     * Swift ABI entry point for a SiriKit play request, in SiriKit's own raw values. Core interprets
-     * the request and plays it; [completion] receives an INPlayMediaIntentResponseCode.
+     * Swift ABI entry point for a SiriKit play request. Core interprets the request and plays it;
+     * [completion] receives the INPlayMediaIntentResponseCode raw value.
      */
-    fun playSiriMedia(
-        mediaType: Long,
-        name: String?,
-        artist: String?,
-        album: String?,
-        genre: String?,
-        completion: (Long) -> Unit,
-    ) {
+    fun playSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
         scope.launch {
-            val application = controller.state.first { it.application != null }.application!!
-            val request = iosVoicePlayRequest(mediaType, name, artist, album, genre)
-            completion(application.core.playVoiceRequest(request).status.siriResponseCode())
+            val status = controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent))?.status
+            completion(siriResponseCode(status))
         }
     }
 
