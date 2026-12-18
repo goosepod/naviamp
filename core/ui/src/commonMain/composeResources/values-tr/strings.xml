@@ -564,6 +564,7 @@
     <string name="search_music_label">Müzik ara</string>
     <string name="search_no_matches">Sonuç bulunamadı.</string>
     <string name="settings_category_downloads_title">İndirilenler</string>
+    <string name="settings_category_downloads_subtitle">Müzik her yerde yanınızda</string>
     <string name="home_empty">Bağlantı kurulduktan sonra ana sayfa bölümleri görünecek.</string>
     <string name="home_music_title">Ana sayfa</string>
     <string name="playlists_title">Çalma listeleri</string>
@@ -661,6 +662,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Sırasını göndermeden önce bu cihazı aynı müzik kaynağına bağlayın.</string>
     <string name="connect_status_connect_before_sending_queue">Bu sırayı göndermeden önce bir oynatma cihazına bağlanın.</string>
     <string name="settings_devices_title">Cihazlar</string>
+    <string name="settings_devices_subtitle">Cihazlarınızı bağlayın ve kontrol edin</string>
     <string name="connect_this_device">Bu cihaz</string>
     <string name="connect_device_name">Cihaz adı</string>
     <string name="connect_save_device_name">Adı kaydet</string>
@@ -1565,10 +1567,13 @@
     <string name="settings_category_experience_title">Deneyim</string>
     <string name="settings_category_experience_subtitle">Görünüm ve davranış</string>
     <string name="settings_category_playback_title">Oynatma</string>
+    <string name="settings_category_playback_subtitle">Kulaklarınız mutlu olsun</string>
     <string name="settings_category_audio_cache_title">Ses önbelleği</string>
+    <string name="settings_category_audio_cache_subtitle">Ön yükleme ve oynatma önbelleği</string>
     <string name="settings_category_debugging_title">Hata ayıklama</string>
     <string name="settings_category_debugging_subtitle">Tanılama ve yerel veriler</string>
     <string name="settings_category_about_title">Hakkında</string>
+    <string name="settings_category_about_subtitle">Sürüm, kitaplıklar, değişiklik günlüğü</string>
     <string name="common_unknown">Bilinmiyor</string>
     <string name="common_back">Geri</string>
     <string name="common_delete">Sil</string>

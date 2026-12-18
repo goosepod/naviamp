@@ -39,11 +39,15 @@
     <string name="settings_category_experience_title">Experiencia</string>
     <string name="settings_category_experience_subtitle">Apariencia y comportamiento</string>
     <string name="settings_category_playback_title">Reproducción</string>
+    <string name="settings_category_playback_subtitle">Haz felices a tus oidos</string>
     <string name="settings_category_downloads_title">Descargas</string>
+    <string name="settings_category_downloads_subtitle">Musica para llevar</string>
     <string name="settings_category_audio_cache_title">Cache de audio</string>
+    <string name="settings_category_audio_cache_subtitle">Precarga y cache de reproduccion</string>
     <string name="settings_category_debugging_title">Depuracion</string>
     <string name="settings_category_debugging_subtitle">Diagnosticos y datos locales</string>
     <string name="settings_category_about_title">Acerca de</string>
+    <string name="settings_category_about_subtitle">Version, bibliotecas, cambios</string>
     <string name="common_unknown">Desconocido</string>
     <string name="common_back">Atrás</string>
     <string name="common_cancel">Cancelar</string>
@@ -726,6 +730,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Conecta este dispositivo a la misma fuente de música antes de enviar su cola.</string>
     <string name="connect_status_connect_before_sending_queue">Conéctate a un dispositivo de reproducción antes de enviar esta cola.</string>
     <string name="settings_devices_title">Dispositivos</string>
+    <string name="settings_devices_subtitle">Conecta y controla tus dispositivos</string>
     <string name="connect_this_device">Este dispositivo</string>
     <string name="connect_device_name">Nombre del dispositivo</string>
     <string name="connect_save_device_name">Guardar nombre</string>

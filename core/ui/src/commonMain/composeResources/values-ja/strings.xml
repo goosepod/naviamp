@@ -564,6 +564,7 @@
     <string name="search_music_label">音楽を検索</string>
     <string name="search_no_matches">一致する結果がありません。</string>
     <string name="settings_category_downloads_title">ダウンロード</string>
+    <string name="settings_category_downloads_subtitle">どこでも音楽を</string>
     <string name="home_empty">接続後にホームのセクションが表示されます。</string>
     <string name="home_music_title">ホーム</string>
     <string name="playlists_title">プレイリスト</string>
@@ -658,6 +659,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">キューを送信する前に、このデバイスを同じ音楽ソースに接続してください。</string>
     <string name="connect_status_connect_before_sending_queue">このキューを送信する前に、再生デバイスに接続してください。</string>
     <string name="settings_devices_title">デバイス</string>
+    <string name="settings_devices_subtitle">デバイスを接続して操作</string>
     <string name="connect_this_device">このデバイス</string>
     <string name="connect_device_name">デバイス名</string>
     <string name="connect_save_device_name">名前を保存</string>
@@ -1549,10 +1551,13 @@
     <string name="settings_category_experience_title">操作性</string>
     <string name="settings_category_experience_subtitle">外観と動作</string>
     <string name="settings_category_playback_title">再生</string>
+    <string name="settings_category_playback_subtitle">耳に心地よい音のために</string>
     <string name="settings_category_audio_cache_title">音声キャッシュ</string>
+    <string name="settings_category_audio_cache_subtitle">先読みと再生キャッシュ</string>
     <string name="settings_category_debugging_title">デバッグ</string>
     <string name="settings_category_debugging_subtitle">診断とローカルデータ</string>
     <string name="settings_category_about_title">情報</string>
+    <string name="settings_category_about_subtitle">バージョン、ライブラリ、変更履歴</string>
     <string name="common_unknown">不明</string>
     <string name="common_back">戻る</string>
     <string name="common_delete">削除</string>

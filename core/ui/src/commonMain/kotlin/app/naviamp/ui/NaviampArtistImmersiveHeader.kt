@@ -2,7 +2,6 @@ package app.naviamp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,10 +77,8 @@ internal fun Modifier.bleedTop(bleed: Dp): Modifier = layout { measurable, const
 internal fun artistLogoMaxWidth(heroWidth: Dp): Dp = heroWidth * 0.7f
 internal fun artistLogoMaxHeight(heroWidth: Dp): Dp = if (heroWidth >= 600.dp) 128.dp else 96.dp
 
-private val ArtistHeroFocusInset = 4.dp
 /** The name or logo sits this far above the hero bottom; the logo shadow fades out within it. */
 private val ArtistHeroNameBottomInset = 16.dp
-private val ArtistHeroFocusWidth = 2.dp
 
 /** Widens content by [bleed] on each side so it reaches the edges of the padded reading column. */
 internal fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
@@ -206,34 +204,21 @@ private fun ArtistHero(
     onBack: () -> Unit,
     onOpenImage: () -> Unit,
 ) {
-        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        val focused by interaction.collectIsFocusedAsState()
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(heroHeight)
+                // The backdrop never takes focus, so clicking it or returning from the enlarged
+                // image never outlines it. It stays clickable, and screen readers keep the action.
+                .focusProperties { canFocus = false }
                 // Only a backdrop that actually decoded can be enlarged; a placeholder opens nothing.
                 // The full-bleed backdrop stays clickable but draws no hover or press overlay over it.
                 .clickable(
-                    interactionSource = interaction,
+                    interactionSource = null,
                     indication = null,
                     enabled = canOpenImage,
                     onClick = onOpenImage,
                 )
-                // Keyboard focus still gets a visible outline, inset so it stays on screen and drawn
-                // white over a dark edge so it reads on any backdrop.
-                .drawWithContent {
-                    drawContent()
-                    if (focused) {
-                        val inset = ArtistHeroFocusInset.toPx()
-                        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
-                        val outline = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
-                        drawRect(Color.Black.copy(alpha = 0.6f), topLeft, outline,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(ArtistHeroFocusWidth.toPx() * 2))
-                        drawRect(Color.White, topLeft, outline,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(ArtistHeroFocusWidth.toPx()))
-                    }
-                }
                 .testTag("artist-immersive-hero"),
         ) {
             Box(

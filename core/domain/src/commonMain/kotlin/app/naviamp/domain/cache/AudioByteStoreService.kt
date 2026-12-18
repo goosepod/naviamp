@@ -140,10 +140,67 @@ class AudioByteStoreService(
         )
     }
 
+    /**
+     * Saves audio that another reader is already streaming. [feed] places the bytes and returns
+     * the stream's length when all of them are present; the file is then read back in order and
+     * validated exactly as a download is, before the store renames it into place. A stored file
+     * read by ranges has an [expectedLengthBytes] the result must match.
+     */
+    suspend fun writeStreamedAudio(
+        sourceId: String,
+        trackId: TrackId,
+        qualityKey: String,
+        contentType: String?,
+        errorMessage: String,
+        expectedLengthBytes: Long?,
+        originalSizeBytes: Long?,
+        recordPendingFile: (String) -> Unit = {},
+        feed: suspend (AudioRangeFile) -> Long,
+    ): StoredAudioBytes {
+        val stem = stableAudioFileName(sourceId, trackId.value, qualityKey) + uniqueSuffix()
+        val temporaryFileName = stem + TemporaryAudioExtension
+        recordPendingFile(store.audioFilePath(temporaryFileName))
+        var observed: ObservedAudioMedia? = null
+        var lengthBytes = 0L
+        val stored = store.writeAudioRanges(temporaryFileName, errorMessage) { file ->
+            lengthBytes = feed(file)
+            if (lengthBytes <= 0L || (expectedLengthBytes != null && lengthBytes != expectedLengthBytes)) {
+                throw IllegalStateException(errorMessage)
+            }
+            val inspector = AudioMediaInspector()
+            var offset = 0L
+            while (offset < lengthBytes) {
+                val bytes = file.read(offset, minOf(StreamedAudioReadBytes.toLong(), lengthBytes - offset).toInt())
+                if (bytes.isEmpty()) throw IllegalStateException(errorMessage)
+                inspector.accept(bytes, bytes.size)
+                offset += bytes.size
+            }
+            val media = inspector.finish()
+            if (!media.isAcceptable) throw IllegalStateException(errorMessage)
+            observed = media
+            (stem + media.fileExtension).also { fileName -> recordPendingFile(store.audioFilePath(fileName)) }
+        }
+        val media = checkNotNull(observed)
+        if (stored.sizeBytes != lengthBytes || media.receivedBytes != lengthBytes) {
+            store.deleteAudioBytes(stored.filePath)
+            throw IllegalStateException(errorMessage)
+        }
+        return stored.copy(
+            contentType = media.savedContentType(contentType),
+            // Byte ranges of a file exactly as long as the original are the original file.
+            servedOriginalFile = expectedLengthBytes != null && lengthBytes == originalSizeBytes,
+        )
+    }
+
+    suspend fun readAudio(filePath: String, offset: Long, count: Int): ByteArray =
+        store.readAudioBytes(filePath, offset, count)
+
     fun deleteAudio(filePath: String) {
         store.deleteAudioBytes(filePath)
     }
 }
+
+private const val StreamedAudioReadBytes = 262_144
 
 fun stableAudioFileName(sourceId: String, trackId: String, qualityKey: String): String {
     val digest = sha256("$sourceId:$trackId:$qualityKey".encodeToByteArray())

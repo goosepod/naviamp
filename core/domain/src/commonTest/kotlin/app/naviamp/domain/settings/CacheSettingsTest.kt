@@ -9,7 +9,7 @@ class CacheSettingsTest {
         val settings = CacheSettings()
 
         assertEquals(2, settings.unmeteredAudioPrefetchDepth)
-        assertEquals(2, settings.meteredAudioPrefetchDepth)
+        assertEquals(1, settings.meteredAudioPrefetchDepth)
         assertEquals(256L * 1024L * 1024L, settings.maxAudioCacheBytes)
         assertEquals(512L * 1024L * 1024L, settings.maxDownloadBytes)
     }

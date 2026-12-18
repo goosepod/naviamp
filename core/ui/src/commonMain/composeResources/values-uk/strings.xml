@@ -564,6 +564,7 @@
     <string name="search_music_label">Пошук музики</string>
     <string name="search_no_matches">Нічого не знайдено.</string>
     <string name="settings_category_downloads_title">Завантаження</string>
+    <string name="settings_category_downloads_subtitle">Музика в дорозі</string>
     <string name="home_empty">Розділи головної сторінки з’являться після підключення.</string>
     <string name="home_music_title">Головна</string>
     <string name="playlists_title">Списки відтворення</string>
@@ -667,6 +668,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Підключіть цей пристрій до того самого джерела музики, перш ніж надсилати його чергу.</string>
     <string name="connect_status_connect_before_sending_queue">Підключіться до пристрою відтворення, перш ніж надсилати цю чергу.</string>
     <string name="settings_devices_title">Пристрої</string>
+    <string name="settings_devices_subtitle">Підключення пристроїв і керування ними</string>
     <string name="connect_this_device">Цей пристрій</string>
     <string name="connect_device_name">Назва пристрою</string>
     <string name="connect_save_device_name">Зберегти назву</string>
@@ -1597,10 +1599,13 @@
     <string name="settings_category_experience_title">Взаємодія</string>
     <string name="settings_category_experience_subtitle">Вигляд і поведінка</string>
     <string name="settings_category_playback_title">Відтворення</string>
+    <string name="settings_category_playback_subtitle">Потіште свої вуха</string>
     <string name="settings_category_audio_cache_title">Кеш аудіо</string>
+    <string name="settings_category_audio_cache_subtitle">Попереднє завантаження та кеш відтворення</string>
     <string name="settings_category_debugging_title">Налагодження</string>
     <string name="settings_category_debugging_subtitle">Діагностика та локальні дані</string>
     <string name="settings_category_about_title">Про програму</string>
+    <string name="settings_category_about_subtitle">Версія, бібліотеки, журнал змін</string>
     <string name="common_unknown">Невідомо</string>
     <string name="common_back">Назад</string>
     <string name="common_delete">Видалити</string>

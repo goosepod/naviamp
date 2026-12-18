@@ -1,6 +1,7 @@
 package app.naviamp.android
 
 import app.naviamp.domain.cache.AudioByteStore
+import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.cache.AudioByteStoreService
 import app.naviamp.domain.cache.AudioByteWriter
 import app.naviamp.domain.cache.StoredAudioBytes
@@ -90,6 +91,62 @@ internal class AndroidAudioByteStore(
         }
     }
 
+    override suspend fun writeAudioRanges(
+        temporaryFileName: String,
+        errorMessage: String,
+        writeRanges: suspend (AudioRangeFile) -> String,
+    ): StoredAudioBytes {
+        directory.mkdirs()
+        val temp = File(directory, temporaryFileName)
+        return try {
+            val fileName = java.io.RandomAccessFile(temp, "rw").use { file ->
+                file.setLength(0)
+                val ranges = object : AudioRangeFile {
+                    override suspend fun write(offset: Long, bytes: ByteArray, count: Int) {
+                        file.seek(offset)
+                        file.write(bytes, 0, count)
+                    }
+
+                    override suspend fun read(offset: Long, count: Int): ByteArray {
+                        val bytes = ByteArray(count)
+                        var filled = 0
+                        file.seek(offset)
+                        while (filled < count) {
+                            val read = file.read(bytes, filled, count - filled)
+                            if (read < 0) break
+                            filled += read
+                        }
+                        return bytes.copyOf(filled)
+                    }
+                }
+                writeRanges(ranges).also { file.fd.sync() }
+            }
+            val target = File(directory, fileName)
+            require(target.parentFile == temp.parentFile) { errorMessage }
+            moveAudioFile(temp, target)
+            StoredAudioBytes(
+                filePath = target.absolutePath,
+                sizeBytes = target.length(),
+            )
+        } catch (exception: Exception) {
+            temp.delete()
+            throw exception
+        }
+    }
+
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray =
+        java.io.RandomAccessFile(filePath, "r").use { file ->
+            val bytes = ByteArray(count)
+            var filled = 0
+            file.seek(offset)
+            while (filled < count) {
+                val read = file.read(bytes, filled, count - filled)
+                if (read < 0) break
+                filled += read
+            }
+            bytes.copyOf(filled)
+        }
+
     override fun deleteAudioBytes(filePath: String) {
         runCatching {
             val root = directory.canonicalFile
@@ -115,6 +172,15 @@ internal class AndroidMutableAudioByteStore(initialDirectory: File) : AudioByteS
         errorMessage: String,
         writeBytes: suspend (AudioByteWriter) -> String,
     ): StoredAudioBytes = store.writeAudioBytes(temporaryFileName, errorMessage, writeBytes)
+
+    override suspend fun writeAudioRanges(
+        temporaryFileName: String,
+        errorMessage: String,
+        writeRanges: suspend (AudioRangeFile) -> String,
+    ): StoredAudioBytes = store.writeAudioRanges(temporaryFileName, errorMessage, writeRanges)
+
+    override suspend fun readAudioBytes(filePath: String, offset: Long, count: Int): ByteArray =
+        store.readAudioBytes(filePath, offset, count)
 
     override fun deleteAudioBytes(filePath: String) = store.deleteAudioBytes(filePath)
 }

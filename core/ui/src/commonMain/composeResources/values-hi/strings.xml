@@ -564,6 +564,7 @@
     <string name="search_music_label">संगीत खोजें</string>
     <string name="search_no_matches">कोई परिणाम नहीं मिला।</string>
     <string name="settings_category_downloads_title">डाउनलोड</string>
+    <string name="settings_category_downloads_subtitle">चलते-फिरते संगीत</string>
     <string name="home_empty">कनेक्ट होने के बाद होम अनुभाग दिखाई देंगे।</string>
     <string name="home_music_title">होम</string>
     <string name="playlists_title">प्लेलिस्ट</string>
@@ -661,6 +662,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">इस डिवाइस की कतार भेजने से पहले इसे उसी संगीत स्रोत से कनेक्ट करें।</string>
     <string name="connect_status_connect_before_sending_queue">यह कतार भेजने से पहले किसी प्लेबैक डिवाइस से कनेक्ट करें।</string>
     <string name="settings_devices_title">डिवाइस</string>
+    <string name="settings_devices_subtitle">अपने डिवाइस कनेक्ट और नियंत्रित करें</string>
     <string name="connect_this_device">यह डिवाइस</string>
     <string name="connect_device_name">डिवाइस का नाम</string>
     <string name="connect_save_device_name">नाम सहेजें</string>
@@ -1565,10 +1567,13 @@
     <string name="settings_category_experience_title">अनुभव</string>
     <string name="settings_category_experience_subtitle">दिखावट और व्यवहार</string>
     <string name="settings_category_playback_title">प्लेबैक</string>
+    <string name="settings_category_playback_subtitle">अपने कानों को खुश करें</string>
     <string name="settings_category_audio_cache_title">ऑडियो कैश</string>
+    <string name="settings_category_audio_cache_subtitle">प्रीफ़ेच और प्लेबैक कैश</string>
     <string name="settings_category_debugging_title">डीबगिंग</string>
     <string name="settings_category_debugging_subtitle">डायग्नॉस्टिक्स और स्थानीय डेटा</string>
     <string name="settings_category_about_title">परिचय</string>
+    <string name="settings_category_about_subtitle">संस्करण, लाइब्रेरी, चेंजलॉग</string>
     <string name="common_unknown">अज्ञात</string>
     <string name="common_back">वापस</string>
     <string name="common_delete">हटाएँ</string>

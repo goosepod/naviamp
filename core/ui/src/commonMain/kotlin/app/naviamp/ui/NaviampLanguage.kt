@@ -3,15 +3,20 @@ package app.naviamp.ui
 import app.naviamp.domain.settings.InterfaceLanguage
 import app.naviamp.ui.generated.resources.Res
 import app.naviamp.ui.generated.resources.settings_devices_title
+import app.naviamp.ui.generated.resources.settings_devices_subtitle
 import app.naviamp.ui.generated.resources.settings_category_about_title
+import app.naviamp.ui.generated.resources.settings_category_about_subtitle
 import app.naviamp.ui.generated.resources.settings_category_audio_cache_title
+import app.naviamp.ui.generated.resources.settings_category_audio_cache_subtitle
 import app.naviamp.ui.generated.resources.settings_category_debugging_subtitle
 import app.naviamp.ui.generated.resources.settings_category_debugging_title
 import app.naviamp.ui.generated.resources.settings_category_downloads_title
+import app.naviamp.ui.generated.resources.settings_category_downloads_subtitle
 import app.naviamp.ui.generated.resources.settings_category_experience_subtitle
 import app.naviamp.ui.generated.resources.settings_category_experience_title
 import app.naviamp.ui.generated.resources.settings_category_language_title
 import app.naviamp.ui.generated.resources.settings_category_playback_title
+import app.naviamp.ui.generated.resources.settings_category_playback_subtitle
 import app.naviamp.ui.generated.resources.settings_category_source_subtitle
 import app.naviamp.ui.generated.resources.settings_category_source_title
 import app.naviamp.ui.generated.resources.settings_language_english_subtitle
@@ -143,19 +148,19 @@ private val NaviampResourceLanguagePack = NaviampLanguagePack(
         ),
         NaviampSettingsCategory.Playback to NaviampSettingsCategoryText(
             Res.string.settings_category_playback_title,
-            null,
+            Res.string.settings_category_playback_subtitle,
         ),
         NaviampSettingsCategory.Downloads to NaviampSettingsCategoryText(
             Res.string.settings_category_downloads_title,
-            null,
+            Res.string.settings_category_downloads_subtitle,
         ),
         NaviampSettingsCategory.AudioCache to NaviampSettingsCategoryText(
             Res.string.settings_category_audio_cache_title,
-            null,
+            Res.string.settings_category_audio_cache_subtitle,
         ),
         NaviampSettingsCategory.Devices to NaviampSettingsCategoryText(
             Res.string.settings_devices_title,
-            null,
+            Res.string.settings_devices_subtitle,
         ),
         NaviampSettingsCategory.Debugging to NaviampSettingsCategoryText(
             Res.string.settings_category_debugging_title,
@@ -163,7 +168,7 @@ private val NaviampResourceLanguagePack = NaviampLanguagePack(
         ),
         NaviampSettingsCategory.About to NaviampSettingsCategoryText(
             Res.string.settings_category_about_title,
-            null,
+            Res.string.settings_category_about_subtitle,
         ),
     ),
 )
