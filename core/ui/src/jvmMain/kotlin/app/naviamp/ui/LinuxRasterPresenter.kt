@@ -145,6 +145,11 @@ internal class LinuxRasterPresenter(
             }
         }
 
+        override fun hide() {
+            check(EventQueue.isDispatchThread())
+            release()
+        }
+
         override fun close() {
             check(EventQueue.isDispatchThread())
             release()

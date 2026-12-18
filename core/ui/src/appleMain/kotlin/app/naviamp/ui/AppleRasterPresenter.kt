@@ -159,6 +159,12 @@ private class AppleRasterRegion(
         CATransaction.commit()
     }
 
+    override fun hide() {
+        root.removeFromSuperlayer()
+        attached = false
+        translationLayers = emptyList()
+    }
+
     override fun close() {
         root.removeFromSuperlayer()
         attached = false

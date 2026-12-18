@@ -44,6 +44,125 @@ class PlaybackFocusControllerTest {
         assertTrue(f.focus.abandoned > 0)
     }
 
+    @Test fun outputLossPausesReleasesFocusAndNeverAutoResumes() {
+        val f = Fixture()
+        f.start()
+        f.change(PlaybackFocusChange.OutputLost)
+        assertEquals(1, f.pauses)
+        assertEquals(1, f.focus.abandoned)
+        assertFalse(f.wake.isHeld)
+        f.change(PlaybackFocusChange.Gain)
+        assertEquals(0, f.resumes)
+    }
+
+    @Test fun outputLossDuringTransientInterruptionCancelsItsResume() {
+        val f = Fixture()
+        f.start()
+        f.change(PlaybackFocusChange.TransientLoss)
+        f.change(PlaybackFocusChange.OutputLost)
+        f.change(PlaybackFocusChange.Gain)
+        assertEquals(0, f.resumes)
+        assertEquals(1, f.focus.abandoned)
+    }
+
+    @Test fun outputLossWhileDuckedRestoresVolumeBeforePausing() {
+        val f = Fixture()
+        f.start()
+        f.change(PlaybackFocusChange.Duck)
+        f.change(PlaybackFocusChange.OutputLost)
+        assertEquals(listOf(0.25f, 1f), f.factors)
+        assertEquals(1, f.pauses)
+    }
+
+    @Test fun reconnectWithinTheWindowResumesPlaybackPausedByOutputLoss() {
+        val f = Fixture(resumeOnReconnect = true)
+        f.start()
+        f.change(PlaybackFocusChange.OutputLost)
+        assertEquals(listOf(true), f.focus.observing)
+        f.wake.now += 30 * 60_000L
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(1, f.resumes)
+        assertEquals(2, f.focus.requests)
+        assertTrue(f.wake.isHeld)
+        assertEquals(listOf(true, false), f.focus.observing)
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(1, f.resumes)
+    }
+
+    @Test fun reconnectNeverResumesWhenTheSettingIsOff() {
+        val f = Fixture()
+        f.start()
+        f.change(PlaybackFocusChange.OutputLost)
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, f.resumes)
+        assertTrue(f.focus.observing.isEmpty())
+    }
+
+    @Test fun reconnectAfterTheWindowStaysPaused() {
+        val f = Fixture(resumeOnReconnect = true)
+        f.start()
+        f.change(PlaybackFocusChange.OutputLost)
+        f.wake.now += 30 * 60_000L + 1
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, f.resumes)
+        assertEquals(1, f.focus.requests)
+        assertEquals(listOf(true, false), f.focus.observing)
+    }
+
+    @Test fun aUserActionAfterOutputLossCancelsTheReconnectResume() {
+        val actions = listOf<(Fixture) -> Unit>(
+            { it.controller.userPausedOrStopped() },
+            { it.start(); it.controller.userPausedOrStopped() },
+            { it.controller.onPlaybackState(PlaybackState.Stopped) },
+            { it.controller.resumeOnOutputReconnect = false },
+        )
+        for (action in actions) {
+            val f = Fixture(resumeOnReconnect = true)
+            f.start()
+            f.change(PlaybackFocusChange.OutputLost)
+            action(f)
+            f.change(PlaybackFocusChange.OutputConnected)
+            assertEquals(0, f.resumes)
+            assertEquals(false, f.focus.observing.last())
+        }
+    }
+
+    @Test fun outputLossWhileNotPlayingNeverResumesOnReconnect() {
+        val paused = Fixture(resumeOnReconnect = true)
+        paused.start()
+        paused.controller.onPlaybackState(PlaybackState.Paused)
+        paused.change(PlaybackFocusChange.OutputLost)
+        paused.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, paused.resumes)
+        val interrupted = Fixture(resumeOnReconnect = true)
+        interrupted.start()
+        interrupted.change(PlaybackFocusChange.TransientLoss)
+        interrupted.change(PlaybackFocusChange.OutputLost)
+        interrupted.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, interrupted.resumes)
+    }
+
+    @Test fun reconnectDoesNotResumeWhenFocusIsDenied() {
+        val f = Fixture(resumeOnReconnect = true)
+        f.start()
+        f.change(PlaybackFocusChange.OutputLost)
+        f.focus.granted = false
+        f.change(PlaybackFocusChange.OutputConnected)
+        f.focus.granted = true
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, f.resumes)
+    }
+
+    @Test fun aConnectedOutputWithoutAPriorLossDoesNothing() {
+        val f = Fixture(resumeOnReconnect = true)
+        f.start()
+        f.change(PlaybackFocusChange.OutputConnected)
+        f.controller.userPausedOrStopped()
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, f.resumes)
+        assertEquals(0, f.pauses)
+    }
+
     @Test fun deniedFocusAndAlreadyPausedPlaybackNeverAutoResume() {
         val f = Fixture()
         f.focus.granted = false
@@ -127,7 +246,7 @@ class PlaybackFocusControllerTest {
         }
     }
 
-    private class Fixture {
+    private class Fixture(resumeOnReconnect: Boolean = false) {
         val focus = Focus()
         val wake = Wake()
         var pauses = 0
@@ -135,6 +254,7 @@ class PlaybackFocusControllerTest {
         val factors = mutableListOf<Float>()
         val controller: PlaybackFocusController = PlaybackFocusController(focus, wake,
             pause = { paused() }, resume = { resumed() }, outputVolumeFactor = factors::add)
+            .also { it.resumeOnOutputReconnect = resumeOnReconnect }
         private fun paused() { pauses++; controller.onPlaybackState(PlaybackState.Paused) }
         private fun resumed() { resumes++; controller.onPlaybackState(PlaybackState.Playing) }
         fun start() { assertTrue(controller.requestPlayback()); controller.onPlaybackState(PlaybackState.Playing) }
@@ -143,9 +263,12 @@ class PlaybackFocusControllerTest {
     private class Focus : PlaybackFocusEffect {
         var granted = true
         var abandoned = 0
+        var requests = 0
+        val observing = mutableListOf<Boolean>()
         lateinit var listener: (PlaybackFocusChange) -> Unit
-        override fun request(onChange: (PlaybackFocusChange) -> Unit): Boolean { listener = onChange; return granted }
+        override fun request(onChange: (PlaybackFocusChange) -> Unit): Boolean { requests++; listener = onChange; return granted }
         override fun abandon() { abandoned++ }
+        override fun observeOutputConnections(active: Boolean) { observing += active }
     }
     private class Wake : PlaybackWakeLockEffect {
         override var isHeld = false
