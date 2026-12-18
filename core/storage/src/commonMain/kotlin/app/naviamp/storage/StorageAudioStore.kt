@@ -9,6 +9,7 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.AudioByteStoreService
+import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.cache.AudioCacheRepository
 import app.naviamp.domain.cache.CachedAudioEvictionCandidate
 import app.naviamp.domain.cache.DownloadRepository
@@ -192,29 +193,89 @@ class StorageAudioStore(
                     originalSizeBytes = originalSizeBytes,
                 )
             },
-        ) { stored ->
-            val now = nowEpochMillis()
-            queries.transaction {
-                queries.upsertCachedAudio(
-                    source_id = sourceId,
-                    remote_track_id = track.id.value,
-                    quality_key = qualityKey,
-                    file_path = stored.filePath,
-                    size_bytes = stored.sizeBytes,
-                    content_type = stored.contentType,
-                    created_at_epoch_millis = now,
-                    last_accessed_epoch_millis = now,
-                )
-                queries.setCachedAudioServedOriginalFile(
-                    served_original_file = if (stored.servedOriginalFile) 1L else 0L,
-                    source_id = sourceId,
-                    remote_track_id = track.id.value,
-                    quality_key = qualityKey,
-                )
+        ) { stored -> recordCachedAudio(sourceId, track.id, qualityKey, stored) }
+    }
+
+    override suspend fun cacheStreamedAudioTrack(
+        sourceId: String,
+        track: Track,
+        quality: StreamQuality,
+        expectedLengthBytes: Long?,
+        feed: suspend (AudioRangeFile) -> Long,
+    ): StorageCachedAudioFile? = withContext(workContext) {
+        if ((expectedLengthBytes != null && expectedLengthBytes <= 0L) ||
+            cachedAudioFile(sourceId, track.id, quality) != null) return@withContext null
+        val qualityKey = quality.cacheKey()
+        // This stream's file when another copy took the cache row first; see below.
+        var playingOnly: String? = null
+        try {
+            writeTrackedAudio(
+                storeKind = CacheStoreKind,
+                keepJournaled = { path -> path == playingOnly },
+                write = { recordPendingFile ->
+                    audioCacheByteStoreService.writeStreamedAudio(
+                        sourceId = sourceId,
+                        trackId = track.id,
+                        qualityKey = qualityKey,
+                        contentType = quality.downloadContentType(track.audioInfo?.contentType),
+                        errorMessage = "Could not cache audio track.",
+                        expectedLengthBytes = expectedLengthBytes,
+                        originalSizeBytes = track.audioInfo?.sizeBytes,
+                        recordPendingFile = recordPendingFile,
+                        feed = feed,
+                    )
+                },
+            ) { stored ->
+                // A download of the same track may have finished while this one streamed. That copy
+                // keeps the cache row, but playback goes on reading the bytes it started with: two
+                // live encodes can differ in headers, frames and length. This file stays journaled
+                // and unreferenced, so the next launch's reconciliation removes it.
+                val existing = queries.selectCachedAudio(sourceId, track.id.value, qualityKey).executeAsOneOrNull()
+                    ?.takeIf { cachedAudioFileExists(it.file_path) }
+                if (existing == null) {
+                    recordCachedAudio(sourceId, track.id, qualityKey, stored)
+                } else {
+                    playingOnly = stored.filePath
+                    StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
+                }
             }
-            trimAudioStore()
-            StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
+        } catch (_: UnsupportedOperationException) {
+            null
         }
+    }
+
+    override fun cachedAudioReader(file: StorageCachedAudioFile): app.naviamp.domain.cache.AudioRangeReader =
+        app.naviamp.domain.cache.AudioRangeReader { offset, count ->
+            withContext(workContext) { audioCacheByteStoreService.readAudio(file.filePath, offset, count) }
+        }
+
+    private fun recordCachedAudio(
+        sourceId: String,
+        trackId: TrackId,
+        qualityKey: String,
+        stored: StoredAudioBytes,
+    ): StorageCachedAudioFile {
+        val now = nowEpochMillis()
+        queries.transaction {
+            queries.upsertCachedAudio(
+                source_id = sourceId,
+                remote_track_id = trackId.value,
+                quality_key = qualityKey,
+                file_path = stored.filePath,
+                size_bytes = stored.sizeBytes,
+                content_type = stored.contentType,
+                created_at_epoch_millis = now,
+                last_accessed_epoch_millis = now,
+            )
+            queries.setCachedAudioServedOriginalFile(
+                served_original_file = if (stored.servedOriginalFile) 1L else 0L,
+                source_id = sourceId,
+                remote_track_id = trackId.value,
+                quality_key = qualityKey,
+            )
+        }
+        trimAudioStore()
+        return StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
     }
 
     override suspend fun downloadedAudioFile(
@@ -345,9 +406,11 @@ class StorageAudioStore(
     /**
      * Journals every path before the filesystem can create it, then deletes whichever of them the
      * database step did not reference. A crash leaves the journal for [reconcileInterruptedAudioWrites].
+     * Paths matching [keepJournaled] stay on disk and journaled until that next reconciliation.
      */
     private suspend fun <T> writeTrackedAudio(
         storeKind: String,
+        keepJournaled: (String) -> Boolean = { false },
         write: suspend (recordPendingFile: (String) -> Unit) -> StoredAudioBytes,
         recordRows: (StoredAudioBytes) -> T,
     ): T {
@@ -360,7 +423,7 @@ class StorageAudioStore(
             }
             return recordRows(stored)
         } finally {
-            pendingPaths.forEach { path ->
+            pendingPaths.filterNot(keepJournaled).forEach { path ->
                 queries.selectPendingAudioFile(path).executeAsOneOrNull()?.let(::settlePendingAudioFile)
             }
         }

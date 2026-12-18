@@ -564,6 +564,7 @@
     <string name="search_music_label">搜索音乐</string>
     <string name="search_no_matches">未找到匹配结果。</string>
     <string name="settings_category_downloads_title">下载</string>
+    <string name="settings_category_downloads_subtitle">随时随地听音乐</string>
     <string name="home_empty">连接后将显示主页内容。</string>
     <string name="home_music_title">主页</string>
     <string name="playlists_title">播放列表</string>
@@ -658,6 +659,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">请先将此设备连接到同一音乐源，再发送其队列。</string>
     <string name="connect_status_connect_before_sending_queue">请先连接到播放设备，再发送此队列。</string>
     <string name="settings_devices_title">设备</string>
+    <string name="settings_devices_subtitle">连接和控制你的设备</string>
     <string name="connect_this_device">此设备</string>
     <string name="connect_device_name">设备名称</string>
     <string name="connect_save_device_name">保存名称</string>
@@ -1549,10 +1551,13 @@
     <string name="settings_category_experience_title">体验</string>
     <string name="settings_category_experience_subtitle">外观和行为</string>
     <string name="settings_category_playback_title">播放</string>
+    <string name="settings_category_playback_subtitle">让你的耳朵享受音乐</string>
     <string name="settings_category_audio_cache_title">音频缓存</string>
+    <string name="settings_category_audio_cache_subtitle">预取和播放缓存</string>
     <string name="settings_category_debugging_title">调试</string>
     <string name="settings_category_debugging_subtitle">诊断和本地数据</string>
     <string name="settings_category_about_title">关于</string>
+    <string name="settings_category_about_subtitle">版本、库、更新日志</string>
     <string name="common_unknown">未知</string>
     <string name="common_back">返回</string>
     <string name="common_delete">删除</string>

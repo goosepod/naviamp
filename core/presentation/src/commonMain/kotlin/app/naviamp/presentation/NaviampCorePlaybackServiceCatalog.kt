@@ -54,6 +54,14 @@ fun naviampCorePlaybackServiceCatalog(
     verifyProviderNetworkCertificates: () -> Boolean = { true },
     audioAssets: PlaybackAudioAssetRepository,
     cacheAudio: suspend (String, MediaProvider, Track, StreamQuality) -> PlaybackLocalAudio?,
+    /** Saves a playing stream's bytes as the track's cached copy; see the engine adapter (#830). */
+    cacheStreamedAudio: suspend (
+        sourceId: String,
+        track: Track,
+        quality: StreamQuality,
+        expectedLengthBytes: Long?,
+        feed: suspend (app.naviamp.domain.cache.AudioRangeFile) -> Long,
+    ) -> app.naviamp.domain.cache.AudioRangeReader? = { _, _, _, _, _ -> null },
     waveformRepository: AudioWaveformStorageRepository,
     waveformAnalyzer: AudioWaveformAnalyzer,
     audioFiles: AudioFileByteSourceOpener,
@@ -73,6 +81,7 @@ fun naviampCorePlaybackServiceCatalog(
     )
     // The engine adapter is built after the waveform service; it fills this in below.
     var awaitStreamStarted: suspend (app.naviamp.domain.TrackId) -> Unit = {}
+    var awaitStreamedAudioCached: suspend (app.naviamp.domain.TrackId) -> Boolean = { false }
     val waveformService = AudioWaveformService(
         waveformRepository = waveformRepository,
         audioAssets = audioAssets,
@@ -83,6 +92,7 @@ fun naviampCorePlaybackServiceCatalog(
         prepareAnalysis = prepareWaveformAnalysis,
         workContext = waveformWorkContext,
         cacheAudioForWaveform = cacheAudio,
+        streamedAudioCached = { track -> awaitStreamedAudioCached(track.id) },
         remoteAudioAllowed = { track ->
             waveformRemoteAudioAllowed(networkMetering) { awaitStreamStarted(track.id) }
         },
@@ -106,6 +116,7 @@ fun naviampCorePlaybackServiceCatalog(
         cacheSettings = cacheSettings,
         audioAssets = audioAssets,
         cacheAudio = cacheAudio,
+        cacheStreamedAudio = cacheStreamedAudio,
         preparePrefetchedSidecars = { sourceId, provider, track, quality, _ ->
             val playback = settings.current()
             sidecarService.prepareAll(
@@ -124,6 +135,7 @@ fun naviampCorePlaybackServiceCatalog(
     )
     settings.activeProfile = effects
     awaitStreamStarted = effects::awaitStreamStarted
+    awaitStreamedAudioCached = effects::awaitStreamedAudioCached
     return NaviampCorePlaybackServices(
         samples = NaviampCoreEngineSamplePlayback(scope, engine, providerSource,
             verifyProviderNetworkCertificates, { settings.current().volumePercent }),

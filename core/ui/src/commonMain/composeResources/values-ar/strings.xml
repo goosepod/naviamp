@@ -564,6 +564,7 @@
     <string name="search_music_label">ابحث عن الموسيقى</string>
     <string name="search_no_matches">لم يتم العثور على نتائج.</string>
     <string name="settings_category_downloads_title">التنزيلات</string>
+    <string name="settings_category_downloads_subtitle">موسيقاك أينما ذهبت</string>
     <string name="home_empty">تظهر أقسام الصفحة الرئيسية بعد الاتصال.</string>
     <string name="home_music_title">الرئيسية</string>
     <string name="playlists_title">قوائم التشغيل</string>
@@ -673,6 +674,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">وصّل هذا الجهاز بمصدر الموسيقى نفسه قبل إرسال قائمة انتظاره.</string>
     <string name="connect_status_connect_before_sending_queue">اتصل بجهاز تشغيل قبل إرسال قائمة الانتظار هذه.</string>
     <string name="settings_devices_title">الأجهزة</string>
+    <string name="settings_devices_subtitle">وصّل أجهزتك وتحكّم فيها</string>
     <string name="connect_this_device">هذا الجهاز</string>
     <string name="connect_device_name">اسم الجهاز</string>
     <string name="connect_save_device_name">حفظ الاسم</string>
@@ -1629,10 +1631,13 @@
     <string name="settings_category_experience_title">التجربة</string>
     <string name="settings_category_experience_subtitle">المظهر والسلوك</string>
     <string name="settings_category_playback_title">التشغيل</string>
+    <string name="settings_category_playback_subtitle">أسعد أذنيك</string>
     <string name="settings_category_audio_cache_title">ذاكرة الصوت المؤقتة</string>
+    <string name="settings_category_audio_cache_subtitle">الجلب المسبق وذاكرة التشغيل المؤقتة</string>
     <string name="settings_category_debugging_title">تصحيح الأخطاء</string>
     <string name="settings_category_debugging_subtitle">التشخيصات والبيانات المحلية</string>
     <string name="settings_category_about_title">حول</string>
+    <string name="settings_category_about_subtitle">الإصدار والمكتبات وسجل التغييرات</string>
     <string name="common_unknown">غير معروف</string>
     <string name="common_back">رجوع</string>
     <string name="common_delete">حذف</string>

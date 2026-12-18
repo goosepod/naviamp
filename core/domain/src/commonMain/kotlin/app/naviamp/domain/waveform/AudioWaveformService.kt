@@ -65,6 +65,12 @@ class AudioWaveformService(
      * false to skip the waveform (#829).
      */
     private val remoteAudioAllowed: suspend (Track) -> Boolean = { true },
+    /**
+     * Whether the track's own playback stream was saved as its cached copy. It suspends while that
+     * stream is still arriving, so the waveform is drawn from the bytes playback downloads instead
+     * of a second transfer (#830). False when the stream is not being saved.
+     */
+    private val streamedAudioCached: suspend (Track) -> Boolean = { false },
 ) {
     private val inFlightMutex = Mutex()
     private val inFlightWaveforms = mutableMapOf<String, CompletableDeferred<AudioWaveformServiceResult>>()
@@ -158,13 +164,20 @@ class AudioWaveformService(
         audioCachingEnabled: Boolean,
         bucketCount: Int,
     ): AudioWaveformServiceResult {
-        val plan = resolvePlaybackAudioSource(
+        suspend fun resolve() = resolvePlaybackAudioSource(
             sourceId = sourceId,
             track = track,
             quality = quality,
             audioCachingEnabled = audioCachingEnabled,
             audioAssets = audioAssets,
         )
+        val uncached = resolve()
+        // The playing stream may be saving this track right now: wait for that copy and use it.
+        val plan = if (uncached.localAudio == null && sourceId != null && audioCachingEnabled && streamedAudioCached(track)) {
+            resolve()
+        } else {
+            uncached
+        }
         val cachedOrDownloadedAudio = plan.localAudio
         if (cachedOrDownloadedAudio == null && !remoteAudioAllowed(track)) {
             return AudioWaveformServiceResult(

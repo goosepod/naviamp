@@ -564,6 +564,7 @@
     <string name="search_music_label">Rechercher de la musique</string>
     <string name="search_no_matches">Aucun résultat.</string>
     <string name="settings_category_downloads_title">Téléchargements</string>
+    <string name="settings_category_downloads_subtitle">La musique en déplacement</string>
     <string name="home_empty">Les sections Accueil apparaîtront après la connexion.</string>
     <string name="home_music_title">Accueil</string>
     <string name="playlists_title">Listes de lecture</string>
@@ -663,6 +664,7 @@
     <string name="connect_status_connect_same_source_before_sending_queue">Connectez cet appareil à la même source musicale avant d’envoyer sa file d’attente.</string>
     <string name="connect_status_connect_before_sending_queue">Connectez-vous à un appareil de lecture avant d’envoyer cette file d’attente.</string>
     <string name="settings_devices_title">Appareils</string>
+    <string name="settings_devices_subtitle">Connectez et contrôlez vos appareils</string>
     <string name="connect_this_device">Cet appareil</string>
     <string name="connect_device_name">Nom de l’appareil</string>
     <string name="connect_save_device_name">Enregistrer le nom</string>
@@ -1567,10 +1569,13 @@
     <string name="settings_category_experience_title">Expérience</string>
     <string name="settings_category_experience_subtitle">Apparence et comportement</string>
     <string name="settings_category_playback_title">Lecture</string>
+    <string name="settings_category_playback_subtitle">Faites plaisir à vos oreilles</string>
     <string name="settings_category_audio_cache_title">Cache audio</string>
+    <string name="settings_category_audio_cache_subtitle">Préchargement et cache de lecture</string>
     <string name="settings_category_debugging_title">Débogage</string>
     <string name="settings_category_debugging_subtitle">Diagnostics et données locales</string>
     <string name="settings_category_about_title">À propos</string>
+    <string name="settings_category_about_subtitle">Version, bibliothèques, journal des modifications</string>
     <string name="common_unknown">Inconnu</string>
     <string name="common_back">Retour</string>
     <string name="common_delete">Supprimer</string>

@@ -1,5 +1,6 @@
 package app.naviamp.presentation
 
+import kotlinx.coroutines.flow.update
 import app.naviamp.domain.network.NetworkMetering
 import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.playback.PlaybackEngine
@@ -63,6 +64,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlinx.coroutines.async
@@ -653,6 +655,94 @@ class NaviampCorePlaybackEngineAdapterTest {
             isMobileData = { false },
             cacheSettings = { CacheSettings(audioCachingEnabled = false, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
         )
+
+    @Test
+    fun aLiveTranscodeIsSavedFromItsOwnStreamWhenCachingIsOn() = runTest {
+        for (caching in listOf(true, false)) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+                val audio = ByteArray(200_000) { (it % 211).toByte() }
+                val downloads = kotlinx.coroutines.flow.MutableStateFlow(0)
+                val provider = object : MediaProvider by fixture {
+                    override val supportsPlaybackByteTransport = true
+                    override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                        onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                        writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                        downloads.update { it + 1 }
+                        onResponse(app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none"))
+                        for (start in audio.indices step 50_000) writeChunk(audio.copyOfRange(start, start + 50_000), 50_000)
+                        return true
+                    }
+                }
+                val engine = RecordingPlaybackEngine()
+                var saved: ByteArray? = null
+                var savedQuality: StreamQuality? = null
+                var expectedLength: Long? = -1
+                val adapter = NaviampCorePlaybackEngineAdapter(
+                    scope = this,
+                    engine = engine,
+                    providerSource = NaviampCoreMediaProviderSource { provider },
+                    settings = { PlaybackSettings(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+                        mode = app.naviamp.domain.settings.StreamQualityMode.Transcode,
+                        codec = app.naviamp.domain.settings.StreamingCodec.Mp3, bitrateKbps = 320)) },
+                    isMobileData = { false },
+                    activeSourceId = { "source" },
+                    cacheSettings = { CacheSettings(audioCachingEnabled = caching, unmeteredAudioPrefetchDepth = 0, meteredAudioPrefetchDepth = 0) },
+                    cacheAudio = { _, _, _, _ -> error("The track must not be downloaded a second time") },
+                    cacheStreamedAudio = { _, _, quality, expected, feed ->
+                        savedQuality = quality
+                        expectedLength = expected
+                        var bytes = ByteArray(0)
+                        val length = feed(object : app.naviamp.domain.cache.AudioRangeFile {
+                            override suspend fun write(offset: Long, chunk: ByteArray, count: Int) {
+                                bytes = bytes.copyOf(maxOf(bytes.size, offset.toInt() + count))
+                                chunk.copyInto(bytes, offset.toInt(), 0, count)
+                            }
+                            override suspend fun read(offset: Long, count: Int) =
+                                bytes.copyOfRange(offset.toInt(), minOf(offset.toInt() + count, bytes.size))
+                        })
+                        saved = bytes.copyOf(length.toInt())
+                        app.naviamp.domain.cache.AudioRangeReader { offset, count ->
+                            bytes.copyOfRange(offset.toInt(), minOf(offset.toInt() + count, bytes.size))
+                        }
+                    },
+                )
+                val flac = fixture.track.copy(audioInfo = app.naviamp.domain.AudioInfo(codec = "FLAC", bitrateKbps = 900, contentType = "audio/flac"))
+                try {
+                    adapter.playQueueSelection(PlaybackQueue(listOf(flac), 0), 0)
+                    val url = kotlinx.coroutines.withTimeout(5_000) {
+                        while (engine.request == null) kotlinx.coroutines.delay(5)
+                        engine.request!!.url
+                    }
+                    if (caching) {
+                        assertTrue(url.startsWith("http://127.0.0.1:"), "A saved transcode is read through the relay")
+                        assertTrue(fixture.streamRequests.isEmpty())
+                        // The copy completes at network speed, without the player having read a byte,
+                        // and here before playback even reports Playing: its outcome must outlive that.
+                        kotlinx.coroutines.withTimeout(5_000) { while (saved == null) kotlinx.coroutines.delay(5) }
+                        kotlinx.coroutines.delay(50)
+                        engine.emitState(PlaybackState.Playing)
+                        assertTrue(kotlinx.coroutines.withTimeout(5_000) { adapter.awaitStreamedAudioCached(flac.id) })
+                        // A later look-up, such as the waveform's second try, sees the same outcome.
+                        assertTrue(adapter.awaitStreamedAudioCached(flac.id))
+                        // A new selection replaces it: a track that is no longer chosen has no outcome.
+                        adapter.stop()
+                        assertFalse(adapter.awaitStreamedAudioCached(flac.id))
+                        assertContentEquals(audio, saved)
+                        assertEquals(StreamQuality.Transcoded(AudioCodec.Mp3, 320), savedQuality)
+                        assertEquals(null, expectedLength)
+                        assertEquals(1, downloads.value)
+                    } else {
+                        // Nothing is saved, so the player keeps fetching the transcode itself.
+                        assertTrue(!url.startsWith("http://127.0.0.1:"))
+                        assertEquals(1, fixture.streamRequests.size)
+                        assertEquals(0, downloads.value)
+                        assertEquals(null, saved)
+                    }
+                } finally { adapter.stop() }
+            }
+        }
+    }
 
     @Test
     fun providerBytePlaybackAndSeekUseTheSharedRelayWithoutCachingAudio() = runTest {
