@@ -372,7 +372,7 @@ private fun PlaylistListRow(
                 Spacer(Modifier.width(naviampTouchTargetGap(28.dp)))
                 MiniPlayerIconButton(
                     colors,
-                    if (offline == null) playlist.meta != "1 track" else offline.availableCount > 1,
+                    if (offline == null) playlist.trackCount?.let { it > 1 } ?: true else offline.availableCount > 1,
                     NaviampTransportIcons.Shuffle,
                     stringResource(Res.string.playlists_shuffle),
                     onClick = {
