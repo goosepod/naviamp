@@ -352,7 +352,7 @@ private fun PlaylistListRow(
             ) {
                 val offline = playlist.offlineAvailability
                 Text(
-                    offline?.let { offlineAvailabilityLabel(it) } ?: playlist.subtitle,
+                    offline?.let { offlineAvailabilityLabel(it) } ?: playlist.displaySubtitle(),
                     color = colors.secondaryText,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -711,7 +711,7 @@ private fun PlaylistDetailContent(
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 val offline = detail.playlist.offlineAvailability
-                Text(offline?.let { offlineAvailabilityLabel(it) } ?: detail.playlist.subtitle, color = colors.secondaryText, fontSize = 12.sp)
+                Text(offline?.let { offlineAvailabilityLabel(it) } ?: detail.playlist.displaySubtitle(), color = colors.secondaryText, fontSize = 12.sp)
                 if (offline != null) Text(offlinePlaylistSavedCopyNote(), color = colors.secondaryText, fontSize = 11.sp)
                 if (offline == null && detail.playlist.playlistKindUnresolved) {
                     Text(stringResource(Res.string.playlists_kind_unresolved), color = colors.secondaryText, fontSize = 11.sp)
