@@ -52,7 +52,7 @@ class IosSiriMediaRequestTest {
 
     @Test fun siriMediaTypesBecomeSharedKinds() {
         assertEquals(NamedMediaRequest(NamedMediaKind.Artist, "CamelPhat"), first(INMediaItemTypeArtist, "CamelPhat"))
-        assertEquals(NamedMediaRequest(NamedMediaKind.ArtistRadio, "CamelPhat"), first(INMediaItemTypeMusicStation, "CamelPhat"))
+        assertEquals(NamedMediaRequest(NamedMediaKind.ArtistRadio, "CamelPhat", exactOnly = true), first(INMediaItemTypeMusicStation, "CamelPhat"))
         assertEquals(NamedMediaRequest(NamedMediaKind.Playlist, "Road Trip"), first(INMediaItemTypePlaylist, "Road Trip"))
         assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", artist = "Daft Punk"),
             first(INMediaItemTypeAlbum, "Discovery", artist = "Daft Punk"))
@@ -97,7 +97,7 @@ class IosSiriMediaRequestTest {
 
     /** The issue's spoken examples, as SiriKit delivers them in a real INPlayMediaIntent. */
     @Test fun siriIntentsReachTheSharedRequest() {
-        assertEquals(NamedMediaRequest(NamedMediaKind.ArtistRadio, "CamelPhat"), named(intent(search(INMediaItemTypeMusicStation, "CamelPhat"))))
+        assertEquals(NamedMediaRequest(NamedMediaKind.ArtistRadio, "CamelPhat", exactOnly = true), named(intent(search(INMediaItemTypeMusicStation, "CamelPhat"))))
         assertEquals(NamedMediaRequest(NamedMediaKind.Artist, "CamelPhat"), named(intent(search(INMediaItemTypeArtist, "CamelPhat"))))
         assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", artist = "Daft Punk"),
             named(intent(search(INMediaItemTypeAlbum, "Discovery", artist = "Daft Punk"))))
