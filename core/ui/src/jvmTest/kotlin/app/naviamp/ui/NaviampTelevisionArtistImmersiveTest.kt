@@ -1,9 +1,12 @@
 package app.naviamp.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -11,7 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -24,14 +29,21 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.naviamp.domain.settings.ArtistPageDisplaySettings
 import app.naviamp.domain.settings.ArtistPageStyle
 import app.naviamp.domain.settings.InterfaceSettings
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalFoundationApi::class)
+private object TelevisionPivotBringIntoViewSpec : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        offset - containerSize * 0.3f
+}
+
 /** The Immersive artist page on TV, laid out on a 960 x 540 dp screen like a 1080p TV. */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class)
 class NaviampTelevisionArtistImmersiveTest {
     @BeforeTest fun bindLoader() {
         resetNaviampCoverArtCache()
@@ -93,6 +105,30 @@ class NaviampTelevisionArtistImmersiveTest {
         assertTrue(backdrop.positionInRoot.x <= 0.5f, "backdrop starts ${backdrop.positionInRoot.x} px from the left")
         assertTrue(backdrop.size.width >= screenWidth, "backdrop is ${backdrop.size.width} of $screenWidth px wide")
         assertTrue(backdrop.positionInRoot.y <= 0.5f, "backdrop starts ${backdrop.positionInRoot.y} px from the top")
+
+        // The list clips 30 dp past its sides, so check the painted image, not just its bounds.
+        val pixels = onRoot().captureToImage().toPixelMap()
+        val page = NaviampColors.Dark.background
+        for (x in listOf(1, pixels.width - 2)) {
+            val pixel = pixels[x, 40]
+            val difference = abs(pixel.red - page.red) + abs(pixel.green - page.green) + abs(pixel.blue - page.blue)
+            assertTrue(difference > 0.05f, "the page shows through the backdrop at x = $x")
+        }
+    }
+
+    @Test fun heroFocusKeepsTheListAtItsTopWhileOtherFocusScrollsLikeThePage() {
+        // Android TV scrolls focus to about a third of the way down, which would hide the logo.
+        val scrolled = LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 120)
+        var heroFocused = true
+        val spec = TelevisionArtistHeroBringIntoViewSpec(TelevisionPivotBringIntoViewSpec, scrolled) { heroFocused }
+
+        assertEquals(-120f, spec.calculateScrollDistance(offset = 300f, size = 40f, containerSize = 500f))
+        heroFocused = false
+        assertEquals(150f, spec.calculateScrollDistance(offset = 300f, size = 40f, containerSize = 500f))
+        // Once the hero is off the top, the page decides again.
+        heroFocused = true
+        val past = TelevisionArtistHeroBringIntoViewSpec(TelevisionPivotBringIntoViewSpec, LazyListState(firstVisibleItemIndex = 2)) { heroFocused }
+        assertEquals(150f, past.calculateScrollDistance(offset = 300f, size = 40f, containerSize = 500f))
     }
 
     @Test fun standardKeepsTheTelevisionHeroWithoutABackdrop() = runDesktopComposeUiTest(960, 540) {
