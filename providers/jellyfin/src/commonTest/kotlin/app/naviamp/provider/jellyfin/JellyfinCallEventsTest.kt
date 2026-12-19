@@ -37,12 +37,13 @@ class JellyfinCallEventsTest {
 
     @Test
     fun failuresAreWarningsWithCodeAndNoMessage() {
-        val event = jellyfinCallEvent("https://h/Items/$item", "GET", status = 500, durationMs = 3, failure = IllegalStateException("Token=\"abc\""))
+        val event = jellyfinCallEvent("https://h/Items/$item", "GET", status = 500, durationMs = 3, failure = IllegalStateException("Token=\"s3cret-token\""))
         assertEquals(NaviampLogLevel.Warn, event.level)
         val line = renderNaviampLogLine(event, 0, NaviampLogRedactor())
         assertTrue(line.contains("status=500"), line)
         assertTrue(line.contains("code=ProviderCallFailed"), line)
-        assertFalse(line.contains("abc"), line)
+        // Not a short hex-like value: a native stack trace's addresses could contain one by chance.
+        assertFalse(line.contains("s3cret-token"), line)
     }
 
     @Test

@@ -563,6 +563,28 @@ class NaviampCoreNowPlayingMediaControllerTest {
     }
 
     @Test
+    fun aRadioOvertakenDuringItsSeedLookupLeavesTheQueueAlone() = runTest {
+        for (genre in listOf(false, true)) {
+            val fixture = mediaFixture(this)
+            val queueBefore = fixture.live.state.value.queue
+            val gate = CompletableDeferred<Unit>()
+            fixture.provider.albumGate = gate
+            var wanted = true
+            val started = async {
+                if (genre) fixture.transactions.startGenreRadio("House") { wanted }
+                else fixture.transactions.startArtistRadio(Artist(ArtistId("direct"), "Direct")) { wanted }
+            }
+            runCurrent()
+            // A newer request takes over while the seed is still being looked up.
+            wanted = false
+            gate.complete(Unit)
+            assertFalse(started.await())
+            assertEquals(queueBefore, fixture.live.state.value.queue)
+            assertTrue(fixture.artistActivity.artistRadioRecords.isEmpty())
+        }
+    }
+
+    @Test
     fun presenterRequestsHeroArtworkForTheCurrentTrack() = runTest {
         val fixture = mediaFixture(this)
         fixture.presenter.publish()
@@ -1344,7 +1366,10 @@ internal class NowPlayingTestProvider : MediaProvider {
     )
     override suspend fun validateConnection() = ConnectionValidation(null, null)
     override suspend fun recentlyAddedAlbums(limit: Int) = emptyList<Album>()
-    override suspend fun album(albumId: AlbumId) = AlbumDetails(
+    /** Holds every album lookup, as a slow server would, until completed. */
+    var albumGate: CompletableDeferred<Unit>? = null
+    override suspend fun albumsByGenre(genre: String, limit: Int) = listOf(album(AlbumId("genre-album")).album)
+    override suspend fun album(albumId: AlbumId) = albumGate.let { it?.await() }.let { AlbumDetails(
         Album(
             id = albumId,
             title = "Album",
@@ -1354,7 +1379,7 @@ internal class NowPlayingTestProvider : MediaProvider {
             releaseYear = 2026,
         ),
         listOf(nowPlayingTrack("album-track")),
-    )
+    ) }
     override suspend fun artist(artistId: ArtistId) = ArtistDetails(
         Artist(artistId, if (artistId.value == "david-guetta") "David Guetta" else "Artist"),
         listOf(album(AlbumId("artist-album")).album),

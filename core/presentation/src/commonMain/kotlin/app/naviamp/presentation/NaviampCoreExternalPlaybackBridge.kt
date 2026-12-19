@@ -1,6 +1,10 @@
 package app.naviamp.presentation
 
 import app.naviamp.domain.playback.PlaybackProgress
+import app.naviamp.domain.playback.NamedMediaKind
+import app.naviamp.domain.playback.VoicePlayRequest
+import app.naviamp.ui.NaviampVoiceFailure
+import app.naviamp.ui.naviampVoiceMessage
 import app.naviamp.ui.NaviampNowPlayingItemUi
 import app.naviamp.ui.NaviampAppShellUiState
 import app.naviamp.ui.NaviampExternalPlaybackAction
@@ -393,6 +397,9 @@ class NaviampExternalPlaybackLifecycleCoordinator(
             resumeIdentity == candidate.identity
 }
 
+/** A finished voice request; [errorMessage] is set only when the listener must be told why nothing played. */
+data class NaviampVoicePlayOutcome(val result: NaviampNamedMediaResult, val errorMessage: String?)
+
 /**
  * Host-neutral projection used by lock screens, media sessions, cars, and other external controls.
  * Native hosts publish this model and return commands; they never reconstruct playback policy.
@@ -418,6 +425,10 @@ class NaviampCoreExternalPlaybackBridge internal constructor(
     private val progress: StateFlow<PlaybackProgress>? = null,
     // Injected so shared tests run where Compose resources cannot load, such as Android host tests.
     private val browseLabels: suspend (queueSize: Int) -> NaviampExternalBrowseLabels = ::loadNaviampExternalBrowseLabels,
+    private val playVoice: suspend (VoicePlayRequest) -> NaviampNamedMediaResult = { request ->
+        NaviampNamedMediaResult(NaviampNamedMediaStatus.NoSource, request.structuredKind ?: NamedMediaKind.Any, request.query)
+    },
+    private val voiceMessage: suspend (NaviampVoiceFailure) -> String = ::naviampVoiceMessage,
 ) : NaviampExternalPlaybackControl {
     val snapshots: Flow<NaviampExternalPlaybackSnapshot> = (progress?.let { progressFlow ->
         state.combine(progressFlow) { currentState, currentProgress ->
@@ -613,6 +624,16 @@ class NaviampCoreExternalPlaybackBridge internal constructor(
         ?.let { playMediaId(it.mediaId) }
         ?: false
 
+    /**
+     * Plays a hands-free request and returns what a native session reports: no message when the
+     * request was honoured or overtaken, otherwise the sentence to speak or show, in the selected
+     * language. A native search callback and a native voice intent both end here.
+     */
+    suspend fun playVoiceRequest(request: VoicePlayRequest): NaviampVoicePlayOutcome {
+        val result = playVoice(request)
+        return NaviampVoicePlayOutcome(result, result.status.voiceFailure()?.let { voiceMessage(it) })
+    }
+
     fun playMediaId(mediaId: String): Boolean {
         when (mediaId) {
             NaviampExternalNowPlayingId -> {
@@ -799,7 +820,7 @@ private fun <T> List<T>.findByMediaId(
 ): T? = firstOrNull { item -> id(item) == mediaId.removePrefix(prefix) }
 
 fun NaviampCore.externalPlaybackBridge(): NaviampCoreExternalPlaybackBridge =
-    NaviampCoreExternalPlaybackBridge(state, ::dispatch, playbackProgress)
+    NaviampCoreExternalPlaybackBridge(state, ::dispatch, playbackProgress, playVoice = ::playVoiceRequest)
 
 /**
  * External playback for native integrations that accept only an artwork URI. Artwork is fetched

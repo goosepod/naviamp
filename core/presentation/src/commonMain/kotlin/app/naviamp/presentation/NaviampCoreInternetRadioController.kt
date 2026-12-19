@@ -127,6 +127,9 @@ class NaviampCoreInternetRadioController(
 
     suspend fun refreshAfterConnection() = refresh()
 
+    /** Starts a station another shared owner already resolved from this provider's catalog. */
+    internal suspend fun startStation(station: InternetRadioStation): Boolean = play(station)
+
     /** Resolves and starts a provider station requested by a trusted Connect controller. */
     internal suspend fun startConnectStation(stationId: String): Boolean {
         val provider = providerSource.current() ?: return false

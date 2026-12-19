@@ -933,6 +933,17 @@ class NaviampCoreConnectController(
         }
     }
 
+    /**
+     * Where a media start issued now would play, by the same conditions as [routeProductCommand]
+     * and without its side effects, for callers that must report the outcome truthfully.
+     */
+    internal fun mediaStartRoute(): NaviampCoreConnectMediaStartRoute = when {
+        !canControl || playbackDestination.selectedTrustedDeviceId() == null -> NaviampCoreConnectMediaStartRoute.Local
+        controllerSession == null || !playbackDestination.isConnectedRemote() || sourceIdentity() == null ->
+            NaviampCoreConnectMediaStartRoute.RemoteUnavailable
+        else -> NaviampCoreConnectMediaStartRoute.Remote
+    }
+
     /** Redirects shared catalog playback intents to the connected TV while browsing locally. */
     internal fun routeProductCommand(command: NaviampCoreCommand): Boolean {        if (!canControl || playbackDestination.selectedTrustedDeviceId() == null) return false
         if (controllerSession == null || !playbackDestination.isConnectedRemote()) {
@@ -3829,6 +3840,9 @@ private fun app.naviamp.app.NaviampConnectRequestTerminalResult.remoteCommandFai
         NaviampConnectStatusText.PlaybackDeviceDisconnectedBeforeConfirming
     is app.naviamp.app.NaviampConnectRequestTerminalResult.WriteFailed -> NaviampConnectStatusText.Reconnecting
 }
+
+/** Where a media start would play for the selected playback destination. */
+internal enum class NaviampCoreConnectMediaStartRoute { Local, Remote, RemoteUnavailable }
 
 internal enum class NaviampCoreConnectPlaybackRoute {
     Local,
