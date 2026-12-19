@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -49,6 +50,8 @@ class NaviampCoreNamedMediaControllerTest {
         val failures = mutableListOf<NaviampVoiceFailure>()
         var resumed = 0
         var current = true
+        /** A source the listener has since left; anything found in it is no longer current. */
+        var replaced: MediaProvider? = null
         var awaitSource: CompletableDeferred<MediaProvider?>? = null
         var playGate: CompletableDeferred<Unit>? = null
         val wanted = mutableListOf<() -> Boolean>()
@@ -59,7 +62,7 @@ class NaviampCoreNamedMediaControllerTest {
         val resumedShuffled = mutableListOf<Boolean>()
         val controller = NaviampCoreNamedMediaController(
             awaitProvider = { provider ?: awaitSource?.await() },
-            isCurrent = { current },
+            isCurrent = { current && it !== replaced },
             playback = NaviampNamedMediaPlayback { selection, options, stillWanted ->
                 played += selection
                 playedOptions += options
@@ -551,6 +554,39 @@ class NaviampCoreNamedMediaControllerTest {
         harness.current = false
         assertNull(harness.controller.playResolved(NaviampVoiceItemReference(found.id, found.title)))
         assertTrue(harness.played.isEmpty())
+    }
+
+    @Test fun shuffleIsTurnedOnOnceResumedMusicHasLoaded() = runTest {
+        val loaded = MutableStateFlow(false)
+        var shuffled = 0
+        shuffleOnceLoaded(loaded, { loaded.value }) { shuffled++ }
+        runCurrent()
+        assertEquals(0, shuffled)
+        loaded.value = true
+        runCurrent()
+        assertEquals(1, shuffled)
+        // Music already loaded is shuffled at once.
+        shuffleOnceLoaded(loaded, { loaded.value }) { shuffled++ }
+        assertEquals(2, shuffled)
+        // Music that never loads is left alone.
+        val never = MutableStateFlow(false)
+        shuffleOnceLoaded(never, { never.value }) { shuffled++ }
+        advanceTimeBy(NamedMediaStartTimeoutMillis + 1)
+        never.value = true
+        runCurrent()
+        assertEquals(2, shuffled)
+    }
+
+    @Test fun aConfirmedItemFromALeftSourcePlaysTheRequestFromTheNewOne() = runTest {
+        val old = VoiceCatalog()
+        val harness = Harness(old)
+        val request = VoicePlayRequest("Dark Matter")
+        val found = assertIs<NaviampVoiceResolution.Found>(harness.controller.resolve(request)).item
+        harness.provider = VoiceCatalog()
+        harness.replaced = old
+        val played = harness.controller.play(request, NaviampVoiceItemReference(found.id, found.title))
+        assertEquals(NaviampNamedMediaStatus.Started, played.status)
+        assertIs<NaviampNamedMediaSelection.AlbumCatalog>(harness.played.single())
     }
 
     @Test fun anAmbiguousRequestOffersItsChoices() = runTest {

@@ -68,8 +68,8 @@ fun <T> CoroutineScope.answerVoiceRequest(
  * Plays an assistant's requests within its time limit. A request still searching or starting at
  * [HandleDeadline] answers [NaviampVoiceAnswer.StillWorking]; the assistant then hands the request
  * back, through [finish] or [play] again, and collects the outcome instead of starting it twice.
- * Requests are told apart by the assistant's own key, so two that overlap never report each other's
- * outcome. A handed-over request is kept for [HandOverWindow], long enough for the assistant to come
+ * Requests are told apart by the assistant's own key; [finish] says how an unfamiliar key is
+ * answered. A finished hand-over is kept for [HandOverWindow], long enough for the assistant to come
  * back for it and no longer. A request without a key of its own is kept under one of Core's, where
  * only [finish] finds it.
  */
@@ -120,19 +120,40 @@ class NaviampVoiceAnswers(
     }
 
     /**
-     * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking]. When the key
-     * is unknown, the request handed over last within [HandOverWindow], running or finished, is
-     * collected: a request is never started twice. When none was, as when the app was launched just
-     * to handle the request, [request] runs now. An outcome still unknown at [FinishDeadline] answers
-     * null, so the assistant is never left waiting.
+     * The outcome of the request [key] that answered [NaviampVoiceAnswer.StillWorking], running or
+     * finished. A request is never started twice, and never taken from another:
+     * - an unknown key with exactly one request waiting collects that one, as the assistant may
+     *   change its key on the way;
+     * - an unknown key with several waiting reports the latest but leaves it for its own key;
+     * - with none waiting, as when the app was launched just to handle the request, [request] runs
+     *   now and is kept under [key], so a second delivery collects it.
+     *
+     * A request of this call's own still unfinished at [FinishDeadline] stops and answers
+     * [NaviampNamedMediaStatus.Failed], so the assistant is never left waiting nor told one thing
+     * while the app does another.
      */
     fun finish(key: String?, request: suspend () -> NaviampNamedMediaStatus?, answer: (NaviampNamedMediaStatus?) -> Unit) {
         forgetExpired()
-        val waitingKey = key?.takeIf { it in pending } ?: pending.keys.lastOrNull()
-        val waiting = waitingKey?.let(pending::remove)?.work
-        val work = waiting ?: scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}
+        val own = key?.let(pending::get)
+        val (work, owned) = when {
+            own != null -> { pending.remove(key); own.work to true }
+            pending.size == 1 -> pending.remove(pending.keys.single())!!.work to true
+            pending.isNotEmpty() -> pending.values.last().work to false
+            else -> scope.answerVoiceRequest(request, NaviampNamedMediaStatus.Failed) {}.also { started ->
+                if (key != null) {
+                    pending[key] = HandedOver(started, timeSource.markNow())
+                    trim()
+                }
+            } to true
+        }
         scope.answerVoiceRequest({ work.await() }, NaviampNamedMediaStatus.Failed, FinishDeadline) { result ->
-            answer((result as? NaviampVoiceAnswer.Finished)?.value)
+            when (result) {
+                is NaviampVoiceAnswer.Finished -> answer(result.value)
+                NaviampVoiceAnswer.StillWorking -> {
+                    if (owned) work.cancel()
+                    answer(NaviampNamedMediaStatus.Failed)
+                }
+            }
         }
     }
 
@@ -155,8 +176,9 @@ class NaviampVoiceAnswers(
         }
     }
 
+    /** Finished requests nobody came back for go after [HandOverWindow]; a running one stays until it ends. */
     private fun forgetExpired() {
-        pending.entries.removeAll { it.value.since.elapsedNow() > HandOverWindow }
+        pending.entries.removeAll { it.value.work.isCompleted && it.value.since.elapsedNow() > HandOverWindow }
     }
 
     companion object {
@@ -166,8 +188,12 @@ class NaviampVoiceAnswers(
         val HandleDeadline: Duration = 5.seconds
         /** Time a handed-over request waits for the assistant to come back for its outcome. */
         val HandOverWindow: Duration = 60.seconds
-        /** Time the assistant waits for a handed-over request's outcome before it is told it failed. */
-        val FinishDeadline: Duration = 45.seconds
+        /**
+         * Time the assistant waits for a handed-over request's outcome before it is told it failed.
+         * Longer than Core's own limits for a source to connect and a selection to start, so only a
+         * request that hangs reaches it.
+         */
+        val FinishDeadline: Duration = 60.seconds
         private const val PendingLimit = 4
         private const val UnkeyedPrefix = "naviamp-voice-unkeyed:"
     }

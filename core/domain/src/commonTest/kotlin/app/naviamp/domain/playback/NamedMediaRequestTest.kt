@@ -2,6 +2,7 @@ package app.naviamp.domain.playback
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -393,5 +394,20 @@ class NamedMediaRequestTest {
         assertEquals(NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = "Justice"),
             NamedMediaHints.heardAs(NamedMediaKind.Track, "Home", "Justice", null, null))
         assertEquals(NamedMediaHints(null, title = "Jazz", genre = "Bebop"), NamedMediaHints.heardAs(null, "Jazz", null, null, "Bebop"))
+    }
+
+    @Test fun aGenericWordSiriFiledUnderAKindIsAnExactTitleOrResumes() {
+        val songs = interpretVoicePlayRequest(VoicePlayRequest(
+            "Songs", NamedMediaHints.heardAs(NamedMediaKind.Track, "Songs", null, null, null), nameOnly = true))
+        val named = assertIs<VoicePlayIntent.Named>(songs)
+        assertEquals(
+            listOf(Triple(NamedMediaKind.Track, "Songs", true), Triple(NamedMediaKind.Any, "Songs", true)),
+            named.attempts.map { it.shape() },
+        )
+        assertTrue(named.resumeIfMissing)
+        // With an artist, the request never falls back to unrelated music.
+        val byArtist = interpretVoicePlayRequest(VoicePlayRequest(
+            "Music", NamedMediaHints.heardAs(NamedMediaKind.Track, "Music", "Madonna", null, null), nameOnly = true))
+        assertFalse(assertIs<VoicePlayIntent.Named>(byArtist).resumeIfMissing)
     }
 }

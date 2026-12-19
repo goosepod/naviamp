@@ -38,9 +38,12 @@ import app.naviamp.ui.SharedTrackRowAction
 import app.naviamp.ui.SharedTrackRowActionRequest
 import app.naviamp.ui.SharedTrackRowUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlin.random.Random
@@ -243,6 +246,14 @@ class NaviampCoreNamedMediaController(
         }
         return failed(resolution.status)
     }
+
+    /**
+     * Plays what an assistant confirmed earlier with [resolve]. An unknown, expired or renamed
+     * [confirmed] item, or one found in a source since replaced, plays [request] as said, so the
+     * listener is never left with nothing.
+     */
+    suspend fun play(request: VoicePlayRequest, confirmed: NaviampVoiceItemReference?): NaviampNamedMediaResult =
+        confirmed?.let { playResolved(it, request) } ?: play(request)
 
     /**
      * Plays an item a recent [resolve] returned for [request], with the options [request] gives for
@@ -579,7 +590,8 @@ private fun NaviampNamedMediaSelection.tracks(): List<Track>? = when (this) {
  * say. It exists to route a voice request to the selected remote playback destination exactly as a
  * tap would; a remote target resolves the media from its type and provider ID. Genre radio has no
  * remote form and, like its in-app action, is always built on this device. A remote device offers
- * "play next" only for a single song, so a whole collection asked for next joins the end of its queue.
+ * "play next" only for a single song, so a whole collection asked for next joins the end of its queue,
+ * in its own order: a remote queue add takes no shuffle.
  */
 internal fun NaviampNamedMediaSelection.destinationCommand(
     options: VoicePlayOptions = VoicePlayOptions(),
@@ -673,6 +685,22 @@ internal suspend fun StateFlow<NaviampCoreState>.awaitNamedMediaStart(
 }
 
 internal const val NamedMediaStartTimeoutMillis = 30_000L
+
+/**
+ * Turns shuffle on for music a resume asked for, once it can be shuffled. A recent item started from
+ * an empty player may load after the call that started it returns, and shuffle set before then would
+ * be lost; music that does not load within [NamedMediaStartTimeoutMillis] is left as it is.
+ */
+internal fun CoroutineScope.shuffleOnceLoaded(changes: Flow<*>, canShuffle: () -> Boolean, shuffleOn: () -> Unit) {
+    if (canShuffle()) {
+        shuffleOn()
+        return
+    }
+    launch {
+        withTimeoutOrNull(NamedMediaStartTimeoutMillis) { changes.first { canShuffle() } } ?: return@launch
+        shuffleOn()
+    }
+}
 
 /**
  * The source a voice request should search once start-up has settled. A request can arrive with the

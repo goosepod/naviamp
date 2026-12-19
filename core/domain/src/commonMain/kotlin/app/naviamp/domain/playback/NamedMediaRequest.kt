@@ -163,6 +163,14 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
         // Radio for X is tried as artist radio, genre radio and a saved station, as when it is spoken.
         if (hintedKind == NamedMediaKind.ArtistRadio) return VoicePlayIntent.Named(radioAttempts(hintedName, spoken))
         val hinted = NamedMediaRequest(hintedKind, hintedName, spoken, hints.artistFor(hintedKind))
+        // "Songs" filed as a song may be a title, or a request for any music: only an exact title plays,
+        // and otherwise what was playing resumes. With an artist, the usual search by that artist follows.
+        if (hints.artistFor(hintedKind) == null && hintedName.lowercase() in GenericMusicWords) {
+            return VoicePlayIntent.Named(
+                listOf(hinted.copy(exactOnly = true), NamedMediaRequest(NamedMediaKind.Any, hintedName, spoken, exactOnly = true)),
+                resumeIfMissing = true,
+            )
+        }
         // Assistants guess the kind from their own catalog, not this library: the name of any kind follows.
         return VoicePlayIntent.Named(
             withArtistSplit(hinted) + NamedMediaRequest(NamedMediaKind.Any, hintedName, spoken, hints.artistFor(hintedKind)),

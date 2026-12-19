@@ -188,13 +188,9 @@ class NaviampCore private constructor(
      */
     suspend fun playVoiceRequest(request: VoicePlayRequest): NaviampNamedMediaResult = namedMedia.play(request)
 
-    /**
-     * Plays what an assistant confirmed earlier with [resolveVoiceRequest]. An unknown, expired or
-     * renamed [confirmed] item, or one found in a source since replaced, plays [request] as said, so
-     * the listener is never left with nothing.
-     */
+    /** Plays what an assistant confirmed earlier with [resolveVoiceRequest], or [request] as said. */
     suspend fun playVoiceRequest(request: VoicePlayRequest, confirmed: NaviampVoiceItemReference?): NaviampNamedMediaResult =
-        confirmed?.let { namedMedia.playResolved(it, request) } ?: namedMedia.play(request)
+        namedMedia.play(request, confirmed)
 
     /**
      * Finds what a voice request names without playing it, for an assistant's confirm-and-choose step.
@@ -1145,8 +1141,12 @@ class NaviampCore private constructor(
                         // Nothing is loaded: start the first recent or saved item, as a bare "play" did before.
                         else -> externalBridge.playSearch("")
                     }
-                    // "Shuffle my music" turns shuffle on for what continues.
-                    if (resumed && shuffle) externalBridge.setShuffleActive(true)
+                    // "Shuffle my music" turns shuffle on for what continues, once it has loaded.
+                    if (resumed && shuffle) {
+                        scope.shuffleOnceLoaded(stateStore.state, { externalBridge.snapshot().canShuffle }) {
+                            externalBridge.setShuffleActive(true)
+                        }
+                    }
                     resumed
                 },
                 hasQueue = { externalBridge.snapshot().current != null },
