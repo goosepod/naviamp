@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.naviamp.domain.settings.AlbumSortOrder
+import app.naviamp.domain.settings.ArtistPageDisplaySettings
+import app.naviamp.domain.settings.ArtistPageStyle
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.first
@@ -142,6 +144,7 @@ internal fun TelevisionArtistDetail(
     groupAlbumsByReleaseType: Boolean = true,
     onAlbumOpening: () -> Unit = {},
     topNavigationFocusRequester: FocusRequester,
+    artistPage: ArtistPageDisplaySettings = ArtistPageDisplaySettings(),
 ) {
     val detail = screen.detail
     if (detail == null) {
@@ -164,28 +167,16 @@ internal fun TelevisionArtistDetail(
         groupByReleaseType = groupAlbumsByReleaseType,
         sortOrder = albumSortOrder,
     )
+    val immersive = artistPage.style == ArtistPageStyle.Immersive
     LazyColumn(
         state = listState,
         verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
-        modifier = Modifier.fillMaxSize(),
+        // The immersive backdrop starts at the top of the content area, under the page padding.
+        modifier = Modifier.fillMaxSize().then(if (immersive) Modifier.bleedTop(TelevisionContentVerticalPadding) else Modifier),
     ) {
         item(key = televisionArtistHeroKey(detail.artist.id)) {
-            TelevisionDetailHero(
-                title = detail.artist.title,
-                subtitle = detail.artist.displaySubtitle(),
-                metadata = televisionReleaseCountLabel(detail.albums.size),
-                coverArtUrl = detail.artist.coverArtUrl,
-                fallbackCoverArtUrl = detail.artist.fallbackCoverArtUrl,
-                mediaKind = SharedMediaItemKind.Artist,
-                colors = colors,
-                topNavigationFocusRequester = topNavigationFocusRequester,
-                initialActionDownFocusRequester = if (popularTracksAvailable) {
-                    firstPopularTrackFocusRequester
-                } else {
-                    firstAlbumFocusRequester
-                },
-                actions = listOfNotNull(
+            val heroActions = listOfNotNull(
                     TelevisionHeroAction(stringResource(Res.string.transport_play), NaviampTransportIcons.Play, detail.albums.isNotEmpty()) {
                         actions.onArtistAction(
                             NaviampArtistDetailActionRequest(
@@ -207,8 +198,31 @@ internal fun TelevisionArtistDetail(
                     detail.aurralSourceId?.let { source -> TelevisionHeroAction(stringResource(Res.string.discovery_find_in_aurral), NaviampIcons.Search, true) {
                         actions.onFindInAurral(source, detail.artist.id)
                     } },
-                ),
-            )
+                )
+            val actionDownFocusRequester = if (popularTracksAvailable) firstPopularTrackFocusRequester else firstAlbumFocusRequester
+            if (immersive) {
+                TelevisionArtistImmersiveHero(
+                    detail = detail,
+                    showLogo = artistPage.showArtistLogos,
+                    colors = colors,
+                    actions = heroActions,
+                    topNavigationFocusRequester = topNavigationFocusRequester,
+                    initialActionDownFocusRequester = actionDownFocusRequester,
+                )
+            } else {
+                TelevisionDetailHero(
+                    title = detail.artist.title,
+                    subtitle = detail.artist.displaySubtitle(),
+                    metadata = televisionReleaseCountLabel(detail.albums.size),
+                    coverArtUrl = detail.artist.coverArtUrl,
+                    fallbackCoverArtUrl = detail.artist.fallbackCoverArtUrl,
+                    mediaKind = SharedMediaItemKind.Artist,
+                    colors = colors,
+                    topNavigationFocusRequester = topNavigationFocusRequester,
+                    initialActionDownFocusRequester = actionDownFocusRequester,
+                    actions = heroActions,
+                )
+            }
         }
         if (popularTracksAvailable) {
             item(key = TelevisionArtistPopularHeadingKey) {
@@ -336,6 +350,9 @@ internal fun TelevisionArtistDetail(
 }
 
 private fun televisionArtistHeroKey(artistId: String) = "artist-hero:$artistId"
+
+/** Keeps the immersive hero short enough that its actions stay on a 16:9 TV screen. */
+private val TelevisionArtistHeroMaxHeight = 260.dp
 private const val TelevisionArtistPopularHeadingKey = "popular-tracks-heading"
 private fun televisionArtistPopularTrackKey(trackId: String) = "popular:$trackId"
 private fun televisionArtistAlbumsHeadingKey(section: AlbumReleaseSection) = "artist-albums-heading:$section"
@@ -486,7 +503,6 @@ private fun TelevisionDetailHero(
     initialActionDownFocusRequester: FocusRequester? = null,
     topNavigationFocusRequester: FocusRequester? = null,
 ) {
-    val initialActionFocusRequester = remember(title) { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(22.dp),
@@ -525,40 +541,84 @@ private fun TelevisionDetailHero(
                 if (metadata.isNotBlank()) {
                     Text(metadata, color = colors.mutedText, fontSize = 16.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    actions.forEachIndexed { index, action ->
-                        TelevisionDetailActionButton(
-                            action,
-                            colors,
-                            modifier = if (index == 0) {
-                                Modifier
-                                    .focusRequester(initialActionFocusRequester)
-                                    .onPreviewKeyEvent { event ->
-                                        if (
-                                            event.type == KeyEventType.KeyDown &&
-                                            event.key == Key.DirectionUp &&
-                                            topNavigationFocusRequester != null
-                                        ) {
-                                            topNavigationFocusRequester.requestFocus()
-                                            true
-                                        } else if (
-                                            event.type == KeyEventType.KeyDown &&
-                                            event.key == Key.DirectionDown &&
-                                            initialActionDownFocusRequester != null
-                                        ) {
-                                            initialActionDownFocusRequester.requestFocus()
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                            } else {
-                                Modifier
-                            },
-                        )
-                    }
-                }
+                TelevisionHeroActionRow(title, actions, colors, topNavigationFocusRequester, initialActionDownFocusRequester)
             }
+        }
+    }
+}
+
+/**
+ * The Immersive artist page on TV: the shared full-bleed backdrop and logo or name, with the
+ * release count and the TV action buttons under it. The remote's Back key replaces the on-screen one.
+ */
+@Composable
+private fun TelevisionArtistImmersiveHero(
+    detail: SharedArtistDetailUi,
+    showLogo: Boolean,
+    colors: NaviampColors,
+    actions: List<TelevisionHeroAction>,
+    topNavigationFocusRequester: FocusRequester,
+    initialActionDownFocusRequester: FocusRequester,
+) {
+    NaviampArtistImmersiveHeader(
+        colors = colors,
+        title = detail.artist.title,
+        artwork = detail.artwork,
+        onBack = {},
+        onOpenImage = {},
+        modifier = Modifier.bleedHorizontally(TelevisionContentHorizontalPadding),
+        showLogo = showLogo,
+        heroMaxHeight = TelevisionArtistHeroMaxHeight,
+        nameInset = TelevisionContentHorizontalPadding,
+        contentInset = TelevisionContentHorizontalPadding,
+        showBackButton = false,
+    ) {
+        Text(televisionReleaseCountLabel(detail.albums.size), color = colors.secondaryText, fontSize = 16.sp)
+        Spacer(Modifier.height(6.dp))
+        TelevisionHeroActionRow(detail.artist.title, actions, colors, topNavigationFocusRequester, initialActionDownFocusRequester)
+    }
+}
+
+@Composable
+private fun TelevisionHeroActionRow(
+    title: String,
+    actions: List<TelevisionHeroAction>,
+    colors: NaviampColors,
+    topNavigationFocusRequester: FocusRequester?,
+    initialActionDownFocusRequester: FocusRequester?,
+) {
+    val initialActionFocusRequester = remember(title) { FocusRequester() }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        actions.forEachIndexed { index, action ->
+            TelevisionDetailActionButton(
+                action,
+                colors,
+                modifier = if (index == 0) {
+                    Modifier
+                        .focusRequester(initialActionFocusRequester)
+                        .onPreviewKeyEvent { event ->
+                            if (
+                                event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionUp &&
+                                topNavigationFocusRequester != null
+                            ) {
+                                topNavigationFocusRequester.requestFocus()
+                                true
+                            } else if (
+                                event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionDown &&
+                                initialActionDownFocusRequester != null
+                            ) {
+                                initialActionDownFocusRequester.requestFocus()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            )
         }
     }
     LaunchedEffect(title) {
