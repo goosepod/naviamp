@@ -337,6 +337,9 @@ fun createNaviampCoreActions(
             onMediaItemAction = { send(NaviampCoreCommand.Media.ItemAction(it)) },
         ),
         nowPlayingActions = NaviampNowPlayingActions(
+            onVisualizerFrameDemand = { owner, enabled ->
+                send(NaviampCoreCommand.NowPlaying.VisualizerFrameDemand(owner, enabled))
+            },
             onFindInAurral = { source, station, metadata -> send(NaviampCoreCommand.Home.FindInAurral(source, radioId = station, radioMetadata = metadata)) },
             onPlaybackAction = { send(NaviampCoreCommand.NowPlaying.Playback(it)) },
             onDisplayAction = { send(NaviampCoreCommand.NowPlaying.Display(it)) },
