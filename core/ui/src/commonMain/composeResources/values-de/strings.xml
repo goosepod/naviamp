@@ -300,7 +300,7 @@
     <string name="settings_stereo_downmix_title">Stereo-Downmix</string>
     <string name="settings_stereo_downmix_subtitle">Mehrkanal-Audio ohne Übersteuerung in Stereo umwandeln</string>
     <string name="settings_sample_rate_matching_strict_crossfade_title">Crossfade deaktivieren?</string>
-    <string name="settings_sample_rate_matching_strict_crossfade_message">Bei strikter Abtastratenanpassung muss das Audioausgabegerät bei einem Wechsel der Abtastrate neu gestartet werden. Daher wird Crossfade deaktiviert.</string>
+    <string name="settings_sample_rate_matching_strict_crossfade_message">Bei strikter Abtastratenanpassung muss das Audioausgabegerät neu gestartet werden, wenn sich die Abtastrate zwischen Titeln ändert. Daher wird Crossfade deaktiviert.</string>
     <string name="settings_sample_rate_matching_strict_crossfade_confirm">Crossfade deaktivieren</string>
     <string name="settings_crossfade_strict_rate_matching_title">Abtastratenanpassung ändern?</string>
     <string name="settings_crossfade_strict_rate_matching_message">Crossfade kann nicht mit der strikten Abtastratenanpassung verwendet werden. Wähle für die Abtastratenanpassung „Deaktiviert“ oder „Intelligent“. Wähle Abbruch um die Einstellungen unverändert zu lassen.</string>
@@ -2175,6 +2175,6 @@
     <string name="voice_unsupported">Künstlerradio ist für diese Quelle nicht verfügbar.</string>
     <string name="voice_playback_failed">Wiedergabe konnte nicht gestartet werden. Versuche es erneut.</string>
     <string name="voice_siri_usage_description">Verwende Siri, um Musik aus deiner verbundenen Mediathek abzuspielen.</string>
-    <string name="voice_empty">Darin gibt es keine Titel zum Abspielen.</string>
-    <string name="voice_not_music">Naviamp spielt nur Musik ab. Frag nach einem Titel, Album, Künstler, einer Playlist oder einem Sender.</string>
+    <string name="voice_empty">Darin gibt es keine Songs zum Abspielen.</string>
+    <string name="voice_not_music">Naviamp spielt nur Musik ab. Frag nach einem Song, Album, Künstler, einer Playlist oder einem Sender.</string>
 </resources>
