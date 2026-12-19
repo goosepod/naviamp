@@ -5,11 +5,39 @@ import app.naviamp.storage.StorageRecoveryFailure
 import app.naviamp.ui.NaviampRecoveryFailureUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class NaviampRecoverableHostControllerTest {
+    @Test fun outsideRequestsGetTheRunningApplicationOrNullWhenStartupFailed() = runTest {
+        var opened = 0
+        val controller = NaviampRecoverableHostController(
+            open = { _, _ -> if (++opened == 1) error("Database unavailable") else opened },
+            disposeApplication = {}, closeNative = {}, erase = null, context = StandardTestDispatcher(testScheduler),
+        )
+        controller.start()
+        assertNull(controller.awaitApplication())
+        controller.retry()
+        assertEquals(2, controller.awaitApplication())
+        controller.close()
+    }
+
+    @Test fun anOutsideRequestWaitingForStartupEndsWhenTheHostCloses() = runTest {
+        val controller = NaviampRecoverableHostController<Int>(
+            open = { _, _ -> error("never opened") },
+            disposeApplication = {}, closeNative = {}, erase = null, context = StandardTestDispatcher(testScheduler),
+        )
+        // Not started: the state still says "starting", so only closing can end the wait.
+        val waiting = async { controller.awaitApplication() }
+        testScheduler.runCurrent()
+        assertFalse(waiting.isCompleted)
+        controller.close()
+        assertNull(waiting.await())
+        assertNull(controller.awaitApplication())
+    }
+
     @Test fun failedCriticalAttachmentRequiresReloadAndLateFailureCannotCloseTheReplacement() = runTest {
         val callbacks = mutableListOf<(Throwable) -> Unit>()
         val closed = mutableListOf<Int>()

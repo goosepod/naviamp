@@ -48,6 +48,32 @@
             </array>
         </dict>
     </dict>
+    <key>INAlternativeAppNames</key>
+    <array>
+        <dict>
+            <key>INAlternativeAppName</key>
+            <string>Navi Amp</string>
+            <key>INAlternativeAppNamePronunciationHint</key>
+            <string>navvy amp</string>
+        </dict>
+        <dict>
+            <key>INAlternativeAppName</key>
+            <string>Navy Amp</string>
+            <key>INAlternativeAppNamePronunciationHint</key>
+            <string>navy amp</string>
+        </dict>
+    </array>
+    <key>INIntentsSupported</key>
+    <array>
+        <string>INPlayMediaIntent</string>
+    </array>
+    <key>INSupportedMediaCategories</key>
+    <array>
+        <string>INMediaCategoryMusic</string>
+        <string>INMediaCategoryRadio</string>
+    </array>
+    <key>NSSiriUsageDescription</key>
+    <string>Use Siri to play music from your connected library.</string>
     <key>UILaunchScreen</key>
     <dict/>
     <key>UISupportedInterfaceOrientations</key>

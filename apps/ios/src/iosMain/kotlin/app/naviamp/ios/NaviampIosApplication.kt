@@ -23,6 +23,7 @@ import app.naviamp.ui.NaviampInstallPlatform
 import app.naviamp.presentation.AppleNetworkMeteringSource
 import app.naviamp.presentation.AppleScreenAwakeEffect
 import app.naviamp.presentation.NaviampCoreApp
+import app.naviamp.presentation.NaviampVoiceAnswers
 import app.naviamp.presentation.vehicleBrowseController
 import app.naviamp.storage.AppleAudioFileByteSources
 import app.naviamp.storage.NativeStorageDriverFactory
@@ -38,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import platform.Intents.INPlayMediaIntent
 import platform.UIKit.UIViewController
 import kotlin.native.ref.WeakReference
 
@@ -69,6 +71,7 @@ class NaviampIosApplication(
 
     private val deviceIdentityValueStore = IosDeviceIdentityValueStore(deviceIdentityKeychain)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val siriAnswers = NaviampVoiceAnswers(scope)
     private val databaseLocation = StorageDatabaseLocation(applicationSupportDirectory)
     private val settingsValueStore = IosCoreSettingsValueStore()
     private val contentViewControllers = mutableListOf<WeakReference<UIViewController>>()
@@ -175,6 +178,32 @@ class NaviampIosApplication(
         val application = controller.state.first { it.application != null }.application!!
         application.core.vehicleBrowseController(scope, maximumItems, maximumTabs, supportsSearch)
     }, changed)
+
+    /**
+     * Swift ABI entry point for SiriKit's resolve step. Core searches the library so Siri can confirm
+     * the match or ask which one; Core decides what to answer when it cannot in time.
+     */
+    fun resolveSiriMedia(intent: INPlayMediaIntent, completion: (IosSiriMediaResolution) -> Unit) {
+        siriAnswers.resolve(request = { controller.awaitApplication()?.core?.resolveVoiceRequest(iosVoicePlayRequest(intent), siriConfirmedItem(intent)) }) { resolution ->
+            completion(siriMediaResolution(siriHeardItems(intent), resolution))
+        }
+    }
+
+    /**
+     * Swift ABI entry point for a SiriKit play request. Core interprets the request and plays it;
+     * [completion] receives the INPlayMediaIntentResponseCode raw value.
+     */
+    fun playSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
+        siriAnswers.play(intent.identifier, request = { playSiri(intent) }) { answer -> completion(siriHandleCode(answer)) }
+    }
+
+    /** Swift ABI entry point for the app delegate's handle callback after Siri handed a request over. */
+    fun finishSiriMedia(intent: INPlayMediaIntent, completion: (Long) -> Unit) {
+        siriAnswers.finish(intent.identifier, request = { playSiri(intent) }) { status -> completion(siriResponseCode(status)) }
+    }
+
+    private suspend fun playSiri(intent: INPlayMediaIntent) =
+        controller.awaitApplication()?.core?.playVoiceRequest(iosVoicePlayRequest(intent), siriConfirmedItem(intent))?.status
 
     fun close() {
         controller.close()

@@ -2,6 +2,7 @@ package app.naviamp.domain.playback
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -143,6 +144,8 @@ class NamedMediaRequestTest {
             namedMediaRequest("CamelPhat radio", NamedMediaKind.Artist, "CamelPhat")?.kind)
         assertEquals(NamedMediaRequest(NamedMediaKind.Artist, "The Album Leaf", "The Album Leaf"),
             namedMediaRequest("The Album Leaf", NamedMediaKind.Artist, "The Album Leaf"))
+        assertEquals("CamelPhat", namedMediaRequest("CamelPhat", NamedMediaKind.ArtistRadio)?.name)
+        assertEquals("Road Trip", namedMediaRequest("Road Trip", NamedMediaKind.Playlist)?.name)
         // A hint with the album's artist narrows the album; an empty query with a hinted name still plays.
         val album = attempts("", NamedMediaHints(NamedMediaKind.Album, album = "Discovery", artist = "Daft Punk")).first()
         assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", "", artist = "Daft Punk"), album)
@@ -150,6 +153,25 @@ class NamedMediaRequestTest {
         val genre = attempts("Kind of Blue", NamedMediaHints(NamedMediaKind.Genre, genre = "Jazz"))
         assertEquals(Triple(NamedMediaKind.Genre, "Jazz", false), genre.first().shape())
         assertEquals(Triple(NamedMediaKind.Any, "Kind of Blue", false), genre.last().shape())
+    }
+
+    @Test fun structuredFieldsWithoutAKindStillNameSomething() {
+        // Siri and Android may send an artist beside the name without saying what the name is.
+        // The artist narrows the search first; the name alone follows in case the artist was misheard.
+        assertEquals(
+            listOf(
+                NamedMediaRequest(NamedMediaKind.Any, "Discovery", "Discovery", artist = "Daft Punk"),
+                NamedMediaRequest(NamedMediaKind.Any, "Discovery", "Discovery"),
+            ),
+            attempts("Discovery", NamedMediaHints(title = "Discovery", artist = "Daft Punk")),
+        )
+        // The artist's own name is not a qualifier of itself.
+        assertEquals(null, attempts("Daft Punk", NamedMediaHints(title = "Daft Punk", artist = "Daft Punk")).first().artist)
+        // No spoken text at all: the populated field says what was named.
+        assertEquals(Triple(NamedMediaKind.Genre, "Jazz", false), attempts("", NamedMediaHints(genre = "Jazz")).first().shape())
+        assertEquals(NamedMediaRequest(NamedMediaKind.Album, "Discovery", "", artist = "Daft Punk"),
+            attempts("", NamedMediaHints(album = "Discovery", artist = "Daft Punk")).first())
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints())))
     }
 
     @Test fun aSpokenTypeKeepsTheAssistantsArtist() {
@@ -160,6 +182,22 @@ class NamedMediaRequestTest {
         assertEquals("Home", attempts.first().name)
         // Without an artist hint the typed request is unchanged.
         assertEquals(listOf(null, null, null), attempts("song Home").map { it.artist })
+    }
+
+    @Test fun aKindNaviampCannotPlayIsUnsupportedNotGuessed() {
+        // A podcast named Home must not play the album or song called Home.
+        assertEquals(VoicePlayIntent.NotMusic,
+            interpretVoicePlayRequest(VoicePlayRequest("Home", NamedMediaHints(title = "Home"), notMusic = true)))
+        assertEquals(VoicePlayIntent.NotMusic, interpretVoicePlayRequest(VoicePlayRequest("", notMusic = true)))
+    }
+
+    @Test fun aSongOrAlbumWithOnlyAnArtistPlaysThatArtistNotTheQueue() {
+        for (kind in listOf(NamedMediaKind.Track, NamedMediaKind.Album)) {
+            val intent = interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints(kind, artist = "Justice")))
+            assertEquals(VoicePlayIntent.Named(listOf(NamedMediaRequest(NamedMediaKind.Artist, "Justice", "", exactOnly = true))), intent)
+        }
+        // Nothing named at all still resumes.
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints(NamedMediaKind.Track))))
     }
 
     @Test fun tiesNeverSelectAnUnrelatedItem() {
@@ -199,5 +237,177 @@ class NamedMediaRequestTest {
         assertTrue(!namedMediaArtistMatches("Queen", "Queens of the Stone Age"))
         assertTrue(!namedMediaArtistMatches("Queens of the Stone Age", "Queen"))
         assertTrue(!namedMediaArtistMatches("", "Queen"))
+    }
+
+    @Test fun aSpokenShuffleIsAnOptionNotPartOfTheName() {
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("shuffle Daft Punk").options())
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("hey Siri, shuffle the album Discovery").options())
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("play Daft Punk").options())
+        assertEquals(VoicePlayOptions(placement = VoiceQueuePlacement.Next),
+            VoicePlayRequest("Daft Punk", placement = VoiceQueuePlacement.Next).options())
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("shuffle Daft Punk")))
+        assertTrue(named.attempts.any { it.name == "Daft Punk" })
+        // "Shuffle" alone may be the song "Shuffle": tried exactly, resuming shuffled when nothing has that name.
+        val shuffle = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("shuffle")))
+        assertEquals(listOf(Triple(NamedMediaKind.Any, "shuffle", true)), shuffle.attempts.map { it.shape() })
+        assertTrue(shuffle.resumeIfMissing)
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("shuffle").options())
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("shuffle my music")))
+    }
+
+    @Test fun anAmbiguousMatchKeepsOneCandidatePerItem() {
+        data class Album(val title: String, val artist: String)
+        val match = namedMediaMatch(
+            "Era",
+            listOf(Album("Era Vulgaris", "QOTSA"), Album("Era Vulgaris", "QOTSA"), Album("Era Extraordinary", "QOTSA")),
+            sameItem = { "${it.title}|${it.artist}" },
+            name = Album::title,
+        )
+        assertEquals(NamedMediaMatchStatus.Ambiguous, match.status)
+        assertEquals(listOf("Era Vulgaris", "Era Extraordinary"), match.candidates.map { it.title })
+    }
+
+    @Test fun aSongCalledShuffleIsSearchedNotResumed() {
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("play Shuffle")))
+        assertEquals(listOf(Triple(NamedMediaKind.Any, "Shuffle", true)), named.attempts.map { it.shape() })
+        assertTrue(named.resumeIfMissing)
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("play Shuffle").options())
+    }
+
+    @Test fun aTitleThatStartsWithShuffleIsNotAShuffleRequest() {
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("Shuffle the Deck", nameOnly = true).options())
+        assertEquals(VoicePlayOptions(), VoicePlayRequest("Shuffle the Deck", structuredKind = NamedMediaKind.Album).options())
+        assertEquals(VoicePlayOptions(shuffle = true), VoicePlayRequest("Shuffle the Deck", nameOnly = true, shuffle = true).options())
+    }
+
+    @Test fun anAssistantArtistBesideAnUnqualifiedNameFallsBackToTheNameAlone() {
+        val named = assertIs<VoicePlayIntent.Named>(
+            interpretVoicePlayRequest(VoicePlayRequest("Discovery by Daft Punk", NamedMediaHints(artist = "Daft Punk"))),
+        )
+        val tried = named.attempts.map { Triple(it.name, it.artist, it.exactOnly) }
+        assertEquals(Triple("Discovery by Daft Punk", "Daft Punk", false), tried.first())
+        assertTrue(Triple("Discovery by Daft Punk", null, false) in tried)
+        assertTrue(Triple("Discovery", "Daft Punk", false) in tried)
+        val lucky = assertIs<VoicePlayIntent.Named>(
+            interpretVoicePlayRequest(VoicePlayRequest("Get Lucky", NamedMediaHints(artist = "Daft Pank"), nameOnly = true)),
+        )
+        assertTrue(lucky.attempts.any { it.name == "Get Lucky" && it.artist == null })
+    }
+
+    @Test fun aShuffleTitleTheAssistantNamedIsNotShuffled() {
+        // Google Assistant sends the album title as both the query and the album field.
+        val google = VoicePlayRequest("Shuffle the Deck", NamedMediaHints(NamedMediaKind.Album, album = "Shuffle the Deck"))
+        assertEquals(VoicePlayOptions(), google.options())
+        assertEquals(VoicePlayOptions(shuffle = true),
+            VoicePlayRequest("shuffle Shuffle the Deck", NamedMediaHints(NamedMediaKind.Album, album = "Shuffle the Deck")).options())
+    }
+
+    @Test fun aNameTheAssistantExtractedIsKeptWhole() {
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("Shuffle the Deck", nameOnly = true)))
+        assertTrue(named.attempts.all { it.name == "Shuffle the Deck" }, named.attempts.toString())
+        val myWay = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest("My Way", nameOnly = true)))
+        assertTrue(myWay.attempts.all { it.name == "My Way" }, myWay.attempts.toString())
+    }
+
+    @Test fun musicByAnArtistPlaysThatArtist() {
+        // Siri's "Music" by Madonna may be her song "Music": that is tried before her catalog.
+        val siri = interpretVoicePlayRequest(VoicePlayRequest("Music", NamedMediaHints(artist = "Madonna"), nameOnly = true))
+        assertEquals(
+            listOf(Triple(NamedMediaKind.Track, "Music", true), Triple(NamedMediaKind.Artist, "Madonna", true)),
+            assertIs<VoicePlayIntent.Named>(siri).attempts.map { it.shape() },
+        )
+        assertEquals("Madonna", assertIs<VoicePlayIntent.Named>(siri).attempts.first().artist)
+        val android = interpretVoicePlayRequest(VoicePlayRequest("play some music", NamedMediaHints(artist = "Madonna")))
+        assertEquals(listOf(Triple(NamedMediaKind.Artist, "Madonna", true)), assertIs<VoicePlayIntent.Named>(android).attempts.map { it.shape() })
+    }
+
+    @Test fun aKindTheAssistantGuessedWrongStillFindsTheName() {
+        // Siri calls "Discovery" a song; the library only has the album.
+        val siri = attempts("Discovery", NamedMediaHints(NamedMediaKind.Track, title = "Discovery"))
+        assertEquals(listOf(Triple(NamedMediaKind.Track, "Discovery", false), Triple(NamedMediaKind.Any, "Discovery", false)),
+            siri.map { it.shape() })
+    }
+
+    @Test fun aKindWithNoNameIsNamedByAnotherField() {
+        assertEquals(Triple(NamedMediaKind.Genre, "Jazz", false), attempts("", NamedMediaHints(NamedMediaKind.Track, genre = "Jazz")).first().shape())
+        assertEquals(Triple(NamedMediaKind.Album, "Discovery", false), attempts("", NamedMediaHints(NamedMediaKind.Track, album = "Discovery")).first().shape())
+        assertEquals(Triple(NamedMediaKind.Genre, "Jazz", false), attempts("", NamedMediaHints(NamedMediaKind.Station, genre = "Jazz")).first().shape())
+        // An artist alone still plays that artist, and nothing named still resumes.
+        assertEquals(Triple(NamedMediaKind.Artist, "Justice", true), attempts("", NamedMediaHints(NamedMediaKind.Track, artist = "Justice")).first().shape())
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("", NamedMediaHints(NamedMediaKind.Track))))
+    }
+
+    @Test fun assistantRadioTriesWhatSpokenRadioTries() {
+        val spoken = attempts("CamelPhat radio").map { it.kind }
+        for (name in listOf("CamelPhat", "CamelPhat radio")) {
+            val siri = attempts(name, NamedMediaHints(NamedMediaKind.ArtistRadio, artist = name))
+            assertEquals(Triple(NamedMediaKind.ArtistRadio, "CamelPhat", true), siri.first().shape(), name)
+            assertEquals(spoken.toSet(), siri.map { it.kind }.toSet(), name)
+            assertTrue(siri.any { it.kind == NamedMediaKind.Genre && it.name == "CamelPhat" }, name)
+        }
+    }
+
+    @Test fun shuffleThatBeganTheTitleFoundIsNotShuffle() {
+        val deck = VoicePlayRequest("Shuffle the Deck")
+        val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(deck))
+        assertEquals(VoicePlayOptions(), deck.options(named.attempts.first { it.name == "Shuffle the Deck" }))
+        val daftPunk = VoicePlayRequest("shuffle Daft Punk")
+        assertEquals(VoicePlayOptions(shuffle = true), daftPunk.options(NamedMediaRequest(NamedMediaKind.Any, "Daft Punk")))
+        // The assistant's own shuffle flag always counts.
+        assertEquals(VoicePlayOptions(shuffle = true),
+            VoicePlayRequest("Shuffle the Deck", shuffle = true).options(NamedMediaRequest(NamedMediaKind.Any, "Shuffle the Deck")))
+    }
+
+    @Test fun theAnyKindFallbackKeepsTheArtistAsked() {
+        val home = attempts("Home", NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = "Justice"))
+        assertEquals(listOf(NamedMediaKind.Track to "Justice", NamedMediaKind.Any to "Justice"), home.map { it.kind to it.artist })
+    }
+
+    @Test fun typeWordsInsideASiriNameAreTitles() {
+        for (name in listOf("Song 2", "The White Album", "Station to Station", "Pirate Radio", "Album Leaf Playlist")) {
+            val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest(name, nameOnly = true)), name)
+            assertTrue(named.attempts.all { it.kind == NamedMediaKind.Any && it.name == name }, "$name: ${named.attempts}")
+        }
+        // Spoken, the same words still pick the kind.
+        assertEquals(Triple(NamedMediaKind.Track, "2", true), attempts("song 2").first().shape())
+    }
+
+    @Test fun aGenericWordSiriExtractedIsSearchedAsATitleBeforeResuming() {
+        for (name in listOf("Music", "Songs", "Play", "Something")) {
+            val named = assertIs<VoicePlayIntent.Named>(interpretVoicePlayRequest(VoicePlayRequest(name, nameOnly = true)), name)
+            assertEquals(listOf(Triple(NamedMediaKind.Any, name, true)), named.attempts.map { it.shape() }, name)
+            assertTrue(named.resumeIfMissing, name)
+        }
+        // Spoken, "music" alone still asks for any music, and Siri's "some music" names nothing.
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("music")))
+        assertEquals(VoicePlayIntent.Resume, interpretVoicePlayRequest(VoicePlayRequest("some music", nameOnly = true)))
+    }
+
+    @Test fun aNameHeardInOneFieldIsFiledUnderTheKindReported() {
+        assertEquals(NamedMediaHints(NamedMediaKind.Album, title = "Discovery", album = "Discovery"),
+            NamedMediaHints.heardAs(NamedMediaKind.Album, "Discovery", null, null, null))
+        assertEquals(NamedMediaHints(NamedMediaKind.ArtistRadio, title = "Justice", artist = "Justice"),
+            NamedMediaHints.heardAs(NamedMediaKind.ArtistRadio, "Justice", null, null, null))
+        assertEquals(NamedMediaHints(NamedMediaKind.Playlist, title = "Chill", playlist = "Chill"),
+            NamedMediaHints.heardAs(NamedMediaKind.Playlist, "Chill", null, null, null))
+        // A field the assistant filled itself is kept, and an unknown kind files the name nowhere else.
+        assertEquals(NamedMediaHints(NamedMediaKind.Track, title = "Home", artist = "Justice"),
+            NamedMediaHints.heardAs(NamedMediaKind.Track, "Home", "Justice", null, null))
+        assertEquals(NamedMediaHints(null, title = "Jazz", genre = "Bebop"), NamedMediaHints.heardAs(null, "Jazz", null, null, "Bebop"))
+    }
+
+    @Test fun aGenericWordSiriFiledUnderAKindIsAnExactTitleOrResumes() {
+        val songs = interpretVoicePlayRequest(VoicePlayRequest(
+            "Songs", NamedMediaHints.heardAs(NamedMediaKind.Track, "Songs", null, null, null), nameOnly = true))
+        val named = assertIs<VoicePlayIntent.Named>(songs)
+        assertEquals(
+            listOf(Triple(NamedMediaKind.Track, "Songs", true), Triple(NamedMediaKind.Any, "Songs", true)),
+            named.attempts.map { it.shape() },
+        )
+        assertTrue(named.resumeIfMissing)
+        // With an artist, the request never falls back to unrelated music.
+        val byArtist = interpretVoicePlayRequest(VoicePlayRequest(
+            "Music", NamedMediaHints.heardAs(NamedMediaKind.Track, "Music", "Madonna", null, null), nameOnly = true))
+        assertFalse(assertIs<VoicePlayIntent.Named>(byArtist).resumeIfMissing)
     }
 }

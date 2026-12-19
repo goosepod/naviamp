@@ -2181,5 +2181,7 @@
     <string name="voice_ambiguous">Se encontraron varias coincidencias. Di un nombre más específico.</string>
     <string name="voice_unsupported">La radio de artista no está disponible para esta fuente.</string>
     <string name="voice_playback_failed">No se pudo iniciar la reproducción. Inténtalo de nuevo.</string>
+    <string name="voice_siri_usage_description">Usa Siri para reproducir música de tu biblioteca conectada.</string>
     <string name="voice_empty">No tiene canciones para reproducir.</string>
+    <string name="voice_not_music">Naviamp solo reproduce música. Pide una canción, un álbum, un artista, una lista o una emisora.</string>
 </resources>

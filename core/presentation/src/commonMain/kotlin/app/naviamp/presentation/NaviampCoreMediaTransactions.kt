@@ -241,6 +241,27 @@ class NaviampCoreMediaTransactions(
         }
     }
 
+    /**
+     * Adds [tracks] straight after the current song when [next], otherwise at the end of the queue.
+     * An album or playlist ([groupTarget]) joins as one group, so its profile applies as it would
+     * from its page. True when the queue changed.
+     */
+    fun enqueue(
+        tracks: List<Track>,
+        next: Boolean,
+        groupTarget: PlaybackProfileTarget? = null,
+        groupLabel: String = "",
+    ): Boolean {
+        val update = when {
+            groupTarget == null && next -> queue.playNextTracks(tracks, "tracks")
+            groupTarget == null -> queue.appendTracks(tracks, "tracks")
+            next -> queuePlayback.playNext(tracks, groupTarget, groupLabel)
+            else -> queuePlayback.addToQueue(tracks, groupTarget, groupLabel)
+        }
+        apply(update)
+        return update.tracksChanged
+    }
+
     fun playNext(tracks: List<Track>) = apply(queue.playNextTracks(tracks, "tracks"))
     fun playNextTrack(track: Track) = apply(queue.playNextTrack(track))
     fun addToQueue(tracks: List<Track>) = apply(queue.appendTracks(tracks, "tracks"))

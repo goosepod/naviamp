@@ -6,6 +6,7 @@ import app.naviamp.ui.generated.resources.offline_playlist_action_unavailable
 import app.naviamp.ui.generated.resources.voice_ambiguous
 import app.naviamp.ui.generated.resources.voice_empty
 import app.naviamp.ui.generated.resources.voice_no_match
+import app.naviamp.ui.generated.resources.voice_not_music
 import app.naviamp.ui.generated.resources.voice_no_source
 import app.naviamp.ui.generated.resources.voice_playback_failed
 import app.naviamp.ui.generated.resources.voice_unsupported
@@ -20,6 +21,8 @@ enum class NaviampVoiceFailure {
     CatalogUnavailable,
     /** Playback is directed at another device that cannot be reached. */
     RemoteUnavailable,
+    /** The request was for something other than music, such as a podcast or audiobook. */
+    NotMusic,
 }
 
 fun naviampVoiceMessageResource(failure: NaviampVoiceFailure): StringResource = when (failure) {
@@ -31,6 +34,7 @@ fun naviampVoiceMessageResource(failure: NaviampVoiceFailure): StringResource = 
     NaviampVoiceFailure.Empty -> Res.string.voice_empty
     NaviampVoiceFailure.CatalogUnavailable -> Res.string.offline_playlist_action_unavailable
     NaviampVoiceFailure.RemoteUnavailable -> Res.string.connect_remote_unavailable
+    NaviampVoiceFailure.NotMusic -> Res.string.voice_not_music
 }
 
 /** In the selected interface language, for media sessions and assistants outside any composition. */

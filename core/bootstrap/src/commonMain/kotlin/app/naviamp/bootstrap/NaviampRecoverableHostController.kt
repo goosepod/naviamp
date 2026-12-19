@@ -10,6 +10,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 
@@ -36,7 +38,8 @@ class NaviampRecoverableHostController<T>(
     val state: StateFlow<NaviampRecoverableHostState<T>> = mutableState.asStateFlow()
     val resetAvailable: Boolean get() = erase != null
     private var scope: CoroutineScope? = null
-    private var closed = false
+    private val closedState = MutableStateFlow(false)
+    private val closed: Boolean get() = closedState.value
     private var generation = 0L
     private var openingApplication: T? = null
     private var attachments: NaviampHostAttachments? = null
@@ -96,7 +99,18 @@ class NaviampRecoverableHostController<T>(
         if (mutableState.value.application != null) mutableState.value = mutableState.value.copy(failure = null)
     }
 
-    fun close() { if (!closed) { closed = true; release() } }
+    fun close() { if (!closed) { closedState.value = true; release() } }
+
+    /**
+     * The running application for a request that arrives from outside the UI, such as a voice
+     * assistant. Waits while startup or a retry is under way; null when startup has failed, so the
+     * request can report that the app must be opened instead of waiting for a recovery the user
+     * has not chosen. Null too once the host has closed, which no later state would announce.
+     */
+    suspend fun awaitApplication(): T? =
+        combine(state, closedState) { current, closed -> current.takeUnless { closed } }
+            .first { it == null || it.application != null || it.failure != null }
+            ?.application
 
     private fun release() {
         generation++
