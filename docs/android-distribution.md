@@ -14,6 +14,40 @@ tools, not device-specific distributions.
 For the accepted v2.10.0 scope and the distinction between package readiness, deferred device
 testing and store review, see the [distribution handoff](releases/v2.10.0-readiness.md).
 
+## Android Auto
+
+If you installed Naviamp from F-Droid, a GitHub release, or another APK download, Android Auto
+may hide its icon even when your phone can play music. Android Auto checks
+[which store installed the app](https://developer.android.com/training/cars/platforms/android-auto#trusted-stores)
+separately from Android’s permission to install APKs. Google Play users can start with the
+launcher check below.
+
+### Enable Unknown sources
+
+Do this on your phone while parked. Android Auto has its own developer settings. You can leave
+the phone’s system-wide developer options unchanged.
+
+1. Search your phone’s **Settings** for **Android Auto** and open it.
+2. Scroll down and tap **Version** to expand it.
+3. Tap **Version and permission info** 10 times, then tap **OK** to allow development settings.
+4. Open the three-dot menu **⋮** in the top right, select **Developer settings** and turn on
+   **Unknown sources**.
+
+This [Android Auto setting](https://developer.android.com/training/cars/testing#unknown-sources)
+also allows other compatible apps from outside trusted stores. Android Auto has no separate
+switch to trust only Naviamp or F-Droid. Enable it only if you trust the apps you install.
+
+### Check the launcher
+
+1. In Android Auto settings on your phone, open **Customize launcher** and make sure **Naviamp**
+   is checked.
+2. Disconnect and reconnect your phone to refresh the car’s app list.
+3. With playback stopped, open the full Android Auto app launcher in the car and select
+   **Naviamp**. Seeing playback controls on the dashboard alone doesn’t confirm the icon is there.
+
+If Naviamp is missing from **Customize launcher**, [open it once on your phone](https://support.google.com/androidauto/answer/10007685)
+and check again. Some phones disable apps that haven’t been used recently.
+
 ## Build and distribute
 
 Run `./gradlew :apps:android:stageReleaseArtifacts` to produce the installable formats and their

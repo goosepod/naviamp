@@ -21,6 +21,8 @@ notes are intentionally left in Git history rather than retained as current docu
 - [`development-workflow.md`](development-workflow.md) defines repository, branch, review, release,
   and mirror procedures.
 - [`testing.md`](testing.md) documents the verification matrix.
+- [Android Auto setup](android-distribution.md#android-auto) explains how to show Naviamp in the
+  car’s app launcher after installing from F-Droid or a direct APK.
 - [`tvos.md`](tvos.md) documents the unreleased, opt-in Apple TV host, its testing and release
   gates.
 - [`ios-sideloading.md`](ios-sideloading.md) documents installation of the unsigned iOS preview.
