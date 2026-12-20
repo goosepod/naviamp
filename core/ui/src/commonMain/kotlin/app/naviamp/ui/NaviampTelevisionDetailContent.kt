@@ -4,7 +4,10 @@ import app.naviamp.domain.media.AlbumReleaseSection
 import org.jetbrains.compose.resources.pluralStringResource
 import app.naviamp.ui.generated.resources.*
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.naviamp.domain.settings.AlbumSortOrder
+import app.naviamp.domain.settings.ArtistPageDisplaySettings
+import app.naviamp.domain.settings.ArtistPageStyle
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.flow.first
@@ -132,6 +139,7 @@ internal fun TelevisionAlbumDetail(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TelevisionArtistDetail(
     screen: NaviampArtistDetailScreenUi,
@@ -142,6 +150,7 @@ internal fun TelevisionArtistDetail(
     groupAlbumsByReleaseType: Boolean = true,
     onAlbumOpening: () -> Unit = {},
     topNavigationFocusRequester: FocusRequester,
+    artistPage: ArtistPageDisplaySettings = ArtistPageDisplaySettings(),
 ) {
     val detail = screen.detail
     if (detail == null) {
@@ -164,154 +173,185 @@ internal fun TelevisionArtistDetail(
         groupByReleaseType = groupAlbumsByReleaseType,
         sortOrder = albumSortOrder,
     )
-    LazyColumn(
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        item(key = televisionArtistHeroKey(detail.artist.id)) {
-            TelevisionDetailHero(
-                title = detail.artist.title,
-                subtitle = detail.artist.displaySubtitle(),
-                metadata = televisionReleaseCountLabel(detail.albums.size),
-                coverArtUrl = detail.artist.coverArtUrl,
-                fallbackCoverArtUrl = detail.artist.fallbackCoverArtUrl,
-                mediaKind = SharedMediaItemKind.Artist,
-                colors = colors,
-                topNavigationFocusRequester = topNavigationFocusRequester,
-                initialActionDownFocusRequester = if (popularTracksAvailable) {
-                    firstPopularTrackFocusRequester
+    val immersive = artistPage.style == ArtistPageStyle.Immersive
+    var heroFocused by remember { mutableStateOf(false) }
+    val pageBringIntoViewSpec = LocalBringIntoViewSpec.current
+    val bringIntoViewSpec = remember(pageBringIntoViewSpec, listState, immersive) {
+        if (immersive) TelevisionArtistHeroBringIntoViewSpec(pageBringIntoViewSpec, listState) { heroFocused } else pageBringIntoViewSpec
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            // Immersive: a list clips its content 30 dp past its sides, so it spans the screen and
+            // takes the page padding inside, letting the backdrop reach the screen edges.
+            contentPadding = if (immersive) {
+                PaddingValues(start = TelevisionContentHorizontalPadding, end = TelevisionContentHorizontalPadding, bottom = 24.dp)
+            } else {
+                PaddingValues(bottom = 24.dp)
+            },
+            // The immersive backdrop starts at the top of the content area, under the page padding.
+            modifier = Modifier.fillMaxSize().then(
+                if (immersive) {
+                    Modifier.bleedHorizontally(TelevisionContentHorizontalPadding).bleedTop(TelevisionContentVerticalPadding)
                 } else {
-                    firstAlbumFocusRequester
+                    Modifier
                 },
-                actions = listOfNotNull(
-                    TelevisionHeroAction(stringResource(Res.string.transport_play), NaviampTransportIcons.Play, detail.albums.isNotEmpty()) {
-                        actions.onArtistAction(
-                            NaviampArtistDetailActionRequest(
-                                detail.artist,
-                                NaviampArtistDetailCommand.PlayCatalog(detail.albums, shuffle = false),
-                            ),
-                        )
-                    },
-                    TelevisionHeroAction(stringResource(Res.string.tv_start_radio), NaviampTransportIcons.Radio, detail.albums.isNotEmpty()) {
-                        actions.onArtistAction(
-                            NaviampArtistDetailActionRequest(detail.artist, NaviampArtistDetailCommand.StartRadio),
-                        )
-                    },
-                    TelevisionHeroAction(stringResource(Res.string.mix_add_to_queue), NaviampIcons.Queue, detail.albums.isNotEmpty()) {
-                        actions.onArtistAction(
-                            NaviampArtistDetailActionRequest(detail.artist, NaviampArtistDetailCommand.AddToQueue),
-                        )
-                    },
-                    detail.aurralSourceId?.let { source -> TelevisionHeroAction(stringResource(Res.string.discovery_find_in_aurral), NaviampIcons.Search, true) {
-                        actions.onFindInAurral(source, detail.artist.id)
-                    } },
-                ),
-            )
-        }
-        if (popularTracksAvailable) {
-            item(key = TelevisionArtistPopularHeadingKey) {
-                TelevisionDetailSectionHeading(stringResource(Res.string.tv_popular_tracks), colors)
+            ),
+        ) {
+            item(key = televisionArtistHeroKey(detail.artist.id)) {
+                val heroActions = listOfNotNull(
+                        TelevisionHeroAction(stringResource(Res.string.transport_play), NaviampTransportIcons.Play, detail.albums.isNotEmpty()) {
+                            actions.onArtistAction(
+                                NaviampArtistDetailActionRequest(
+                                    detail.artist,
+                                    NaviampArtistDetailCommand.PlayCatalog(detail.albums, shuffle = false),
+                                ),
+                            )
+                        },
+                        TelevisionHeroAction(stringResource(Res.string.tv_start_radio), NaviampTransportIcons.Radio, detail.albums.isNotEmpty()) {
+                            actions.onArtistAction(
+                                NaviampArtistDetailActionRequest(detail.artist, NaviampArtistDetailCommand.StartRadio),
+                            )
+                        },
+                        TelevisionHeroAction(stringResource(Res.string.mix_add_to_queue), NaviampIcons.Queue, detail.albums.isNotEmpty()) {
+                            actions.onArtistAction(
+                                NaviampArtistDetailActionRequest(detail.artist, NaviampArtistDetailCommand.AddToQueue),
+                            )
+                        },
+                        detail.aurralSourceId?.let { source -> TelevisionHeroAction(stringResource(Res.string.discovery_find_in_aurral), NaviampIcons.Search, true) {
+                            actions.onFindInAurral(source, detail.artist.id)
+                        } },
+                    )
+                val actionDownFocusRequester = if (popularTracksAvailable) firstPopularTrackFocusRequester else firstAlbumFocusRequester
+                if (immersive) {
+                    TelevisionArtistImmersiveHero(
+                        modifier = Modifier.onFocusChanged { heroFocused = it.hasFocus },
+                        detail = detail,
+                        showLogo = artistPage.showArtistLogos,
+                        colors = colors,
+                        actions = heroActions,
+                        topNavigationFocusRequester = topNavigationFocusRequester,
+                        initialActionDownFocusRequester = actionDownFocusRequester,
+                    )
+                } else {
+                    TelevisionDetailHero(
+                        title = detail.artist.title,
+                        subtitle = detail.artist.displaySubtitle(),
+                        metadata = televisionReleaseCountLabel(detail.albums.size),
+                        coverArtUrl = detail.artist.coverArtUrl,
+                        fallbackCoverArtUrl = detail.artist.fallbackCoverArtUrl,
+                        mediaKind = SharedMediaItemKind.Artist,
+                        colors = colors,
+                        topNavigationFocusRequester = topNavigationFocusRequester,
+                        initialActionDownFocusRequester = actionDownFocusRequester,
+                        actions = heroActions,
+                    )
+                }
             }
-            itemsIndexed(detail.popularTracks, key = { _, track -> televisionArtistPopularTrackKey(track.id) }) { index, track ->
-                TelevisionTrackRow(
-                    track = track,
-                    leadingText = (index + 1).toString(),
-                    showArtwork = true,
-                    colors = colors,
-                    onAction = { action ->
-                        actions.onPopularTrackAction(SharedTrackRowActionRequest(track, action))
-                    },
-                    modifier = Modifier
-                        .then(
-                            if (index == 0) Modifier.focusRequester(firstPopularTrackFocusRequester) else Modifier,
-                        )
-                        .then(
-                            if (index == detail.popularTracks.lastIndex && detail.albums.isNotEmpty()) {
-                                Modifier.onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                                        firstAlbumFocusRequester.requestFocus()
-                                        true
-                                    } else {
-                                        false
+            if (popularTracksAvailable) {
+                item(key = TelevisionArtistPopularHeadingKey) {
+                    TelevisionDetailSectionHeading(stringResource(Res.string.tv_popular_tracks), colors)
+                }
+                itemsIndexed(detail.popularTracks, key = { _, track -> televisionArtistPopularTrackKey(track.id) }) { index, track ->
+                    TelevisionTrackRow(
+                        track = track,
+                        leadingText = (index + 1).toString(),
+                        showArtwork = true,
+                        colors = colors,
+                        onAction = { action ->
+                            actions.onPopularTrackAction(SharedTrackRowActionRequest(track, action))
+                        },
+                        modifier = Modifier
+                            .then(
+                                if (index == 0) Modifier.focusRequester(firstPopularTrackFocusRequester) else Modifier,
+                            )
+                            .then(
+                                if (index == detail.popularTracks.lastIndex && detail.albums.isNotEmpty()) {
+                                    Modifier.onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                                            firstAlbumFocusRequester.requestFocus()
+                                            true
+                                        } else {
+                                            false
+                                        }
                                     }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        artistContext = detail.artist.title,
+                        albumContext = track.albumTitle,
+                    )
+                }
+            }
+            albumSections.forEachIndexed { sectionIndex, section ->
+                item(key = televisionArtistAlbumsHeadingKey(section.releaseSection)) {
+                    TelevisionDetailSectionHeading(albumReleaseSectionLabel(section.releaseSection), colors)
+                }
+                item(key = televisionArtistAlbumsRowKey(section.releaseSection)) {
+                    val rowState = rememberLazyListState()
+                    LaunchedEffect(restoreAlbumId, section.albums) {
+                        val albumIndex = section.albums.indexOfFirst { it.id == restoreAlbumId }
+                        if (albumIndex >= 0) {
+                            val visible = snapshotFlow { rowState.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+                            if (visible.none { it.index == albumIndex }) rowState.scrollToItem(albumIndex)
+                            repeat(5) {
+                                withFrameNanos { }
+                                if (returningAlbumFocus.requestFocus()) {
+                                    returningAlbumId = null
+                                    return@LaunchedEffect
                                 }
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    artistContext = detail.artist.title,
-                    albumContext = track.albumTitle,
-                )
-            }
-        }
-        albumSections.forEachIndexed { sectionIndex, section ->
-            item(key = televisionArtistAlbumsHeadingKey(section.releaseSection)) {
-                TelevisionDetailSectionHeading(albumReleaseSectionLabel(section.releaseSection), colors)
-            }
-            item(key = televisionArtistAlbumsRowKey(section.releaseSection)) {
-                val rowState = rememberLazyListState()
-                LaunchedEffect(restoreAlbumId, section.albums) {
-                    val albumIndex = section.albums.indexOfFirst { it.id == restoreAlbumId }
-                    if (albumIndex >= 0) {
-                        val visible = snapshotFlow { rowState.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
-                        if (visible.none { it.index == albumIndex }) rowState.scrollToItem(albumIndex)
-                        repeat(5) {
-                            withFrameNanos { }
-                            if (returningAlbumFocus.requestFocus()) {
-                                returningAlbumId = null
-                                return@LaunchedEffect
                             }
                         }
                     }
-                }
-                LazyRow(
-                    state = rowState,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(
-                        start = TelevisionDetailFocusedItemOverflow,
-                        top = TelevisionDetailFocusedItemOverflow,
-                        end = TelevisionDetailFocusedItemOverflow,
-                        bottom = TelevisionDetailFocusedItemOverflow + 8.dp,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    itemsIndexed(section.albums, key = { _, album -> album.id }) { index, album ->
-                        TelevisionFocusableCard(
-                            colors = colors,
-                            width = TelevisionDetailAlbumCardWidth,
-                            onClick = {
-                                returningAlbumId = album.id
-                                onAlbumOpening()
-                                actions.onAlbumAction(
-                                    NaviampArtistAlbumActionRequest(album, NaviampArtistAlbumCommand.Select),
-                                )
-                            },
-                            modifier = when {
-                                album.id == restoreAlbumId -> Modifier.focusRequester(returningAlbumFocus)
-                                    .then(if (sectionIndex == 0 && index == 0) Modifier.focusRequester(firstAlbumFocusRequester) else Modifier)
-                                sectionIndex == 0 && index == 0 -> Modifier.focusRequester(firstAlbumFocusRequester)
-                                else -> Modifier
-                            },
-                        ) { focused ->
-                            NaviampCoverArt(
-                                album.coverArtUrl,
-                                colors,
-                                TelevisionDetailAlbumCardWidth,
-                                12.dp,
-                                Modifier.televisionMediaArtworkFocusEffect(
-                                    focused,
+                    LazyRow(
+                        state = rowState,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(
+                            start = TelevisionDetailFocusedItemOverflow,
+                            top = TelevisionDetailFocusedItemOverflow,
+                            end = TelevisionDetailFocusedItemOverflow,
+                            bottom = TelevisionDetailFocusedItemOverflow + 8.dp,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        itemsIndexed(section.albums, key = { _, album -> album.id }) { index, album ->
+                            TelevisionFocusableCard(
+                                colors = colors,
+                                width = TelevisionDetailAlbumCardWidth,
+                                onClick = {
+                                    returningAlbumId = album.id
+                                    onAlbumOpening()
+                                    actions.onAlbumAction(
+                                        NaviampArtistAlbumActionRequest(album, NaviampArtistAlbumCommand.Select),
+                                    )
+                                },
+                                modifier = when {
+                                    album.id == restoreAlbumId -> Modifier.focusRequester(returningAlbumFocus)
+                                        .then(if (sectionIndex == 0 && index == 0) Modifier.focusRequester(firstAlbumFocusRequester) else Modifier)
+                                    sectionIndex == 0 && index == 0 -> Modifier.focusRequester(firstAlbumFocusRequester)
+                                    else -> Modifier
+                                },
+                            ) { focused ->
+                                NaviampCoverArt(
+                                    album.coverArtUrl,
                                     colors,
-                                    RoundedCornerShape(resolvedMediaArtworkCornerRadius(SharedMediaItemKind.Album, TelevisionDetailAlbumCardWidth, 12.dp)),
-                                ),
-                                mediaKind = SharedMediaItemKind.Album,
-                            )
-                            TelevisionCardLabels(
-                                album.title,
-                                televisionAlbumSubtitle(album, showAlbumYear),
-                                colors,
-                            )
+                                    TelevisionDetailAlbumCardWidth,
+                                    12.dp,
+                                    Modifier.televisionMediaArtworkFocusEffect(
+                                        focused,
+                                        colors,
+                                        RoundedCornerShape(resolvedMediaArtworkCornerRadius(SharedMediaItemKind.Album, TelevisionDetailAlbumCardWidth, 12.dp)),
+                                    ),
+                                    mediaKind = SharedMediaItemKind.Album,
+                                )
+                                TelevisionCardLabels(
+                                    album.title,
+                                    televisionAlbumSubtitle(album, showAlbumYear),
+                                    colors,
+                                )
+                            }
                         }
                     }
                 }
@@ -336,6 +376,28 @@ internal fun TelevisionArtistDetail(
 }
 
 private fun televisionArtistHeroKey(artistId: String) = "artist-hero:$artistId"
+
+/**
+ * Android TV scrolls a focused control toward a point well below the top of the list, which would
+ * push the immersive logo off screen. While the hero's actions have focus, the list stays at its top;
+ * everything else scrolls the way the page does.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal class TelevisionArtistHeroBringIntoViewSpec(
+    private val page: BringIntoViewSpec,
+    private val listState: LazyListState,
+    private val heroFocused: () -> Boolean,
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (heroFocused() && listState.firstVisibleItemIndex == 0) {
+            -listState.firstVisibleItemScrollOffset.toFloat()
+        } else {
+            page.calculateScrollDistance(offset, size, containerSize)
+        }
+}
+
+/** Keeps the immersive hero short enough that its actions stay on a 16:9 TV screen. */
+private val TelevisionArtistHeroMaxHeight = 260.dp
 private const val TelevisionArtistPopularHeadingKey = "popular-tracks-heading"
 private fun televisionArtistPopularTrackKey(trackId: String) = "popular:$trackId"
 private fun televisionArtistAlbumsHeadingKey(section: AlbumReleaseSection) = "artist-albums-heading:$section"
@@ -486,7 +548,6 @@ private fun TelevisionDetailHero(
     initialActionDownFocusRequester: FocusRequester? = null,
     topNavigationFocusRequester: FocusRequester? = null,
 ) {
-    val initialActionFocusRequester = remember(title) { FocusRequester() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(22.dp),
@@ -525,40 +586,85 @@ private fun TelevisionDetailHero(
                 if (metadata.isNotBlank()) {
                     Text(metadata, color = colors.mutedText, fontSize = 16.sp)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    actions.forEachIndexed { index, action ->
-                        TelevisionDetailActionButton(
-                            action,
-                            colors,
-                            modifier = if (index == 0) {
-                                Modifier
-                                    .focusRequester(initialActionFocusRequester)
-                                    .onPreviewKeyEvent { event ->
-                                        if (
-                                            event.type == KeyEventType.KeyDown &&
-                                            event.key == Key.DirectionUp &&
-                                            topNavigationFocusRequester != null
-                                        ) {
-                                            topNavigationFocusRequester.requestFocus()
-                                            true
-                                        } else if (
-                                            event.type == KeyEventType.KeyDown &&
-                                            event.key == Key.DirectionDown &&
-                                            initialActionDownFocusRequester != null
-                                        ) {
-                                            initialActionDownFocusRequester.requestFocus()
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                            } else {
-                                Modifier
-                            },
-                        )
-                    }
-                }
+                TelevisionHeroActionRow(title, actions, colors, topNavigationFocusRequester, initialActionDownFocusRequester)
             }
+        }
+    }
+}
+
+/**
+ * The Immersive artist page on TV: the shared full-bleed backdrop and logo or name, with the
+ * release count and the TV action buttons under it. The remote's Back key replaces the on-screen one.
+ */
+@Composable
+private fun TelevisionArtistImmersiveHero(
+    modifier: Modifier = Modifier,
+    detail: SharedArtistDetailUi,
+    showLogo: Boolean,
+    colors: NaviampColors,
+    actions: List<TelevisionHeroAction>,
+    topNavigationFocusRequester: FocusRequester,
+    initialActionDownFocusRequester: FocusRequester,
+) {
+    NaviampArtistImmersiveHeader(
+        colors = colors,
+        title = detail.artist.title,
+        artwork = detail.artwork,
+        onBack = {},
+        onOpenImage = {},
+        modifier = modifier.bleedHorizontally(TelevisionContentHorizontalPadding),
+        showLogo = showLogo,
+        heroMaxHeight = TelevisionArtistHeroMaxHeight,
+        nameInset = TelevisionContentHorizontalPadding,
+        contentInset = TelevisionContentHorizontalPadding,
+        showBackButton = false,
+    ) {
+        Text(televisionReleaseCountLabel(detail.albums.size), color = colors.secondaryText, fontSize = 16.sp)
+        Spacer(Modifier.height(6.dp))
+        TelevisionHeroActionRow(detail.artist.title, actions, colors, topNavigationFocusRequester, initialActionDownFocusRequester)
+    }
+}
+
+@Composable
+private fun TelevisionHeroActionRow(
+    title: String,
+    actions: List<TelevisionHeroAction>,
+    colors: NaviampColors,
+    topNavigationFocusRequester: FocusRequester?,
+    initialActionDownFocusRequester: FocusRequester?,
+) {
+    val initialActionFocusRequester = remember(title) { FocusRequester() }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        actions.forEachIndexed { index, action ->
+            TelevisionDetailActionButton(
+                action,
+                colors,
+                modifier = if (index == 0) {
+                    Modifier
+                        .focusRequester(initialActionFocusRequester)
+                        .onPreviewKeyEvent { event ->
+                            if (
+                                event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionUp &&
+                                topNavigationFocusRequester != null
+                            ) {
+                                topNavigationFocusRequester.requestFocus()
+                                true
+                            } else if (
+                                event.type == KeyEventType.KeyDown &&
+                                event.key == Key.DirectionDown &&
+                                initialActionDownFocusRequester != null
+                            ) {
+                                initialActionDownFocusRequester.requestFocus()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            )
         }
     }
     LaunchedEffect(title) {
