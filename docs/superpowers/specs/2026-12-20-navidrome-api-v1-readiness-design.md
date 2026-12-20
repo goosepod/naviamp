@@ -87,12 +87,15 @@ upstream spec changes as they happen, and keeps the work invisible to users unti
 
 ### 1. Test server (entertainment server)
 
-- Add a second container, `navidrome-dev`, running `navidrome/navidrome:develop` with
-  `ND_DEVAPIV1=true`.
-  - It gets its own port and its own data volume.
-  - It mounts the existing music folder **read-only**.
-- Leave the existing test container untouched. Nightly builds run one-way database
-  migrations, so the dev instance's data must stay disposable.
+- Reuse the existing disposable `navidrome-test` service in
+  `/opt/docker/stacks/media-serving/compose.yml` on `entertain`.
+  - It already runs `ND_DEVAPIV1=true` on port 4534.
+  - It has its own data directory, `/opt/appdata/navidrome-test/data`.
+  - It mounts `music/Various Artists` read-only.
+  - Move its image from the pinned `deluan/navidrome:pr-6227` (the September foundation build)
+    to `deluan/navidrome:develop`.
+- The listening server (`navidrome`, port 4533) is never touched. Nightly builds run one-way
+  database migrations, so only the test instance's data may be changed.
 - Update it by pulling `:develop` and recreating the container. This is manual, or run by a
   small script on the server; not Watchtower on other containers.
 - Record the host, port, compose file location and update command in
@@ -101,10 +104,11 @@ upstream spec changes as they happen, and keeps the work invisible to users unti
 
 ### 2. Spec tracking
 
-- Commit `providers/navidrome/api-v1/openapi.yaml`, the upstream `api/bundled/openapi.yaml` at a
-  recorded upstream commit, plus a `SOURCE` note giving the commit SHA and date.
-- Add `scripts/navidrome-api-v1-diff`. It fetches upstream master's spec, or a running server's
-  `/api/v1/openapi.yaml`, and prints:
+- Commit `providers/navidrome/api-v1/openapi.json`, as served by the test server's
+  `/api/v1/openapi.json`, plus a `SOURCE` note giving the server version, which includes the
+  upstream commit, and the date. JSON avoids a YAML dependency.
+- Add a small JVM tool, `tools/navidrome-api-v1-diff`. It compares the snapshot with a running
+  server's `/api/v1/openapi.json` and prints:
   - added, removed and changed operations
   - schema field changes
   - `x-stability-level` changes, flagging any move to beta or stable
