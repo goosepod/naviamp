@@ -40,7 +40,7 @@ internal fun NavidromeHttpException.toApiV1Error(): NavidromeApiV1Error {
         statusCode == 403 -> NavidromeApiV1Error.Forbidden(message)
         statusCode == 404 -> NavidromeApiV1Error.NotFound(message)
         statusCode == 503 -> NavidromeApiV1Error.Unavailable(message)
-        code == "validation" || (problem?.errors?.isNotEmpty() == true) ->
+        code == "validation" || (problem?.errors.orEmpty().isNotEmpty()) ->
             NavidromeApiV1Error.Validation(message, problem?.errors.orEmpty().mapNotNull { it.field })
         else -> NavidromeApiV1Error.Unknown(message, statusCode, code)
     }
