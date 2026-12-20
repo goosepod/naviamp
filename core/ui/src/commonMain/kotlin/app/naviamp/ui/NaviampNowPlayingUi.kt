@@ -1214,6 +1214,7 @@ private fun NowPlayingDetails(
                     selected = nowPlaying.shuffleActive,
                     buttonSize = secondaryTransportButtonSize,
                     iconSize = secondaryTransportIconSize,
+                    inactive = !nowPlaying.shuffleActive,
                     onClick = { actions.playback(NowPlayingPlaybackAction.ToggleShuffle) },
                 )
                 NaviampTransportIconButton(

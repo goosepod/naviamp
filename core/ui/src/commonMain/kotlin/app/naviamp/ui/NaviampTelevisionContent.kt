@@ -1841,6 +1841,7 @@ internal fun TelevisionNowPlaying(
                                 size = TelevisionNowPlayingSecondaryButtonSize,
                                 iconSize = TelevisionNowPlayingSecondaryIconSize,
                                 selected = nowPlaying.shuffleActive,
+                                inactive = !nowPlaying.shuffleActive,
                                 whiteHighlight = true,
                             ) {
                                 actions.playback(NowPlayingPlaybackAction.ToggleShuffle)

@@ -439,7 +439,25 @@ fun namedMediaArtistMatches(artist: String, candidate: String, credits: List<Str
 
 private val CreditSeparator = Regex("(?i)\\s*(?:[,;/&]|\\b(?:feat|ft|featuring|with|and|vs|x)\\b\\.?)\\s*")
 
+/**
+ * The form names are compared in. Accents are folded because spoken requests usually arrive without
+ * them: "Los del Rio" names "Los del Río".
+ */
 fun String.namedMediaKey(): String = lowercase()
     .replace("&", "and")
     .replace(Regex("^(the|a|an)\\s+"), "")
     .filter(Char::isLetterOrDigit)
+    .foldLatinAccents()
+
+private fun String.foldLatinAccents(): String = buildString(length) {
+    for (character in this@foldLatinAccents) append(LatinAccentFolds[character] ?: character)
+}
+
+private val LatinAccentFolds: Map<Char, String> = buildMap {
+    fun fold(accented: String, plain: String) = accented.forEach { put(it, plain) }
+    fold("àáâãäåāăą", "a"); fold("çćĉċč", "c"); fold("ďđð", "d"); fold("èéêëēĕėęě", "e")
+    fold("ĝğġģ", "g"); fold("ĥħ", "h"); fold("ìíîïĩīĭįı", "i"); fold("ĵ", "j"); fold("ķ", "k")
+    fold("ĺļľŀł", "l"); fold("ñńņňŉ", "n"); fold("òóôõöøōŏő", "o"); fold("ŕŗř", "r")
+    fold("śŝşšș", "s"); fold("ţťŧț", "t"); fold("ùúûüũūŭůűų", "u"); fold("ŵ", "w")
+    fold("ýÿŷ", "y"); fold("źżž", "z"); fold("ß", "ss"); fold("æ", "ae"); fold("œ", "oe"); fold("þ", "th")
+}
