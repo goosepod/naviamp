@@ -5,7 +5,7 @@ Tracking issue: goosepod/naviamp#175.
 ## Intent
 
 Navidrome is building a new native API, **Navidrome API v1** (`/api/v1`), separate from
-OpenSubsonic. It ships in the nightly `navidrome/navidrome:develop` image behind
+OpenSubsonic. It ships in the nightly `deluan/navidrome:develop` image behind
 `ND_DEVAPIV1=true`. Every operation is currently `x-stability-level: alpha` and no release
 version has been announced.
 
@@ -176,7 +176,7 @@ upstream spec changes as they happen, and keeps the work invisible to users unti
   - Error mapping, re-login, and handling of rate limits and unknown enums.
   - Per-area fallback.
   - A test that the toggle-off path never issues a v1 request.
-- An opt-in live test against `navidrome-dev`, driven by environment variables and skipped when
+- An opt-in live test against `navidrome-test`, driven by environment variables and skipped when
   they're absent. It runs discovery, login, paging every implemented area, and the ID
   compatibility probe.
 - Compile and test the common code on Android, JVM/Desktop and iOS, as AGENTS.md requires.

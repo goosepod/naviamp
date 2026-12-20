@@ -1,9 +1,5 @@
 # Navidrome API v1 Foundation Implementation Plan (PRs 1–2)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or
-> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`)
-> syntax for tracking.
-
 **Goal:** Put the disposable test server on Navidrome's nightly build, commit a tracked copy of the
 API v1 spec with a drift-report tool, and add a tested shared v1 client (discovery, grant login,
 problem errors, paged library reads) that nothing in the app calls yet.
@@ -22,8 +18,7 @@ kotlinx.serialization 1.13, kotlinx-coroutines-test, Docker Compose on `entertai
 
 ## Global Constraints
 
-- Branch `feature/175-navidrome-api-v1` from `main`. Every commit message references `#175`,
-  ends with the attribution line from the session, and never mentions AI tooling in the body.
+- Branch `feature/175-navidrome-api-v1` from `main`. Every commit message references `#175`.
 - No Android, Desktop or iOS production source changes in this plan.
 - The listening server `navidrome` (port 4533) is never modified, restarted or pulled. Only the
   `navidrome-test` service is.
