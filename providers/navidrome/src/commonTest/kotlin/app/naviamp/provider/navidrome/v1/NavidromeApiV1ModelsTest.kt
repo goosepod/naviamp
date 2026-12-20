@@ -92,6 +92,16 @@ class NavidromeApiV1ModelsTest {
     }
 
     @Test
+    fun notFoundMapsToNotFound() {
+        assertIs<NavidromeApiV1Error.NotFound>(NavidromeHttpException(404, null).toApiV1Error())
+    }
+
+    @Test
+    fun serviceUnavailableMapsToUnavailable() {
+        assertIs<NavidromeApiV1Error.Unavailable>(NavidromeHttpException(503, null).toApiV1Error())
+    }
+
+    @Test
     fun unknownProblemCodeIsUnknown() {
         val error = NavidromeHttpException(
             418,

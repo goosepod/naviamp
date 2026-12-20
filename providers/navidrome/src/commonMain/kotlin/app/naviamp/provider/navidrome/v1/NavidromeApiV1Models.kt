@@ -44,6 +44,7 @@ internal object ApiV1CapabilitiesSerializer : KSerializer<ApiV1Capabilities> {
         return ApiV1Capabilities(modules)
     }
 
+    /** Decode-only in practice: this encodes a flat module-to-version map, which differs from the wire format. */
     override fun serialize(encoder: Encoder, value: ApiV1Capabilities) {
         encoder.encodeSerializableValue(delegate, value.modules)
     }
