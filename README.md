@@ -82,6 +82,21 @@ Naviamp in F-Droid and receive updates to the same signed APK published on GitHu
 F-Droid picks up new stable releases when it refreshes the repository. To check sooner, open
 the Naviamp repository in F-Droid and tap **Check for updates**.
 
+### Android Auto with F-Droid or a direct APK
+
+If Naviamp is missing from the car’s app launcher after an F-Droid or GitHub APK install,
+follow these steps while parked. If you installed Naviamp from Google Play, skip to step 4.
+
+1. On your phone, search **Settings** for **Android Auto** and open it.
+2. Scroll down, tap **Version**, then tap **Version and permission info** 10 times. Tap **OK**.
+3. Open **⋮ → Developer settings** and enable **Unknown sources**. This allows other compatible
+   apps from outside Android Auto’s trusted stores too.
+4. Back in Android Auto settings, open **Customize launcher** and check **Naviamp**.
+5. Reconnect your phone and open the car’s Android Auto app launcher. You should see Naviamp
+   even with playback stopped.
+
+See [Android Auto setup and troubleshooting](docs/android-distribution.md#android-auto) for details.
+
 ### Android Alpha on Google Play
 
 Naviamp is available through a closed Android Alpha on Google Play. To join:
@@ -223,7 +238,7 @@ controls that the active server cannot fulfill.
 | Authenticate with a renewable native session token | Navidrome enhancement | Navidrome native authentication; standard token-and-salt authentication remains available |
 | Gapless playback, crossfade, ReplayGain, equalizer, sample-rate matching, and downmixing | Yes | Performed locally by Naviamp's BASS playback engine |
 | Waveform seeking, audio metadata, lyrics timing, and visualizers | Yes | Performed locally; metadata and lyrics depend on the source |
-| Android Auto | Android only | Android host and a connected media-capable vehicle or head unit |
+| Android Auto | Android only | Compatible car or head unit. [Setup for F-Droid and direct APKs](#android-auto-with-f-droid-or-a-direct-apk) |
 | Apple CarPlay | iPhone only (beta) | iPhone app and a CarPlay-capable vehicle or head unit; search requires a supported iOS version |
 | Naviamp Connect: connect by code or QR code, sign in another device with your accounts and settings, see which devices are available, and Play on or Continue on a device | Android, Android TV, and desktop (beta); not iOS | Devices on the same network or reachable by address; each playback device must reach the music server. QR scanning needs a camera on Android. No relay or Naviamp account |
 | Podcasts, server chat, public shares, and jukebox control | Not currently supported | — |
@@ -295,6 +310,7 @@ Apple TV (beta) is available only by building from source; no Apple TV download 
 Apple TV hardware.
 
 For stable Android releases and updates, see [Android via F-Droid](#android-via-f-droid).
+If you use Android Auto, see [setup for F-Droid and direct APKs](#android-auto-with-f-droid-or-a-direct-apk).
 
 Get Naviamp for macOS from the [Mac App Store](https://apps.apple.com/app/naviamp-music-player/id6821135881?platform=mac).
 
