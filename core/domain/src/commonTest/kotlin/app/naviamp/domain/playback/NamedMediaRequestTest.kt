@@ -13,6 +13,19 @@ class NamedMediaRequestTest {
 
     private fun NamedMediaRequest.shape() = Triple(kind, name, exactOnly)
 
+    @Test fun spokenNamesMatchWithoutTheirAccents() {
+        // Speech recognition usually returns names without accents.
+        assertEquals("los del rio".namedMediaKey(), "Los del Río".namedMediaKey())
+        assertEquals("Beyonce".namedMediaKey(), "Beyoncé".namedMediaKey())
+        assertEquals("Motley Crue".namedMediaKey(), "Mötley Crüe".namedMediaKey())
+        assertEquals("Sigur Ros".namedMediaKey(), "Sigur Rós".namedMediaKey())
+        assertEquals("Mylo Strasse".namedMediaKey(), "Mylo Straße".namedMediaKey())
+        assertTrue(namedMediaArtistMatches("Celine Dion", "Céline Dion & Andrea Bocelli"))
+        // Letters outside the Latin accents are kept as they are.
+        assertEquals("宇多田ヒカル", "宇多田ヒカル".namedMediaKey())
+        assertFalse("Rio".namedMediaKey() == "Rin".namedMediaKey())
+    }
+
     @Test fun explicitKindsRemainDistinct() {
         assertEquals(NamedMediaRequest(NamedMediaKind.ArtistRadio, "CamelPhat", "play CamelPhat radio on Naviamp", exactOnly = true),
             namedMediaRequest("play CamelPhat radio on Naviamp"))
