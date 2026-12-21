@@ -141,7 +141,7 @@ class NaviampPlaylistEditorTest {
                 }
             }
             val rootWidth = onRoot().fetchSemanticsNode().size.width.toFloat()
-            val title = onNodeWithText("Titel der Wiedergabeliste", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val title = onNodeWithText("Titel der Playlist", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val undo = onNodeWithText("Rückgängig", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val save = onNodeWithText("Änderungen speichern", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertEquals(rootWidth, title.right, 0.5f)
@@ -200,7 +200,7 @@ class NaviampPlaylistEditorTest {
             }
 
             val rootWidth = onRoot().fetchSemanticsNode().size.width.toFloat()
-            listOf("Titel der Wiedergabeliste", "Rückgängig", "Änderungen speichern").forEach { label ->
+            listOf("Titel der Playlist", "Rückgängig", "Änderungen speichern").forEach { label ->
                 val node = onNodeWithText(label, useUnmergedTree = true).assertExists()
                 val results = mutableListOf<TextLayoutResult>()
                 node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }

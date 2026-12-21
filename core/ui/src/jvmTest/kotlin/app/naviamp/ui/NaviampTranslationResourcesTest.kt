@@ -31,6 +31,15 @@ class NaviampTranslationResourcesTest {
         }
     }
 
+    /** The app calls them "Playlists" on its tab and pages, so no German text may use another name for them. */
+    @Test
+    fun germanUsesOneNameForPlaylistsAndSmartPlaylists() {
+        val otherNames = Regex("wiedergabeliste|smarte[nrs]? playlist", RegexOption.IGNORE_CASE)
+        val mixed = resources("values-de").filterValues { otherNames.containsMatchIn(it.textContent) }.keys
+
+        assertEquals(emptySet(), mixed)
+    }
+
     private fun arguments(text: String) = Regex("%[0-9]+\\$[sd]").findAll(text).map { it.value }.sorted().toList()
 
     private fun resources(folder: String): Map<String, Element> {
