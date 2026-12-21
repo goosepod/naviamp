@@ -19,7 +19,7 @@ Naviamp 2.14.0 adds an optional Immersive artist page with artist logos on phone
 - The update notice appears at most 3 times for each release, at growing intervals of up to 3 days, and sends you to the store or package manager you installed Naviamp from. About shows where Naviamp was installed from. (#806, #807)
 - Screen readers, keyboards and TV remotes can use the Library letter rail, ratings, swipe actions, equalizer bands and lyrics source order, and Reduce motion stops scrolling text and lyric animation. (#789)
 - Settings descriptions that only repeated the setting's name were removed. (#857)
-- German uses consistent terms for tracks (Titel) and songs (Song). (#862)
+- The German translation is updated throughout, with consistent terms for tracks (Titel) and songs (Song). (#862)
 
 ### Bug fixes
 

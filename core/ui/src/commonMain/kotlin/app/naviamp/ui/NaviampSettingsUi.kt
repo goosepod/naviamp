@@ -3030,7 +3030,7 @@ private val DefaultNaviampChangelog = listOf(
             "The update notice appears at most 3 times for each release, at growing intervals of up to 3 days, and sends you to the store or package manager you installed Naviamp from. About shows where Naviamp was installed from.",
             "Screen readers, keyboards and TV remotes can use the Library letter rail, ratings, swipe actions, equalizer bands and lyrics source order, and Reduce motion stops scrolling text and lyric animation.",
             "Settings descriptions that only repeated the setting's name were removed.",
-            "German uses consistent terms for tracks (Titel) and songs (Song).",
+            "The German translation is updated throughout, with consistent terms for tracks (Titel) and songs (Song).",
         ),
     ),
     NaviampChangelogSectionUi(
