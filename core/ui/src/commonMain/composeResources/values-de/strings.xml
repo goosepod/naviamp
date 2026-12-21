@@ -23,7 +23,7 @@
     <string name="now_playing_from_work">Aus Werk: %1$s</string>
     <string name="settings_now_playing_show_playback_source">Wiedergabequelle anzeigen</string>
     <string name="settings_now_playing_show_playback_source_subtitle">Die Sammlung anzeigen, mit der die aktuelle Warteschlange gestartet wurde.</string>
-    <string name="smart_playlist_field_album_date_added">Datum Album hinzugefügt</string>
+    <string name="smart_playlist_field_album_date_added">Hinzugefügt am (Album)</string>
     <string name="smart_playlist_field_album_date_modified">Datum Album geändert</string>
     <string name="smart_playlist_field_album_duration">Albumdauer</string>
     <string name="smart_playlist_field_album_song_count">Titelanzahl (Album)</string>
@@ -352,7 +352,7 @@
     <string name="settings_radio_single_artist">Einzelkünstler</string>
     <string name="settings_radio_artist_blocks">%1$d gleich / %2$d anders</string>
     <string name="settings_related_sonic_similarity">Klangähnlichkeit</string>
-    <string name="settings_related_sonic_similarity_subtitle">Ähnlich klingende Titel über den Sonic-Similarity-Dienst des Servers finden. Erfordert entsprechende Serverunterstützung.</string>
+    <string name="settings_related_sonic_similarity_subtitle">Ähnlich klingende Titel über den Sonic-Similarity-Dienst des Servers finden. Erfordert Serverunterstützung.</string>
     <string name="settings_related_sonic_autoplay">Radio-Autoplay</string>
     <string name="settings_related_sonic_autoplay_subtitle">Wiedergabe fortsetzen, wenn die Warteschlange endet, und dabei die ausgewählte Radio-Methode verwenden.</string>
     <string name="settings_related_requires_support">Sonic Similarity ist auf diesem Server nicht verfügbar. Wähle Instant Mix oder führe den Diagnosetest aus.</string>
@@ -376,7 +376,7 @@
     <string name="transport_stop">Stoppen</string>
     <string name="transport_next">Nächstes</string>
     <string name="transport_repeat">Wiederholen</string>
-    <string name="home_music_title">Startseite</string>
+    <string name="home_music_title">Startbildschirm</string>
     <string name="home_empty">Die Bereiche der Startseite werden nach dem Verbinden angezeigt.</string>
     <string name="home_recently_played_radio">Zuletzt wiedergegebenes Radio</string>
     <string name="home_recent_playlists">Zuletzt verwendete Playlists</string>
@@ -401,8 +401,8 @@
     <string name="library_view_songs">Songs</string>
     <string name="library_view_state_selected">Ausgewählt</string>
     <string name="library_view_state_not_selected">Nicht ausgewählt</string>
-    <string name="library_search_artists">Künstler in der Bibliothek suchen</string>
-    <string name="library_search_albums">Alben in der Bibliothek suchen</string>
+    <string name="library_search_artists">Suche nach Bibliothekskünstlern</string>
+    <string name="library_search_albums">Durchsuche Bibliotheksalben</string>
     <string name="library_search_songs">Lieder in der Bibliothek suchen</string>
     <string name="library_refresh">Aktualisieren</string>
     <string name="library_refreshing">Wird aktualisiert …</string>
