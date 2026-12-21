@@ -124,7 +124,7 @@ Ask on Discord before uninstalling: uninstalling erases local app data.
   Undo for queue changes, and detailed audio metadata.
 - **Immersive artist pages.** Optionally open artists with a large full-bleed backdrop and the
   artist's logo in place of the name, on phones, desktop, and Android TV. Artwork comes from your
-  server when it supplies it and otherwise from fanart.tv.
+  server when available. Builds with a fanart.tv project key can also fetch missing artwork from fanart.tv.
 - **Internet radio.** Browse, create, edit, and play internet radio stations next to the rest of your
   music, with Stream Details, plus live song information and artwork when supplied by the stream.
 - **Downloads and offline listening.** Keep music on the device, choose storage and cache behavior,
@@ -133,9 +133,9 @@ Ask on Discord before uninstalling: uninstalling erases local app data.
   returns.
 - **Serious playback controls.** ReplayGain, gapless playback, crossfade, sample-rate matching,
   configurable resampling quality, album playback defaults, album and playlist playback profiles,
-  separate prefetch depths for Wi-Fi and mobile data, pausing on Android when Bluetooth, car, or
-  headset audio disconnects with an optional resume when it reconnects, and native BASS playback
-  are built in.
+  separate prefetch depths for Wi-Fi and mobile data, and native BASS playback are built in.
+  Android pauses playback when an audio output disconnects. You can opt to resume when any
+  supported external audio device connects within 30 minutes.
 - **Make it yours.** Album-art colors, a choice of fonts and text sizes, Aurora gradients, blur and solid-color treatments, compact
   layouts, configurable metadata, waveforms, and a large collection of reactive desktop
   visualizers are all available.
@@ -382,6 +382,10 @@ git clone https://github.com/goosepod/naviamp.git
 cd naviamp
 ./gradlew check
 ```
+
+To enable fanart.tv artwork lookups, set the `NAVIAMP_FANARTTV_PROJECT_KEY` environment variable
+or the `naviamp.fanartTv.projectKey` Gradle property before building. Without a project key,
+Naviamp skips fanart.tv lookups even if you enter a personal API key in Settings.
 
 Common development commands are exposed through `make`:
 

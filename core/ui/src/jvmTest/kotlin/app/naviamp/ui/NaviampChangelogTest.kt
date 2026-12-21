@@ -16,12 +16,12 @@ class NaviampChangelogTest {
         assertTrue(features[0].contains("Immersive artist page") && features[0].contains("logo") &&
             features[0].contains("Android TV") && features[0].contains("fanart.tv"))
         assertTrue(features[1].contains("Bluetooth") && features[1].contains("Resume when audio output reconnects") &&
-            features[1].contains("30 minutes"))
+            features[1].contains("any supported external audio device connects within 30 minutes"))
         // Voice requests are a minor feature for this release, so they come last.
         assertTrue(features.last().contains("Google Assistant") && features.last().contains("Siri"))
         val improvements = sections.getValue("Improvements")
         assertTrue(improvements[0].startsWith("Add to playlists opens at once"))
-        assertTrue(improvements.any { it.contains("downloaded only once") && it.contains("waveform") })
+        assertTrue(improvements.any { it.contains("When possible, Naviamp reuses the playback stream") && it.contains("waveform") })
         assertTrue(improvements.any { it.contains("at most 3 times") && it.contains("store or package manager") })
         assertTrue(improvements.any { it.contains("Screen readers") && it.contains("Reduce motion") })
         assertTrue(improvements.any { it.contains("Titel") })

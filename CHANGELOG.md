@@ -4,18 +4,18 @@ Release changes are grouped into user-facing Features, Bug Fixes, and deployment
 
 ## v2.14.0
 
-Naviamp 2.14.0 adds an optional Immersive artist page with artist logos, on phones, computers and Android TV, and pauses Android playback when Bluetooth or another audio output disconnects, with an optional resume when it reconnects. Add to playlists now opens at once on slow connections, each track is downloaded only once, and the update notice is quieter and sends you to where you installed Naviamp from.
+Naviamp 2.14.0 adds an optional Immersive artist page with artist logos on phones, computers and Android TV. Android now pauses playback when an audio output disconnects. Add to playlists opens at once on slow connections, playback can use less data, and the update notice is quieter and sends you to where you installed Naviamp from.
 
 ### Features
 
 - An optional Immersive artist page shows a large artist image across the top of the page, with the artist's logo in place of their name. Choose it with **Artist page style** under **Settings → Experience → Artist details**, or under **Settings → Display** on Android TV. Logos and backgrounds come from your server when it has them, such as Jellyfin, and otherwise from fanart.tv by MusicBrainz artist ID. An optional fanart.tv personal API key brings newly added artwork sooner. (#740, #868)
-- On Android, playback pauses when Bluetooth headphones, a speaker or a car stereo disconnects, instead of carrying on through the phone speaker. Turn on **Resume when audio output reconnects** under **Settings → Experience → Player** to continue when it reconnects within 30 minutes. This also works when the receiver pauses Naviamp itself just before it disconnects. (#855)
+- On Android, playback pauses when Bluetooth headphones, a speaker or a car stereo disconnects, instead of carrying on through the phone speaker. Turn on **Resume when audio output reconnects** under **Settings → Experience → Player** to resume when any supported external audio device connects within 30 minutes. This also works when the receiver pauses Naviamp itself just before it disconnects. (#855)
 - Ask Google Assistant or Siri to play an artist, album, playlist, song, saved station or genre in Naviamp by name. (#159, #160)
 
 ### Improvements
 
 - Add to playlists opens at once from a saved copy of your playlists and refreshes only the ones that changed, so it works on a slow or mobile connection. The Playlists page opens from its saved list too. (#856)
-- Each track is downloaded only once: the stream that plays it becomes its cached copy, and the waveform is drawn from that copy. Prefetch on mobile data now defaults to 1 track; Wi-Fi stays at 2, and a value you chose is kept. (#830)
+- When possible, Naviamp reuses the playback stream to cache the track and draw its waveform, reducing repeat downloads. Prefetch on mobile data now defaults to 1 track; Wi-Fi stays at 2, and a value you chose is kept. (#830)
 - The update notice appears at most 3 times for each release, at growing intervals of up to 3 days, and sends you to the store or package manager you installed Naviamp from. About shows where Naviamp was installed from. (#806, #807)
 - Screen readers, keyboards and TV remotes can use the Library letter rail, ratings, swipe actions, equalizer bands and lyrics source order, and Reduce motion stops scrolling text and lyric animation. (#789)
 - Settings descriptions that only repeated the setting's name were removed. (#857)
