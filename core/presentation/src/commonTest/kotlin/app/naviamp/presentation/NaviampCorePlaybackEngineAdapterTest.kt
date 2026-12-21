@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.update
 import app.naviamp.domain.network.NetworkMetering
 import app.naviamp.domain.network.NetworkMeteringSource
 import app.naviamp.domain.playback.PlaybackEngine
+import app.naviamp.domain.playback.OutputReconnectResumePlaybackEngine
 import app.naviamp.domain.playback.DownloadFallbackAwarePlaybackEngine
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.playback.PlaybackRequest
@@ -338,6 +339,34 @@ class NaviampCorePlaybackEngineAdapterTest {
         adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
         advanceUntilIdle()
         assertEquals(PlaybackState.Playing, states.last(), "A new explicit play clears the previous pause intent")
+    }
+
+    @Test
+    fun anOutputReconnectResumeClearsTheEarlierPauseLikePressingPlay() = runTest {
+        // A Bluetooth receiver often sends Pause just before it powers off (#855). When the engine
+        // later resumes for a reconnected output, that pause must not hold playback paused.
+        val provider = FakeCoreMediaProvider()
+        val recording = RecordingPlaybackEngine()
+        var reconnectResume: (() -> Unit)? = null
+        val engine = object : PlaybackEngine by recording, OutputReconnectResumePlaybackEngine {
+            override fun setResumeOnOutputReconnect(enabled: Boolean) = Unit
+            override fun setOutputReconnectResumeHandler(handler: (() -> Unit)?) { reconnectResume = handler }
+        }
+        val adapter = NaviampCorePlaybackEngineAdapter(scope = this, engine = engine,
+            providerSource = NaviampCoreMediaProviderSource { provider }, settings = { PlaybackSettings() })
+        val states = mutableListOf<PlaybackState>()
+        adapter.attach(object : NaviampCorePlaybackObserver {
+            override fun onStateChanged(state: PlaybackState) { states += state }
+            override fun onMetadataChanged(metadata: PlaybackStreamMetadata) = Unit
+            override fun onProgressChanged(progress: PlaybackProgress) = Unit
+        })
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        advanceUntilIdle()
+        adapter.pause()
+        assertEquals(PlaybackState.Paused, states.last())
+        requireNotNull(reconnectResume) { "the adapter must own the engine's reconnect resume" }()
+        recording.emitState(PlaybackState.Playing)
+        assertEquals(PlaybackState.Playing, states.last())
     }
 
     @Test

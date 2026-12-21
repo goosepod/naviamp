@@ -153,6 +153,12 @@ class NaviampCorePlaybackEngineAdapter(
     // independently of reported state, including when seeking restarts the native execution.
     private val pauseRequested = AtomicBoolean(false)
 
+    init {
+        // A reconnected output resumes as if Play were pressed, so a Pause the receiver sent just
+        // before it disconnected cannot keep playback paused here (#855).
+        (engine as? OutputReconnectResumePlaybackEngine)?.setOutputReconnectResumeHandler(::resume)
+    }
+
     override val capabilities = NaviampCorePlaybackCapabilities(
         engineName = engine.name,
         supportsDownloadedOnly = true,

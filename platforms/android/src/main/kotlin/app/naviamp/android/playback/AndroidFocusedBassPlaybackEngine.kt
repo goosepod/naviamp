@@ -68,13 +68,25 @@ private class AndroidPlaybackFocusEffect(private val context: Context) : Playbac
 
     override fun request(onChange: (PlaybackFocusChange) -> Unit): Boolean {
         callback = onChange
-        val granted = manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (granted) observeOutput()
-        return granted
+        return manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
     override fun abandon() {
         manager.abandonAudioFocusRequest(request)
-        if (observingOutput) {
+    }
+
+    override fun observeOutputLoss(active: Boolean) {
+        if (observingOutput == active) return
+        if (active) {
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.registerReceiver(outputLost, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    context.registerReceiver(outputLost, filter)
+                }
+                observingOutput = true
+            }.onFailure { Log.w("NaviampBass", "Could not observe audio output loss", it) }
+        } else {
             observingOutput = false
             runCatching { context.unregisterReceiver(outputLost) }
                 .onFailure { Log.w("NaviampBass", "Could not stop observing audio output loss", it) }
@@ -90,19 +102,6 @@ private class AndroidPlaybackFocusEffect(private val context: Context) : Playbac
         } else {
             manager.unregisterAudioDeviceCallback(outputConnected)
         }
-    }
-
-    private fun observeOutput() {
-        if (observingOutput) return
-        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(outputLost, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                context.registerReceiver(outputLost, filter)
-            }
-            observingOutput = true
-        }.onFailure { Log.w("NaviampBass", "Could not observe audio output loss", it) }
     }
 }
 

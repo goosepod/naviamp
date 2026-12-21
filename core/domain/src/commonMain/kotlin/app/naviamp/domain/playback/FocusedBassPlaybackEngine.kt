@@ -23,10 +23,23 @@ open class FocusedBassPlaybackEngine(
         },
         resume = { if (previewActive) super.resumePreview() else super.resume() },
         outputVolumeFactor = ::setTransientOutputVolumeFactor,
+        resumeAfterReconnect = {
+            val handler = outputReconnectResume
+            when {
+                previewActive -> super.resumePreview()
+                handler != null -> handler()
+                else -> super.resume()
+            }
+        },
     )
+    private var outputReconnectResume: (() -> Unit)? = null
 
     override fun setResumeOnOutputReconnect(enabled: Boolean) {
         focusController.resumeOnOutputReconnect = enabled
+    }
+
+    override fun setOutputReconnectResumeHandler(handler: (() -> Unit)?) {
+        outputReconnectResume = handler
     }
 
     override fun play(
@@ -51,7 +64,7 @@ open class FocusedBassPlaybackEngine(
     }
 
     override fun pause() {
-        focusController.userPausedOrStopped()
+        focusController.userPaused()
         super.pause()
     }
 
