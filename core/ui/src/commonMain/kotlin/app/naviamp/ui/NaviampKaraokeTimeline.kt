@@ -68,11 +68,13 @@ internal data class NaviampKaraokeRowTimeline(
 }
 
 /**
- * Builds a row's timeline from its words in singing order. The first word starts at the row's
- * leading edge and the last ends at its trailing edge, so characters outside any cue are covered.
- * Malformed timing cannot move the edge backwards: a point that does not advance time is folded
- * into the one before it. A word without a duration, and every word when [stepped] (reduced
- * motion), lights at once at its start. A row without timed words lights at [emptyRowAtMillis].
+ * Builds a row's timeline from its words in singing order. The first word starts where the row's
+ * text starts and the last ends where it ends ([contentStartX] and [contentEndX], in reading
+ * order), so characters outside any cue are covered without stretching a word across the empty
+ * remainder of the row. Malformed timing cannot move the edge backwards: a point that does not
+ * advance time is folded into the one before it. A word without a duration, and every word when
+ * [stepped] (reduced motion), lights at once at its start. A row without timed words lights at
+ * [emptyRowAtMillis].
  */
 internal fun naviampKaraokeRowTimeline(
     spans: List<NaviampKaraokeRowSpan>,
@@ -80,10 +82,19 @@ internal fun naviampKaraokeRowTimeline(
     rightToLeft: Boolean,
     emptyRowAtMillis: Long,
     stepped: Boolean,
+    contentStartX: Float = if (rightToLeft) width else 0f,
+    contentEndX: Float = if (rightToLeft) 0f else width,
 ): NaviampKaraokeRowTimeline {
-    val leading = if (rightToLeft) 1f else 0f
-    val trailing = 1f - leading
-    if (spans.isEmpty() || !width.isFinite() || width <= 0f) {
+    if (!width.isFinite() || width <= 0f) {
+        val leading = if (rightToLeft) 1f else 0f
+        return NaviampKaraokeRowTimeline(
+            listOf(emptyRowAtMillis, emptyRowAtMillis + 1), listOf(leading, 1f - leading), rightToLeft,
+        )
+    }
+    fun edge(x: Float) = (x / width).coerceIn(0f, 1f)
+    val leading = edge(contentStartX)
+    val trailing = edge(contentEndX)
+    if (spans.isEmpty()) {
         return NaviampKaraokeRowTimeline(
             listOf(emptyRowAtMillis, emptyRowAtMillis + 1), listOf(leading, trailing), rightToLeft,
         )
@@ -99,8 +110,8 @@ internal fun naviampKaraokeRowTimeline(
         }
     }
     spans.forEachIndexed { index, span ->
-        val startEdge = if (index == 0) leading else (span.startX / width).coerceIn(0f, 1f)
-        val endEdge = if (index == spans.lastIndex) trailing else (span.endX / width).coerceIn(0f, 1f)
+        val startEdge = if (index == 0) leading else edge(span.startX)
+        val endEdge = if (index == spans.lastIndex) trailing else edge(span.endX)
         if (stepped || span.endMillis <= span.startMillis) {
             add(span.startMillis, edges.lastOrNull() ?: leading, keepWhenLate = false)
             add(maxOf(span.startMillis, times.last()) + 1, endEdge, keepWhenLate = true)

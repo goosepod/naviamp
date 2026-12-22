@@ -71,6 +71,15 @@ Shared fallback path (no native presenter):
 | Words light one at a time on the fallback (shipped) | static | 0.97% | 0 |
 | Words light one at a time on the fallback (shipped) | lyrics-word | 1.62% | 20 |
 
+## Line changes stay in the window's own drawing
+
+Only the Apple mobile presenter can fade a native layer. On desktop the first build handed the new
+active line to the compositor at once, so it appeared at full strength over the outgoing text for
+the length of the crossfade. The line is now drawn in the window while it fades in or the list
+scrolls, which is when the window is redrawing anyway, and the compositor takes it once it is
+still. Re-measured after that change: `lyrics` 6.7% and 90 frames per 10 s (two line changes),
+`lyrics-word` 0 frames.
+
 ## Motion check
 
 Three screenshots of the native-path probe 1.5 s apart showed the boundary inside "anything" on the

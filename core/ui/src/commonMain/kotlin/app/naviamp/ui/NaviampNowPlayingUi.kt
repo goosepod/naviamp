@@ -136,6 +136,7 @@ import app.naviamp.domain.playback.SleepTimerRequest
 import app.naviamp.domain.settings.LyricsDisplayPreference
 import app.naviamp.domain.settings.NowPlayingDisplaySettings
 import app.naviamp.domain.settings.TrackSwipeAction
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
@@ -2727,6 +2728,7 @@ internal fun CenteredLyricsList(
     }
     val currentPosition by rememberUpdatedState(position)
     val linePosition = remember { { currentPosition() } }
+    val scrolling = remember(listState) { { listState.isScrollInProgress } }
 
     BoxWithConstraints(modifier) {
         LazyColumn(
@@ -2742,6 +2744,7 @@ internal fun CenteredLyricsList(
                     positionMillis = linePosition,
                     offsetMillis = offsetMillis,
                     playing = playing,
+                    scrolling = scrolling,
                     colors = colors,
                     largePresentation = largePresentation,
                     onSeek = onSeek,
@@ -2759,6 +2762,7 @@ private fun CenteredLyricLine(
     positionMillis: () -> Long?,
     offsetMillis: Int,
     playing: Boolean,
+    scrolling: () -> Boolean,
     colors: NaviampColors,
     largePresentation: Boolean,
     onSeek: (Double) -> Unit,
@@ -2773,6 +2777,7 @@ private fun CenteredLyricLine(
         ),
         label = "Lyric line emphasis",
     )
+    val settled by remember { derivedStateOf { emphasis >= 1f && !scrolling() } }
     val activeFontSize = (if (largePresentation) 40f else 15f).sp
     val activeLineHeight = (if (largePresentation) 52f else 18f).sp
     Box(
@@ -2811,7 +2816,7 @@ private fun CenteredLyricLine(
                 positionMillis = positionMillis,
                 offsetMillis = offsetMillis,
                 playing = playing,
-                opacity = { emphasis },
+                settled = settled,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = emphasis },

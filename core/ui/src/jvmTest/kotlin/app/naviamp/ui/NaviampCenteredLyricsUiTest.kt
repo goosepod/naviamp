@@ -157,6 +157,63 @@ class NaviampCenteredLyricsUiTest {
         assertEquals(complete, sungPixelsAt(4_000))
     }
 
+    @Test
+    fun compositorTakesTheWordSyncedLineOnlyOnceItHasFadedInAndStoppedMoving() = runComposeUiTest {
+        // One native region is created per visual row handed to the compositor.
+        var regions = 0
+        val presenter = object : NaviampRasterPresenter {
+            override fun create(): NaviampRasterRegion = object : NaviampRasterRegion {
+                init { regions++ }
+                override fun present(
+                    layers: List<NaviampRasterLayer>, bounds: androidx.compose.ui.geometry.Rect,
+                    clip: androidx.compose.ui.geometry.Rect, cornerRadius: Float,
+                ): Boolean = true
+                override fun hide() {}
+                override fun close() {}
+            }
+        }
+        var activeLine by mutableIntStateOf(0)
+        val lines = List(6) { index ->
+            NaviampLyricLineUi(
+                index * 4_000L, text = "Hold on", endMillis = index * 4_000L + 4_000L,
+                cues = listOf(
+                    NaviampLyricCueUi(index * 4_000L, index * 4_000L + 2_000L, "Hold"),
+                    NaviampLyricCueUi(index * 4_000L + 2_000L, index * 4_000L + 4_000L, "on"),
+                ),
+            )
+        }
+
+        setContent {
+            NaviampRasterEnvironment(presenter, true, false) {
+                Box(Modifier.size(width = 180.dp, height = 320.dp)) {
+                    CenteredLyricsList(
+                        lines = lines,
+                        activeLineIndex = activeLine,
+                        position = { activeLine * 4_000L + 1_000L },
+                        offsetMillis = 0,
+                        colors = NaviampColors.Dark,
+                        listState = rememberLazyListState(),
+                        onSeek = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertTrue(regions > 0, "the settled line was not handed to the compositor")
+        val settledRegions = regions
+
+        mainClock.autoAdvance = false
+        runOnUiThread { activeLine = 3 }
+        mainClock.advanceTimeBy(200L)
+        waitForIdle()
+        assertEquals(settledRegions, regions, "the compositor showed the new line while it was still fading in")
+
+        mainClock.advanceTimeBy(1_500L)
+        waitForIdle()
+        assertEquals(settledRegions + 1, regions, "the compositor did not take the new line once it settled")
+    }
+
     private fun androidx.compose.ui.test.ComposeUiTest.assertLineCentered(index: Int) {
         val viewport = onNodeWithTag("lyrics-viewport").fetchSemanticsNode().boundsInRoot
         val line = onNodeWithTag("lyrics-line-$index").fetchSemanticsNode().boundsInRoot

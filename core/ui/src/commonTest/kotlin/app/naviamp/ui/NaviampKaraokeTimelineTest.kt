@@ -32,6 +32,29 @@ class NaviampKaraokeTimelineTest {
     }
 
     @Test
+    fun lastWordFillsOverItsOwnWidthNotTheRestOfTheRow() {
+        // "you can" ending at 60 px of a 200 px row: the held last word must take its whole
+        // duration to cross its own 20 px, not race across the empty 140 px after it.
+        val row = naviampKaraokeRowTimeline(
+            spans = listOf(
+                NaviampKaraokeRowSpan(0, 500, 0f, 35f),
+                NaviampKaraokeRowSpan(1_000, 3_000, 40f, 60f),
+            ),
+            width = 200f,
+            rightToLeft = false,
+            emptyRowAtMillis = 0,
+            stepped = false,
+            contentStartX = 0f,
+            contentEndX = 60f,
+        )
+
+        assertEdge(0.2f, row.edgeAt(1_000))
+        assertEdge(0.25f, row.edgeAt(2_000))
+        assertEdge(0.3f, row.edgeAt(3_000))
+        assertEdge(0.3f, row.edgeAt(9_000))
+    }
+
+    @Test
     fun gapBetweenWordsSweepsTheSpace() {
         val row = timeline(
             NaviampKaraokeRowSpan(0, 1_000, 0f, 40f),

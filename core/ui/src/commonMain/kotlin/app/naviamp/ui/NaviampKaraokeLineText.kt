@@ -54,7 +54,7 @@ private data class NaviampKaraokeMoment(val lyricMillis: Long?, val playing: Boo
  * Under reduced motion, or where no native compositor presents the layers, each word lights at
  * once when it starts.
  * [positionMillis] is the playback position; routine updates that agree with the running timeline
- * present nothing new.
+ * present nothing new. [settled] is false while the line is still fading in or scrolling into place.
  */
 @Composable
 internal fun NaviampKaraokeLineText(
@@ -65,7 +65,7 @@ internal fun NaviampKaraokeLineText(
     positionMillis: () -> Long?,
     offsetMillis: Int,
     playing: Boolean,
-    opacity: () -> Float,
+    settled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -74,11 +74,9 @@ internal fun NaviampKaraokeLineText(
     val measurer = rememberTextMeasurer()
     // Without a native compositor the shared fallback moves the boundary by redrawing the window,
     // which costs a sustained share of a core. There, words light one at a time instead.
-    val composited = LocalNaviampRasterPresenter.current != null && LocalNaviampAnimationVisible.current
+    val presenter = LocalNaviampRasterPresenter.current
+    val composited = presenter != null && LocalNaviampAnimationVisible.current
     val stepped = naviampReducedMotion() || !(composited || LocalNaviampKaraokeFillWithoutCompositor.current)
-    val parentOpacity = LocalNaviampRasterOpacity.current
-    val currentOpacity by rememberUpdatedState(opacity)
-    val rasterOpacity = remember(parentOpacity) { { (parentOpacity?.invoke() ?: 1f) * currentOpacity() } }
     val currentPosition by rememberUpdatedState(positionMillis)
     val currentOffset by rememberUpdatedState(offsetMillis)
     val currentPlaying by rememberUpdatedState(playing)
@@ -101,7 +99,11 @@ internal fun NaviampKaraokeLineText(
         }
         val clock = remember(rows) { NaviampKaraokeClock() }
         val started = remember(rows) { TimeSource.Monotonic.markNow() }
-        CompositionLocalProvider(LocalNaviampRasterOpacity provides rasterOpacity) {
+        // Native layers sit above the window's own drawing: most presenters cannot fade them and
+        // they follow a scroll a moment late. While the line is fading in or the list is moving,
+        // the same cached layers are drawn in the window, which is redrawing anyway; the
+        // compositor takes over once the line is still.
+        CompositionLocalProvider(LocalNaviampRasterPresenter provides presenter.takeIf { settled }) {
             Layout(
                 content = {
                     rows.forEachIndexed { index, row ->
@@ -201,6 +203,8 @@ private fun naviampKaraokeRows(
                 rightToLeft = rightToLeft,
                 emptyRowAtMillis = sungBefore ?: line.startMillis ?: 0L,
                 stepped = stepped,
+                contentStartX = if (rightToLeft) layout.getLineRight(row) else layout.getLineLeft(row),
+                contentEndX = if (rightToLeft) layout.getLineLeft(row) else layout.getLineRight(row),
             ),
         )
     }
