@@ -80,6 +80,12 @@ scrolls, which is when the window is redrawing anyway, and the compositor takes 
 still. Re-measured after that change: `lyrics` 6.7% and 90 frames per 10 s (two line changes),
 `lyrics-word` 0 frames.
 
+A 55 fps recording then showed the outgoing line's sung text missing for exactly one frame at each
+line change: the native layer was removed a frame before the window's replacement drawing reached
+the screen. Each hand-over now shows both for three frames, and an outgoing line keeps its own
+drawing until it has faded out. A recording across two line changes (621 frames) has no such
+frame. Re-measured: `lyrics` 7.2% and 100 frames per 10 s, `lyrics-word` 0.34% and 0 frames.
+
 ## Motion check
 
 Three screenshots of the native-path probe 1.5 s apart showed the boundary inside "anything" on the

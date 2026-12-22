@@ -2777,7 +2777,11 @@ private fun CenteredLyricLine(
         ),
         label = "Lyric line emphasis",
     )
-    val settled by remember { derivedStateOf { emphasis >= 1f && !scrolling() } }
+    val currentlyActive by rememberUpdatedState(active)
+    val settled by remember { derivedStateOf { currentlyActive && emphasis >= 1f && !scrolling() } }
+    // An outgoing word-synced line keeps its own drawing until it has faded out, so it never swaps
+    // to a different rendering of the same text while still visible.
+    val visiblyEmphasized by remember { derivedStateOf { emphasis > 0f } }
     val activeFontSize = (if (largePresentation) 40f else 15f).sp
     val activeLineHeight = (if (largePresentation) 52f else 18f).sp
     Box(
@@ -2802,7 +2806,7 @@ private fun CenteredLyricLine(
                 .graphicsLayer { alpha = 1f - emphasis }
                 .then(if (active) Modifier.clearAndSetSemantics { } else Modifier),
         )
-        if (active && line.cues.isNotEmpty()) {
+        if ((active || visiblyEmphasized) && line.cues.isNotEmpty()) {
             // Word-synced: each word fills for as long as it is sung.
             NaviampKaraokeLineText(
                 line = line,
@@ -2817,6 +2821,7 @@ private fun CenteredLyricLine(
                 offsetMillis = offsetMillis,
                 playing = playing,
                 settled = settled,
+                announced = active,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = emphasis },

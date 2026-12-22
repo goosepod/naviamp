@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -54,7 +58,8 @@ private data class NaviampKaraokeMoment(val lyricMillis: Long?, val playing: Boo
  * Under reduced motion, or where no native compositor presents the layers, each word lights at
  * once when it starts.
  * [positionMillis] is the playback position; routine updates that agree with the running timeline
- * present nothing new. [settled] is false while the line is still fading in or scrolling into place.
+ * present nothing new. [settled] is false while the line is fading or scrolling; [announced] is false
+ * for a line that is fading out and no longer the one read to assistive technology.
  */
 @Composable
 internal fun NaviampKaraokeLineText(
@@ -67,6 +72,7 @@ internal fun NaviampKaraokeLineText(
     playing: Boolean,
     settled: Boolean,
     modifier: Modifier = Modifier,
+    announced: Boolean = true,
 ) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -82,7 +88,7 @@ internal fun NaviampKaraokeLineText(
     val currentPlaying by rememberUpdatedState(playing)
     val text = remember(line.text) { AnnotatedString(line.text) }
 
-    BoxWithConstraints(modifier.semantics { this.text = text }) {
+    BoxWithConstraints(if (announced) modifier.semantics { this.text = text } else modifier) {
         val layout = remember(text, resolvedStyle, measurer, density, direction, constraints.maxWidth) {
             measurer.measure(text, resolvedStyle, constraints = Constraints(maxWidth = constraints.maxWidth))
         }
@@ -99,49 +105,79 @@ internal fun NaviampKaraokeLineText(
         }
         val clock = remember(rows) { NaviampKaraokeClock() }
         val started = remember(rows) { TimeSource.Monotonic.markNow() }
+        val moment = remember {
+            {
+                val position = currentPosition()
+                NaviampKaraokeMoment(position?.minus(currentOffset), currentPlaying && position != null)
+            }
+        }
         // Native layers sit above the window's own drawing: most presenters cannot fade them and
-        // they follow a scroll a moment late. While the line is fading in or the list is moving,
-        // the same cached layers are drawn in the window, which is redrawing anyway; the
-        // compositor takes over once the line is still.
-        CompositionLocalProvider(LocalNaviampRasterPresenter provides presenter.takeIf { settled }) {
-            Layout(
-                content = {
-                    rows.forEachIndexed { index, row ->
-                        key(index) {
-                            val content = remember(row, clock) {
-                                var revision = -1L
-                                var layers = emptyList<NaviampRasterLayer>()
-                                NaviampRasterContent(
-                                    value = {
-                                        val position = currentPosition()
-                                        NaviampKaraokeMoment(position?.minus(currentOffset), currentPlaying && position != null)
-                                    },
-                                    render = { moment ->
-                                        val lyricMillis = clock.update(
-                                            positionMillis = moment.lyricMillis ?: Long.MIN_VALUE / 4,
-                                            playing = moment.playing,
-                                            elapsedMillis = started.elapsedNow().inWholeMilliseconds,
-                                        )
-                                        if (revision != clock.revision) {
-                                            revision = clock.revision
-                                            layers = row.layers(lyricMillis, moment.playing)
-                                        }
-                                        layers
-                                    },
+        // they follow a scroll a moment late. While the line is fading or the list is moving, the
+        // same cached layers are drawn in the window, which is redrawing anyway; the compositor
+        // takes over once the line is still. A native change and a window frame do not reach the
+        // screen together, so each hand-over shows both for a few frames: the pixels are the
+        // same, and neither side is ever missing.
+        val compositorWanted = presenter != null && settled
+        var inCompositor by remember { mutableStateOf(compositorWanted) }
+        var inWindow by remember { mutableStateOf(!compositorWanted) }
+        LaunchedEffect(compositorWanted) {
+            if (compositorWanted) inCompositor = true else inWindow = true
+            repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
+            if (compositorWanted) inWindow = false else inCompositor = false
+        }
+        if (inWindow) CompositionLocalProvider(LocalNaviampRasterPresenter provides null) {
+            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height)
+        }
+        if (inCompositor) CompositionLocalProvider(LocalNaviampRasterPresenter provides presenter) {
+            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height)
+        }
+    }
+}
+
+private const val NaviampKaraokeHandOverFrames = 3
+
+@Composable
+private fun NaviampKaraokeRows(
+    rows: List<NaviampKaraokeRow>,
+    clock: NaviampKaraokeClock,
+    started: TimeSource.Monotonic.ValueTimeMark,
+    moment: () -> NaviampKaraokeMoment,
+    width: Int,
+    height: Int,
+) {
+    Layout(
+        content = {
+            rows.forEachIndexed { index, row ->
+                key(index) {
+                    val content = remember(row, clock) {
+                        var revision = -1L
+                        var layers = emptyList<NaviampRasterLayer>()
+                        NaviampRasterContent(
+                            value = moment,
+                            render = { now ->
+                                val lyricMillis = clock.update(
+                                    positionMillis = now.lyricMillis ?: Long.MIN_VALUE / 4,
+                                    playing = now.playing,
+                                    elapsedMillis = started.elapsedNow().inWholeMilliseconds,
                                 )
-                            }
-                            NaviampAnimatedRaster(content, Modifier)
-                        }
+                                if (revision != clock.revision) {
+                                    revision = clock.revision
+                                    layers = row.layers(lyricMillis, now.playing)
+                                }
+                                layers
+                            },
+                        )
                     }
-                },
-            ) { measurables, _ ->
-                val placeables = measurables.mapIndexed { index, measurable ->
-                    measurable.measure(Constraints.fixed(width, rows[index].height))
-                }
-                layout(width, layout.size.height) {
-                    placeables.forEachIndexed { index, placeable -> placeable.place(0, rows[index].top) }
+                    NaviampAnimatedRaster(content, Modifier)
                 }
             }
+        },
+    ) { measurables, _ ->
+        val placeables = measurables.mapIndexed { index, measurable ->
+            measurable.measure(Constraints.fixed(width, rows[index].height))
+        }
+        layout(width, height) {
+            placeables.forEachIndexed { index, placeable -> placeable.place(0, rows[index].top) }
         }
     }
 }
