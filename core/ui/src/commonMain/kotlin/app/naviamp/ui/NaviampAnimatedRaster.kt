@@ -106,7 +106,11 @@ private class RasterSubmissionState {
     var hidden = true
     var fallbackRevealOffsets = emptyList<Long>()
 }
-private class RasterContentState { var layers: List<NaviampRasterLayer> = emptyList() }
+private class RasterContentState {
+    var layers: List<NaviampRasterLayer> = emptyList()
+    /** The source and value already rendered during the first composition, until first collected. */
+    var initial: Pair<Any?, Any?>? = null
+}
 
 /** Read changing shared values without subscribing the surrounding composition to them. */
 internal class NaviampRasterContent<T>(val value: () -> T, val render: (T) -> List<NaviampRasterLayer>)
@@ -118,8 +122,12 @@ internal fun NaviampAnimatedRaster(layers: List<NaviampRasterLayer>, modifier: M
     NaviampAnimatedRaster(content, modifier, cornerRadius, position)
 }
 
+/** [onPresented] reports whether the native presenter, rather than the shared fallback, shows the layers. */
 @Composable
-internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifier: Modifier, cornerRadius: Float = 0f, position: NaviampRasterPosition? = null) {
+internal fun <T> NaviampAnimatedRaster(
+    content: NaviampRasterContent<T>, modifier: Modifier, cornerRadius: Float = 0f, position: NaviampRasterPosition? = null,
+    onPresented: ((Boolean) -> Unit)? = null,
+) {
     val visible = LocalNaviampAnimationVisible.current
     val windowVisible = LocalNaviampWindowVisible.current
     val presenter = LocalNaviampRasterPresenter.current.takeIf { visible }
@@ -131,10 +139,22 @@ internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifie
     var bounds by remember { mutableStateOf(Rect.Zero) }
     var clip by remember { mutableStateOf(Rect.Zero) }
     var presented by remember(region) { mutableStateOf(false) }
+    val currentOnPresented by rememberUpdatedState(onPresented)
+    LaunchedEffect(region) { snapshotFlow { presented }.collect { currentOnPresented?.invoke(it) } }
     var elapsed by remember { mutableLongStateOf(0L) }
     // Pixels belong to the shared component, so changing its native binding must not discard
     // the content needed by the very first fallback frame (for example when opening a popup).
-    val rasterContent = remember { RasterContentState() }
+    // They are rendered with the first composition: a component that appears in place of other
+    // drawing must not leave its first frame empty.
+    val rasterContent = remember {
+        RasterContentState().also { state ->
+            Snapshot.withoutReadObservation {
+                val value = content.value()
+                state.layers = content.render(value)
+                state.initial = content to value
+            }
+        }
+    }
     val submission = remember(region) { RasterSubmissionState() }
     var readyRevision by remember(region) { mutableIntStateOf(0) }
     var drawRevision by remember(region) { mutableIntStateOf(0) }
@@ -178,6 +198,9 @@ internal fun <T> NaviampAnimatedRaster(content: NaviampRasterContent<T>, modifie
         snapshotFlow { currentContent.let { it to it.value() } }.collect { (source, value) ->
             // Rasterization happens outside snapshotFlow's read-only snapshot. Native updates
             // do not change composition/drawing state unless a fallback or deferred commit needs it.
+            val initial = rasterContent.initial
+            rasterContent.initial = null
+            if (initial != null && initial.first === source && initial.second == value) return@collect
             rasterContent.layers = source.render(value)
             submit()
         }

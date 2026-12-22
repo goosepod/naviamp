@@ -1,5 +1,6 @@
 package app.naviamp.ui
 
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -285,6 +286,42 @@ class NaviampTelevisionWorkflowTest {
         mainClock.advanceTimeBy(200)
         onNodeWithText("Lyrics are not available.").assertDoesNotExist()
         onNodeWithContentDescription("Pause").assertDoesNotExist()
+    }
+    @Test fun wordSyncedActiveLyricFillsGraduallyAtItsSettledSize() = runDesktopComposeUiTest(1280, 720) {
+        mainClock.autoAdvance = false
+        // Television colors make every text color the primary one; the fill must still show.
+        val colors = NaviampTelevisionColors
+        val timed = NaviampLyricLineUi(0, "Hold on", endMillis = 4_000, cues = listOf(
+            NaviampLyricCueUi(0, 2_000, "Hold"), NaviampLyricCueUi(2_000, 4_000, "on")))
+        val now = mutableStateOf(NowPlayingUi(id = "one", title = "Track", subtitle = "Artist", stateLabel = "Paused",
+            lyricsVisible = true, lyricsAvailable = true, positionSeconds = 0.0,
+            lyricsLines = listOf(timed.copy(cues = emptyList()), NaviampLyricLineUi(9_000, "Next line"))))
+        setContent { androidx.compose.runtime.CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides true) {
+            Box(Modifier.fillMaxSize()) { TelevisionNowPlaying(now.value, null, colors,
+                actions = NaviampNowPlayingActions({}, {}, {}, {}, {}, {}, {}), interactive = false, onClose = {}, onOpenSettings = {}) } } }
+        mainClock.advanceTimeBy(1_000)
+        val plain = onNodeWithText("Hold on").assertIsSelected().fetchSemanticsNode().boundsInRoot
+
+        fun sungPixelsAt(seconds: Double): Int {
+            runOnIdle { now.value = now.value.copy(positionSeconds = seconds, lyricsLines = listOf(timed, now.value.lyricsLines[1])) }
+            mainClock.advanceTimeBy(1_000)
+            val node = onNodeWithText("Hold on").assertIsSelected()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertEquals(plain.height, bounds.height, 0.5f)
+            assertEquals(plain.top, bounds.top, 0.5f)
+            val pixels = node.captureToImage().toPixelMap()
+            var count = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) if (pixels[x, y] == colors.primaryText) count++
+            return count
+        }
+        val before = sungPixelsAt(0.0)
+        val midFirstWord = sungPixelsAt(1.0)
+        val afterFirstWord = sungPixelsAt(2.0)
+        val complete = sungPixelsAt(4.0)
+        assertEquals(0, before)
+        assertTrue(midFirstWord > 0)
+        assertTrue(afterFirstWord > midFirstWord)
+        assertTrue(complete > afterFirstWord)
     }
     @Test fun lyricsScrollToPlaybackAndResetForAnotherTrack() = runDesktopComposeUiTest(1280, 720) {
         mainClock.autoAdvance = false

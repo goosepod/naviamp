@@ -2995,7 +2995,7 @@ internal suspend fun LazyListState.animateToActiveLyricLine(activeLineIndex: Int
     )
 }
 
-private data class LyricPositionAnchor(
+internal data class LyricPositionAnchor(
     val positionMillis: Long,
     val capturedAtMillis: Long,
 ) {

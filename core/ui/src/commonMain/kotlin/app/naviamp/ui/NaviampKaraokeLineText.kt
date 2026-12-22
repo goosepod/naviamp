@@ -5,8 +5,11 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -60,6 +63,8 @@ private data class NaviampKaraokeMoment(val lyricMillis: Long?, val playing: Boo
  * [positionMillis] is the playback position; routine updates that agree with the running timeline
  * present nothing new. [settled] is false while the line is fading or scrolling; [announced] is false
  * for a line that is fading out and no longer the one read to assistive technology.
+ * [onCompositorChange] reports false once an unsettled line is drawn by the window alone, which is
+ * when a caller can replace it with other window drawing without a gap.
  */
 @Composable
 internal fun NaviampKaraokeLineText(
@@ -73,6 +78,7 @@ internal fun NaviampKaraokeLineText(
     settled: Boolean,
     modifier: Modifier = Modifier,
     announced: Boolean = true,
+    onCompositorChange: ((Boolean) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -82,7 +88,13 @@ internal fun NaviampKaraokeLineText(
     // which costs a sustained share of a core. There, words light one at a time instead.
     val presenter = LocalNaviampRasterPresenter.current
     val composited = presenter != null && LocalNaviampAnimationVisible.current
-    val stepped = naviampReducedMotion() || !(composited || LocalNaviampKaraokeFillWithoutCompositor.current)
+    // Most presenters cannot dim a native layer. While something above dims the screen, such as
+    // television screen protection, the line is drawn in the window so the dimming covers it, and
+    // words light one at a time so that drawing stays occasional.
+    val ambientOpacity = LocalNaviampRasterOpacity.current
+    val undimmed by remember(ambientOpacity) { derivedStateOf { (ambientOpacity?.invoke() ?: 1f) >= 1f } }
+    val stepped = naviampReducedMotion() ||
+        !((composited && undimmed) || LocalNaviampKaraokeFillWithoutCompositor.current)
     val currentPosition by rememberUpdatedState(positionMillis)
     val currentOffset by rememberUpdatedState(offsetMillis)
     val currentPlaying by rememberUpdatedState(playing)
@@ -115,21 +127,34 @@ internal fun NaviampKaraokeLineText(
         // they follow a scroll a moment late. While the line is fading or the list is moving, the
         // same cached layers are drawn in the window, which is redrawing anyway; the compositor
         // takes over once the line is still. A native change and a window frame do not reach the
-        // screen together, so each hand-over shows both for a few frames: the pixels are the
-        // same, and neither side is ever missing.
-        val compositorWanted = presenter != null && settled
-        var inCompositor by remember { mutableStateOf(compositorWanted) }
-        var inWindow by remember { mutableStateOf(!compositorWanted) }
+        // screen together, so each hand-over shows both until the incoming side is on screen: the
+        // pixels are the same, and neither side is ever missing.
+        val compositorWanted = presenter != null && settled && undimmed
+        // A new line always starts in the window: a native layer can take many frames to attach.
+        var inCompositor by remember { mutableStateOf(false) }
+        var inWindow by remember { mutableStateOf(true) }
+        var nativeShowing by remember(rows) { mutableStateOf(false) }
+        val currentOnCompositor by rememberUpdatedState(onCompositorChange)
         LaunchedEffect(compositorWanted) {
-            if (compositorWanted) inCompositor = true else inWindow = true
-            repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
-            if (compositorWanted) inWindow = false else inCompositor = false
+            if (compositorWanted) {
+                inCompositor = true
+                currentOnCompositor?.invoke(true)
+                snapshotFlow { nativeShowing }.first { it }
+                repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
+                inWindow = false
+            } else {
+                inWindow = true
+                repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
+                inCompositor = false
+                nativeShowing = false
+                currentOnCompositor?.invoke(false)
+            }
         }
         if (inWindow) CompositionLocalProvider(LocalNaviampRasterPresenter provides null) {
-            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height)
+            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height, onPresented = null)
         }
         if (inCompositor) CompositionLocalProvider(LocalNaviampRasterPresenter provides presenter) {
-            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height)
+            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height) { nativeShowing = it }
         }
     }
 }
@@ -144,7 +169,10 @@ private fun NaviampKaraokeRows(
     moment: () -> NaviampKaraokeMoment,
     width: Int,
     height: Int,
+    onPresented: ((Boolean) -> Unit)?,
 ) {
+    // The line counts as shown natively only when every row is.
+    val presentedRows = remember(rows) { BooleanArray(rows.size) }
     Layout(
         content = {
             rows.forEachIndexed { index, row ->
@@ -168,7 +196,12 @@ private fun NaviampKaraokeRows(
                             },
                         )
                     }
-                    NaviampAnimatedRaster(content, Modifier)
+                    NaviampAnimatedRaster(content, Modifier, onPresented = onPresented?.let { report ->
+                        { presented ->
+                            presentedRows[index] = presented
+                            report(presentedRows.all { it })
+                        }
+                    })
                 }
             }
         },

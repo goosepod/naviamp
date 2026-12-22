@@ -12,6 +12,27 @@ import kotlin.test.assertTrue
 
 class NaviampLyricsUiTest {
     @Test
+    fun fullWidthApostropheInLatinWordsIsShownPlainAndWordsStillResolve() {
+        val lyrics = Lyrics(
+            source = LyricsSource.Provider,
+            synced = true,
+            lines = listOf(LyricLine(0, "I\uFF07m livin\uFF07 here"), LyricLine(5_000, "\u65E5\uFF07\u672C")),
+            cueLines = listOf(LyricCueLine(0, 0, 3_000, "I\uFF07m livin\uFF07 here", cues = listOf(
+                LyricCue(0, 1_000, "I\uFF07m", 0, 4),
+                LyricCue(1_000, 2_000, "livin\uFF07", 6, 13),
+                LyricCue(2_000, 3_000, "here", 15, 18),
+            ))),
+        )
+        val lines = lyrics.toNaviampLyricLinesUi()
+        assertEquals("I'm livin' here", lines[0].text)
+        assertEquals("\u65E5\uFF07\u672C", lines[1].text)
+        assertEquals(
+            listOf("I'm", "livin'", "here"),
+            lines[0].karaokeWords().map { lines[0].text.substring(it.start, it.endExclusive) },
+        )
+    }
+
+    @Test
     fun activeLyricsCenterUsingRenderedBounds() {
         assertEquals(0f, centeredLyricScrollDelta(0, 400, 170, 60))
         assertEquals(-130f, centeredLyricScrollDelta(0, 400, 40, 60))

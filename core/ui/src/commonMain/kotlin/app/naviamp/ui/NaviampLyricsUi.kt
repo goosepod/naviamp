@@ -7,24 +7,46 @@ internal fun Lyrics.toNaviampLyricLinesUi(): List<NaviampLyricLineUi> {
     val cuesByLineIndex = cueLines.associateBy { it.lineIndex }
     return lines.mapIndexed { index, line ->
         val cueLine = cuesByLineIndex[index]
+        val text = line.text.withPlainLatinApostrophes()
         NaviampLyricLineUi(
             startMillis = cueLine?.startMillis ?: line.startMillis,
-            text = line.text,
+            text = text,
             endMillis = cueLine?.endMillis,
             agentId = cueLine?.agentId,
-            cues = cueLine?.cues.orEmpty().map { it.toNaviampLyricCueUi() },
+            // Byte offsets describe the text as it arrived; a rewritten line finds its words by text.
+            cues = cueLine?.cues.orEmpty().map { it.toNaviampLyricCueUi(keepByteRange = text == line.text) },
         )
     }
 }
 
-private fun LyricCue.toNaviampLyricCueUi(): NaviampLyricCueUi =
+private fun LyricCue.toNaviampLyricCueUi(keepByteRange: Boolean): NaviampLyricCueUi =
     NaviampLyricCueUi(
         startMillis = startMillis,
         endMillis = endMillis,
-        text = text,
-        byteStart = byteStart,
-        byteEnd = byteEnd,
+        text = text.withPlainLatinApostrophes(),
+        byteStart = byteStart.takeIf { keepByteRange },
+        byteEnd = byteEnd.takeIf { keepByteRange },
     )
+
+/**
+ * Some lyric files write the apostrophe of a Latin word (I'm, livin') as the full-width form, which
+ * fonts draw a whole character cell wide. Next to a Latin letter it is shown as a plain apostrophe.
+ */
+internal fun String.withPlainLatinApostrophes(): String {
+    if (FullWidthApostrophe !in this) return this
+    return buildString(length) {
+        this@withPlainLatinApostrophes.forEachIndexed { index, char ->
+            val besideLatinLetter = char == FullWidthApostrophe &&
+                (this@withPlainLatinApostrophes.getOrNull(index - 1).isLatinLetter() ||
+                    this@withPlainLatinApostrophes.getOrNull(index + 1).isLatinLetter())
+            append(if (besideLatinLetter) '\'' else char)
+        }
+    }
+}
+
+private const val FullWidthApostrophe = '\uFF07'
+
+private fun Char?.isLatinLetter(): Boolean = this != null && (this in 'a'..'z' || this in 'A'..'Z')
 
 /** The last line that has started, allowing the scroll its short lead; -1 before the first. */
 internal fun List<NaviampLyricLineUi>.activeLyricLineIndex(positionMillis: Long?, offsetMillis: Int): Int {

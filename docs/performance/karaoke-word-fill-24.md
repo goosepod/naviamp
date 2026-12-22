@@ -93,9 +93,35 @@ first row, then at the end of the phrase, then inside the second "anything" afte
 second row, matching the synthetic timing. The fill moves; the zero-frame result is not a frozen
 surface.
 
+## Television lyrics
+
+The television lyric list fills the active line the same way. Checked on an Android TV emulator
+(Television_1080p, 1920x1080) with a debug build and a real word-synced track, from 25 to 30 second
+screen recordings analysed frame by frame:
+
+- The fill moves through each word and across wrapped rows, starting with the line's first word.
+  The line is laid out once at its full size and grows to it, and the active line changes on its
+  own start time instead of on the next progress report.
+- Television text colors are all the primary color, so words not yet sung are that color at half
+  strength. With the stock secondary color the fill was invisible.
+- A first build lost the active line's text for one or two frames at every line change. Two
+  causes: the layer component drew nothing on its first frame, and the window drawing was dropped
+  a fixed three frames after asking for the native layer, before Android had attached it. Layers
+  are now rendered with the first composition, and the window drawing stays until the native layer
+  reports that it is showing. A 494-frame recording across several line changes has no such frame.
+- During one 30 second recording the application rendered 195 window frames while the recording
+  holds 494 distinct frames: the fill itself moves in the compositor.
+
+Not measured there: process CPU in a quiet state (the host was heavily loaded by other work),
+screen protection dimming, and a physical television.
+
+Desktop after these shared changes (native path, 10 s per phase): `static` 0.26% and 0 frames,
+`lyrics` 7.1% and 98 frames, `lyrics-word` 0.20% and 0 frames. The desktop window could not be
+re-recorded for this run, so the frame-by-frame check of line changes was not repeated there.
+
 ## Not measured
 
-- Windows, Linux, Android, iOS and tvOS presenters. The change uses only the existing layer
+- Windows, Linux, Android phone, iOS and tvOS presenters. The change uses only the existing layer
   contract, but each adapter samples reveal timelines its own way and needs its own run.
 - Hidden, minimized, restored and resized states with lyrics showing. The probe's lifecycle phases
   do not include the lyrics fixture yet.

@@ -21,8 +21,10 @@ baseline: the animation rules in `AGENTS.md` apply in full.
 
 - Line-synced and plain lyrics do not change.
 - Glow, lift and other emphasis on long-held words are a later step.
-- The television lyric list has no word highlight today. It gets the fill as a second step, after
-  the main player meets its measured budget.
+- The television lyric list had no word highlight. It gets the same fill: the active line is laid
+  out at full size, grows to it, and shows unsung words at half strength because television text
+  colors are all the primary color.
+- Lyric text shows a full-width apostrophe beside a Latin letter as a plain apostrophe.
 
 ## Anti-goals
 
