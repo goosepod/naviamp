@@ -3,9 +3,9 @@
 `openapi.json` is the OpenAPI document exactly as served by `GET /api/v1/openapi.json`
 (unmodified, so the drift tool compares like with like).
 
-- Server version: `0.65.0-SNAPSHOT (129b6bba)` (from `GET /api/v1/server`)
+- Server version: `0.65.0-SNAPSHOT (fe6d926d)` (from `GET /api/v1/server`)
 - Spec version: `1.0.0`
-- Captured: 2026-12-20, from the nightly `navidrome-test` server (`docs/testing/navidrome-api-v1.md`)
+- Captured: 2026-12-22, from the nightly `navidrome-test` server (`docs/testing/navidrome-api-v1.md`)
 
 ## Refreshing
 
