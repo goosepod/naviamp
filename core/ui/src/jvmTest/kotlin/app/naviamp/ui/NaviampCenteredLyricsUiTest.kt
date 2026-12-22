@@ -287,4 +287,51 @@ class NaviampCenteredLyricsUiTest {
         waitForIdle()
         onNodeWithTag("lyrics-break").assertDoesNotExist()
     }
+
+    @Test
+    fun heldWordLiftsAndGlowsWhileSungAndSettlesAfter() = runComposeUiTest {
+        var position by mutableLongStateOf(0L)
+        val colors = NaviampColors.Dark
+        val line = NaviampLyricLineUi(
+            0, text = "Hold on", endMillis = 6_000,
+            cues = listOf(NaviampLyricCueUi(0, 3_000, "Hold"), NaviampLyricCueUi(3_000, 3_300, "on")),
+        )
+
+        setContent {
+            CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides true) {
+                Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
+                    CenteredLyricsList(
+                        lines = listOf(line),
+                        activeLineIndex = 0,
+                        position = { position },
+                        offsetMillis = 0,
+                        colors = colors,
+                        listState = rememberLazyListState(),
+                        onSeek = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        // The first row holding sung text, and how many pixels are lit at all beside the text colors.
+        fun sungTopAndHaloAt(millis: Long): Pair<Int, Int> {
+            runOnUiThread { position = millis }
+            waitForIdle()
+            val pixels = onRoot().captureToImage().toPixelMap()
+            var top = Int.MAX_VALUE
+            var halo = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y]
+                if (pixel == colors.primaryText) top = minOf(top, y)
+                else if (pixel != Color.Black && pixel.red < 0.2f) halo++
+            }
+            return top to halo
+        }
+
+        val (heldTop, heldHalo) = sungTopAndHaloAt(2_900)
+        val (settledTop, settledHalo) = sungTopAndHaloAt(5_000)
+        assertTrue(heldTop < settledTop, "held word did not lift: $heldTop against $settledTop at rest")
+        assertTrue(heldHalo > settledHalo, "held word did not glow: $heldHalo against $settledHalo at rest")
+    }
 }

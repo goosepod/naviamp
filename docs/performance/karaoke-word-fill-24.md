@@ -159,3 +159,32 @@ Television emulator: the dots appeared above the first line during an introducti
 across it, and the softened edge was visible mid-word. CPU was not measured there, and no
 frame-by-frame recording of the dots opening and closing was analysed on either platform.
 
+## Held-word lift and glow
+
+A word sung for 900 ms or more lifts by about 6% of its row's height and gains a soft glow behind
+its sung part while it is sung, then settles over 500 ms. Its pixels are cut out of the row's
+cached images into layers of their own; the glow is the word drawn faintly all around itself once,
+when the line is built. Other words stay in the row's layers, so the layer count grows only with
+the number of held words on a row.
+
+This needed two additions to the shared layer contract: a vertical offset and an opacity, each
+with an optional timeline on the same clock as the reveal. A presenter states whether it carries
+them out (`presentsVerticalAndOpacityMotion`), and the shared owner submits them only where it
+does. The macOS layer compositor, the desktop Skia overlay, the Apple presenter and the Android
+presenter do. The Windows and Linux native overlays do not yet, so held words there fill exactly
+as before, without lift or glow.
+
+Desktop probe, macOS native presenter, rebuilt compositor library, 10 s per phase:
+
+| Phase | Process CPU | Parent-surface frames |
+| --- | --- | --- |
+| static | 0.33% and 0.48% | 0 |
+| lyrics-word (two held words per phrase) | 0.38% and 0.41% | 0 |
+| lyrics (line change every 5 s) | 8.6% | 94 |
+
+Screenshots during `lyrics-word` showed a held word raised with its glow beside unraised
+neighbours. On the Android TV emulator one held word was seen raised and glowing; nothing was
+measured there, and the lift and glow have not been watched in motion frame by frame on any
+platform. The Apple presenter compiles but has not been run. The desktop Skia overlay path has
+not been run either.
+

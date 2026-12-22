@@ -165,6 +165,25 @@ internal fun naviampKaraokeRowTimeline(
     return NaviampKaraokeRowTimeline(times, edges, rightToLeft, pauses)
 }
 
+/** A word sung for at least this long is a held word: it lifts and glows while it is sung. */
+internal const val NaviampKaraokeHeldWordMillis = 900L
+private const val NaviampKaraokeEmphasisRiseMillis = 450L
+private const val NaviampKaraokeEmphasisSettleMillis = 500L
+
+/**
+ * How strongly a held word is emphasized over lyric time, from 0 to 1: it rises as the word
+ * begins, holds while it is sung and settles after it ends, so nothing stays displaced.
+ */
+internal fun naviampKaraokeEmphasis(startMillis: Long, endMillis: Long): NaviampKaraokeRowTimeline {
+    val end = maxOf(endMillis, startMillis + 2)
+    val rise = minOf(NaviampKaraokeEmphasisRiseMillis, (end - startMillis) / 2)
+    return NaviampKaraokeRowTimeline(
+        timesMillis = listOf(startMillis, startMillis + rise, end, end + NaviampKaraokeEmphasisSettleMillis),
+        edges = listOf(0f, 1f, 1f, 0f),
+        rightToLeft = false,
+    )
+}
+
 /** How long after a word ends its softened edge takes to close. */
 internal const val NaviampKaraokeCatchUpMillis = 140L
 

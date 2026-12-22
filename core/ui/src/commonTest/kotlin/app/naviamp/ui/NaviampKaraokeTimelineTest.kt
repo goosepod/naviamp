@@ -315,4 +315,60 @@ class NaviampKaraokeTimelineTest {
             assertTrue(trailing.edgeAt(millis) >= trailing.edgeAt((millis - 20L).coerceAtLeast(0L)) - 0.0001f)
         }
     }
+
+    @Test
+    fun heldWordEmphasisRisesHoldsAndSettlesSoNothingStaysDisplaced() {
+        val emphasis = naviampKaraokeEmphasis(10_000, 13_000)
+        assertEquals(0f, emphasis.edgeAt(9_000))
+        assertEquals(0f, emphasis.edgeAt(10_000))
+        assertEquals(1f, emphasis.edgeAt(10_450), 0.0001f)
+        assertEquals(1f, emphasis.edgeAt(13_000), 0.0001f)
+        assertEquals(0.5f, emphasis.edgeAt(13_250), 0.0001f)
+        assertEquals(0f, emphasis.edgeAt(13_500), 0.0001f)
+        assertEquals(0f, emphasis.edgeAt(60_000))
+
+        // Paused, it shows the moment as it is; playing, the rest of the motion from now.
+        assertEquals(1f to null, emphasis.presentation(12_000, playing = false))
+        val (now, motion) = emphasis.presentation(12_000, playing = true)
+        assertEquals(1f, now)
+        assertEquals(listOf(1f, 1f, 0f), motion?.values)
+        assertEquals(listOf(0L, 1_000L, 1_500L), motion?.timesMillis)
+        assertEquals(null, emphasis.presentation(14_000, playing = true).second)
+
+        // A malformed word still yields a valid timeline.
+        val degenerate = naviampKaraokeEmphasis(5_000, 5_000)
+        assertTrue(degenerate.timesMillis.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun sampledFrameMovesWholeRowsAndReportsOpacityChanges() {
+        val frame = NaviampRasterFrame()
+        val bounds = androidx.compose.ui.geometry.Rect(0f, 0f, 100f, 40f)
+        fun update(offsetY: Int, opacity: Float) = frame.update(
+            20, 20, androidx.compose.ui.geometry.Offset(10f, 10f), null, 1f, null, false, bounds, bounds, 0L,
+            offsetY = offsetY, opacity = opacity,
+        )
+        assertTrue(update(0, 1f))
+        assertEquals(10f, frame.positionY)
+        assertTrue(!update(0, 1f), "an unchanged frame needs no transaction")
+        assertTrue(update(-3, 1f))
+        assertEquals(7f, frame.positionY)
+        assertEquals(1f, frame.scaleY, "a displaced layer must not be stretched")
+        assertTrue(!frame.alphaChanged)
+        assertTrue(update(-3, 0.5f))
+        assertTrue(frame.alphaChanged && !frame.positionChanged)
+        assertEquals(0.5f, frame.alpha)
+    }
+
+    @Test
+    fun fallbackAndSampledSchedulesWakeForRiseAndFadeOnlyWhileTheyChange() {
+        val flatThenRise = NaviampLayerMotion(listOf(0f, 0f, -4f), listOf(0L, 1_000L, 1_400L))
+        val motions = listOf(NaviampFallbackLayerMotion(offsetY = flatThenRise))
+        val first = naviampFallbackNextDrawMillis(motions, emptyList(), 0L, 100f)
+        assertTrue(first != null && first > 1_000L, "woke during the flat part: $first")
+        assertEquals(null, naviampFallbackNextDrawMillis(motions, emptyList(), 1_400L, 100f))
+        val fade = listOf(NaviampFallbackLayerMotion(opacity = NaviampLayerMotion(listOf(1f, 1f, 0f), listOf(0L, 500L, 1_000L))))
+        val fadeFirst = naviampFallbackNextDrawMillis(fade, emptyList(), 0L, 100f)
+        assertTrue(fadeFirst != null && fadeFirst > 500L, "woke before the fade: $fadeFirst")
+    }
 }

@@ -32,18 +32,39 @@ internal data class NaviampRasterLayer(
     val reveal: Float = 1f,
     val revealMotion: NaviampLayerMotion? = null,
     val clipFromStart: Boolean = false,
+    /** When [revealMotion], [offsetYMotion] and [opacityMotion] began, if not at presentation. */
     val revealStarted: TimeMark? = null,
+    /**
+     * Vertical displacement in pixels, down positive, and opacity of the layer's pixels. Only a
+     * presenter with [NaviampRasterPresenter.presentsVerticalAndOpacityMotion] carries these out;
+     * shared owners must not submit them to any other.
+     */
+    val offsetY: Float = 0f,
+    val offsetYMotion: NaviampLayerMotion? = null,
+    val opacity: Float = 1f,
+    val opacityMotion: NaviampLayerMotion? = null,
 )
 
 internal fun NaviampRasterLayer.forPresentation(): NaviampRasterLayer {
     val elapsed = revealStarted?.elapsedNow()?.inWholeMilliseconds ?: return this
-    val motion = revealMotion ?: return this
-    return copy(reveal = motion.valueAt(elapsed), revealMotion = motion.remainingAfter(elapsed), revealStarted = null)
+    if (revealMotion == null && offsetYMotion == null && opacityMotion == null) return this
+    return copy(
+        reveal = revealMotion?.valueAt(elapsed) ?: reveal, revealMotion = revealMotion?.remainingAfter(elapsed),
+        offsetY = offsetYMotion?.valueAt(elapsed) ?: offsetY, offsetYMotion = offsetYMotion?.remainingAfter(elapsed),
+        opacity = opacityMotion?.valueAt(elapsed) ?: opacity, opacityMotion = opacityMotion?.remainingAfter(elapsed),
+        revealStarted = null,
+    )
 }
+
+/** Vertical motion is carried out in quarter pixels and opacity in 64 levels; finer changes draw nothing new. */
+internal fun naviampOffsetYStep(value: Float): Long = (value * 4f).roundToLong()
+internal fun naviampOpacityStep(value: Float): Long = (value.coerceIn(0f, 1f) * 64f).roundToLong()
 
 internal interface NaviampRasterPresenter {
     /** True only when native pixels are intrinsically below the host's owned popup windows. */
     val contentBelowOwnedWindows: Boolean get() = false
+    /** True when layers' [NaviampRasterLayer.offsetY] and [NaviampRasterLayer.opacity] are carried out. */
+    val presentsVerticalAndOpacityMotion: Boolean get() = false
     fun create(): NaviampRasterRegion
     /** Optional native anchor hosted at the shared region's layout position. */
     @Composable fun Content(region: NaviampRasterRegion) {}
@@ -228,7 +249,9 @@ internal fun <T> NaviampAnimatedRaster(
         if (!presented && windowVisible) {
             LaunchedEffect(fallbackRevision, visible, clip.isEmpty) {
                 if (!visible || clip.isEmpty) return@LaunchedEffect
-                val motions = rasterContent.layers.flatMap { listOfNotNull(it.translation, it.revealMotion) }
+                val motions = rasterContent.layers.flatMap {
+                    listOfNotNull(it.translation, it.revealMotion, it.offsetYMotion, it.opacityMotion)
+                }
                 if (motions.isEmpty()) return@LaunchedEffect
                 val start = withFrameNanos { it }
                 var now = 0L
@@ -246,11 +269,15 @@ internal fun <T> NaviampAnimatedRaster(
                 fallbackRevision
                 val frameElapsed = elapsed
                 rasterContent.layers.forEachIndexed { index, layer ->
-                    val fraction = layer.revealMotion?.valueAt(frameElapsed + submission.fallbackRevealOffsets.getOrElse(index) { 0L }) ?: layer.reveal
+                    val sinceStarted = frameElapsed + submission.fallbackRevealOffsets.getOrElse(index) { 0L }
+                    val fraction = layer.revealMotion?.valueAt(sinceStarted) ?: layer.reveal
                     val edge = naviampRevealEdge(fraction, size.width)
+                    val offsetY = naviampOffsetYStep(layer.offsetYMotion?.valueAt(sinceStarted) ?: layer.offsetY) / 4f
+                    val opacity = naviampOpacityStep(layer.opacityMotion?.valueAt(sinceStarted) ?: layer.opacity) / 64f
                     clipRect(left = if (layer.clipFromStart) edge else 0f,
                         right = if (layer.clipFromStart) size.width else edge) {
-                        drawImage(layer.image, topLeft = layer.origin + Offset(layer.translation?.valueAt(frameElapsed) ?: 0f, 0f))
+                        drawImage(layer.image, alpha = opacity,
+                            topLeft = layer.origin + Offset(layer.translation?.valueAt(frameElapsed) ?: 0f, offsetY))
                     }
                 }
             }
@@ -303,7 +330,7 @@ internal fun naviampRevealStep(fraction: Float, widthPixels: Float): Long = (fra
 internal fun naviampFallbackNextDrawMillis(
     layers: List<NaviampRasterLayer>, revealOffsets: List<Long>, elapsedMillis: Long, widthPixels: Float,
 ): Long? = naviampFallbackNextDrawMillis(
-    layers.map { NaviampFallbackLayerMotion(it.translation, it.revealMotion) },
+    layers.map { NaviampFallbackLayerMotion(it.translation, it.revealMotion, it.offsetYMotion, it.opacityMotion) },
     revealOffsets, elapsedMillis, widthPixels,
 )
 
@@ -311,6 +338,8 @@ internal fun naviampFallbackNextDrawMillis(
 internal data class NaviampFallbackLayerMotion(
     val translation: NaviampLayerMotion? = null,
     val reveal: NaviampLayerMotion? = null,
+    val offsetY: NaviampLayerMotion? = null,
+    val opacity: NaviampLayerMotion? = null,
 )
 
 @JvmName("naviampFallbackNextDrawMillisForMotions")
@@ -320,6 +349,9 @@ internal fun naviampFallbackNextDrawMillis(
     val translation = layer.translation?.takeIf { it.repeat || elapsedMillis < it.durationMillis }
     if (translation != null) return@mapNotNull elapsedMillis
     val offset = revealOffsets.getOrElse(index) { 0L }
-    layer.reveal?.nextQuantizedChangeMillis(elapsedMillis + offset) { naviampRevealStep(it, widthPixels) }
-        ?.minus(offset)
+    listOfNotNull(
+        layer.reveal?.nextQuantizedChangeMillis(elapsedMillis + offset) { naviampRevealStep(it, widthPixels) },
+        layer.offsetY?.nextQuantizedChangeMillis(elapsedMillis + offset, ::naviampOffsetYStep),
+        layer.opacity?.nextQuantizedChangeMillis(elapsedMillis + offset, ::naviampOpacityStep),
+    ).minOrNull()?.minus(offset)
 }.minOrNull()

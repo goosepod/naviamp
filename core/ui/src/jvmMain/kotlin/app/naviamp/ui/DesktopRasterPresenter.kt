@@ -128,6 +128,7 @@ internal fun configureNaviampDesktopPopupRenderer(window: Window,
 /** Windows and Linux isolate animation in small transparent Skia hardware surfaces. */
 private class DesktopSkiaRasterPresenter(private val window: Window) : NaviampRasterPresenter {
     override val contentBelowOwnedWindows = true
+    override val presentsVerticalAndOpacityMotion = true
     private val regions = mutableSetOf<DesktopSkiaRasterRegion>()
     override fun create(): NaviampRasterRegion = DesktopSkiaRasterRegion(window) { regions.remove(it) }.also(regions::add)
     fun reposition() = regions.forEach(DesktopSkiaRasterRegion::reposition)
@@ -180,12 +181,17 @@ private class DesktopSkiaRasterRegion(
                         if (spec.clipFromStart) edge else 0f, 0f,
                         if (spec.clipFromStart) width.toFloat() else edge, height.toFloat(),
                     ))
+                    val opacity = spec.opacityMotion?.valueAt(elapsed) ?: spec.opacity
+                    val paint = if (opacity >= 1f) null else
+                        org.jetbrains.skia.Paint().apply { alpha = (opacity.coerceIn(0f, 1f) * 255).toInt() }
                     canvas.drawImage(layer.image,
                         current.originX + spec.origin.x + (spec.translation?.valueAt(elapsed) ?: 0f),
-                        current.originY + spec.origin.y)
+                        current.originY + spec.origin.y + (spec.offsetYMotion?.valueAt(elapsed) ?: spec.offsetY), paint)
+                    paint?.close()
                     canvas.restore()
-                    val motion = spec.translation ?: spec.revealMotion
-                    animateAgain = animateAgain || (motion != null && (motion.repeat || elapsed < motion.durationMillis))
+                    animateAgain = animateAgain || listOfNotNull(
+                        spec.translation ?: spec.revealMotion, spec.offsetYMotion, spec.opacityMotion,
+                    ).any { it.repeat || elapsed < it.durationMillis }
                 }
                 canvas.restore()
                 if (animateAgain) surface.needRender()
@@ -272,6 +278,7 @@ internal const val RasterOverlayWindowName = "naviamp-raster-overlay"
 private class MacRasterPresenter(private val window: Window) : NaviampRasterPresenter {
     // CALayers attached to the main AWT window remain below owned AppKit popup windows.
     override val contentBelowOwnedWindows = true
+    override val presentsVerticalAndOpacityMotion = true
     override fun create(): NaviampRasterRegion = object : NaviampRasterRegion {
         var handle = 0L
         var cachedImages = emptyList<ImageBitmap>()
@@ -305,7 +312,17 @@ private class MacRasterPresenter(private val window: Window) : NaviampRasterPres
                     motions.map { motion -> motion?.timesMillis?.map { it.toDouble() / motion.durationMillis }?.toDoubleArray() ?: doubleArrayOf() }.toTypedArray(),
                     motions.map { (it?.durationMillis ?: 1L) / 1000.0 }.toDoubleArray(),
                     layers.map { if (it.translation != null || (it.revealMotion == null && it.reveal == 1f && !it.clipFromStart)) 0 else 1 }.toIntArray(),
-                    motions.map { it?.repeat ?: false }.toBooleanArray())
+                    motions.map { it?.repeat ?: false }.toBooleanArray(),
+                    // Per layer: vertical offset, opacity, then each one's timeline as duration in
+                    // seconds, point count, values and normalized times.
+                    layers.map { layer ->
+                        fun timeline(motion: NaviampLayerMotion?) = if (motion == null) listOf(0.0, 0.0) else
+                            listOf(motion.durationMillis / 1000.0, motion.values.size.toDouble()) +
+                                motion.values.map(Float::toDouble) +
+                                motion.timesMillis.map { it.toDouble() / motion.durationMillis }
+                        (listOf(layer.offsetY.toDouble(), layer.opacity.toDouble()) +
+                            timeline(layer.offsetYMotion) + timeline(layer.opacityMotion)).toDoubleArray()
+                    }.toTypedArray())
                 if (!accepted) { close(); return false }
                 presentedLayers = layers
                 startedAtNanos = System.nanoTime()
@@ -345,7 +362,8 @@ internal fun findSkiaLayer(component: Component): SkiaLayer? = when (component) 
 private object DesktopRasterNative {
     external fun create(component: Component): Long
     external fun presentNormalized(handle: Long, region: DoubleArray, pngs: Array<ByteArray>, geometry: Array<DoubleArray>,
-        values: Array<DoubleArray>, times: Array<DoubleArray>, durations: DoubleArray, kinds: IntArray, repeats: BooleanArray): Boolean
+        values: Array<DoubleArray>, times: Array<DoubleArray>, durations: DoubleArray, kinds: IntArray, repeats: BooleanArray,
+        emphasis: Array<DoubleArray>): Boolean
     external fun translationX(handle: Long, index: Int): Double
     external fun close(handle: Long)
 }
