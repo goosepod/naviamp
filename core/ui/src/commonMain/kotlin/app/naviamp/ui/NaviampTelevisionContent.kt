@@ -2241,6 +2241,9 @@ private fun TelevisionLyrics(
         if (activeIndex >= 0) listState.animateToActiveLyricLine(activeIndex, reducedMotion)
     }
     val scrolling = remember(listState) { { listState.isScrollInProgress } }
+    val activeBreak by rememberActiveLyricBreak(
+        nowPlaying.lyricsLines, position, nowPlaying.lyricsOffsetMillis, nowPlaying.isPlaying,
+    )
     when {
         nowPlaying.lyricsStatus != null -> Text(
             nowPlaying.lyricsStatus.resolve(),
@@ -2260,7 +2263,9 @@ private fun TelevisionLyrics(
                     nowPlaying.lyricsLines,
                     key = { index, line -> "lyric:$index:${line.startMillis}:${line.text}" },
                 ) { index, line ->
-                    val active = index == activeIndex || (activeIndex < 0 && index == 0)
+                    // Before the first line starts it is shown as the one to come, unless the dots of
+                    // an introduction already say so: a bold line under them would read as being sung.
+                    val active = index == activeIndex || (activeIndex < 0 && index == 0 && activeBreak == null)
                     val emphasis by animateFloatAsState(
                         targetValue = if (active) 1f else 0f,
                         animationSpec = tween(
@@ -2270,6 +2275,19 @@ private fun TelevisionLyrics(
                         label = "TV lyric line emphasis",
                     )
                     val inactiveColor = colors.mutedText
+                    Column {
+                    // An instrumental break shows above the line it leads to.
+                    NaviampLyricBreakSlot(
+                        lyricBreak = activeBreak?.takeIf { it.beforeLineIndex == index },
+                        dotSize = 14.dp,
+                        spaceBelow = 14.dp,
+                        pendingColor = colors.primaryText.copy(alpha = TelevisionUnsungLyricAlpha / 2f),
+                        completedColor = colors.primaryText,
+                        positionMillis = position,
+                        offsetMillis = nowPlaying.lyricsOffsetMillis,
+                        playing = nowPlaying.isPlaying,
+                        scrolling = scrolling,
+                    )
                     val currentlyActive by rememberUpdatedState(active)
                     val settled by remember { derivedStateOf { currentlyActive && emphasis >= 1f && !scrolling() } }
                     // A leaving line keeps its fill drawing until the window alone draws it, so
@@ -2320,6 +2338,7 @@ private fun TelevisionLyrics(
                             lineHeight = (26f + (TelevisionActiveLyricLineHeight - 26f) * emphasis).sp,
                             fontWeight = if (emphasis >= 0.5f) FontWeight.Black else FontWeight.Medium,
                         )
+                    }
                     }
                 }
             }

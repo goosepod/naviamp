@@ -162,4 +162,44 @@ class NaviampLyricsUiTest {
     private fun assertProgress(expected: Float, actual: Float) {
         assertTrue(abs(expected - actual) < 0.0001f, "expected=$expected actual=$actual")
     }
+
+    @Test
+    fun breaksAreTheIntroductionAndLongSilencesAfterLinesThatSayWhenTheyEnd() {
+        val lines = listOf(
+            NaviampLyricLineUi(null, text = "untimed heading"),
+            NaviampLyricLineUi(12_000, text = "one", endMillis = 15_000),
+            // A breath, not a break.
+            NaviampLyricLineUi(17_000, text = "two", endMillis = 20_000),
+            NaviampLyricLineUi(40_000, text = "three"),
+            // Nothing says when "three" stopped, so no break is assumed after it.
+            NaviampLyricLineUi(90_000, text = "four", endMillis = 95_000),
+        )
+
+        assertEquals(
+            listOf(NaviampLyricBreak(1, 0, 12_000), NaviampLyricBreak(3, 20_000, 40_000)),
+            lines.lyricBreaks(),
+        )
+        assertEquals(emptyList(), listOf(NaviampLyricLineUi(2_000, text = "early", endMillis = 3_000)).lyricBreaks())
+        assertEquals(emptyList(), listOf(NaviampLyricLineUi(null, text = "untimed")).lyricBreaks())
+    }
+
+    @Test
+    fun activeBreakAndItsNextChangeFollowThePositionAndOffset() {
+        val breaks = listOf(NaviampLyricBreak(1, 0, 12_000), NaviampLyricBreak(3, 20_000, 40_000))
+
+        assertEquals(breaks[0], breaks.activeLyricBreak(5_000, 0))
+        // The break gives way when its line becomes active, a moment before the line's start.
+        assertEquals(null, breaks.activeLyricBreak(12_000 - LyricsAutoScrollLeadMillis, 0))
+        assertEquals(null, breaks.activeLyricBreak(15_000, 0))
+        assertEquals(breaks[1], breaks.activeLyricBreak(20_000, 0))
+        assertEquals(breaks[1], breaks.activeLyricBreak(20_500, 500))
+        assertEquals(null, breaks.activeLyricBreak(20_000, 500))
+        assertEquals(null, breaks.activeLyricBreak(null, 0))
+
+        assertEquals(12_000 - LyricsAutoScrollLeadMillis - 5_000, breaks.millisUntilLyricBreakChange(5_000, 0))
+        assertEquals(5_000, breaks.millisUntilLyricBreakChange(15_000, 0))
+        assertEquals(5_500, breaks.millisUntilLyricBreakChange(15_000, 500))
+        assertEquals(null, breaks.millisUntilLyricBreakChange(40_000, 0))
+        assertEquals(null, breaks.millisUntilLyricBreakChange(null, 0))
+    }
 }

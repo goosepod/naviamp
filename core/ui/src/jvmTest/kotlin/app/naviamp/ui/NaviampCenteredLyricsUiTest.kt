@@ -227,4 +227,64 @@ class NaviampCenteredLyricsUiTest {
             "line $index center=${line.center.y}, viewport center=${viewport.center.y}",
         )
     }
+
+    @Test
+    fun instrumentalBreakShowsDotsThatFillAndGiveWayToTheLine() = runComposeUiTest {
+        var position by mutableLongStateOf(15_000L)
+        val colors = NaviampColors.Dark
+        val lines = listOf(
+            NaviampLyricLineUi(12_000, text = "Hold on", endMillis = 16_000),
+            NaviampLyricLineUi(16_000, text = "for one more day", endMillis = 20_000),
+        )
+
+        setContent {
+            CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides true) {
+                Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
+                    CenteredLyricsList(
+                        lines = lines,
+                        activeLineIndex = lines.activeLyricLineIndex(position, 0),
+                        position = { position },
+                        offsetMillis = 0,
+                        colors = colors,
+                        listState = rememberLazyListState(),
+                        onSeek = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("lyrics-break").assertDoesNotExist()
+        val lineTop = onNodeWithTag("lyrics-line-0").fetchSemanticsNode().boundsInRoot.top
+
+        fun filledPixelsAt(millis: Long): Int {
+            runOnUiThread { position = millis }
+            waitForIdle()
+            val pixels = onNodeWithTag("lyrics-break").captureToImage().toPixelMap()
+            var count = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                if (pixels[x, y] == colors.primaryText) count++
+            }
+            return count
+        }
+
+        val atStart = filledPixelsAt(0)
+        val firstDot = filledPixelsAt(4_000)
+        // The fill crosses the space between dots first, so the second dot is part lit late in its share.
+        val midSecondDot = filledPixelsAt(7_000)
+        val secondDot = filledPixelsAt(8_000)
+        val nearEnd = filledPixelsAt(11_800)
+        assertEquals(0, atStart)
+        assertTrue(firstDot > 0, "no dot filled a third of the way through the break")
+        assertTrue(midSecondDot > firstDot && midSecondDot < secondDot, "second dot did not fill gradually: $firstDot, $midSecondDot, $secondDot")
+        assertTrue(abs(secondDot - firstDot * 2) <= 2, "dots are not alike: $firstDot then $secondDot")
+        assertTrue(nearEnd > secondDot, "last dot did not fill: $secondDot to $nearEnd")
+
+        // The dots are decoration: they are not announced and take no input from the line.
+        assertTrue(onNodeWithTag("lyrics-line-0").fetchSemanticsNode().boundsInRoot.top > lineTop - 1f)
+
+        runOnUiThread { position = 12_000 }
+        waitForIdle()
+        onNodeWithTag("lyrics-break").assertDoesNotExist()
+    }
 }

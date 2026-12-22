@@ -127,3 +127,35 @@ re-recorded for this run, so the frame-by-frame check of line changes was not re
   do not include the lyrics fixture yet.
 - GPU and WindowServer cost.
 - The real application with a real word-synced track.
+
+## Soft fill edge and instrumental-break dots
+
+The fill edge is softened with three copies of each row in colors between sung and unsung. Each
+is clipped a little behind the next, the band spanning about a third of the row's height, using
+the same single-edge reveal as the fill itself; no presenter changed. The copies hold only pixels
+the text covers completely, so stacking them under the sung text does not thicken the letters.
+After a word that is followed by a pause the band closes in 140 ms, and it closes during the last
+word of a row, so sung text never waits half lit.
+
+An introduction of six seconds or more, and a silence that long after a line that says when it
+ends, shows three dots above the line to come. They fill one after another through the same cached
+layers and reveal, and the space for them opens and closes with the 420 ms line transition.
+
+Desktop probe, native presenter, same window and conditions as above, 10 s per phase
+(`NAVIAMP_PROBE_PHASES=static,lyrics-break,lyrics-word,lyrics`):
+
+| Phase | Process CPU | Parent-surface frames |
+| --- | --- | --- |
+| static | 1.21% (0.30% in the run before) | 0 |
+| lyrics-break (dots filling) | 0.39% | 0 |
+| lyrics-word (soft edge, held line) | 0.30% (0.33% in the run before) | 0 |
+| lyrics (line change every 5 s) | 8.5% (7.2% in the run before) | 96 |
+
+Screenshots during the phases showed the dots part filled and the softened edge mid-word. The
+machine was under other load during the second run, which is the likelier cause of its higher
+`static` and `lyrics` figures; the frame counts match earlier runs.
+
+Television emulator: the dots appeared above the first line during an introduction and filled
+across it, and the softened edge was visible mid-word. CPU was not measured there, and no
+frame-by-frame recording of the dots opening and closing was analysed on either platform.
+

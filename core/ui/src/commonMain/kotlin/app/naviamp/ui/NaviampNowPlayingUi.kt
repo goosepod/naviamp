@@ -2729,6 +2729,7 @@ internal fun CenteredLyricsList(
     val currentPosition by rememberUpdatedState(position)
     val linePosition = remember { { currentPosition() } }
     val scrolling = remember(listState) { { listState.isScrollInProgress } }
+    val activeBreak by rememberActiveLyricBreak(lines, linePosition, offsetMillis, playing)
 
     BoxWithConstraints(modifier) {
         LazyColumn(
@@ -2738,18 +2739,32 @@ internal fun CenteredLyricsList(
             modifier = Modifier.fillMaxSize(),
         ) {
             items(lines.size) { index ->
-                CenteredLyricLine(
-                    line = lines[index],
-                    active = index == activeLineIndex,
-                    positionMillis = linePosition,
-                    offsetMillis = offsetMillis,
-                    playing = playing,
-                    scrolling = scrolling,
-                    colors = colors,
-                    largePresentation = largePresentation,
-                    onSeek = onSeek,
-                    modifier = Modifier.testTag("lyrics-line-$index"),
-                )
+                Column {
+                    // An instrumental break shows above the line it leads to.
+                    NaviampLyricBreakSlot(
+                        lyricBreak = activeBreak?.takeIf { it.beforeLineIndex == index },
+                        dotSize = if (largePresentation) 16.dp else 8.dp,
+                        spaceBelow = if (largePresentation) 20.dp else 8.dp,
+                        pendingColor = colors.secondaryText.copy(alpha = 0.4f),
+                        completedColor = colors.primaryText,
+                        positionMillis = linePosition,
+                        offsetMillis = offsetMillis,
+                        playing = playing,
+                        scrolling = scrolling,
+                    )
+                    CenteredLyricLine(
+                        line = lines[index],
+                        active = index == activeLineIndex,
+                        positionMillis = linePosition,
+                        offsetMillis = offsetMillis,
+                        playing = playing,
+                        scrolling = scrolling,
+                        colors = colors,
+                        largePresentation = largePresentation,
+                        onSeek = onSeek,
+                        modifier = Modifier.testTag("lyrics-line-$index"),
+                    )
+                }
             }
         }
     }

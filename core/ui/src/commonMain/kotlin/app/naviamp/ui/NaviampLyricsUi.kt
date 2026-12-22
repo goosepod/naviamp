@@ -56,6 +56,44 @@ internal fun List<NaviampLyricLineUi>.activeLyricLineIndex(positionMillis: Long?
     }
 }
 
+/** A stretch with no singing before the line at [beforeLineIndex]. Times are lyric time, without offset. */
+internal data class NaviampLyricBreak(val beforeLineIndex: Int, val startMillis: Long, val endMillis: Long)
+
+/** The shortest silence shown as a break; shorter ones are a singer's breath. */
+internal const val LyricBreakMinMillis = 6_000L
+
+/**
+ * Instrumental breaks: the introduction before the first timed line, and the time between a line
+ * that says when it ends and the next line. A line without an end time may still be sounding when
+ * the next begins, so nothing is assumed after it.
+ */
+internal fun List<NaviampLyricLineUi>.lyricBreaks(): List<NaviampLyricBreak> {
+    val breaks = mutableListOf<NaviampLyricBreak>()
+    val first = indexOfFirst { it.startMillis != null }
+    if (first < 0) return breaks
+    val firstStart = requireNotNull(this[first].startMillis)
+    if (firstStart >= LyricBreakMinMillis) breaks += NaviampLyricBreak(first, 0L, firstStart)
+    for (index in first until lastIndex) {
+        val end = this[index].endMillis ?: continue
+        val next = this[index + 1].startMillis ?: continue
+        if (next - end >= LyricBreakMinMillis) breaks += NaviampLyricBreak(index + 1, end, next)
+    }
+    return breaks
+}
+
+/** The break in progress, until its line becomes active. */
+internal fun List<NaviampLyricBreak>.activeLyricBreak(positionMillis: Long?, offsetMillis: Int): NaviampLyricBreak? {
+    val lyricMillis = (positionMillis ?: return null) - offsetMillis
+    return firstOrNull { lyricMillis >= it.startMillis && lyricMillis + LyricsAutoScrollLeadMillis < it.endMillis }
+}
+
+/** How long until a break starts or the one in progress ends, or null when neither will happen. */
+internal fun List<NaviampLyricBreak>.millisUntilLyricBreakChange(positionMillis: Long?, offsetMillis: Int): Long? {
+    val lyricMillis = (positionMillis ?: return null) - offsetMillis
+    return flatMap { listOf(it.startMillis, it.endMillis - LyricsAutoScrollLeadMillis) }
+        .map { it - lyricMillis }.filter { it > 0L }.minOrNull()
+}
+
 /** How long until another line becomes active, or null when no later line will. */
 internal fun List<NaviampLyricLineUi>.millisUntilNextLyricLine(positionMillis: Long?, offsetMillis: Int): Long? {
     val position = positionMillis ?: return null

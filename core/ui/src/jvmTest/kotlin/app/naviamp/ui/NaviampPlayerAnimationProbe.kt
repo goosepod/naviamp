@@ -113,9 +113,11 @@ fun main() {
             Column(Modifier.fillMaxSize().background(Color(0xff24242b)), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 // lyrics: word fill with a line change every five seconds. lyrics-lines: the same line
                 // changes without word timing. lyrics-word: one line held for the whole measurement.
+                // lyrics-break: the dots of an introduction that outlasts the measurement.
                 if (phase.startsWith("lyrics")) key(phase) {
                     ProbeLyrics(playing = phase != "lyrics-paused", wordSynced = phase != "lyrics-lines",
-                        repeats = if (phase == "lyrics-word") 6 else 1, modifier = Modifier.size(280.dp))
+                        repeats = if (phase == "lyrics-word") 6 else 1,
+                        introMillis = if (phase == "lyrics-break") 24_000L else 0L, modifier = Modifier.size(280.dp))
                 }
                 else Box(Modifier.size(280.dp).background(Color(0xff775533)))
                 repeat(3) { index ->
@@ -857,13 +859,13 @@ private suspend fun verifyProbeStacking(window: java.awt.Window, alphaBounds: Re
 
 /** Synthetic word-synced lyrics on a monotonic clock: short words and one word held for three seconds. */
 @Composable
-private fun ProbeLyrics(playing: Boolean, wordSynced: Boolean, repeats: Int, modifier: Modifier) {
+private fun ProbeLyrics(playing: Boolean, wordSynced: Boolean, repeats: Int, introMillis: Long, modifier: Modifier) {
     val lines = remember {
         val phrase = listOf("Waiting" to 400L, "for" to 300L, "anything" to 3_000L, "to" to 300L, "end" to 1_000L)
         val words = List(repeats) { phrase }.flatten()
         val lineMillis = words.sumOf { it.second }
         List(60) { index ->
-            var time = index * lineMillis
+            var time = introMillis + index * lineMillis
             NaviampLyricLineUi(
                 startMillis = time,
                 endMillis = time + lineMillis,

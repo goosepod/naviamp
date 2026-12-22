@@ -3,6 +3,7 @@ package app.naviamp.ui
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -53,7 +54,7 @@ internal val LocalNaviampKaraokeFillWithoutCompositor = staticCompositionLocalOf
  * text covers completely; stacked antialiased outlines would otherwise thicken the letters.
  * [timelines] has the sung edge first, then one per blend; the last is where unsung text ends.
  */
-private class NaviampKaraokeRow(
+internal class NaviampKaraokeRow(
     val top: Int,
     val height: Int,
     val pending: ImageBitmap,
@@ -102,20 +103,8 @@ internal fun NaviampKaraokeLineText(
     val direction = LocalLayoutDirection.current
     val resolvedStyle = LocalTextStyle.current.merge(style)
     val measurer = rememberTextMeasurer()
-    // Without a native compositor the shared fallback moves the boundary by redrawing the window,
-    // which costs a sustained share of a core. There, words light one at a time instead.
-    val presenter = LocalNaviampRasterPresenter.current
-    val composited = presenter != null && LocalNaviampAnimationVisible.current
-    // Most presenters cannot dim a native layer. While something above dims the screen, such as
-    // television screen protection, the line is drawn in the window so the dimming covers it, and
-    // words light one at a time so that drawing stays occasional.
-    val ambientOpacity = LocalNaviampRasterOpacity.current
-    val undimmed by remember(ambientOpacity) { derivedStateOf { (ambientOpacity?.invoke() ?: 1f) >= 1f } }
-    val stepped = naviampReducedMotion() ||
-        !((composited && undimmed) || LocalNaviampKaraokeFillWithoutCompositor.current)
-    val currentPosition by rememberUpdatedState(positionMillis)
-    val currentOffset by rememberUpdatedState(offsetMillis)
-    val currentPlaying by rememberUpdatedState(playing)
+    val host = rememberNaviampKaraokeHost()
+    val stepped = host.stepped
     val text = remember(line.text) { AnnotatedString(line.text) }
 
     BoxWithConstraints(if (announced) modifier.semantics { this.text = text } else modifier) {
@@ -150,47 +139,91 @@ internal fun NaviampKaraokeLineText(
                 }
             }
         }
-        val clock = remember(rows) { NaviampKaraokeClock() }
-        val started = remember(rows) { TimeSource.Monotonic.markNow() }
-        val moment = remember {
-            {
-                val position = currentPosition()
-                NaviampKaraokeMoment(position?.minus(currentOffset), currentPlaying && position != null)
-            }
+        NaviampKaraokeFill(
+            rows, width, layout.size.height, host, positionMillis, offsetMillis, playing, settled, onCompositorChange,
+        )
+    }
+}
+
+/** Where fills are presented, and whether they move continuously or light a part at a time. */
+internal class NaviampKaraokeHost(
+    val presenter: NaviampRasterPresenter?,
+    val undimmed: State<Boolean>,
+    val stepped: Boolean,
+)
+
+@Composable
+internal fun rememberNaviampKaraokeHost(): NaviampKaraokeHost {
+    // Without a native compositor the shared fallback moves the boundary by redrawing the window,
+    // which costs a sustained share of a core. There, words light one at a time instead.
+    val presenter = LocalNaviampRasterPresenter.current
+    val composited = presenter != null && LocalNaviampAnimationVisible.current
+    // Most presenters cannot dim a native layer. While something above dims the screen, such as
+    // television screen protection, the fill is drawn in the window so the dimming covers it, and
+    // words light one at a time so that drawing stays occasional.
+    val ambientOpacity = LocalNaviampRasterOpacity.current
+    val undimmed = remember(ambientOpacity) { derivedStateOf { (ambientOpacity?.invoke() ?: 1f) >= 1f } }
+    val stepped = naviampReducedMotion() ||
+        !((composited && undimmed.value) || LocalNaviampKaraokeFillWithoutCompositor.current)
+    return NaviampKaraokeHost(presenter, undimmed, stepped)
+}
+
+/** Presents [rows] against the playback position, in the window or the compositor as [settled] allows. */
+@Composable
+internal fun NaviampKaraokeFill(
+    rows: List<NaviampKaraokeRow>,
+    width: Int,
+    height: Int,
+    host: NaviampKaraokeHost,
+    positionMillis: () -> Long?,
+    offsetMillis: Int,
+    playing: Boolean,
+    settled: Boolean,
+    onCompositorChange: ((Boolean) -> Unit)? = null,
+) {
+    val currentPosition by rememberUpdatedState(positionMillis)
+    val currentOffset by rememberUpdatedState(offsetMillis)
+    val currentPlaying by rememberUpdatedState(playing)
+    val clock = remember(rows) { NaviampKaraokeClock() }
+    val started = remember(rows) { TimeSource.Monotonic.markNow() }
+    val moment = remember {
+        {
+            val position = currentPosition()
+            NaviampKaraokeMoment(position?.minus(currentOffset), currentPlaying && position != null)
         }
-        // Native layers sit above the window's own drawing: most presenters cannot fade them and
-        // they follow a scroll a moment late. While the line is fading or the list is moving, the
-        // same cached layers are drawn in the window, which is redrawing anyway; the compositor
-        // takes over once the line is still. A native change and a window frame do not reach the
-        // screen together, so each hand-over shows both until the incoming side is on screen: the
-        // pixels are the same, and neither side is ever missing.
-        val compositorWanted = presenter != null && settled && undimmed
-        // A new line always starts in the window: a native layer can take many frames to attach.
-        var inCompositor by remember { mutableStateOf(false) }
-        var inWindow by remember { mutableStateOf(true) }
-        var nativeShowing by remember(rows) { mutableStateOf(false) }
-        val currentOnCompositor by rememberUpdatedState(onCompositorChange)
-        LaunchedEffect(compositorWanted) {
-            if (compositorWanted) {
-                inCompositor = true
-                currentOnCompositor?.invoke(true)
-                snapshotFlow { nativeShowing }.first { it }
-                repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
-                inWindow = false
-            } else {
-                inWindow = true
-                repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
-                inCompositor = false
-                nativeShowing = false
-                currentOnCompositor?.invoke(false)
-            }
+    }
+    // Native layers sit above the window's own drawing: most presenters cannot fade them and
+    // they follow a scroll a moment late. While the line is fading or the list is moving, the
+    // same cached layers are drawn in the window, which is redrawing anyway; the compositor
+    // takes over once the line is still. A native change and a window frame do not reach the
+    // screen together, so each hand-over shows both until the incoming side is on screen: the
+    // pixels are the same, and neither side is ever missing.
+    val compositorWanted = host.presenter != null && settled && host.undimmed.value
+    // A new line always starts in the window: a native layer can take many frames to attach.
+    var inCompositor by remember { mutableStateOf(false) }
+    var inWindow by remember { mutableStateOf(true) }
+    var nativeShowing by remember(rows) { mutableStateOf(false) }
+    val currentOnCompositor by rememberUpdatedState(onCompositorChange)
+    LaunchedEffect(compositorWanted) {
+        if (compositorWanted) {
+            inCompositor = true
+            currentOnCompositor?.invoke(true)
+            snapshotFlow { nativeShowing }.first { it }
+            repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
+            inWindow = false
+        } else {
+            inWindow = true
+            repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
+            inCompositor = false
+            nativeShowing = false
+            currentOnCompositor?.invoke(false)
         }
-        if (inWindow) CompositionLocalProvider(LocalNaviampRasterPresenter provides null) {
-            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height, onPresented = null)
-        }
-        if (inCompositor) CompositionLocalProvider(LocalNaviampRasterPresenter provides presenter) {
-            NaviampKaraokeRows(rows, clock, started, moment, width, layout.size.height) { nativeShowing = it }
-        }
+    }
+    if (inWindow) CompositionLocalProvider(LocalNaviampRasterPresenter provides null) {
+        NaviampKaraokeRows(rows, clock, started, moment, width, height, onPresented = null)
+    }
+    if (inCompositor) CompositionLocalProvider(LocalNaviampRasterPresenter provides host.presenter) {
+        NaviampKaraokeRows(rows, clock, started, moment, width, height) { nativeShowing = it }
     }
 }
 
