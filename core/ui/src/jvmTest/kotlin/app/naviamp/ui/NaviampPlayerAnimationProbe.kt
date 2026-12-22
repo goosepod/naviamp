@@ -111,7 +111,13 @@ fun main() {
             else CompositionLocalProvider(LocalNaviampAnimationSurface provides if (isolated) ProbeNativeAnimationSurface else NaviampInlineAnimationSurface) {
             NaviampAnimationRegion(Modifier.width(280.dp).fillMaxHeight()) {
             Column(Modifier.fillMaxSize().background(Color(0xff24242b)), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(Modifier.size(280.dp).background(Color(0xff775533)))
+                // lyrics: word fill with a line change every five seconds. lyrics-lines: the same line
+                // changes without word timing. lyrics-word: one line held for the whole measurement.
+                if (phase.startsWith("lyrics")) key(phase) {
+                    ProbeLyrics(playing = phase != "lyrics-paused", wordSynced = phase != "lyrics-lines",
+                        repeats = if (phase == "lyrics-word") 6 else 1, modifier = Modifier.size(280.dp))
+                }
+                else Box(Modifier.size(280.dp).background(Color(0xff775533)))
                 repeat(3) { index ->
                     BouncingTitleText(
                         "Long scrolling player metadata $index with enough text to overflow its viewport",
@@ -847,4 +853,56 @@ private suspend fun verifyProbeStacking(window: java.awt.Window, alphaBounds: Re
         cover.dispose()
         window.isAlwaysOnTop = onTop
     }
+}
+
+/** Synthetic word-synced lyrics on a monotonic clock: short words and one word held for three seconds. */
+@Composable
+private fun ProbeLyrics(playing: Boolean, wordSynced: Boolean, repeats: Int, modifier: Modifier) {
+    val lines = remember {
+        val phrase = listOf("Waiting" to 400L, "for" to 300L, "anything" to 3_000L, "to" to 300L, "end" to 1_000L)
+        val words = List(repeats) { phrase }.flatten()
+        val lineMillis = words.sumOf { it.second }
+        List(60) { index ->
+            var time = index * lineMillis
+            NaviampLyricLineUi(
+                startMillis = time,
+                endMillis = time + lineMillis,
+                text = words.joinToString(" ") { it.first },
+                cues = if (!wordSynced) emptyList() else {
+                    var cursor = 0
+                    words.map { (word, duration) ->
+                        NaviampLyricCueUi(time, time + duration, word, cursor, cursor + word.length - 1).also {
+                            time += duration
+                            cursor += word.length + 1
+                        }
+                    }
+                },
+            )
+        }
+    }
+    // Like the player's lyrics panel: the position is read on demand and composition wakes only
+    // when the active line changes.
+    val started = remember { System.nanoTime() }
+    val frozen = remember(playing) { (System.nanoTime() - started) / 1_000_000L }
+    val position = remember(playing) { { if (playing) (System.nanoTime() - started) / 1_000_000L else frozen } }
+    var activeLine by remember { mutableIntStateOf(0) }
+    LaunchedEffect(playing) {
+        while (true) {
+            val now = position()
+            activeLine = lines.activeLyricLineIndex(now, offsetMillis = 0)
+            if (!playing) break
+            delay(lines.millisUntilNextLyricLine(now, offsetMillis = 0) ?: break)
+        }
+    }
+    CenteredLyricsList(
+        lines = lines,
+        activeLineIndex = activeLine,
+        position = position,
+        offsetMillis = 0,
+        colors = NaviampColors(),
+        listState = androidx.compose.foundation.lazy.rememberLazyListState(),
+        onSeek = {},
+        modifier = modifier,
+        playing = playing,
+    )
 }

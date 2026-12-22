@@ -116,6 +116,28 @@ class NaviampLyricsUiTest {
         assertProgress(0f, segments.last().progress)
     }
 
+    @Test
+    fun activeLineAndNextWakeFollowLineStartsAndOffset() {
+        val lines = listOf(
+            NaviampLyricLineUi(1_000, text = "one"),
+            NaviampLyricLineUi(null, text = "untimed"),
+            NaviampLyricLineUi(5_000, text = "two"),
+        )
+
+        assertEquals(-1, lines.activeLyricLineIndex(null, offsetMillis = 0))
+        assertEquals(-1, lines.activeLyricLineIndex(800, offsetMillis = 0))
+        assertEquals(0, lines.activeLyricLineIndex(900, offsetMillis = 0))
+        assertEquals(2, lines.activeLyricLineIndex(4_900, offsetMillis = 0))
+        assertEquals(0, lines.activeLyricLineIndex(4_900, offsetMillis = 500))
+
+        assertEquals(null, lines.millisUntilNextLyricLine(null, offsetMillis = 0))
+        assertEquals(100L, lines.millisUntilNextLyricLine(800, offsetMillis = 0))
+        assertEquals(4_000L, lines.millisUntilNextLyricLine(900, offsetMillis = 0))
+        assertEquals(500L, lines.millisUntilNextLyricLine(900, offsetMillis = 500))
+        assertEquals(4_000L, lines.millisUntilNextLyricLine(1_400, offsetMillis = 500))
+        assertEquals(null, lines.millisUntilNextLyricLine(4_900, offsetMillis = 0))
+    }
+
     private fun assertProgress(expected: Float, actual: Float) {
         assertTrue(abs(expected - actual) < 0.0001f, "expected=$expected actual=$actual")
     }

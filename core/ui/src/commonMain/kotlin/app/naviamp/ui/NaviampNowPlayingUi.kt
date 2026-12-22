@@ -136,8 +136,11 @@ import app.naviamp.domain.playback.SleepTimerRequest
 import app.naviamp.domain.settings.LyricsDisplayPreference
 import app.naviamp.domain.settings.NowPlayingDisplaySettings
 import app.naviamp.domain.settings.TrackSwipeAction
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import app.naviamp.ui.generated.resources.Res
@@ -2621,41 +2624,37 @@ private fun LyricsPanel(
     largePresentation: Boolean = false,
 ) {
     val listState = remember(nowPlaying.id) { LazyListState() }
-    val progress = currentPlaybackProgress(nowPlaying, playbackProgress)
-    val basePositionMillis = (progress.positionSeconds ?: nowPlaying.positionSeconds)?.times(1000)?.toLong()
-    var localPositionAnchor by remember(nowPlaying.id) { mutableStateOf<LyricPositionAnchor?>(null) }
-    var localNowMillis by remember { mutableStateOf(currentTimeMillis()) }
+    // Playback position is read where it is presented, never in composition: a position report or a
+    // clock tick must not recompose the panel or redraw the window. The panel wakes only when the
+    // active line changes.
+    val anchor = remember(nowPlaying.id) { mutableStateOf<LyricPositionAnchor?>(null) }
+    val playing by rememberUpdatedState(nowPlaying.isPlaying)
+    val position = remember(anchor) {
+        { anchor.value?.currentPositionMillis(nowMillis = currentTimeMillis(), playing = playing) }
+    }
+    var activeLineIndex by remember(nowPlaying.id) { mutableIntStateOf(-1) }
 
-    LaunchedEffect(basePositionMillis, nowPlaying.isPlaying, nowPlaying.lyricsLines) {
-        localPositionAnchor = basePositionMillis?.let { positionMillis ->
-            LyricPositionAnchor(
-                positionMillis = positionMillis,
-                capturedAtMillis = currentTimeMillis(),
-            )
+    LaunchedEffect(anchor, playbackProgress, nowPlaying.positionSeconds, nowPlaying.isPlaying, nowPlaying.lyricsLines) {
+        fun report(positionSeconds: Double?) {
+            anchor.value = (positionSeconds ?: nowPlaying.positionSeconds)?.let { seconds ->
+                LyricPositionAnchor(
+                    positionMillis = (seconds * 1000).toLong(),
+                    capturedAtMillis = currentTimeMillis(),
+                )
+            }
         }
-        localNowMillis = currentTimeMillis()
+        if (playbackProgress == null) report(null) else playbackProgress.collect { report(it.positionSeconds) }
     }
 
-    LaunchedEffect(nowPlaying.isPlaying, nowPlaying.lyricsLines, basePositionMillis) {
-        if (!nowPlaying.isPlaying || basePositionMillis == null || nowPlaying.lyricsLines.none { it.startMillis != null }) {
-            return@LaunchedEffect
-        }
-        while (true) {
-            localNowMillis = currentTimeMillis()
-            kotlinx.coroutines.delay(LyricsPositionTickMillis)
-        }
-    }
-
-    val positionMillis = remember(localPositionAnchor, localNowMillis, nowPlaying.isPlaying) {
-        localPositionAnchor?.currentPositionMillis(
-            nowMillis = localNowMillis,
-            playing = nowPlaying.isPlaying,
-        )
-    }
-    val activeLineIndex = remember(nowPlaying.lyricsLines, positionMillis, nowPlaying.lyricsOffsetMillis) {
-        nowPlaying.lyricsLines.indexOfLast { line ->
-            val startMillis = line.startMillis?.plus(nowPlaying.lyricsOffsetMillis)
-            startMillis != null && positionMillis != null && startMillis <= positionMillis + LyricsAutoScrollLeadMillis
+    LaunchedEffect(anchor, nowPlaying.isPlaying, nowPlaying.lyricsLines, nowPlaying.lyricsOffsetMillis) {
+        snapshotFlow { anchor.value }.collectLatest {
+            while (true) {
+                val positionMillis = position()
+                activeLineIndex = nowPlaying.lyricsLines.activeLyricLineIndex(positionMillis, nowPlaying.lyricsOffsetMillis)
+                if (!nowPlaying.isPlaying) break
+                val wait = nowPlaying.lyricsLines.millisUntilNextLyricLine(positionMillis, nowPlaying.lyricsOffsetMillis) ?: break
+                kotlinx.coroutines.delay(wait)
+            }
         }
     }
 
@@ -2693,7 +2692,7 @@ private fun LyricsPanel(
             else -> CenteredLyricsList(
                 lines = nowPlaying.lyricsLines,
                 activeLineIndex = activeLineIndex,
-                positionMillis = positionMillis,
+                position = position,
                 offsetMillis = nowPlaying.lyricsOffsetMillis,
                 playing = nowPlaying.isPlaying,
                 colors = colors,
@@ -2712,7 +2711,7 @@ private fun LyricsPanel(
 internal fun CenteredLyricsList(
     lines: List<NaviampLyricLineUi>,
     activeLineIndex: Int,
-    positionMillis: Long?,
+    position: () -> Long?,
     offsetMillis: Int,
     colors: NaviampColors,
     listState: LazyListState,
@@ -2726,9 +2725,8 @@ internal fun CenteredLyricsList(
         if (activeLineIndex < 0) return@LaunchedEffect
         listState.animateToActiveLyricLine(activeLineIndex, reducedMotion)
     }
-    // Lines read the position only where they present it, so a position tick recomposes none of them.
-    val currentPosition by rememberUpdatedState(positionMillis)
-    val position = remember { { currentPosition } }
+    val currentPosition by rememberUpdatedState(position)
+    val linePosition = remember { { currentPosition() } }
 
     BoxWithConstraints(modifier) {
         LazyColumn(
@@ -2741,7 +2739,7 @@ internal fun CenteredLyricsList(
                 CenteredLyricLine(
                     line = lines[index],
                     active = index == activeLineIndex,
-                    positionMillis = position,
+                    positionMillis = linePosition,
                     offsetMillis = offsetMillis,
                     playing = playing,
                     colors = colors,
@@ -2942,8 +2940,7 @@ private fun Int.offsetSecondsLabel(): String {
     return "$sign${absoluteTenths / 10}.${absoluteTenths % 10}s"
 }
 
-private const val LyricsAutoScrollLeadMillis = 100L
-private const val LyricsPositionTickMillis = 100L
+internal const val LyricsAutoScrollLeadMillis = 100L
 private const val LyricsOffsetStepMillis = 100
 internal const val LyricsLineTransitionMillis = 420
 private const val LyricsScrollTransitionMillis = 520

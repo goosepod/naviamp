@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -30,6 +31,9 @@ import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
+/** Lets rendering tests exercise the continuous fill on the shared fallback, which production avoids. */
+internal val LocalNaviampKaraokeFillWithoutCompositor = staticCompositionLocalOf { false }
+
 /** One visual row of a word-synced line: its pixels, drawn once, and when each part is sung. */
 private class NaviampKaraokeRow(
     val top: Int,
@@ -47,6 +51,8 @@ private data class NaviampKaraokeMoment(val lyricMillis: Long?, val playing: Boo
  * The text is laid out and drawn once per size and style. Each visual row is two cached images,
  * unsung and sung, presented through [NaviampAnimatedRaster] with one reveal timeline, so the
  * boundary moves in the compositor without recomposing, re-laying out or redrawing this line.
+ * Under reduced motion, or where no native compositor presents the layers, each word lights at
+ * once when it starts.
  * [positionMillis] is the playback position; routine updates that agree with the running timeline
  * present nothing new.
  */
@@ -66,7 +72,10 @@ internal fun NaviampKaraokeLineText(
     val direction = LocalLayoutDirection.current
     val resolvedStyle = LocalTextStyle.current.merge(style)
     val measurer = rememberTextMeasurer()
-    val stepped = naviampReducedMotion()
+    // Without a native compositor the shared fallback moves the boundary by redrawing the window,
+    // which costs a sustained share of a core. There, words light one at a time instead.
+    val composited = LocalNaviampRasterPresenter.current != null && LocalNaviampAnimationVisible.current
+    val stepped = naviampReducedMotion() || !(composited || LocalNaviampKaraokeFillWithoutCompositor.current)
     val parentOpacity = LocalNaviampRasterOpacity.current
     val currentOpacity by rememberUpdatedState(opacity)
     val rasterOpacity = remember(parentOpacity) { { (parentOpacity?.invoke() ?: 1f) * currentOpacity() } }

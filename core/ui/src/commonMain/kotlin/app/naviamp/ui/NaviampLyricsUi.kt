@@ -26,6 +26,22 @@ private fun LyricCue.toNaviampLyricCueUi(): NaviampLyricCueUi =
         byteEnd = byteEnd,
     )
 
+/** The last line that has started, allowing the scroll its short lead; -1 before the first. */
+internal fun List<NaviampLyricLineUi>.activeLyricLineIndex(positionMillis: Long?, offsetMillis: Int): Int {
+    val position = positionMillis ?: return -1
+    return indexOfLast { line ->
+        line.startMillis?.plus(offsetMillis)?.let { it <= position + LyricsAutoScrollLeadMillis } == true
+    }
+}
+
+/** How long until another line becomes active, or null when no later line will. */
+internal fun List<NaviampLyricLineUi>.millisUntilNextLyricLine(positionMillis: Long?, offsetMillis: Int): Long? {
+    val position = positionMillis ?: return null
+    return mapNotNull { line ->
+        line.startMillis?.plus(offsetMillis)?.minus(LyricsAutoScrollLeadMillis)?.minus(position)?.takeIf { it > 0L }
+    }.minOrNull()
+}
+
 internal data class NaviampLyricHighlightSegment(
     val text: String,
     val progress: Float,

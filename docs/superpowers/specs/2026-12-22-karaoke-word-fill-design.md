@@ -14,6 +14,7 @@ baseline: the animation rules in `AGENTS.md` apply in full.
 - Correct after seek, pause, resume, lyrics-offset change and playback clock correction.
 - Works across wrapped rows and right-to-left rows.
 - Reduced motion keeps today's behaviour: a word lights at once when it starts.
+- The lyrics panel stops polling the playback position; it wakes when the active line changes.
 - No new setting, no new strings, no storage or settings-export change.
 
 ## Non-goals
@@ -42,8 +43,8 @@ baseline: the animation rules in `AGENTS.md` apply in full.
    twice, dim and bright, once. Present both through `NaviampAnimatedRaster` with one reveal
    timeline per row, the same mechanism as the waveform's played and unplayed halves. Native
    compositors move the boundary; Compose neither recomposes nor redraws. Platforms without a
-   native presenter use the existing shared fallback, which redraws only when the boundary reaches
-   a new pixel.
+   native presenter light each word at once, as before: measured, a continuous fill on the shared
+   fallback cost 23% of a core (`docs/performance/karaoke-word-fill-24.md`).
 
 Approach 3 uses only what the raster layer contract already offers, so no platform adapter changes.
 

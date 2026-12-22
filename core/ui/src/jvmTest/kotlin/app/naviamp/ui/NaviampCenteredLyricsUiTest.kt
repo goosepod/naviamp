@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -42,7 +43,7 @@ class NaviampCenteredLyricsUiTest {
                 CenteredLyricsList(
                     lines = lines,
                     activeLineIndex = activeLine,
-                    positionMillis = null,
+                    position = { null },
                     offsetMillis = 0,
                     colors = NaviampColors.Dark,
                     listState = rememberLazyListState(),
@@ -91,6 +92,7 @@ class NaviampCenteredLyricsUiTest {
     fun activeWordSyncedLineKeepsItsBoundsAndFillsGradually() = runComposeUiTest {
         var position by mutableLongStateOf(0L)
         var wordSynced by mutableStateOf(false)
+        var continuous by mutableStateOf(true)
         val colors = NaviampColors.Dark
         val plain = NaviampLyricLineUi(0, text = "Hold on for one more day and then another", endMillis = 4_000)
         val timed = plain.copy(
@@ -101,17 +103,19 @@ class NaviampCenteredLyricsUiTest {
         )
 
         setContent {
-            Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
-                CenteredLyricsList(
-                    lines = listOf(if (wordSynced) timed else plain, NaviampLyricLineUi(4_000, text = "Next")),
-                    activeLineIndex = 0,
-                    positionMillis = position,
-                    offsetMillis = 0,
-                    colors = colors,
-                    listState = rememberLazyListState(),
-                    onSeek = {},
-                    modifier = Modifier.fillMaxSize(),
-                )
+            CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides continuous) {
+                Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
+                    CenteredLyricsList(
+                        lines = listOf(if (wordSynced) timed else plain, NaviampLyricLineUi(4_000, text = "Next")),
+                        activeLineIndex = 0,
+                        position = { position },
+                        offsetMillis = 0,
+                        colors = colors,
+                        listState = rememberLazyListState(),
+                        onSeek = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
 
@@ -142,6 +146,15 @@ class NaviampCenteredLyricsUiTest {
         assertTrue(midFirstWord > 0, "nothing filled half-way through the first word")
         assertTrue(afterFirstWord > midFirstWord, "first word did not keep filling: $midFirstWord to $afterFirstWord")
         assertTrue(complete > afterFirstWord * 2, "line did not complete: $afterFirstWord to $complete")
+
+        // Without a native compositor, production lights each word at once instead of redrawing
+        // the window for the whole of a held word.
+        runOnUiThread { continuous = false }
+        waitForIdle()
+        assertEquals(0, sungPixelsAt(0))
+        assertEquals(afterFirstWord, sungPixelsAt(1_000))
+        assertEquals(afterFirstWord, sungPixelsAt(1_900))
+        assertEquals(complete, sungPixelsAt(4_000))
     }
 
     private fun androidx.compose.ui.test.ComposeUiTest.assertLineCentered(index: Int) {
