@@ -3037,7 +3037,7 @@ private val DefaultNaviampChangelog = listOf(
         title = "Bug fixes",
         entries = listOf(
             "Add to playlists no longer keeps checking or fails to load on a mobile connection.",
-            "Playlist track counts appear in your language, and a playlist's card shows the right count after you open it.",
+            "Playlist track counts, album lengths and smart playlist templates appear in your language, and a playlist's card shows the right count after you open it.",
             "The Shuffle button in Now Playing is dimmed while shuffle is off, like Repeat, and playlist rows offer Shuffle only when the playlist has more than one track.",
             "On Windows, macOS, iPhone and iPad, the waveform no longer stays at the top of the window when Now Playing with full cover art scrolls down to the queue.",
             "The pull-to-refresh arrow no longer stays on screen after scrolling back to the top with a mouse wheel or keyboard.",

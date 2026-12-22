@@ -204,6 +204,7 @@
     <string name="smart_playlist_duplicate_name">%1$s copie</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s copie %2$d</string>
     <string name="smart_playlist_duplicate_password">Saisissez votre mot de passe Navidrome pour dupliquer cette liste intelligente.</string>
+    <string name="smart_playlist_edit_password">Saisissez votre mot de passe Navidrome pour modifier cette playlist intelligente.</string>
     <string name="smart_playlist_inspection_read_only">Cette liste utilise des règles ou paramètres que cet éditeur ne peut pas modifier en toute sécurité. La définition originale est affichée uniquement pour consultation.</string>
     <string name="smart_playlist_inspection_missing">Le serveur a omis les règles de cette liste.</string>
     <string name="smart_playlist_inspection_permission">Vous ne pouvez pas consulter les règles de cette liste.</string>
@@ -866,6 +867,19 @@
     <string name="smart_playlist_section_json">JSON généré</string>
     <string name="smart_playlist_section_sort_limit">Tri et limite</string>
     <string name="smart_playlist_section_templates">Modèles</string>
+    <string name="smart_playlist_new_name">Nouvelle playlist intelligente</string>
+    <string name="smart_playlist_template_recently_played">Écoutés récemment</string>
+    <string name="smart_playlist_template_recently_played_description">Pistes écoutées au cours des 30 derniers jours.</string>
+    <string name="smart_playlist_template_never_played">Jamais écoutés</string>
+    <string name="smart_playlist_template_never_played_description">Pistes jamais écoutées, dans un ordre aléatoire.</string>
+    <string name="smart_playlist_template_high_rated">Les mieux notés</string>
+    <string name="smart_playlist_template_high_rated_description">Pistes notées quatre étoiles ou plus.</string>
+    <string name="smart_playlist_template_favorite_albums">Albums favoris</string>
+    <string name="smart_playlist_template_favorite_albums_description">Pistes issues des albums favoris.</string>
+    <string name="smart_playlist_template_recently_added_unplayed">Ajouts récents non écoutés</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">Nouveautés de la bibliothèque pas encore écoutées.</string>
+    <string name="smart_playlist_template_long_unheard_favorites">Favoris délaissés</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">Pistes favorites non écoutées au cours des six derniers mois.</string>
     <string name="smart_playlist_sort_numbered">Tri %1$d</string>
     <string name="smart_playlist_template_use">Utiliser</string>
     <string name="smart_playlist_track_limit">Limite de titres</string>
@@ -940,6 +954,11 @@
     <string name="misc2_add_album_to_queue">Ajouter l'album à la file d'attente</string>
     <string name="misc2_add_album_to_playlist">Ajouter l'album à une liste de lecture</string>
     <string name="misc2_total_duration">Total %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d h %2$d min</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">Lire le catalogue de l'artiste</string>
     <string name="misc2_start_artist_radio">Lancer la radio de l'artiste</string>
     <string name="misc2_hide_similar_artists">Masquer les artistes similaires</string>

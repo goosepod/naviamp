@@ -93,7 +93,7 @@ internal fun TelevisionAlbumDetail(
                 metadata = listOfNotNull(
                     detail.album.releaseYear?.toString(),
                     televisionTrackCountLabel(detail.tracks.size),
-                    detail.totalDurationLabel.takeIf { it.isNotBlank() },
+                    detail.totalDurationLabel?.resolve(),
                 ).joinToString("  •  "),
                 coverArtUrl = detail.album.coverArtUrl,
                 fallbackCoverArtUrl = detail.album.fallbackCoverArtUrl,

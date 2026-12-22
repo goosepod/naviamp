@@ -27,7 +27,7 @@ class NaviampChangelogTest {
         assertTrue(improvements.any { it.contains("Titel") })
         val fixes = sections.getValue("Bug fixes")
         assertTrue(fixes[0].contains("Add to playlists") && fixes[0].contains("mobile connection"))
-        assertTrue(fixes.any { it.contains("track counts appear in your language") })
+        assertTrue(fixes.any { it.contains("track counts, album lengths and smart playlist templates appear in your language") })
         assertTrue(fixes.any { it.contains("Shuffle button") && it.contains("like Repeat") })
         assertTrue(fixes.any { it.contains("waveform no longer stays") })
         assertTrue(fixes.any { it.contains("pull-to-refresh arrow") })

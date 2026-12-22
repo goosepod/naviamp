@@ -204,6 +204,7 @@
     <string name="smart_playlist_duplicate_name">%1$s 사본</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s 사본 %2$d</string>
     <string name="smart_playlist_duplicate_password">이 스마트 재생목록을 복제하려면 Navidrome 비밀번호를 입력하세요.</string>
+    <string name="smart_playlist_edit_password">이 스마트 재생목록을 편집하려면 Navidrome 비밀번호를 입력하세요.</string>
     <string name="smart_playlist_inspection_read_only">이 재생목록에는 이 편집기에서 안전하게 변경할 수 없는 규칙이나 설정이 있습니다. 원래 정의는 확인용으로만 표시됩니다.</string>
     <string name="smart_playlist_inspection_missing">서버가 이 재생목록의 규칙을 제공하지 않았습니다.</string>
     <string name="smart_playlist_inspection_permission">이 재생목록의 규칙을 볼 권한이 없습니다.</string>
@@ -861,6 +862,19 @@
     <string name="smart_playlist_section_json">생성된 JSON</string>
     <string name="smart_playlist_section_sort_limit">정렬 및 제한</string>
     <string name="smart_playlist_section_templates">템플릿</string>
+    <string name="smart_playlist_new_name">새 스마트 재생목록</string>
+    <string name="smart_playlist_template_recently_played">최근 재생한 곡</string>
+    <string name="smart_playlist_template_recently_played_description">지난 30일 동안 재생한 곡입니다.</string>
+    <string name="smart_playlist_template_never_played">재생한 적 없는 곡</string>
+    <string name="smart_playlist_template_never_played_description">한 번도 재생하지 않은 곡을 무작위 순서로 담습니다.</string>
+    <string name="smart_playlist_template_high_rated">높은 평점</string>
+    <string name="smart_playlist_template_high_rated_description">별 4개 이상인 곡입니다.</string>
+    <string name="smart_playlist_template_favorite_albums">즐겨찾는 앨범</string>
+    <string name="smart_playlist_template_favorite_albums_description">즐겨찾는 앨범의 곡입니다.</string>
+    <string name="smart_playlist_template_recently_added_unplayed">최근 추가했지만 재생하지 않은 곡</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">라이브러리에 새로 추가되어 아직 재생하지 않은 곡입니다.</string>
+    <string name="smart_playlist_template_long_unheard_favorites">오래 듣지 않은 즐겨찾기</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">지난 6개월 동안 재생하지 않은 즐겨찾는 곡입니다.</string>
     <string name="smart_playlist_sort_numbered">정렬 %1$d</string>
     <string name="smart_playlist_template_use">사용</string>
     <string name="smart_playlist_track_limit">트랙 제한</string>
@@ -935,6 +949,10 @@
     <string name="misc2_add_album_to_queue">앨범을 대기열에 추가</string>
     <string name="misc2_add_album_to_playlist">앨범을 재생목록에 추가</string>
     <string name="misc2_total_duration">총 %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d시간 %2$d분</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="other">%1$d분</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">아티스트 카탈로그 재생</string>
     <string name="misc2_start_artist_radio">아티스트 라디오 시작</string>
     <string name="misc2_hide_similar_artists">비슷한 아티스트 숨기기</string>

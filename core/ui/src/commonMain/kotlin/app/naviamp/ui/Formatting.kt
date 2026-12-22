@@ -5,6 +5,9 @@ import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.waveform.playbackFraction
+import app.naviamp.ui.generated.resources.Res
+import app.naviamp.ui.generated.resources.album_duration_hours_minutes
+import app.naviamp.ui.generated.resources.album_duration_minutes
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -101,13 +104,14 @@ fun Iterable<NaviampDownloadedTrackUi>.totalDownloadBytes(): Long =
 fun Double.sixDecimalLabel(): String =
     round(this * 1_000_000.0).div(1_000_000.0).toString()
 
-fun List<Track>.totalDurationLabel(): String {
+fun List<Track>.totalDurationLabel(): NaviampLabel? {
     val totalSeconds = mapNotNull { it.durationSeconds }.sum()
-    if (totalSeconds <= 0) return ""
+    if (totalSeconds <= 0) return null
     val hours = totalSeconds / 3600
     val minutes = totalSeconds / 60
     val remainingMinutes = (totalSeconds % 3600) / 60
-    return if (hours > 0) "${hours}h ${remainingMinutes}m" else "$minutes minutes"
+    return if (hours > 0) naviampLabel(Res.string.album_duration_hours_minutes, hours, remainingMinutes)
+        else naviampPluralLabel(Res.plurals.album_duration_minutes, minutes)
 }
 
 private fun Double.toTimeLabel(): String {

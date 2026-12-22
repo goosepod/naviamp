@@ -24,7 +24,7 @@ Naviamp 2.14.0 adds an optional Immersive artist page with artist logos on phone
 ### Bug fixes
 
 - Add to playlists no longer keeps checking or fails to load on a mobile connection. (#861)
-- Playlist track counts appear in your language, and a playlist's card shows the right count after you open it.
+- Playlist track counts, album lengths and smart playlist templates appear in your language, and a playlist's card shows the right count after you open it.
 - The Shuffle button in Now Playing is dimmed while shuffle is off, like Repeat, and playlist rows offer Shuffle only when the playlist has more than one track.
 - On Windows, macOS, iPhone and iPad, the waveform no longer stays at the top of the window when Now Playing with full cover art scrolls down to the queue. (#825)
 - The pull-to-refresh arrow no longer stays on screen after scrolling back to the top with a mouse wheel or keyboard. (#826)

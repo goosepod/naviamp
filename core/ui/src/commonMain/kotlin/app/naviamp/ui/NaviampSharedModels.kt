@@ -322,7 +322,7 @@ data class SharedArtistArtworkUi(
 data class SharedAlbumDetailUi(
     val album: SharedMediaItemUi,
     val tracks: List<SharedTrackRowUi>,
-    val totalDurationLabel: String = "",
+    val totalDurationLabel: NaviampLabel? = null,
     val information: String? = null,
     val artist: SharedMediaItemUi? = null,
     val discSections: List<SharedAlbumDiscSectionUi> = emptyList(),

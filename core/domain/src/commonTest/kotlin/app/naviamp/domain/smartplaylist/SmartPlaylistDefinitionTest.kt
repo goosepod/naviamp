@@ -160,7 +160,7 @@ class SmartPlaylistDefinitionTest {
                 "Recently Added but Unplayed",
                 "Long-Unheard Favorites",
             ),
-            SmartPlaylistTemplates.recommended.map { it.title },
+            SmartPlaylistTemplates.recommended.map { it.definition.name },
         )
     }
 
