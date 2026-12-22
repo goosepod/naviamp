@@ -60,10 +60,21 @@ class NavidromeApiV1ModelsTest {
     @Test
     fun serverInfoDetectsPasswordLogin() {
         val info = NavidromeApiV1Json.decodeFromString<ApiV1ServerInfo>(
-            """{"name":"Navidrome","serverVersion":"x","specVersion":"1","setupRequired":false,
+            """{"product":"Navidrome","serverVersion":"x","specVersion":"1","setupRequired":false,
             "loginMethods":{"password":{}}}""",
         )
         assertTrue(info.supportsPasswordLogin)
+        assertEquals("Navidrome", info.product)
+    }
+
+    @Test
+    fun grantUserReadsUsername() {
+        val grant = NavidromeApiV1Json.decodeFromString<ApiV1GrantCreated>(
+            """{"secret":"ndg_abc","user":{"id":"u1","username":"alice","name":"Alice",
+            "isAdmin":false,"passwordChangeable":true}}""",
+        )
+        assertEquals("alice", grant.user.username)
+        assertEquals("Alice", grant.user.name)
     }
 
     @Test

@@ -44,7 +44,7 @@ class NavidromeApiV1ClientTest {
 
     @Test
     fun serverCallIsUnauthenticatedAndUnderBasePath() = runTest {
-        val http = Fake("""{"name":"Navidrome","serverVersion":"1","specVersion":"1","loginMethods":{"password":{}}}""")
+        val http = Fake("""{"product":"Navidrome","serverVersion":"1","specVersion":"1","loginMethods":{"password":{}}}""")
         val info = NavidromeApiV1Client("https://host/navidrome", http).server()
         assertEquals("https://host/navidrome/api/v1/server", http.url)
         assertFalse(http.headers.keys.any { it.equals("Authorization", ignoreCase = true) })

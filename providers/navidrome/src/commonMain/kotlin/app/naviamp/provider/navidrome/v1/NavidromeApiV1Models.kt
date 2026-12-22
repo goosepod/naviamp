@@ -22,7 +22,7 @@ internal val NavidromeApiV1Json: Json = Json {
 
 @Serializable
 internal data class ApiV1ServerInfo(
-    val name: String? = null,
+    val product: String? = null,
     val serverVersion: String? = null,
     val specVersion: String? = null,
     val setupRequired: Boolean = false,
@@ -109,7 +109,7 @@ internal data class ApiV1Item<T>(val item: T)
 @Serializable
 internal data class ApiV1AuthUser(
     val id: String,
-    val userName: String? = null,
+    val username: String? = null,
     val name: String? = null,
     val isAdmin: Boolean = false,
 )
