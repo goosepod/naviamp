@@ -35,9 +35,9 @@ class NaviampSharedLabelsLanguageTest {
                 )
             }
         }
-        listOf("Heim", "Wiedergabelisten", "Bibliothek", "Suchen", "Einstellungen", "Vorherige", "Spielen", "Nächste")
+        listOf("Startseite", "Playlists", "Bibliothek", "Suchen", "Einstellungen", "Vorherige", "Abspielen", "Nächstes")
             .forEach { onNodeWithContentDescription(it).assertExists() }
-        listOf("Home", "Playlists", "Library", "Search", "Settings", "Previous", "Play", "Next")
+        listOf("Home", "Library", "Search", "Settings", "Previous", "Play", "Next")
             .forEach { onAllNodesWithContentDescription(it).assertCountEquals(0) }
     }
 
