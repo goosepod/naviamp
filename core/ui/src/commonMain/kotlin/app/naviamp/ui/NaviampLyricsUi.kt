@@ -32,21 +32,6 @@ internal data class NaviampLyricHighlightSegment(
 )
 
 /**
- * A stable revision for word-synced text layout. Karaoke text only needs a new paragraph when a
- * cue begins; rebuilding it for every playback tick overwhelms native text-resource cleanup on
- * Desktop during long sessions.
- */
-internal fun NaviampLyricLineUi.karaokeHighlightRevision(
-    positionMillis: Long?,
-    offsetMillis: Int,
-): Int {
-    val position = positionMillis ?: return 0
-    return cues.count { cue ->
-        cue.startMillis?.plus(offsetMillis.toLong())?.let { it < position } == true
-    }
-}
-
-/**
  * Converts absolute karaoke cue timing into non-overlapping display segments for one lyric line.
  * The original line text is always preserved; malformed or partial cue ranges simply remain
  * unhighlighted instead of replacing the line with provider fragments.
@@ -63,7 +48,7 @@ internal fun NaviampLyricLineUi.karaokeHighlightSegments(
     var cursor = 0
     var precedingProgress = 0f
     cues.forEachIndexed { index, cue ->
-        val range = text.resolveCueRange(cue, cursor) ?: return@forEachIndexed
+        val range = text.resolveLyricCueRange(cue, cursor) ?: return@forEachIndexed
         if (range.start < cursor || range.endExclusive <= range.start) return@forEachIndexed
 
         val progress = cue.highlightProgress(
@@ -107,7 +92,7 @@ private fun NaviampLyricCueUi.highlightProgress(
     return ((position - start).toFloat() / (end - start).toFloat()).coerceIn(0f, 1f)
 }
 
-private fun String.resolveCueRange(cue: NaviampLyricCueUi, searchFrom: Int): LyricTextRange? {
+internal fun String.resolveLyricCueRange(cue: NaviampLyricCueUi, searchFrom: Int): LyricTextRange? {
     val byteRange = cue.byteRangeIn(this)
     if (byteRange != null &&
         byteRange.start >= searchFrom &&
@@ -152,7 +137,7 @@ private fun String.utf8ByteOffsetToCharIndex(targetOffset: Int): Int? {
     return charIndex.takeIf { byteOffset == targetOffset }
 }
 
-private data class LyricTextRange(
+internal data class LyricTextRange(
     val start: Int,
     val endExclusive: Int,
 )

@@ -1,18 +1,24 @@
 package app.naviamp.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -79,6 +85,63 @@ class NaviampCenteredLyricsUiTest {
             abs(afterEmphasis.height - afterScroll.height) <= 0.5f,
             "active line height changed after scrolling completed: ${afterScroll.height} to ${afterEmphasis.height}",
         )
+    }
+
+    @Test
+    fun activeWordSyncedLineKeepsItsBoundsAndFillsGradually() = runComposeUiTest {
+        var position by mutableLongStateOf(0L)
+        var wordSynced by mutableStateOf(false)
+        val colors = NaviampColors.Dark
+        val plain = NaviampLyricLineUi(0, text = "Hold on for one more day and then another", endMillis = 4_000)
+        val timed = plain.copy(
+            cues = listOf(
+                NaviampLyricCueUi(0, 2_000, "Hold"),
+                NaviampLyricCueUi(2_000, 4_000, "on"),
+            ),
+        )
+
+        setContent {
+            Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
+                CenteredLyricsList(
+                    lines = listOf(if (wordSynced) timed else plain, NaviampLyricLineUi(4_000, text = "Next")),
+                    activeLineIndex = 0,
+                    positionMillis = position,
+                    offsetMillis = 0,
+                    colors = colors,
+                    listState = rememberLazyListState(),
+                    onSeek = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        waitForIdle()
+        val plainBounds = onNodeWithTag("lyrics-line-0").fetchSemanticsNode().boundsInRoot
+        runOnUiThread { wordSynced = true }
+        waitForIdle()
+        val timedBounds = onNodeWithTag("lyrics-line-0").fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(timedBounds.height - plainBounds.height) <= 0.5f, "height $plainBounds to $timedBounds")
+        assertTrue(abs(timedBounds.center.y - plainBounds.center.y) <= 0.5f, "center $plainBounds to $timedBounds")
+
+        fun sungPixelsAt(millis: Long): Int {
+            runOnUiThread { position = millis }
+            waitForIdle()
+            val pixels = onNodeWithTag("lyrics-line-0").captureToImage().toPixelMap()
+            var count = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                if (pixels[x, y] == colors.primaryText) count++
+            }
+            return count
+        }
+
+        val before = sungPixelsAt(0)
+        val midFirstWord = sungPixelsAt(1_000)
+        val afterFirstWord = sungPixelsAt(2_000)
+        val complete = sungPixelsAt(4_000)
+        assertEquals(0, before)
+        assertTrue(midFirstWord > 0, "nothing filled half-way through the first word")
+        assertTrue(afterFirstWord > midFirstWord, "first word did not keep filling: $midFirstWord to $afterFirstWord")
+        assertTrue(complete > afterFirstWord * 2, "line did not complete: $afterFirstWord to $complete")
     }
 
     private fun androidx.compose.ui.test.ComposeUiTest.assertLineCentered(index: Int) {

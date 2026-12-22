@@ -2695,6 +2695,7 @@ private fun LyricsPanel(
                 activeLineIndex = activeLineIndex,
                 positionMillis = positionMillis,
                 offsetMillis = nowPlaying.lyricsOffsetMillis,
+                playing = nowPlaying.isPlaying,
                 colors = colors,
                 listState = listState,
                 largePresentation = largePresentation,
@@ -2718,12 +2719,16 @@ internal fun CenteredLyricsList(
     onSeek: (Double) -> Unit,
     modifier: Modifier = Modifier,
     largePresentation: Boolean = false,
+    playing: Boolean = false,
 ) {
     val reducedMotion = naviampReducedMotion()
     LaunchedEffect(listState, activeLineIndex, lines, offsetMillis) {
         if (activeLineIndex < 0) return@LaunchedEffect
         listState.animateToActiveLyricLine(activeLineIndex, reducedMotion)
     }
+    // Lines read the position only where they present it, so a position tick recomposes none of them.
+    val currentPosition by rememberUpdatedState(positionMillis)
+    val position = remember { { currentPosition } }
 
     BoxWithConstraints(modifier) {
         LazyColumn(
@@ -2736,8 +2741,9 @@ internal fun CenteredLyricsList(
                 CenteredLyricLine(
                     line = lines[index],
                     active = index == activeLineIndex,
-                    positionMillis = positionMillis,
+                    positionMillis = position,
                     offsetMillis = offsetMillis,
+                    playing = playing,
                     colors = colors,
                     largePresentation = largePresentation,
                     onSeek = onSeek,
@@ -2752,8 +2758,9 @@ internal fun CenteredLyricsList(
 private fun CenteredLyricLine(
     line: NaviampLyricLineUi,
     active: Boolean,
-    positionMillis: Long?,
+    positionMillis: () -> Long?,
     offsetMillis: Int,
+    playing: Boolean,
     colors: NaviampColors,
     largePresentation: Boolean,
     onSeek: (Double) -> Unit,
@@ -2768,26 +2775,8 @@ private fun CenteredLyricLine(
         ),
         label = "Lyric line emphasis",
     )
-    val karaokeRevision = if (active && line.cues.isNotEmpty()) {
-        line.karaokeHighlightRevision(
-            positionMillis = positionMillis,
-            offsetMillis = offsetMillis,
-        )
-    } else {
-        0
-    }
-    val activeText = if (active && line.cues.isNotEmpty()) {
-        remember(line, karaokeRevision, offsetMillis, inactiveColor, colors.primaryText) {
-            line.karaokeAnnotatedString(
-                positionMillis = positionMillis,
-                offsetMillis = offsetMillis,
-                pendingColor = inactiveColor,
-                completedColor = colors.primaryText,
-            )
-        }
-    } else {
-        remember(line.text) { AnnotatedString(line.text) }
-    }
+    val activeFontSize = (if (largePresentation) 40f else 15f).sp
+    val activeLineHeight = (if (largePresentation) 52f else 18f).sp
     Box(
         contentAlignment = Alignment.CenterStart,
         modifier = modifier
@@ -2810,17 +2799,38 @@ private fun CenteredLyricLine(
                 .graphicsLayer { alpha = 1f - emphasis }
                 .then(if (active) Modifier.clearAndSetSemantics { } else Modifier),
         )
-        Text(
-            text = activeText,
-            color = colors.primaryText,
-            fontSize = (if (largePresentation) 40f else 15f).sp,
-            lineHeight = (if (largePresentation) 52f else 18f).sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer { alpha = emphasis }
-                .then(if (active) Modifier else Modifier.clearAndSetSemantics { }),
-        )
+        if (active && line.cues.isNotEmpty()) {
+            // Word-synced: each word fills for as long as it is sung.
+            NaviampKaraokeLineText(
+                line = line,
+                style = TextStyle(
+                    fontSize = activeFontSize,
+                    lineHeight = activeLineHeight,
+                    fontWeight = FontWeight.Bold,
+                ),
+                pendingColor = inactiveColor,
+                completedColor = colors.primaryText,
+                positionMillis = positionMillis,
+                offsetMillis = offsetMillis,
+                playing = playing,
+                opacity = { emphasis },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = emphasis },
+            )
+        } else {
+            Text(
+                text = line.text,
+                color = colors.primaryText,
+                fontSize = activeFontSize,
+                lineHeight = activeLineHeight,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = emphasis }
+                    .then(if (active) Modifier else Modifier.clearAndSetSemantics { }),
+            )
+        }
     }
 }
 
@@ -2883,20 +2893,6 @@ internal fun lyricsDisplayTimingAvailable(
     LyricsTiming.Plain -> availableTiming != null
     LyricsTiming.LineSynced -> availableTiming == LyricsTiming.LineSynced || availableTiming == LyricsTiming.WordSynced
     LyricsTiming.WordSynced -> availableTiming == LyricsTiming.WordSynced
-}
-
-private fun NaviampLyricLineUi.karaokeAnnotatedString(
-    positionMillis: Long?,
-    offsetMillis: Int,
-    pendingColor: Color,
-    completedColor: Color,
-): AnnotatedString = buildAnnotatedString {
-    karaokeHighlightSegments(positionMillis, offsetMillis).forEach { segment ->
-        val color = if (segment.progress > 0f) completedColor else pendingColor
-        withStyle(SpanStyle(color = color)) {
-            append(segment.text)
-        }
-    }
 }
 
 @Composable

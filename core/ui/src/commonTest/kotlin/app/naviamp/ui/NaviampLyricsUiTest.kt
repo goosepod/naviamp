@@ -116,36 +116,6 @@ class NaviampLyricsUiTest {
         assertProgress(0f, segments.last().progress)
     }
 
-    @Test
-    fun textLayoutRevisionOnlyChangesAtWordBoundaries() {
-        val line = NaviampLyricLineUi(
-            startMillis = 1_000,
-            endMillis = 3_000,
-            text = "one two",
-            cues = listOf(
-                NaviampLyricCueUi(1_000, 1_800, "one"),
-                NaviampLyricCueUi(2_000, 3_000, "two"),
-            ),
-        )
-
-        assertEquals(0, line.karaokeHighlightRevision(1_000, offsetMillis = 0))
-        assertEquals(1, line.karaokeHighlightRevision(1_100, offsetMillis = 0))
-        assertEquals(1, line.karaokeHighlightRevision(1_900, offsetMillis = 0))
-        assertEquals(2, line.karaokeHighlightRevision(2_100, offsetMillis = 0))
-    }
-
-    @Test
-    fun textLayoutRevisionAppliesTheLyricsOffset() {
-        val line = NaviampLyricLineUi(
-            startMillis = 1_000,
-            text = "one",
-            cues = listOf(NaviampLyricCueUi(1_000, 1_800, "one")),
-        )
-
-        assertEquals(0, line.karaokeHighlightRevision(1_400, offsetMillis = 500))
-        assertEquals(1, line.karaokeHighlightRevision(1_600, offsetMillis = 500))
-    }
-
     private fun assertProgress(expected: Float, actual: Float) {
         assertTrue(abs(expected - actual) < 0.0001f, "expected=$expected actual=$actual")
     }
