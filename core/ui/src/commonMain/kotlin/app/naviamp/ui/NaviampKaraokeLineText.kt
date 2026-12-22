@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -71,6 +72,8 @@ internal class NaviampKaraokeRow(
     val timelines: List<NaviampKaraokeRowTimeline>,
     /** Room around the row inside its region for lifted and glowing pixels; timelines include it. */
     val inset: Int = 0,
+    /** Rows of the images above and below the row's own height, for letters that reach past it. */
+    val overflow: Int = 0,
     val held: List<NaviampKaraokeHeldWord> = emptyList(),
 )
 
@@ -83,7 +86,7 @@ internal class NaviampKaraokeHeldWord(
     val pending: ImageBitmap,
     val completed: ImageBitmap,
     val blends: List<ImageBitmap>,
-    val glow: ImageBitmap,
+    val glow: ImageBitmap?,
     val glowOrigin: Offset,
     val emphasis: NaviampKaraokeRowTimeline,
     val lift: Float,
@@ -121,6 +124,7 @@ private fun ImageBitmap.glow(radius: Int): ImageBitmap = ImageBitmap(width + 2 *
 /** How many in-between colors soften the fill edge, and how wide the softened band is. */
 private const val NaviampKaraokeEdgeBlends = 3
 private const val NaviampKaraokeEdgeRowHeights = 0.34f
+private const val NaviampKaraokeOverflowRowHeights = 0.25f
 /** Repeats that reduce a blend to fully covered pixels: partial coverage falls off as its power. */
 private const val NaviampKaraokeBlendErosionPasses = 6
 
@@ -167,29 +171,50 @@ internal fun NaviampKaraokeLineText(
             measurer.measure(text, resolvedStyle, constraints = Constraints(maxWidth = constraints.maxWidth))
         }
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else layout.size.width
-        val rows = remember(layout, line, width, pendingColor, completedColor, stepped, host.emphasized) {
+        val rows = remember(layout, line, width, pendingColor, completedColor, stepped, host.lifts, host.blends, host.glows) {
             if (width <= 0 || layout.size.height <= 0) emptyList()
             else {
                 fun bitmap(height: Int, block: DrawScope.() -> Unit) = ImageBitmap(width, height).also { image ->
                     CanvasDrawScope().draw(density, direction, Canvas(image), Size(width.toFloat(), height.toFloat()), block)
                 }
-                // One mask per row of the pixels its text covers completely, tinted for each blend.
+                // A row's images hold only that row's letters, with room above and below for the
+                // parts that reach into its neighbors. Its softening layers are one mask, tinted.
+                val rowLayouts = HashMap<Int, TextLayoutResult>()
                 val covered = HashMap<Int, ImageBitmap>()
-                naviampKaraokeRows(layout, line, width, pendingColor, completedColor, stepped, host.emphasized) { draw ->
-                    if (!draw.coveredOnly) {
-                        bitmap(draw.height) { translate(top = -draw.top.toFloat()) { drawText(layout, color = draw.color) } }
-                    } else {
-                        val mask = covered.getOrPut(draw.top) {
-                            bitmap(draw.height) {
-                                translate(top = -draw.top.toFloat()) {
-                                    drawText(layout, color = Color.Black)
-                                    repeat(NaviampKaraokeBlendErosionPasses) {
-                                        drawText(layout, color = Color.Black, blendMode = BlendMode.DstIn)
-                                    }
+                fun rowLayout(draw: NaviampKaraokeRowDraw): TextLayoutResult {
+                    rowLayouts[draw.top]?.let { return it }
+                    val hidden = SpanStyle(color = Color.Transparent)
+                    val spans = ArrayList<AnnotatedString.Range<SpanStyle>>()
+                    if (draw.start > 0) spans.add(AnnotatedString.Range(hidden, 0, draw.start))
+                    if (draw.end < line.text.length) spans.add(AnnotatedString.Range(hidden, draw.end, line.text.length))
+                    val measured: TextLayoutResult = measurer.measure(
+                        AnnotatedString(line.text, spans),
+                        resolvedStyle,
+                        constraints = Constraints(maxWidth = constraints.maxWidth),
+                    )
+                    rowLayouts[draw.top] = measured
+                    return measured
+                }
+                // Text is drawn in its own color: glyph edges are weighted by the color they are drawn in.
+                fun rowImage(draw: NaviampKaraokeRowDraw, color: Color, erode: Boolean): ImageBitmap {
+                    val text: TextLayoutResult = if (layout.lineCount == 1) layout else rowLayout(draw)
+                    return bitmap(draw.height + 2 * draw.overflow) {
+                        translate(top = (draw.overflow - draw.top).toFloat()) {
+                            drawText(text, color = color)
+                            // Only pixels the text covers completely: partial coverage falls off as its power.
+                            if (erode) {
+                                for (pass in 0 until NaviampKaraokeBlendErosionPasses) {
+                                    drawText(text, color = color, blendMode = BlendMode.DstIn)
                                 }
                             }
                         }
-                        bitmap(draw.height) { drawImage(mask, colorFilter = ColorFilter.tint(draw.color, BlendMode.SrcIn)) }
+                    }
+                }
+                naviampKaraokeRows(layout, line, width, pendingColor, completedColor, stepped, host.lifts, host.blends, host.glows) { draw ->
+                    if (!draw.coveredOnly) rowImage(draw, draw.color, erode = false)
+                    else {
+                        val source = covered.getOrPut(draw.top) { rowImage(draw, Color.Black, erode = true) }
+                        bitmap(draw.height + 2 * draw.overflow) { drawImage(source, colorFilter = ColorFilter.tint(draw.color, BlendMode.SrcIn)) }
                     }
                 }
             }
@@ -206,8 +231,12 @@ internal class NaviampKaraokeHost(
     val undimmed: State<Boolean>,
     val stepped: Boolean,
 ) {
-    /** Held words lift and glow only where the moving fill is shown and the presenter can do both. */
-    val emphasized: Boolean get() = !stepped && (presenter?.presentsVerticalAndOpacityMotion ?: true)
+    /** Held words lift only where the moving fill is shown and the presenter can move layers vertically. */
+    val lifts: Boolean get() = !stepped && (presenter?.presentsVerticalMotion ?: true)
+    /** Layers that lie under others and show through them need a presenter that blends them. */
+    val blends: Boolean get() = presenter?.blendsOverlappingLayers ?: true
+    /** The glow fades in and out under the text. */
+    val glows: Boolean get() = lifts && blends && (presenter?.presentsOpacity ?: true)
 }
 
 @Composable
@@ -346,7 +375,7 @@ private fun NaviampKaraokeRows(
 private fun NaviampKaraokeRow.layers(lyricMillis: Long, playing: Boolean): List<NaviampRasterLayer> {
     val started = TimeSource.Monotonic.markNow()
     val rightToLeft = timelines.first().rightToLeft
-    val rowOrigin = Offset(inset.toFloat(), inset.toFloat())
+    val rowOrigin = Offset(inset.toFloat(), (inset - overflow).toFloat())
     val emphases = held.map { it.emphasis.presentation(lyricMillis, playing) }
     // Every layer of a region shares one start, including those that only rise or fade.
     val moving = timelines.any { it.presentation(lyricMillis, playing).second != null } || emphases.any { it.second != null }
@@ -369,10 +398,11 @@ private fun NaviampKaraokeRow.layers(lyricMillis: Long, playing: Boolean): List<
     // word's own layers follow the row's in each step, and its glow lies under everything.
     return buildList {
         held.forEachIndexed { word, it ->
+            val glow = it.glow ?: return@forEachIndexed
             // The glow follows the sung text, ending where the softened edge begins.
             val (edge, motion) = timelines.last().presentation(lyricMillis, playing)
             add(NaviampRasterLayer(
-                it.glow, origin = it.glowOrigin, revealStarted = started.takeIf { moving },
+                glow, origin = it.glowOrigin, revealStarted = started.takeIf { moving },
                 reveal = edge, revealMotion = motion, clipFromStart = rightToLeft,
                 offsetY = -it.lift * emphases[word].first,
                 offsetYMotion = emphases[word].second?.let { rise -> rise.copy(values = rise.values.map { value -> -it.lift * value }) },
@@ -390,7 +420,11 @@ private fun NaviampKaraokeRow.layers(lyricMillis: Long, playing: Boolean): List<
     }
 }
 
-private class NaviampKaraokeRowDraw(val top: Int, val height: Int, val color: Color, val coveredOnly: Boolean = false)
+/** One image of a row: the characters [start] until [end], with [overflow] pixels of room above and below. */
+private class NaviampKaraokeRowDraw(
+    val top: Int, val height: Int, val start: Int, val end: Int, val overflow: Int, val color: Color,
+    val coveredOnly: Boolean = false,
+)
 
 private fun naviampKaraokeRows(
     layout: TextLayoutResult,
@@ -399,7 +433,9 @@ private fun naviampKaraokeRows(
     pendingColor: Color,
     completedColor: Color,
     stepped: Boolean,
-    emphasized: Boolean,
+    lifts: Boolean,
+    blended: Boolean,
+    glows: Boolean,
     image: (NaviampKaraokeRowDraw) -> ImageBitmap,
 ): List<NaviampKaraokeRow> {
     val words = line.karaokeWords()
@@ -429,10 +465,12 @@ private fun naviampKaraokeRows(
         val sungBefore = words.filter { it.endExclusive <= rowStart }.maxOfOrNull { it.endMillis }
         val rowHeight = bottom - top
         // Held words get room to lift and glow: the row's region grows by an inset on every side.
-        val heldSpans = if (!emphasized) emptyList() else spans.filter { it.endMillis - it.startMillis >= NaviampKaraokeHeldWordMillis }
-        val glowRadius = ceil(rowHeight * NaviampKaraokeGlowRowHeights).toInt()
+        val heldSpans = if (!lifts) emptyList() else spans.filter { it.endMillis - it.startMillis >= NaviampKaraokeHeldWordMillis }
+        val glowRadius = if (glows) ceil(rowHeight * NaviampKaraokeGlowRowHeights).toInt() else 0
         val lift = (rowHeight * NaviampKaraokeLiftRowHeights).roundToInt().coerceAtLeast(1)
-        val inset = if (heldSpans.isEmpty()) 0 else glowRadius + lift + 1
+        // Tight line heights let letters reach into the next row; each row keeps its own.
+        val overflow = if (layout.lineCount > 1) ceil(rowHeight * NaviampKaraokeOverflowRowHeights).toInt() else 0
+        val inset = overflow + if (heldSpans.isEmpty()) 0 else glowRadius + lift + 1
         val regionWidth = width + 2 * inset
         val timeline = naviampKaraokeRowTimeline(
             spans = spans.map { it.copy(startX = it.startX + inset, endX = it.endX + inset) },
@@ -446,11 +484,12 @@ private fun naviampKaraokeRows(
         // Words that light at once have no moving edge to soften.
         val blends = if (stepped) 0 else NaviampKaraokeEdgeBlends
         val band = rowHeight * NaviampKaraokeEdgeRowHeights / regionWidth
-        val pending = image(NaviampKaraokeRowDraw(top, rowHeight, pendingColor))
-        val completed = image(NaviampKaraokeRowDraw(top, rowHeight, completedColor))
+        val pending = image(NaviampKaraokeRowDraw(top, rowHeight, rowStart, rowEnd, overflow, pendingColor))
+        val completed = image(NaviampKaraokeRowDraw(top, rowHeight, rowStart, rowEnd, overflow, completedColor))
         val blendImages = (1..blends).map { step ->
             val color = androidx.compose.ui.graphics.lerp(completedColor, pendingColor, step / (blends + 1f))
-            image(NaviampKaraokeRowDraw(top, rowHeight, color, coveredOnly = true))
+            // Where layers do not blend, each softening layer is all that shows in its strip.
+            image(NaviampKaraokeRowDraw(top, rowHeight, rowStart, rowEnd, overflow, color, coveredOnly = blended))
         }
         // A held word takes the pixels from the middle of the space before it to the middle of
         // the space after it.
@@ -464,12 +503,12 @@ private fun naviampKaraokeRows(
             if (cutRight <= cutLeft) return@mapNotNull null
             val word = completed.cropped(cutLeft, cutRight)
             NaviampKaraokeHeldWord(
-                origin = Offset((inset + cutLeft).toFloat(), inset.toFloat()),
+                origin = Offset((inset + cutLeft).toFloat(), (inset - overflow).toFloat()),
                 pending = pending.cropped(cutLeft, cutRight),
                 completed = word,
                 blends = blendImages.map { it.cropped(cutLeft, cutRight) },
-                glow = word.glow(glowRadius),
-                glowOrigin = Offset((inset + cutLeft - glowRadius).toFloat(), (inset - glowRadius).toFloat()),
+                glow = if (glows) word.glow(glowRadius) else null,
+                glowOrigin = Offset((inset + cutLeft - glowRadius).toFloat(), (inset - overflow - glowRadius).toFloat()),
                 emphasis = naviampKaraokeEmphasis(span.startMillis, span.endMillis),
                 lift = lift.toFloat(),
             ) to (cutLeft to cutRight)
@@ -485,6 +524,7 @@ private fun naviampKaraokeRows(
                 if (blends == 0) timeline else timeline.trailing(band * (blends - step) / blends)
             },
             inset = inset,
+            overflow = overflow,
             held = held.map { it.first },
         )
     }

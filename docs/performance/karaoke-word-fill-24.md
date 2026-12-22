@@ -121,8 +121,8 @@ re-recorded for this run, so the frame-by-frame check of line changes was not re
 
 ## Not measured
 
-- Windows, Linux, Android phone, iOS and tvOS presenters. The change uses only the existing layer
-  contract, but each adapter samples reveal timelines its own way and needs its own run.
+- Android phone, iOS and tvOS presenters. Each adapter samples timelines its own way and needs
+  its own run. Linux and Windows are covered under "Linux and Windows overlays".
 - Hidden, minimized, restored and resized states with lyrics showing. The probe's lifecycle phases
   do not include the lyrics fixture yet.
 - GPU and WindowServer cost.
@@ -168,11 +168,18 @@ when the line is built. Other words stay in the row's layers, so the layer count
 the number of held words on a row.
 
 This needed two additions to the shared layer contract: a vertical offset and an opacity, each
-with an optional timeline on the same clock as the reveal. A presenter states whether it carries
-them out (`presentsVerticalAndOpacityMotion`), and the shared owner submits them only where it
-does. The macOS layer compositor, the desktop Skia overlay, the Apple presenter and the Android
-presenter do. The Windows and Linux native overlays do not yet, so held words there fill exactly
-as before, without lift or glow.
+with an optional timeline on the same clock as the reveal. A presenter states what it carries out,
+and the shared owner submits only that:
+
+- `presentsVerticalMotion`: the lift.
+- `presentsOpacity`: the fade of the glow.
+- `blendsOverlappingLayers`: whether a layer's transparent pixels show the layers under it.
+
+The macOS layer compositor, the desktop Skia overlay, the Apple presenter, the Android presenter
+and the Windows DirectComposition overlay carry out all three. The Linux X11 overlay moves layers
+but its layers are child windows, which cover what is under them and have no opacity of their
+own: held words lift there without a glow, the softening layers are whole letters instead of the
+fully covered pixels only, and each layer's window is cut down to its own pixels inside its clip.
 
 Desktop probe, macOS native presenter, rebuilt compositor library, 10 s per phase:
 
@@ -188,3 +195,35 @@ measured there, and the lift and glow have not been watched in motion frame by f
 platform. The Apple presenter compiles but has not been run. The desktop Skia overlay path has
 not been run either.
 
+## Rows keep their own letters
+
+With the tight line heights lyrics use, letters reach a pixel or two into the next row. A row's
+images used to be a slice of the whole paragraph, so the bottom of a `y` or `g` belonged to the
+row below: it filled with that row, and stayed behind when a held word lifted. Each row of a
+wrapped line now draws only its own characters, with a quarter of a row of room above and below.
+A single-row line is drawn as before.
+
+## Linux and Windows overlays
+
+Linux: Ubuntu 26.04, GNOME on Wayland through a remote desktop session, the X11 overlay as a
+managed transient through XWayland, 16 cores, scale 1, 60 Hz. The overlay library was built from
+this branch. 10 s per phase, measured before the change in "Rows keep their own letters":
+
+| Phase | Process CPU | Parent-surface frames |
+| --- | --- | --- |
+| static | 0.40% | 0 |
+| lyrics-word | 0.50% | 0 |
+| lyrics-break | 0.20% | 0 |
+| lyrics (line change every 5 s) | 13.8% | 82 |
+
+Captures of the probe window showed the fill moving, the softened edge and a held word raised by
+a pixel. They also showed the stray letter bottoms that the row change removes. The session's
+screen locked before the rebuilt probe could be captured, so the row change has been seen on
+macOS only. Native X11 sessions and Plasma were not run.
+
+Windows: Windows 11, DirectComposition overlay built from this branch with MSVC, scale 2, 60 Hz.
+`lyrics-word` ran at 0.31% and 0.47% process CPU with 0 parent-surface frames, against 0.31% and
+0.47% static, and the overlay reported no error. Its motion could not be confirmed: captures of
+that desktop did not change for any overlay animation, the long-standing scrolling titles
+included, so the stills taken there say nothing reliable about the lift, the glow or the fill.
+The Windows overlay needs a look on a visible display before this is accepted there.

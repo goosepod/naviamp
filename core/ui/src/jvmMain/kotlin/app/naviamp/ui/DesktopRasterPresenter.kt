@@ -128,7 +128,8 @@ internal fun configureNaviampDesktopPopupRenderer(window: Window,
 /** Windows and Linux isolate animation in small transparent Skia hardware surfaces. */
 private class DesktopSkiaRasterPresenter(private val window: Window) : NaviampRasterPresenter {
     override val contentBelowOwnedWindows = true
-    override val presentsVerticalAndOpacityMotion = true
+    override val presentsVerticalMotion = true
+    override val presentsOpacity = true
     private val regions = mutableSetOf<DesktopSkiaRasterRegion>()
     override fun create(): NaviampRasterRegion = DesktopSkiaRasterRegion(window) { regions.remove(it) }.also(regions::add)
     fun reposition() = regions.forEach(DesktopSkiaRasterRegion::reposition)
@@ -278,7 +279,8 @@ internal const val RasterOverlayWindowName = "naviamp-raster-overlay"
 private class MacRasterPresenter(private val window: Window) : NaviampRasterPresenter {
     // CALayers attached to the main AWT window remain below owned AppKit popup windows.
     override val contentBelowOwnedWindows = true
-    override val presentsVerticalAndOpacityMotion = true
+    override val presentsVerticalMotion = true
+    override val presentsOpacity = true
     override fun create(): NaviampRasterRegion = object : NaviampRasterRegion {
         var handle = 0L
         var cachedImages = emptyList<ImageBitmap>()

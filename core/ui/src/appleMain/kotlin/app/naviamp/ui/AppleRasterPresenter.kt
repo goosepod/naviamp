@@ -36,7 +36,8 @@ fun NaviampAppleRasterHost(rootLayer: () -> CALayer?, content: @Composable () ->
 }
 
 private class AppleRasterPresenter(private val rootLayer: () -> CALayer?) : NaviampRasterPresenter {
-    override val presentsVerticalAndOpacityMotion = true
+    override val presentsVerticalMotion = true
+    override val presentsOpacity = true
     private val regions = mutableSetOf<AppleRasterRegion>()
     override fun create(): NaviampRasterRegion = AppleRasterRegion(rootLayer) { regions.remove(it) }.also(regions::add)
     fun close() { regions.toList().forEach(AppleRasterRegion::close); regions.clear() }

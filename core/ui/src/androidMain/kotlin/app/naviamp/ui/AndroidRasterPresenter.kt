@@ -53,7 +53,8 @@ fun NaviampAndroidRasterHost(content: @Composable () -> Unit) {
 }
 
 private class AndroidRasterPresenter(private val activity: Activity) : NaviampRasterPresenter, Choreographer.FrameCallback {
-    override val presentsVerticalAndOpacityMotion = true
+    override val presentsVerticalMotion = true
+    override val presentsOpacity = true
     private val regions = mutableSetOf<AndroidRasterRegion>()
     private val transaction = SurfaceControl.Transaction()
     private val frameSchedule = NaviampRasterFrameSchedule()

@@ -36,8 +36,9 @@ internal data class NaviampRasterLayer(
     val revealStarted: TimeMark? = null,
     /**
      * Vertical displacement in pixels, down positive, and opacity of the layer's pixels. Only a
-     * presenter with [NaviampRasterPresenter.presentsVerticalAndOpacityMotion] carries these out;
-     * shared owners must not submit them to any other.
+     * presenter with [NaviampRasterPresenter.presentsVerticalMotion] or
+     * [NaviampRasterPresenter.presentsOpacity] carries each out; shared owners must not submit
+     * one to any other.
      */
     val offsetY: Float = 0f,
     val offsetYMotion: NaviampLayerMotion? = null,
@@ -63,8 +64,15 @@ internal fun naviampOpacityStep(value: Float): Long = (value.coerceIn(0f, 1f) * 
 internal interface NaviampRasterPresenter {
     /** True only when native pixels are intrinsically below the host's owned popup windows. */
     val contentBelowOwnedWindows: Boolean get() = false
-    /** True when layers' [NaviampRasterLayer.offsetY] and [NaviampRasterLayer.opacity] are carried out. */
-    val presentsVerticalAndOpacityMotion: Boolean get() = false
+    /** True when layers' [NaviampRasterLayer.offsetY] is carried out. */
+    val presentsVerticalMotion: Boolean get() = false
+    /** True when layers' [NaviampRasterLayer.opacity] is carried out. */
+    val presentsOpacity: Boolean get() = false
+    /**
+     * False when a layer's transparent pixels hide the layers under it instead of showing them, as
+     * with stacked native windows. Shared owners then submit only layers that are complete alone.
+     */
+    val blendsOverlappingLayers: Boolean get() = true
     fun create(): NaviampRasterRegion
     /** Optional native anchor hosted at the shared region's layout position. */
     @Composable fun Content(region: NaviampRasterRegion) {}

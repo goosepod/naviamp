@@ -79,7 +79,6 @@ struct Layer {
     Pixmap pixmap = 0;
     int imageWidth = 1;
     int imageHeight = 1;
-    double y = 0.0;
     double height = 1.0;
     bool visible = false;
     WindowGeometry clipGeometry;
@@ -87,6 +86,7 @@ struct Layer {
     Motion x;
     Motion left;
     Motion right;
+    Motion top;
 };
 
 struct X11RasterRegion {
@@ -253,33 +253,37 @@ struct X11RasterRegion {
             const double x = layer.x.at(elapsedMillis);
             const double left = layer.left.at(elapsedMillis);
             const double right = layer.right.at(elapsedMillis);
+            const double top = layer.top.at(elapsedMillis);
             active = active || layer.x.active(elapsedMillis) || layer.left.active(elapsedMillis) ||
-                layer.right.active(elapsedMillis);
+                layer.right.active(elapsedMillis) || layer.top.active(elapsedMillis);
             const Motion zero;
             nextIntegerChange = std::min({nextIntegerChange,
                 untilIntegerChange(layer.left, zero, elapsedMillis),
                 untilIntegerChange(layer.right, layer.left, elapsedMillis),
                 untilVisibilityChange(layer.right, layer.left, elapsedMillis),
-                untilIntegerChange(layer.x, layer.left, elapsedMillis)});
-            if (right <= left || layer.height <= 0.0) {
+                untilIntegerChange(layer.x, layer.left, elapsedMillis),
+                untilIntegerChange(layer.top, zero, elapsedMillis),
+                untilIntegerChange(layer.x, zero, elapsedMillis)});
+            // A layer's window hides every layer under it, transparent pixels included, so it
+            // covers no more than its own pixels inside the clip.
+            const int imageLeft = static_cast<int>(std::lround(x));
+            const int imageTop = static_cast<int>(std::lround(top));
+            const int clipLeft = std::max(static_cast<int>(std::lround(left)), imageLeft);
+            const int clipRight = std::min(static_cast<int>(std::lround(right)), imageLeft + layer.imageWidth);
+            if (clipRight <= clipLeft || layer.height <= 0.0) {
                 if (layer.visible) {
                     XUnmapWindow(display, layer.clip);
                     layer.visible = false;
                 }
                 continue;
             }
+            layer.clipGeometry.apply(display, layer.clip, clipLeft, imageTop, clipRight - clipLeft, layer.imageHeight);
+            layer.pixelGeometry.apply(display, layer.pixels, imageLeft - clipLeft, 0, layer.imageWidth, layer.imageHeight);
+            // Map after placing, so a layer never flashes at its previous place.
             if (!layer.visible) {
                 XMapWindow(display, layer.clip);
                 layer.visible = true;
             }
-            const int clipLeft = static_cast<int>(std::lround(left));
-            const int clipTop = 0;
-            const int clipWidthValue = std::max(1, static_cast<int>(std::lround(right - left)));
-            const int clipHeightValue = std::max(1, static_cast<int>(std::lround(layer.height)));
-            layer.clipGeometry.apply(display, layer.clip, clipLeft, clipTop, clipWidthValue, clipHeightValue);
-            layer.pixelGeometry.apply(display, layer.pixels,
-                static_cast<int>(std::lround(x - left)), static_cast<int>(std::lround(layer.y)),
-                layer.imageWidth, layer.imageHeight);
         }
         XFlush(display);
         return active;
@@ -465,10 +469,10 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_present(
         if (geometry.size() != 9) throw std::runtime_error("Invalid X11 region geometry");
         const int count = env->GetArrayLength(pixelArrays);
         std::vector<jint> widths(count), heights(count);
-        std::vector<jboolean> repeats(count * 3);
+        std::vector<jboolean> repeats(count * 4);
         env->GetIntArrayRegion(widthsArray, 0, count, widths.data());
         env->GetIntArrayRegion(heightsArray, 0, count, heights.data());
-        env->GetBooleanArrayRegion(repeatArray, 0, count * 3, repeats.data());
+        env->GetBooleanArrayRegion(repeatArray, 0, count * 4, repeats.data());
         std::lock_guard lock(region->mutex);
         XLockDisplay(region->display);
         try {
@@ -490,10 +494,11 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_present(
                     env->DeleteLocalRef(raw);
                     if (layerGeometry.size() != 5) throw std::runtime_error("Invalid X11 layer geometry");
                     auto& layer = region->layers[index];
-                    layer.y = layerGeometry[1]; layer.height = layerGeometry[4];
-                    layer.x = motion(env, layerGeometry[0], valuesArray, timesArray, repeats, index * 3);
-                    layer.left = motion(env, layerGeometry[2], valuesArray, timesArray, repeats, index * 3 + 1);
-                    layer.right = motion(env, layerGeometry[3], valuesArray, timesArray, repeats, index * 3 + 2);
+                    layer.height = layerGeometry[4];
+                    layer.x = motion(env, layerGeometry[0], valuesArray, timesArray, repeats, index * 4);
+                    layer.left = motion(env, layerGeometry[2], valuesArray, timesArray, repeats, index * 4 + 1);
+                    layer.right = motion(env, layerGeometry[3], valuesArray, timesArray, repeats, index * 4 + 2);
+                    layer.top = motion(env, layerGeometry[1], valuesArray, timesArray, repeats, index * 4 + 3);
                 }
             }
             if (restart) region->started = Clock::now();
@@ -504,6 +509,7 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_LinuxRasterNative_present(
                     motions += !layer.x.values.empty();
                     motions += !layer.left.values.empty();
                     motions += !layer.right.values.empty();
+                    motions += !layer.top.values.empty();
                 }
                 std::fprintf(stderr, "NaviampRaster X11 present region=%p layers=%d motions=%d restart=%d\n",
                     static_cast<void*>(region), count, motions, restart ? 1 : 0);
