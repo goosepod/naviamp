@@ -19,8 +19,19 @@ recreate it, and never point tests at it.
 
 ## Update to the latest nightly
 
-Run on `entertain` from `/opt/docker`, through `stackctl` (the supported interface, see
-`/opt/docker/STACKS.md`). Always scope to `navidrome-test`:
+`navidrome-test` updates itself every day at 05:00 Pacific. A user cron job on `entertain` runs
+`/opt/docker/stacks/media-serving/update-navidrome-test.sh`, which:
+
+- pulls the newest `deluan/navidrome:develop`
+- recreates only `navidrome-test` when the image changed
+- waits for `/api/v1/server` to answer
+- removes the previous nightly image
+
+It logs to `~/logs/navidrome-test-update.log`. Renovate is told to leave the `develop` tag
+unpinned. To update right away, run the script by hand.
+
+The manual equivalent runs on `entertain` from `/opt/docker`, through `stackctl` (the
+supported interface, see `/opt/docker/STACKS.md`). Always scope it to `navidrome-test`:
 
 ```shell
 cd /opt/docker
