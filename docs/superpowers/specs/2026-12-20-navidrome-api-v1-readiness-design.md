@@ -219,6 +219,26 @@ Naviamp, and verified live.
   username, it keeps the grant and switch columns. If either changes, it clears them. This
   follows the existing `nativeToken` rule in `SettingsSyncMapping`.
 
+### 8. Contract for wiring the session (PR 3)
+
+These requirements come from reviewing the PR 2 client and session:
+
+- **Persist a changed secret.** `NavidromeApiV1Session` re-logs in on its own and changes
+  `secret`. PR 3 must persist the new value through `credentialProtector` after any call that
+  changed it. The session offers no change callback yet; add one, or compare before and after
+  each call.
+- **Sign-out isn't permanent.** `signOut()` stops in-flight calls from logging in again, but a
+  new `call` logs in again if `passwordProvider` still returns a password. A signed-out source
+  must return null from `passwordProvider`, or its session must be discarded.
+- **A cancelled login can leave a grant on the server.** This happens when a call is
+  cancelled after the server has issued the grant but before the session stores it. A later
+  pass may revoke orphaned grants through `/auth/grants`.
+- **Status UI follows the error type.** For non-401 errors, the exception message carries the
+  server's problem `title`, truncated to 120 characters. User-facing status must follow the
+  error type, not the message.
+- **`client`, `models` and `session` are `internal`.** Routing in PR 4 lives in the same
+  module, so visibility only needs widening if another module must reach them.
+
 ## Order of work (each step is one PR to `main`)
 
 1. Set up and document the server; commit the spec snapshot and the diff script.

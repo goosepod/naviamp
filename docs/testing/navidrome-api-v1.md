@@ -86,3 +86,34 @@ unset:
 
 The test account's credentials live only in the tester's environment. Never commit them, write them
 to docs or logs, or pass them on a command line that is recorded.
+
+## Running the live test
+
+`NavidromeApiV1LiveTest` (in `providers/navidrome/src/jvmTest`) is opt-in. Set the three variables
+above in your shell, then run:
+
+```shell
+./gradlew :providers:navidrome:cleanJvmTest :providers:navidrome:jvmTest --tests "*NavidromeApiV1LiveTest" -i
+```
+
+Without `NAVIAMP_API_V1_TEST_URL` both tests are skipped and no request is sent to any server.
+
+### Reading the ID compatibility probe
+
+`idCompatibilityProbe` takes the first 20 v1 tracks and first 20 v1 releases, then looks each one
+up through the existing Subsonic client (`getSong.view` and `getAlbum.view`) using the v1 ID. A
+lookup counts as a match when it returns an item with the same title or name. Failed lookups count
+as mismatches. The test asserts nothing about the counts; it records them as one line:
+
+```
+ID_PROBE matched=<n>/<total> releasesMatched=<m>/<total>
+```
+
+Find the line in the `-i` console output, or in the `<system-out>` section of
+`providers/navidrome/build/test-results/jvmTest/TEST-app.naviamp.provider.navidrome.v1.NavidromeApiV1LiveTest.xml`.
+`matched` equal to `total` means v1 IDs are interchangeable with Subsonic IDs (the case where
+playback, stream and cover-art URLs could keep using the Subsonic endpoints). Anything lower means
+they differ and the v1 client needs its own stream and artwork handling. Post the line on #175.
+
+If the library has no tracks or releases the probe prints `ID_PROBE EMPTY ...` instead, which is
+inconclusive: add music to the test library and run it again.
