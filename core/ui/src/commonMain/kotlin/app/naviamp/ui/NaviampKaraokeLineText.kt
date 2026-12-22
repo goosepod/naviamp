@@ -18,7 +18,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -41,14 +44,29 @@ import kotlin.time.TimeSource
 /** Lets rendering tests exercise the continuous fill on the shared fallback, which production avoids. */
 internal val LocalNaviampKaraokeFillWithoutCompositor = staticCompositionLocalOf { false }
 
-/** One visual row of a word-synced line: its pixels, drawn once, and when each part is sung. */
+/**
+ * One visual row of a word-synced line: its pixels, drawn once, and when each part is sung.
+ *
+ * [blends] soften the edge: each is the row in a color between sung and unsung, nearest sung
+ * first, shown up to an edge a little behind the next one. A layer can only be clipped on one
+ * side, so the blends lie under the sung text along the whole sung part. They hold only pixels the
+ * text covers completely; stacked antialiased outlines would otherwise thicken the letters.
+ * [timelines] has the sung edge first, then one per blend; the last is where unsung text ends.
+ */
 private class NaviampKaraokeRow(
     val top: Int,
     val height: Int,
     val pending: ImageBitmap,
     val completed: ImageBitmap,
-    val timeline: NaviampKaraokeRowTimeline,
+    val blends: List<ImageBitmap>,
+    val timelines: List<NaviampKaraokeRowTimeline>,
 )
+
+/** How many in-between colors soften the fill edge, and how wide the softened band is. */
+private const val NaviampKaraokeEdgeBlends = 3
+private const val NaviampKaraokeEdgeRowHeights = 0.34f
+/** Repeats that reduce a blend to fully covered pixels: partial coverage falls off as its power. */
+private const val NaviampKaraokeBlendErosionPasses = 6
 
 private data class NaviampKaraokeMoment(val lyricMillis: Long?, val playing: Boolean)
 
@@ -107,10 +125,27 @@ internal fun NaviampKaraokeLineText(
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else layout.size.width
         val rows = remember(layout, line, width, pendingColor, completedColor, stepped) {
             if (width <= 0 || layout.size.height <= 0) emptyList()
-            else naviampKaraokeRows(layout, line, width, pendingColor, completedColor, stepped) { draw ->
-                ImageBitmap(width, draw.height).also { image ->
-                    CanvasDrawScope().draw(density, direction, Canvas(image), Size(width.toFloat(), draw.height.toFloat())) {
-                        translate(top = -draw.top.toFloat()) { drawText(layout, color = draw.color) }
+            else {
+                fun bitmap(height: Int, block: DrawScope.() -> Unit) = ImageBitmap(width, height).also { image ->
+                    CanvasDrawScope().draw(density, direction, Canvas(image), Size(width.toFloat(), height.toFloat()), block)
+                }
+                // One mask per row of the pixels its text covers completely, tinted for each blend.
+                val covered = HashMap<Int, ImageBitmap>()
+                naviampKaraokeRows(layout, line, width, pendingColor, completedColor, stepped) { draw ->
+                    if (!draw.coveredOnly) {
+                        bitmap(draw.height) { translate(top = -draw.top.toFloat()) { drawText(layout, color = draw.color) } }
+                    } else {
+                        val mask = covered.getOrPut(draw.top) {
+                            bitmap(draw.height) {
+                                translate(top = -draw.top.toFloat()) {
+                                    drawText(layout, color = Color.Black)
+                                    repeat(NaviampKaraokeBlendErosionPasses) {
+                                        drawText(layout, color = Color.Black, blendMode = BlendMode.DstIn)
+                                    }
+                                }
+                            }
+                        }
+                        bitmap(draw.height) { drawImage(mask, colorFilter = ColorFilter.tint(draw.color, BlendMode.SrcIn)) }
                     }
                 }
             }
@@ -216,16 +251,25 @@ private fun NaviampKaraokeRows(
 }
 
 private fun NaviampKaraokeRow.layers(lyricMillis: Long, playing: Boolean): List<NaviampRasterLayer> {
-    val (edge, motion) = timeline.presentation(lyricMillis, playing)
-    val started = motion?.let { TimeSource.Monotonic.markNow() }
-    val rightToLeft = timeline.rightToLeft
-    return listOf(
-        NaviampRasterLayer(pending, reveal = edge, revealMotion = motion, clipFromStart = !rightToLeft, revealStarted = started),
-        NaviampRasterLayer(completed, reveal = edge, revealMotion = motion, clipFromStart = rightToLeft, revealStarted = started),
-    )
+    val started = TimeSource.Monotonic.markNow()
+    val rightToLeft = timelines.first().rightToLeft
+    fun layer(image: ImageBitmap, timeline: NaviampKaraokeRowTimeline, sungSide: Boolean): NaviampRasterLayer {
+        val (edge, motion) = timeline.presentation(lyricMillis, playing)
+        return NaviampRasterLayer(
+            image, reveal = edge, revealMotion = motion,
+            clipFromStart = if (sungSide) rightToLeft else !rightToLeft,
+            revealStarted = started.takeIf { motion != null },
+        )
+    }
+    // Unsung text gives way where the sung text ends, under the blends that bridge the two.
+    return buildList {
+        add(layer(pending, timelines.first(), sungSide = false))
+        for (index in blends.indices.reversed()) add(layer(blends[index], timelines[index + 1], sungSide = true))
+        add(layer(completed, timelines.first(), sungSide = true))
+    }
 }
 
-private class NaviampKaraokeRowDraw(val top: Int, val height: Int, val color: Color)
+private class NaviampKaraokeRowDraw(val top: Int, val height: Int, val color: Color, val coveredOnly: Boolean = false)
 
 private fun naviampKaraokeRows(
     layout: TextLayoutResult,
@@ -261,20 +305,30 @@ private fun naviampKaraokeRows(
             )
         }
         val sungBefore = words.filter { it.endExclusive <= rowStart }.maxOfOrNull { it.endMillis }
+        val timeline = naviampKaraokeRowTimeline(
+            spans = spans,
+            width = width.toFloat(),
+            rightToLeft = rightToLeft,
+            emptyRowAtMillis = sungBefore ?: line.startMillis ?: 0L,
+            stepped = stepped,
+            contentStartX = if (rightToLeft) layout.getLineRight(row) else layout.getLineLeft(row),
+            contentEndX = if (rightToLeft) layout.getLineLeft(row) else layout.getLineRight(row),
+        )
+        // Words that light at once have no moving edge to soften.
+        val blends = if (stepped) 0 else NaviampKaraokeEdgeBlends
+        val band = (bottom - top) * NaviampKaraokeEdgeRowHeights / width
         NaviampKaraokeRow(
             top = top,
             height = bottom - top,
             pending = image(NaviampKaraokeRowDraw(top, bottom - top, pendingColor)),
             completed = image(NaviampKaraokeRowDraw(top, bottom - top, completedColor)),
-            timeline = naviampKaraokeRowTimeline(
-                spans = spans,
-                width = width.toFloat(),
-                rightToLeft = rightToLeft,
-                emptyRowAtMillis = sungBefore ?: line.startMillis ?: 0L,
-                stepped = stepped,
-                contentStartX = if (rightToLeft) layout.getLineRight(row) else layout.getLineLeft(row),
-                contentEndX = if (rightToLeft) layout.getLineLeft(row) else layout.getLineRight(row),
-            ),
+            blends = (1..blends).map { step ->
+                val color = androidx.compose.ui.graphics.lerp(completedColor, pendingColor, step / (blends + 1f))
+                image(NaviampKaraokeRowDraw(top, bottom - top, color, coveredOnly = true))
+            },
+            timelines = (0..blends).map { step ->
+                if (blends == 0) timeline else timeline.trailing(band * (blends - step) / blends)
+            },
         )
     }
 }

@@ -264,4 +264,55 @@ class NaviampKaraokeTimelineTest {
     private fun assertEdge(expected: Float, actual: Float) {
         assertTrue(abs(expected - actual) < 0.002f, "expected $expected but was $actual")
     }
+
+    @Test
+    fun trailingTimelineStaysBehindTheEdgeFromTheRowStartToTheSameEnd() {
+        val timeline = NaviampKaraokeRowTimeline(listOf(0L, 1_000L, 2_000L), listOf(0.2f, 0.6f, 0.9f), rightToLeft = false)
+        val trailing = timeline.trailing(0.1f)
+        // It holds at the row's start until the edge is its offset ahead, a quarter into the first word.
+        assertEquals(listOf(0L, 250L, 1_000L, 2_000L), trailing.timesMillis)
+        assertEquals(0.2f, trailing.edgeAt(0), 0.0001f)
+        assertEquals(0.2f, trailing.edgeAt(250), 0.0001f)
+        assertEquals(0.5f, trailing.edgeAt(1_000), 0.0001f)
+        // The band closes during the last word instead of jumping shut.
+        assertEquals(0.9f, trailing.edgeAt(2_000), 0.0001f)
+        for (millis in 0L..2_000L step 50L) {
+            assertTrue(trailing.edgeAt(millis) <= timeline.edgeAt(millis) + 0.0001f)
+            assertTrue(trailing.edgeAt(millis) >= trailing.edgeAt((millis - 50L).coerceAtLeast(0L)) - 0.0001f)
+        }
+        assertEquals(timeline, timeline.trailing(0f))
+    }
+
+    @Test
+    fun trailingTimelineMirrorsOnRightToLeftRows() {
+        val timeline = NaviampKaraokeRowTimeline(listOf(0L, 1_000L, 2_000L), listOf(0.8f, 0.4f, 0.1f), rightToLeft = true)
+        val trailing = timeline.trailing(0.1f)
+        assertEquals(0.8f, trailing.edgeAt(0), 0.0001f)
+        assertEquals(0.8f, trailing.edgeAt(250), 0.0001f)
+        assertEquals(0.5f, trailing.edgeAt(1_000), 0.0001f)
+        assertEquals(0.1f, trailing.edgeAt(2_000), 0.0001f)
+        for (millis in 0L..2_000L step 50L) assertTrue(trailing.edgeAt(millis) >= timeline.edgeAt(millis) - 0.0001f)
+    }
+
+    @Test
+    fun trailingTimelineCatchesUpWhenAWordIsFollowedByAPause() {
+        val timeline = naviampKaraokeRowTimeline(
+            spans = listOf(
+                NaviampKaraokeRowSpan(0, 1_000, 0f, 40f),
+                NaviampKaraokeRowSpan(3_000, 4_000, 50f, 100f),
+            ),
+            width = 100f, rightToLeft = false, emptyRowAtMillis = 0, stepped = false,
+        )
+        assertEquals(setOf(1), timeline.pauseKnots)
+        val trailing = timeline.trailing(0.1f)
+        assertEquals(0.3f, trailing.edgeAt(1_000), 0.0001f)
+        // The first word is fully sung shortly after it ends, and stays so through the pause.
+        assertEquals(0.4f, trailing.edgeAt(1_000 + NaviampKaraokeCatchUpMillis), 0.0001f)
+        assertEquals(0.4f, trailing.edgeAt(3_000), 0.0001f)
+        assertEquals(1f, trailing.edgeAt(4_000), 0.0001f)
+        for (millis in 0L..4_000L step 20L) {
+            assertTrue(trailing.edgeAt(millis) <= timeline.edgeAt(millis) + 0.0001f)
+            assertTrue(trailing.edgeAt(millis) >= trailing.edgeAt((millis - 20L).coerceAtLeast(0L)) - 0.0001f)
+        }
+    }
 }

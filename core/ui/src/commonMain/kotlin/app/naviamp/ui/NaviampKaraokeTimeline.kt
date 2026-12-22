@@ -39,12 +39,14 @@ internal data class NaviampKaraokeRowSpan(
 /**
  * Where the boundary between sung and unsung text sits on one visual row over lyric time, as a
  * fraction of the row's width. Sung text is before the edge, or after it on a right-to-left row.
- * The edge moves linearly between points and holds outside them.
+ * The edge moves linearly between points and holds outside them. [pauseKnots] are the points where
+ * a word ends before the next one starts.
  */
 internal data class NaviampKaraokeRowTimeline(
     val timesMillis: List<Long>,
     val edges: List<Float>,
     val rightToLeft: Boolean,
+    val pauseKnots: Set<Int> = emptySet(),
 ) {
     fun edgeAt(positionMillis: Long): Float {
         val end = timesMillis.indexOfFirst { it >= positionMillis }
@@ -52,6 +54,42 @@ internal data class NaviampKaraokeRowTimeline(
         if (end == 0) return edges.first()
         val fraction = (positionMillis - timesMillis[end - 1]).toDouble() / (timesMillis[end] - timesMillis[end - 1])
         return edges[end - 1] + (edges[end] - edges[end - 1]) * fraction.toFloat()
+    }
+
+    /**
+     * This timeline held [offset] (a fraction of the row's width) behind the edge, for the layers
+     * that soften it. It never leaves the row's start and still ends where this one ends, so the
+     * softened band closes while the last word is sung and a finished row is fully sung. After a
+     * word that is followed by a pause it catches up with the edge, so a sung word does not wait
+     * half lit for the next one.
+     */
+    fun trailing(offset: Float): NaviampKaraokeRowTimeline {
+        if (offset <= 0f || !offset.isFinite() || edges.size < 2) return this
+        val first = edges.first()
+        val signed = if (rightToLeft) -offset else offset
+        fun furthest(a: Float, b: Float) = if (rightToLeft) minOf(a, b) else maxOf(a, b)
+        // The edge at which a trailing layer starts to move.
+        val release = first + signed
+        val times = mutableListOf(timesMillis.first())
+        val shifted = mutableListOf(first)
+        for (index in 1 until edges.size) {
+            val from = edges[index - 1]
+            val to = edges[index]
+            val last = index == edges.lastIndex
+            val crosses = if (rightToLeft) from > release && to < release else from < release && to > release
+            if (crosses && !last && shifted.last() == first) {
+                val fraction = ((release - from) / (to - from)).toDouble()
+                val at = timesMillis[index - 1] + ((timesMillis[index] - timesMillis[index - 1]) * fraction).toLong()
+                if (at > times.last() && at < timesMillis[index]) { times += at; shifted += first }
+            }
+            times += timesMillis[index]
+            shifted += if (last) to else furthest(shifted.last(), to - signed)
+            if (!last && index in pauseKnots) {
+                val caughtUp = timesMillis[index] + NaviampKaraokeCatchUpMillis
+                if (caughtUp < timesMillis[index + 1]) { times += caughtUp; shifted += to }
+            }
+        }
+        return NaviampKaraokeRowTimeline(times, shifted, rightToLeft)
     }
 
     /** The current edge and the motion still to play; no motion when paused or already complete. */
@@ -101,6 +139,7 @@ internal fun naviampKaraokeRowTimeline(
     }
     val times = mutableListOf<Long>()
     val edges = mutableListOf<Float>()
+    val pauses = mutableSetOf<Int>()
     fun furthest(a: Float, b: Float) = if (rightToLeft) minOf(a, b) else maxOf(a, b)
     fun add(time: Long, edge: Float, keepWhenLate: Boolean) {
         val bounded = if (edges.isEmpty()) edge else furthest(edges.last(), edge)
@@ -116,12 +155,18 @@ internal fun naviampKaraokeRowTimeline(
             add(span.startMillis, edges.lastOrNull() ?: leading, keepWhenLate = false)
             add(maxOf(span.startMillis, times.last()) + 1, endEdge, keepWhenLate = true)
         } else {
+            val points = times.size
             add(span.startMillis, startEdge, keepWhenLate = false)
+            // A start after the previous word's end leaves that end waiting through a pause.
+            if (index > 0 && times.size > points) pauses += points - 1
             add(span.endMillis, endEdge, keepWhenLate = true)
         }
     }
-    return NaviampKaraokeRowTimeline(times, edges, rightToLeft)
+    return NaviampKaraokeRowTimeline(times, edges, rightToLeft, pauses)
 }
+
+/** How long after a word ends its softened edge takes to close. */
+internal const val NaviampKaraokeCatchUpMillis = 140L
 
 /**
  * Keeps one submitted timeline alive while reported playback positions agree with its own
