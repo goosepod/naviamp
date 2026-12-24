@@ -80,12 +80,21 @@ fun PlaybackTransitionChange.NeedsChoice.resolve(
 ): PlaybackSettings {
     require(resolution in options) { "$resolution is not offered for this change" }
     val requested = current.with(request)
-    val albumsCrossfade = request is PlaybackTransitionRequest.AlbumDefaults &&
-        request.defaults.transitionMode == ProfileTransitionMode.Crossfade
-    val crossfades = requested.crossfadeDurationSeconds > 0 || albumsCrossfade
+    val crossfades = requested.crossfadeDurationSeconds > 0 || requested.albumsCrossfade
     if (requested.sampleRateMatching != SampleRateMatching.Strict || !crossfades) return requested
     return when (resolution) {
-        PlaybackTransitionResolution.TurnCrossfadeOff -> requested.copy(crossfadeDurationSeconds = 0)
+        // Albums go back to following the global transition, which no longer crossfades.
+        PlaybackTransitionResolution.TurnCrossfadeOff -> requested.copy(
+            crossfadeDurationSeconds = 0,
+            albumDefaults = if (requested.albumsCrossfade) {
+                requested.albumDefaults.copy(
+                    transitionMode = ProfileTransitionMode.Inherit,
+                    crossfadeDurationSeconds = null,
+                )
+            } else {
+                requested.albumDefaults
+            },
+        )
         PlaybackTransitionResolution.MatchingSmart -> requested.copy(sampleRateMatching = SampleRateMatching.Smart)
         PlaybackTransitionResolution.MatchingDisabled ->
             requested.copy(sampleRateMatching = SampleRateMatching.Disabled)
@@ -123,12 +132,19 @@ private fun PlaybackSettings.withCrossfade(seconds: Int): PlaybackSettings {
     return copy(crossfadeDurationSeconds = length, gaplessEnabled = gaplessEnabled && length == 0)
 }
 
+/** Album playback resolves its transition from these defaults while keeping the global sample rate mode. */
+private val PlaybackSettings.albumsCrossfade: Boolean
+    get() = albumDefaults.transitionMode == ProfileTransitionMode.Crossfade
+
 /** The ways out if [request] would combine strict matching with crossfade; empty when it would not. */
 private fun PlaybackSettings.conflictOptions(request: PlaybackTransitionRequest): List<PlaybackTransitionResolution> {
     val strict = sampleRateMatching == SampleRateMatching.Strict
     val startsCrossfade = when (request) {
         is PlaybackTransitionRequest.Matching -> return listOf(PlaybackTransitionResolution.TurnCrossfadeOff)
-            .takeIf { request.matching == SampleRateMatching.Strict && !strict && crossfadeDurationSeconds > 0 }
+            .takeIf {
+                request.matching == SampleRateMatching.Strict && !strict &&
+                    (crossfadeDurationSeconds > 0 || albumsCrossfade)
+            }
             .orEmpty()
         is PlaybackTransitionRequest.CrossfadeSeconds -> request.seconds > 0
         is PlaybackTransitionRequest.Mode ->

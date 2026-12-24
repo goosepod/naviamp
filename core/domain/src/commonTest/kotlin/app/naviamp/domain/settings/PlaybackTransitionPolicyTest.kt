@@ -26,6 +26,47 @@ class PlaybackTransitionPolicyTest {
         assertEquals(0, applied.crossfadeDurationSeconds)
     }
 
+    @Test fun strictWhileOnlyAlbumsCrossfadeNeedsAChoiceAndStopsAlbumsCrossfading() {
+        val albums = PlaybackProfile(ProfileTransitionMode.Crossfade, crossfadeDurationSeconds = 6)
+        val current = PlaybackSettings(gaplessEnabled = false, albumDefaults = albums)
+        val change = current.proposeSampleRateMatching(SampleRateMatching.Strict)
+        assertIs<PlaybackTransitionChange.NeedsChoice>(change)
+        assertEquals(listOf(PlaybackTransitionResolution.TurnCrossfadeOff), change.options)
+        val applied = change.resolve(current, PlaybackTransitionResolution.TurnCrossfadeOff)
+        assertEquals(SampleRateMatching.Strict, applied.sampleRateMatching)
+        assertEquals(PlaybackProfile(), applied.albumDefaults)
+        assertEquals(PlaybackTransitionMode.Off, applied.transitionMode)
+    }
+
+    @Test fun strictWhileGlobalAndAlbumsCrossfadeTurnsBothOff() {
+        val albums = PlaybackProfile(ProfileTransitionMode.Crossfade, crossfadeDurationSeconds = 6)
+        val current = crossfading.copy(albumDefaults = albums)
+        val change = current.proposeSampleRateMatching(SampleRateMatching.Strict)
+        assertIs<PlaybackTransitionChange.NeedsChoice>(change)
+        val applied = change.resolve(current, PlaybackTransitionResolution.TurnCrossfadeOff)
+        assertEquals(SampleRateMatching.Strict, applied.sampleRateMatching)
+        assertEquals(0, applied.crossfadeDurationSeconds)
+        assertEquals(ProfileTransitionMode.Inherit, applied.albumDefaults.transitionMode)
+        assertEquals(null, applied.albumDefaults.crossfadeDurationSeconds)
+    }
+
+    @Test fun turningAlbumCrossfadeOffKeepsTheAlbumVolumeChoice() {
+        val albums = PlaybackProfile(
+            ProfileTransitionMode.Crossfade,
+            crossfadeDurationSeconds = 6,
+            replayGainMode = app.naviamp.domain.playback.PlaybackReplayGainMode.entries.last(),
+        )
+        val current = PlaybackSettings(gaplessEnabled = false, albumDefaults = albums)
+        val change = current.proposeSampleRateMatching(SampleRateMatching.Strict) as PlaybackTransitionChange.NeedsChoice
+        val applied = change.resolve(current, PlaybackTransitionResolution.TurnCrossfadeOff)
+        assertEquals(albums.replayGainMode, applied.albumDefaults.replayGainMode)
+    }
+
+    @Test fun strictWhileAlbumsDoNotCrossfadeAppliesDirectly() {
+        val current = PlaybackSettings(gaplessEnabled = false, albumDefaults = PlaybackProfile(ProfileTransitionMode.Gapless))
+        assertIs<PlaybackTransitionChange.Apply>(current.proposeSampleRateMatching(SampleRateMatching.Strict))
+    }
+
     @Test fun crossfadeWhileStrictOffersSmartOrDisabled() {
         val change = strict.proposeCrossfadeSeconds(8)
         change as PlaybackTransitionChange.NeedsChoice
