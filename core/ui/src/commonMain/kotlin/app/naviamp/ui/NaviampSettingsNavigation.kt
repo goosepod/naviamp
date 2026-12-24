@@ -66,10 +66,12 @@ internal class NaviampSettingsNavigationState {
 
     /**
      * Follows a link from one category page to another. In one pane Back returns to the page with the link;
-     * beside the sidebar this is the same as choosing the category there.
+     * beside the sidebar this is the same as choosing the category there, unless the page was opened from a
+     * search result, whose way back to the search is kept.
      */
     fun openLinkedCategory(category: NaviampSettingsCategory, presentation: NaviampSettingsPresentation) {
-        if (presentation.twoPane) return openCategory(category)
+        val fromSearch = NaviampSettingsDestination.SearchResults in stack
+        if (presentation.twoPane && !fromSearch) return openCategory(category)
         val destination = NaviampSettingsDestination.Category(category)
         highlighted = null
         // Links can lead in a circle; each page is listed once, where it was last opened.

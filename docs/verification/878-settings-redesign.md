@@ -34,9 +34,9 @@ All ended `BUILD SUCCESSFUL`. At `6deaed73a`, `:core:ui:jvmTest` ran, then
 
 | Task | Tests | Failures | Errors | Skipped |
 | --- | ---: | ---: | ---: | ---: |
-| `:core:domain:jvmTest` | 1531 | 0 | 0 | 0 |
-| `:core:ui:jvmTest` (includes the rendered tests) | 1487 | 0 | 0 | 0 |
-| `:core:ui:testAndroidHostTest` | 398 | 0 | 0 | 0 |
+| `:core:domain:jvmTest` | 1535 | 0 | 0 | 0 |
+| `:core:ui:jvmTest` (includes the rendered tests) | 1488 | 0 | 0 | 0 |
+| `:core:ui:testAndroidHostTest` | 399 | 0 | 0 | 0 |
 | `:core:presentation:jvmTest` | 1277 | 0 | 0 | 0 |
 | `:apps:android:testDebugUnitTest` | 9 | 0 | 0 | 0 |
 | `:apps:desktop:desktopTest` | 8 | 0 | 0 | 0 |

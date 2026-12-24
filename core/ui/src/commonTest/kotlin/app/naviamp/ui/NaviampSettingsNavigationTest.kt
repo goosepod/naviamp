@@ -523,6 +523,24 @@ class NaviampSettingsNavigationTest {
         }
     }
 
+    @Test fun besideTheSidebarALinkFollowedFromASearchResultLeadsBackToTheSearch() {
+        listOf(NaviampSettingsPresentation.CompactSidebar, WideSidebar).forEach { panes ->
+            val state = NaviampSettingsNavigationState()
+            state.openCategory(Playback)
+            state.updateQuery("crossfade")
+            state.openSetting(NaviampSettingIds.PlaybackTransition)
+            state.openLinkedCategory(AudioQuality, panes)
+            assertEquals(AudioQuality, state.selectedCategory(panes))
+            assertEquals("crossfade", state.query)
+
+            assertTrue(state.back(panes))
+            assertEquals(NaviampSettingsDestination.Category(Playback), state.current)
+            assertTrue(state.back(panes))
+            assertEquals(NaviampSettingsDestination.SearchResults, state.current)
+            assertEquals("crossfade", state.query)
+        }
+    }
+
     @Test fun aLinkedCategorySurvivesSavingWithThePageBelowIt() {
         val state = NaviampSettingsNavigationState()
         state.openCategory(Playback)
