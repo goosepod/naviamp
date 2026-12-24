@@ -6,6 +6,15 @@ import kotlin.test.assertTrue
 
 class NaviampSharedUiLayoutTest {
     @Test
+    fun anOpenConnectionFormHidesTheMiniPlayerOnlyWhereTheFormIsShown() {
+        assertTrue(sharedConnectionFormHidesMiniPlayer(true, SharedRoute.Settings, formOnScreenInSettings = true))
+        assertFalse(sharedConnectionFormHidesMiniPlayer(true, SharedRoute.Settings, formOnScreenInSettings = false))
+        assertTrue(sharedConnectionFormHidesMiniPlayer(true, SharedRoute.Home, formOnScreenInSettings = false))
+        assertFalse(sharedConnectionFormHidesMiniPlayer(false, SharedRoute.Settings, formOnScreenInSettings = true))
+        assertFalse(sharedConnectionFormHidesMiniPlayer(false, SharedRoute.Home, formOnScreenInSettings = false))
+    }
+
+    @Test
     fun connectionEditorKeepsSettingsOwnedScrollOnlyOnSettingsRoute() {
         assertTrue(
             sharedRouteCanUseOwnScroll(

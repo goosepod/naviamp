@@ -46,6 +46,7 @@ internal fun NaviampSettingsServersPage(
     var pendingDelete by remember { mutableStateOf<NaviampSavedConnectionUi?>(null) }
     // The form has a title and a Back that cancels it; the page's own Back would leave it open.
     NaviampSettingsStandaloneSubpage(form != null)
+    ReportConnectionFormOnScreen(form != null)
     if (form != null) {
         form()
         return

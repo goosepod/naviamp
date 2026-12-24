@@ -35,7 +35,7 @@ All ended `BUILD SUCCESSFUL`. At `6deaed73a`, `:core:ui:jvmTest` ran, then
 | Task | Tests | Failures | Errors | Skipped |
 | --- | ---: | ---: | ---: | ---: |
 | `:core:domain:jvmTest` | 1531 | 0 | 0 | 0 |
-| `:core:ui:jvmTest` (includes the rendered tests) | 1485 | 0 | 0 | 0 |
+| `:core:ui:jvmTest` (includes the rendered tests) | 1487 | 0 | 0 | 0 |
 | `:core:ui:testAndroidHostTest` | 398 | 0 | 0 | 0 |
 | `:core:presentation:jvmTest` | 1277 | 0 | 0 | 0 |
 | `:apps:android:testDebugUnitTest` | 9 | 0 | 0 | 0 |
@@ -234,9 +234,11 @@ For the pull request description.
 ## Known limitations
 
 - In the sidebar layouts, leaving Servers & libraries with the connection form open, by choosing
-  another category or searching, keeps the form open. The mini player, and in wide windows the
-  docked player, stay hidden on other Settings pages until the form is closed, and returning to
-  Servers & libraries shows the form again. Canceling it on leaving would discard what was typed.
+  another category or searching, keeps the form open, and returning to Servers & libraries shows
+  it again. Canceling it on leaving would discard what was typed. The mini player is hidden only
+  while the form's own page is on screen and is shown on other Settings pages. The full player
+  beside Settings in wide windows still stays hidden until the form is closed, because showing it
+  switches the layout Settings sits in.
   In one pane the form's Back is the only Back, and the search field is hidden while the form is
   open.
 - The last crossfade length is remembered while the Playback page is open. After leaving the page,

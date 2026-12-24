@@ -24,6 +24,8 @@ class NaviampSettingsServersPageUiTest {
     private val calls = mutableListOf<String>()
     private var connecting by mutableStateOf(false)
     private var formOpen by mutableStateOf(false)
+    private var width by mutableStateOf(390)
+    private val formPresence = NaviampSettingsConnectionFormPresence()
     private var connections by mutableStateOf(listOf(Home, Work))
 
     @Test fun theConnectionCardsStandInForTheTelevisionRowsAndSettingsSyncIsElsewhere() = runComposeUiTest {
@@ -97,6 +99,27 @@ class NaviampSettingsServersPageUiTest {
         onAllNodesWithContentDescription("Back").assertCountEquals(1)
     }
 
+    @Test fun theFormCountsAsOnScreenOnlyWhileItsPageIsShown() = runComposeUiTest {
+        width = 850
+        openPage()
+        assertEquals(false, formPresence.onScreen)
+        formOpen = true
+        waitForIdle()
+        assertEquals(true, formPresence.onScreen)
+
+        onNodeWithTag(NaviampSettingsCategory.Playback.id).performClick()
+        waitForIdle()
+        assertEquals(false, formPresence.onScreen)
+        assertEquals(emptyList(), calls)
+
+        onNodeWithTag(NaviampSettingsCategory.ServersLibraries.id).performClick()
+        waitForIdle()
+        assertEquals(true, formPresence.onScreen)
+        onNodeWithContentDescription("Back").performClick()
+        waitForIdle()
+        assertEquals(false, formPresence.onScreen)
+    }
+
     private fun ComposeUiTest.openPage() {
         setContent { Settings() }
         onNodeWithTag(NaviampSettingsCategory.ServersLibraries.id).performClick()
@@ -109,8 +132,9 @@ class NaviampSettingsServersPageUiTest {
     private fun Settings() = CompositionLocalProvider(
         LocalDensity provides Density(0.5f, 1f),
         LocalNaviampSystemBackDispatcher provides back,
+        LocalNaviampSettingsConnectionFormPresence provides formPresence,
     ) {
-        Box(Modifier.requiredSize(390.dp, 1500.dp)) {
+        Box(Modifier.requiredSize(width.dp, 1500.dp)) {
             NaviampSharedSettingsContent(
                 colors = NaviampColors.Dark,
                 playbackSettings = PlaybackSettings(),

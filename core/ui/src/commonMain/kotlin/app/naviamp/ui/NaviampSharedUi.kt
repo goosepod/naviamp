@@ -213,8 +213,10 @@ private fun NaviampSharedAppShellContent(
     ) {
     NaviampApplicationUpdates(shellChrome, interfaceSettings, about.version, applicationUpdateChecker, updateNotices) {
     val settingsPreview = remember { NaviampSettingsLivePreview() }
+    val connectionFormPresence = remember { NaviampSettingsConnectionFormPresence() }
     CompositionLocalProvider(
         LocalNaviampSettingsLivePreview provides settingsPreview,
+        LocalNaviampSettingsConnectionFormPresence provides connectionFormPresence,
         LocalSquareAlbumArtwork provides interfaceSettings.squareAlbumArtwork,
         LocalTrackSwipeSettings provides interfaceSettings.trackSwipes,
         LocalNaviampTooltipsEnabled provides interfaceSettings.showDesktopTooltips,
@@ -402,7 +404,12 @@ private fun NaviampSharedAppShellContent(
                             }
                         }
                         if (!showFullNowPlaying) {
-                            if (canShowNowPlaying && !editingConnection && !restoringConnection && nowPlaying != null) {
+                            val formHidesMiniPlayer = sharedConnectionFormHidesMiniPlayer(
+                                editingConnection = editingConnection,
+                                selectedRoute = selectedRoute,
+                                formOnScreenInSettings = connectionFormPresence.onScreen,
+                            )
+                            if (canShowNowPlaying && !formHidesMiniPlayer && !restoringConnection && nowPlaying != null) {
                                 NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
                                     NaviampMiniNowPlaying(
                                         nowPlaying = nowPlaying,
@@ -545,6 +552,16 @@ internal fun sharedRouteCanUseOwnScroll(
     editingConnection: Boolean,
     selectedRoute: SharedRoute,
 ): Boolean = !editingConnection || selectedRoute == SharedRoute.Settings
+
+/**
+ * An open connection form takes the mini player's room only where the form is shown: on any route other than
+ * Settings, and in Settings while its own page is the one on screen.
+ */
+internal fun sharedConnectionFormHidesMiniPlayer(
+    editingConnection: Boolean,
+    selectedRoute: SharedRoute,
+    formOnScreenInSettings: Boolean,
+): Boolean = editingConnection && (selectedRoute != SharedRoute.Settings || formOnScreenInSettings)
 
 internal fun sharedCanShowNowPlaying(
     connected: Boolean,
