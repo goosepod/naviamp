@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -30,11 +29,10 @@ class NaviampChangelogRenderedUiTest {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Column(Modifier.width(720.dp).height(650.dp).background(NaviampColors.Dark.background)
                     .verticalScroll(scroll)) {
-                    NaviampAboutSettingsSection(NaviampColors.Dark, about)
+                    NaviampSettingsAboutDetailPage(NaviampSettingIds.AboutChangelog, about)
                 }
             }
         }
-        onNodeWithText("Changelog").performScrollTo().performClick()
         onNodeWithText("Latest Changes").assertExists()
         val entries = about.changelog.flatMap { it.entries }
         entries.forEach { entry -> onNodeWithText(entry).performScrollTo().assertIsDisplayed() }
@@ -57,7 +55,7 @@ class NaviampChangelogRenderedUiTest {
     @Test fun televisionAboutNavigatesTheActualReleaseEntriesWithoutTruncation() = runDesktopComposeUiTest(850, 480) {
         val about = NaviampAboutUi()
         setContent { TelevisionAboutSettings(NaviampAppShellUiState(general = NaviampGeneralSettingsUi(about = about)),
-            NaviampColors.Dark, FocusRequester()) }
+            NaviampColors.Dark) }
         onNodeWithText("Naviamp").performSemanticsAction(SemanticsActions.RequestFocus)
         about.changelog.flatMap { it.entries }.forEach { entry ->
             onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }

@@ -1,11 +1,6 @@
 package app.naviamp.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.*
 import app.naviamp.domain.playback.PlaybackProfile
 import app.naviamp.domain.playback.PlaybackTransitionMode
@@ -17,18 +12,8 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class NaviampAlbumPlaybackDefaultsUiTest {
     private fun ComposeUiTest.showPlaybackSettings(settings: androidx.compose.runtime.MutableState<PlaybackSettings>) {
-        setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                NaviampPlaybackSettingsSection(
-                    colors = NaviampColors(), playbackSettings = settings.value,
-                    supportsReplayGain = true, supportsGapless = true, supportsCrossfade = true,
-                    supportsStereoDownmix = true, supportsEqualizer = true,
-                    onPlaybackSettingsChanged = { settings.value = it },
-                )
-            }
-        }
-        onNodeWithText("Fades").performClick()
-        onNodeWithText("Album playback").performScrollTo().performClick()
+        setContent { PlaybackPageUnderTest(settings.value) { settings.value = it } }
+        onNodeWithTag(NaviampSettingIds.PlaybackAlbumDefaults.value).performScrollTo().performClick()
     }
 
     @Test
@@ -49,21 +34,13 @@ class NaviampAlbumPlaybackDefaultsUiTest {
     @Test
     fun albumPlaybackRowSummarizesReplayGainDefault() = runDesktopComposeUiTest(600, 1100) {
         setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                NaviampPlaybackSettingsSection(
-                    colors = NaviampColors(),
-                    playbackSettings = PlaybackSettings(albumDefaults = PlaybackProfile(
-                        transitionMode = PlaybackTransitionMode.Gapless,
-                        replayGainMode = app.naviamp.domain.playback.PlaybackReplayGainMode.Album,
-                    )),
-                    supportsReplayGain = true, supportsGapless = true, supportsCrossfade = true,
-                    supportsStereoDownmix = true, supportsEqualizer = true,
-                    onPlaybackSettingsChanged = {},
-                )
-            }
+            PlaybackPageUnderTest(PlaybackSettings(albumDefaults = PlaybackProfile(
+                transitionMode = PlaybackTransitionMode.Gapless,
+                replayGainMode = app.naviamp.domain.playback.PlaybackReplayGainMode.Album,
+            ))) {}
         }
-        onNodeWithText("Fades").performClick()
-        onNodeWithText("Gapless · ReplayGain Album").performScrollTo().assertIsDisplayed()
+        onNodeWithTag(NaviampSettingIds.PlaybackAlbumDefaults.value).performScrollTo()
+            .assertTextContains("Gapless · ReplayGain Album").assertIsDisplayed()
     }
 
     @Test
@@ -81,6 +58,38 @@ class NaviampAlbumPlaybackDefaultsUiTest {
             assertEquals(PlaybackTransitionMode.Crossfade, settings.value.albumDefaults.transitionMode)
             assertEquals(SampleRateMatching.Smart, settings.value.sampleRateMatching)
         }
+    }
+
+    @Test
+    fun resolvingTheConflictKeepsWhatChangedWhileItWasOpen() = runDesktopComposeUiTest(600, 1100) {
+        val settings = mutableStateOf(PlaybackSettings(volumePercent = 80, sampleRateMatching = SampleRateMatching.Strict))
+        showPlaybackSettings(settings)
+        onAllNodesWithText("Crossfade").onLast().performClick()
+        onNodeWithText("Save").performClick()
+        onNodeWithText("Change Sample Rate Matching?").assertIsDisplayed()
+
+        settings.value = settings.value.copy(volumePercent = 35)
+        waitForIdle()
+        onNodeWithText("Use Smart").performClick()
+        runOnIdle {
+            assertEquals(35, settings.value.volumePercent)
+            assertEquals(PlaybackTransitionMode.Crossfade, settings.value.albumDefaults.transitionMode)
+            assertEquals(SampleRateMatching.Smart, settings.value.sampleRateMatching)
+        }
+    }
+
+    @Test
+    fun cancellingTheConflictClosesTheEditorAndWritesNothing() = runDesktopComposeUiTest(600, 1100) {
+        val stored = PlaybackSettings(sampleRateMatching = SampleRateMatching.Strict)
+        val settings = mutableStateOf(stored)
+        showPlaybackSettings(settings)
+        onAllNodesWithText("Crossfade").onLast().performClick()
+        onNodeWithText("Save").performClick()
+        onNodeWithText("Cancel").performClick()
+        waitForIdle()
+        onNodeWithText("Change Sample Rate Matching?").assertDoesNotExist()
+        onNodeWithText("Save").assertDoesNotExist()
+        assertEquals(stored, settings.value)
     }
 
     @Test
@@ -125,8 +134,7 @@ class NaviampAlbumPlaybackDefaultsUiTest {
                     settings = PlaybackSettings(albumDefaults = PlaybackProfile(PlaybackTransitionMode.Gapless)))),
                 colors = NaviampTelevisionColors,
                 actions = NaviampSettingsValueActions({}, {}, {}, {}, {}, {}),
-                onTestSimilarity = {}, firstFocusRequester = FocusRequester(), returnFocusRequester = FocusRequester(),
-                returnChoice = null, onChoiceSelected = {},
+                onTestSimilarity = {}, onChoiceSelected = {},
             )
         }
         onNodeWithText("Album playback").performScrollTo().performClick()

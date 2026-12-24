@@ -212,7 +212,9 @@ private fun NaviampSharedAppShellContent(
         includeStandardScale = true,
     ) {
     NaviampApplicationUpdates(shellChrome, interfaceSettings, about.version, applicationUpdateChecker, updateNotices) {
+    val settingsPreview = remember { NaviampSettingsLivePreview() }
     CompositionLocalProvider(
+        LocalNaviampSettingsLivePreview provides settingsPreview,
         LocalSquareAlbumArtwork provides interfaceSettings.squareAlbumArtwork,
         LocalTrackSwipeSettings provides interfaceSettings.trackSwipes,
         LocalNaviampTooltipsEnabled provides interfaceSettings.showDesktopTooltips,
@@ -261,7 +263,7 @@ private fun NaviampSharedAppShellContent(
             )
     val albumPlayerColors = rememberNaviampCoverArtPlayerColors(nowPlaying?.coverArtUrl, colors)
     val appBackground = naviampAppBackgroundUi(
-        interfaceSettings = interfaceSettings,
+        interfaceSettings = settingsPreview.applyTo(interfaceSettings),
         coverArtUrl = nowPlaying?.coverArtUrl,
         albumPlayerColors = albumPlayerColors,
         colors = colors,
@@ -665,8 +667,10 @@ internal fun ConnectedContent(
     var saveSonicMixDialogOpen by remember { mutableStateOf(false) }
     val routeStateHolder = rememberSaveableStateHolder()
     val albumPlayerColors = rememberNaviampCoverArtPlayerColors(nowPlaying?.coverArtUrl, colors)
+    // What a Settings slider is being dragged to, drawn before it is written.
+    val drawnSettings = LocalNaviampSettingsLivePreview.current?.applyTo(interfaceSettings) ?: interfaceSettings
     val appBackground = naviampAppBackgroundUi(
-        interfaceSettings = interfaceSettings,
+        interfaceSettings = drawnSettings,
         coverArtUrl = nowPlaying?.coverArtUrl,
         albumPlayerColors = albumPlayerColors,
         colors = colors,
@@ -951,7 +955,7 @@ internal fun ConnectedContent(
                         NaviampReadableContent(
                             colors,
                             keepDarkSurface = true,
-                            surfaceOpacity = interfaceSettings.nowPlaying
+                            surfaceOpacity = drawnSettings.nowPlaying
                                 .splitPaneBackgroundOpacityPercent / 100f,
                         ) {
                             if (queueSelected) {
@@ -1177,6 +1181,8 @@ fun NaviampSettingsContent(
         similarityTest = playback.similarityTest.takeIf { it.sourceId == connectionSettings.currentSourceId }
             ?: NaviampSimilarityTestUi(),
         radioDiagnostics = playback.radioDiagnostics,
+        connected = connection.connected,
+        serverVersion = connection.serverVersion,
         categoryRequest = general.categoryRequest,
         onCategoryRequestShown = maintenanceActions.onCategoryRequestShown,
         onTestSimilarity = maintenanceActions.onTestSimilarity.takeIf {

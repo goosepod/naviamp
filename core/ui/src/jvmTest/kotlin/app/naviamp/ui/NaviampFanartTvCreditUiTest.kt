@@ -1,12 +1,8 @@
 package app.naviamp.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,13 +26,11 @@ class NaviampFanartTvCreditUiTest {
                 override fun openUri(uri: String) { opened += uri }
             }) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        NaviampAboutSettingsSection(NaviampColors.Dark, NaviampAboutUi())
-                    }
+                    SettingsUnderTest(NaviampSettingsCategory.AboutDiagnostics)
                 }
             }
         }
-        onNodeWithText("Thanks").performScrollTo().performClick()
+        onNodeWithTag(NaviampSettingIds.AboutThanks.value).performScrollTo().performClick()
         onNodeWithText("Artwork").performScrollTo().assertIsDisplayed()
         onNodeWithTag("fanart_tv_credit").performScrollTo().assertIsDisplayed().performClick()
         onNodeWithText("Artist logos and backgrounds are provided by fanart.tv.").assertIsDisplayed()

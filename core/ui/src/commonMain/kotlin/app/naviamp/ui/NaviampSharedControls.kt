@@ -3,9 +3,11 @@ package app.naviamp.ui
 import app.naviamp.ui.generated.resources.Res
 import app.naviamp.ui.generated.resources.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -43,7 +46,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -70,7 +75,12 @@ internal fun NaviampCompactSearchField(
     onClear: () -> Unit,
     showClear: Boolean = value.isNotBlank(),
     modifier: Modifier = Modifier,
+    height: Dp = 40.dp,
+    /** A key hint at the end of the empty field, left out where it would run into the placeholder. */
+    shortcutHint: String? = null,
 ) {
+    // A field tall enough to be a touch target gives its clear action one too.
+    val clearTarget = if (height >= NaviampMinimumTouchTarget) NaviampMinimumTouchTarget else 18.dp
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -81,13 +91,13 @@ internal fun NaviampCompactSearchField(
         modifier = modifier
             .naviampTextInputFocus()
             .fillMaxWidth()
-            .height(40.dp)
+            .height(height)
             .clip(RoundedCornerShape(7.dp))
             .background(colors.primaryText.copy(alpha = 0.13f)),
         decorationBox = { innerTextField ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp),
+                modifier = Modifier.padding(start = 10.dp, end = if (showClear && clearTarget > 18.dp) 0.dp else 10.dp),
             ) {
                 Icon(
                     imageVector = NaviampIcons.Search,
@@ -97,25 +107,75 @@ internal fun NaviampCompactSearchField(
                 )
                 Box(modifier = Modifier.weight(1f).padding(horizontal = 9.dp)) {
                     if (value.isEmpty()) {
-                        Text(placeholder, color = colors.secondaryText, style = MaterialTheme.typography.bodyMedium)
+                        if (shortcutHint == null) {
+                            Text(placeholder, color = colors.secondaryText, style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            SearchPlaceholderWithHint(placeholder, shortcutHint, colors)
+                        }
                     }
                     innerTextField()
                 }
                 if (showClear) {
                     val clearSearchLabel = stringResource(Res.string.misc2_clear_search)
-                    Icon(
-                        imageVector = NaviampIcons.Close,
-                        contentDescription = null,
-                        tint = colors.secondaryText,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(clearTarget)
                             .semantics { contentDescription = clearSearchLabel }
-                            .clickable(onClick = onClear),
-                    )
+                            .clickable(role = Role.Button, onClick = onClear),
+                    ) {
+                        Icon(
+                            imageVector = NaviampIcons.Close,
+                            contentDescription = null,
+                            tint = colors.secondaryText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         },
     )
+}
+
+internal const val NaviampSettingsSearchPlaceholderTag = "settings.search.placeholder"
+internal const val NaviampSettingsSearchHintTag = "settings.search.hint"
+
+/** Places the hint only when the whole placeholder fits beside it. */
+@Composable
+private fun SearchPlaceholderWithHint(placeholder: String, hint: String, colors: NaviampColors) {
+    Layout(
+        content = {
+            Text(
+                placeholder,
+                color = colors.secondaryText,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                modifier = Modifier.testTag(NaviampSettingsSearchPlaceholderTag),
+            )
+            Text(
+                hint,
+                color = colors.secondaryText,
+                fontSize = 11.sp,
+                maxLines = 1,
+                modifier = Modifier
+                    .testTag(NaviampSettingsSearchHintTag)
+                    .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { (text, key), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val keyPlaceable = key.measure(loose)
+        val width = constraints.maxWidth
+        val fits = text.maxIntrinsicWidth(constraints.maxHeight) + 6.dp.roundToPx() + keyPlaceable.width <= width
+        val textPlaceable = text.measure(loose)
+        val height = maxOf(textPlaceable.height, if (fits) keyPlaceable.height else 0)
+        layout(width, height) {
+            textPlaceable.placeRelative(0, (height - textPlaceable.height) / 2)
+            if (fits) keyPlaceable.placeRelative(width - keyPlaceable.width, (height - keyPlaceable.height) / 2)
+        }
+    }
 }
 
 @Composable
@@ -521,14 +581,25 @@ fun NaviampDropdownMenuItem(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     selected: Boolean = false,
+    description: String? = null,
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
         text = {
-            Text(
-                label,
-                fontSize = 13.sp,
-            )
+            if (description == null) {
+                Text(label, fontSize = 13.sp)
+            } else {
+                Column(Modifier.widthIn(max = 280.dp).padding(vertical = 6.dp)) {
+                    Text(label, fontSize = 13.sp)
+                    Text(
+                        description,
+                        color = LocalContentColor.current.copy(alpha = 0.7f),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                    )
+                }
+            }
         },
         leadingIcon = icon?.let {
             {
@@ -541,9 +612,9 @@ fun NaviampDropdownMenuItem(
             }
         },
         enabled = enabled,
-        modifier = Modifier.background(
-            if (selected) MenuText.copy(alpha = 0.12f) else Color.Transparent,
-        ),
+        modifier = Modifier
+            .background(if (selected) MenuText.copy(alpha = 0.12f) else Color.Transparent)
+            .semantics { if (selected) this.selected = true },
         colors = MenuDefaults.itemColors(
             textColor = MenuText,
             disabledTextColor = MenuText.copy(alpha = 0.42f),

@@ -12,17 +12,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -147,6 +149,24 @@ class NaviampFontChoiceUiTest {
         runOnIdle { settings.value = InterfaceSettings(fontFamily = InterfaceFontFamily.Inter) }
         waitForIdle()
         assertNotEquals(nunito, app)
+    }
+
+    @Test
+    fun theSettingsRowOpensTheFontPageInNunitoSansAndShowsTheChoice() = runDesktopComposeUiTest(420, 1600) {
+        val settings = mutableStateOf(InterfaceSettings(fontFamily = InterfaceFontFamily.Inter))
+        var nunito: FontFamily? = null
+        setContent {
+            MaterialTheme(typography = rememberNaviampTypography()) { nunito = MaterialTheme.typography.bodyLarge.fontFamily }
+            MaterialTheme(typography = rememberNaviampTypography(settings.value)) {
+                SettingsUnderTest(NaviampSettingsCategory.Appearance, interfaceSettings = settings)
+            }
+        }
+        onNodeWithTag(NaviampSettingIds.AppearanceFont.value).performScrollTo().assertTextContains("Inter").performClick()
+        waitForIdle()
+        onNodeWithTag("general-font-size").assertExists()
+        assertEquals(nunito, layout("Nunito Sans").layoutInput.style.fontFamily, "The picker stays in Nunito Sans")
+        onNodeWithText("System").performScrollTo().performClick()
+        runOnIdle { assertEquals(InterfaceFontFamily.System, settings.value.fontFamily) }
     }
 
     @Test
@@ -297,8 +317,7 @@ class NaviampFontChoiceUiTest {
             setContent {
                 MaterialTheme(typography = rememberNaviampTypography(settings)) {
                     NaviampFontSizeScope(settings.generalFontSize) {
-                        TelevisionDisplaySettings(state, NaviampTelevisionColors, NoSettingsValueActions,
-                            FocusRequester(), FocusRequester(), null) {}
+                        TelevisionDisplaySettings(state, NaviampTelevisionColors, NoSettingsValueActions) {}
                     }
                 }
             }
@@ -398,12 +417,14 @@ class NaviampFontChoiceUiTest {
                     NaviampFontSizeScope(settings.value.generalFontSize) {
                         TelevisionFontSettings(
                             NaviampAppShellUiState(general = NaviampGeneralSettingsUi(interfaceSettings = settings.value)),
-                            NaviampTelevisionColors, actions, FocusRequester(),
+                            NaviampTelevisionColors, actions,
                         )
                     }
                 }
             }
-            onNodeWithTag("font-preview").assertExists()
+            // The page opens on the saved typeface, which can leave the preview above it scrolled away.
+            waitForIdle()
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("font-preview"))
             assertNoTextOverflow("$family television font page")
             val rows = InterfaceFontFamily.entries.map { it.label() }
             // The list scrolls to reach a size, so rows are compared against the preview above them.
@@ -414,7 +435,7 @@ class NaviampFontChoiceUiTest {
             val before = offsets()
             onAllNodes(hasText("80%") and hasClickAction()).onFirst().performScrollTo().performClick()
             runOnIdle { assertEquals(80, settings.value.generalFontSize.percent) }
-            onNodeWithTag("font-preview").performScrollTo()
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("font-preview"))
             waitForIdle()
             val after = offsets()
             rows.forEach { assertEquals(before.getValue(it), after.getValue(it), 0.5f, "$it moved on $family") }

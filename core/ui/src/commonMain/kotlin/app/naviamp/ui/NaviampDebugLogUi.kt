@@ -24,24 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.naviamp.domain.diagnostics.NaviampIncidentKind
 import app.naviamp.ui.generated.resources.Res
-import app.naviamp.ui.generated.resources.common_cancel
 import app.naviamp.ui.generated.resources.common_close
-import app.naviamp.ui.generated.resources.common_delete
 import app.naviamp.ui.generated.resources.crash_notice_memory
 import app.naviamp.ui.generated.resources.crash_notice_unexpected
 import app.naviamp.ui.generated.resources.crash_notice_view_report
-import app.naviamp.ui.generated.resources.debug_log_clear
-import app.naviamp.ui.generated.resources.debug_log_clear_confirm
-import app.naviamp.ui.generated.resources.debug_log_enabled_hint
-import app.naviamp.ui.generated.resources.debug_log_preview
-import app.naviamp.ui.generated.resources.debug_log_summary_last
-import app.naviamp.ui.generated.resources.debug_log_summary_none
-import app.naviamp.ui.generated.resources.debug_log_title
 import app.naviamp.ui.generated.resources.debug_report_copied
 import app.naviamp.ui.generated.resources.debug_report_copy
 import app.naviamp.ui.generated.resources.debug_report_privacy_note
@@ -49,54 +39,6 @@ import app.naviamp.ui.generated.resources.debug_report_save
 import app.naviamp.ui.generated.resources.debug_report_share
 import app.naviamp.ui.generated.resources.debug_report_title
 import org.jetbrains.compose.resources.stringResource
-
-/** Settings → Debugging: the last unexpected close plus preview and clear actions. */
-@Composable
-fun NaviampDebugLogSettingsSection(
-    colors: NaviampColors,
-    summary: NaviampDebugLogSummaryUi,
-    onOpen: () -> Unit,
-    onClear: () -> Unit,
-) {
-    var confirmClear by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(Res.string.debug_log_title), color = colors.primaryText, fontWeight = FontWeight.SemiBold)
-        val last = summary.lastIncidentEpochMillis
-        Text(
-            if (last == null) {
-                stringResource(Res.string.debug_log_summary_none)
-            } else {
-                stringResource(Res.string.debug_log_summary_last, formatNaviampDateTime(last, includeTime = true, timeZoneId = null))
-            },
-            color = colors.secondaryText,
-            fontSize = 13.sp,
-        )
-        PrimaryButton(stringResource(Res.string.debug_log_preview), colors, onClick = onOpen)
-        TextButton(onClick = { confirmClear = true }) { Text(stringResource(Res.string.debug_log_clear)) }
-    }
-    if (confirmClear) {
-        NaviampPopupPresence()
-        NaviampAlertDialog(
-            onDismissRequest = { confirmClear = false },
-            text = { Text(stringResource(Res.string.debug_log_clear_confirm)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClear = false
-                    onClear()
-                }) { Text(stringResource(Res.string.common_delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text(stringResource(Res.string.common_cancel)) }
-            },
-        )
-    }
-}
-
-/** Shown under the Debug logging switch. */
-@Composable
-internal fun NaviampDebugLoggingHint(colors: NaviampColors) {
-    Text(stringResource(Res.string.debug_log_enabled_hint), color = colors.mutedText, fontSize = 12.sp)
-}
 
 /** The immutable report snapshot: copy, share (mobile) or save (Desktop) send exactly its text. */
 @Suppress("DEPRECATION")

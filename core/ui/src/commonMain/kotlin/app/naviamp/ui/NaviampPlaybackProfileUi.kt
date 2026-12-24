@@ -31,7 +31,9 @@ import app.naviamp.domain.playback.PlaybackReplayGainMode
 import app.naviamp.domain.playback.PlaybackTransitionMode
 import app.naviamp.domain.settings.AlbumArtworkPreference
 import app.naviamp.domain.settings.PlaybackSettings
-import app.naviamp.domain.settings.SampleRateMatching
+import app.naviamp.domain.settings.PlaybackTransitionChange
+import app.naviamp.domain.settings.proposeAlbumDefaults
+import app.naviamp.domain.settings.resolve
 import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -204,43 +206,46 @@ private fun PlaybackProfileInheritance.inheritLabel(albumDefaultValue: String?):
 }
 
 @Composable
-private fun transitionLabel(mode: PlaybackTransitionMode): String = stringResource(
-    when (mode) {
-        PlaybackTransitionMode.Inherit -> Res.string.album_artwork_inherit
-        PlaybackTransitionMode.Gapless -> Res.string.settings_gapless_title
-        PlaybackTransitionMode.Crossfade -> Res.string.settings_crossfade_title
-        PlaybackTransitionMode.Pause -> Res.string.ui2_transition_pause
-    },
-)
+private fun transitionLabel(mode: PlaybackTransitionMode): String = stringResource(transitionResource(mode))
+
+private fun transitionResource(mode: PlaybackTransitionMode) = when (mode) {
+    PlaybackTransitionMode.Inherit -> Res.string.album_artwork_inherit
+    PlaybackTransitionMode.Gapless -> Res.string.settings_gapless_title
+    PlaybackTransitionMode.Crossfade -> Res.string.settings_crossfade_title
+    PlaybackTransitionMode.Pause -> Res.string.ui2_transition_pause
+}
 
 @Composable
-private fun replayGainLabel(mode: PlaybackReplayGainMode): String = stringResource(
-    when (mode) {
-        PlaybackReplayGainMode.Inherit -> Res.string.album_artwork_inherit
-        PlaybackReplayGainMode.Off -> Res.string.common_off
-        PlaybackReplayGainMode.Track -> Res.string.tv_track
-        PlaybackReplayGainMode.Album -> Res.string.tv_album
-    },
-)
+private fun replayGainLabel(mode: PlaybackReplayGainMode): String = stringResource(replayGainResource(mode))
+
+private fun replayGainResource(mode: PlaybackReplayGainMode) = when (mode) {
+    PlaybackReplayGainMode.Inherit -> Res.string.album_artwork_inherit
+    PlaybackReplayGainMode.Off -> Res.string.common_off
+    PlaybackReplayGainMode.Track -> Res.string.tv_track
+    PlaybackReplayGainMode.Album -> Res.string.tv_album
+}
 
 /** Short summary of album playback defaults for a settings row. */
 @Composable
-internal fun albumPlaybackDefaultsSummary(defaults: PlaybackProfile): String {
+internal fun albumPlaybackDefaultsSummary(defaults: PlaybackProfile): String =
+    albumPlaybackDefaultsLabel(defaults).resolve()
+
+internal fun albumPlaybackDefaultsLabel(defaults: PlaybackProfile): NaviampLabel {
     val normalized = defaults.normalized()
     val transition = when (normalized.transitionMode) {
         PlaybackTransitionMode.Inherit -> null
-        PlaybackTransitionMode.Crossfade -> stringResource(
+        PlaybackTransitionMode.Crossfade -> naviampLabel(
             Res.string.settings_seconds_short,
             normalized.crossfadeDurationSeconds ?: DefaultPlaybackProfileCrossfadeSeconds,
         )
-        else -> transitionLabel(normalized.transitionMode)
+        else -> naviampLabel(transitionResource(normalized.transitionMode))
     }
     val replayGain = normalized.replayGainMode.takeUnless { it == PlaybackReplayGainMode.Inherit }
-        ?.let { stringResource(Res.string.settings_album_playback_replaygain_summary, replayGainLabel(it)) }
+        ?.let { naviampLabel(Res.string.settings_album_playback_replaygain_summary, naviampLabel(replayGainResource(it))) }
     return when {
         transition != null && replayGain != null ->
-            stringResource(Res.string.settings_album_playback_combined_summary, transition, replayGain)
-        else -> transition ?: replayGain ?: stringResource(Res.string.settings_album_playback_use_global)
+            naviampLabel(Res.string.settings_album_playback_combined_summary, transition, replayGain)
+        else -> transition ?: replayGain ?: naviampLabel(Res.string.settings_album_playback_use_global)
     }
 }
 
@@ -255,54 +260,29 @@ internal fun AlbumPlaybackDefaultsDialog(
     onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    var pendingStrict by remember { mutableStateOf<PlaybackProfile?>(null) }
-    val pending = pendingStrict
-    if (pending == null) {
-        PlaybackProfileDialog(
-            title = stringResource(Res.string.settings_album_playback_title),
-            description = stringResource(Res.string.settings_album_playback_subtitle),
-            initialProfile = playbackSettings.albumDefaults,
-            colors = colors,
-            onDismissRequest = onDismissRequest,
-            onSave = { profile ->
-                if (profile.transitionMode == PlaybackTransitionMode.Crossfade &&
-                    playbackSettings.sampleRateMatching == SampleRateMatching.Strict
-                ) {
-                    pendingStrict = profile
-                } else {
-                    onPlaybackSettingsChanged(playbackSettings.copy(albumDefaults = profile))
-                    onDismissRequest()
-                }
-            },
-            inheritedFrom = PlaybackProfileInheritance.GlobalSettings,
-            dismissOnSave = false,
-        )
+    var conflict by remember { mutableStateOf<PlaybackTransitionChange.NeedsChoice?>(null) }
+    fun save(settings: PlaybackSettings) {
+        onPlaybackSettingsChanged(settings)
+        onDismissRequest()
+    }
+    conflict?.let { change ->
+        NaviampTransitionConflictDialog(change, onResolve = { save(change.resolve(playbackSettings, it)) }, onCancel = onDismissRequest)
         return
     }
-    NaviampPopupPresence()
-    NaviampAlertDialog(
+    PlaybackProfileDialog(
+        title = stringResource(Res.string.settings_album_playback_title),
+        description = stringResource(Res.string.settings_album_playback_subtitle),
+        initialProfile = playbackSettings.albumDefaults,
+        colors = colors,
         onDismissRequest = onDismissRequest,
-        title = { Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_title)) },
-        text = { Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_message)) },
-        confirmButton = {
-            Row {
-                TextButton(onClick = {
-                    onPlaybackSettingsChanged(
-                        playbackSettings.copy(albumDefaults = pending, sampleRateMatching = SampleRateMatching.Disabled),
-                    )
-                    onDismissRequest()
-                }) { Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_disabled)) }
-                TextButton(onClick = {
-                    onPlaybackSettingsChanged(
-                        playbackSettings.copy(albumDefaults = pending, sampleRateMatching = SampleRateMatching.Smart),
-                    )
-                    onDismissRequest()
-                }) { Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_smart)) }
+        onSave = { profile ->
+            when (val change = playbackSettings.proposeAlbumDefaults(profile)) {
+                is PlaybackTransitionChange.Apply -> save(change.settings)
+                is PlaybackTransitionChange.NeedsChoice -> conflict = change
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismissRequest) { Text(stringResource(Res.string.common_cancel)) }
-        },
+        inheritedFrom = PlaybackProfileInheritance.GlobalSettings,
+        dismissOnSave = false,
     )
 }
 

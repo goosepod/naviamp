@@ -39,8 +39,15 @@ fun NaviampWindowEnvironment(
     val focus = remember { FocusRequester() }
     var hasFocus by remember { mutableStateOf(false) }
     var shortcutHeld by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val searchAttached = remember { mutableStateOf(false) }
+    val textInputs = LocalNaviampTextInputFocusRegistry.current
     LaunchedEffect(controller) { if (!hasFocus) focus.requestFocus() }
-    CompositionLocalProvider(LocalNaviampWindowController provides controller) {
+    CompositionLocalProvider(
+        LocalNaviampWindowController provides controller,
+        LocalNaviampSettingsSearchFocus provides searchFocus,
+        LocalNaviampSettingsSearchAttached provides searchAttached,
+    ) {
         Box(Modifier.fillMaxSize().testTag("application-window")
             .focusRequester(focus)
             .onFocusChanged { hasFocus = it.hasFocus; if (!it.hasFocus) shortcutHeld = false }
@@ -49,7 +56,14 @@ fun NaviampWindowEnvironment(
                     shortcutHeld = false
                     false
                 } else if (event.type != KeyEventType.KeyDown) false
-                else if (naviampWindowToggleShortcut(
+                else if (event.key == Key.K && searchAttached.value && !overlayVisible &&
+                    !textInputs.hasFocusedTextInput && naviampSettingsSearchShortcut(
+                        event.isCtrlPressed, event.isMetaPressed, event.isAltPressed, event.isShiftPressed,
+                    )
+                ) {
+                    searchFocus.requestFocus()
+                    true
+                } else if (naviampWindowToggleShortcut(
                     platform, event.key == Key.F11, event.key == Key.F,
                     event.isCtrlPressed, event.isMetaPressed, event.isAltPressed, event.isShiftPressed,
                 )) {
@@ -63,6 +77,10 @@ fun NaviampWindowEnvironment(
             }.focusable()) { content() }
     }
 }
+
+/** Ctrl+K or Cmd+K, which focuses the Settings search field while Settings is showing. */
+internal fun naviampSettingsSearchShortcut(control: Boolean, meta: Boolean, alt: Boolean, shift: Boolean): Boolean =
+    !alt && !shift && control != meta
 
 internal fun naviampWindowToggleShortcut(
     platform: DesktopShortcutPlatform?, f11: Boolean, f: Boolean,

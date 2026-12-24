@@ -1,0 +1,110 @@
+package app.naviamp.ui
+
+import app.naviamp.domain.settings.AppBackgroundStyle
+import app.naviamp.domain.settings.AuroraTone
+import app.naviamp.ui.generated.resources.*
+
+internal fun appearanceSettingDefinitions(): List<NaviampSettingDefinition> =
+    listOf(
+        setting(
+            NaviampSettingIds.AppearanceBackground, NaviampSettingsSections.Background,
+            Res.string.settings2_app_background_title, NaviampSettingControl.Choice,
+            aliases = listOf(Res.string.settings3_search_alias_theme),
+            televisionCategory = TelevisionSettingsCategory.Display,
+            value = { it.interfaceSettings.appBackgroundStyle.settingLabel() },
+            options = { AppBackgroundStyle.entries.map { it.settingLabel() } },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceAlbumBlur, NaviampSettingsSections.Background,
+            Res.string.tv_blur_amount, NaviampSettingControl.Slider,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_album_blur,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.AlbumBlur },
+            value = { naviampLabel(Res.string.tv_blur_value, it.interfaceSettings.normalized().albumBlurRadiusDp) },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceAuroraTone, NaviampSettingsSections.Background,
+            Res.string.aurora_tone, NaviampSettingControl.Choice,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_aurora,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.Aurora },
+            value = { it.interfaceSettings.auroraTone.settingLabel() },
+            options = { AuroraTone.entries.map { it.settingLabel() } },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceAuroraColorSteps, NaviampSettingsSections.Background,
+            Res.string.aurora_color_steps, NaviampSettingControl.Slider,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_aurora,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.Aurora },
+            value = { naviampLabel(Res.string.aurora_color_count, it.interfaceSettings.normalized().auroraColorSteps) },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceAuroraAngle, NaviampSettingsSections.Background,
+            Res.string.aurora_gradient_angle, NaviampSettingControl.Slider,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_aurora,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.Aurora },
+            value = { naviampLabel(Res.string.aurora_angle_value, it.interfaceSettings.normalized().auroraAngleDegrees) },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceColorHex, NaviampSettingsSections.Background,
+            Res.string.settings2_color_hex, NaviampSettingControl.TextField,
+            summary = Res.string.settings2_color_hex_hint,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_single_color,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.SingleColor },
+            value = { NaviampLabel.Resolved(it.interfaceSettings.normalized().singleColorHex) },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceColorHue, NaviampSettingsSections.Background,
+            Res.string.tv_hue, NaviampSettingControl.Slider,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_single_color,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.SingleColor },
+            value = { it.interfaceSettings.backgroundHueLabel() },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceColorSaturation, NaviampSettingsSections.Background,
+            Res.string.tv_saturation, NaviampSettingControl.Slider,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_single_color,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.SingleColor },
+            value = { it.interfaceSettings.backgroundSaturationLabel() },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceColorBrightness, NaviampSettingsSections.Background,
+            Res.string.tv_brightness, NaviampSettingControl.Slider,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            dependsOn = NaviampSettingIds.AppearanceBackground,
+            dependencyExplanation = Res.string.settings3_requires_single_color,
+            visible = { it.interfaceSettings.appBackgroundStyle == AppBackgroundStyle.SingleColor },
+            value = { it.interfaceSettings.backgroundBrightnessLabel() },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceFont, NaviampSettingsSections.Font,
+            Res.string.settings_font_title, NaviampSettingControl.Destination,
+            aliases = listOf(Res.string.settings3_search_alias_font),
+            summary = Res.string.settings_font_subtitle,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            value = { it.interfaceSettings.fontSettingLabel() },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceSquareAlbumArtwork, NaviampSettingsSections.Artwork,
+            Res.string.settings_square_album_artwork, NaviampSettingControl.Toggle,
+            televisionCategory = TelevisionSettingsCategory.Display,
+            value = { onOffLabel(it.interfaceSettings.squareAlbumArtwork) },
+        ),
+        setting(
+            NaviampSettingIds.AppearanceHoverTooltips, NaviampSettingsSections.Desktop,
+            Res.string.settings2_show_hover_tooltips, NaviampSettingControl.Toggle,
+            available = { it.capabilities.hoverTooltips },
+            value = { onOffLabel(it.interfaceSettings.showDesktopTooltips) },
+        ),
+    )

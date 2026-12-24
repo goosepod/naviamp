@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -67,8 +66,6 @@ class NaviampTelevisionLocalizationTest {
                         .widthIn(min = 430.dp).padding(horizontal = 22.dp, vertical = 20.dp)) {
                     TelevisionSettingsRoot(
                         uiState = NaviampAppShellUiState(), colors = NaviampColors.Dark,
-                        firstFocusRequester = remember { FocusRequester() },
-                        returnFocusRequester = remember { FocusRequester() }, returnCategory = null,
                         onCategorySelected = { selected = it },
                     )
                     }

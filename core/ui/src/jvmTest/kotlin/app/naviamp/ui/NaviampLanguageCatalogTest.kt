@@ -1,18 +1,11 @@
 package app.naviamp.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import app.naviamp.domain.settings.InterfaceLanguage
 import app.naviamp.domain.settings.InterfaceSettings
 import java.io.File
@@ -68,20 +61,17 @@ class NaviampLanguageCatalogTest {
         Locale.setDefault(Locale.ENGLISH)
         try {
             runComposeUiTest {
-                var selected: InterfaceLanguage? = null
+                val settings = mutableStateOf(InterfaceSettings())
                 setContent {
-                    MaterialTheme {
-                        Column(Modifier.width(720.dp).height(500.dp).verticalScroll(rememberScrollState())) {
-                            NaviampLanguageSettingsSection(NaviampColors.Dark, InterfaceSettings(),
-                                naviampLanguagePack(InterfaceLanguage.English), { selected = it.language })
-                        }
-                    }
+                    MaterialTheme { SettingsUnderTest(NaviampSettingsCategory.AppLanguage, interfaceSettings = settings) }
                 }
                 val labels = strings(File(resources, "values"))
                 InterfaceLanguage.entries.forEach { language ->
                     val key = language.name.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase()
-                    onNodeWithText(labels.getValue("settings_language_${key}_title")).performScrollTo().performClick()
-                    runOnIdle { assertEquals(language, selected) }
+                    onNodeWithTag(NaviampSettingIds.AppLanguage.value).performClick()
+                    onNode(hasText(labels.getValue("settings_language_${key}_title")) and hasClickAction() and
+                        hasAnyAncestor(isPopup())).performScrollTo().performClick()
+                    runOnIdle { assertEquals(language, settings.value.language) }
                 }
             }
         } finally { Locale.setDefault(original) }

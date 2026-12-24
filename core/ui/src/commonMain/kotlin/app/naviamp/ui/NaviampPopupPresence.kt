@@ -8,6 +8,9 @@ internal class NaviampPopupRegistry {
     val visible: Boolean get() = entries.isNotEmpty()
 
     val blocksWindowEscape: Boolean get() = entries.any { it.blocksWindowEscape }
+
+    /** Popups that take over input; a tooltip is not one of them. */
+    val blockingCount: Int get() = entries.count { it.blocksWindowEscape }
     private class Entry(val blocksWindowEscape: Boolean)
 
     fun register(blocksWindowEscape: Boolean = true): () -> Unit {
