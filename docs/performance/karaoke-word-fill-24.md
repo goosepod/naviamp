@@ -242,3 +242,38 @@ Windows: Windows 11, DirectComposition overlay built from this branch with MSVC,
 that desktop did not change for any overlay animation, the long-standing scrolling titles
 included, so the stills taken there say nothing reliable about the lift, the glow or the fill.
 The Windows overlay needs a look on a visible display before this is accepted there.
+
+## Review fixes
+
+Three faults found in review are fixed in shared code, each with a test that fails without the fix.
+
+- **Mixed reading directions.** A row was filled by one edge moving in the paragraph's direction,
+  so a right-to-left word inside a left-to-right line (or the reverse) barely filled during its
+  own cue and was swept on the next one. A row that mixes directions is now shared out between
+  its runs: each run has its own images, cut from the row's, and its own timeline in its own
+  direction. A row that reads one way is unchanged: one region over its whole width. The shared
+  rendering test sings `go אבגדהו now` and checks that half-way through the Hebrew cue the word is
+  sung from its right edge to about its middle.
+- **One fallback.** While a native presenter declined a line, the line was drawn twice in the
+  window: by the hand-over copy and by each native row's own fallback. The native rows now draw
+  nothing in the window; the hand-over copy stays until every row shows natively and returns if
+  one stops. The test offers the line to a presenter that always declines and compares the
+  pixels with the window drawing alone.
+- **Break dots only with word timing.** Dots were derived from line times alone, so line-synced
+  lyrics with a late first line showed dots during the introduction, and television lost its
+  first-line emphasis there. Breaks now exist only when the displayed lines carry word timing.
+
+## Known limitation: Android 8 to 9
+
+The Android presenter uses `SurfaceControl` transactions, which exist from Android 10 (API 29).
+On Android 8, 8.1 and 9 (API 26 to 28) no presenter is installed, so Words mode lights each word
+at once when it starts, with no gradual fill, soft edge, lift or glow. Break dots light one at a
+time. This is the same stepped presentation used under reduced motion. A continuous fill drawn by
+the window on those versions would repaint the lyrics for the whole of every held word, which is
+the cost this work set out to avoid, so it is left out on purpose.
+
+macOS probe after these fixes, same window and settings as above: static 0.89% CPU with 0 window
+frames, word fill 0.94% with 0, scrolling lyrics 11.0% with 102. All three read higher than the
+earlier run, static included, so the host was busier; the word fill still matches the static
+window and repaints nothing. Not rechecked after these fixes: the television emulator, Linux and
+Windows. Mixed-direction rows were checked only in the shared rendering test, not on a device.

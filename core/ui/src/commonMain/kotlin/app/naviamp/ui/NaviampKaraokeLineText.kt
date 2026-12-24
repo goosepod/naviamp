@@ -10,7 +10,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,7 +55,8 @@ import kotlin.time.TimeSource
 internal val LocalNaviampKaraokeFillWithoutCompositor = staticCompositionLocalOf { false }
 
 /**
- * One visual row of a word-synced line: its pixels, drawn once, and when each part is sung.
+ * One visual row of a word-synced line, or one stretch of a row that mixes reading directions: its
+ * pixels, drawn once, and when each part is sung.
  *
  * [blends] soften the edge: each is the row in a color between sung and unsung, nearest sung
  * first, shown up to an edge a little behind the next one. A layer can only be clipped on one
@@ -77,6 +78,9 @@ internal class NaviampKaraokeRow(
     val held: List<NaviampKaraokeHeldWord> = emptyList(),
     /** Where each part of a held word's glow ends, the one nearest the unsung text first. */
     val glowTimelines: List<NaviampKaraokeRowTimeline> = emptyList(),
+    /** Where the row starts within its line and how wide it is, when it is not the line's whole width. */
+    val left: Int = 0,
+    val width: Int? = null,
 )
 
 /**
@@ -300,13 +304,16 @@ internal fun NaviampKaraokeFill(
     var inWindow by remember { mutableStateOf(true) }
     var nativeShowing by remember(rows) { mutableStateOf(false) }
     val currentOnCompositor by rememberUpdatedState(onCompositorChange)
-    LaunchedEffect(compositorWanted) {
+    LaunchedEffect(compositorWanted, rows) {
         if (compositorWanted) {
             inCompositor = true
             currentOnCompositor?.invoke(true)
-            snapshotFlow { nativeShowing }.first { it }
-            repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
-            inWindow = false
+            // The window keeps drawing until every row shows natively, and draws again whenever
+            // one stops: a presenter that declines leaves the line to the window alone.
+            snapshotFlow { nativeShowing }.collectLatest { showing ->
+                if (showing) repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
+                inWindow = !showing
+            }
         } else {
             inWindow = true
             repeat(NaviampKaraokeHandOverFrames) { withFrameNanos { } }
@@ -318,6 +325,7 @@ internal fun NaviampKaraokeFill(
     if (inWindow) CompositionLocalProvider(LocalNaviampRasterPresenter provides null) {
         NaviampKaraokeRows(rows, clock, started, moment, width, height, onPresented = null)
     }
+    // The native rows draw nothing in the window themselves, so a line is never drawn there twice.
     if (inCompositor) CompositionLocalProvider(LocalNaviampRasterPresenter provides host.presenter) {
         NaviampKaraokeRows(rows, clock, started, moment, width, height) { nativeShowing = it }
     }
@@ -360,7 +368,7 @@ private fun NaviampKaraokeRows(
                             },
                         )
                     }
-                    NaviampAnimatedRaster(content, Modifier, onPresented = onPresented?.let { report ->
+                    NaviampAnimatedRaster(content, Modifier, fallback = onPresented == null, onPresented = onPresented?.let { report ->
                         { presented ->
                             presentedRows[index] = presented
                             report(presentedRows.all { it })
@@ -371,11 +379,11 @@ private fun NaviampKaraokeRows(
         },
     ) { measurables, _ ->
         val placeables = measurables.mapIndexed { index, measurable ->
-            measurable.measure(Constraints.fixed(width + 2 * rows[index].inset, rows[index].height + 2 * rows[index].inset))
+            measurable.measure(Constraints.fixed((rows[index].width ?: width) + 2 * rows[index].inset, rows[index].height + 2 * rows[index].inset))
         }
         layout(width, height) {
             placeables.forEachIndexed { index, placeable ->
-                placeable.place(-rows[index].inset, rows[index].top - rows[index].inset)
+                placeable.place(rows[index].left - rows[index].inset, rows[index].top - rows[index].inset)
             }
         }
     }
@@ -436,10 +444,87 @@ private class NaviampKaraokeRowDraw(
     val coveredOnly: Boolean = false,
 )
 
+/**
+ * A stretch of one visual row that reads in one direction: the characters [start] until [end],
+ * drawn between [left] and [right] in pixels from the row's left edge. Its text reaches from
+ * [contentLeft] to [contentRight].
+ */
+private class NaviampKaraokeRowSegment(
+    val start: Int, val end: Int, val rightToLeft: Boolean,
+    val left: Int, val right: Int, val contentLeft: Float, val contentRight: Float,
+)
+
+private class NaviampKaraokeRun(var start: Int, var end: Int, val rightToLeft: Boolean, val blank: Boolean)
+
+/**
+ * The stretches of [row] in logical order. A row that reads one way is one stretch over its whole
+ * width. A row that mixes directions has one per run, each filling in its own direction, and they
+ * share the row's pixels between them: a single edge cannot follow singing order across runs that
+ * are read toward each other.
+ */
+private fun TextLayoutResult.karaokeSegments(row: Int, width: Int): List<NaviampKaraokeRowSegment> {
+    val rowStart: Int = getLineStart(row)
+    val rowEnd: Int = getLineEnd(row)
+    val text: CharSequence = layoutInput.text
+    val runs = ArrayList<NaviampKaraokeRun>()
+    var index = rowStart
+    while (index < rowEnd) {
+        val rightToLeft = getBidiRunDirection(index) == ResolvedTextDirection.Rtl
+        var end = index + 1
+        while (end < rowEnd && (getBidiRunDirection(end) == ResolvedTextDirection.Rtl) == rightToLeft) end++
+        var blank = true
+        for (at in index until end) if (!text[at].isWhitespace()) blank = false
+        val last: NaviampKaraokeRun? = runs.lastOrNull()
+        // Spaces belong to the run before them, whichever way they resolve.
+        if (last != null && (blank || last.rightToLeft == rightToLeft)) last.end = end
+        else runs.add(NaviampKaraokeRun(index, end, rightToLeft, blank))
+        index = end
+    }
+    if (runs.size > 1 && runs[0].blank) {
+        runs[1].start = runs[0].start
+        runs.removeAt(0)
+    }
+    if (runs.size <= 1) {
+        val rightToLeft: Boolean = runs.firstOrNull()?.rightToLeft
+            ?: (rowEnd > rowStart && getParagraphDirection(rowStart) == ResolvedTextDirection.Rtl)
+        return listOf(NaviampKaraokeRowSegment(rowStart, rowEnd, rightToLeft, 0, width, getLineLeft(row), getLineRight(row)))
+    }
+    val lefts = FloatArray(runs.size)
+    val rights = FloatArray(runs.size)
+    for (run in runs.indices) {
+        var left = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        for (at in runs[run].start until runs[run].end) {
+            if (text[at].isWhitespace()) continue
+            val box = getBoundingBox(at)
+            left = minOf(left, box.left)
+            right = maxOf(right, box.right)
+        }
+        lefts[run] = left
+        rights[run] = right
+    }
+    // Each run takes the pixels up to the middle of the space on either side of it.
+    val order: List<Int> = runs.indices.sortedBy { lefts[it] }
+    val cutLeft = IntArray(runs.size)
+    val cutRight = IntArray(runs.size)
+    for (place in order.indices) {
+        val run = order[place]
+        cutLeft[run] = if (place == 0) 0 else cutRight[order[place - 1]]
+        cutRight[run] = if (place == order.lastIndex) width
+        else ((rights[run] + lefts[order[place + 1]]) / 2f).roundToInt().coerceIn(cutLeft[run], width)
+    }
+    return runs.indices.mapNotNull { run ->
+        if (cutRight[run] <= cutLeft[run]) null
+        else NaviampKaraokeRowSegment(
+            runs[run].start, runs[run].end, runs[run].rightToLeft, cutLeft[run], cutRight[run], lefts[run], rights[run],
+        )
+    }
+}
+
 private fun naviampKaraokeRows(
     layout: TextLayoutResult,
     line: NaviampLyricLineUi,
-    width: Int,
+    rowWidth: Int,
     pendingColor: Color,
     completedColor: Color,
     stepped: Boolean,
@@ -449,97 +534,113 @@ private fun naviampKaraokeRows(
     image: (NaviampKaraokeRowDraw) -> ImageBitmap,
 ): List<NaviampKaraokeRow> {
     val words = line.karaokeWords()
-    return (0 until layout.lineCount).mapNotNull { row ->
+    val rows = ArrayList<NaviampKaraokeRow>()
+    for (row in 0 until layout.lineCount) {
         val top = layout.getLineTop(row).roundToInt()
         val bottom = if (row == layout.lineCount - 1) layout.size.height else layout.getLineBottom(row).roundToInt()
-        if (bottom <= top) return@mapNotNull null
+        if (bottom <= top) continue
         val rowStart = layout.getLineStart(row)
         val rowEnd = layout.getLineEnd(row)
-        val rightToLeft = rowEnd > rowStart && layout.getParagraphDirection(rowStart) == ResolvedTextDirection.Rtl
-        val spans = words.mapNotNull { word ->
-            val start = maxOf(word.start, rowStart)
-            val end = minOf(word.endExclusive, rowEnd)
-            if (end <= start) return@mapNotNull null
-            // A word wrapped across rows shares its time between them by character count.
-            val length = (word.endExclusive - word.start).toDouble()
-            val duration = (word.endMillis - word.startMillis).coerceAtLeast(0L)
-            val first = layout.getBoundingBox(start)
-            val last = layout.getBoundingBox(end - 1)
-            NaviampKaraokeRowSpan(
-                startMillis = word.startMillis + (duration * ((start - word.start) / length)).toLong(),
-                endMillis = word.startMillis + (duration * ((end - word.start) / length)).toLong(),
-                startX = if (rightToLeft) first.right else first.left,
-                endX = if (rightToLeft) last.left else last.right,
-            )
-        }
-        val sungBefore = words.filter { it.endExclusive <= rowStart }.maxOfOrNull { it.endMillis }
         val rowHeight = bottom - top
-        // Held words get room to lift and glow: the row's region grows by an inset on every side.
-        val heldSpans = if (!lifts) emptyList() else spans.filter { it.endMillis - it.startMillis >= NaviampKaraokeHeldWordMillis }
-        val glowRadius = if (glows) ceil(rowHeight * NaviampKaraokeGlowRowHeights).toInt() else 0
-        val lift = (rowHeight * NaviampKaraokeLiftRowHeights).roundToInt().coerceAtLeast(1)
         // Tight line heights let letters reach into the next row; each row keeps its own.
         val overflow = if (layout.lineCount > 1) ceil(rowHeight * NaviampKaraokeOverflowRowHeights).toInt() else 0
-        val inset = overflow + if (heldSpans.isEmpty()) 0 else glowRadius + lift + 1
-        val regionWidth = width + 2 * inset
-        val timeline = naviampKaraokeRowTimeline(
-            spans = spans.map { it.copy(startX = it.startX + inset, endX = it.endX + inset) },
-            width = regionWidth.toFloat(),
-            rightToLeft = rightToLeft,
-            emptyRowAtMillis = sungBefore ?: line.startMillis ?: 0L,
-            stepped = stepped,
-            contentStartX = (if (rightToLeft) layout.getLineRight(row) else layout.getLineLeft(row)) + inset,
-            contentEndX = (if (rightToLeft) layout.getLineLeft(row) else layout.getLineRight(row)) + inset,
-        )
-        // Words that light at once have no moving edge to soften.
-        val blends = if (stepped) 0 else NaviampKaraokeEdgeBlends
-        val band = rowHeight * NaviampKaraokeEdgeRowHeights / regionWidth
-        val pending = image(NaviampKaraokeRowDraw(top, rowHeight, rowStart, rowEnd, overflow, pendingColor))
-        val completed = image(NaviampKaraokeRowDraw(top, rowHeight, rowStart, rowEnd, overflow, completedColor))
-        val blendImages = (1..blends).map { step ->
-            val color = androidx.compose.ui.graphics.lerp(completedColor, pendingColor, step / (blends + 1f))
-            // Where layers do not blend, each softening layer is all that shows in its strip.
-            image(NaviampKaraokeRowDraw(top, rowHeight, rowStart, rowEnd, overflow, color, coveredOnly = blended))
+        val segments: List<NaviampKaraokeRowSegment> = layout.karaokeSegments(row, rowWidth)
+        // A row in several stretches is drawn once per color and shared out between them.
+        val shared = HashMap<Pair<Color, Boolean>, ImageBitmap>()
+        for (segment in segments) {
+            val whole = segment.left == 0 && segment.right == rowWidth
+            val width = segment.right - segment.left
+            val rightToLeft = segment.rightToLeft
+            fun part(color: Color, coveredOnly: Boolean): ImageBitmap {
+                val draw = NaviampKaraokeRowDraw(top, rowHeight, rowStart, rowEnd, overflow, color, coveredOnly)
+                if (whole) return image(draw)
+                return shared.getOrPut(color to coveredOnly) { image(draw) }.cropped(segment.left, segment.right)
+            }
+            val spans = words.mapNotNull { word ->
+                val start = maxOf(word.start, segment.start)
+                val end = minOf(word.endExclusive, segment.end)
+                if (end <= start) return@mapNotNull null
+                // A word in several rows or stretches shares its time between them by character count.
+                val length = (word.endExclusive - word.start).toDouble()
+                val duration = (word.endMillis - word.startMillis).coerceAtLeast(0L)
+                val first = layout.getBoundingBox(start)
+                val last = layout.getBoundingBox(end - 1)
+                NaviampKaraokeRowSpan(
+                    startMillis = word.startMillis + (duration * ((start - word.start) / length)).toLong(),
+                    endMillis = word.startMillis + (duration * ((end - word.start) / length)).toLong(),
+                    startX = (if (rightToLeft) first.right else first.left) - segment.left,
+                    endX = (if (rightToLeft) last.left else last.right) - segment.left,
+                )
+            }
+            val sungBefore = words.filter { it.endExclusive <= segment.start }.maxOfOrNull { it.endMillis }
+            // Held words get room to lift and glow: the region grows by an inset on every side.
+            val heldSpans = if (!lifts) emptyList() else spans.filter { it.endMillis - it.startMillis >= NaviampKaraokeHeldWordMillis }
+            val glowRadius = if (glows) ceil(rowHeight * NaviampKaraokeGlowRowHeights).toInt() else 0
+            val lift = (rowHeight * NaviampKaraokeLiftRowHeights).roundToInt().coerceAtLeast(1)
+            val inset = overflow + if (heldSpans.isEmpty()) 0 else glowRadius + lift + 1
+            val regionWidth = width + 2 * inset
+            val timeline = naviampKaraokeRowTimeline(
+                spans = spans.map { it.copy(startX = it.startX + inset, endX = it.endX + inset) },
+                width = regionWidth.toFloat(),
+                rightToLeft = rightToLeft,
+                emptyRowAtMillis = sungBefore ?: line.startMillis ?: 0L,
+                stepped = stepped,
+                contentStartX = (if (rightToLeft) segment.contentRight else segment.contentLeft) - segment.left + inset,
+                contentEndX = (if (rightToLeft) segment.contentLeft else segment.contentRight) - segment.left + inset,
+            )
+            // Words that light at once have no moving edge to soften.
+            val blends = if (stepped) 0 else NaviampKaraokeEdgeBlends
+            val band = rowHeight * NaviampKaraokeEdgeRowHeights / regionWidth
+            val pending = part(pendingColor, false)
+            val completed = part(completedColor, false)
+            val blendImages = (1..blends).map { step ->
+                val color = androidx.compose.ui.graphics.lerp(completedColor, pendingColor, step / (blends + 1f))
+                // Where layers do not blend, each softening layer is all that shows in its strip.
+                part(color, blended)
+            }
+            // A held word takes the pixels from the middle of the space before it to the middle of
+            // the space after it.
+            val held = heldSpans.mapNotNull { span ->
+                val left = minOf(span.startX, span.endX)
+                val right = maxOf(span.startX, span.endX)
+                val before = spans.map { maxOf(it.startX, it.endX) }.filter { it <= left + 0.5f && it < right }.maxOrNull()
+                val after = spans.map { minOf(it.startX, it.endX) }.filter { it >= right - 0.5f && it > left }.minOrNull()
+                val cutLeft = (before?.let { (it + left) / 2f } ?: 0f).roundToInt().coerceIn(0, width)
+                val cutRight = (after?.let { (it + right) / 2f } ?: width.toFloat()).roundToInt().coerceIn(0, width)
+                if (cutRight <= cutLeft) return@mapNotNull null
+                val word = completed.cropped(cutLeft, cutRight)
+                NaviampKaraokeHeldWord(
+                    origin = Offset((inset + cutLeft).toFloat(), (inset - overflow).toFloat()),
+                    pending = pending.cropped(cutLeft, cutRight),
+                    completed = word,
+                    blends = blendImages.map { it.cropped(cutLeft, cutRight) },
+                    glow = if (glows) word.glow(glowRadius) else emptyList(),
+                    glowOrigin = Offset((inset + cutLeft - glowRadius).toFloat(), (inset - overflow - glowRadius).toFloat()),
+                    emphasis = naviampKaraokeEmphasis(span.startMillis, span.endMillis),
+                    lift = lift.toFloat(),
+                ) to (cutLeft to cutRight)
+            }
+            held.forEach { (_, cut) -> (listOf(pending, completed) + blendImages).forEach { it.erase(cut.first, cut.second) } }
+            rows.add(NaviampKaraokeRow(
+                top = top,
+                height = rowHeight,
+                pending = pending,
+                completed = completed,
+                blends = blendImages,
+                timelines = (0..blends).map { step ->
+                    if (blends == 0) timeline else timeline.trailing(band * (blends - step) / blends)
+                },
+                inset = inset,
+                overflow = overflow,
+                held = held.map { it.first },
+                glowTimelines = if (!glows || held.isEmpty()) emptyList() else List(NaviampKaraokeGlowParts) { part ->
+                    if (NaviampKaraokeGlowParts == 1) timeline
+                    else timeline.trailing(glowRadius.toFloat() / regionWidth * part / (NaviampKaraokeGlowParts - 1))
+                },
+                left = segment.left,
+                width = if (whole) null else width,
+            ))
         }
-        // A held word takes the pixels from the middle of the space before it to the middle of
-        // the space after it.
-        val held = heldSpans.mapNotNull { span ->
-            val left = minOf(span.startX, span.endX)
-            val right = maxOf(span.startX, span.endX)
-            val before = spans.map { maxOf(it.startX, it.endX) }.filter { it <= left + 0.5f && it < right }.maxOrNull()
-            val after = spans.map { minOf(it.startX, it.endX) }.filter { it >= right - 0.5f && it > left }.minOrNull()
-            val cutLeft = (before?.let { (it + left) / 2f } ?: 0f).roundToInt().coerceIn(0, width)
-            val cutRight = (after?.let { (it + right) / 2f } ?: width.toFloat()).roundToInt().coerceIn(0, width)
-            if (cutRight <= cutLeft) return@mapNotNull null
-            val word = completed.cropped(cutLeft, cutRight)
-            NaviampKaraokeHeldWord(
-                origin = Offset((inset + cutLeft).toFloat(), (inset - overflow).toFloat()),
-                pending = pending.cropped(cutLeft, cutRight),
-                completed = word,
-                blends = blendImages.map { it.cropped(cutLeft, cutRight) },
-                glow = if (glows) word.glow(glowRadius) else emptyList(),
-                glowOrigin = Offset((inset + cutLeft - glowRadius).toFloat(), (inset - overflow - glowRadius).toFloat()),
-                emphasis = naviampKaraokeEmphasis(span.startMillis, span.endMillis),
-                lift = lift.toFloat(),
-            ) to (cutLeft to cutRight)
-        }
-        held.forEach { (_, cut) -> (listOf(pending, completed) + blendImages).forEach { it.erase(cut.first, cut.second) } }
-        NaviampKaraokeRow(
-            top = top,
-            height = rowHeight,
-            pending = pending,
-            completed = completed,
-            blends = blendImages,
-            timelines = (0..blends).map { step ->
-                if (blends == 0) timeline else timeline.trailing(band * (blends - step) / blends)
-            },
-            inset = inset,
-            overflow = overflow,
-            held = held.map { it.first },
-            glowTimelines = if (!glows || held.isEmpty()) emptyList() else List(NaviampKaraokeGlowParts) { part ->
-                if (NaviampKaraokeGlowParts == 1) timeline
-                else timeline.trailing(glowRadius.toFloat() / regionWidth * part / (NaviampKaraokeGlowParts - 1))
-            },
-        )
     }
+    return rows
 }

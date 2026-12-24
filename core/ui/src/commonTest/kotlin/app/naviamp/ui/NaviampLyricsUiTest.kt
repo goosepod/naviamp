@@ -167,7 +167,7 @@ class NaviampLyricsUiTest {
     fun breaksAreTheIntroductionAndLongSilencesAfterLinesThatSayWhenTheyEnd() {
         val lines = listOf(
             NaviampLyricLineUi(null, text = "untimed heading"),
-            NaviampLyricLineUi(12_000, text = "one", endMillis = 15_000),
+            NaviampLyricLineUi(12_000, text = "one", endMillis = 15_000, cues = listOf(NaviampLyricCueUi(12_000, 15_000, "one"))),
             // A breath, not a break.
             NaviampLyricLineUi(17_000, text = "two", endMillis = 20_000),
             NaviampLyricLineUi(40_000, text = "three"),
@@ -181,6 +181,9 @@ class NaviampLyricsUiTest {
         )
         assertEquals(emptyList(), listOf(NaviampLyricLineUi(2_000, text = "early", endMillis = 3_000)).lyricBreaks())
         assertEquals(emptyList(), listOf(NaviampLyricLineUi(null, text = "untimed")).lyricBreaks())
+        // Lines shown line by line carry no word timing: their introduction shows no dots.
+        assertEquals(emptyList(), lines.map { it.copy(cues = emptyList()) }.lyricBreaks())
+        assertEquals(emptyList(), listOf(NaviampLyricLineUi(8_000, text = "line-synced")).lyricBreaks())
     }
 
     @Test

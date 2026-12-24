@@ -151,11 +151,16 @@ internal fun NaviampAnimatedRaster(layers: List<NaviampRasterLayer>, modifier: M
     NaviampAnimatedRaster(content, modifier, cornerRadius, position)
 }
 
-/** [onPresented] reports whether the native presenter, rather than the shared fallback, shows the layers. */
+/**
+ * [onPresented] reports whether the native presenter, rather than the shared fallback, shows the layers.
+ * With [fallback] false nothing is drawn in the window while the presenter declines: the caller
+ * then draws the same layers itself, once.
+ */
 @Composable
 internal fun <T> NaviampAnimatedRaster(
     content: NaviampRasterContent<T>, modifier: Modifier, cornerRadius: Float = 0f, position: NaviampRasterPosition? = null,
     onPresented: ((Boolean) -> Unit)? = null,
+    fallback: Boolean = true,
 ) {
     val visible = LocalNaviampAnimationVisible.current
     val windowVisible = LocalNaviampWindowVisible.current
@@ -254,7 +259,7 @@ internal fun <T> NaviampAnimatedRaster(
     } }
     Box(modifier.then(presentationModifier)) {
         if (region != null) presenter?.Content(region)
-        if (!presented && windowVisible) {
+        if (fallback && !presented && windowVisible) {
             LaunchedEffect(fallbackRevision, visible, clip.isEmpty) {
                 if (!visible || clip.isEmpty) return@LaunchedEffect
                 val motions = rasterContent.layers.flatMap {

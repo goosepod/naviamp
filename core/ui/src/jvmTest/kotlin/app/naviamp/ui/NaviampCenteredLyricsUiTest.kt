@@ -219,6 +219,119 @@ class NaviampCenteredLyricsUiTest {
         assertEquals(settledRegions + 1, regions, "the compositor did not take the new line once it settled")
     }
 
+    @Test
+    fun rightToLeftWordInALeftToRightLineFillsInItsOwnDirection() = runComposeUiTest {
+        var position by mutableLongStateOf(0L)
+        val colors = NaviampColors.Dark
+        val line = NaviampLyricLineUi(
+            0, text = "go \u05D0\u05D1\u05D2\u05D3\u05D4\u05D5 now", endMillis = 4_000,
+            cues = listOf(
+                NaviampLyricCueUi(0, 1_000, "go"),
+                NaviampLyricCueUi(1_000, 3_000, "\u05D0\u05D1\u05D2\u05D3\u05D4\u05D5"),
+                NaviampLyricCueUi(3_000, 4_000, "now"),
+            ),
+        )
+
+        setContent {
+            CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides true) {
+                Box(Modifier.size(width = 320.dp, height = 320.dp).background(Color.Black)) {
+                    CenteredLyricsList(
+                        lines = listOf(line, NaviampLyricLineUi(4_000, text = "Next")),
+                        activeLineIndex = 0,
+                        position = { position },
+                        offsetMillis = 0,
+                        colors = colors,
+                        listState = rememberLazyListState(),
+                        onSeek = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+
+        fun sungColumnsAt(millis: Long): Set<Int> {
+            runOnUiThread { position = millis }
+            waitForIdle()
+            val pixels = onNodeWithTag("lyrics-line-0").captureToImage().toPixelMap()
+            return (0 until pixels.width).filter { x -> (0 until pixels.height).any { y -> pixels[x, y] == colors.primaryText } }.toSet()
+        }
+
+        val afterFirst = sungColumnsAt(1_000)
+        val midSecond = sungColumnsAt(2_000)
+        val afterSecond = sungColumnsAt(3_000)
+        val complete = sungColumnsAt(4_100)
+        val word = (afterSecond - afterFirst).sorted()
+        assertTrue(word.size >= 12, "the right-to-left word has no columns of its own: $word")
+        val sung = midSecond.intersect(word.toSet()).sorted()
+        val wordWidth = word.last() - word.first()
+        // Half-way through its cue the word is sung from its right edge to about its middle.
+        assertTrue(sung.isNotEmpty() && sung.last() >= word.last() - 2, "the word did not start at its right edge: $sung of $word")
+        assertTrue(sung.first() > word.first() + wordWidth / 4, "the word's left end is sung too early: $sung of $word")
+        assertTrue(sung.first() < word.last() - wordWidth / 4, "the word is not filling during its cue: $sung of $word")
+        // Words on either side keep their own direction and order.
+        assertTrue(afterFirst.isNotEmpty() && afterFirst.max() < word.first(), "the first word is not left of the second")
+        assertTrue(midSecond.containsAll(afterFirst), "the first word did not stay sung")
+        assertTrue((complete - afterSecond).let { it.isNotEmpty() && it.min() > word.last() }, "the last word is not right of the second")
+    }
+
+    @Test
+    fun presenterThatDeclinesLeavesTheLineDrawnOnceByTheWindow() = runComposeUiTest {
+        var presents = 0
+        val declining = object : NaviampRasterPresenter {
+            override val presentsVerticalMotion = true
+            override val presentsOpacity = true
+            override fun create(): NaviampRasterRegion = object : NaviampRasterRegion {
+                override fun present(
+                    layers: List<NaviampRasterLayer>, bounds: androidx.compose.ui.geometry.Rect,
+                    clip: androidx.compose.ui.geometry.Rect, cornerRadius: Float,
+                ): Boolean { presents++; return false }
+                override fun hide() {}
+                override fun close() {}
+            }
+        }
+        var presenter by mutableStateOf<NaviampRasterPresenter?>(null)
+        val line = NaviampLyricLineUi(
+            0, text = "llll on", endMillis = 4_000,
+            cues = listOf(NaviampLyricCueUi(0, 3_000, "llll"), NaviampLyricCueUi(3_000, 4_000, "on")),
+        )
+
+        setContent {
+            NaviampRasterEnvironment(presenter, true, false) {
+                CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides true) {
+                    Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
+                        CenteredLyricsList(
+                            lines = listOf(line, NaviampLyricLineUi(4_000, text = "Next")),
+                            activeLineIndex = 0,
+                            position = { 1_500L },
+                            offsetMillis = 0,
+                            colors = NaviampColors.Dark,
+                            listState = rememberLazyListState(),
+                            onSeek = {},
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        fun pixels(): List<Color> {
+            val map = onNodeWithTag("lyrics-line-0").captureToImage().toPixelMap()
+            return (0 until map.height).flatMap { y -> (0 until map.width).map { x -> map[x, y] } }
+        }
+        // The window alone: translucent glow and glyph edges drawn exactly once.
+        val alone = pixels()
+
+        runOnUiThread { presenter = declining }
+        waitForIdle()
+        mainClock.advanceTimeBy(2_000L)
+        waitForIdle()
+        assertTrue(presents > 0, "the line was never offered to the presenter")
+        val declined = pixels()
+        val differing = alone.indices.count { alone[it] != declined[it] }
+        assertEquals(0, differing, "a declined line is not drawn as the window alone draws it")
+    }
+
     private fun androidx.compose.ui.test.ComposeUiTest.assertLineCentered(index: Int) {
         val viewport = onNodeWithTag("lyrics-viewport").fetchSemanticsNode().boundsInRoot
         val line = onNodeWithTag("lyrics-line-$index").fetchSemanticsNode().boundsInRoot
@@ -232,14 +345,19 @@ class NaviampCenteredLyricsUiTest {
     fun instrumentalBreakShowsDotsThatFillAndGiveWayToTheLine() = runComposeUiTest {
         var position by mutableLongStateOf(15_000L)
         val colors = NaviampColors.Dark
-        val lines = listOf(
-            NaviampLyricLineUi(12_000, text = "Hold on", endMillis = 16_000),
+        var wordSynced by mutableStateOf(false)
+        val timed = listOf(
+            NaviampLyricLineUi(
+                12_000, text = "Hold on", endMillis = 16_000,
+                cues = listOf(NaviampLyricCueUi(12_000, 14_000, "Hold"), NaviampLyricCueUi(14_000, 16_000, "on")),
+            ),
             NaviampLyricLineUi(16_000, text = "for one more day", endMillis = 20_000),
         )
 
         setContent {
             CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides true) {
                 Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
+                    val lines = if (wordSynced) timed else timed.map { it.copy(endMillis = null, cues = emptyList()) }
                     CenteredLyricsList(
                         lines = lines,
                         activeLineIndex = lines.activeLyricLineIndex(position, 0),
@@ -256,6 +374,13 @@ class NaviampCenteredLyricsUiTest {
         waitForIdle()
         onNodeWithTag("lyrics-break").assertDoesNotExist()
         val lineTop = onNodeWithTag("lyrics-line-0").fetchSemanticsNode().boundsInRoot.top
+
+        // Line-synced lyrics keep their plain introduction: dots belong to word-synced display.
+        runOnUiThread { position = 4_000L }
+        waitForIdle()
+        onNodeWithTag("lyrics-break").assertDoesNotExist()
+        runOnUiThread { wordSynced = true }
+        waitForIdle()
 
         fun filledPixelsAt(millis: Long): Int {
             runOnUiThread { position = millis }

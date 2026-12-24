@@ -65,10 +65,12 @@ internal const val LyricBreakMinMillis = 6_000L
 /**
  * Instrumental breaks: the introduction before the first timed line, and the time between a line
  * that says when it ends and the next line. A line without an end time may still be sounding when
- * the next begins, so nothing is assumed after it.
+ * the next begins, so nothing is assumed after it. Breaks belong to word-synced display: lines shown
+ * line by line or as plain text carry no word timing and have none.
  */
 internal fun List<NaviampLyricLineUi>.lyricBreaks(): List<NaviampLyricBreak> {
     val breaks = mutableListOf<NaviampLyricBreak>()
+    if (none { it.cues.isNotEmpty() }) return breaks
     val first = indexOfFirst { it.startMillis != null }
     if (first < 0) return breaks
     val firstStart = requireNotNull(this[first].startMillis)
