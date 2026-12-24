@@ -190,10 +190,17 @@ Desktop probe, macOS native presenter, rebuilt compositor library, 10 s per phas
 | lyrics (line change every 5 s) | 8.6% | 94 |
 
 Screenshots during `lyrics-word` showed a held word raised with its glow beside unraised
-neighbours. On the Android TV emulator one held word was seen raised and glowing; nothing was
-measured there, and the lift and glow have not been watched in motion frame by frame on any
-platform. The Apple presenter compiles but has not been run. The desktop Skia overlay path has
+neighbours. The Apple presenter compiles but has not been run. The desktop Skia overlay path has
 not been run either.
+
+Android TV emulator (Television_1080p, debug build, a real word-synced track, after the change in
+"Rows keep their own letters"): a 25 second recording read frame by frame shows three held words
+rising with a glow that follows the fill and settling afterwards, their neighbours unmoved, and no
+missing text at four line changes. Over 24 s of the same view the application rendered 38 window
+frames. Process CPU read between 4.5% and 21% of one core in 4 s samples while a 96 kHz FLAC
+played; the host was not quiet, so that is not a budget figure. The glow's leading side ends in a
+straight vertical line at the fill edge, faint in the recording; whether it shows on a real
+television has not been checked.
 
 ## Rows keep their own letters
 
