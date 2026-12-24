@@ -216,7 +216,7 @@ already current stable versions.
 
 The preview reads the synced local track index, rather than the current server playlist
 result. In a fresh profile, use **Sync library** in the builder before checking
-representative tracks. **Settings > Debugging > Refresh library index** also remains available. The explicit action indexes artists, albums, and tracks
+representative tracks. **Settings > About & diagnostics > Refresh library index** also remains available. The explicit action indexes artists, albums, and tracks
 in shared code; ordinary catalog refresh stays lightweight. Confirm that a matching
 track appears with its artist, that changing the filter changes the samples, and that
 the preview clearly identifies local examples rather than final server order.
