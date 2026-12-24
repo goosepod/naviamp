@@ -75,18 +75,22 @@ internal class NaviampKaraokeRow(
     /** Rows of the images above and below the row's own height, for letters that reach past it. */
     val overflow: Int = 0,
     val held: List<NaviampKaraokeHeldWord> = emptyList(),
+    /** Where each part of a held word's glow ends, the one nearest the unsung text first. */
+    val glowTimelines: List<NaviampKaraokeRowTimeline> = emptyList(),
 )
 
 /**
  * A held word, cut out of its row's images so it can move on its own: it lifts by [lift] pixels
- * and its [glow] shows as [emphasis] rises. Origins are within the row's region.
+ * and its [glow] shows as [emphasis] rises. The glow is in parts that together make the whole: each
+ * ends a little behind the one before, so it thins out toward the unsung text instead of stopping
+ * at a line. Origins are within the row's region.
  */
 internal class NaviampKaraokeHeldWord(
     val origin: Offset,
     val pending: ImageBitmap,
     val completed: ImageBitmap,
     val blends: List<ImageBitmap>,
-    val glow: ImageBitmap?,
+    val glow: List<ImageBitmap>,
     val glowOrigin: Offset,
     val emphasis: NaviampKaraokeRowTimeline,
     val lift: Float,
@@ -97,6 +101,8 @@ private const val NaviampKaraokeGlowRowHeights = 0.24f
 /** The glow is the word drawn faintly at these distances all around, as fractions of its radius. */
 private val NaviampKaraokeGlowRings = listOf(0.35f to 6, 0.7f to 10, 1f to 14)
 private const val NaviampKaraokeGlowCopyAlpha = 0.026f
+/** The glow's copies are dealt into this many parts, which end one after another over its radius. */
+private const val NaviampKaraokeGlowParts = 3
 
 private fun ImageBitmap.cropped(left: Int, right: Int): ImageBitmap = ImageBitmap(right - left, height).also { target ->
     val size = IntSize(right - left, height)
@@ -107,18 +113,21 @@ private fun ImageBitmap.erase(left: Int, right: Int) {
     Canvas(this).drawRect(left.toFloat(), 0f, right.toFloat(), height.toFloat(), Paint().apply { blendMode = BlendMode.Clear })
 }
 
-private fun ImageBitmap.glow(radius: Int): ImageBitmap = ImageBitmap(width + 2 * radius, height + 2 * radius).also { target ->
-    val canvas = Canvas(target)
+private fun ImageBitmap.glow(radius: Int): List<ImageBitmap> {
+    val parts = List(NaviampKaraokeGlowParts) { ImageBitmap(width + 2 * radius, height + 2 * radius) }
+    val canvases = parts.map { Canvas(it) }
     val paint = Paint().apply { alpha = NaviampKaraokeGlowCopyAlpha }
+    var dealt = 0
     NaviampKaraokeGlowRings.forEach { (fraction, copies) ->
         repeat(copies) { copy ->
             val angle = 2 * PI * copy / copies
-            canvas.drawImage(this, Offset(
+            canvases[dealt++ % canvases.size].drawImage(this, Offset(
                 radius + (radius * fraction * cos(angle)).toFloat(),
                 radius + (radius * fraction * sin(angle)).toFloat(),
             ), paint)
         }
     }
+    return parts
 }
 
 /** How many in-between colors soften the fill edge, and how wide the softened band is. */
@@ -398,16 +407,17 @@ private fun NaviampKaraokeRow.layers(lyricMillis: Long, playing: Boolean): List<
     // word's own layers follow the row's in each step, and its glow lies under everything.
     return buildList {
         held.forEachIndexed { word, it ->
-            val glow = it.glow ?: return@forEachIndexed
-            // The glow follows the sung text, ending where the softened edge begins.
-            val (edge, motion) = timelines.last().presentation(lyricMillis, playing)
-            add(NaviampRasterLayer(
-                glow, origin = it.glowOrigin, revealStarted = started.takeIf { moving },
-                reveal = edge, revealMotion = motion, clipFromStart = rightToLeft,
-                offsetY = -it.lift * emphases[word].first,
-                offsetYMotion = emphases[word].second?.let { rise -> rise.copy(values = rise.values.map { value -> -it.lift * value }) },
-                opacity = emphases[word].first, opacityMotion = emphases[word].second,
-            ))
+            // The glow follows the sung text and thins out toward the softened edge.
+            it.glow.forEachIndexed { part, glow ->
+                val (edge, motion) = glowTimelines[part].presentation(lyricMillis, playing)
+                add(NaviampRasterLayer(
+                    glow, origin = it.glowOrigin, revealStarted = started.takeIf { moving },
+                    reveal = edge, revealMotion = motion, clipFromStart = rightToLeft,
+                    offsetY = -it.lift * emphases[word].first,
+                    offsetYMotion = emphases[word].second?.let { rise -> rise.copy(values = rise.values.map { value -> -it.lift * value }) },
+                    opacity = emphases[word].first, opacityMotion = emphases[word].second,
+                ))
+            }
         }
         add(layer(pending, timelines.first(), sungSide = false))
         held.forEachIndexed { word, it -> add(layer(it.pending, timelines.first(), sungSide = false, it.origin, word)) }
@@ -507,7 +517,7 @@ private fun naviampKaraokeRows(
                 pending = pending.cropped(cutLeft, cutRight),
                 completed = word,
                 blends = blendImages.map { it.cropped(cutLeft, cutRight) },
-                glow = if (glows) word.glow(glowRadius) else null,
+                glow = if (glows) word.glow(glowRadius) else emptyList(),
                 glowOrigin = Offset((inset + cutLeft - glowRadius).toFloat(), (inset - overflow - glowRadius).toFloat()),
                 emphasis = naviampKaraokeEmphasis(span.startMillis, span.endMillis),
                 lift = lift.toFloat(),
@@ -526,6 +536,10 @@ private fun naviampKaraokeRows(
             inset = inset,
             overflow = overflow,
             held = held.map { it.first },
+            glowTimelines = if (!glows || held.isEmpty()) emptyList() else List(NaviampKaraokeGlowParts) { part ->
+                if (NaviampKaraokeGlowParts == 1) timeline
+                else timeline.trailing(glowRadius.toFloat() / regionWidth * part / (NaviampKaraokeGlowParts - 1))
+            },
         )
     }
 }

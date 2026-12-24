@@ -198,9 +198,17 @@ Android TV emulator (Television_1080p, debug build, a real word-synced track, af
 rising with a glow that follows the fill and settling afterwards, their neighbours unmoved, and no
 missing text at four line changes. Over 24 s of the same view the application rendered 38 window
 frames. Process CPU read between 4.5% and 21% of one core in 4 s samples while a 96 kHz FLAC
-played; the host was not quiet, so that is not a budget figure. The glow's leading side ends in a
-straight vertical line at the fill edge, faint in the recording; whether it shows on a real
-television has not been checked.
+played; the host was not quiet, so that is not a budget figure.
+
+That recording showed the glow ending in a straight vertical line at the fill edge. The glow is
+now three layers instead of one. The faint copies of the word that make it up are dealt between
+the three, so together they are the same glow, and each layer ends half a glow radius behind the
+one before: the glow thins out in thirds toward the unsung text. A held word has two more layers
+than before. A shared test fails with a single layer and passes with three. Desktop probe after
+the change, macOS native presenter, 10 s per phase: `static` 0.65% and 0 frames, `lyrics-word`
+0.35% and 0 frames, `lyrics` 8.5% and 96 frames. A still from the television emulator, enlarged
+three times, shows the three steps and no full-strength line; the last third still ends at the
+fill edge. Not rechecked on Windows or on a real television.
 
 ## Rows keep their own letters
 

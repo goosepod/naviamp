@@ -334,4 +334,48 @@ class NaviampCenteredLyricsUiTest {
         assertTrue(heldTop < settledTop, "held word did not lift: $heldTop against $settledTop at rest")
         assertTrue(heldHalo > settledHalo, "held word did not glow: $heldHalo against $settledHalo at rest")
     }
+
+    @Test
+    fun heldWordGlowThinsOutTowardTheUnsungText() = runComposeUiTest {
+        var position by mutableLongStateOf(0L)
+        val colors = NaviampColors.Dark
+        val line = NaviampLyricLineUi(
+            0, text = "llll on", endMillis = 6_000,
+            cues = listOf(NaviampLyricCueUi(0, 3_000, "llll"), NaviampLyricCueUi(3_000, 3_300, "on")),
+        )
+
+        setContent {
+            CompositionLocalProvider(LocalNaviampKaraokeFillWithoutCompositor provides true) {
+                Box(Modifier.size(width = 180.dp, height = 320.dp).background(Color.Black)) {
+                    CenteredLyricsList(
+                        lines = listOf(line),
+                        activeLineIndex = 0,
+                        position = { position },
+                        offsetMillis = 0,
+                        colors = colors,
+                        listState = rememberLazyListState(),
+                        onSeek = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        // How much glow each column holds above the letters, halfway through the held word.
+        runOnUiThread { position = 1_500 }
+        waitForIdle()
+        val pixels = onRoot().captureToImage().toPixelMap()
+        fun glowing(color: Color) = color != Color.Black && color.red < 0.2f
+        val textTop = (0 until pixels.height).first { y -> (0 until pixels.width).any { x -> pixels[x, y].red >= 0.2f } }
+        val glow = FloatArray(pixels.width)
+        for (y in 0 until textTop) for (x in 0 until pixels.width) {
+            val pixel = pixels[x, y]
+            if (glowing(pixel)) glow[x] += pixel.red
+        }
+        val lit = glow.indices.filter { glow[it] > 0f }
+        assertTrue(lit.size >= 6, "no glow halfway through the held word: ${lit.size} columns")
+        val strongest = lit.maxOf { glow[it] }
+        val last = glow[lit.last()]
+        assertTrue(last < strongest * 0.6f, "glow ends at a line: $last in its last column against $strongest at its strongest")
+    }
 }
