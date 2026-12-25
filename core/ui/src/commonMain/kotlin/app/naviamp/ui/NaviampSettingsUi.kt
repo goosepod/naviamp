@@ -439,6 +439,7 @@ fun NaviampSharedSettingsContent(
                             onConnect = onConnect,
                             onImportSettingsSyncFile = onImportSettingsSyncFile,
                             onCancel = onCancelConnectionForm,
+                            showCancelAction = false,
                         )
                     }
                 }

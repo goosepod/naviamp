@@ -225,10 +225,7 @@ private fun NaviampSharedAppShellContent(
         connected = connected,
         remoteNowPlayingAvailable = remoteNowPlaying != null,
     )
-    val nowPlayingPresentable = canShowNowPlaying &&
-        !editingConnection &&
-        !restoringConnection &&
-        nowPlaying != null
+    val nowPlayingAvailable = canShowNowPlaying && !restoringConnection && nowPlaying != null
     val outerContentScrollState = rememberScrollState()
     LaunchedEffect(editingConnection) {
         if (editingConnection) {
@@ -310,6 +307,8 @@ private fun NaviampSharedAppShellContent(
             // Phone-sized windows slide Now Playing over the browse screen; workspace layouts
             // keep replacing the route content as before.
             val sheetPresentation = !supportsPlayerWorkspace(maxWidth.value, maxHeight.value)
+            val nowPlayingPresentable = nowPlayingAvailable &&
+                !sharedConnectionFormHidesFullNowPlaying(editingConnection, selectedRoute, sheetPresentation)
             val showFullNowPlaying = nowPlayingPresentable && nowPlayingOpen && !sheetPresentation
             val routeUsesOwnScroll = routeCanUseOwnScroll && !showFullNowPlaying
             val sheetState = rememberNaviampNowPlayingSheetState(
@@ -562,6 +561,17 @@ internal fun sharedConnectionFormHidesMiniPlayer(
     selectedRoute: SharedRoute,
     formOnScreenInSettings: Boolean,
 ): Boolean = editingConnection && (selectedRoute != SharedRoute.Settings || formOnScreenInSettings)
+
+/**
+ * An open connection form closes the full player where the two would share one area: on any route that shows
+ * the form in place of its content, and where the player is a sheet over the route. A workspace that shows the
+ * player beside Settings keeps it, because the form is inside Settings.
+ */
+internal fun sharedConnectionFormHidesFullNowPlaying(
+    editingConnection: Boolean,
+    selectedRoute: SharedRoute,
+    sheetPresentation: Boolean,
+): Boolean = editingConnection && (sheetPresentation || selectedRoute != SharedRoute.Settings)
 
 internal fun sharedCanShowNowPlaying(
     connected: Boolean,

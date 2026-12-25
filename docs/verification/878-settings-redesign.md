@@ -237,8 +237,8 @@ For the pull request description.
   another category or searching, keeps the form open, and returning to Servers & libraries shows
   it again. Canceling it on leaving would discard what was typed. The mini player is hidden only
   while the form's own page is on screen and is shown on other Settings pages. The full player
-  beside Settings in wide windows still stays hidden until the form is closed, because showing it
-  switches the layout Settings sits in.
+  beside Settings in wide windows stays open while the form is open; where the player is a sheet
+  over Settings, it stays closed until the form is closed.
   In one pane the form's Back is the only Back, and the search field is hidden while the form is
   open.
 - The last crossfade length is remembered while the Playback page is open. After leaving the page,

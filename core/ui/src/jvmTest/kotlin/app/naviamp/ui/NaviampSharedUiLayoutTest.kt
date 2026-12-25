@@ -15,6 +15,15 @@ class NaviampSharedUiLayoutTest {
     }
 
     @Test
+    fun anOpenConnectionFormKeepsThePlayerBesideSettings() {
+        assertFalse(sharedConnectionFormHidesFullNowPlaying(true, SharedRoute.Settings, sheetPresentation = false))
+        assertTrue(sharedConnectionFormHidesFullNowPlaying(true, SharedRoute.Settings, sheetPresentation = true))
+        assertTrue(sharedConnectionFormHidesFullNowPlaying(true, SharedRoute.Home, sheetPresentation = false))
+        assertFalse(sharedConnectionFormHidesFullNowPlaying(false, SharedRoute.Home, sheetPresentation = false))
+        assertFalse(sharedConnectionFormHidesFullNowPlaying(false, SharedRoute.Settings, sheetPresentation = true))
+    }
+
+    @Test
     fun connectionEditorKeepsSettingsOwnedScrollOnlyOnSettingsRoute() {
         assertTrue(
             sharedRouteCanUseOwnScroll(

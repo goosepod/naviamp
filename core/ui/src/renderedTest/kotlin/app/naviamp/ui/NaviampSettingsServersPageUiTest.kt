@@ -92,6 +92,9 @@ class NaviampSettingsServersPageUiTest {
         formOpen = true
         waitForIdle()
         onAllNodesWithContentDescription("Back").assertCountEquals(1)
+        // The form's own Back would be a second one under the title.
+        onNodeWithTag(ConnectionBackButtonTestTag).assertDoesNotExist()
+        onNodeWithTag(ConnectionNameFieldTestTag).assertExists()
         onNodeWithContentDescription("Back").performClick()
         waitForIdle()
         assertEquals(listOf("cancel"), calls)
