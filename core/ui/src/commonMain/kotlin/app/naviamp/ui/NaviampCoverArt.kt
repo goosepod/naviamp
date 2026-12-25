@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.naviamp.domain.network.OfflineSessionGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
@@ -86,20 +87,23 @@ fun NaviampCoverArt(
             currentOnImageLoaded?.invoke(null)
             return@LaunchedEffect
         }
-        val loaded = listOfNotNull(url, fallbackUrl)
-            .distinct()
-            .firstNotNullOfOrNull { candidate ->
-                NaviampCoverArtCache.image(candidate, targetSidePx, diagnosticLabel)?.let { candidate to it }
-            }
-        // Tell the caller which candidate is on screen, or that none decoded.
-        currentOnImageLoaded?.invoke(loaded?.first)
-        val loadedImage = loaded?.second
-        if (loadedImage == null) {
-            image = null
-            outgoingImage = null
-            incomingAlpha.snapTo(1f)
-            return@LaunchedEffect
+        // The mini player's cover stays composed, so a load blocked while offline is retried on reconnect.
+        val (loadedUrl, loadedImage) = OfflineSessionGate.loadAcrossReconnects(
+            onMissing = {
+                currentOnImageLoaded?.invoke(null)
+                image = null
+                outgoingImage = null
+                incomingAlpha.snapTo(1f)
+            },
+        ) {
+            listOfNotNull(url, fallbackUrl)
+                .distinct()
+                .firstNotNullOfOrNull { candidate ->
+                    NaviampCoverArtCache.image(candidate, targetSidePx, diagnosticLabel)?.let { candidate to it }
+                }
         }
+        // Tell the caller which candidate is on screen.
+        currentOnImageLoaded?.invoke(loadedUrl)
         if (loadedImage == image) return@LaunchedEffect
         outgoingImage = image
         image = loadedImage
@@ -150,9 +154,14 @@ fun NaviampExpandedMediaImage(
     }
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url, fallbackUrl, targetSidePx) {
-        image = listOfNotNull(url, fallbackUrl)
-            .distinct()
-            .firstNotNullOfOrNull { candidate -> NaviampCoverArtCache.image(candidate, targetSidePx) }
+        val candidates = listOfNotNull(url, fallbackUrl).distinct()
+        if (candidates.isEmpty()) {
+            image = null
+            return@LaunchedEffect
+        }
+        image = OfflineSessionGate.loadAcrossReconnects(onMissing = { image = null }) {
+            candidates.firstNotNullOfOrNull { candidate -> NaviampCoverArtCache.image(candidate, targetSidePx) }
+        }
     }
     val imageWidth = image?.width?.takeIf { it > 0 } ?: 1
     val imageHeight = image?.height?.takeIf { it > 0 } ?: 1
@@ -199,7 +208,9 @@ fun rememberNaviampCoverArtPlayerColors(
             delay(CurrentMediaEmptyGraceMillis)
             NaviampPlayerColors.fallback(colors)
         } else {
-            NaviampCoverArtCache.playerColors(url, colors)
+            OfflineSessionGate.loadAcrossReconnects(
+                onMissing = { playerColors = NaviampPlayerColors.fallback(colors) },
+            ) { NaviampCoverArtCache.loadedPlayerColors(url, colors) }
         }
     }
     return playerColors
@@ -256,12 +267,6 @@ private object NaviampCoverArtCache {
     private class PendingLoad(val lock: Mutex = Mutex(), var users: Int = 0)
     private val pendingLoads = mutableMapOf<String, PendingLoad>()
 
-    private suspend fun cachedPlayerColors(url: String, colors: NaviampColors): NaviampPlayerColors =
-        mutex.withLock { palettes[url] }
-            ?.let(::naviampAlbumPalette)
-            ?.let { NaviampPlayerColors.from(it, colors) }
-            ?: NaviampPlayerColors.fallback(colors)
-
     suspend fun image(url: String, targetSidePx: Int, diagnosticLabel: String? = null): ImageBitmap? {
         val cacheKey = "$url#$targetSidePx"
         mutex.withLock { touchImage(cacheKey) }?.let { return it }
@@ -315,9 +320,15 @@ private object NaviampCoverArtCache {
 
     private fun touchImage(key: String): ImageBitmap? = images[key]
 
-    suspend fun playerColors(url: String, colors: NaviampColors): NaviampPlayerColors {
+    suspend fun playerColors(url: String, colors: NaviampColors): NaviampPlayerColors =
+        loadedPlayerColors(url, colors) ?: NaviampPlayerColors.fallback(colors)
+
+    /** Null when the cover could not be loaded; a loaded cover without a usable palette gets the fallback. */
+    suspend fun loadedPlayerColors(url: String, colors: NaviampColors): NaviampPlayerColors? {
         if (mutex.withLock { palettes[url] } == null) image(url, PaletteCoverArtSidePx)
-        return cachedPlayerColors(url, colors)
+        val samples = mutex.withLock { palettes[url] } ?: return null
+        return naviampAlbumPalette(samples)?.let { NaviampPlayerColors.from(it, colors) }
+            ?: NaviampPlayerColors.fallback(colors)
     }
 
     fun clear() {

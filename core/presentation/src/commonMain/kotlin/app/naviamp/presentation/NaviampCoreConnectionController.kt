@@ -95,6 +95,8 @@ class NaviampCoreConnectionController(
     private val onReconnected: (String) -> Unit = {},
     /** Offline Mode turned on in a connected session: show offline content, but keep what is playing. */
     private val onOfflineModeEntered: (String) -> Unit = {},
+    /** The user connected while Offline Mode was on, which turns the setting off. */
+    private val turnOffOfflineMode: () -> Unit = {},
     private val recoveryScope: CoroutineScope? = null,
     private val reconnectSchedule: NaviampCoreReconnectSchedule = NaviampCoreReconnectSchedule(),
     /** Recent connection attempts and what started them, for diagnostics. */
@@ -677,6 +679,7 @@ class NaviampCoreConnectionController(
         }
         attemptLog.planned(attempt, restoring = plan.restoreSavedSession, clearsPlayback = plan.clearExistingPlayback)
         val previousSourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
+        val leavesOfflineMode = offlineModeEnabled() && trigger.connectsOnRequest
         publishConnection()
         var connected = false
         runCatching {
@@ -698,6 +701,9 @@ class NaviampCoreConnectionController(
                     editingConnectionId = null
                     originalEditingForm = null
                 }
+                // Asking to connect is the newer choice; staying in Offline Mode would leave a connected
+                // session with its artwork and streaming still blocked.
+                if (leavesOfflineMode) turnOffOfflineMode()
                 connection.connected(
                     sourceId = session.sourceId,
                     serverVersion = session.serverVersion,
@@ -719,6 +725,8 @@ class NaviampCoreConnectionController(
                 if (userInitiated) onUserConnected(session.sourceId)
                 attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Connected)
                 connected = true
+                // Offline Mode turned on while this attempt ran, or left on by one that only refreshes settings.
+                if (offlineModeEnabled()) enterOfflineMode()
             }
             .onFailure { cause ->
                 if (cause is kotlinx.coroutines.CancellationException || preserveExistingSession) {

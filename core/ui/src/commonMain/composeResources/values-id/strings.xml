@@ -204,6 +204,7 @@
     <string name="smart_playlist_duplicate_name">%1$s salinan</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s salinan %2$d</string>
     <string name="smart_playlist_duplicate_password">Masukkan kata sandi Navidrome untuk menduplikat playlist pintar ini.</string>
+    <string name="smart_playlist_edit_password">Masukkan kata sandi Navidrome untuk mengedit playlist pintar ini.</string>
     <string name="smart_playlist_inspection_read_only">Playlist ini menggunakan aturan atau pengaturan yang tidak dapat diubah dengan aman oleh editor ini. Definisi aslinya hanya ditampilkan untuk diperiksa.</string>
     <string name="smart_playlist_inspection_missing">Server tidak menyediakan aturan playlist ini.</string>
     <string name="smart_playlist_inspection_permission">Anda tidak memiliki izin untuk melihat aturan playlist ini.</string>
@@ -861,6 +862,19 @@
     <string name="smart_playlist_section_json">JSON yang dibuat</string>
     <string name="smart_playlist_section_sort_limit">Urutan dan batas</string>
     <string name="smart_playlist_section_templates">Templat</string>
+    <string name="smart_playlist_new_name">Playlist pintar baru</string>
+    <string name="smart_playlist_template_recently_played">Baru diputar</string>
+    <string name="smart_playlist_template_recently_played_description">Lagu yang diputar dalam 30 hari terakhir.</string>
+    <string name="smart_playlist_template_never_played">Belum pernah diputar</string>
+    <string name="smart_playlist_template_never_played_description">Lagu yang belum pernah diputar, dalam urutan acak.</string>
+    <string name="smart_playlist_template_high_rated">Peringkat tinggi</string>
+    <string name="smart_playlist_template_high_rated_description">Lagu dengan empat bintang atau lebih.</string>
+    <string name="smart_playlist_template_favorite_albums">Album favorit</string>
+    <string name="smart_playlist_template_favorite_albums_description">Lagu dari album favorit.</string>
+    <string name="smart_playlist_template_recently_added_unplayed">Baru ditambahkan tetapi belum diputar</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">Tambahan baru di pustaka yang belum diputar.</string>
+    <string name="smart_playlist_template_long_unheard_favorites">Favorit yang lama tidak didengar</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">Lagu favorit yang tidak diputar dalam enam bulan terakhir.</string>
     <string name="smart_playlist_sort_numbered">Urutan %1$d</string>
     <string name="smart_playlist_template_use">Gunakan</string>
     <string name="smart_playlist_track_limit">Batas lagu</string>
@@ -935,6 +949,10 @@
     <string name="misc2_add_album_to_queue">Tambahkan album ke antrean</string>
     <string name="misc2_add_album_to_playlist">Tambahkan album ke daftar putar</string>
     <string name="misc2_total_duration">Total %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d j %2$d mnt</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="other">%1$d menit</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">Putar katalog artis</string>
     <string name="misc2_start_artist_radio">Mulai radio artis</string>
     <string name="misc2_hide_similar_artists">Sembunyikan artis serupa</string>

@@ -685,6 +685,35 @@ class NaviampCoreTest {
     }
 
     @Test
+    fun connectingWhileOfflineModeIsOnSavesItAsOffAndAllowsArtworkAgain() = runTest {
+        val saved = mutableListOf<Boolean>()
+        val defaults = fakeCoreServices(FakeCoreMediaProvider())
+        val port = object : NaviampCoreProviderSessionPort by defaults.connection {
+            override suspend fun connect(
+                request: NaviampCoreConnectionRequest,
+                plan: app.naviamp.app.NaviampConnectionAttemptPlan,
+            ) = NaviampCoreConnectedSession(sourceId = "source", displayName = "Home", serverVersion = "1",
+                inventory = NaviampCoreConnectionInventory(currentSourceId = "source"))
+        }
+        val core = createTrackedCore(this, defaults.copy(connection = port, settings = defaults.settings.copy(
+            cacheSettings = NaviampCoreCacheSettingsPort { settings ->
+                settings.normalized().also { saved += it.offlineModeEnabled }
+            })))
+        core.dispatch(NaviampCoreCommand.Settings.ChangeCache(
+            core.state.value.shell.cache.settings.copy(offlineModeEnabled = true)))
+        runCurrent()
+        assertTrue(app.naviamp.domain.network.OfflineSessionGate.offline)
+
+        core.execute(NaviampCoreCommand.Connection.ConnectSaved(app.naviamp.ui.NaviampSavedConnectionUi(
+            id = "source", displayName = "Home", serverUrl = "https://music.example", username = "demo")))
+        runCurrent()
+
+        assertEquals(listOf(true, false), saved)
+        assertFalse(core.state.value.shell.connectionSettings.connection.offline)
+        assertFalse(app.naviamp.domain.network.OfflineSessionGate.offline)
+    }
+
+    @Test
     fun radioFailureWhileOnlineKeepsTheServerFailureNotice() = runTest {
         val online = somethingNewFixture(batches = listOf(emptyList()), serverUnreachable = true)
 

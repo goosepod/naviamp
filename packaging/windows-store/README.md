@@ -1,4 +1,12 @@
-# Microsoft Store MSIX icons
+# Microsoft Store MSIX
+
+## Version
+
+From v2.14.0, the manifest Identity `Version` is the app version plus `.0`: v2.14.0 is `2.14.0.0` and
+the package is `Naviamp-2.14.0.0.msix`. Partner Center rejects a nonzero fourth part, so the version code
+is not included. Repackaging the same app version for the Store needs a new patch release.
+
+## Icons
 
 The Store MSIX wraps the Windows release app image. Before packing the wrapper, generate the
 Windows taskbar and Start icon variants from the same artwork as the Windows launcher. Windows
