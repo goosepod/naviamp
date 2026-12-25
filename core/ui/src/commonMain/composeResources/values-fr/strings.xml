@@ -2219,8 +2219,6 @@
     <string name="settings3_search_settings">Rechercher dans les réglages</string>
     <string name="settings3_search_results">Résultats de recherche</string>
     <string name="settings3_search_no_results">Aucun réglage correspondant</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">%1$d réglage correspondant</item>
         <item quantity="other">%1$d réglages correspondants</item>

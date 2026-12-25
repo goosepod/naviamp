@@ -2219,8 +2219,6 @@
     <string name="settings3_search_settings">Cerca nelle impostazioni</string>
     <string name="settings3_search_results">Risultati della ricerca</string>
     <string name="settings3_search_no_results">Nessuna impostazione corrispondente</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">%1$d impostazione corrispondente</item>
         <item quantity="other">%1$d impostazioni corrispondenti</item>

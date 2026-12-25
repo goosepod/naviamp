@@ -2216,8 +2216,6 @@
     <string name="settings3_search_settings">Einstellungen durchsuchen</string>
     <string name="settings3_search_results">Suchergebnisse</string>
     <string name="settings3_search_no_results">Keine passenden Einstellungen</string>
-    <string name="settings3_search_shortcut_control">Strg K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">%1$d passende Einstellung</item>
         <item quantity="other">%1$d passende Einstellungen</item>

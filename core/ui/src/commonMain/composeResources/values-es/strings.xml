@@ -2223,8 +2223,6 @@
     <string name="settings3_search_settings">Buscar en ajustes</string>
     <string name="settings3_search_results">Resultados de búsqueda</string>
     <string name="settings3_search_no_results">No hay ajustes que coincidan</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">%1$d ajuste encontrado</item>
         <item quantity="other">%1$d ajustes encontrados</item>

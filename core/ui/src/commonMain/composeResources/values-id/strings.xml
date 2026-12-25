@@ -2201,8 +2201,6 @@
     <string name="settings3_search_settings">Cari pengaturan</string>
     <string name="settings3_search_results">Hasil pencarian</string>
     <string name="settings3_search_no_results">Tidak ada pengaturan yang cocok</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="other">%1$d pengaturan cocok</item>
     </plurals>

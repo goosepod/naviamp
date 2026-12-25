@@ -498,11 +498,7 @@ fun NaviampSharedSettingsContent(
     }
 
     val searchIndex = rememberNaviampSettingsSearchIndex(context, savedConnections.firstOrNull { it.current }?.id)
-    val windowSearchFocus = LocalNaviampSettingsSearchFocus.current
-    val ownSearchFocus = remember { FocusRequester() }
-    val searchFocus = remember(windowSearchFocus) {
-        NaviampSettingsSearchFocusTargets(windowSearchFocus ?: ownSearchFocus)
-    }
+    val searchFocus = remember { NaviampSettingsSearchFocusTargets(FocusRequester()) }
 
     NaviampSettingsShell(
         colors = colors,
@@ -585,7 +581,7 @@ fun NaviampSharedSettingsContent(
             }
         },
         searchResults = { NaviampSettingsSearchResults(context, navigation, searchIndex, searchFocus) },
-        searchField = { NaviampSettingsSearchField(colors, navigation, desktopShortcutPlatform, searchFocus) },
+        searchField = { NaviampSettingsSearchField(colors, navigation, searchFocus) },
         modifier = modifier,
     )
 }

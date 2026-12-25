@@ -1,10 +1,8 @@
 package app.naviamp.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -218,18 +216,6 @@ class NaviampSettingsSearchUiTest {
         onNode(hasText("secret-key", substring = true)).assertDoesNotExist()
     }
 
-    @Test fun theShortcutLeavesTheDeviceNameFieldAlone() = runComposeUiTest {
-        setContent { Window() }
-        onNodeWithTag(NaviampSettingsCategory.ConnectedDevices.id).performScrollTo().performClick()
-        waitForIdle()
-        val name = onNode(hasPageTextInput())
-        name.performClick()
-        name.assertIsFocused()
-        name.performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.K); keyUp(Key.CtrlLeft) }
-        name.assertIsFocused()
-        field().assertIsNotFocused()
-    }
-
     @Test fun aResultOpensItsRowHighlightedAndScrolledIntoView() = runComposeUiTest {
         height = 320
         setContent { Settings() }
@@ -401,73 +387,17 @@ class NaviampSettingsSearchUiTest {
         assertEquals(0, writes)
     }
 
-    @Test fun controlKAndCommandKFocusTheFieldWhileSettingsIsShowing() = runComposeUiTest {
+    @Test fun controlKIsLeftToTheWindow() = runComposeUiTest {
         var unused = 0
         setContent { Window(onUnusedK = { unused++ }) }
-        listOf(Key.CtrlLeft, Key.MetaLeft).forEach { modifier ->
-            field().assertIsNotFocused()
-            shortcut(modifier)
-            field().assertIsFocused()
-            // Leaving Settings and coming back drops the focus again.
-            settingsShown = false
-            waitForIdle()
-            settingsShown = true
-            waitForIdle()
-            onNodeWithTag("application-window").performSemanticsAction(SemanticsActions.RequestFocus)
-        }
-        runOnIdle { assertEquals(0, unused) }
-
-        settingsShown = false
-        waitForIdle()
         onNodeWithTag("application-window").performSemanticsAction(SemanticsActions.RequestFocus)
-        shortcut(Key.CtrlLeft)
-        shortcut(Key.MetaLeft)
+        listOf(Key.CtrlLeft, Key.MetaLeft).forEach { modifier ->
+            onNodeWithTag("application-window").performKeyInput { keyDown(modifier); pressKey(Key.K); keyUp(modifier) }
+            waitForIdle()
+            field().assertIsNotFocused()
+        }
         runOnIdle { assertEquals(2, unused) }
         assertEquals(0, writes)
-    }
-
-    @Test fun openingAResultLeavesTheFieldAndTheShortcutReturnsToIt() = runComposeUiTest {
-        setContent { Window() }
-        field().performClick()
-        search("crossfade")
-        result(NaviampSettingIds.PlaybackCrossfadeLength).performClick()
-        waitForIdle()
-        field().assertIsNotFocused()
-        onNodeWithTag("application-window").performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.K); keyUp(Key.CtrlLeft) }
-        field().assertIsFocused()
-    }
-
-    @Test fun theShortcutLeavesAnotherTextFieldAlone() = runComposeUiTest {
-        setContent { Window(otherField = true) }
-        onNodeWithTag("other-field").performClick()
-        onNodeWithTag("other-field").assertIsFocused()
-        onNodeWithTag("other-field").performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.K); keyUp(Key.CtrlLeft) }
-        onNodeWithTag("other-field").assertIsFocused()
-        field().assertIsNotFocused()
-    }
-
-    @Test fun theShortcutHintShowsWhereItFitsAndNeverOverThePlaceholder() = runComposeUiTest {
-        width = 1160
-        setContent { Window() }
-        onNodeWithTag(NaviampSettingsSearchHintTag, useUnmergedTree = true).assertIsDisplayed()
-        val hint = onNodeWithTag(NaviampSettingsSearchHintTag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val placeholder = onNodeWithTag(NaviampSettingsSearchPlaceholderTag, useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
-        assertTrue(placeholder.right <= hint.left, "$placeholder runs into $hint")
-
-        // Larger text in the narrower sidebar leaves no room for both.
-        width = 850
-        fontScale = 1.3f
-        waitForIdle()
-        onNodeWithTag(NaviampSettingsSidebarTag).assertExists()
-        onNodeWithTag(NaviampSettingsSearchHintTag, useUnmergedTree = true).assertIsNotDisplayed()
-        onNodeWithTag(NaviampSettingsSearchPlaceholderTag, useUnmergedTree = true).assertIsDisplayed()
-    }
-
-    @Test fun aHostWithoutAKeyboardShortcutShowsNoHint() = runComposeUiTest {
-        width = 1160
-        setContent { Settings() }
-        onNodeWithTag(NaviampSettingsSearchHintTag, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun televisionHasNoSearchField() = runComposeUiTest {
@@ -523,11 +453,6 @@ class NaviampSettingsSearchUiTest {
         }
     }
 
-    private fun ComposeUiTest.shortcut(modifier: Key) {
-        onNodeWithTag("application-window").performKeyInput { keyDown(modifier); pressKey(Key.K); keyUp(modifier) }
-        waitForIdle()
-    }
-
     private fun ComposeUiTest.pressBack() {
         runOnIdle { assertNotNull(back.currentHandler).invoke() }
         waitForIdle()
@@ -549,7 +474,7 @@ class NaviampSettingsSearchUiTest {
 
     /** Settings below the desktop window's key handling, which reports any K it leaves unused. */
     @Composable
-    private fun Window(otherField: Boolean = false, onUnusedK: () -> Unit = {}) {
+    private fun Window(onUnusedK: () -> Unit = {}) {
         val controller = androidx.compose.runtime.remember {
             NaviampWindowController({ true }, NaviampWindowSnapshot())
         }
@@ -560,12 +485,7 @@ class NaviampSettingsSearchUiTest {
             },
         ) {
             NaviampWindowEnvironment(controller, DesktopShortcutPlatform.Linux) {
-                Column {
-                    if (otherField) {
-                        BasicTextField("", {}, Modifier.testTag("other-field").width(100.dp).naviampTextInputFocus())
-                    }
-                    Settings(DesktopShortcutPlatform.Linux)
-                }
+                Settings(DesktopShortcutPlatform.Linux)
             }
         }
     }

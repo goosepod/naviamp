@@ -2246,8 +2246,6 @@
     <string name="settings3_search_settings">Search settings</string>
     <string name="settings3_search_results">Search results</string>
     <string name="settings3_search_no_results">No matching settings</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">%1$d matching setting</item>
         <item quantity="other">%1$d matching settings</item>

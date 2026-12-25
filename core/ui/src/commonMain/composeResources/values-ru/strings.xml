@@ -2249,8 +2249,6 @@
     <string name="settings3_search_settings">Поиск в настройках</string>
     <string name="settings3_search_results">Результаты поиска</string>
     <string name="settings3_search_no_results">Подходящих настроек нет</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">Найдена %1$d настройка</item>
         <item quantity="few">Найдено %1$d настройки</item>

@@ -2217,8 +2217,6 @@
     <string name="settings3_search_settings">सेटिंग्स खोजें</string>
     <string name="settings3_search_results">खोज के नतीजे</string>
     <string name="settings3_search_no_results">कोई मिलती-जुलती सेटिंग नहीं</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">%1$d मिलती-जुलती सेटिंग</item>
         <item quantity="other">%1$d मिलती-जुलती सेटिंग्स</item>

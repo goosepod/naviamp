@@ -142,7 +142,7 @@ app's existing icon set, and there is no mini player.
 | [390 Playback](878-settings-redesign/settings-390-playback.png) | [phone](../design/settings/phone.png) | Extra rows the render omits: Sleep timer fade-out, Preamp, Inspector. Equalizer is a row that opens the editor and shows On or Off, not a switch with a summary. "Albums" is titled "Album playback" and opens the existing dialog, not a menu. The Audio quality link is below the frame. |
 | [390 search](878-settings-redesign/settings-390-search.png) | [phone](../design/settings/phone.png) | Same four results and layout. Crossfade length ranks above Transition. A clear button is shown. |
 | [600 Audio quality](878-settings-redesign/settings-600-audio-quality.png) | [compact](../design/settings/compact.png) | Wi-Fi and Mobile data open the codec and bitrate editor instead of an inline menu, with no summaries. Extra rows: Upgrade cached audio on Wi-Fi, Stereo downmix. The device row keeps its current labels, "Audio Device" and "Default". The Advanced audio summary is inside its row. |
-| [850 Playback](878-settings-redesign/settings-850-playback.png) | [tablet](../design/settings/tablet.png) | Same compact sidebar. No Ctrl K hint, because the capture has no window key handling. The slider takes the full row width. Extra rows as at 390, and Queue & controls starts at the bottom. |
+| [850 Playback](878-settings-redesign/settings-850-playback.png) | [tablet](../design/settings/tablet.png) | Same compact sidebar. No Ctrl K hint; the search shortcut was removed. The slider takes the full row width. Extra rows as at 390, and Queue & controls starts at the bottom. |
 | [1160 Playback](878-settings-redesign/settings-1160-playback.png) | [desktop](../design/settings/desktop.png) | Same wide sidebar, capped page width and slider beside its label. No Ctrl K hint, as above. Extra rows as at 850. |
 | [TV root](878-settings-redesign/tv-root.png) | [tv-menu](../design/settings/tv-menu.png) | Same order, filled focus and OK / Back legend. No "Naviamp" caption. Rows are separate rounded blocks, not one card, and several show a subtitle or current value. No Now Playing content behind the sheet, because only the sheet was rendered. |
 | [TV Playback](878-settings-redesign/tv-playback.png) | [tv-playback](../design/settings/tv-playback.png) | Shown as the page opens. No "Settings" caption. The Radio controls, kept at the top by design, fill most of the frame and have focus, so the rows of the render, from "ReplayGain" (the TV label for loudness leveling) down, start near the bottom. |
@@ -151,9 +151,6 @@ The TV root capture is unchanged from the first recording; nothing since alters 
 earlier TV Playback capture showed half a line, "Test similarity", under the title. It had been
 taken after focus moved down the page: the line was the end of the Radio controls at the top edge
 of the scrolled list. Focusing Test similarity scrolls it fully into view.
-
-The search shortcut hint, hidden in these captures, is covered by
-`theShortcutHintShowsWhereItFitsAndNeverOverThePlaceholder`.
 
 ## Acceptance
 
@@ -180,7 +177,6 @@ any host platform. "Partial" means that only what "How checked" names was checke
 | 3. Repeat with an advanced setting and a canceled conflict | JVM only | `advancedAudioNamesWhatItHidesAndStaysOpenAcrossAResize`, `strictWithACrossfadeAsksFirstAndCancelWritesNothing`; no Android or iOS run | Partial |
 | 3. TalkBack and VoiceOver roles, values, reading order and focus | None | Not tested | Not tested |
 | 4. Windows, macOS and Linux keyboard-only and pointer navigation | None | Not tested | Not tested |
-| 4. Shortcut handling | JVM only | `controlKAndCommandKFocusTheFieldWhileSettingsIsShowing`, `theShortcutLeavesAnotherTextFieldAlone`; no real keyboard | Partial |
 | 4. Focus after closing a popup | None | Not tested on desktop layouts | Not tested |
 | 4. Continuous resize while editing | JVM only | `resizingKeepsADraftAndItsFocus`, `crossingTheSidebarWidthWhileTypingKeepsTheQueryFocusAndResults`; no real window | Partial |
 | 4. No clipped values or duplicate actions | JVM only | The large-text tests and `theOpenFormHasOneBackAndItCancels`; no real window | Partial |
@@ -208,7 +204,7 @@ For the pull request description.
 - Settings is regrouped into ten categories in three groups. Downloads and audio cache share a
   page, settings sync moves to App & language, and Radio DJs move to Library & radio.
 - Wide windows show a sidebar beside the page.
-- Settings can be searched, with Ctrl+K or Cmd+K on desktop.
+- Settings can be searched.
 - Saved connections are shown directly on Servers & libraries.
 - Gapless and crossfade are one Transition choice, with a crossfade length slider shown for
   Crossfade.
@@ -248,7 +244,6 @@ For the pull request description.
 - Search: Transition and Album playback are found by "Gapless" and "Crossfade" even where the
   device does not offer that mode; "server" and "dark" rank less relevant rows fairly high; Russian
   ё/е and Arabic hamza forms are not folded.
-- The search shortcut does not consult the popup registry.
 - Three text fields outside Settings (new playlist, discovery browser, TV content) still do not
   report focus, so Space can toggle playback while typing there. This predates the redesign.
 - The fanart.tv credit is clickable only on its text, under 48 dp. This predates the redesign.
@@ -284,7 +279,7 @@ None of the following was tested.
 - Upgrading an existing profile.
 - Layout with long translations.
 - A real desktop window on macOS: live resize, pointer and keyboard-only navigation, focus after
-  closing a popup, light colors, the search shortcut. A source run uses the owner's data folder, so
+  closing a popup, light colors. A source run uses the owner's data folder, so
   the app was not launched.
 - Windows and Linux.
 - Android emulator or phone and iOS or tvOS simulator. The local Android phone emulator image

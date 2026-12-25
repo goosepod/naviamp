@@ -76,8 +76,6 @@ internal fun NaviampCompactSearchField(
     showClear: Boolean = value.isNotBlank(),
     modifier: Modifier = Modifier,
     height: Dp = 40.dp,
-    /** A key hint at the end of the empty field, left out where it would run into the placeholder. */
-    shortcutHint: String? = null,
 ) {
     // A field tall enough to be a touch target gives its clear action one too.
     val clearTarget = if (height >= NaviampMinimumTouchTarget) NaviampMinimumTouchTarget else 18.dp
@@ -107,11 +105,7 @@ internal fun NaviampCompactSearchField(
                 )
                 Box(modifier = Modifier.weight(1f).padding(horizontal = 9.dp)) {
                     if (value.isEmpty()) {
-                        if (shortcutHint == null) {
-                            Text(placeholder, color = colors.secondaryText, style = MaterialTheme.typography.bodyMedium)
-                        } else {
-                            SearchPlaceholderWithHint(placeholder, shortcutHint, colors)
-                        }
+                        Text(placeholder, color = colors.secondaryText, style = MaterialTheme.typography.bodyMedium)
                     }
                     innerTextField()
                 }
@@ -135,47 +129,6 @@ internal fun NaviampCompactSearchField(
             }
         },
     )
-}
-
-internal const val NaviampSettingsSearchPlaceholderTag = "settings.search.placeholder"
-internal const val NaviampSettingsSearchHintTag = "settings.search.hint"
-
-/** Places the hint only when the whole placeholder fits beside it. */
-@Composable
-private fun SearchPlaceholderWithHint(placeholder: String, hint: String, colors: NaviampColors) {
-    Layout(
-        content = {
-            Text(
-                placeholder,
-                color = colors.secondaryText,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                modifier = Modifier.testTag(NaviampSettingsSearchPlaceholderTag),
-            )
-            Text(
-                hint,
-                color = colors.secondaryText,
-                fontSize = 11.sp,
-                maxLines = 1,
-                modifier = Modifier
-                    .testTag(NaviampSettingsSearchHintTag)
-                    .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { (text, key), constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val keyPlaceable = key.measure(loose)
-        val width = constraints.maxWidth
-        val fits = text.maxIntrinsicWidth(constraints.maxHeight) + 6.dp.roundToPx() + keyPlaceable.width <= width
-        val textPlaceable = text.measure(loose)
-        val height = maxOf(textPlaceable.height, if (fits) keyPlaceable.height else 0)
-        layout(width, height) {
-            textPlaceable.placeRelative(0, (height - textPlaceable.height) / 2)
-            if (fits) keyPlaceable.placeRelative(width - keyPlaceable.width, (height - keyPlaceable.height) / 2)
-        }
-    }
 }
 
 @Composable

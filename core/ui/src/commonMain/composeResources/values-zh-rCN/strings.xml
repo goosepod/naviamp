@@ -2201,8 +2201,6 @@
     <string name="settings3_search_settings">搜索设置</string>
     <string name="settings3_search_results">搜索结果</string>
     <string name="settings3_search_no_results">没有匹配的设置</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="other">%1$d 项匹配的设置</item>
     </plurals>

@@ -18,8 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,13 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.naviamp.domain.settings.DesktopShortcutPlatform
 import app.naviamp.ui.generated.resources.Res
 import app.naviamp.ui.generated.resources.settings3_search_no_results
 import app.naviamp.ui.generated.resources.settings3_search_result_count
 import app.naviamp.ui.generated.resources.settings3_search_settings
-import app.naviamp.ui.generated.resources.settings3_search_shortcut_command
-import app.naviamp.ui.generated.resources.settings3_search_shortcut_control
 import app.naviamp.ui.generated.resources.settings_language_title
 import app.naviamp.ui.generated.resources.settings_title
 import kotlinx.coroutines.Dispatchers
@@ -76,15 +71,6 @@ internal const val NaviampSettingsSearchFieldTag = "settings.search.field"
 internal const val NaviampSettingsSearchCountTag = "settings.search.count"
 
 internal fun naviampSettingsSearchResultTag(id: NaviampSettingId): String = "settings.search.result:${id.value}"
-
-/**
- * The search field's focus, for the key handling of a window. The window provides it, the Settings shell
- * attaches it to the field, and [LocalNaviampSettingsSearchAttached] says whether there is a field to focus.
- */
-internal val LocalNaviampSettingsSearchFocus: ProvidableCompositionLocal<FocusRequester?> = compositionLocalOf { null }
-
-internal val LocalNaviampSettingsSearchAttached: ProvidableCompositionLocal<MutableState<Boolean>?> =
-    compositionLocalOf { null }
 
 /** Words the index; a new [language] discards what was built in the earlier one. */
 internal class NaviampSettingsSearchResolver(
@@ -132,26 +118,10 @@ internal class NaviampSettingsSearchFocusTargets(val field: FocusRequester) {
 internal fun NaviampSettingsSearchField(
     colors: NaviampColors,
     navigation: NaviampSettingsNavigationState,
-    shortcutPlatform: DesktopShortcutPlatform?,
     focus: NaviampSettingsSearchFocusTargets,
 ) {
     val label = stringResource(Res.string.settings3_search_settings)
     val back = LocalNaviampSettingsBack.current
-    val attached = LocalNaviampSettingsSearchAttached.current
-    DisposableEffect(attached) {
-        attached?.value = true
-        onDispose { attached?.value = false }
-    }
-    // Only a window has the key handling the hint speaks of.
-    val hint = shortcutPlatform.takeIf { attached != null }?.let {
-        stringResource(
-            if (it == DesktopShortcutPlatform.MacOS) {
-                Res.string.settings3_search_shortcut_command
-            } else {
-                Res.string.settings3_search_shortcut_control
-            },
-        )
-    }
     // A resize that adds or removes the sidebar moves the field, which drops its focus. Whether it had it is
     // read while composing, before the move.
     val presentation = LocalNaviampSettingsPresentation.current
@@ -171,7 +141,6 @@ internal fun NaviampSettingsSearchField(
         onClear = { navigation.updateQuery("") },
         showClear = navigation.query.isNotEmpty(),
         height = NaviampMinimumTouchTarget,
-        shortcutHint = hint,
         modifier = Modifier
             .testTag(NaviampSettingsSearchFieldTag)
             .focusRequester(focus.field)

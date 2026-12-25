@@ -2217,8 +2217,6 @@
     <string name="settings3_search_settings">Instellingen doorzoeken</string>
     <string name="settings3_search_results">Zoekresultaten</string>
     <string name="settings3_search_no_results">Geen overeenkomende instellingen</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="one">%1$d overeenkomende instelling</item>
         <item quantity="other">%1$d overeenkomende instellingen</item>

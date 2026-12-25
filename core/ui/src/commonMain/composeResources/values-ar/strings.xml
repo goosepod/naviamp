@@ -2281,8 +2281,6 @@
     <string name="settings3_search_settings">البحث في الإعدادات</string>
     <string name="settings3_search_results">نتائج البحث</string>
     <string name="settings3_search_no_results">لا توجد إعدادات مطابقة</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="zero">%1$d إعداد مطابق</item>
         <item quantity="one">إعداد مطابق واحد (%1$d)</item>

@@ -2201,8 +2201,6 @@
     <string name="settings3_search_settings">설정 검색</string>
     <string name="settings3_search_results">검색 결과</string>
     <string name="settings3_search_no_results">일치하는 설정이 없습니다</string>
-    <string name="settings3_search_shortcut_control">Ctrl K</string>
-    <string name="settings3_search_shortcut_command">⌘ K</string>
     <plurals name="settings3_search_result_count">
         <item quantity="other">일치하는 설정 %1$d개</item>
     </plurals>

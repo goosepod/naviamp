@@ -136,7 +136,7 @@ Thresholds are starting points measured inside the Settings area.
 | --- | --- | --- |
 | under 480 dp | Single pane | Category list, then page in the same pane. Controls stack below labels when tight. |
 | 480–759 dp | Single pane | Labels get more room, values align to the trailing edge. |
-| 760–969 dp | Compact sidebar | Sidebar without subtitles, group labels kept. Shortcut hint hidden before it clips the search placeholder. |
+| 760–969 dp | Compact sidebar | Sidebar without subtitles, group labels kept. |
 | 970 dp and up | Wide sidebar | Search and categories in the sidebar. Detail pane scrolls on its own with a capped readable width. |
 
 Fall back to a single pane whenever the detail pane would be narrower than its minimum at the
@@ -198,8 +198,7 @@ keeps its current cancel behavior. TV shows the required choice as a choice page
   collapsed section, scrolls to the row and highlights it briefly. Back returns to the results
   with query, position and focus restored. Search never writes a setting.
 - A setting whose parent is off appears with the explanation and leads to the enabling control.
-- Empty state, clear button, and Ctrl+K / Cmd+K while the Settings route is showing, handled in
-  the shared window key handling. It focuses the search field and does nothing on TV.
+- Empty state and clear button. There is no keyboard shortcut for the search field.
 - Aliases are string resources so they translate. Starting set: crossfade, transition, gapless,
   normalize, ReplayGain, volume leveling, buffer, prefetch, DAC, output, bitrate, offline.
 - Queries are never logged or sent anywhere.
