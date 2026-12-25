@@ -33,10 +33,12 @@ fun main() {
     // before anything below touches AWT (the quit handler does), or stock OpenJDK keeps a light
     // macOS title bar in Dark mode.
     configureDesktopHostAppearance()
+    // Native boundary: the Windows installer owns the old folder, so this runs before the log opens a file.
+    app.naviamp.desktop.settings.migrateDefaultDesktopLocalData()
     // Native boundary: main() is the JVM process entry; install the log and fatal hook before anything else.
     app.naviamp.domain.diagnostics.NaviampLog.install(
         store = app.naviamp.app.diagnostics.JvmNaviampLogFileStore(
-            app.naviamp.desktop.settings.defaultDesktopDeviceIdentityPath().parent.resolve("logs").toFile(),
+            app.naviamp.desktop.settings.defaultDesktopLogDirectory().toFile(),
         ),
         scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
         platform = app.naviamp.domain.diagnostics.NaviampReportContext(

@@ -112,7 +112,9 @@ internal fun desktopSettingsDirectory(
  * Machine-local file for Core's device identity values, such as the provider device identifier.
  *
  * Windows roaming profiles copy `%APPDATA%` (where settings live) to every PC the user signs in to,
- * so the identifier goes to the non-roaming `%LOCALAPPDATA%`. Linux uses the XDG state directory,
+ * so the identifier goes to the non-roaming `%LOCALAPPDATA%`. It must stay out of
+ * `%LOCALAPPDATA%\Naviamp`: the per-user MSI and EXE install there, and removing or upgrading them
+ * deletes that whole folder. Linux uses the XDG state directory,
  * which the specification defines as machine-specific and not portable.
  */
 fun defaultDesktopDeviceIdentityPath(): Path {
@@ -139,10 +141,13 @@ internal fun desktopDeviceIdentityDirectory(
         home.resolve("Library/Application Support").resolve(desktopDirectoryName(development))
     os.contains("win") ->
         Path.of(windowsLocalAppData?.takeIf { it.isNotBlank() } ?: home.resolve("AppData/Local").toString())
-            .resolve(desktopDirectoryName(development))
+            .resolve(if (development) desktopDirectoryName(development) else WindowsLocalDataDirectoryName)
     else -> Path.of(xdgStateHome?.takeIf { it.isNotBlank() } ?: home.resolve(".local/state").toString())
         .resolve(linuxDirectoryName(development))
 }
+
+/** Also written by the Windows installer upgrade step in `apps/desktop/build.gradle.kts`. */
+internal const val WindowsLocalDataDirectoryName = "Naviamp Data"
 
 private fun desktopDirectoryName(development: Boolean): String =
     if (development) "Naviamp Development" else "Naviamp"

@@ -98,7 +98,7 @@ class DesktopCoreSettingsValueStoreTest {
         val roaming = "C:/Users/tester/AppData/Roaming"
         val local = "C:/Users/tester/AppData/Local"
         assertEquals(
-            Path.of(local).resolve("Naviamp"),
+            Path.of(local).resolve("Naviamp Data"),
             desktopDeviceIdentityDirectory(windowsHome, "windows 11", local, null, development = false),
         )
         assertEquals(
@@ -126,7 +126,7 @@ class DesktopCoreSettingsValueStoreTest {
         val firstPc = Files.createTempDirectory("naviamp-first-pc")
         val secondPc = Files.createTempDirectory("naviamp-second-pc")
         fun launch(pc: Path) = naviampProviderDeviceId(
-            DesktopCoreSettingsValueStore(pc.resolve("Local/Naviamp/device-identity.json")),
+            DesktopCoreSettingsValueStore(pc.resolve("Local/Naviamp Data/device-identity.json")),
             "naviamp-desktop",
         )
         val firstId = launch(firstPc)

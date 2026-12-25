@@ -90,6 +90,9 @@ val macLocalNetworkPackagingInputs = files(
 // Per-user packages use a distinct upgrade family so Windows never tries to remove a legacy
 // machine-wide installation (and request elevation) while installing the current-user package.
 val windowsInstallerUpgradeUuid = "75051da2-0b4b-4f67-81d9-56d2e36a6437"
+// Must match WindowsLocalDataDirectoryName in DesktopCoreSettingsValueStore.kt. The installer deletes its
+// own %LOCALAPPDATA%\Naviamp folder on uninstall and upgrade, so local data lives in this one instead.
+val windowsLocalDataDirectoryName = "Naviamp Data"
 val windowsInstallerResourcesDir = layout.buildDirectory.dir("windows-installer-resources")
 val windowsInstallerIcon = rootProject.file("platforms/desktop/src/desktopMain/resources/icons/naviamp.ico")
 
@@ -416,6 +419,17 @@ tasks.register("verifyReleaseVersionMetadata") {
         check(launchEnabledWindowsTemplate.contains("WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT"))
         check(launchEnabledWindowsTemplate.contains("Value=\"LaunchNaviamp\""))
         check(launchEnabledWindowsTemplate.contains("[INSTALLDIR]Naviamp.exe"))
+        val rescueWindowsTemplate = windowsMainWxsWithLocalDataRescue(
+            "<InstallExecuteSequence>\n$windowsRemoveExistingProductsElement",
+        )
+        check(rescueWindowsTemplate.contains("Before=\"RemoveExistingProducts\">NOT Installed<"))
+        check(rescueWindowsTemplate.contains("[LocalAppDataFolder]$windowsLocalDataDirectoryName&quot; device-identity.json"))
+        check(rescueWindowsTemplate.endsWith(windowsRemoveExistingProductsElement))
+        check(
+            rootProject.file(
+                "platforms/desktop/src/desktopMain/kotlin/app/naviamp/desktop/settings/DesktopCoreSettingsValueStore.kt",
+            ).readText().contains("WindowsLocalDataDirectoryName = \"$windowsLocalDataDirectoryName\""),
+        ) { "The Windows installer and the application must use the same local data folder." }
         check("Naviamp-$naviampVersionName-${desktopNativePlatform.get()}.msi".contains(naviampVersionName))
         if (desktopNativePlatform.get().startsWith("linux-")) {
             val packageDependencies = tasks.withType<AbstractJPackageTask>()
@@ -583,7 +597,7 @@ fun registerWindowsInstaller(format: String) = tasks.register("packageReleaseWin
             "The active JDK does not contain the expected Windows jpackage main.wxs template."
         }
         resourcesDirectory.resolve("main.wxs").writeText(
-            windowsMainWxsWithOptionalLaunch(defaultMainWxs.readText()),
+            windowsMainWxsWithLocalDataRescue(windowsMainWxsWithOptionalLaunch(defaultMainWxs.readText())),
         )
 
         val destination = outputDirectory.get().asFile
@@ -876,6 +890,42 @@ fun windowsMainWxsWithOptionalLaunch(defaultMainWxs: String): String {
         </UI>
         """.trimIndent(),
     )
+}
+
+val windowsRemoveExistingProductsElement = "<RemoveExistingProducts Before=\"CostInitialize\"/>"
+
+/**
+ * Copies local data out of the installation folder before the previous version is removed. Releases
+ * through v2.14.0 kept it there, and their own uninstall step deletes the whole folder before the new
+ * application can run. Existing files are never replaced, and a failure never blocks installation.
+ */
+fun windowsMainWxsWithLocalDataRescue(mainWxs: String): String {
+    check(mainWxs.contains(windowsRemoveExistingProductsElement)) {
+        "The active JDK's Windows installer template no longer removes previous versions where expected."
+    }
+    fun copyCommand(folder: String, files: String) =
+        "&quot;[System64Folder]robocopy.exe&quot; &quot;[LocalAppDataFolder]Naviamp$folder&quot; " +
+            "&quot;[LocalAppDataFolder]$windowsLocalDataDirectoryName$folder&quot; $files /XC /XN /XO /R:1 /W:1"
+    // RemoveExistingProducts runs before CostInitialize, so these are immediate actions using the
+    // folder properties Windows Installer sets at startup, not the still-unresolved INSTALLDIR.
+    val steps = listOf(
+        "Identity" to copyCommand("", "device-identity.json"),
+        "Logs" to copyCommand("\\logs", "*"),
+    )
+    val actions = steps.joinToString("\n") { (name, command) ->
+        """
+        <CustomAction Id="SetRescue$name" Property="WixQuietExecCmdLine" Value="$command" />
+        <CustomAction Id="Rescue$name" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
+        """.trimIndent()
+    }
+    val order = steps.flatMap { (name, _) -> listOf("SetRescue$name", "Rescue$name") }
+    val sequence = order.mapIndexed { index, action ->
+        val before = order.getOrElse(index + 1) { "RemoveExistingProducts" }
+        "<Custom Action=\"$action\" Before=\"$before\">NOT Installed</Custom>"
+    }.joinToString("\n")
+    return mainWxs
+        .replace("<InstallExecuteSequence>", "$actions\n<InstallExecuteSequence>")
+        .replace(windowsRemoveExistingProductsElement, "$sequence\n$windowsRemoveExistingProductsElement")
 }
 
 fun desktopNativePlatformId(): String {
