@@ -1,14 +1,35 @@
 package app.naviamp.presentation
 
 import app.naviamp.domain.Track
+import app.naviamp.domain.popular.artistNameKey
 import app.naviamp.domain.provider.*
 import app.naviamp.ui.SharedProviderDiscoveryUi
 import app.naviamp.ui.SharedProviderDiscoveryArtistUi
+import app.naviamp.ui.SharedDiscoveryOriginUi
 import app.naviamp.ui.SharedDiscoveryReleaseUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** A similar artist without a library match, selected on the page of [originArtistId]. */
+data class NaviampSimilarArtistInAurral(val originArtistId: String, val name: String, val musicBrainzId: String? = null)
+
+/** How long a selected artist may take to look up before its external page opens instead. */
+private const val SimilarArtistLookupTimeoutMillis = 10_000L
+
+private sealed interface SimilarArtistLookup {
+    data class Found(val artist: ProviderDiscoveryArtist, val result: ProviderDiscoveryArtistResult? = null) : SimilarArtistLookup
+    data object Ambiguous : SimilarArtistLookup
+    data object Failed : SimilarArtistLookup
+}
 
 /** Shared artist browsing, actions and preview lifecycle for every discovery entry point. */
 class NaviampCoreDiscoveryController(
@@ -40,6 +61,7 @@ class NaviampCoreDiscoveryController(
     private val requestLedger = mutableMapOf<String, Map<ProviderDiscoveryAction, ProviderDiscoveryOperation>>()
     private val contextualSearches = mutableListOf<Pair<NaviampCoreCommand.Home.FindInAurral, DiscoveryBrowseAction>>()
     private var sourceGeneration = 0L
+    private var similarArtistLookup: Job? = null
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult {
         val home = command as? NaviampCoreCommand.Home ?: return NaviampCoreImmediateCommandResult.Unhandled
@@ -56,18 +78,9 @@ class NaviampCoreDiscoveryController(
                     it.aurralRadioMetadata == home.radioMetadata && it.aurralSourceId == home.sourceId }
                     ?.aurralRadioMetadata?.substringBefore(" - ")
                 if (query.isNullOrBlank()) return NaviampCoreImmediateCommandResult.Handled()
-                browser.reset()
-                stateStore.updateShell { current ->
-                    val discovery = current.home.providerDiscovery?.takeIf { it.providerId == provider.effectiveDiscoveryProviderId.value }
-                        ?: SharedProviderDiscoveryUi(provider.effectiveDiscoveryProviderId.value)
-                    current.copy(home = current.home.copy(providerDiscovery = discovery.copy(
-                        sourceId = sourceId(), sourceGeneration = sourceGeneration, requestsOpen = false,
-                        originRoute = shell.shellChrome.selectedRoute, contextQuery = home.radioMetadata,
-                        isCompanion = provider.effectiveDiscoveryProviderId != provider.id)))
-                }
-                browser.dispatch(DiscoveryBrowseAction.Open(DiscoveryBrowsePage.Search))
-                val action = DiscoveryBrowseAction.ChartSearch(query, ProviderCatalogScope.Artist)
-                val result = browser.dispatch(action)
+                enterFromContext(provider, home.artistId, home.radioMetadata)
+                val action = DiscoveryBrowseAction.Open(DiscoveryBrowsePage.Search)
+                val result = dispatchContextSearch(action, query)
                 if (result == NaviampCoreImmediateCommandResult.Deferred) contextualSearches += home to action
                 result
             }
@@ -75,7 +88,10 @@ class NaviampCoreDiscoveryController(
                 val action = scopedBrowseAction(home.action)
                 if (action == null) NaviampCoreImmediateCommandResult.Handled() else {
                     updateDiscovery { it.copy(sourceId = sourceId(), sourceGeneration = sourceGeneration) }
-                    browser.dispatch(action)
+                    val result = browser.dispatch(action)
+                    if (action == DiscoveryBrowseAction.Close) stateStore.state.value.shell.home.providerDiscovery
+                        ?.takeIf { it.browser == null && !it.artistPage }?.origin?.let { restoreRoute(it.route) }
+                    result
                 }
             }
             NaviampCoreCommand.Home.ShowDiscoveryRequests -> {
@@ -302,6 +318,125 @@ class NaviampCoreDiscoveryController(
             else -> return null
         }
         return NaviampCoreCommandResult.Completed
+    }
+
+    /** Starts a new discovery visit from the visible library artist or radio station. */
+    private fun enterFromContext(provider: MediaProvider, artistId: String?, contextQuery: String? = null) {
+        browser.reset()
+        stateStore.updateShell { shell ->
+            val discovery = shell.home.providerDiscovery?.takeIf { it.providerId == provider.effectiveDiscoveryProviderId.value }
+                ?: SharedProviderDiscoveryUi(provider.effectiveDiscoveryProviderId.value)
+            val route = shell.shellChrome.selectedRoute
+            shell.copy(home = shell.home.copy(providerDiscovery = discovery.copy(
+                sourceId = sourceId(), sourceGeneration = sourceGeneration, requestsOpen = false,
+                originRoute = route, contextQuery = contextQuery,
+                origin = shell.artistDetail.detail?.artist?.takeIf { it.id == artistId }?.let { SharedDiscoveryOriginUi(route, it) },
+                aboveDetail = true,
+                artistPage = false, artistDetail = null, artistBackStack = emptyList(), releasePage = null,
+                isCompanion = provider.effectiveDiscoveryProviderId != provider.id)))
+        }
+    }
+
+    /** The search is the visit's first page, so one Back leaves it. [action] runs through the browser. */
+    private fun dispatchContextSearch(action: DiscoveryBrowseAction.Open, query: String): NaviampCoreImmediateCommandResult {
+        val result = browser.dispatch(action)
+        updateDiscovery { it.copy(browser = it.browser?.copy(query = query, scope = ProviderCatalogScope.Artist)) }
+        return result
+    }
+
+    /**
+     * Opens a similar artist outside the library in Aurral: its artist page when exactly one catalog
+     * artist has its name, otherwise the catalog search. Returns false when the external page should
+     * open instead. Leaving the originating page, or selecting another row, abandons the lookup.
+     */
+    internal suspend fun openSimilarArtist(similar: NaviampSimilarArtistInAurral): Boolean {
+        bindSource()
+        val provider = providerSource.current() ?: return false
+        val native = provider.discovery ?: return false
+        val shell = stateStore.state.value.shell
+        val source = sourceId() ?: return false
+        if (shell.artistDetail.detail?.takeIf { it.artist.id == similar.originArtistId }?.aurralSourceId != source) return false
+        similarArtistLookup?.cancel()
+        val generation = sourceGeneration
+        val page = shell.visiblePage()
+        val status = app.naviamp.ui.NaviampMediaDetailStatus.Loading(similar.name)
+        updateSimilarArtistsStatus(similar.originArtistId) { status }
+        val lookup = try {
+            whileOnPage(page) { withTimeoutOrNull(SimilarArtistLookupTimeoutMillis) { native.lookUp(similar) } ?: SimilarArtistLookup.Failed }
+        } finally {
+            updateSimilarArtistsStatus(similar.originArtistId) { current -> current.takeIf { it !== status } }
+        }
+        if (lookup == null || stateStore.state.value.shell.visiblePage() != page || generation != sourceGeneration ||
+            source != sourceId() || !providerSource.isCurrentDiscovery(provider)) return true
+        when (lookup) {
+            SimilarArtistLookup.Failed -> return false
+            SimilarArtistLookup.Ambiguous -> {
+                enterFromContext(provider, similar.originArtistId)
+                val action = DiscoveryBrowseAction.Open(DiscoveryBrowsePage.Search)
+                if (dispatchContextSearch(action, similar.name) == NaviampCoreImmediateCommandResult.Deferred) browser.execute(action)
+            }
+            is SimilarArtistLookup.Found -> {
+                enterFromContext(provider, similar.originArtistId)
+                if (prepareDiscoveryArtist(lookup.artist.id, lookup.artist)) loadDiscoveryArtist(lookup.artist.id, lookup.result)
+            }
+        }
+        return true
+    }
+
+    private suspend fun ProviderDiscovery.lookUp(similar: NaviampSimilarArtistInAurral): SimilarArtistLookup = try {
+        val known = similar.musicBrainzId?.let { ProviderDiscoveryArtist(it, similar.name, detailsAvailable = true) }
+            ?.takeIf { it.artistMbid != null }
+        if (known != null) {
+            val result = artistDetails(known)
+            if (result.status == ProviderDiscoveryStatus.Ready) SimilarArtistLookup.Found(known, result) else SimilarArtistLookup.Failed
+        } else {
+            val catalog = searchCatalog(similar.name, ProviderCatalogScope.Artist)
+            val key = artistNameKey(similar.name)
+            val match = catalog.artists.filter { artistNameKey(it.name) == key }.distinctBy { it.id }.singleOrNull()
+            when {
+                catalog.status != ProviderDiscoveryStatus.Ready -> SimilarArtistLookup.Failed
+                match?.artistMbid != null -> SimilarArtistLookup.Found(match)
+                else -> SimilarArtistLookup.Ambiguous
+            }
+        }
+    } catch (error: Throwable) {
+        if (error is CancellationException) throw error
+        SimilarArtistLookup.Failed
+    }
+
+    /** Runs [read] only while [page] stays visible; null when the user left it or selected again. */
+    private suspend fun <T : Any> whileOnPage(page: List<Any?>, read: suspend () -> T): T? = coroutineScope {
+        val reading = async { read() }
+        similarArtistLookup = reading
+        val leaving = launch(start = CoroutineStart.UNDISPATCHED) {
+            stateStore.state.first { it.shell.visiblePage() != page }
+            reading.cancel()
+        }
+        try {
+            reading.await().takeIf { stateStore.state.value.shell.visiblePage() == page && similarArtistLookup === reading }
+        } catch (error: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } finally {
+            leaving.cancel()
+        }
+    }
+
+    /** What the user sees, without the content that keeps loading into the same page. */
+    private fun app.naviamp.ui.NaviampAppShellUiState.visiblePage(): List<Any?> = listOf(
+        shellChrome.selectedRoute, shellChrome.nowPlayingOpen && !shellChrome.playerDocked,
+        artistDetail.selectedArtist?.id, artistDetail.detail == null,
+        albumDetail.selectedAlbum?.id, playlistDetail.selectedPlaylist?.id,
+        // The Home feed first loading behind the page is not a visible change.
+        home.providerDiscovery.let { listOf(it?.aboveDetail == true, it?.requestsOpen == true, it?.artistPage == true, it?.browser?.page) },
+    )
+
+    private fun updateSimilarArtistsStatus(artistId: String, transform: (app.naviamp.ui.NaviampLabel?) -> app.naviamp.ui.NaviampLabel?) {
+        stateStore.updateShell { shell ->
+            val detail = shell.artistDetail.detail?.takeIf { it.artist.id == artistId } ?: return@updateShell shell
+            shell.copy(artistDetail = shell.artistDetail.copy(
+                detail = detail.copy(similarArtistsStatus = transform(detail.similarArtistsStatus))))
+        }
     }
 
     private suspend fun runDiscoveryAction(command: NaviampCoreCommand.Home.DiscoveryAction) {
@@ -578,12 +713,12 @@ class NaviampCoreDiscoveryController(
         }
     }
 
-    private suspend fun loadDiscoveryArtist(id: String) {
+    private suspend fun loadDiscoveryArtist(id: String, loaded: ProviderDiscoveryArtistResult? = null) {
         if (stateStore.state.value.shell.home.providerDiscovery?.artistDetail?.artist?.id != id && !prepareDiscoveryArtist(id)) return
         val artist = discoveryArtist(id) ?: return
         val provider = providerSource.current() ?: return
         val generation = discoveryDetailGeneration
-        val result = try {
+        val result = loaded ?: try {
             provider.discovery?.artistDetails(artist)
                 ?: app.naviamp.domain.provider.ProviderDiscoveryArtistResult(ProviderDiscoveryStatus.Unsupported)
         } catch (error: Throwable) {
@@ -672,7 +807,8 @@ class NaviampCoreDiscoveryController(
             resetForSourceChange()
             boundProvider = provider
             boundSourceId = key
-            updateDiscovery { it.copy(artistDetail = null, artistPage = false, artistBackStack = emptyList(), releasePage = null, sourceId = key) }
+            updateDiscovery { it.copy(artistDetail = null, artistPage = false, artistBackStack = emptyList(), releasePage = null, sourceId = key,
+                origin = null, aboveDetail = false) }
         }
     }
 }
