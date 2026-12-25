@@ -94,6 +94,7 @@ import app.naviamp.domain.smartplaylist.SmartPlaylistOperator
 import app.naviamp.domain.smartplaylist.SmartPlaylistPreview
 import app.naviamp.domain.smartplaylist.SmartPlaylistRefreshDelay
 import app.naviamp.domain.smartplaylist.SmartPlaylistSortDraft
+import app.naviamp.domain.smartplaylist.SmartPlaylistTemplateId
 import app.naviamp.domain.smartplaylist.SmartPlaylistTemplates
 import app.naviamp.domain.smartplaylist.SmartPlaylistChoiceLabel
 import app.naviamp.domain.smartplaylist.SmartPlaylistOperandInput
@@ -120,15 +121,43 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 private val LocalSmartPlaylistLibraries = androidx.compose.runtime.staticCompositionLocalOf<List<ConnectionFormMusicFolder>> { emptyList() }
 
+/** An empty draft named in the selected language. */
+@Composable
+internal fun rememberNewSmartPlaylistDraft(): SmartPlaylistDraft {
+    val name = stringResource(Res.string.smart_playlist_new_name)
+    return remember(name) { SmartPlaylistDraft(name = name) }
+}
+
+private val SmartPlaylistTemplateId.titleResource: StringResource
+    get() = when (this) {
+        SmartPlaylistTemplateId.RecentlyPlayed -> Res.string.smart_playlist_template_recently_played
+        SmartPlaylistTemplateId.NeverPlayed -> Res.string.smart_playlist_template_never_played
+        SmartPlaylistTemplateId.HighRated -> Res.string.smart_playlist_template_high_rated
+        SmartPlaylistTemplateId.FavoriteAlbums -> Res.string.smart_playlist_template_favorite_albums
+        SmartPlaylistTemplateId.RecentlyAddedButUnplayed -> Res.string.smart_playlist_template_recently_added_unplayed
+        SmartPlaylistTemplateId.LongUnheardFavorites -> Res.string.smart_playlist_template_long_unheard_favorites
+    }
+
+private val SmartPlaylistTemplateId.descriptionResource: StringResource
+    get() = when (this) {
+        SmartPlaylistTemplateId.RecentlyPlayed -> Res.string.smart_playlist_template_recently_played_description
+        SmartPlaylistTemplateId.NeverPlayed -> Res.string.smart_playlist_template_never_played_description
+        SmartPlaylistTemplateId.HighRated -> Res.string.smart_playlist_template_high_rated_description
+        SmartPlaylistTemplateId.FavoriteAlbums -> Res.string.smart_playlist_template_favorite_albums_description
+        SmartPlaylistTemplateId.RecentlyAddedButUnplayed -> Res.string.smart_playlist_template_recently_added_unplayed_description
+        SmartPlaylistTemplateId.LongUnheardFavorites -> Res.string.smart_playlist_template_long_unheard_favorites_description
+    }
+
 @Composable
 fun SmartPlaylistBuilderDialog(
     colors: NaviampColors,
-    initialDraft: SmartPlaylistDraft = SmartPlaylistDraft(),
+    initialDraft: SmartPlaylistDraft = rememberNewSmartPlaylistDraft(),
     title: String = stringResource(Res.string.playlists_smart),
     saveLabel: String = stringResource(Res.string.common_save),
     availableLibraries: List<ConnectionFormMusicFolder> = emptyList(),
@@ -299,18 +328,21 @@ fun SmartPlaylistBuilderDialog(
                     colors = colors,
                 ) {
                     SmartPlaylistTemplates.recommended.forEach { template ->
+                        val templateTitle = stringResource(template.id.titleResource)
+                        val templateDescription = stringResource(template.id.descriptionResource)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(template.title, color = colors.primaryText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                Text(template.description, color = colors.secondaryText, fontSize = 11.sp)
+                                Text(templateTitle, color = colors.primaryText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(templateDescription, color = colors.secondaryText, fontSize = 11.sp)
                             }
                             TextButton(
                                 onClick = {
                                     draft = SmartPlaylistDraft.fromDefinition(template.definition)
+                                        .copy(name = templateTitle, comment = templateDescription)
                                     saveMessage = null
                                     importMessage = null
                                 },

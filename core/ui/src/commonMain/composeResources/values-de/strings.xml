@@ -198,7 +198,7 @@
     <string name="settings_experience_related_tracks_title">Radio</string>
     <string name="settings_experience_waveforms_title">Wellenformen</string>
     <string name="settings_about_production">Eine GoosePod-Produktion</string>
-    <string name="settings_about_version_build">%1$s Erstellen Sie %2$s</string>
+    <string name="settings_about_version_build">%1$s Build %2$s</string>
     <string name="settings_about_libraries_title">Bibliotheken</string>
     <string name="settings_about_fonts_title">Schriftarten</string>
     <string name="settings_about_audio_title">Audio</string>
@@ -912,6 +912,7 @@
     <string name="smart_playlist_duplicate_name">%1$s Kopie</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s Kopie %2$d</string>
     <string name="smart_playlist_duplicate_password">Gib dein Navidrome-Passwort ein, um diese intelligente Playlist zu duplizieren.</string>
+    <string name="smart_playlist_edit_password">Gib dein Navidrome-Passwort ein, um diese intelligente Playlist zu bearbeiten.</string>
     <string name="smart_playlist_inspection_read_only">Diese Liste verwendet Regeln oder Einstellungen, die dieser Editor nicht sicher ändern kann. Die Originaldefinition wird nur zur Ansicht angezeigt.</string>
     <string name="smart_playlist_inspection_missing">Der Server hat die Regeln dieser Liste nicht bereitgestellt.</string>
     <string name="smart_playlist_inspection_permission">Du darfst die Regeln dieser Liste nicht anzeigen.</string>
@@ -1521,6 +1522,19 @@
     <string name="smart_playlist_section_json">Erzeugtes JSON</string>
     <string name="smart_playlist_section_sort_limit">Sortierung und Limit</string>
     <string name="smart_playlist_section_templates">Vorlagen</string>
+    <string name="smart_playlist_new_name">Neue intelligente Playlist</string>
+    <string name="smart_playlist_template_recently_played">Zuletzt gespielt</string>
+    <string name="smart_playlist_template_recently_played_description">Titel, die in den letzten 30 Tagen gespielt wurden.</string>
+    <string name="smart_playlist_template_never_played">Nie gespielt</string>
+    <string name="smart_playlist_template_never_played_description">Noch nie gespielte Titel in zufälliger Reihenfolge.</string>
+    <string name="smart_playlist_template_high_rated">Hoch bewertet</string>
+    <string name="smart_playlist_template_high_rated_description">Titel mit vier oder mehr Sternen.</string>
+    <string name="smart_playlist_template_favorite_albums">Lieblingsalben</string>
+    <string name="smart_playlist_template_favorite_albums_description">Titel aus favorisierten Alben.</string>
+    <string name="smart_playlist_template_recently_added_unplayed">Kürzlich hinzugefügt, noch nicht gespielt</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">Neuzugänge in der Bibliothek, die noch nicht gespielt wurden.</string>
+    <string name="smart_playlist_template_long_unheard_favorites">Lange nicht gehörte Favoriten</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">Favorisierte Titel, die in den letzten sechs Monaten nicht gespielt wurden.</string>
     <string name="smart_playlist_sort_numbered">Sortierung %1$d</string>
     <string name="smart_playlist_template_use">Verwenden</string>
     <string name="smart_playlist_track_limit">Titellimit</string>
@@ -1595,6 +1609,11 @@
     <string name="misc2_add_album_to_queue">Album zur Warteschlange hinzufügen</string>
     <string name="misc2_add_album_to_playlist">Album zur Playlist hinzufügen</string>
     <string name="misc2_total_duration">Gesamt %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d Std. %2$d Min.</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">Künstlerkatalog abspielen</string>
     <string name="misc2_start_artist_radio">Künstler-Radio starten</string>
     <string name="misc2_hide_similar_artists">Ähnliche Künstler ausblenden</string>

@@ -29,6 +29,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 fun main() {
+    // Native boundary: AWT reads the host appearance properties once, when it initializes. Set them
+    // before anything below touches AWT (the quit handler does), or stock OpenJDK keeps a light
+    // macOS title bar in Dark mode.
+    configureDesktopHostAppearance()
     // Native boundary: main() is the JVM process entry; install the log and fatal hook before anything else.
     app.naviamp.domain.diagnostics.NaviampLog.install(
         store = app.naviamp.app.diagnostics.JvmNaviampLogFileStore(
@@ -46,7 +50,6 @@ fun main() {
     installDesktopCleanQuitHandler()
     armDesktopCrashTestIfPresent()
     app.naviamp.ui.configureNaviampDesktopRasterLayers()
-    configureDesktopHostAppearance()
     configureDesktopApplicationIcon()
     // exitProcessOnExit = false: Compose returns here instead of calling exitProcess(0) itself, so the
     // clean exit is recorded first; the process then exits exactly as Compose would have.

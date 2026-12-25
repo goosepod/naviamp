@@ -204,6 +204,7 @@
     <string name="smart_playlist_duplicate_name">%1$s копія</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s копія %2$d</string>
     <string name="smart_playlist_duplicate_password">Введіть пароль Navidrome, щоб дублювати цей розумний список відтворення.</string>
+    <string name="smart_playlist_edit_password">Введіть пароль Navidrome, щоб змінити цей розумний плейлист.</string>
     <string name="smart_playlist_inspection_read_only">Цей список використовує правила або налаштування, які редактор не може безпечно змінити. Початкове визначення показано лише для перегляду.</string>
     <string name="smart_playlist_inspection_missing">Сервер не надав правил цього списку.</string>
     <string name="smart_playlist_inspection_permission">Ви не маєте дозволу переглядати правила цього списку.</string>
@@ -870,6 +871,19 @@
     <string name="smart_playlist_section_json">Згенерований JSON</string>
     <string name="smart_playlist_section_sort_limit">Сортування й обмеження</string>
     <string name="smart_playlist_section_templates">Шаблони</string>
+    <string name="smart_playlist_new_name">Новий розумний плейлист</string>
+    <string name="smart_playlist_template_recently_played">Нещодавно відтворені</string>
+    <string name="smart_playlist_template_recently_played_description">Треки, відтворені за останні 30 днів.</string>
+    <string name="smart_playlist_template_never_played">Жодного разу не відтворені</string>
+    <string name="smart_playlist_template_never_played_description">Невідтворені треки у випадковому порядку.</string>
+    <string name="smart_playlist_template_high_rated">З високою оцінкою</string>
+    <string name="smart_playlist_template_high_rated_description">Треки з оцінкою від чотирьох зірок.</string>
+    <string name="smart_playlist_template_favorite_albums">Улюблені альбоми</string>
+    <string name="smart_playlist_template_favorite_albums_description">Треки з улюблених альбомів.</string>
+    <string name="smart_playlist_template_recently_added_unplayed">Нещодавно додані, але не відтворені</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">Новинки бібліотеки, які ще не відтворювалися.</string>
+    <string name="smart_playlist_template_long_unheard_favorites">Улюблені, які давно не звучали</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">Улюблені треки, які не відтворювалися останні шість місяців.</string>
     <string name="smart_playlist_sort_numbered">Сортування %1$d</string>
     <string name="smart_playlist_template_use">Використати</string>
     <string name="smart_playlist_track_limit">Обмеження треків</string>
@@ -944,6 +958,13 @@
     <string name="misc2_add_album_to_queue">Додати альбом до черги</string>
     <string name="misc2_add_album_to_playlist">Додати альбом до списку відтворення</string>
     <string name="misc2_total_duration">Загалом %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d год %2$d хв</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="one">%1$d хвилина</item>
+        <item quantity="few">%1$d хвилини</item>
+        <item quantity="many">%1$d хвилин</item>
+        <item quantity="other">%1$d хвилини</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">Відтворити каталог виконавця</string>
     <string name="misc2_start_artist_radio">Запустити радіо виконавця</string>
     <string name="misc2_hide_similar_artists">Сховати схожих виконавців</string>
