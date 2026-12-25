@@ -13,6 +13,10 @@ import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.ProviderMediaByteResponse
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class JellyfinProviderTest {
     @Test fun artworkResolutionDependsOnItsPresentation() {
         val provider = fixture().provider
@@ -573,6 +578,206 @@ class JellyfinProviderTest {
     }
 
     @Test
+    fun transcodedPlaybackLinksTheStreamToEveryReport() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1")))
+        val stream = playbackRequest("track-1", "play-1")
+
+        val url = fixture.provider.streamUrl(stream)
+
+        // The universal endpoint ignores a client's session id, so the stream endpoint is used.
+        assertTrue(url.contains("/Audio/track-1/stream.mp3?"), url)
+        assertTrue(url.contains("playSessionId=play-1"))
+        assertTrue(url.contains("deviceId=device-id"))
+        assertTrue(url.contains("ApiKey=access-token"))
+        assertTrue(url.contains("audioCodec=mp3"))
+        assertTrue(url.contains("audioBitRate=192000"))
+        assertTrue(url.contains("transcodeReasons=ContainerBitrateExceedsLimit"))
+        assertFalse(url.contains("static=true"))
+        val profile = fixture.http.jsonPosts.single().second
+        assertTrue(profile.contains("\"MaxStreamingBitrate\":192000"))
+        assertTrue(profile.contains("\"UserId\":\"user-id\""))
+
+        // Reopening the same playback's stream keeps its URL and does not ask the server again.
+        assertEquals(url, fixture.provider.streamUrl(stream))
+        assertEquals(1, fixture.http.jsonPosts.size)
+
+        fixture.provider.reportPlaybackState(stream.trackId, PlaybackReportState.Playing, 1.0, stream)
+        fixture.provider.reportPlaybackState(stream.trackId, PlaybackReportState.Stopped, 2.0, stream)
+        assertEquals(
+            listOf(
+                "Playing" to ("Transcode" to "play-1"),
+                "Playing/Progress" to ("Transcode" to "play-1"),
+                "Playing/Stopped" to ("Transcode" to "play-1"),
+            ),
+            fixture.http.reports(),
+        )
+    }
+
+    @Test
+    fun originalAndServerApprovedOriginalStreamsReportDirectPlay() = runTest {
+        val fixture = fixture(
+            mapOf(
+                "/Items/track-1/PlaybackInfo" to
+                    """{"MediaSources":[{"SupportsDirectStream":true}],"PlaySessionId":"server-id"}""",
+            ),
+        )
+        val original = playbackRequest("track-2", "play-2", StreamQuality.Original)
+        val withinLimit = playbackRequest("track-1", "play-1")
+
+        assertTrue(fixture.provider.streamUrl(original).contains("static=true"))
+        assertTrue(fixture.http.jsonPosts.isEmpty())
+        // The source already fits the requested quality, so it is not encoded a second time.
+        val url = fixture.provider.streamUrl(withinLimit)
+        assertTrue(url.contains("/Audio/track-1/stream?static=true"), url)
+
+        fixture.provider.reportPlaybackState(original.trackId, PlaybackReportState.Starting, 0.0, original)
+        fixture.provider.reportPlaybackState(withinLimit.trackId, PlaybackReportState.Starting, 0.0, withinLimit)
+        assertEquals(
+            listOf("play-2", "play-2", "play-1", "play-1").map { "DirectPlay" to it },
+            fixture.http.reports().map { it.second },
+        )
+    }
+
+    @Test
+    fun preparingTheNextTrackLeavesTheCurrentReportsUnchanged() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1"), transcodeAnswer("track-2")))
+        val first = playbackRequest("track-1", "play-1")
+        // The same track again, as when it repeats, and a next track at another quality.
+        val repeated = playbackRequest("track-1", "play-2")
+        val next = playbackRequest("track-2", "play-3", StreamQuality.Original)
+
+        val firstUrl = fixture.provider.streamUrl(first)
+        fixture.provider.reportPlaybackState(first.trackId, PlaybackReportState.Playing, 1.0, first)
+        assertTrue(fixture.provider.streamUrl(repeated) != firstUrl)
+        fixture.provider.streamUrl(next)
+        fixture.provider.reportPlaybackState(first.trackId, PlaybackReportState.Stopped, 2.0, first)
+        fixture.provider.reportPlaybackState(repeated.trackId, PlaybackReportState.Stopped, 2.0, repeated)
+        fixture.provider.reportPlaybackState(next.trackId, PlaybackReportState.Stopped, 2.0, next)
+
+        // Stopping the first play must never name, and so end, the prepared stream.
+        assertEquals(
+            List(3) { "Transcode" to "play-1" } +
+                List(2) { "Transcode" to "play-2" } +
+                List(2) { "DirectPlay" to "play-3" },
+            fixture.http.reports().map { it.second },
+        )
+    }
+
+    @Test
+    fun aReplacedStreamUpdatesTheReportsWithoutStartingAnotherPlay() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1")))
+        val beforeSeek = playbackRequest("track-1", "play-1")
+        val afterSeek = playbackRequest("track-1", "play-2").copy(startPositionSeconds = 95.8)
+
+        fixture.provider.streamUrl(beforeSeek)
+        fixture.provider.reportPlaybackState(beforeSeek.trackId, PlaybackReportState.Playing, 1.0, beforeSeek)
+        val url = fixture.provider.streamUrl(afterSeek)
+        assertTrue(url.contains("startTimeTicks=958000000"))
+        assertTrue(url.contains("playSessionId=play-2"))
+        assertEquals(1, fixture.http.jsonPosts.count { "/PlaybackInfo" in it.first }, "A seek must not ask again")
+        fixture.provider.reportPlaybackState(afterSeek.trackId, PlaybackReportState.Playing, 96.0, afterSeek)
+        // The stream is then replaced by a saved copy.
+        fixture.provider.reportPlaybackState(afterSeek.trackId, PlaybackReportState.Playing, 97.0, null)
+
+        val reports = fixture.http.reports()
+        assertEquals(listOf("Playing", "Playing/Progress", "Playing/Progress", "Playing/Progress"), reports.map { it.first })
+        assertEquals("Transcode" to "play-2", reports[2].second)
+        assertEquals("DirectPlay", reports[3].second.first)
+        assertTrue(reports[3].second.second !in setOf("play-1", "play-2"))
+    }
+
+    @Test
+    fun localFilesReportDirectPlayEvenAfterTheirDownloadWasTranscoded() = runTest {
+        val fixture = fixture()
+
+        // Prefetch, downloads and analysis are not a playback, so nothing may link to them.
+        val download = fixture.provider.streamUrl(playbackRequest("track-1", null))
+        assertTrue(download.contains("/universal"))
+        assertFalse(download.contains("playSessionId"))
+        assertTrue(fixture.http.jsonPosts.isEmpty())
+        fixture.provider.reportPlaybackState(TrackId("track-1"), PlaybackReportState.Playing, 1.0, null)
+
+        assertTrue(fixture.http.reports().all { it.second.first == "DirectPlay" })
+    }
+
+    @Test
+    fun aNewProviderAfterSessionRenewalKeepsDescribingTheRunningStream() = runTest {
+        val answers = mapOf(transcodeAnswer("track-1"))
+        val stream = playbackRequest("track-1", "play-1")
+        fixture(answers).provider.streamUrl(stream)
+        val renewed = fixture(answers)
+
+        renewed.provider.reportPlaybackState(stream.trackId, PlaybackReportState.Playing, 30.0, stream)
+
+        assertEquals(List(2) { "Transcode" to "play-1" }, renewed.http.reports().map { it.second })
+    }
+
+    @Test
+    fun transcodedPlaybackFallsBackToTheUniversalStreamWithoutAPlaybackDecision() = runTest {
+        val fixture = fixture()
+        val stream = playbackRequest("track-1", "play-1")
+        fixture.http.playbackInfoFailure = IllegalStateException("connection reset")
+
+        assertTrue(fixture.provider.streamUrl(stream).contains("/Audio/track-1/universal"))
+        fixture.provider.reportPlaybackState(stream.trackId, PlaybackReportState.Playing, 1.0, stream)
+
+        assertTrue(fixture.http.reports().all { it.second == "Transcode" to "play-1" })
+    }
+
+    @Test
+    fun aStalledPlaybackDecisionDelaysPlaybackOnlyBriefly() = runTest {
+        val fixture = fixture(responses = mapOf(transcodeAnswer("track-1"), transcodeAnswer("track-2")))
+        fixture.http.playbackInfoDelayMillis = 10_000
+        val preloaded = async { fixture.provider.streamUrl(playbackRequest("track-2", "play-2")) }
+        delay(900)
+        val stream = playbackRequest("track-1", "play-1")
+
+        val url = fixture.provider.streamUrl(stream)
+
+        assertTrue(url.contains("/Audio/track-1/universal"))
+        assertEquals(1_900, currentTime, "One track must not wait behind another track's decision")
+        assertTrue(preloaded.await().contains("/Audio/track-2/universal"))
+        assertEquals(url, fixture.provider.streamUrl(stream), "One playback keeps one stream")
+        fixture.provider.streamUrl(playbackRequest("track-1", "play-3"))
+        assertEquals(1_900, currentTime, "A seek must not wait again")
+    }
+
+    @Test
+    fun aQualityChangeAsksForItsOwnDecision() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1")))
+        val before = playbackRequest("track-1", "play-1")
+        val after = playbackRequest("track-1", "play-2", StreamQuality.Transcoded(AudioCodec.Mp3, bitrateKbps = 96))
+
+        fixture.provider.streamUrl(before)
+        val url = fixture.provider.streamUrl(after)
+
+        assertTrue(url.contains("audioBitRate=96000") && url.contains("playSessionId=play-2"), url)
+        assertEquals(
+            listOf("192000", "96000"),
+            fixture.http.jsonPosts.map { it.second.substringAfter("\"MaxStreamingBitrate\":").substringBefore(',') },
+        )
+    }
+
+    private fun playbackRequest(
+        trackId: String,
+        playbackId: String?,
+        quality: StreamQuality = StreamQuality.Transcoded(AudioCodec.Mp3, bitrateKbps = 192),
+    ) = StreamRequest(TrackId(trackId), quality, playbackId = playbackId)
+
+    private fun transcodeAnswer(trackId: String) = "/Items/$trackId/PlaybackInfo" to """
+        {"MediaSources":[{"SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,
+          "TranscodingUrl":"/audio/$trackId/stream.mp3?&AudioCodec=mp3&PlaySessionId=server-id&TranscodeReasons=ContainerBitrateExceedsLimit"
+        }],"PlaySessionId":"server-id"}
+    """.trimIndent()
+
+    /** Each playback report as its endpoint, play method and play session id. */
+    private fun FixtureJellyfinHttpClient.reports(): List<Pair<String, Pair<String, String>>> =
+        jsonPosts.filter { "/Sessions/Playing" in it.first }.map { (url, body) ->
+            fun field(name: String) = body.substringAfter("\"$name\":\"").substringBefore('"')
+            url.substringAfter("/Sessions/") to (field("PlayMethod") to field("PlaySessionId"))
+        }
+
+    @Test
     fun listsAndMutatesJellyfinPlaylists() = runTest {
         val playlistTracks = """
             {"Items":[{
@@ -693,6 +898,8 @@ private class FixtureJellyfinHttpClient(
     val requestedUrls = mutableListOf<String>()
     val mutations = mutableListOf<Pair<String, String>>()
     val jsonPosts = mutableListOf<Pair<String, String>>()
+    var playbackInfoDelayMillis = 0L
+    var playbackInfoFailure: Exception? = null
     var lastBinaryHeaders: Map<String, String> = emptyMap()
     var downloadedUrl: String? = null
     var downloadHeaders: Map<String, String> = emptyMap()
@@ -711,7 +918,14 @@ private class FixtureJellyfinHttpClient(
         headers: Map<String, String>,
     ): JellyfinHttpResponse {
         jsonPosts += url to body
-        return if (url.endsWith("/Playlists")) {
+        if (url.contains("/PlaybackInfo")) {
+            delay(playbackInfoDelayMillis)
+            playbackInfoFailure?.let { throw it }
+        }
+        val response = responses.entries.firstOrNull { (key, _) -> key.endsWith("/PlaybackInfo") && url.contains(key) }
+        return if (response != null) {
+            JellyfinHttpResponse(200, response.value)
+        } else if (url.endsWith("/Playlists")) {
             JellyfinHttpResponse(200, """{"Id":"playlist-new"}""")
         } else {
             JellyfinHttpResponse(204, "")

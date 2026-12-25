@@ -6,6 +6,7 @@ import app.naviamp.domain.Lyrics
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.audio.AudioTag
 import app.naviamp.domain.media.RelatedTracksSource
 import app.naviamp.domain.lyrics.LyricsTiming
@@ -36,6 +37,10 @@ interface NaviampCorePlaybackEffectPort : NaviampPlaybackExecution {
     val downloadedOnlyQueue: Boolean get() = false
     val playbackSource: PlaybackSource
     val playbackQuality: StreamQuality?
+        get() = null
+
+    /** The server stream that is playing; null while a local file or an external stream plays. */
+    val playbackStream: StreamRequest?
         get() = null
 
     /** Connects native engine observations to Core without giving the host product-state access. */

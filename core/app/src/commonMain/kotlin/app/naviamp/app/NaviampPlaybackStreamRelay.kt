@@ -65,6 +65,13 @@ class NaviampPlaybackStreamRelay(
         var source: PlaybackRandomAccessSource? = null
         var prepared = false
         var probe: ProviderMediaByteResponse? = null
+
+        /**
+         * Whether [other] can read this lease. Another playback of the same stream may, except of a
+         * transcode that is only forwarded: each playback then has its own transcode on the server.
+         */
+        fun serves(other: StreamRequest): Boolean = request == other ||
+            (request.copy(playbackId = other.playbackId) == other && (other.requestsOriginalFile || spool != null))
     }
     private data class State(val epoch: Long = 0, val preparedEpoch: Long = 0, val slots: Map<Slot, Lease> = emptyMap())
     private val state = MutableStateFlow(State())
@@ -121,7 +128,7 @@ class NaviampPlaybackStreamRelay(
             val snapshot = state.value
             if (snapshot.epoch != before.epoch ||
                 (slot == Slot.PreparedNext && snapshot.preparedEpoch != before.preparedEpoch)) throw CancellationException("Stream relay slot was superseded")
-            val lease = snapshot.slots.values.firstOrNull { it.provider === provider && it.request == request }
+            val lease = snapshot.slots.values.firstOrNull { it.provider === provider && it.serves(request) }
                 ?: Lease(provider, request, Uuid.random().toString() + Uuid.random().toString(), SupervisorJob(lifetime), capture, spool)
             val next = snapshot.copy(slots = snapshot.slots + (slot to lease))
             if (!state.compareAndSet(snapshot, next)) {
@@ -134,6 +141,10 @@ class NaviampPlaybackStreamRelay(
             "http://127.0.0.1:${server.port}/playback/${lease.token}"
         }
     }
+
+    /** The provider request behind [url], which can be an earlier playback's when its lease is shared. */
+    fun request(url: String): StreamRequest? =
+        state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") }?.request
 
     fun clearPrepared() {
         val previous = state.getAndUpdate { it.copy(preparedEpoch = it.preparedEpoch + 1, slots = it.slots - Slot.PreparedNext) }

@@ -5,6 +5,7 @@ import app.naviamp.app.NaviampPlaybackOutputSelectionController
 import app.naviamp.app.NaviampRemoteOutputKind
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackSource
@@ -48,6 +49,7 @@ internal class NaviampCoreOutputPlaybackEffects(
     override val downloadedOnlyQueue: Boolean get() = !castSelected && local.downloadedOnlyQueue
     override val playbackSource: PlaybackSource get() = local.playbackSource
     override val playbackQuality: StreamQuality? get() = local.playbackQuality
+    override val playbackStream: StreamRequest? get() = local.playbackStream.takeUnless { castSelected }
 
     override fun attach(observer: NaviampCorePlaybackObserver) = local.attach(object : NaviampCorePlaybackObserver {
         private val remoteActive: Boolean get() = castSelected &&
