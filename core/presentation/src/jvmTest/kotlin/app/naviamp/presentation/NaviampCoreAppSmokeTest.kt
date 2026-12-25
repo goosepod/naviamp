@@ -58,7 +58,7 @@ class NaviampCoreAppSmokeTest {
             ))
             waitForIdle()
             onAllNodesWithContentDescription("Home").assertCountEquals(1)
-            onNodeWithTag("docked-player").assertDoesNotExist()
+            onNodeWithTag("docked-player").assertExists()
             onNodeWithTag("connection-name").assertExists()
             ui.value = ui.value.copy(connectionSettings = ui.value.connectionSettings.copy(
                 connection = ui.value.connectionSettings.connection.copy(editingConnection = false),
