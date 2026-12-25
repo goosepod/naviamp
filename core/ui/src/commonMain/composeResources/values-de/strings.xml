@@ -33,6 +33,9 @@
     <string name="smart_playlist_refresh_delay_invalid">Gib eine gültige Dauer wie 12h, 1d oder 1w ein.</string>
     <string name="connect_pairing_code">Kopplungscode</string>
     <string name="connect_setup_timed_out">Die Geräteeinrichtung hat zu lange gedauert. Prüfe das Wiedergabegerät und versuche es erneut.</string>
+    <string name="connect_setup_target_could_not_connect">%1$s konnte keine Verbindung zu dieser Quelle herstellen. Die auf diesem Gerät gespeicherte Anmeldung funktioniert weiterhin. Prüfe, ob %1$s den Server erreichen kann, und versuche es dann erneut.</string>
+    <string name="connect_setup_interrupted">Die Verbindung zu %1$s wurde beendet, bevor die Einrichtung abgeschlossen war. Verbinde dich erneut und wiederhole dann die Einrichtung.</string>
+    <string name="connect_setup_api_key_unsupported">Diese Quelle verwendet zur Anmeldung einen API-Schlüssel, den %1$s nicht empfangen kann. Aktualisiere Naviamp auf dem Gerät oder richte die Quelle dort ein.</string>
     <string name="library_sort_title">Alben sortieren: Titel</string>
     <string name="library_sort_recently_added">Alben sortieren: Kürzlich hinzugefügt</string>
     <string name="diagnostics_listen_reporting_mode">Wiedergabemeldungsmodus</string>

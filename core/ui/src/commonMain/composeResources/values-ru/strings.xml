@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">Укажите допустимую длительность, например 12h, 1d или 1w.</string>
     <string name="connect_pairing_code">Код сопряжения</string>
     <string name="connect_setup_timed_out">Время настройки устройства истекло. Проверьте устройство воспроизведения и повторите попытку.</string>
+    <string name="connect_setup_target_could_not_connect">Устройству %1$s не удалось подключиться к этому источнику. Данные для входа, сохранённые на этом устройстве, по-прежнему работают. Проверьте, что сервер доступен с %1$s, и повторите попытку.</string>
+    <string name="connect_setup_interrupted">Соединение с %1$s прервалось до завершения настройки. Подключитесь снова и повторите настройку.</string>
+    <string name="connect_setup_api_key_unsupported">Для входа в этот источник используется ключ API, который %1$s не может принять. Обновите Naviamp на том устройстве или настройте источник на нём.</string>
     <string name="library_sort_title">Сортировка альбомов: по названию</string>
     <string name="library_sort_recently_added">Сортировка альбомов: недавно добавленные</string>
     <string name="diagnostics_listen_reporting_mode">Режим отчётов о прослушивании</string>

@@ -30,6 +30,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 
+/** What the source answered when a sign-in was checked. */
+internal enum class NaviampCoreCredentialCheck { Accepted, Rejected, Unknown }
+
 /** Core owns provider-session renewal timing; hosts only execute and persist one renewal attempt. */
 class NaviampCoreProviderSessionLifecycle(
     private val sessionPort: NaviampCoreProviderSessionPort,
@@ -364,20 +367,43 @@ class NaviampCoreConnectionController(
     }
 
     /** Validates a one-time setup password through the existing source, without clearing playback/cache. */
-    internal suspend fun updateProvisioningCredential(sourceId: String, password: String): Boolean {
-        if (password.isBlank() || sessionPort.currentSourceId() != sourceId) return false
-        val editable = sessionPort.currentProvisioningConnection() ?: return false
-        if (sessionPort.currentSourceId() != sourceId) return false
-        return connect(
+    internal suspend fun updateProvisioningCredential(sourceId: String, password: String): Boolean =
+        checkProvisioningCredential(sourceId, password) == NaviampCoreCredentialCheck.Accepted
+
+    /**
+     * Whether the source still accepts the saved [password]. Unlike a typed one, nobody asked for this
+     * check, so Offline Mode leaves the answer unknown instead of contacting the server.
+     */
+    internal suspend fun checkSavedProvisioningCredential(sourceId: String, password: String): NaviampCoreCredentialCheck =
+        if (offlineModeEnabled()) NaviampCoreCredentialCheck.Unknown else checkProvisioningCredential(sourceId, password)
+
+    /** As [updateProvisioningCredential], telling a refused credential from a server that could not be asked. */
+    private suspend fun checkProvisioningCredential(sourceId: String, password: String): NaviampCoreCredentialCheck {
+        if (password.isBlank() || sessionPort.currentSourceId() != sourceId) return NaviampCoreCredentialCheck.Unknown
+        val editable = sessionPort.currentProvisioningConnection() ?: return NaviampCoreCredentialCheck.Unknown
+        if (sessionPort.currentSourceId() != sourceId) return NaviampCoreCredentialCheck.Unknown
+        var failure: Throwable? = null
+        val accepted = connect(
             NaviampCoreConnectionRequest.Form(editable.form.copy(password = password), sourceId),
             NaviampConnectionAttemptTrigger.ProvisioningCredential,
             preserveExistingSession = true,
             // TV setup continues after validation: refresh in the background, keep the live queue
             // and playback, and leave the user on the setup page.
             userInitiated = false,
+            onPreservedFailure = { failure = it },
             onSessionConnected = onReconnected,
         )
+        return when {
+            accepted -> NaviampCoreCredentialCheck.Accepted
+            failure?.let(::refusesCredential) == true -> NaviampCoreCredentialCheck.Rejected
+            else -> NaviampCoreCredentialCheck.Unknown
+        }
     }
+
+    /** An outage says nothing about the credential, and no password fixes an untrusted certificate. */
+    private fun refusesCredential(failure: Throwable): Boolean =
+        !connectionFailureAllowsOfflineRestoration(failure) &&
+            generateSequence(failure) { it.cause }.none { connectionFailure(it) == ConnectionFailure.CertificateVerification }
 
     /**
      * Saves a transferred account without changing the active account (#714). Returns its id, or

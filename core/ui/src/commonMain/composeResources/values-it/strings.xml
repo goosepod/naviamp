@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">Usa una durata valida come 12h, 1d o 1w.</string>
     <string name="connect_pairing_code">Codice di abbinamento</string>
     <string name="connect_setup_timed_out">Tempo scaduto per la configurazione. Controlla il dispositivo di riproduzione e riprova.</string>
+    <string name="connect_setup_target_could_not_connect">%1$s non è riuscito a connettersi a questa sorgente. Le credenziali salvate su questo dispositivo funzionano ancora: verifica che %1$s possa raggiungere il server, poi riprova.</string>
+    <string name="connect_setup_interrupted">La connessione a %1$s è terminata prima del completamento della configurazione. Riconnettiti, poi ripeti la configurazione.</string>
+    <string name="connect_setup_api_key_unsupported">Questa sorgente accede con una chiave API che %1$s non può ricevere. Aggiorna Naviamp su quel dispositivo oppure configura lì la sorgente.</string>
     <string name="library_sort_title">Ordina album: Titolo</string>
     <string name="library_sort_recently_added">Ordina album: Aggiunti di recente</string>
     <string name="diagnostics_listen_reporting_mode">Modalità di segnalazione ascolti</string>

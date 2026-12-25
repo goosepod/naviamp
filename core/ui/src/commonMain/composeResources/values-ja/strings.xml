@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">12h、1d、1w などの有効な期間を入力してください。</string>
     <string name="connect_pairing_code">ペアリングコード</string>
     <string name="connect_setup_timed_out">デバイスの設定がタイムアウトしました。再生デバイスを確認してから、もう一度お試しください。</string>
+    <string name="connect_setup_target_could_not_connect">%1$sはこの音楽ソースに接続できませんでした。このデバイスに保存されているサインイン情報は有効です。%1$sからサーバーにアクセスできることを確認して、もう一度お試しください。</string>
+    <string name="connect_setup_interrupted">設定が完了する前に%1$sとの接続が終了しました。もう一度接続してから、設定をやり直してください。</string>
+    <string name="connect_setup_api_key_unsupported">この音楽ソースはAPIキーでサインインしますが、%1$sはAPIキーを受信できません。そのデバイスのNaviampを更新するか、そのデバイスで音楽ソースを設定してください。</string>
     <string name="library_sort_title">アルバムの並び順：タイトル</string>
     <string name="library_sort_recently_added">アルバムの並び順：最近追加</string>
     <string name="diagnostics_listen_reporting_mode">再生報告モード</string>
