@@ -7,9 +7,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -70,9 +71,17 @@ class NaviampArtistImmersiveDesktopTest {
         }
     }
 
+    /**
+     * The hero becomes clickable only once the backdrop has decoded. Decoding runs off the
+     * composition clock, so waitForIdle() can return first; wait for the hero itself instead.
+     */
+    private fun ComposeUiTest.awaitEnlargeableBackdrop() = waitUntil(timeoutMillis = 5_000) {
+        onAllNodes(hasTestTag("artist-immersive-hero") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+
     @Test fun enlargedBackdropUsesTheWindowNotTheSmallPortraitDialog() = runDesktopComposeUiTest(1100, 900) {
         showArtist()
-        waitForIdle()
+        awaitEnlargeableBackdrop()
 
         onNodeWithTag("artist-immersive-hero").performClick()
         waitUntil(timeoutMillis = 5_000) {
@@ -85,7 +94,7 @@ class NaviampArtistImmersiveDesktopTest {
     /** The backdrop never takes focus, so clicking it can never leave an outline around it (#740). */
     @Test fun clickingTheBackdropNeverFocusesIt() = runDesktopComposeUiTest(1100, 900) {
         showArtist(NaviampColors.Dark)
-        waitForIdle()
+        awaitEnlargeableBackdrop()
         val hero = onNodeWithTag("artist-immersive-hero")
         hero.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
         waitForIdle()
@@ -100,11 +109,8 @@ class NaviampArtistImmersiveDesktopTest {
 
     @Test fun hoveringTheBackdropDrawsNoOverlay() = runDesktopComposeUiTest(1100, 900) {
         showArtist(NaviampColors.Dark)
-        waitForIdle()
-        Thread.sleep(500)
-        waitForIdle()
+        awaitEnlargeableBackdrop()
         val hero = onNodeWithTag("artist-immersive-hero")
-        hero.assertIsEnabled()
         val bounds = hero.fetchSemanticsNode().boundsInRoot
         val x = (bounds.left + bounds.width * 0.75f).toInt()
         val y = (bounds.top + bounds.height * 0.5f).toInt()
@@ -210,11 +216,8 @@ class NaviampArtistImmersiveDesktopTest {
 
     @Test fun fallbackBackdropCanBeEnlargedWhenThePrimaryFails() = runDesktopComposeUiTest(400, 900) {
         showArtist(artwork = SharedArtistArtworkUi(backdropUrl = "missing://artist", backdropFallbackUrl = "backdrop://artist"))
-        waitForIdle()
-        Thread.sleep(500)
-        waitForIdle()
 
-        onNodeWithTag("artist-immersive-hero").assertIsEnabled()
+        awaitEnlargeableBackdrop()
     }
 
     @Test fun tintComesFromTheBackdropThatActuallyLoaded() {

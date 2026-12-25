@@ -32,7 +32,8 @@ internal enum class SmartPlaylistEditorMode { Create, Edit, Duplicate }
 
 internal data class SmartPlaylistEditorSession(
     val mode: SmartPlaylistEditorMode,
-    val initialDraft: SmartPlaylistDraft = SmartPlaylistDraft(),
+    /** The playlist being edited or duplicated; null opens a new playlist. */
+    val initialDraft: SmartPlaylistDraft? = null,
     val source: SharedMediaItemUi? = null,
 ) {
     /** Only an edit may write to the source; create and duplicate always create a new playlist. */
@@ -163,7 +164,7 @@ internal fun SmartPlaylistEditorLoadFailureText(failure: SmartPlaylistEditorLoad
         null -> return
         is SmartPlaylistEditorLoadFailure.PasswordRequired -> when (failure.mode) {
             SmartPlaylistEditorMode.Duplicate -> stringResource(Res.string.smart_playlist_duplicate_password)
-            else -> "Enter your Navidrome password to edit this smart playlist."
+            else -> stringResource(Res.string.smart_playlist_edit_password)
         }
         SmartPlaylistEditorLoadFailure.Unsupported -> stringResource(Res.string.smart_playlist_unsupported_import)
         is SmartPlaylistEditorLoadFailure.Message -> failure.text.ifBlank { stringResource(Res.string.playlists_load_smart_failed) }
@@ -189,7 +190,7 @@ internal fun SmartPlaylistEditorHost(
     launcher.session?.let { session ->
         SmartPlaylistBuilderDialog(
             colors = colors,
-            initialDraft = session.initialDraft,
+            initialDraft = session.initialDraft ?: rememberNewSmartPlaylistDraft(),
             currentPlaylistId = session.updateTarget?.id,
             title = stringResource(
                 when (session.mode) {

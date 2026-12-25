@@ -447,7 +447,7 @@ private fun NaviampTelevisionAppShellContent(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
-                                        .padding(horizontal = 36.dp, vertical = 18.dp),
+                                        .padding(horizontal = TelevisionContentHorizontalPadding, vertical = TelevisionContentVerticalPadding),
                                 ) {
                                     if (nowPlayingPreview && nowPlaying != null) {
                                         NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
@@ -644,6 +644,10 @@ private fun TelevisionNavigationIconButton(
     }
 }
 
+/** The connected screens' page padding; full-bleed headers widen back out by this much. */
+internal val TelevisionContentHorizontalPadding = 36.dp
+internal val TelevisionContentVerticalPadding = 18.dp
+
 @Composable
 private fun TelevisionConnectedContent(
     colors: NaviampColors,
@@ -699,6 +703,7 @@ private fun TelevisionConnectedContent(
                 groupAlbumsByReleaseType = uiState.general.interfaceSettings.groupAlbumsByReleaseType,
                 onAlbumOpening = { onNavigationActivationSuppressed(selectedContentDestination) },
                 topNavigationFocusRequester = topNavigationFocusRequester,
+                artistPage = uiState.general.interfaceSettings.artistPage,
             )
         }
         playlistId != null -> TelevisionPlaylistDetail(

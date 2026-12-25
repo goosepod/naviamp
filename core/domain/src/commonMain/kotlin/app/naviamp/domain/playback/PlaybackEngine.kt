@@ -103,6 +103,13 @@ interface StereoDownmixPlaybackEngine : PlaybackEngine {
  */
 interface OutputReconnectResumePlaybackEngine : PlaybackEngine {
     fun setResumeOnOutputReconnect(enabled: Boolean)
+
+    /**
+     * Who resumes playback for a reconnected output, as if Play were pressed. The player passes
+     * its own resume so a pause the receiver sent just before it disconnected is cleared there too.
+     * Without a handler the engine resumes its own stream.
+     */
+    fun setOutputReconnectResumeHandler(handler: (() -> Unit)?) {}
 }
 
 /** Optional native-network effect controlled by Core for the stream about to be opened. */

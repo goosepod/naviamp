@@ -153,6 +153,26 @@ class CoreBassPreviewPlaybackTest {
         }
     }
 
+    @Test fun aReceiversOwnPauseJustBeforeItDisconnectsResumesThroughTheReconnectHandler() = runTest {
+        val bass = PreviewBackend()
+        val focus = PreviewFocus()
+        val engine = FocusedBassPlaybackEngine(bass, PreviewRuntime, focus, PreviewWakeLock())
+        engine.setResumeOnOutputReconnect(true)
+        var handled = 0
+        // The player resumes as if Play were pressed, so its own record of the pause is cleared.
+        engine.setOutputReconnectResumeHandler { handled++; engine.resume() }
+        val states = mutableListOf<PlaybackState>()
+        engine.play(backgroundScope, PlaybackRequest("file://owned"), states::add, {})
+        runCurrent()
+        engine.pause()
+        focus.callback!!(PlaybackFocusChange.OutputLost)
+        assertEquals(PlaybackState.Paused, states.last())
+        focus.callback!!(PlaybackFocusChange.OutputConnected)
+        assertEquals(1, handled)
+        assertEquals(PlaybackState.Playing, states.last())
+        engine.release()
+    }
+
     @Test fun focusOrOutputLossWhileATrackIsLoadingNeverStartsItLater() = runTest {
         for (change in listOf(PlaybackFocusChange.Loss, PlaybackFocusChange.OutputLost)) {
             val bass = PreviewBackend()

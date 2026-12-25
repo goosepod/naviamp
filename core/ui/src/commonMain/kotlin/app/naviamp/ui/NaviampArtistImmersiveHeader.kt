@@ -54,7 +54,8 @@ private val LightWashLead = 40.dp
 private val LightWashTail = 4.dp
 private const val LightWashSteps = 8
 
-internal fun artistHeroHeight(width: Dp): Dp = (width * 9f / 16f).coerceIn(ArtistHeroMinHeight, ArtistHeroMaxHeight)
+internal fun artistHeroHeight(width: Dp, maxHeight: Dp = ArtistHeroMaxHeight): Dp =
+    (width * 9f / 16f).coerceIn(minOf(ArtistHeroMinHeight, maxHeight), maxHeight)
 
 /** Below the hero the backdrop keeps going and fades into the page over this distance. */
 internal fun artistBackdropFadeHeight(heroHeight: Dp): Dp = maxOf(heroHeight * 0.8f, 180.dp)
@@ -79,6 +80,7 @@ internal fun artistLogoMaxHeight(heroWidth: Dp): Dp = if (heroWidth >= 600.dp) 1
 
 /** The name or logo sits this far above the hero bottom; the logo shadow fades out within it. */
 private val ArtistHeroNameBottomInset = 16.dp
+private val ArtistHeroNameInset = 16.dp
 
 /** Widens content by [bleed] on each side so it reaches the edges of the padded reading column. */
 internal fun Modifier.bleedHorizontally(bleed: Dp): Modifier = layout { measurable, constraints ->
@@ -103,11 +105,17 @@ internal fun NaviampArtistImmersiveHeader(
     showLogo: Boolean = true,
     displayedBackdropUrl: String? = null,
     onBackdropLoaded: (String?) -> Unit = {},
+    // TV caps the hero lower so its actions stay on screen, lines the name and content up with its
+    // wider page padding, and leaves Back to the remote.
+    heroMaxHeight: Dp = ArtistHeroMaxHeight,
+    nameInset: Dp = ArtistHeroNameInset,
+    contentInset: Dp = ArtistHeroBleed,
+    showBackButton: Boolean = true,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val heroWidth = maxWidth
-        val heroHeight = artistHeroHeight(heroWidth)
+        val heroHeight = artistHeroHeight(heroWidth, heroMaxHeight)
         val backdropHeight = heroHeight + artistBackdropFadeHeight(heroHeight)
         val heroFraction = heroHeight / backdropHeight
         // Like filled Now Playing artwork: a black scrim keeps white logos and names legible in
@@ -174,10 +182,13 @@ internal fun NaviampArtistImmersiveHeader(
                 Box(Modifier.matchParentSize().background(scrim))
             }
             Column(Modifier.fillMaxWidth()) {
-                ArtistHero(heroHeight, heroWidth, title, artwork, showLogo, displayedBackdropUrl != null, onBack, onOpenImage)
+                ArtistHero(
+                    heroHeight, heroWidth, title, artwork, showLogo, displayedBackdropUrl != null, onBack, onOpenImage,
+                    nameInset, showBackButton,
+                )
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth().padding(start = ArtistHeroBleed, end = ArtistHeroBleed, top = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = contentInset, end = contentInset, top = 6.dp),
                     content = content,
                 )
             }
@@ -203,6 +214,8 @@ private fun ArtistHero(
     canOpenImage: Boolean,
     onBack: () -> Unit,
     onOpenImage: () -> Unit,
+    nameInset: Dp,
+    showBackButton: Boolean,
 ) {
         Box(
             Modifier
@@ -221,7 +234,7 @@ private fun ArtistHero(
                 )
                 .testTag("artist-immersive-hero"),
         ) {
-            Box(
+            if (showBackButton) Box(
                 Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
@@ -239,7 +252,7 @@ private fun ArtistHero(
             }
             val nameModifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 16.dp, end = 16.dp, bottom = ArtistHeroNameBottomInset)
+                .padding(start = nameInset, end = nameInset, bottom = ArtistHeroNameBottomInset)
             val logoUrl = artwork.logoUrl?.takeIf { showLogo }
             if (logoUrl == null) {
                 ArtistHeroName(title, nameModifier)

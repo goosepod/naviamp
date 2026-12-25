@@ -204,6 +204,7 @@
     <string name="smart_playlist_duplicate_name">%1$s 副本</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s 副本 %2$d</string>
     <string name="smart_playlist_duplicate_password">输入你的 Navidrome 密码以复制此智能播放列表。</string>
+    <string name="smart_playlist_edit_password">输入你的 Navidrome 密码以编辑此智能播放列表。</string>
     <string name="smart_playlist_inspection_read_only">此播放列表使用了此编辑器无法安全更改的规则或设置。原始定义仅供查看。</string>
     <string name="smart_playlist_inspection_missing">服务器未提供此播放列表的规则。</string>
     <string name="smart_playlist_inspection_permission">您无权查看此播放列表的规则。</string>
@@ -861,6 +862,19 @@
     <string name="smart_playlist_section_json">生成的 JSON</string>
     <string name="smart_playlist_section_sort_limit">排序和上限</string>
     <string name="smart_playlist_section_templates">模板</string>
+    <string name="smart_playlist_new_name">新建智能播放列表</string>
+    <string name="smart_playlist_template_recently_played">最近播放</string>
+    <string name="smart_playlist_template_recently_played_description">过去 30 天内播放过的曲目。</string>
+    <string name="smart_playlist_template_never_played">从未播放</string>
+    <string name="smart_playlist_template_never_played_description">从未播放过的曲目，随机排序。</string>
+    <string name="smart_playlist_template_high_rated">高评分</string>
+    <string name="smart_playlist_template_high_rated_description">四星及以上的曲目。</string>
+    <string name="smart_playlist_template_favorite_albums">喜爱的专辑</string>
+    <string name="smart_playlist_template_favorite_albums_description">来自喜爱专辑的曲目。</string>
+    <string name="smart_playlist_template_recently_added_unplayed">最近添加但未播放</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">新添加到音乐库但尚未播放的曲目。</string>
+    <string name="smart_playlist_template_long_unheard_favorites">很久没听的喜爱曲目</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">过去六个月内未播放的喜爱曲目。</string>
     <string name="smart_playlist_sort_numbered">排序 %1$d</string>
     <string name="smart_playlist_template_use">使用</string>
     <string name="smart_playlist_track_limit">曲目上限</string>
@@ -935,6 +949,10 @@
     <string name="misc2_add_album_to_queue">将专辑添加到队列</string>
     <string name="misc2_add_album_to_playlist">将专辑添加到播放列表</string>
     <string name="misc2_total_duration">总计 %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d 小时 %2$d 分钟</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="other">%1$d 分钟</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">播放艺人作品目录</string>
     <string name="misc2_start_artist_radio">开始艺人电台</string>
     <string name="misc2_hide_similar_artists">隐藏相似艺人</string>

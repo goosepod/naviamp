@@ -17,6 +17,15 @@ enum class NaviampConnectionAttemptTrigger {
     LibrarySources,
     /** Another device transferred its accounts and this one activated one of them (#714). */
     AccountTransfer,
+    ;
+
+    /** Whether the user asked to connect, rather than Core restoring a session or applying a setting. */
+    val connectsOnRequest: Boolean
+        get() = when (this) {
+            EditorSave, SavedConnectionButton, SavedSourceSelection, AccountSwitch, SettingsImport,
+            ConnectProvisioning, AccountTransfer -> true
+            StartupRestore, OfflineRecovery, ProvisioningCredential, LibrarySources -> false
+        }
 }
 
 enum class NaviampConnectionAttemptOutcome {

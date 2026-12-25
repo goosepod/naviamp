@@ -219,6 +219,12 @@ class NaviampCorePlaylistBrowseControllerTest {
         val shell = store.state.value.shell
         assertEquals(2, shell.playlists.playlists.single().trackCount)
         assertEquals(2, shell.playlistDetail.detail?.playlist?.trackCount)
+        // The list row shows the translated label, so it must follow the reconciled count too.
+        assertEquals(
+            (shell.playlistDetail.detail?.playlist?.subtitleLabel as app.naviamp.ui.NaviampLabel.Plural).quantity,
+            (shell.playlists.playlists.single().subtitleLabel as app.naviamp.ui.NaviampLabel.Plural).quantity,
+        )
+        assertEquals(shell.playlistDetail.detail?.playlist?.subtitleLabel, shell.playlists.playlists.single().subtitleLabel)
     }
 
     @Test

@@ -97,7 +97,7 @@ class NaviampSelectedLanguageOutsideCompositionTest {
 
                 language.value = InterfaceLanguage.System
                 val german = bridge.browseChildren(NaviampExternalMediaRootId).associate { it.mediaId to it.title }
-                assertEquals("Wiedergabelisten", german[NaviampExternalPlaylistsId])
+                assertEquals("Warteschlange", german[NaviampExternalQueueId])
             } finally {
                 follower.cancel()
                 scope.cancel()

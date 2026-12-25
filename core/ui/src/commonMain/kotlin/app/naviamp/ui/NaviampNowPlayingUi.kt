@@ -57,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -1214,6 +1215,7 @@ private fun NowPlayingDetails(
                     selected = nowPlaying.shuffleActive,
                     buttonSize = secondaryTransportButtonSize,
                     iconSize = secondaryTransportIconSize,
+                    inactive = !nowPlaying.shuffleActive,
                     onClick = { actions.playback(NowPlayingPlaybackAction.ToggleShuffle) },
                 )
                 NaviampTransportIconButton(
@@ -3220,6 +3222,14 @@ fun TrackPlaylistMembershipDialog(
     val changed = membership.rows.any { !it.ruleBased && it.selected != it.originallySelected }
     val listState = rememberLazyListState()
     val orderedRows = remember(membership.rows) { membership.rows.sortedByDescending { it.originallySelected } }
+    // The list anchors to its first visible row, so a checked playlist found while refreshing would
+    // land out of view above it. Runs before layout; a list the user scrolled keeps its place.
+    DisposableEffect(orderedRows.map { it.playlist.id }) {
+        if (!listState.isScrollInProgress && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+            listState.requestScrollToItem(0)
+        }
+        onDispose { }
+    }
     var creationPending by remember(membership.trackId) { mutableStateOf(false) }
     var rowsBeforeCreate by remember(membership.trackId) { mutableStateOf(0) }
     var playlistIdsBeforeCreate by remember(membership.trackId) { mutableStateOf(emptySet<String>()) }

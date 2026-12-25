@@ -1581,6 +1581,79 @@ class NaviampCoreConnectionControllerTest {
         assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
     }
 
+    /** A session restored with Offline Mode on, with the setting held in the store as Core holds it. */
+    private suspend fun kotlinx.coroutines.test.TestScope.offlineModeSession(
+        connectFailure: Throwable? = null,
+        entered: MutableList<String> = mutableListOf(),
+    ): ConnectionFixture {
+        var holder: ConnectionFixture? = null
+        val fixture = fixture(
+            network = { app.naviamp.domain.network.NetworkMetering.Unmetered },
+            connectFailure = connectFailure,
+            offlineModeEnabled = { holder?.store?.state?.value?.shell?.cache?.settings?.offlineModeEnabled == true },
+            onOfflineModeEntered = { entered += it },
+            turnOffOfflineMode = { holder?.setOfflineMode(false) },
+        ).also { holder = it }
+        fixture.setOfflineMode(true)
+        fixture.controller.restoreInitialConnection()
+        fixture.controller.startRecovery(backgroundScope)
+        runCurrent()
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+        assertTrue(fixture.port.connectRequests.isEmpty())
+        return fixture
+    }
+
+    private fun ConnectionFixture.setOfflineMode(enabled: Boolean) = store.updateShell { shell ->
+        shell.copy(cache = shell.cache.copy(settings = shell.cache.settings.copy(offlineModeEnabled = enabled)))
+    }
+
+    private val ConnectionFixture.offlineModeOn get() = store.state.value.shell.cache.settings.offlineModeEnabled
+
+    @Test
+    fun reconnectingWhileOfflineModeIsOnTurnsItOffSoTheSessionIsFullyOnline() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineModeSession()
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        runCurrent()
+
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.offline)
+        assertFalse(fixture.offlineModeOn, "Connected with Offline Mode on, artwork and streaming stay blocked")
+    }
+
+    @Test
+    fun aReconnectThatFailsKeepsOfflineModeOn() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineModeSession(connectFailure = IllegalStateException("Failed to connect to server"))
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        runCurrent()
+
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+        assertTrue(fixture.offlineModeOn)
+    }
+
+    @Test
+    fun offlineModeTurnedOnDuringAConnectionTakesEffectWhenItFinishes() = kotlinx.coroutines.test.runTest {
+        val entered = mutableListOf<String>()
+        val fixture = offlineModeSession(entered = entered)
+        fixture.setOfflineMode(false)
+        val gate = CompletableDeferred<Unit>()
+        fixture.port.connectGate = gate
+        val connecting = launch {
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        }
+        runCurrent()
+
+        fixture.setOfflineMode(true)
+        runCurrent()
+        gate.complete(Unit)
+        connecting.join()
+        runCurrent()
+
+        assertTrue(fixture.offlineModeOn, "The newer choice wins over the connection it interrupted")
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+        assertEquals(listOf("source-1"), entered)
+    }
+
     @Test
     fun providerSessionRenewalPausesWhileOffline() = kotlinx.coroutines.test.runTest {
         val fixture = fixture()
@@ -2029,6 +2102,7 @@ class NaviampCoreConnectionControllerTest {
         onReconnected: (String) -> Unit = {},
         recoveryScope: kotlinx.coroutines.CoroutineScope? = null,
         onOfflineModeEntered: (String) -> Unit = {},
+        turnOffOfflineMode: () -> Unit = {},
     ): ConnectionFixture {
         val inventory = NaviampCoreConnectionInventory(
             connections = savedRecords.takeIf { hasSavedConnection }.orEmpty(),
@@ -2063,6 +2137,7 @@ class NaviampCoreConnectionControllerTest {
                 offlineModeEnabled = offlineModeEnabled,
                 onReconnected = onReconnected,
                 onOfflineModeEntered = onOfflineModeEntered,
+                turnOffOfflineMode = turnOffOfflineMode,
                 recoveryScope = recoveryScope,
             ),
         )

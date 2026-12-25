@@ -305,7 +305,7 @@ private fun AlbumDetailContent(
         Text(
             listOfNotNull(
                 pluralStringResource(Res.plurals.tv_track_count, detail.tracks.size, detail.tracks.size),
-                detail.totalDurationLabel.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.misc2_total_duration, it) },
+                detail.totalDurationLabel?.let { stringResource(Res.string.misc2_total_duration, it.resolve()) },
             ).joinToString(" - "),
             color = colors.secondaryText,
             modifier = Modifier.fillMaxWidth(),
