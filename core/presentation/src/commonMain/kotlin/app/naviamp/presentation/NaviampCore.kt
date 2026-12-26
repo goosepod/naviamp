@@ -134,6 +134,7 @@ class NaviampCore private constructor(
     val updateNotices: app.naviamp.ui.NaviampUpdateNoticeScheduler,
 ) {
     val state: StateFlow<NaviampCoreState> = stateStore.state
+    val visualizerFrame get() = nowPlayingPresenter.visualizerFrame
 
     /**
      * The progress timeline every host's shared Now Playing UI presents: local engine progress, or
