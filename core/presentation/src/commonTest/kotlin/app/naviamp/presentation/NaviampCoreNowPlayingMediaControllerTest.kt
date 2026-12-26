@@ -64,6 +64,7 @@ import app.naviamp.ui.NowPlayingSelectionAction
 import app.naviamp.ui.NowPlayingSelectionActionRequest
 import app.naviamp.ui.toSharedHomeUi
 import app.naviamp.ui.SharedRoute
+import app.naviamp.ui.SharedMediaItemUi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -1095,6 +1096,115 @@ class NaviampCoreNowPlayingMediaControllerTest {
     }
 
     @Test
+    fun favoriteToggleReversesTheShownStateWhenASavedHomeCopyDisagrees() = runTest {
+        for (savedAsFavorite in listOf(true, false)) {
+            val fixture = mediaFixture(this)
+            val saved = if (savedAsFavorite) "2026-01-01T00:00:00Z" else null
+            val artist = Artist(ArtistId("artist-1"), "Artist", saved)
+            val album = Album(AlbumId("album-1"), "Album", "Artist", null, null, favoritedAtIso8601 = saved)
+            fun forgetToggle() = fixture.registry.updateHome(
+                app.naviamp.domain.home.HomeContent(artists = listOf(artist), randomAlbums = listOf(album)),
+                app.naviamp.domain.sonichome.SonicHomeDiscoveryRows(),
+            )
+            val artistItem = SharedMediaItemUi("artist-1", "Artist", "", favoriteActive = !savedAsFavorite, canFavorite = true)
+            val albumItem = SharedMediaItemUi("album-1", "Album", "", favoriteActive = !savedAsFavorite, canFavorite = true)
+            fixture.store.updateShell { shell -> shell.copy(library = shell.library.copy(
+                artists = shell.library.artists.copy(items = listOf(artistItem)),
+                albums = shell.library.albums.copy(items = listOf(albumItem)),
+            )) }
+            repeat(3) {
+                // A Home refresh brings the saved copy back after every change.
+                forgetToggle()
+                val library = fixture.store.state.value.shell.library
+                fixture.collections.execute(favoriteToggle(library.artists.items.single(), app.naviamp.ui.SharedMediaItemKind.Artist))
+                fixture.collections.execute(favoriteToggle(library.albums.items.single(), app.naviamp.ui.SharedMediaItemKind.Album))
+            }
+            val expected = listOf(savedAsFavorite, !savedAsFavorite, savedAsFavorite)
+            assertEquals(expected, fixture.provider.collectionFavorites.filter { it.first == "artist-1" }.map { it.second })
+            assertEquals(expected, fixture.provider.collectionFavorites.filter { it.first == "album-1" }.map { it.second })
+        }
+    }
+
+    private fun MediaFixture.home(responses: app.naviamp.domain.cache.ProviderResponseService) = NaviampCoreHomeController(
+        store, { provider },
+        NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
+            NaviampCoreArtistNavigator { error("unused") }),
+        NaviampCoreHomeDateSource { app.naviamp.domain.home.HomeDate(2026, 100) },
+        providerResponseService = responses, mediaRegistry = registry)
+
+    private fun MediaFixture.frequentCard() = store.state.value.shell.home.content.frequentAlbums.single()
+
+    private fun savedResponses() = app.naviamp.domain.cache.ProviderResponseService(
+        app.naviamp.domain.cache.ProviderResponseCacheService(MemoryResponseStore()) { 1L })
+
+    @Test
+    fun albumFavoriteSurvivesAHomeRefreshFromTheSavedAlbumList() = runTest {
+        val responses = savedResponses()
+        val fixture = mediaFixture(this, providerResponses = responses)
+        fixture.provider.frequentAlbums = listOf(Album(AlbumId("frequent"), "Frequent", "Artist", null, null))
+        val home = fixture.home(responses)
+        home.refreshAfterConnection()
+
+        for (expected in listOf(true, false, true)) {
+            fixture.collections.execute(favoriteToggle(fixture.frequentCard(), app.naviamp.ui.SharedMediaItemKind.Album))
+            home.refreshAfterConnection()
+            assertEquals(expected, fixture.frequentCard().favoriteActive)
+            assertEquals("frequent" to expected, fixture.provider.collectionFavorites.last())
+        }
+    }
+
+    @Test
+    fun homeRefreshStartedBeforeAnAlbumFavoriteCannotRestoreTheOldHeart() = runTest {
+        val responses = savedResponses()
+        val fixture = mediaFixture(this, providerResponses = responses)
+        val album = Album(AlbumId("frequent"), "Frequent", "Artist", null, null)
+        fixture.provider.frequentAlbums = listOf(album)
+        fixture.provider.artistsGate = CompletableDeferred()
+        fixture.registry.updateLibraryAlbums(listOf(album), replace = true)
+        val home = fixture.home(responses)
+        val refresh = launch { home.refreshAfterConnection() }
+        runCurrent()
+
+        fixture.collections.execute(favoriteToggle(
+            SharedMediaItemUi("frequent", "Frequent", "", canFavorite = true), app.naviamp.ui.SharedMediaItemKind.Album))
+        fixture.provider.artistsGate!!.complete(Unit)
+        refresh.join()
+
+        assertTrue(fixture.frequentCard().favoriteActive)
+        assertTrue(fixture.registry.home.frequentAlbums.single().favoritedAtIso8601 != null)
+    }
+
+    @Test
+    fun favoriteToggleUpdatesHomeCardsAndTheOpenCollectionPage() = runTest {
+        for (kind in listOf(app.naviamp.ui.SharedMediaItemKind.Artist, app.naviamp.ui.SharedMediaItemKind.Album)) {
+            val fixture = mediaFixture(this)
+            fixture.registry.updateHome(
+                app.naviamp.domain.home.HomeContent(
+                    artists = listOf(Artist(ArtistId("same-id"), "Artist")),
+                    randomAlbums = listOf(Album(AlbumId("same-id"), "Album", "Artist", null, null)),
+                ),
+                app.naviamp.domain.sonichome.SonicHomeDiscoveryRows(),
+            )
+            val section = homeSection(SharedMediaItemUi("same-id", "Item", "", canFavorite = true), kind)
+            fixture.store.updateShell { shell -> shell.copy(home = shell.home.copy(
+                content = shell.home.content.copy(collectionSections = listOf(section)),
+                collectionPage = app.naviamp.ui.SharedHomeCollectionPageUi(section),
+            )) }
+            fun card() = fixture.store.state.value.shell.home.content.collectionSections.single().items.single().mediaItem
+            fun pageCard() = fixture.store.state.value.shell.home.collectionPage!!.section.items.single().mediaItem
+
+            fixture.collections.execute(favoriteToggle(card(), kind))
+            assertTrue(card().favoriteActive)
+            assertTrue(pageCard().favoriteActive)
+
+            fixture.collections.execute(favoriteToggle(pageCard(), kind))
+            assertFalse(card().favoriteActive)
+            assertFalse(pageCard().favoriteActive)
+            assertEquals(listOf("same-id" to true, "same-id" to false), fixture.provider.collectionFavorites)
+        }
+    }
+
+    @Test
     fun nameOnlyCreditOpensVirtualArtistCatalogInsteadOfDoingNothing() = runTest {
         val fixture = mediaFixture(this)
         fixture.live.updateCurrentTrack(
@@ -1136,6 +1246,24 @@ class NaviampCoreNowPlayingMediaControllerTest {
     }
 }
 
+private fun favoriteToggle(item: SharedMediaItemUi, kind: app.naviamp.ui.SharedMediaItemKind) = NaviampCoreCommand.Media.ItemAction(
+    app.naviamp.ui.NaviampMediaItemActionRequest(
+        item,
+        if (kind == app.naviamp.ui.SharedMediaItemKind.Artist) {
+            app.naviamp.ui.NaviampMediaItemCommand.Artist(app.naviamp.ui.NaviampArtistMediaCommand.ToggleFavorite)
+        } else {
+            app.naviamp.ui.NaviampMediaItemCommand.Album(app.naviamp.ui.NaviampArtistAlbumCommand.ToggleFavorite)
+        },
+    ),
+)
+
+private fun homeSection(item: SharedMediaItemUi, kind: app.naviamp.ui.SharedMediaItemKind) =
+    app.naviamp.ui.SharedHomeCollectionSectionUi(
+        id = "section", title = "Section",
+        items = listOf(app.naviamp.ui.SharedHomeCollectionItemUi(mediaItem = item, mediaKind = kind,
+            action = app.naviamp.ui.SharedHomeCollectionItemAction.OpenArtist)),
+    )
+
 private data class MediaFixture(
     val store: NaviampCoreStateStore,
     val provider: NowPlayingTestProvider,
@@ -1148,11 +1276,14 @@ private data class MediaFixture(
     val downloads: List<String>,
     val transactions: NaviampCoreMediaTransactions,
     val artistActivity: RecordingFavoriteArtistActivity,
+    val registry: NaviampCoreMediaRegistry,
+    val collections: NaviampCoreCollectionActionController,
 )
 
 private fun mediaFixture(
     scope: kotlinx.coroutines.CoroutineScope,
     profiles: app.naviamp.domain.playback.PlaybackProfileRepository = app.naviamp.domain.playback.EmptyPlaybackProfileRepository,
+    providerResponses: app.naviamp.domain.cache.ProviderResponseService? = null,
 ): MediaFixture {
     val provider = NowPlayingTestProvider()
     val store = NaviampCoreStateStore()
@@ -1237,11 +1368,13 @@ private fun mediaFixture(
     )
     var recentRadioStreams = emptyList<app.naviamp.domain.settings.RecentRadioStream>()
     val artistActivity = RecordingFavoriteArtistActivity()
+    val registry = NaviampCoreMediaRegistry()
     val generatedRadio = NaviampCoreMediaTransactions(
         stateStore = store,
         busyIndicator = NaviampCoreBusyIndicator(store),
         providerSource = { provider },
-        registry = NaviampCoreMediaRegistry(),
+        registry = registry,
+        providerResponses = providerResponses,
         playback = live,
         queue = queue,
         effects = effects,
@@ -1293,6 +1426,8 @@ private fun mediaFixture(
         downloaded,
         generatedRadio,
         artistActivity,
+        registry,
+        NaviampCoreCollectionActionController({ provider }, registry, generatedRadio, mediaDetails),
     )
 }
 
@@ -1362,7 +1497,12 @@ internal class NowPlayingTestProvider : MediaProvider {
         false, false, true, true, true,
         supportsTrackFavorites = true,
         supportsTrackRatings = true,
+        supportsArtistFavorites = true,
+        supportsAlbumFavorites = true,
     )
+    val collectionFavorites = mutableListOf<Pair<String, Boolean>>()
+    override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) { collectionFavorites += artistId.value to favorite }
+    override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) { collectionFavorites += albumId.value to favorite }
     val added = mutableListOf<String>()
     var favoriteGate: CompletableDeferred<Unit>? = null
     val favorites = mutableListOf<String>()
@@ -1398,7 +1538,11 @@ internal class NowPlayingTestProvider : MediaProvider {
         Artist(artistId, if (artistId.value == "david-guetta") "David Guetta" else "Artist"),
         listOf(album(AlbumId("artist-album")).album),
     )
-    override suspend fun artists(limit: Int) = emptyList<Artist>()
+    var artistsGate: CompletableDeferred<Unit>? = null
+    override suspend fun artists(limit: Int): List<Artist> { artistsGate?.await(); return emptyList() }
+    var frequentAlbums = emptyList<Album>()
+    override suspend fun albumList(type: app.naviamp.domain.provider.AlbumListType, limit: Int) =
+        if (type == app.naviamp.domain.provider.AlbumListType.Frequent) frequentAlbums else emptyList()
     override suspend fun tracks(limit: Int) = emptyList<Track>()
     override suspend fun search(query: String, limit: Int) = when {
         query.equals("David Guetta", ignoreCase = true) -> MediaSearchResults(

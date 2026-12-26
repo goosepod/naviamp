@@ -2,6 +2,24 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
+## v2.14.1
+
+Naviamp 2.14.1 fixes Favorite artist doing nothing for some artists.
+
+### Bug fixes
+
+- Favorite artist now works for every artist. For some artists it did nothing, because an old saved copy made Naviamp remove the favorite instead of adding it. Removing a favorite could fail the same way, and albums are fixed too. (#904)
+- Favorite artists keep their heart in the Library after Naviamp restarts. (#904)
+
+### Upgrade notes
+
+- On Windows, upgrading or uninstalling with the MSI or EXE installer deletes `device-identity.json` and the `logs` folder from `%LOCALAPPDATA%\Naviamp`. A Jellyfin server then sees this PC as a new device. To keep them, close Naviamp and copy both to another folder before you upgrade, then copy them back before you open Naviamp again. Settings, saved servers and sign-ins are not affected, and neither are the Microsoft Store and ZIP versions. (#898)
+- No upgrade steps are needed on other platforms.
+
+### Known issues
+
+- Known issues from 2.14.0 still apply: Gemini does not pass music requests to other apps; Naviamp Connect is beta and not on iPhone, iPad or Apple TV; Apple CarPlay and Apple TV are beta, and Siri requests were not verified on a physical iPhone; on some devices, opening Library → Albums can close Naviamp.
+
 ## v2.14.0
 
 Naviamp 2.14.0 adds an optional Immersive artist page with artist logos on phones, computers and Android TV. Android now pauses playback when an audio output disconnects. Add to playlists opens at once on slow connections, playback can use less data, and the update notice is quieter and sends you to where you installed Naviamp from.

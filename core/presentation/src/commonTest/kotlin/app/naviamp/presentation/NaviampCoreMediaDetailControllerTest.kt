@@ -549,6 +549,25 @@ class NaviampCoreMediaDetailControllerTest {
     }
 
     @Test
+    fun lateAlbumInformationKeepsAFavoriteMadeWhileItLoaded() = runTest {
+        val albumInfoGate = CompletableDeferred<Unit>()
+        val registry = NaviampCoreMediaRegistry()
+        val (store, controller) = controller(MediaDetailTestProvider(albumInfoGate = albumInfoGate), registry = registry)
+        controller.execute(NaviampCoreCommand.Media.ItemAction(
+            mediaItem("album-1", "Album").albumActionRequest(NaviampArtistAlbumCommand.Select)))
+        runCurrent()
+
+        registry.updateAlbum(registry.albumDetails!!.album.copy(favoritedAtIso8601 = "2026-01-01T00:00:00Z"))
+        albumInfoGate.complete(Unit)
+        runCurrent()
+
+        val detail = store.state.value.shell.albumDetail.detail!!
+        assertEquals("Album notes", detail.information)
+        assertTrue(detail.album.favoriteActive)
+        assertEquals("2026-01-01T00:00:00Z", registry.albumDetails?.album?.favoritedAtIso8601)
+    }
+
+    @Test
     fun popularTrackEnrichmentCannotDelayAlbumInformation() = runTest {
         val popularTracksGate = CompletableDeferred<Unit>()
         val provider = MediaDetailTestProvider()
@@ -581,6 +600,7 @@ class NaviampCoreMediaDetailControllerTest {
         popularOverride: (suspend (Artist, Int) -> List<app.naviamp.domain.popular.ArtistPopularTrackMatch>)? = null,
         externalArtwork: app.naviamp.domain.artwork.ExternalArtistArtworkLookup =
             app.naviamp.domain.artwork.ExternalArtistArtworkLookup { _, _ -> null },
+        registry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
     ): Pair<NaviampCoreStateStore, MediaDetailControllers> {
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(general = it.general.copy(interfaceSettings = settings)) }
@@ -595,6 +615,7 @@ class NaviampCoreMediaDetailControllerTest {
             providerSource = NaviampCoreMediaProviderSource { provider },
             navigationController = navigation,
             scope = backgroundScope,
+            mediaRegistry = registry,
             discovery = NaviampCoreArtistDiscoveryServices(
                 sourceId = { "source" },
                 popularTracks = { _, artist, _ ->

@@ -123,6 +123,37 @@ class NaviampCoreHomeControllerTest {
         }
     }
 
+    @Test fun homeArtistsUseCurrentFavoritesInsteadOfTheSavedArtistResponse() = runTest {
+        var starred: String? = "2026-01-01T00:00:00Z"
+        var artistFetches = 0
+        val base = HomeTestProvider()
+        fun current() = Artist(ArtistId("artist"), "Artist", starred)
+        val provider = object : MediaProvider by base {
+            override val capabilities = base.capabilities.copy(supportsArtistFavorites = true)
+            override suspend fun artists(limit: Int): List<Artist> { artistFetches++; return listOf(current()) }
+            override suspend fun favoriteArtists(limit: Int) = listOf(current()).filter { it.favoritedAtIso8601 != null }
+        }
+        val store = NaviampCoreStateStore()
+        val registry = NaviampCoreMediaRegistry()
+        val home = NaviampCoreHomeController(store, { provider },
+            NaviampCoreNavigationController(NaviampNavigationController(), store,
+                NaviampCoreArtistNavigator { error("unused") }),
+            NaviampCoreHomeDateSource { HomeDate(2026, 100) },
+            providerResponseService = ProviderResponseService(ProviderResponseCacheService(HomeResponseStore()) { 1L }),
+            mediaRegistry = registry)
+        home.refreshAfterConnection()
+        assertEquals(starred, registry.artist("artist")?.favoritedAtIso8601)
+
+        starred = null
+        home.refreshAfterConnection()
+        assertEquals(null, registry.artist("artist")?.favoritedAtIso8601)
+
+        starred = "2026-02-02T00:00:00Z"
+        home.refreshAfterConnection()
+        assertEquals(starred, registry.artist("artist")?.favoritedAtIso8601)
+        assertEquals(1, artistFetches, "The artist list itself still comes from the saved response")
+    }
+
     @Test fun realListeningUpdatesRecentRowsRegistryAndRefreshWithoutUsingOldIndexMetadata() = runTest {
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }

@@ -555,7 +555,9 @@ class NaviampCoreMediaDetailController(
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     val info = runCatching { provider.albumInfo(albumId) }.getOrNull() ?: return@launch
                     if (generation != albumGeneration || !providerSource.isCurrent(provider)) return@launch
-                    val enrichedDetail = detail.copy(info = info)
+                    // A favorite made while the information loaded is only in the current details.
+                    val enrichedDetail = (mediaRegistry.albumDetails?.takeIf { it.album.id == detail.album.id } ?: detail)
+                        .copy(info = info)
                     mediaRegistry.updateAlbum(enrichedDetail)
                     stateStore.updateShell { shell ->
                         if (generation != albumGeneration || !providerSource.isCurrent(provider)) {

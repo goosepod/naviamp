@@ -318,6 +318,61 @@ class NaviampCoreCatalogControllerTest {
     }
 
     @Test
+    fun savedArtistIndexShowsLocallyKnownFavorites() = runTest {
+        val repository = CatalogIndexRepository()
+        repository.artists += listOf(Artist(ArtistId("favorite"), "Favorite"), Artist(ArtistId("other"), "Other"))
+        repository.knownFavoriteArtists = listOf(Artist(ArtistId("favorite"), "Favorite", "2026-01-01T00:00:00Z"))
+        val store = NaviampCoreStateStore()
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
+        val provider = CatalogTestProvider()
+
+        NaviampCoreCatalogController(store, { provider }, libraryIndex = repository).refreshAfterConnection()
+
+        assertEquals(listOf("favorite" to true, "other" to false),
+            store.state.value.shell.library.artists.items.map { it.id to it.favoriteActive })
+        assertTrue(provider.artistPageOffsets.isEmpty())
+    }
+
+    @Test
+    fun homeCorrectsTheFavoritesOfASavedArtistIndexThatPublishedFirst() = runTest {
+        fun artist(id: String, favoritedAt: String? = null) = Artist(ArtistId(id), id, favoritedAt)
+        val repository = CatalogIndexRepository()
+        repository.artists += listOf(artist("removed-elsewhere"), artist("added-elsewhere"), artist("neither"))
+        repository.knownFavoriteArtists = listOf(artist("removed-elsewhere", "2026-01-01T00:00:00Z"))
+        val store = NaviampCoreStateStore()
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
+        val base = CatalogTestProvider()
+        var favoritesFail = true
+        val provider = object : MediaProvider by base {
+            override val capabilities = base.capabilities.copy(supportsArtistFavorites = true)
+            override suspend fun favoriteArtists(limit: Int): List<Artist> {
+                if (favoritesFail) error("offline")
+                return listOf(artist("added-elsewhere", "2026-02-02T00:00:00Z"))
+            }
+        }
+        val registry = NaviampCoreMediaRegistry()
+        val home = NaviampCoreHomeController(store, { provider },
+            NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
+                NaviampCoreArtistNavigator { error("unused") }),
+            NaviampCoreHomeDateSource { app.naviamp.domain.home.HomeDate(2026, 100) },
+            supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
+            libraryRepository = localLibraryHomeRepository(repository),
+            mediaRegistry = registry)
+        fun hearts() = store.state.value.shell.library.artists.items.filter { it.favoriteActive }.map { it.id }
+
+        NaviampCoreCatalogController(store, { provider }, libraryIndex = repository, mediaRegistry = registry)
+            .refreshAfterConnection()
+        home.refreshAfterConnection()
+        assertEquals(listOf("removed-elsewhere"), hearts(), "Without the server's list, the local one stays")
+
+        favoritesFail = false
+        home.refreshAfterConnection()
+        assertEquals(listOf("added-elsewhere"), hearts())
+        assertEquals(listOf("added-elsewhere"),
+            registry.libraryArtists.filter { it.favoritedAtIso8601 != null }.map { it.id.value })
+    }
+
+    @Test
     fun failedTrackIndexRefreshCannotReportCompletedSync() = runTest {
         val repository = CatalogIndexRepository()
         val provider = object : MediaProvider by CatalogTestProvider() {
@@ -1252,6 +1307,15 @@ internal class CatalogTestProvider(
             private set
         var genres = emptyList<Genre>()
             private set
+        var knownFavoriteArtists = emptyList<Artist>()
+
+        override fun locallyKnownFavoriteArtists(sourceId: String, limit: Long): List<Artist> = knownFavoriteArtists
+        override fun reconcileFavoriteArtists(
+            sourceId: String,
+            artists: List<Artist>,
+            observedAtIso8601: String,
+            complete: Boolean,
+        ): List<Artist> = artists.also { knownFavoriteArtists = it }
 
         override fun mediaSource(sourceId: String) =
             null

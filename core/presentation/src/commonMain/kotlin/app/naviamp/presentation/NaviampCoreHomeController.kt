@@ -1,6 +1,10 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.Artist
+import app.naviamp.domain.home.FavoriteArtistsStatus
 import app.naviamp.domain.home.sortedFavoriteArtists
+import app.naviamp.domain.home.withAlbumFavorites
+import app.naviamp.domain.home.withFavoritesFrom
 
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.Track
@@ -242,6 +246,7 @@ class NaviampCoreHomeController(
     private suspend fun refresh(forceRefreshRecentlyAdded: Boolean = false) = coroutineScope {
         val generation = ++refreshGeneration
         val historyRevision = recentHistoryRevision
+        val albumFavoriteRevision = mediaRegistry.albumFavoriteRevision
         val provider = providerSource.current()
         if (provider == null) {
             stateStore.updateShell { it.copy(home = it.home.copy(providerDiscovery = null)) }
@@ -277,9 +282,14 @@ class NaviampCoreHomeController(
         }.onSuccess { (loadedContent, sonicRows) ->
             if (generation != refreshGeneration || !providerSource.isCurrent(provider)) return@onSuccess
             // A network/sidecar refresh started before a play must not restore older history.
-            val content = if (recentHistoryRevision == historyRevision) loadedContent else
-                loadedContent.copy(recentlyPlayedTracks = mediaRegistry.home.recentlyPlayedTracks)
+            // Nor may it restore the heart an album had before a favorite made meanwhile.
+            val content = (if (recentHistoryRevision == historyRevision) loadedContent else
+                loadedContent.copy(recentlyPlayedTracks = mediaRegistry.home.recentlyPlayedTracks))
+                .withAlbumFavorites(mediaRegistry.albumFavoritesSince(albumFavoriteRevision))
             mediaRegistry.updateHome(content, sonicRows)
+            if (content.favoriteArtistsStatus == FavoriteArtistsStatus.Ready) {
+                content.allFavoriteArtists?.let(::updateLibraryArtistFavorites)
+            }
             val sonicEnabled = stateStore.state.value.shell.playback.settings.effectiveSonicSimilarityEnabled() &&
                 provider.capabilities.supportsSonicSimilarity
             stateStore.update { state ->
@@ -314,6 +324,18 @@ class NaviampCoreHomeController(
             if (generation == refreshGeneration && providerSource.isCurrent(provider)) {
                 publish(refreshing = false, status = NaviampStatusMessage.HomeFailed)
             }
+        }
+    }
+
+    /** The Library may have opened its saved artists before the server's favorites arrived. */
+    private fun updateLibraryArtistFavorites(favorites: List<Artist>) {
+        mediaRegistry.updateLibraryArtists(mediaRegistry.libraryArtists.withFavoritesFrom(favorites), replace = true)
+        val favoriteIds = favorites.mapTo(mutableSetOf()) { it.id.value }
+        stateStore.updateShell { shell ->
+            val artists = shell.library.artists
+            shell.copy(library = shell.library.copy(artists = artists.copy(
+                items = artists.items.map { it.copy(favoriteActive = it.id in favoriteIds) },
+            )))
         }
     }
 
