@@ -4,11 +4,8 @@
 
 # Naviamp
 
-Naviamp is a modern music player for the libraries you already own and the services you already
-use. Connect Aurral, Navidrome, another Subsonic/OpenSubsonic server, Jellyfin, or your Bandcamp collection,
-then browse, discover, queue, download, and play from one polished app on desktop, Android, and iOS.
-
-Your music stays with the server you choose. Naviamp brings the player.
+Naviamp is a music player for Navidrome. It also works with Subsonic and OpenSubsonic servers,
+Jellyfin, and Bandcamp. It runs on macOS, Windows, Linux, Android, and iOS (beta).
 
 Naviamp is an independent third-party client and is not affiliated with or endorsed by the
 Navidrome project.
@@ -122,58 +119,54 @@ Ask on Discord before uninstalling: uninstalling erases local app data.
   <img src="readme-assets/screenshots/desktop-now-playing-queue.png" alt="Naviamp desktop Now Playing screen and queue" width="780">
 </p>
 
-## The big hitters
+## Features
 
-- **A real library experience.** Browse albums, artists, tracks, genres, favorites, recently added
+- **Library.** Browse albums, artists, tracks, genres, favorites, recently added
   and recently played music, random picks, and every credited artist on a track.
-- **Powerful discovery.** Build Artist, Album, and Genre mixes; use Sonic Mix and Sonic Path; start
-  track radio; explore related music; and let sonic autoplay keep the queue moving when the server
-  supports similarity data. Aurral, connected directly or as a companion to your music server, adds
+- **Mixes and discovery.** Build Artist, Album, and Genre mixes and start track radio. Sonic Mix,
+  Sonic Path, related tracks, and sonic autoplay work when the server supports similarity data.
+  Aurral, connected directly or as a companion to your music server, adds
   recommended and trending artists, samples, library requests, and artist monitoring when your
   account permits it.
-- **Playlists that go further.** Create and edit regular playlists, add music from throughout the
-  app, save generated queues, and build, duplicate, and refine reusable smart playlists on compatible
-  servers.
-- **A full Now Playing experience.** Manage Back To, Up Next, and related queues alongside waveform
-  seeking, favorites, ratings, lyrics, repeat, shuffle, volume, a sleep timer with optional fade-out,
+- **Playlists.** Create and edit regular playlists, save generated queues as playlists, and create,
+  edit, and duplicate smart playlists on Navidrome.
+- **Now Playing.** Back To, Up Next, and Related queues, waveform seeking, favorites, ratings, lyrics, repeat, shuffle, volume, a sleep timer with optional fade-out,
   Undo for queue changes, and detailed audio metadata.
 - **Immersive artist pages.** Optionally open artists with a large full-bleed backdrop and the
   artist's logo in place of the name, on phones, desktop, and Android TV. Artwork comes from your
   server when available. Builds with a fanart.tv project key can also fetch missing artwork from fanart.tv.
-- **Internet radio.** Browse, create, edit, and play internet radio stations next to the rest of your
-  music, with Stream Details, plus live song information and artwork when supplied by the stream.
+- **Internet radio.** Browse, create, edit, and play internet radio stations, with Stream Details and live song information and artwork when supplied by the stream.
 - **Downloads and offline listening.** Keep music on the device, choose storage and cache behavior,
   browse and play downloaded playlists without a connection, and start straight into offline
   listening when the device has no network or Offline Mode is on; Naviamp reconnects when the network
   returns.
-- **Serious playback controls.** ReplayGain, gapless playback, crossfade, sample-rate matching,
+- **Playback.** ReplayGain, gapless playback, crossfade, sample-rate matching,
   configurable resampling quality, album playback defaults, album and playlist playback profiles,
-  separate prefetch depths for Wi-Fi and mobile data, and native BASS playback are built in.
+  separate prefetch depths for Wi-Fi and mobile data, and native BASS playback.
   Android pauses playback when an audio output disconnects. You can opt to resume when any
   supported external audio device connects within 30 minutes.
-- **Make it yours.** Album-art colors, a choice of fonts and text sizes, Aurora gradients, blur and solid-color treatments, compact
-  layouts, configurable metadata, waveforms, and a large collection of reactive desktop
-  visualizers are all available.
+- **Appearance.** Aurora gradients from album-art colors, blurred artwork or solid-color backgrounds,
+  a choice of fonts and text sizes, compact layouts, configurable metadata, waveforms, and desktop
+  visualizers that react to the music.
 - **Certificate-protected connections.** Import client identities and private server authorities for
   authenticated browsing, artwork and playback on all supported platforms.
-- **One app across devices.** Naviamp targets macOS, Windows, Linux, Android, and iOS with shared
-  product behavior, secure credential storage, and settings sync. Android Auto, Android TV, and
+- **Devices.** macOS, Windows, Linux, Android, and iOS, with secure credential storage and settings
+  sync. Android Auto, Android TV, and
   Apple CarPlay (beta) are supported, and Apple TV (beta) can be built from source. Naviamp Connect
   (beta) links Android, Android TV, and desktop devices with a code or QR code, signs a new device
   in with your accounts and settings, and lets you play or continue on any of your devices.
 
 ## Supported music services
 
-| Service | What Naviamp brings |
+| Service | Support |
 | --- | --- |
-| **Aurral** | Requires Aurral 3.x (Aurral 2.x servers are no longer supported). Connect directly, or enable an Aurral companion in another music server’s connection settings. Discovery, samples, requests and artist monitoring use Aurral; the primary server keeps its library and playback. Availability depends on server capabilities and account permissions. |
-| **Navidrome** | The fullest experience, including native authentication, smart playlists, ratings, favorites, rich OpenSubsonic features, and sonic discovery when enabled on the server. |
+| **Navidrome** | Naviamp is built primarily for Navidrome and supports the most features there, including native authentication, smart playlists, ratings, favorites, OpenSubsonic extensions, and sonic discovery when enabled on the server. |
 | **Subsonic and OpenSubsonic** | Connect compatible self-hosted servers through the standard protocol. Naviamp detects advertised capabilities and shows only the features the server can provide. |
 | **Jellyfin** | Connect directly to Jellyfin music libraries for browsing, search, playback, downloads, playlists, lyrics, and favorites. |
 | **Bandcamp** | Play and download your collection through Bandcamp's Subsonic beta using credentials generated in Fan Settings. Playlist support follows the capabilities of the beta service. |
+| **Aurral** | Requires Aurral 3.x (Aurral 2.x servers are no longer supported). Connect directly, or enable an Aurral companion in another music server’s connection settings. Discovery, samples, requests and artist monitoring use Aurral; the primary server keeps its library and playback. Availability depends on server capabilities and account permissions. |
 
-Provider capabilities differ. Naviamp gracefully hides or falls back from server-specific features
-instead of leaving non-working controls on screen. Sonic features require a server that advertises
+Provider capabilities differ, so Naviamp hides features your server does not support. Sonic features require a server that advertises
 compatible similarity support, and smart-playlist editing remains provider-specific.
 
 ## Playback format support
@@ -219,7 +212,6 @@ controls that the active server cannot fulfill.
 
 | Capability | Naviamp support | Navidrome or server requirement |
 | --- | --- | --- |
-| Aurral recommendations, catalog search, samples, requests, and artist monitoring | Aurral connection or companion | Aurral 3.x, server capabilities, and account permissions; requests are distinct from playable library media |
 | Browse and search artists, albums, tracks, genres, favorites, recent music, and random picks | Yes | Standard Subsonic/OpenSubsonic library APIs |
 | Browse every credited artist and follow artist links from a track | Yes | Rich artist-credit metadata when supplied by the server |
 | Select and combine music libraries | Yes | Multiple music folders exposed by the server |
@@ -245,6 +237,7 @@ controls that the active server cannot fulfill.
 | Android Auto | Android only | Compatible car or head unit. [Setup for F-Droid and direct APKs](#android-auto-with-f-droid-or-a-direct-apk) |
 | Apple CarPlay | iPhone only (beta) | iPhone app and a CarPlay-capable vehicle or head unit; search requires a supported iOS version |
 | Naviamp Connect: connect by code or QR code, sign in another device with your accounts and settings, see which devices are available, and Play on or Continue on a device | Android, Android TV, and desktop (beta); not iOS | Devices on the same network or reachable by address; each playback device must reach the music server. QR scanning needs a camera on Android. No relay or Naviamp account |
+| Aurral recommendations, catalog search, samples, requests, and artist monitoring | Aurral connection or companion | Aurral 3.x, server capabilities, and account permissions; requests are distinct from playable library media |
 | Podcasts, server chat, public shares, and jukebox control | Not currently supported | — |
 
 ## Screenshots
@@ -269,25 +262,24 @@ controls that the active server cannot fulfill.
 
 ## Discovery and playlists
 
-Naviamp can turn a large library into a listening session without making you manually assemble
-every queue. Artist, Album, and Genre Mix work broadly; servers with sonic similarity support also
-unlock Sonic Mix, Sonic Path, related tracks, track radio, and sonic autoplay. Generated results can
-be edited in the queue or saved as a normal playlist.
+Artist, Album, and Genre Mix build a queue from the artists, albums, or genres you choose. Servers
+with sonic similarity support also provide Sonic Mix, Sonic Path, related tracks, and sonic autoplay.
+Generated results can be edited in the queue or saved as a normal playlist.
 
 Genre Mix can organize the genre tags found on your server into a library-specific MusicBrainz
 hierarchy. Expand a broad genre to browse its subgenres, or select the parent to include every
 matching descendant in one mix. Tags that do not map cleanly stay visible, and smaller or sparsely
 matched libraries retain the complete flat browser.
 
-Regular playlist workflows live wherever you are browsing: add tracks, albums, artists, search
-results, downloads, and generated mixes; create a playlist without leaving the picker; reorder and
-remove tracks; or start a playlist in order or shuffled. Compatible servers can also expose smart
-playlists whose rules keep the contents fresh over time. Navidrome smart playlists include
+From anywhere in the app you can add tracks, albums, artists, search
+results, downloads, and generated mixes to a playlist, or create one from the picker. You can reorder
+and remove tracks, and play a playlist in order or shuffled. Navidrome smart playlists update
+themselves from rules you set. They include
 genre-aware suggestions and can preview supported rules against the synced library before saving.
 
 ## Playback and presentation
 
-Naviamp uses the BASS audio engine and combines its playback controls with a flexible shared UI:
+Naviamp uses the BASS audio engine. Playback and display features include:
 
 - Back To, Up Next, and Related queue views with queue editing.
 - Waveform seeking, synced and unsynced lyrics, favorite and rating actions, and clickable artist
@@ -296,7 +288,7 @@ Naviamp uses the BASS audio engine and combines its playback controls with a fle
 - Album playback defaults, plus per-album and per-playlist profiles for transition and ReplayGain
   overrides.
 - Configurable artwork, colors, gradients, blur, metadata, long-text behavior, and compact layouts.
-- Desktop visualizers ranging from reactive bars and fluid gradients to particles, terrain, tunnels,
+- Desktop visualizers, including bars, gradients, particles, terrain, tunnels,
   vinyl grooves, and album art.
 - Internet-radio playback, live artwork and metadata, and Stream Details with available station, broadcast, and audio information.
 - Download, cache, and offline controls for listening away from the server.
