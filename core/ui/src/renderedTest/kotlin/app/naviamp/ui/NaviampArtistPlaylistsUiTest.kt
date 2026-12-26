@@ -1,8 +1,6 @@
 package app.naviamp.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -60,21 +58,15 @@ class NaviampArtistPlaylistsUiTest {
         onNodeWithTag("artist_playlists").assertExists()
     }
 
-    @Test fun experienceSettingCanBeSwitchedOffAndOnWithoutChangingOtherPreferences() = runComposeUiTest {
-        val settings = mutableStateOf(InterfaceSettings(showArtistInformation = false))
-        setContent {
-            Column(Modifier.width(480.dp).height(600.dp).verticalScroll(rememberScrollState())) {
-                NaviampExperienceSettingsSection(NaviampColors(), installedVersion = "v2.10.0",
-                    interfaceSettings = settings.value, playbackSettings = PlaybackSettings(), cacheSettings = CacheSettings(),
-                    showQueueBehavior = true, showLrclibLyrics = true, showSoftwareVolumePreference = false,
-                    supportsSonicSimilarity = false, onInterfaceSettingsChanged = { settings.value = it },
-                    onPlaybackSettingsChanged = {}, onCacheSettingsChanged = {})
-            }
+    @Test fun experienceSettingCanBeSwitchedOffAndOnWithoutChangingOtherPreferences() = runLibraryRadioSettingsTest(
+        LibraryRadioSettingsHarness(InterfaceSettings(showArtistInformation = false)),
+    ) { ui ->
+        with(ui) {
+            openPage()
+            open(NaviampSettingIds.LibraryArtistPlaylists)
+            runOnIdle { assertFalse(settings.showArtistPlaylists); assertFalse(settings.showArtistInformation) }
+            open(NaviampSettingIds.LibraryArtistPlaylists)
+            runOnIdle { assertTrue(settings.showArtistPlaylists) }
         }
-        onNodeWithText("Artist details").performScrollTo().performClick()
-        onNodeWithText("Show playlists on artist pages").performScrollTo().performClick()
-        runOnIdle { assertFalse(settings.value.showArtistPlaylists); assertFalse(settings.value.showArtistInformation) }
-        onNodeWithText("Show playlists on artist pages").performClick()
-        runOnIdle { assertTrue(settings.value.showArtistPlaylists) }
     }
 }

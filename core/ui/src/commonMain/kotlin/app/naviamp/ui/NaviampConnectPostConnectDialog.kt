@@ -87,7 +87,7 @@ internal fun NaviampConnectPostConnectDialog(
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password),
                         singleLine = true,
                         enabled = enabled,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().naviampTextInputFocus(),
                     )
                     PrimaryButton(stringResource(Res.string.common_connect), colors,
                         enabled = password.isNotBlank() && enabled,
@@ -162,7 +162,7 @@ private fun NaviampConnectTransferChoices(
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
                     enabled = enabled,
-                    modifier = Modifier.fillMaxWidth().testTag("connect-post-password-${account.id}"),
+                    modifier = Modifier.fillMaxWidth().testTag("connect-post-password-${account.id}").naviampTextInputFocus(),
                 )
             }
         }
@@ -266,7 +266,7 @@ internal fun NaviampConnectCredentialDialog(
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
                     enabled = enabled,
-                    modifier = Modifier.fillMaxWidth().testTag("connect-credential-password"),
+                    modifier = Modifier.fillMaxWidth().testTag("connect-credential-password").naviampTextInputFocus(),
                 )
             }
         },

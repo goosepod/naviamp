@@ -4,7 +4,7 @@ Issue: https://github.com/goosepod/naviamp/issues/273
 
 ## Shared behavior
 
-Settings → Experience → Radio is always visible. Sonic Similarity and Instant Mix are mutually
+Settings → Library & radio → Radio is always visible. Sonic Similarity and Instant Mix are mutually
 exclusive highlighted-row choices with descriptions. Sonic is disabled when the server does not advertise support.
 A saved Sonic selection remains explicit on an unsupported server: requests report unsupported
 rather than silently selecting Instant Mix. TV playback settings use the same common Radio controls.

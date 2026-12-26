@@ -35,32 +35,48 @@ fun NaviampSimilarityTestContent(
     test: NaviampSimilarityTestUi,
     onTest: (() -> Unit)?,
     radio: RadioBuildDiagnostics? = null,
+    keepEnabledWhileRunning: Boolean = false,
 ) {
+    val running = test.state == SimilarityTestState.Running
     var open by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(12.dp)) {
         Text(stringResource(Res.string.similarity_test_help), color = colors.secondaryText)
-        TextButton(onClick = { open = true; onTest?.invoke() }, enabled = onTest != null && test.state != SimilarityTestState.Running) {
-            Text(stringResource(if (test.state == SimilarityTestState.Running) Res.string.tv_loading else Res.string.similarity_test))
+        TextButton(
+            onClick = { open = true; if (!running) onTest?.invoke() },
+            enabled = onTest != null && (keepEnabledWhileRunning || !running),
+        ) {
+            Text(stringResource(if (running) Res.string.tv_loading else Res.string.similarity_test))
         }
     }
     if (open) {
-        NaviampPopupPresence()
-        NaviampAlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(Res.string.similarity_test)) },
-            containerColor = colors.controlSurface,
-            titleContentColor = colors.primaryText,
-            text = {
-                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SimilarityReportContent(colors, test, radio)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { open = false }) { Text(stringResource(Res.string.common_close)) }
-            },
-        )
+        NaviampSimilarityTestDialog(colors, test, radio) { open = false }
     }
+}
+
+/** What the last similarity test found, and the reason Radio last failed. */
+@Composable
+internal fun NaviampSimilarityTestDialog(
+    colors: NaviampColors,
+    test: NaviampSimilarityTestUi,
+    radio: RadioBuildDiagnostics?,
+    onDismiss: () -> Unit,
+) {
+    NaviampPopupPresence()
+    NaviampAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.similarity_test)) },
+        containerColor = colors.controlSurface,
+        titleContentColor = colors.primaryText,
+        text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SimilarityReportContent(colors, test, radio)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_close)) }
+        },
+    )
 }
 
 @Composable

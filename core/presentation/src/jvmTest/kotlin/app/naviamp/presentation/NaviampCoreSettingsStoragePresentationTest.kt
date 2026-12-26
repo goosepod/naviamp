@@ -1,16 +1,19 @@
 package app.naviamp.presentation
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import app.naviamp.domain.cache.StorageCacheStats
-import app.naviamp.ui.NaviampAudioCacheSettingsSection
 import app.naviamp.ui.NaviampColors
-import app.naviamp.ui.NaviampDownloadsSettingsSection
+import app.naviamp.ui.NaviampSettingId
+import app.naviamp.ui.NaviampSettingIds
+import app.naviamp.ui.NaviampSettingsCategory
+import app.naviamp.ui.NaviampSettingsRequest
+import app.naviamp.ui.NaviampSharedSettingsContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,44 +35,40 @@ class NaviampCoreSettingsStoragePresentationTest {
             },
         ))
         val visible = mutableStateOf(false)
-        val audioPage = mutableStateOf(true)
+        fun total(id: NaviampSettingId) = onNodeWithTag(id.value).performScrollTo()
         try {
             setContent {
                 NaviampCoreSettingsStorageRefresh(core, visible.value)
                 if (visible.value) {
                     val shell = core.state.collectAsState().value.shell
-                    Column {
-                        if (audioPage.value) {
-                            NaviampAudioCacheSettingsSection(
-                                colors = NaviampColors(), cacheSettings = shell.cache.settings,
-                                diagnostics = shell.cache.audioCacheDiagnostics,
-                                onCacheSettingsChanged = {}, onLocationChanged = {},
-                            )
-                        } else {
-                            NaviampDownloadsSettingsSection(
-                                colors = NaviampColors(), playbackSettings = shell.playback.settings,
-                                cacheSettings = shell.cache.settings, diagnostics = shell.cache.downloadsDiagnostics,
-                                showMobileNetworkQuality = false, downloadBytes = shell.playback.downloadBytes,
-                                onPlaybackSettingsChanged = {}, onPlaybackSettingsChangedAndRedownload = {},
-                                onCacheSettingsChanged = {}, onLocationChanged = {},
-                            )
-                        }
-                    }
+                    NaviampSharedSettingsContent(
+                        colors = NaviampColors(),
+                        playbackSettings = shell.playback.settings,
+                        cacheSettings = shell.cache.settings,
+                        downloadsDiagnostics = shell.cache.downloadsDiagnostics,
+                        audioCacheDiagnostics = shell.cache.audioCacheDiagnostics,
+                        downloadBytes = shell.playback.downloadBytes,
+                        categoryRequest = NaviampSettingsRequest(NaviampSettingsCategory.DownloadsCache),
+                        onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {},
+                        onConnectSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
+                        onConnect = {}, onCancelConnectionForm = {}, onInterfaceSettingsChanged = {},
+                        onPlaybackSettingsChanged = {}, onPlaybackSettingsChangedAndRedownload = {},
+                        onCacheSettingsChanged = {}, onDownloadLocationChanged = {}, onAudioCacheLocationChanged = {},
+                    )
                 }
             }
             waitForIdle()
             assertEquals(0, reads)
             runOnIdle { visible.value = true }
             waitForIdle()
-            onNodeWithText("247 MB").assertIsDisplayed()
-            runOnIdle { audioPage.value = false }
-            waitForIdle()
-            onNodeWithText("613 MB").assertIsDisplayed()
+            // Both cards of the Downloads & cache page show their own total.
+            total(NaviampSettingIds.CacheStorageSummary).assertTextContains("247 MB")
+            total(NaviampSettingIds.DownloadsStorageSummary).assertTextContains("613 MB")
 
             runOnIdle { stats = stats.copy(downloadBytes = 700L * 1024 * 1024) }
             waitUntil(timeoutMillis = 5_000) { core.state.value.shell.playback.downloadBytes == stats.downloadBytes }
             waitForIdle()
-            onNodeWithText("700 MB").assertIsDisplayed()
+            total(NaviampSettingIds.DownloadsStorageSummary).assertTextContains("700 MB")
 
             runOnIdle { visible.value = false }
             waitForIdle()
@@ -83,7 +82,8 @@ class NaviampCoreSettingsStoragePresentationTest {
                 visible.value = true
             }
             waitForIdle()
-            onNodeWithText("0 B").assertIsDisplayed()
+            total(NaviampSettingIds.DownloadsStorageSummary).assertTextContains("0 B")
+            total(NaviampSettingIds.CacheStorageSummary).assertTextContains("0 B")
         } finally {
             core.close()
             scope.cancel()

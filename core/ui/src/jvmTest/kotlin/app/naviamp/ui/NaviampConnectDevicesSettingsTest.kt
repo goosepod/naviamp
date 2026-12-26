@@ -1,12 +1,17 @@
 package app.naviamp.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.naviamp.domain.settings.PlaybackSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -95,48 +100,81 @@ class NaviampConnectDevicesSettingsTest {
         onNodeWithTag("connect-code-entry").assertIsNotFocused()
     }
 
+    @Test fun rowsAreAbsentWithoutTheirCondition() = runComposeUiTest {
+        openDevices(device().copy(role = NaviampConnectUiRole.Target))
+        row(NaviampSettingIds.DevicesDeviceName).assertExists()
+        row(NaviampSettingIds.DevicesShowCode).assertExists()
+        listOf(
+            NaviampSettingIds.DevicesRecovery, NaviampSettingIds.DevicesConnectDevice,
+            NaviampSettingIds.DevicesStopControlling, NaviampSettingIds.DevicesTrustedDevices,
+        ).forEach { row(it).assertDoesNotExist() }
+        connect = device().copy(role = NaviampConnectUiRole.Controller)
+        waitForIdle()
+        row(NaviampSettingIds.DevicesShowCode).assertDoesNotExist()
+        row(NaviampSettingIds.DevicesConnectDevice).assertExists()
+    }
+
+    @Test fun theDeviceNameIsSavedOnlyOnceItChanges() = runComposeUiTest {
+        val calls = mutableListOf<String>()
+        openDevices(device(), calls)
+        onNodeWithText("Save name").assertIsNotEnabled()
+        onNode(hasPageTextInput()).performTextReplacement("Kitchen")
+        assertTrue(calls.none { it.startsWith("name:") })
+        onNodeWithText("Save name").performClick()
+        assertEquals("name:Kitchen", calls.last())
+    }
+
     @Test fun trustedPlaybackDeviceCanBeConnectedFromItsRow() = runComposeUiTest {
         val calls = mutableListOf<String>()
-        setContent {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                NaviampConnectSettingsSection(NaviampColors.Dark, device().copy(trustedDevices = listOf(
-                    NaviampConnectTrustedDeviceUi("trusted-tv", "Living Room", reconnectAvailable = true,
-                        playbackTarget = true))), actions(calls))
-            }
-        }
+        openDevices(device().copy(trustedDevices = listOf(
+            NaviampConnectTrustedDeviceUi("trusted-tv", "Living Room", reconnectAvailable = true,
+                playbackTarget = true))), calls)
         onNodeWithText("Living Room").performScrollTo().performClick()
         onNodeWithTag("connect-trusted-trusted-tv").performScrollTo().performClick()
         assertEquals("trusted:trusted-tv", calls.last())
     }
 
     @Test fun deviceRowsShowPresence() = runComposeUiTest {
-        val calls = mutableListOf<String>()
-        val shown = mutableStateOf(true)
         fun row(id: String, presence: NaviampConnectPeerPresenceUi, title: String? = null) =
             NaviampConnectTrustedDeviceUi(id, id, playbackTarget = true, presence = presence, nowPlayingTitle = title)
-        setContent {
-            if (shown.value) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                NaviampConnectSettingsSection(NaviampColors.Dark, device().copy(trustedDevices = listOf(
-                    row("playing", NaviampConnectPeerPresenceUi.Playing, "Song"),
-                    row("untitled", NaviampConnectPeerPresenceUi.Playing),
-                    row("paused", NaviampConnectPeerPresenceUi.Paused, "Song"),
-                    row("idle", NaviampConnectPeerPresenceUi.Available),
-                    row("offline", NaviampConnectPeerPresenceUi.Offline),
-                    row("forgotten", NaviampConnectPeerPresenceUi.ConnectAgain),
-                    row("unknown", NaviampConnectPeerPresenceUi.Unknown),
-                )), actions(calls))
-            }
-        }
-        waitForIdle()
+        openDevices(device().copy(trustedDevices = listOf(
+            row("playing", NaviampConnectPeerPresenceUi.Playing, "Song"),
+            row("untitled", NaviampConnectPeerPresenceUi.Playing),
+            row("paused", NaviampConnectPeerPresenceUi.Paused, "Song"),
+            row("idle", NaviampConnectPeerPresenceUi.Available),
+            row("offline", NaviampConnectPeerPresenceUi.Offline),
+            row("forgotten", NaviampConnectPeerPresenceUi.ConnectAgain),
+            row("unknown", NaviampConnectPeerPresenceUi.Unknown),
+        )))
         mapOf("playing" to "Playing Song", "untitled" to "Available", "paused" to "Paused", "idle" to "Available",
             "offline" to "Offline", "forgotten" to "Connect again").forEach { (id, text) ->
             onNodeWithTag("connect-presence-$id", useUnmergedTree = true).performScrollTo().assertTextEquals(text)
         }
         onNodeWithTag("connect-presence-unknown", useUnmergedTree = true).assertDoesNotExist()
-        assertEquals(listOf("watch:devices:true"), calls.filter { it.startsWith("watch:") })
-        runOnIdle { shown.value = false }
+    }
+
+    @Test fun presenceIsWatchedOnlyWhileThePageIsVisible() = runComposeUiTest {
+        val calls = mutableListOf<String>()
+        fun watches() = calls.filter { it.startsWith("watch:") }
+        width = 1160
+        openDevices(device(), calls, request = null)
+        assertEquals(emptyList(), watches())
+        onNodeWithTag(NaviampSettingsCategory.ConnectedDevices.id).performClick()
         waitForIdle()
-        assertEquals(listOf("watch:devices:true", "watch:devices:false"), calls.filter { it.startsWith("watch:") })
+        assertEquals(listOf("watch:devices:true"), watches())
+        // Beside the sidebar another category takes the page's place.
+        onNodeWithTag(NaviampSettingsCategory.Playback.id).performClick()
+        waitForIdle()
+        assertEquals(listOf("watch:devices:true", "watch:devices:false"), watches())
+
+        width = 390
+        onNodeWithContentDescription("Back").performClick()
+        waitForIdle()
+        onNodeWithTag(NaviampSettingsCategory.ConnectedDevices.id).performClick()
+        waitForIdle()
+        onNodeWithContentDescription("Back").performClick()
+        waitForIdle()
+        assertEquals(listOf("true", "false", "true", "false"), watches().map { it.substringAfterLast(':') })
     }
 
     @Test fun permissionProblemShowsRecoveryInsteadOfEmptyNearby() = runComposeUiTest {
@@ -149,28 +187,62 @@ class NaviampConnectDevicesSettingsTest {
         onNodeWithTag("connect-nearby-empty").assertDoesNotExist()
     }
 
-    @Test fun devicesSectionHasNoLegacyPairingControlsAndShowsOnePanelAtATime() = runComposeUiTest {
+    @Test fun devicesPageHasNoLegacyPairingControlsAndShowsOnePanelAtATime() = runComposeUiTest {
         val calls = mutableListOf<String>()
-        setContent {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                NaviampConnectSettingsSection(NaviampColors.Dark, device().copy(
-                    connectedTargetName = "Living Room",
-                    trustedDevices = listOf(NaviampConnectTrustedDeviceUi("trusted-tv", "Living Room", playbackTarget = true)),
-                ), actions(calls))
-            }
-        }
+        openDevices(device().copy(
+            connectedTargetName = "Living Room",
+            trustedDevices = listOf(NaviampConnectTrustedDeviceUi("trusted-tv", "Living Room", playbackTarget = true)),
+        ), calls)
         listOf("Find Naviamp devices", "Pair securely", "Show pairing code", "Stop pairing",
             "Set up Living Room with this connection", "Trusted devices").forEach {
             onNodeWithText(it).assertDoesNotExist()
         }
         onNodeWithText("Your devices").performScrollTo().assertExists()
-        onNodeWithText("Stop controlling Living Room").performScrollTo().assertExists()
-        onNodeWithText("Let another device connect").performScrollTo().performClick()
+        row(NaviampSettingIds.DevicesStopControlling).performScrollTo()
+            .assertTextContains("Stop controlling Living Room").performClick()
+        assertEquals("stop-controlling", calls.last())
+        row(NaviampSettingIds.DevicesShowCode).performScrollTo().performClick()
         waitForIdle()
-        assertEquals(listOf("start"), calls.filterNot { it.startsWith("watch:") })
-        onNodeWithText("Connect a device").performScrollTo().performClick()
+        assertEquals(listOf("stop-controlling", "start"), calls.filterNot { it.startsWith("watch:") })
+        row(NaviampSettingIds.DevicesConnectDevice).performScrollTo().performClick()
         waitForIdle()
-        assertEquals(listOf("start", "stop", "visible:true"), calls.filterNot { it.startsWith("watch:") })
+        assertEquals(listOf("stop-controlling", "start", "stop", "visible:true"), calls.filterNot { it.startsWith("watch:") })
+    }
+
+    private var width by mutableStateOf(390)
+    private var connect by mutableStateOf(NaviampConnectSettingsUi())
+
+    private fun ComposeUiTest.row(id: NaviampSettingId) = onNodeWithTag(id.value)
+
+    /** Half density, so that the whole page fits in the test window. */
+    private fun ComposeUiTest.openDevices(
+        state: NaviampConnectSettingsUi,
+        calls: MutableList<String> = mutableListOf(),
+        request: NaviampSettingsRequest? = NaviampSettingsRequest(NaviampSettingsCategory.ConnectedDevices),
+    ) {
+        connect = state
+        val pending = mutableStateOf(request)
+        val actions = actions(calls)
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(0.5f, 1f)) {
+                Box(Modifier.requiredSize(width.dp, 1500.dp)) {
+                    NaviampSharedSettingsContent(
+                        colors = NaviampColors.Dark,
+                        playbackSettings = PlaybackSettings(),
+                        onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {},
+                        onConnectSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
+                        onConnect = {}, onCancelConnectionForm = {}, onInterfaceSettingsChanged = {},
+                        onPlaybackSettingsChanged = {}, onPlaybackSettingsChangedAndRedownload = {},
+                        onCacheSettingsChanged = {}, onDownloadLocationChanged = {}, onAudioCacheLocationChanged = {},
+                        connect = connect,
+                        connectActions = actions,
+                        categoryRequest = pending.value,
+                        onCategoryRequestShown = { pending.value = null },
+                    )
+                }
+            }
+        }
+        waitForIdle()
     }
 
     private fun device() = NaviampConnectSettingsUi(available = true, role = NaviampConnectUiRole.ControllerAndTarget,
@@ -179,9 +251,9 @@ class NaviampConnectDevicesSettingsTest {
     private fun actions(calls: MutableList<String>) = NaviampConnectSettingsActions(
         onStartPairingMode = { calls += "start" }, onStopPairingMode = { calls += "stop" },
         onTargetSelected = { calls += "select:${it.instanceId}" }, onTrustedDeviceSelected = { calls += "trusted:${it.deviceId}" },
-        onPlaybackDeviceSelected = {}, onLocalDeviceNameChanged = {}, onTrustedDeviceAliasChanged = { _, _ -> },
+        onPlaybackDeviceSelected = {}, onLocalDeviceNameChanged = { calls += "name:$it" }, onTrustedDeviceAliasChanged = { _, _ -> },
         onForgetTrustedDevice = {}, onPairingCodeChanged = { calls += "code:$it" }, onSubmitPairingCode = {},
-        onRemotePrevious = {}, onRemotePlayPause = {}, onRemoteNext = {}, onStopControlling = {},
+        onRemotePrevious = {}, onRemotePlayPause = {}, onRemoteNext = {}, onStopControlling = { calls += "stop-controlling" },
         onRemoteHandoffQueue = {}, onReceiveRemoteQueue = {}, onProvisionTarget = {},
         onDismissSourceMismatchRecovery = {},
         remoteNowPlayingActions = NaviampNowPlayingActions({}, {}, {}, {}, {}, {}, {}),

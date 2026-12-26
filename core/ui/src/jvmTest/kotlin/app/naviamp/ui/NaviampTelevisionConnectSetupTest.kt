@@ -1,7 +1,6 @@
 package app.naviamp.ui
 
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +28,7 @@ class NaviampTelevisionConnectSetupTest {
         val shown = mutableStateOf(true)
         setContent {
             if (shown.value) TelevisionControllersSettings(target().copy(pairingCode = "654321"), actions(calls),
-                NaviampColors.Dark, FocusRequester())
+                NaviampColors.Dark)
         }
         listOf("Pair a controller", "Stop pairing", "Approve", "Reject request").forEach { onNodeWithText(it).assertDoesNotExist() }
         assertEquals(emptyList(), calls)
@@ -52,7 +51,7 @@ class NaviampTelevisionConnectSetupTest {
                 onForgetTrustedDevice = { calls += "forget:$it" },
                 onTrustedDeviceSelected = { calls += "reconnect:${it.deviceId}" },
                 onPresenceWatchChanged = { owner, visible -> calls += "watch:$owner:$visible" },
-            ), NaviampColors.Dark, FocusRequester())
+            ), NaviampColors.Dark)
         }
         waitForIdle()
         assertEquals(listOf("watch:devices:true"), calls)

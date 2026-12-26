@@ -100,6 +100,15 @@ class NaviampShellCapabilityMapperTest {
     }
 
     @Test
+    fun hoverTooltipsReachTheSharedPlaybackSettingsModel() {
+        val available = NaviampCoreInitialState()
+            .withShellCapabilities(NaviampShellCapabilitiesUi(hoverTooltips = true))
+        assertTrue(available.product.shell.playback.hoverTooltipsAvailable)
+        val unavailable = NaviampCoreInitialState().withShellCapabilities(NaviampShellCapabilitiesUi())
+        assertFalse(unavailable.product.shell.playback.hoverTooltipsAvailable)
+    }
+
+    @Test
     fun resumeOnOutputReconnectRequiresAnEngineThatObservesOutputs() {
         val presentation = NaviampCapabilityPresentation(PlatformCapabilities())
         assertFalse(presentation.toShellCapabilitiesUi(TestPlaybackEngine, false).resumeOnOutputReconnect)

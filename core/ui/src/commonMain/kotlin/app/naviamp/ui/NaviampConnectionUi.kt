@@ -202,6 +202,8 @@ fun NaviampConnectionForm(
     onChooseCompanionServerCertificate: (() -> Unit)? = null,
     onChooseCompanionClientCertificate: (() -> Unit)? = null,
     saveWithoutReconnect: Boolean = false,
+    /** False where the form's host already shows a Back that cancels it. */
+    showCancelAction: Boolean = true,
 ) {
     val fieldTagPrefix = if (companionMode) "aurral-companion-" else ""
     val hasCompanionSection = !companionMode && form.providerId != app.naviamp.domain.provider.ProviderIdAurral
@@ -216,7 +218,7 @@ fun NaviampConnectionForm(
         onCancel?.invoke()
     }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        onCancel?.let { cancel ->
+        onCancel?.takeIf { showCancelAction }?.let { cancel ->
             ConnectionFormTextAction(
                 label = stringResource(Res.string.common_back),
                 colors = colors,

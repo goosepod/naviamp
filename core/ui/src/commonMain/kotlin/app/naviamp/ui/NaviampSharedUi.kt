@@ -212,7 +212,11 @@ private fun NaviampSharedAppShellContent(
         includeStandardScale = true,
     ) {
     NaviampApplicationUpdates(shellChrome, interfaceSettings, about.version, applicationUpdateChecker, updateNotices) {
+    val settingsPreview = remember { NaviampSettingsLivePreview() }
+    val connectionFormPresence = remember { NaviampSettingsConnectionFormPresence() }
     CompositionLocalProvider(
+        LocalNaviampSettingsLivePreview provides settingsPreview,
+        LocalNaviampSettingsConnectionFormPresence provides connectionFormPresence,
         LocalSquareAlbumArtwork provides interfaceSettings.squareAlbumArtwork,
         LocalTrackSwipeSettings provides interfaceSettings.trackSwipes,
         LocalNaviampTooltipsEnabled provides interfaceSettings.showDesktopTooltips,
@@ -221,10 +225,7 @@ private fun NaviampSharedAppShellContent(
         connected = connected,
         remoteNowPlayingAvailable = remoteNowPlaying != null,
     )
-    val nowPlayingPresentable = canShowNowPlaying &&
-        !editingConnection &&
-        !restoringConnection &&
-        nowPlaying != null
+    val nowPlayingAvailable = canShowNowPlaying && !restoringConnection && nowPlaying != null
     val outerContentScrollState = rememberScrollState()
     LaunchedEffect(editingConnection) {
         if (editingConnection) {
@@ -261,7 +262,7 @@ private fun NaviampSharedAppShellContent(
             )
     val albumPlayerColors = rememberNaviampCoverArtPlayerColors(nowPlaying?.coverArtUrl, colors)
     val appBackground = naviampAppBackgroundUi(
-        interfaceSettings = interfaceSettings,
+        interfaceSettings = settingsPreview.applyTo(interfaceSettings),
         coverArtUrl = nowPlaying?.coverArtUrl,
         albumPlayerColors = albumPlayerColors,
         colors = colors,
@@ -306,6 +307,8 @@ private fun NaviampSharedAppShellContent(
             // Phone-sized windows slide Now Playing over the browse screen; workspace layouts
             // keep replacing the route content as before.
             val sheetPresentation = !supportsPlayerWorkspace(maxWidth.value, maxHeight.value)
+            val nowPlayingPresentable = nowPlayingAvailable &&
+                !sharedConnectionFormHidesFullNowPlaying(editingConnection, selectedRoute, sheetPresentation)
             val showFullNowPlaying = nowPlayingPresentable && nowPlayingOpen && !sheetPresentation
             val routeUsesOwnScroll = routeCanUseOwnScroll && !showFullNowPlaying
             val sheetState = rememberNaviampNowPlayingSheetState(
@@ -400,7 +403,12 @@ private fun NaviampSharedAppShellContent(
                             }
                         }
                         if (!showFullNowPlaying) {
-                            if (canShowNowPlaying && !editingConnection && !restoringConnection && nowPlaying != null) {
+                            val formHidesMiniPlayer = sharedConnectionFormHidesMiniPlayer(
+                                editingConnection = editingConnection,
+                                selectedRoute = selectedRoute,
+                                formOnScreenInSettings = connectionFormPresence.onScreen,
+                            )
+                            if (canShowNowPlaying && !formHidesMiniPlayer && !restoringConnection && nowPlaying != null) {
                                 NaviampFontSizeScope(interfaceSettings.nowPlayingFontSize, interfaceSettings.generalFontSize) {
                                     NaviampMiniNowPlaying(
                                         nowPlaying = nowPlaying,
@@ -544,6 +552,27 @@ internal fun sharedRouteCanUseOwnScroll(
     selectedRoute: SharedRoute,
 ): Boolean = !editingConnection || selectedRoute == SharedRoute.Settings
 
+/**
+ * An open connection form takes the mini player's room only where the form is shown: on any route other than
+ * Settings, and in Settings while its own page is the one on screen.
+ */
+internal fun sharedConnectionFormHidesMiniPlayer(
+    editingConnection: Boolean,
+    selectedRoute: SharedRoute,
+    formOnScreenInSettings: Boolean,
+): Boolean = editingConnection && (selectedRoute != SharedRoute.Settings || formOnScreenInSettings)
+
+/**
+ * An open connection form closes the full player where the two would share one area: on any route that shows
+ * the form in place of its content, and where the player is a sheet over the route. A workspace that shows the
+ * player beside Settings keeps it, because the form is inside Settings.
+ */
+internal fun sharedConnectionFormHidesFullNowPlaying(
+    editingConnection: Boolean,
+    selectedRoute: SharedRoute,
+    sheetPresentation: Boolean,
+): Boolean = editingConnection && (sheetPresentation || selectedRoute != SharedRoute.Settings)
+
 internal fun sharedCanShowNowPlaying(
     connected: Boolean,
     remoteNowPlayingAvailable: Boolean,
@@ -665,8 +694,10 @@ internal fun ConnectedContent(
     var saveSonicMixDialogOpen by remember { mutableStateOf(false) }
     val routeStateHolder = rememberSaveableStateHolder()
     val albumPlayerColors = rememberNaviampCoverArtPlayerColors(nowPlaying?.coverArtUrl, colors)
+    // What a Settings slider is being dragged to, drawn before it is written.
+    val drawnSettings = LocalNaviampSettingsLivePreview.current?.applyTo(interfaceSettings) ?: interfaceSettings
     val appBackground = naviampAppBackgroundUi(
-        interfaceSettings = interfaceSettings,
+        interfaceSettings = drawnSettings,
         coverArtUrl = nowPlaying?.coverArtUrl,
         albumPlayerColors = albumPlayerColors,
         colors = colors,
@@ -951,7 +982,7 @@ internal fun ConnectedContent(
                         NaviampReadableContent(
                             colors,
                             keepDarkSurface = true,
-                            surfaceOpacity = interfaceSettings.nowPlaying
+                            surfaceOpacity = drawnSettings.nowPlaying
                                 .splitPaneBackgroundOpacityPercent / 100f,
                         ) {
                             if (queueSelected) {
@@ -1177,6 +1208,8 @@ fun NaviampSettingsContent(
         similarityTest = playback.similarityTest.takeIf { it.sourceId == connectionSettings.currentSourceId }
             ?: NaviampSimilarityTestUi(),
         radioDiagnostics = playback.radioDiagnostics,
+        connected = connection.connected,
+        serverVersion = connection.serverVersion,
         categoryRequest = general.categoryRequest,
         onCategoryRequestShown = maintenanceActions.onCategoryRequestShown,
         onTestSimilarity = maintenanceActions.onTestSimilarity.takeIf {

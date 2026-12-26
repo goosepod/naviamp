@@ -13,13 +13,7 @@ import app.naviamp.domain.radio.withRadioSimilarityMethod
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.selected
 
-import app.naviamp.ui.generated.resources.settings_keep_screen_awake
-import app.naviamp.ui.generated.resources.settings_keep_screen_awake_description
-import app.naviamp.ui.generated.resources.settings_keep_screen_awake_failed
 
-import app.naviamp.ui.generated.resources.connect_setup_password_required
-import app.naviamp.ui.generated.resources.connection_password
-import app.naviamp.ui.generated.resources.connect_pairing_code
 import app.naviamp.domain.network.NaviampAppVersion
 import app.naviamp.domain.network.NaviampAppBuildNumber
 import androidx.compose.foundation.background
@@ -28,7 +22,6 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.semantics
@@ -37,7 +30,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.border
@@ -58,9 +50,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -70,6 +59,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,7 +75,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -108,7 +97,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
@@ -121,8 +109,6 @@ import app.naviamp.domain.playback.EqualizerBandFrequencies
 import app.naviamp.domain.playback.EqualizerPreset
 import app.naviamp.domain.playback.MaxEqualizerGainDb
 import app.naviamp.domain.playback.MinEqualizerGainDb
-import app.naviamp.domain.playback.ReplayGainMode
-import app.naviamp.domain.playback.SleepTimerFadeMinuteOptions
 import app.naviamp.domain.playback.AudioOutputDevice
 import app.naviamp.domain.radio.MaxArtistRunLength
 import app.naviamp.domain.radio.MinArtistRunLength
@@ -132,20 +118,10 @@ import app.naviamp.domain.radio.RadioFamiliarity
 import app.naviamp.domain.radio.RadioArtistRunMode
 import app.naviamp.domain.radio.RadioTuningSettings
 import app.naviamp.domain.settings.CacheSettings
-import app.naviamp.domain.settings.AppBackgroundStyle
-import app.naviamp.domain.settings.ApplicationUpdateChannel
-import app.naviamp.domain.settings.AuroraTone
-import app.naviamp.domain.settings.MaxAlbumBlurRadiusDp
-import app.naviamp.domain.settings.MinAlbumBlurRadiusDp
 import app.naviamp.domain.settings.ConnectionFormMusicFolder
 import app.naviamp.domain.settings.ConnectionFormState
 import app.naviamp.domain.provider.ProviderIdNavidrome
-import app.naviamp.domain.provider.providerDescriptor
 import app.naviamp.domain.settings.DefaultWaveformBucketCount
-import app.naviamp.domain.settings.DefaultAudioCacheBytes
-import app.naviamp.domain.settings.DefaultDownloadStorageBytes
-import app.naviamp.domain.settings.DownloadedTrackPlayback
-import app.naviamp.domain.settings.InterfaceLanguage
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.HomeSectionLayout
 import app.naviamp.domain.settings.HomeSectionPageLayout
@@ -162,38 +138,19 @@ import app.naviamp.domain.settings.homeSectionPresentation
 import app.naviamp.domain.settings.resolvedHomeSectionOrder
 import app.naviamp.domain.settings.withHomeSectionPresentation
 import app.naviamp.domain.settings.withHomeSectionOrder
-import app.naviamp.domain.settings.LyricsDisplayPreference
 import app.naviamp.domain.settings.LyricsSourcePreference
-import app.naviamp.domain.settings.LyricsTimingPreference
-import app.naviamp.domain.settings.NowPlayingAlbumYearPreference
-import app.naviamp.domain.settings.effectiveLyricsTimingPreference
-import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
-import app.naviamp.domain.settings.MaxReplayGainPreampDb
 import app.naviamp.domain.settings.MaxWaveformBucketCount
-import app.naviamp.domain.settings.MinReplayGainPreampDb
 import app.naviamp.domain.settings.MinWaveformBucketCount
 import app.naviamp.domain.settings.PlaybackSettings
-import app.naviamp.domain.settings.PlaylistEditSwipeActions
-import app.naviamp.domain.settings.SampleRateConverter
-import app.naviamp.domain.settings.SampleRateMatching
-import app.naviamp.domain.settings.AudioOutputDeviceMode
-import app.naviamp.domain.settings.AudioOutputDevicePreference
-import app.naviamp.domain.settings.PreviousButtonBehavior
 import app.naviamp.domain.settings.StreamBitrateKbpsOptions
 import app.naviamp.domain.settings.StreamQualityMode
 import app.naviamp.domain.settings.StreamQualityPreference
 import app.naviamp.domain.settings.StreamingCodec
-import app.naviamp.domain.settings.TrackSwipeAction
-import app.naviamp.domain.settings.UpNextSelectionBehavior
-import app.naviamp.domain.settings.AlbumCollectionLayout
-import app.naviamp.domain.settings.AlbumSortOrder
 import app.naviamp.domain.settings.normalizedLyricsSearchOrder
 import app.naviamp.domain.settings.normalized
 import app.naviamp.ui.generated.resources.Res
 import app.naviamp.ui.generated.resources.*
 import app.naviamp.ui.generated.resources.naviamp
-import org.jetbrains.compose.resources.painterResource
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
@@ -244,22 +201,6 @@ data class NaviampSavedConnectionUi(
     val selectedLibrarySummary: String = "",
     val current: Boolean = false,
 )
-
-enum class NaviampSettingsCategory(
-    val defaultLabel: String,
-    val defaultSubtitle: String?,
-    val icon: ImageVector,
-) {
-    Source("Source", "Servers and libraries", NaviampIcons.Library),
-    Language("Language", null, NaviampIcons.Globe),
-    Experience("Experience", "Appearance and behavior", NaviampIcons.Experience),
-    Playback("Playback", "Make your ears happy", NaviampTransportIcons.Play),
-    Downloads("Downloads", "Music on the go", NaviampIcons.Downloads),
-    AudioCache("Audio Cache", "Prefetch and playback cache", NaviampIcons.Cache),
-    Devices("Devices", "Connect and control your devices", NaviampIcons.Player),
-    Debugging("Debugging", "Diagnostics and local data", NaviampIcons.Bug),
-    About("About", "Version, libraries, changelog", NaviampIcons.AppMark),
-}
 
 @Composable
 fun NaviampSharedSettingsContent(
@@ -324,8 +265,6 @@ fun NaviampSharedSettingsContent(
     onTestSimilarity: (() -> Unit)? = null,
     connectionCapabilities: NaviampConnectionCapabilitiesUi = NaviampConnectionCapabilitiesUi(),
     downloadBytes: Long = 0L,
-    showQueueBehavior: Boolean = true,
-    showDebugLogging: Boolean = true,
     debugLog: NaviampDebugLogSummaryUi = NaviampDebugLogSummaryUi(),
     onOpenDebugReport: (() -> Unit)? = null,
     onClearDebugLog: (() -> Unit)? = null,
@@ -344,299 +283,310 @@ fun NaviampSharedSettingsContent(
     connect: NaviampConnectSettingsUi = NaviampConnectSettingsUi(),
     connectActions: NaviampConnectSettingsActions? = null,
     saveWithoutReconnect: Boolean = false,
-    categoryRequest: NaviampSettingsCategory? = null,
+    connected: Boolean = false,
+    serverVersion: String? = null,
+    categoryRequest: NaviampSettingsRequest? = null,
     onCategoryRequestShown: () -> Unit = {},
 ) {
-    var selectedCategory by rememberSaveable { mutableStateOf<NaviampSettingsCategory?>(null) }
+    val context = NaviampSettingsContext(
+        capabilities = NaviampShellCapabilitiesUi(
+            replayGain = supportsReplayGain,
+            gapless = supportsGapless,
+            crossfade = supportsCrossfade,
+            stereoDownmix = supportsStereoDownmix,
+            resumeOnOutputReconnect = supportsResumeOnOutputReconnect,
+            equalizer = supportsEqualizer,
+            sonicSimilarity = supportsSonicSimilarity,
+            softwareVolumeControl = showSoftwareVolumePreference,
+            hoverTooltips = showTooltipPreference,
+            // The host offers the sync actions only when it has both of these.
+            settingsImportExport = onSyncSettingsNow != null,
+            fileSelection = onSyncSettingsNow != null,
+            showMobileNetworkQuality = showMobileNetworkQuality,
+            desktopShortcutPlatform = desktopShortcutPlatform,
+            connection = connectionCapabilities,
+        ),
+        television = false,
+        connectAvailable = connect.available && connectActions != null,
+        screenAwakeAvailable = LocalNaviampScreenAwakeUi.current.available,
+        interfaceSettings = interfaceSettings,
+        playback = playbackSettings,
+        cache = cacheSettings,
+        host = NaviampSettingsHostState(
+            connecting = isConnecting,
+            connected = connected,
+            sourceStatus = connectionStatus != null,
+            serverVersion = serverVersion != null,
+            outputDeviceSelection = supportsAudioOutputDeviceSelection,
+            downloadLocations = downloadLocations.isNotEmpty(),
+            cacheLocations = audioCacheLocations.isNotEmpty(),
+            similarityTestSupported = onTestSimilarity != null,
+            similarityTestRunning = similarityTest.state == SimilarityTestState.Running,
+            connectProblem = connect.recovery != null,
+            canAdvertise = connect.canAdvertise,
+            canDiscover = connect.canDiscover,
+            controllingDevice = connect.connectedTargetName != null,
+            trustedDevices = connect.trustedDevices.isNotEmpty(),
+            debugReport = onOpenDebugReport != null && onClearDebugLog != null,
+            statsForNerds = onOpenStatsForNerds != null,
+            updateOffer = LocalNaviampUpdateOffer.current.value != null,
+        ),
+    )
+    val navigation = rememberSaveable(saver = NaviampSettingsNavigationState.Saver) { NaviampSettingsNavigationState() }
+    // Counts requests, so that each one opens its page afresh rather than where the user last left it.
+    var requestsShown by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(categoryRequest) {
         if (categoryRequest != null) {
-            selectedCategory = categoryRequest
+            navigation.openCategory(categoryRequest.category)
+            categoryRequest.setting?.let(navigation::openSetting)
+            requestsShown++
             onCategoryRequestShown()
         }
     }
     // Opening an editor can remount Settings when the split player is hidden.
     // The pending form must select its owning category in that new composition too.
     LaunchedEffect(isConnectionFormOpen) {
-        if (isConnectionFormOpen) selectedCategory = NaviampSettingsCategory.Source
+        if (isConnectionFormOpen) navigation.openCategory(NaviampSettingsCategory.ServersLibraries)
     }
-    var djEditorOpen by remember { mutableStateOf(false) }
-    val contentScrollState = rememberScrollState()
-    var contentViewport by remember { mutableStateOf(Rect.Zero) }
-    LaunchedEffect(selectedCategory) {
-        contentScrollState.scrollTo(0)
-        djEditorOpen = false
-    }
-    NaviampSystemBackHandler(enabled = selectedCategory != null && !djEditorOpen) { selectedCategory = null }
-    val languagePack = remember(interfaceSettings.language) {
-        naviampLanguagePack(interfaceSettings.language)
-    }
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.background.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
-            .padding(vertical = 4.dp),
-    ) {
-        if (selectedCategory == null) {
-            NaviampPageTitle(languagePack.settingsTitle(), colors)
-        } else if (!djEditorOpen) {
-            SettingsDetailHeader(
-                category = selectedCategory!!,
-                languagePack = languagePack,
-                colors = colors,
-                onBack = { selectedCategory = null },
+    val categoryPage: @Composable (NaviampSettingsCategory) -> Unit = { category ->
+        when (category) {
+            NaviampSettingsCategory.Playback -> {
+                val presentation = LocalNaviampSettingsPresentation.current
+                NaviampSettingsPlaybackPage(
+                    context = context,
+                    onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                    onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                    onOpenNested = navigation::openNested,
+                    onOpenLinkedCategory = { navigation.openLinkedCategory(it, presentation) },
+                )
+            }
+            NaviampSettingsCategory.AudioQuality -> NaviampSettingsAudioQualityPage(
+                context = context,
+                outputDevices = audioOutputDevices,
+                expandedSections = navigation.expandedSections,
+                onToggleSection = navigation::toggleSection,
+                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                onOpenNested = navigation::openNested,
+            )
+            NaviampSettingsCategory.DownloadsCache -> NaviampSettingsDownloadsCachePage(
+                context = context,
+                downloadsDiagnostics = downloadsDiagnostics,
+                audioCacheDiagnostics = audioCacheDiagnostics,
+                downloadLocations = downloadLocations,
+                selectedDownloadLocationId = selectedDownloadLocationId,
+                audioCacheLocations = audioCacheLocations,
+                selectedAudioCacheLocationId = selectedAudioCacheLocationId,
+                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                onCacheSettingsChanged = onCacheSettingsChanged,
+                onDownloadLocationChanged = onDownloadLocationChanged,
+                onAudioCacheLocationChanged = onAudioCacheLocationChanged,
+                onOpenNested = navigation::openNested,
+            )
+            NaviampSettingsCategory.Appearance -> NaviampSettingsAppearancePage(
+                context = context,
+                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                onOpenNested = navigation::openNested,
+                registerPendingCancel = navigation::registerPendingCancel,
+            )
+            NaviampSettingsCategory.NowPlayingLyrics -> NaviampSettingsNowPlayingLyricsPage(
+                context = context,
+                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                onCacheSettingsChanged = onCacheSettingsChanged,
+                onOpenNested = navigation::openNested,
+            )
+            NaviampSettingsCategory.LibraryRadio -> NaviampSettingsLibraryRadioPage(
+                context = context,
+                similarityTest = similarityTest,
+                radioDiagnostics = radioDiagnostics,
+                onTestSimilarity = onTestSimilarity,
+                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                onOpenNested = navigation::openNested,
+                registerPendingCancel = navigation::registerPendingCancel,
+            )
+            NaviampSettingsCategory.ServersLibraries -> {
+                val form: @Composable () -> Unit = {
+                    NaviampSettingsConnectionFormPage(
+                        title = stringResource(
+                            if (hasSavedConnection) {
+                                Res.string.settings_source_edit_connection_title
+                            } else {
+                                Res.string.settings_source_new_connection_title
+                            },
+                        ),
+                        colors = colors,
+                        onBack = onCancelConnectionForm,
+                    ) {
+                        NaviampConnectionForm(
+                            form = connectionForm,
+                            colors = colors,
+                            isReconnect = editingSavedConnection,
+                            saveWithoutReconnect = saveWithoutReconnect,
+                            isConnecting = isConnecting,
+                            connectionStatus = connectionStatus,
+                            connectionStatusIsError = connectionStatusIsError,
+                            connectionErrorOccurrence = connectionErrorOccurrence,
+                            settingsSyncStatus = settingsSyncStatus,
+                            availableMusicFolders = availableMusicFolders,
+                            musicFoldersStatus = musicFoldersStatus,
+                            capabilities = connectionCapabilities,
+                            onFormChanged = onConnectionFormChanged,
+                            onChooseServerCertificate = onChooseServerCertificate,
+                            onChooseCompanionServerCertificate = onChooseCompanionServerCertificate,
+                            onChooseCompanionClientCertificate = onChooseCompanionClientCertificate,
+                            onChooseClientCertificate = onChooseClientCertificate,
+                            onConnect = onConnect,
+                            onImportSettingsSyncFile = onImportSettingsSyncFile,
+                            onCancel = onCancelConnectionForm,
+                            showCancelAction = false,
+                        )
+                    }
+                }
+                NaviampSettingsServersPage(
+                    context = context,
+                    savedConnections = savedConnections,
+                    connectionStatus = connectionStatus,
+                    form = form.takeIf { isConnectionFormOpen },
+                    onNewConnection = onNewConnection,
+                    onEditConnection = onEditSavedConnection,
+                    onConnectConnection = onConnectSavedConnection,
+                    onDeleteConnection = onDeleteSavedConnection,
+                )
+            }
+            NaviampSettingsCategory.ConnectedDevices -> if (context.connectAvailable && connectActions != null) {
+                NaviampSettingsConnectedDevicesPage(context, connect, connectActions)
+            } else {
+                // A restored page can be on screen before the host has reported Connect.
+                SettingsPlaceholderSection(
+                    colors,
+                    stringResource(Res.string.settings_devices_title),
+                    stringResource(Res.string.tv_naviamp_connect_is_unavailable_on_this_device),
+                )
+            }
+            NaviampSettingsCategory.AppLanguage -> NaviampSettingsAppLanguagePage(
+                context = context,
+                installedVersion = about.version,
+                transfer = NaviampSettingsTransferActions(
+                    autoSyncEnabled = settingsSyncAutoExportEnabled,
+                    onAutoSyncChanged = onSettingsSyncAutoExportChanged,
+                    onChooseFolder = onChooseSettingsSyncFolder,
+                    onSyncNow = onSyncSettingsNow,
+                    onExport = onExportSettingsSyncFolder,
+                    onImport = onImportSettingsSyncFile,
+                ),
+                transferStatus = settingsSyncStatus,
+                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                onOpenNested = navigation::openNested,
+            )
+            NaviampSettingsCategory.AboutDiagnostics -> NaviampSettingsAboutDiagnosticsPage(
+                context = context,
+                about = about,
+                diagnostics = diagnostics,
+                debugLog = debugLog,
+                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                onOpenDebugReport = onOpenDebugReport,
+                onClearDebugLog = onClearDebugLog,
+                onOpenStatsForNerds = onOpenStatsForNerds,
+                onClearCache = onClearCache,
+                onClearLibrary = onClearLibrary,
+                onRefreshLibrary = onRefreshLibrary,
+                onResetDatabase = onResetDatabase,
+                onOpenNested = navigation::openNested,
             )
         }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(
-                if (selectedCategory == null) 2.dp else SettingsDetailItemSpacing,
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .onGloballyPositioned { contentViewport = it.boundsInRoot() }
-                .verticalScroll(contentScrollState),
-        ) {
-        selectedCategory?.let { category ->
-            when (category) {
-                NaviampSettingsCategory.Source -> {
-                    NaviampConnectionsSettingsSection(
-                        colors = colors,
-                        savedConnections = savedConnections,
-                        isConnectionFormOpen = isConnectionFormOpen,
-                        editingSavedConnection = editingSavedConnection,
-                        isConnecting = isConnecting,
-                        connectionStatus = connectionStatus,
-                        connectionStatusIsError = connectionStatusIsError,
-                        connectionErrorOccurrence = connectionErrorOccurrence,
-                        settingsSyncStatus = settingsSyncStatus,
-                        availableMusicFolders = availableMusicFolders,
-                        musicFoldersStatus = musicFoldersStatus,
-                        connectionForm = connectionForm,
-                        saveWithoutReconnect = saveWithoutReconnect,
-                        hasSavedConnection = hasSavedConnection,
-                        connectionCapabilities = connectionCapabilities,
-                        onNewConnection = onNewConnection,
-                        onEditConnection = onEditSavedConnection,
-                        onConnectConnection = onConnectSavedConnection,
-                        onDeleteConnection = onDeleteSavedConnection,
-                        onImportSettingsSyncFile = onImportSettingsSyncFile,
-                        onChooseSettingsSyncFolder = onChooseSettingsSyncFolder,
-                        onSyncSettingsNow = onSyncSettingsNow,
-                        onExportSettingsSyncFolder = onExportSettingsSyncFolder,
-                        settingsSyncAutoExportEnabled = settingsSyncAutoExportEnabled,
-                        onSettingsSyncAutoExportChanged = onSettingsSyncAutoExportChanged,
-                        onConnectionFormChanged = onConnectionFormChanged,
-                        onChooseServerCertificate = onChooseServerCertificate,
-                        onChooseCompanionServerCertificate = onChooseCompanionServerCertificate,
-                        onChooseCompanionClientCertificate = onChooseCompanionClientCertificate,
-                        onChooseClientCertificate = onChooseClientCertificate,
-                        onConnect = onConnect,
-                        onCancelConnectionForm = onCancelConnectionForm,
-                    )
-                }
-                NaviampSettingsCategory.Language -> NaviampLanguageSettingsSection(
-                    colors = colors,
-                    interfaceSettings = interfaceSettings,
-                    languagePack = languagePack,
-                    onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-                )
-                NaviampSettingsCategory.Experience -> NaviampExperienceSettingsSection(
-                    colors = colors,
-                    scrollState = contentScrollState,
-                    viewportBounds = contentViewport,
-                    installedVersion = about.version,
-                    interfaceSettings = interfaceSettings,
-                    playbackSettings = playbackSettings,
-                    cacheSettings = cacheSettings,
-                    showQueueBehavior = showQueueBehavior,
-                    showLrclibLyrics = true,
-                    showSoftwareVolumePreference = showSoftwareVolumePreference,
-                    supportsResumeOnOutputReconnect = supportsResumeOnOutputReconnect,
-                    showTooltipPreference = showTooltipPreference,
-                    desktopShortcutPlatform = desktopShortcutPlatform,
-                    globalShortcutStatuses = globalShortcutStatuses,
-                    supportsSonicSimilarity = supportsSonicSimilarity,
-                    similarityTest = similarityTest,
-                    radioDiagnostics = radioDiagnostics,
-                    onTestSimilarity = onTestSimilarity,
-                    onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-                    onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-                    onCacheSettingsChanged = onCacheSettingsChanged,
-                )
-                NaviampSettingsCategory.Playback -> NaviampPlaybackSettingsSection(
-                    colors = colors,
-                    playbackSettings = playbackSettings,
-                    djEditorOpen = djEditorOpen,
-                    onDjEditorOpenChanged = { djEditorOpen = it },
-                    supportsReplayGain = supportsReplayGain,
-                    supportsGapless = supportsGapless,
-                    supportsCrossfade = supportsCrossfade,
-                    supportsStereoDownmix = supportsStereoDownmix,
-                    supportsEqualizer = supportsEqualizer,
-                    supportsAudioOutputDeviceSelection = supportsAudioOutputDeviceSelection,
-                    audioOutputDevices = audioOutputDevices,
-                    supportsSonicSimilarity = supportsSonicSimilarity,
-                    showReplayGain = true,
-                    showCrossfade = true,
-                    showMobileNetworkQuality = showMobileNetworkQuality,
-                    showLrclibLyrics = true,
-                    downloadBytes = downloadBytes,
-                    onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-                    onPlaybackSettingsChangedAndRedownload = onPlaybackSettingsChangedAndRedownload,
-                )
-                NaviampSettingsCategory.Downloads -> NaviampDownloadsSettingsSection(
-                    colors = colors,
-                    playbackSettings = playbackSettings,
-                    cacheSettings = cacheSettings,
-                    diagnostics = downloadsDiagnostics,
-                    showMobileNetworkQuality = showMobileNetworkQuality,
-                    downloadBytes = downloadBytes,
-                    onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-                    onPlaybackSettingsChangedAndRedownload = onPlaybackSettingsChangedAndRedownload,
-                    onCacheSettingsChanged = onCacheSettingsChanged,
-                    locations = downloadLocations,
-                    selectedLocationId = selectedDownloadLocationId,
-                    onLocationChanged = onDownloadLocationChanged,
-                )
-                NaviampSettingsCategory.AudioCache -> NaviampAudioCacheSettingsSection(
-                    colors = colors,
-                    cacheSettings = cacheSettings,
-                    diagnostics = audioCacheDiagnostics,
-                    onCacheSettingsChanged = onCacheSettingsChanged,
-                    locations = audioCacheLocations,
-                    selectedLocationId = selectedAudioCacheLocationId,
-                    onLocationChanged = onAudioCacheLocationChanged,
-                )
-                NaviampSettingsCategory.Devices -> NaviampConnectSettingsSection(
-                    colors = colors,
-                    connect = connect,
-                    actions = connectActions,
-                )
-                NaviampSettingsCategory.Debugging -> {
-                    if (showDebugLogging) {
-                        NaviampDebugPlaybackSettingsSection(
-                            colors = colors,
-                            playbackSettings = playbackSettings,
-                            onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-                        )
-                        NaviampDebugLoggingHint(colors)
-                    }
-                    if (onOpenDebugReport != null && onClearDebugLog != null) {
-                        NaviampDebugLogSettingsSection(colors, debugLog, onOpenDebugReport, onClearDebugLog)
-                    }
-                    NaviampDiagnosticsSettingsSection(
-                        colors = colors,
-                        title = stringResource(Res.string.settings_debugging_title),
-                        diagnostics = diagnostics,
-                        emptyText = stringResource(Res.string.settings_debugging_empty),
-                    )
-                    onOpenStatsForNerds?.let { openStats ->
-                        PrimaryButton(stringResource(Res.string.settings2_open_stats_for_nerds), colors, enabled = true, onClick = openStats)
-                    }
-                    SharedLocalDataActions(
-                        colors = colors,
-                        onClearCache = onClearCache,
-                        onClearLibrary = onClearLibrary,
-                        onRefreshLibrary = onRefreshLibrary,
-                        onResetDatabase = onResetDatabase,
-                    )
-                }
-                NaviampSettingsCategory.About -> NaviampAboutSettingsSection(
-                    colors = colors,
-                    about = about,
-                )
+    }
+
+    val searchIndex = rememberNaviampSettingsSearchIndex(context, savedConnections.firstOrNull { it.current }?.id)
+    val searchFocus = remember { NaviampSettingsSearchFocusTargets(FocusRequester()) }
+
+    NaviampSettingsShell(
+        colors = colors,
+        context = context,
+        navigation = navigation,
+        categorySubtitle = { category ->
+            val source = if (category == NaviampSettingsCategory.ServersLibraries) {
+                savedConnections.firstOrNull { it.current }?.displayName ?: connectionStatus?.let { localizedConnectionStatus(it) }
+            } else {
+                null
             }
-        } ?: run {
-            val currentConnection = savedConnections.firstOrNull { it.current }
-            NaviampSettingsCategory.entries.filter { category ->
-                category != NaviampSettingsCategory.Devices ||
-                    (connect.available && connectActions != null)
-            }.forEach { category ->
-                SettingsCategoryRow(
-                    category = category,
-                    languagePack = languagePack,
+            source ?: stringResource(category.subtitle)
+        },
+        page = { category -> key(requestsShown) { categoryPage(category) } },
+        nested = { destination ->
+            if (NaviampSettingsCatalog.definition(destination.setting)?.section == NaviampSettingsSections.SwipeActions) {
+                NaviampSettingsSwipeActionsPage(context, onInterfaceSettingsChanged)
+            } else when (destination.setting) {
+                NaviampSettingIds.LibraryHomeSections -> HomeScreenExperienceSettings(
                     colors = colors,
-                    enabled = true,
-                    subtitle = when (category) {
-                        NaviampSettingsCategory.Source -> currentConnection?.displayName ?: connectionStatus?.let { localizedConnectionStatus(it) } ?: languagePack.categorySubtitle(category)
-                        NaviampSettingsCategory.Language -> languagePack.languageTitle(interfaceSettings.language)
-                        else -> languagePack.categorySubtitle(category)
+                    interfaceSettings = interfaceSettings,
+                    onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                )
+                NaviampSettingIds.LibraryRadioDjs ->
+                    NaviampSettingsRadioDjsPage(playbackSettings, onPlaybackSettingsChanged)
+                NaviampSettingIds.AppearanceFont -> FontSettings(
+                    colors = colors,
+                    interfaceSettings = interfaceSettings,
+                    onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                )
+                NaviampSettingIds.LyricsSearchOrder -> LyricsSearchOrderSettings(
+                    colors = colors,
+                    order = playbackSettings.lyricsSearchOrder.normalizedLyricsSearchOrder(),
+                    onOrderChanged = { order ->
+                        onPlaybackSettingsChanged(playbackSettings.copy(lyricsSearchOrder = order))
                     },
-                    onClick = { selectedCategory = category },
                 )
+                NaviampSettingIds.PlaybackEqualizer -> EqualizerSettings(
+                    colors = colors,
+                    playbackSettings = playbackSettings,
+                    supportsEqualizer = supportsEqualizer,
+                    onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                )
+                NaviampSettingIds.AudioQualityWifi -> QualityBitrateOptions(
+                    colors = colors,
+                    preference = playbackSettings.wifiStreamingQuality,
+                    onPreferenceChanged = { preference ->
+                        onPlaybackSettingsChanged(playbackSettings.copy(wifiStreamingQuality = preference.normalized()))
+                    },
+                )
+                NaviampSettingIds.AudioQualityMobileData -> QualityBitrateOptions(
+                    colors = colors,
+                    preference = playbackSettings.mobileStreamingQuality,
+                    onPreferenceChanged = { preference ->
+                        onPlaybackSettingsChanged(playbackSettings.copy(mobileStreamingQuality = preference.normalized()))
+                    },
+                )
+                NaviampSettingIds.DownloadsQuality -> NaviampDownloadQualityEditor(
+                    colors = colors,
+                    playbackSettings = playbackSettings,
+                    downloadBytes = downloadBytes,
+                    onPlaybackSettingsChanged = onPlaybackSettingsChanged,
+                    onPlaybackSettingsChangedAndRedownload = onPlaybackSettingsChangedAndRedownload,
+                )
+                NaviampSettingIds.AppKeyboardShortcuts -> desktopShortcutPlatform?.let { platform ->
+                    GlobalKeyboardShortcutsSettingsPage(
+                        colors = colors,
+                        interfaceSettings = interfaceSettings,
+                        platform = platform,
+                        statuses = globalShortcutStatuses,
+                        onInterfaceSettingsChanged = onInterfaceSettingsChanged,
+                    )
+                }
+                NaviampSettingIds.AboutThanks,
+                NaviampSettingIds.AboutLicenses,
+                NaviampSettingIds.AboutChangelog,
+                -> NaviampSettingsAboutDetailPage(destination.setting, about)
+                // A saved state can name a setting that has no page of its own.
+                else -> categoryPage(destination.category)
             }
-        }
-        }
-    }
+        },
+        searchResults = { NaviampSettingsSearchResults(context, navigation, searchIndex, searchFocus) },
+        searchField = { NaviampSettingsSearchField(colors, navigation, searchFocus) },
+        modifier = modifier,
+    )
 }
 
-@Composable
-internal fun NaviampConnectSettingsSection(
-    colors: NaviampColors,
-    connect: NaviampConnectSettingsUi,
-    actions: NaviampConnectSettingsActions?,
-) {
-    if (!connect.available || actions == null) {
-        SettingsPlaceholderSection(colors, stringResource(Res.string.settings_devices_title),
-            stringResource(Res.string.tv_naviamp_connect_is_unavailable_on_this_device))
-        return
-    }
-    NaviampConnectDevicesPresenceWatch(actions)
-    // Only one panel is open at a time; each panel's composition owns its offer or discovery.
-    var openPanel by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-    ) {
-        var localDeviceName by remember(connect.localDeviceName) { mutableStateOf(connect.localDeviceName) }
-        SettingsSectionTitle(stringResource(Res.string.connect_this_device), colors)
-        OutlinedTextField(
-            colors = naviampOutlinedTextFieldColors(colors),
-            value = localDeviceName,
-            onValueChange = { if (it.length <= 64) localDeviceName = it },
-            singleLine = true,
-            label = { Text(stringResource(Res.string.connect_device_name)) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        PrimaryButton(
-            stringResource(Res.string.connect_save_device_name),
-            colors,
-            enabled = localDeviceName.trim().isNotEmpty() && localDeviceName.trim() != connect.localDeviceName,
-            onClick = { actions.onLocalDeviceNameChanged(localDeviceName) },
-        )
-        if (openPanel == null) {
-            connect.recovery?.let { recovery ->
-                NaviampConnectRecoveryPanel(recovery, colors, actions.onRetryConnection,
-                    actions.onOpenPermissionSettings, television = false)
-            } ?: connect.displayStatus()?.let { Text(it, color = colors.secondaryText, fontSize = 12.sp) }
-        }
-        if (connect.canAdvertise) {
-            PrimaryButton(stringResource(Res.string.connect_let_another_device_connect), colors,
-                onClick = { openPanel = if (openPanel == ShowCodePanel) null else ShowCodePanel })
-            if (openPanel == ShowCodePanel) NaviampConnectShowCodePanel(connect, colors, actions)
-        }
-        if (connect.canDiscover) {
-            PrimaryButton(stringResource(Res.string.connect_a_device), colors,
-                onClick = { openPanel = if (openPanel == EnterCodePanel) null else EnterCodePanel })
-            if (openPanel == EnterCodePanel) NaviampConnectEnterCodePanel(connect, colors, actions)
-        }
-        connect.connectedTargetName?.let { targetName ->
-            PrimaryButton(stringResource(Res.string.tv_stop_controlling_named, targetName), colors,
-                onClick = actions.onStopControlling)
-        }
-        if (connect.trustedDevices.isNotEmpty()) {
-            SettingsSectionTitle(stringResource(Res.string.connect_your_devices), colors)
-            connect.trustedDevices.forEach { device -> NaviampConnectTrustedDeviceRow(device, colors, actions) }
-        }
-    }
-}
-
-private const val ShowCodePanel = "show-code"
-private const val EnterCodePanel = "enter-code"
-
-/** The Devices section watches its trusted devices' presence while it is on screen. */
+/** The Connected devices page watches its trusted devices' presence while it is on screen. */
 @Composable
 internal fun NaviampConnectDevicesPresenceWatch(actions: NaviampConnectSettingsActions) {
     val watch by rememberUpdatedState(actions.onPresenceWatchChanged)
@@ -660,76 +610,6 @@ internal fun naviampConnectPresenceText(presence: NaviampConnectPeerPresenceUi, 
 }
 
 @Composable
-private fun NaviampConnectTrustedDeviceRow(
-    device: NaviampConnectTrustedDeviceUi,
-    colors: NaviampColors,
-    actions: NaviampConnectSettingsActions,
-) {
-    var expanded by rememberSaveable(device.deviceId) { mutableStateOf(false) }
-    var alias by remember(device.deviceId, device.localAlias) { mutableStateOf(device.localAlias.orEmpty()) }
-    var address by rememberSaveable(device.deviceId) { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(device.displayName, color = colors.primaryText, fontWeight = FontWeight.Bold)
-                Text(stringResource(if (device.playbackTarget) Res.string.connect_device_plays_music
-                    else Res.string.connect_device_remote), color = colors.secondaryText, fontSize = 12.sp)
-                device.presenceText()?.let { presence ->
-                    Text(presence, color = colors.secondaryText, fontSize = 12.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("connect-presence-${device.deviceId}"))
-                }
-            }
-        }
-        if (!expanded) return@Column
-        if (device.reconnectAvailable && device.playbackTarget) {
-            PrimaryButton(stringResource(Res.string.common_connect), colors,
-                onClick = { actions.onTrustedDeviceSelected(device) },
-                modifier = Modifier.fillMaxWidth().testTag("connect-trusted-${device.deviceId}"))
-            // A one-time copy of accounts and settings, in either direction (#714).
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                PrimaryButton(stringResource(Res.string.connect_send_my_accounts), colors,
-                    onClick = { actions.onSendAccountsToDevice(device) },
-                    modifier = Modifier.weight(1f).testTag("connect-send-accounts-${device.deviceId}"))
-                PrimaryButton(stringResource(Res.string.connect_get_accounts), colors,
-                    onClick = { actions.onGetAccountsFromDevice(device) },
-                    modifier = Modifier.weight(1f).testTag("connect-get-accounts-${device.deviceId}"))
-            }
-        }
-        OutlinedTextField(
-            colors = naviampOutlinedTextFieldColors(colors),
-            value = alias,
-            onValueChange = { if (it.length <= 64) alias = it },
-            singleLine = true,
-            label = { Text(stringResource(Res.string.connect_device_rename_label)) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            PrimaryButton(stringResource(Res.string.common_save), colors,
-                enabled = alias.trim() != device.localAlias.orEmpty(),
-                onClick = { actions.onTrustedDeviceAliasChanged(device.deviceId, alias) },
-                modifier = Modifier.weight(1f))
-            PrimaryButton(stringResource(Res.string.connect_forget), colors,
-                onClick = { actions.onForgetTrustedDevice(device.deviceId) },
-                modifier = Modifier.weight(1f))
-        }
-        if (device.reconnectAvailable) {
-            OutlinedTextField(
-                colors = naviampOutlinedTextFieldColors(colors),
-                value = address,
-                onValueChange = { address = it },
-                singleLine = true,
-                label = { Text(stringResource(Res.string.connect_address_label)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            PrimaryButton(stringResource(Res.string.connect_connect_at_address), colors,
-                enabled = address.isNotBlank(),
-                onClick = { actions.onManualTrustedEndpointSelected(device, address) })
-        }
-    }
-}
-
-@Composable
 private fun SettingsPlaceholderSection(
     colors: NaviampColors,
     title: String,
@@ -746,362 +626,6 @@ private fun SettingsPlaceholderSection(
             Text(it, color = colors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
-}
-
-@Composable
-fun NaviampExperienceSettingsSection(
-    colors: NaviampColors,
-    scrollState: ScrollState? = null,
-    viewportBounds: Rect = Rect.Zero,
-    installedVersion: String,
-    interfaceSettings: InterfaceSettings,
-    playbackSettings: PlaybackSettings,
-    cacheSettings: CacheSettings,
-    showQueueBehavior: Boolean,
-    showLrclibLyrics: Boolean,
-    showSoftwareVolumePreference: Boolean,
-    supportsResumeOnOutputReconnect: Boolean = false,
-    showTooltipPreference: Boolean = false,
-    desktopShortcutPlatform: DesktopShortcutPlatform? = null,
-    globalShortcutStatuses: Map<GlobalShortcutAction, GlobalShortcutRegistrationUi> = emptyMap(),
-    supportsSonicSimilarity: Boolean,
-    similarityTest: NaviampSimilarityTestUi = NaviampSimilarityTestUi(),
-    radioDiagnostics: app.naviamp.domain.radio.RadioBuildDiagnostics? = null,
-    onTestSimilarity: (() -> Unit)? = null,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-    onCacheSettingsChanged: (CacheSettings) -> Unit,
-) {
-    var selectedSection by rememberSaveable { mutableStateOf<ExperienceSettingsPage?>(null) }
-    NaviampSystemBackHandler(enabled = selectedSection != null) { selectedSection = null }
-
-    selectedSection?.let { section ->
-        SettingsSubsectionHeader(section.title(), null, colors) { selectedSection = null }
-        when (section) {
-            ExperienceSettingsPage.Player -> PlayerExperienceSettings(
-                colors = colors,
-                interfaceSettings = interfaceSettings,
-                playbackSettings = playbackSettings,
-                cacheSettings = cacheSettings,
-                showSoftwareVolumePreference = showSoftwareVolumePreference,
-                supportsResumeOnOutputReconnect = supportsResumeOnOutputReconnect,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-                onCacheSettingsChanged = onCacheSettingsChanged,
-            )
-            ExperienceSettingsPage.Radio -> RadioSettingsSection(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                supportsSonicSimilarity = supportsSonicSimilarity,
-                similarityTest = similarityTest,
-                radioDiagnostics = radioDiagnostics,
-                onTestSimilarity = onTestSimilarity,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-            )
-            ExperienceSettingsPage.Lyrics -> LyricsSettings(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                showLrclibLyrics = showLrclibLyrics,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-            )
-            ExperienceSettingsPage.SwipeActions -> SwipeActionSettings(
-                colors = colors,
-                interfaceSettings = interfaceSettings,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-            )
-            ExperienceSettingsPage.Albums -> AlbumExperienceSettings(
-                colors = colors,
-                interfaceSettings = interfaceSettings,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-            )
-            ExperienceSettingsPage.ArtistDetails -> ArtistExperienceSettings(
-                colors = colors,
-                interfaceSettings = interfaceSettings,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-            )
-            ExperienceSettingsPage.HomeScreen -> HomeScreenExperienceSettings(
-                colors = colors,
-                scrollState = scrollState,
-                viewportBounds = viewportBounds,
-                interfaceSettings = interfaceSettings,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-            )
-            ExperienceSettingsPage.AppBackground -> AppBackgroundSettings(
-                colors = colors,
-                interfaceSettings = interfaceSettings,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-            )
-            ExperienceSettingsPage.Font -> FontSettings(
-                colors = colors,
-                interfaceSettings = interfaceSettings,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-            )
-            ExperienceSettingsPage.KeyboardShortcuts -> desktopShortcutPlatform?.let { platform ->
-                GlobalKeyboardShortcutsSettingsPage(
-                    colors = colors,
-                    interfaceSettings = interfaceSettings,
-                    platform = platform,
-                    statuses = globalShortcutStatuses,
-                    onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-                )
-            }
-            ExperienceSettingsPage.Updates -> UpdateNotificationSettings(
-                colors = colors,
-                installedVersion = installedVersion,
-                interfaceSettings = interfaceSettings,
-                onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-            )
-        }
-    } ?: run {
-        if (showQueueBehavior) {
-            SettingsRow(
-                title = ExperienceSettingsPage.Player.title(),
-                subtitle = ExperienceSettingsPage.Player.subtitle(),
-                colors = colors,
-            ) {
-                selectedSection = ExperienceSettingsPage.Player
-            }
-        }
-        if (showLrclibLyrics) {
-            SettingsRow(
-                colors = colors,
-                title = stringResource(Res.string.settings_lyrics_title),
-                value = playbackSettings.lyricsSummary(),
-            ) {
-                selectedSection = ExperienceSettingsPage.Lyrics
-            }
-        }
-        run {
-            SettingsRow(
-                title = ExperienceSettingsPage.Radio.title(),
-                subtitle = ExperienceSettingsPage.Radio.subtitle(),
-                colors = colors,
-                value = playbackSettings.radioSummary(),
-            ) {
-                selectedSection = ExperienceSettingsPage.Radio
-            }
-        }
-        SettingsRow(
-            title = ExperienceSettingsPage.AppBackground.title(),
-            subtitle = ExperienceSettingsPage.AppBackground.subtitle(),
-            colors = colors,
-            value = televisionBackgroundLabel(interfaceSettings.appBackgroundStyle),
-        ) {
-            selectedSection = ExperienceSettingsPage.AppBackground
-        }
-        SettingsRow(
-            title = ExperienceSettingsPage.Font.title(),
-            subtitle = ExperienceSettingsPage.Font.subtitle(),
-            colors = colors,
-            value = interfaceSettings.fontSummary(),
-        ) {
-            selectedSection = ExperienceSettingsPage.Font
-        }
-        SettingsRow(
-            title = ExperienceSettingsPage.Albums.title(),
-            subtitle = ExperienceSettingsPage.Albums.subtitle(),
-            colors = colors,
-            value = interfaceSettings.albumCollectionLayout.settingsLabel(),
-        ) {
-            selectedSection = ExperienceSettingsPage.Albums
-        }
-        SettingsRow(
-            title = ExperienceSettingsPage.HomeScreen.title(),
-            subtitle = ExperienceSettingsPage.HomeScreen.subtitle(),
-            colors = colors,
-            value = stringResource(Res.string.settings2_home_sections_count, HomeScreenSectionOptions.size),
-        ) {
-            selectedSection = ExperienceSettingsPage.HomeScreen
-        }
-        SettingsRow(
-            title = ExperienceSettingsPage.ArtistDetails.title(),
-            subtitle = ExperienceSettingsPage.ArtistDetails.subtitle(),
-            colors = colors,
-        ) {
-            selectedSection = ExperienceSettingsPage.ArtistDetails
-        }
-        if (desktopShortcutPlatform != null) {
-            SettingsRow(
-                title = ExperienceSettingsPage.KeyboardShortcuts.title(),
-                subtitle = ExperienceSettingsPage.KeyboardShortcuts.subtitle(),
-                colors = colors,
-                value = if (interfaceSettings.globalKeyboardShortcuts.enabled) stringResource(Res.string.tv_on) else stringResource(Res.string.common_off),
-            ) {
-                selectedSection = ExperienceSettingsPage.KeyboardShortcuts
-            }
-        }
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = interfaceSettings.showAlbumInformation,
-            label = stringResource(Res.string.settings_show_album_information),
-            subtitle = stringResource(Res.string.settings_show_album_information_subtitle),
-            onCheckedChange = { enabled ->
-                onInterfaceSettingsChanged(interfaceSettings.copy(showAlbumInformation = enabled).normalized())
-            },
-        )
-        SettingsRow(
-            title = ExperienceSettingsPage.SwipeActions.title(),
-            subtitle = ExperienceSettingsPage.SwipeActions.subtitle(),
-            colors = colors,
-        ) {
-            selectedSection = ExperienceSettingsPage.SwipeActions
-        }
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = interfaceSettings.startPlayingOnLaunch,
-            label = stringResource(Res.string.settings_start_playing_on_launch),
-            onCheckedChange = { enabled ->
-                onInterfaceSettingsChanged(interfaceSettings.copy(startPlayingOnLaunch = enabled))
-            },
-        )
-        val screenAwake = LocalNaviampScreenAwakeUi.current
-        if (screenAwake.available) {
-            SettingsCheckboxRow(
-                colors = colors,
-                checked = interfaceSettings.keepScreenAwake,
-                label = stringResource(Res.string.settings_keep_screen_awake),
-                subtitle = stringResource(if (screenAwake.failed) Res.string.settings_keep_screen_awake_failed
-                    else Res.string.settings_keep_screen_awake_description),
-                onCheckedChange = { onInterfaceSettingsChanged(interfaceSettings.copy(keepScreenAwake = it)) },
-            )
-        }
-        if (showTooltipPreference) {
-            SettingsCheckboxRow(
-                colors = colors,
-                checked = interfaceSettings.showDesktopTooltips,
-                label = stringResource(Res.string.settings2_show_hover_tooltips),
-                onCheckedChange = { enabled ->
-                    onInterfaceSettingsChanged(interfaceSettings.copy(showDesktopTooltips = enabled).normalized())
-                },
-            )
-        }
-        val updateChannel = interfaceSettings.applicationUpdateChannel
-            ?: defaultApplicationUpdateChannel(installedVersion)
-        SettingsRow(
-            title = ExperienceSettingsPage.Updates.title(),
-            subtitle = ExperienceSettingsPage.Updates.subtitle(),
-            colors = colors,
-            value = if (interfaceSettings.checkForUpdates) updateChannel.settingsLabel() else stringResource(Res.string.common_off),
-        ) {
-            selectedSection = ExperienceSettingsPage.Updates
-        }
-    }
-}
-
-@Composable
-private fun ArtistExperienceSettings(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = interfaceSettings.showArtistInformation,
-        label = stringResource(Res.string.settings_show_artist_information),
-        subtitle = stringResource(Res.string.settings_show_artist_information_subtitle),
-        onCheckedChange = { enabled ->
-            onInterfaceSettingsChanged(interfaceSettings.copy(showArtistInformation = enabled).normalized())
-        },
-    )
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = interfaceSettings.showArtistTopTracks,
-        label = stringResource(Res.string.settings_show_artist_top_tracks),
-        onCheckedChange = { enabled ->
-            onInterfaceSettingsChanged(interfaceSettings.copy(showArtistTopTracks = enabled).normalized())
-        },
-    )
-    Column(Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding).testTag("artist_top_tracks_limit")) {
-        DetentIntSettingsSlider(
-            colors = colors,
-            title = stringResource(Res.string.settings_artist_top_tracks_limit),
-            value = interfaceSettings.normalized().artistTopTracksLimit,
-            detents = app.naviamp.domain.settings.ArtistTopTracksLimits,
-            enabled = interfaceSettings.showArtistTopTracks,
-            valueLabel = { stringResource(Res.string.settings_artist_top_tracks_count, it) },
-            onValueChanged = { limit ->
-                onInterfaceSettingsChanged(interfaceSettings.copy(artistTopTracksLimit = limit).normalized())
-            },
-        )
-    }
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = interfaceSettings.showArtistPlaylists,
-        label = stringResource(Res.string.settings_show_artist_playlists),
-        subtitle = stringResource(Res.string.settings_show_artist_playlists_subtitle),
-        onCheckedChange = { enabled ->
-            onInterfaceSettingsChanged(interfaceSettings.copy(showArtistPlaylists = enabled).normalized())
-        },
-    )
-    ArtistSectionLayoutChoices(
-        colors = colors,
-        title = stringResource(Res.string.settings_artist_playlist_layout),
-        layout = interfaceSettings.artistPlaylistLayout,
-        enabled = interfaceSettings.showArtistPlaylists,
-        modifier = Modifier.testTag("artist_playlist_layout"),
-        onChanged = { onInterfaceSettingsChanged(interfaceSettings.copy(artistPlaylistLayout = it).normalized()) },
-    )
-    ArtistSectionLayoutChoices(
-        colors = colors,
-        title = stringResource(Res.string.settings_artist_appearance_album_layout),
-        layout = interfaceSettings.artistAppearanceAlbumLayout,
-        modifier = Modifier.testTag("artist_appearance_album_layout"),
-        onChanged = { onInterfaceSettingsChanged(interfaceSettings.copy(artistAppearanceAlbumLayout = it).normalized()) },
-    )
-    ArtistPageStyleSettings(colors, interfaceSettings, onInterfaceSettingsChanged)
-}
-
-@Composable
-private fun ArtistPageStyleSettings(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    val artistPage = interfaceSettings.artistPage
-    fun update(value: app.naviamp.domain.settings.ArtistPageDisplaySettings) =
-        onInterfaceSettingsChanged(interfaceSettings.copy(artistPage = value).normalized())
-    Column(Modifier.fillMaxWidth().testTag("artist_page_style")) {
-        Text(stringResource(Res.string.settings_artist_page_style), color = colors.primaryText, fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, top = 8.dp))
-        Text(stringResource(Res.string.settings_artist_page_style_subtitle), color = colors.mutedText,
-            fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
-            modifier = Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp))
-        app.naviamp.domain.settings.ArtistPageStyle.entries.forEach { style ->
-            SelectableSettingsRow(colors = colors,
-                title = stringResource(when (style) {
-                    app.naviamp.domain.settings.ArtistPageStyle.Standard -> Res.string.settings_artist_page_style_standard
-                    app.naviamp.domain.settings.ArtistPageStyle.Immersive -> Res.string.settings_artist_page_style_immersive
-                }),
-                selected = style == artistPage.style,
-                onClick = { update(artistPage.copy(style = style)) })
-        }
-    }
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = artistPage.showArtistLogos,
-        enabled = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive,
-        label = stringResource(Res.string.settings_show_artist_logos),
-        onCheckedChange = { enabled -> update(artistPage.copy(showArtistLogos = enabled)) },
-    )
-    val immersive = artistPage.style == app.naviamp.domain.settings.ArtistPageStyle.Immersive
-    NaviampTextField(
-        value = artistPage.fanartTvPersonalKey,
-        onValueChange = { key -> update(artistPage.copy(fanartTvPersonalKey = key)) },
-        label = stringResource(Res.string.settings_fanart_tv_personal_key),
-        colors = colors,
-        enabled = immersive,
-        isPassword = true,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding, vertical = 4.dp)
-            .testTag("fanart_tv_personal_key"),
-    )
-    Text(stringResource(Res.string.settings_fanart_tv_personal_key_subtitle), color = colors.mutedText,
-        fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight,
-        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding))
-    FanartTvCredit(
-        colors = colors,
-        modifier = Modifier.padding(start = SettingsRowHorizontalPadding, end = SettingsRowHorizontalPadding, bottom = 8.dp),
-    )
 }
 
 /** fanart.tv asks every app that shows its images to credit the service and link to it. */
@@ -1123,429 +647,12 @@ internal fun FanartTvCredit(colors: NaviampColors, modifier: Modifier = Modifier
 internal const val FanartTvWebsiteUrl = "https://fanart.tv"
 
 @Composable
-private fun ArtistSectionLayoutChoices(
-    colors: NaviampColors,
-    title: String,
-    layout: AlbumCollectionLayout,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-    onChanged: (AlbumCollectionLayout) -> Unit,
-) {
-    Column(modifier.fillMaxWidth()) {
-        Text(title, color = colors.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = SettingsRowHorizontalPadding, vertical = 8.dp))
-        AlbumCollectionLayout.entries.forEach { option ->
-            SelectableSettingsRow(colors = colors,
-                title = stringResource(if (option == AlbumCollectionLayout.List) Res.string.settings_media_layout_list else Res.string.settings_media_layout_grid),
-                selected = option == layout, enabled = enabled,
-                onClick = { onChanged(option) })
-        }
-    }
-}
-
-private enum class ExperienceSettingsPage {
-    Player,
-    Radio,
-    Lyrics,
-    Font,
-    AppBackground,
-    Albums,
-    ArtistDetails,
-    HomeScreen,
-    KeyboardShortcuts,
-    SwipeActions,
-    Updates,
-}
-
-@Composable
-private fun ExperienceSettingsPage.title(): String =
-    when (this) {
-        ExperienceSettingsPage.Player -> stringResource(Res.string.settings_experience_player_title)
-        ExperienceSettingsPage.Radio -> stringResource(Res.string.settings_experience_related_tracks_title)
-        ExperienceSettingsPage.Lyrics -> stringResource(Res.string.settings_lyrics_title)
-        ExperienceSettingsPage.Font -> stringResource(Res.string.settings_font_title)
-        ExperienceSettingsPage.AppBackground -> stringResource(Res.string.settings2_app_background_title)
-        ExperienceSettingsPage.Albums -> stringResource(Res.string.library_view_albums)
-        ExperienceSettingsPage.ArtistDetails -> stringResource(Res.string.settings_experience_artist_details_title)
-        ExperienceSettingsPage.HomeScreen -> stringResource(Res.string.settings2_home_screen_title)
-        ExperienceSettingsPage.KeyboardShortcuts -> stringResource(Res.string.settings2_keyboard_shortcuts_title)
-        ExperienceSettingsPage.SwipeActions -> stringResource(Res.string.settings2_swipe_actions_title)
-        ExperienceSettingsPage.Updates -> stringResource(Res.string.settings2_update_notifications_title)
-    }
-
-@Composable
-private fun ExperienceSettingsPage.subtitle(): String? =
-    when (this) {
-        ExperienceSettingsPage.Player -> stringResource(Res.string.settings_experience_player_subtitle)
-        ExperienceSettingsPage.Radio -> null
-        ExperienceSettingsPage.Lyrics -> null
-        ExperienceSettingsPage.Font -> stringResource(Res.string.settings_font_subtitle)
-        ExperienceSettingsPage.AppBackground -> null
-        ExperienceSettingsPage.Albums -> null
-        ExperienceSettingsPage.ArtistDetails -> null
-        ExperienceSettingsPage.HomeScreen -> null
-        ExperienceSettingsPage.KeyboardShortcuts -> null
-        ExperienceSettingsPage.SwipeActions -> null
-        ExperienceSettingsPage.Updates -> null
-    }
-
-@Composable
-private fun ApplicationUpdateChannel.settingsLabel(): String = when (this) {
-    ApplicationUpdateChannel.Stable -> stringResource(Res.string.settings2_update_channel_stable)
-    ApplicationUpdateChannel.Beta -> stringResource(Res.string.settings2_update_channel_beta)
-}
-
-@Composable
-private fun UpdateNotificationSettings(
-    colors: NaviampColors,
-    installedVersion: String,
-    interfaceSettings: InterfaceSettings,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = interfaceSettings.checkForUpdates,
-        label = stringResource(Res.string.settings2_notify_updates),
-        subtitle = stringResource(Res.string.settings2_notify_updates_subtitle),
-        onCheckedChange = { enabled ->
-            onInterfaceSettingsChanged(interfaceSettings.copy(checkForUpdates = enabled))
-        },
-    )
-    if (interfaceSettings.checkForUpdates) {
-        val selectedChannel = interfaceSettings.applicationUpdateChannel
-            ?: defaultApplicationUpdateChannel(installedVersion)
-        Text(
-            stringResource(Res.string.settings2_release_channel),
-            color = colors.primaryText,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(
-                start = SettingsRowHorizontalPadding,
-                end = SettingsRowHorizontalPadding,
-                top = 12.dp,
-                bottom = 4.dp,
-            ),
-        )
-        SelectableSettingsRow(
-            colors = colors,
-            title = ApplicationUpdateChannel.Stable.settingsLabel(),
-            selected = selectedChannel == ApplicationUpdateChannel.Stable,
-        ) {
-            onInterfaceSettingsChanged(
-                interfaceSettings.copy(applicationUpdateChannel = ApplicationUpdateChannel.Stable),
-            )
-        }
-        SelectableSettingsRow(
-            colors = colors,
-            title = ApplicationUpdateChannel.Beta.settingsLabel(),
-            subtitle = stringResource(Res.string.settings2_update_channel_beta_subtitle),
-            selected = selectedChannel == ApplicationUpdateChannel.Beta,
-        ) {
-            onInterfaceSettingsChanged(
-                interfaceSettings.copy(applicationUpdateChannel = ApplicationUpdateChannel.Beta),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AppBackgroundSettings(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    AppBackgroundStyle.entries.forEach { style ->
-        SelectableSettingsRow(
-            title = televisionBackgroundLabel(style),
-            subtitle = when (style) {
-                AppBackgroundStyle.Aurora -> stringResource(Res.string.settings2_background_aurora_subtitle)
-                AppBackgroundStyle.AlbumBlur, AppBackgroundStyle.SingleColor -> null
-            },
-            selected = interfaceSettings.appBackgroundStyle == style,
-            colors = colors,
-        ) {
-            onInterfaceSettingsChanged(interfaceSettings.copy(appBackgroundStyle = style).normalized())
-        }
-    }
-
-    if (interfaceSettings.appBackgroundStyle == AppBackgroundStyle.AlbumBlur) {
-        CompactBackgroundSlider(
-            label = stringResource(Res.string.tv_blur_amount),
-            value = interfaceSettings.albumBlurRadiusDp.toFloat(),
-            valueRange = MinAlbumBlurRadiusDp.toFloat()..MaxAlbumBlurRadiusDp.toFloat(),
-            valueText = "${interfaceSettings.albumBlurRadiusDp}dp",
-            colors = colors,
-            onValueChange = { radius ->
-                onInterfaceSettingsChanged(
-                    interfaceSettings.copy(albumBlurRadiusDp = radius.toInt()).normalized(),
-                )
-            },
-        )
-    }
-
-    if (interfaceSettings.appBackgroundStyle == AppBackgroundStyle.Aurora) {
-        CompactBackgroundSlider(
-            label = stringResource(Res.string.aurora_color_steps),
-            value = interfaceSettings.auroraColorSteps.toFloat(), valueRange = 2f..5f,
-            valueText = stringResource(Res.string.aurora_color_count, interfaceSettings.auroraColorSteps),
-            colors = colors, steps = 2,
-            onValueChange = { onInterfaceSettingsChanged(interfaceSettings.copy(auroraColorSteps = it.roundToInt()).normalized()) },
-        )
-        CompactBackgroundSlider(
-            label = stringResource(Res.string.aurora_gradient_angle),
-            value = interfaceSettings.auroraAngleDegrees.toFloat(), valueRange = 0f..180f,
-            valueText = stringResource(Res.string.aurora_angle_value, interfaceSettings.auroraAngleDegrees),
-            colors = colors,
-            onValueChange = { onInterfaceSettingsChanged(interfaceSettings.copy(auroraAngleDegrees = it.roundToInt()).normalized()) },
-        )
-        SettingsSectionTitle(stringResource(Res.string.aurora_tone), colors)
-        AuroraTone.entries.forEach { tone ->
-            SelectableSettingsRow(
-                title = stringResource(when (tone) {
-                    AuroraTone.Light -> Res.string.aurora_tone_light
-                    AuroraTone.Dark -> Res.string.aurora_tone_balanced
-                    AuroraTone.DeepDark -> Res.string.aurora_tone_dark
-                }),
-                subtitle = when (tone) {
-                    AuroraTone.Dark -> stringResource(Res.string.aurora_tone_balanced_description)
-                    AuroraTone.Light -> stringResource(Res.string.aurora_tone_light_description)
-                    AuroraTone.DeepDark -> stringResource(Res.string.aurora_tone_dark_description)
-                },
-                selected = interfaceSettings.auroraTone == tone,
-                colors = colors,
-            ) {
-                onInterfaceSettingsChanged(interfaceSettings.copy(auroraTone = tone).normalized())
-            }
-        }
-    }
-
-    if (interfaceSettings.appBackgroundStyle == AppBackgroundStyle.SingleColor) {
-        var colorDraft by remember(interfaceSettings.singleColorHex) {
-            mutableStateOf(interfaceSettings.singleColorHex)
-        }
-        val previewColor = naviampColorFromHex(colorDraft)
-            ?: naviampColorFromHex(interfaceSettings.singleColorHex)
-            ?: colors.background
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = SettingsRowHorizontalPadding, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .background(previewColor, RoundedCornerShape(8.dp))
-                    .border(1.dp, colors.border, RoundedCornerShape(8.dp)),
-            )
-            OutlinedTextField(
-                colors = naviampOutlinedTextFieldColors(colors),
-                value = colorDraft,
-                onValueChange = { input ->
-                    colorDraft = input.take(7).uppercase()
-                    if (naviampColorFromHex(colorDraft) != null) {
-                        onInterfaceSettingsChanged(
-                            interfaceSettings.copy(singleColorHex = colorDraft).normalized(),
-                        )
-                    }
-                },
-                singleLine = true,
-                label = { Text(stringResource(Res.string.settings2_color_hex)) },
-                supportingText = { Text(stringResource(Res.string.settings2_color_hex_hint)) },
-                modifier = Modifier.weight(1f).naviampTextInputFocus(),
-            )
-        }
-        val selectedColor = naviampColorFromHex(interfaceSettings.singleColorHex) ?: colors.background
-        val hsv = naviampColorToHsv(selectedColor)
-        CompactBackgroundSlider(
-            label = stringResource(Res.string.tv_hue),
-            value = hsv[0] * 360f,
-            valueRange = 0f..360f,
-            valueText = "${(hsv[0] * 360f).toInt()}°",
-            colors = colors,
-            onValueChange = { hue ->
-                onInterfaceSettingsChanged(
-                    interfaceSettings.copy(
-                        singleColorHex = naviampColorToHex(
-                            naviampColorFromHsv(hue / 360f, hsv[1], hsv[2]),
-                        ),
-                    ).normalized(),
-                )
-            },
-        )
-        CompactBackgroundSlider(
-            label = stringResource(Res.string.tv_saturation),
-            value = hsv[1] * 100f,
-            valueRange = 0f..100f,
-            valueText = "${(hsv[1] * 100f).toInt()}%",
-            colors = colors,
-            onValueChange = { saturation ->
-                onInterfaceSettingsChanged(
-                    interfaceSettings.copy(
-                        singleColorHex = naviampColorToHex(
-                            naviampColorFromHsv(hsv[0], saturation / 100f, hsv[2]),
-                        ),
-                    ).normalized(),
-                )
-            },
-        )
-        CompactBackgroundSlider(
-            label = stringResource(Res.string.tv_brightness),
-            value = hsv[2] * 100f,
-            valueRange = 8f..70f,
-            valueText = "${(hsv[2] * 100f).toInt()}%",
-            colors = colors,
-            onValueChange = { brightness ->
-                onInterfaceSettingsChanged(
-                    interfaceSettings.copy(
-                        singleColorHex = naviampColorToHex(
-                            naviampColorFromHsv(hsv[0], hsv[1], brightness / 100f),
-                        ),
-                    ).normalized(),
-                )
-            },
-        )
-    }
-}
-
-@Composable
-private fun CompactBackgroundSlider(
-    label: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    valueText: String,
-    colors: NaviampColors,
-    onValueChange: (Float) -> Unit,
-    steps: Int = 0,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SettingsRowHorizontalPadding, vertical = 3.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = colors.primaryText, fontSize = SettingsDetailRowTitleSize)
-            Text(valueText, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-        }
-        Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            steps = steps,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(26.dp)
-                .graphicsLayer(scaleY = 0.72f),
-        )
-    }
-}
-
-@Composable
-private fun AlbumExperienceSettings(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    var selectedPage by rememberSaveable { mutableStateOf<AlbumExperiencePage?>(null) }
-
-    selectedPage?.let { page ->
-        SettingsSubsectionHeader(page.title(), null, colors) { selectedPage = null }
-        when (page) {
-            AlbumExperiencePage.Presentation -> AlbumCollectionLayout.entries.forEach { layout ->
-                SelectableSettingsRow(
-                    title = layout.settingsLabel(),
-                    selected = interfaceSettings.albumCollectionLayout == layout,
-                    colors = colors,
-                ) {
-                    onInterfaceSettingsChanged(interfaceSettings.copy(albumCollectionLayout = layout))
-                }
-            }
-            AlbumExperiencePage.Sorting -> AlbumSortOrder.entries.forEach { order ->
-                SelectableSettingsRow(
-                    title = order.settingsLabel(),
-                    selected = interfaceSettings.albumSortOrder == order,
-                    colors = colors,
-                ) {
-                    onInterfaceSettingsChanged(interfaceSettings.copy(albumSortOrder = order))
-                }
-            }
-        }
-    } ?: run {
-        SquareAlbumArtworkSetting(colors, interfaceSettings, onInterfaceSettingsChanged)
-        SettingsRow(
-            title = AlbumExperiencePage.Presentation.title(),
-            colors = colors,
-            value = interfaceSettings.albumCollectionLayout.settingsLabel(),
-        ) {
-            selectedPage = AlbumExperiencePage.Presentation
-        }
-        SettingsRow(
-            title = AlbumExperiencePage.Sorting.title(),
-            colors = colors,
-            value = interfaceSettings.albumSortOrder.settingsLabel(),
-        ) {
-            selectedPage = AlbumExperiencePage.Sorting
-        }
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = interfaceSettings.groupAlbumsByReleaseType,
-            label = stringResource(Res.string.settings2_separate_release_types),
-            subtitle = stringResource(Res.string.settings2_separate_release_types_subtitle),
-            onCheckedChange = { enabled ->
-                onInterfaceSettingsChanged(interfaceSettings.copy(groupAlbumsByReleaseType = enabled))
-            },
-        )
-    }
-}
-
-
-@Composable
-internal fun SquareAlbumArtworkSetting(
-    colors: NaviampColors,
-    settings: InterfaceSettings,
-    onChanged: (InterfaceSettings) -> Unit,
-) {
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.squareAlbumArtwork,
-        label = stringResource(Res.string.settings_square_album_artwork),
-        onCheckedChange = { onChanged(settings.copy(squareAlbumArtwork = it)) },
-    )
-}
-
-private enum class AlbumExperiencePage {
-    Presentation,
-    Sorting,
-}
-
-@Composable
-private fun AlbumExperiencePage.title(): String = when (this) {
-    AlbumExperiencePage.Presentation -> stringResource(Res.string.settings2_album_presentation_title)
-    AlbumExperiencePage.Sorting -> stringResource(Res.string.favorite_artists_sort_title)
-}
-
-@Composable
-private fun AlbumCollectionLayout.settingsLabel(): String = when (this) {
-    AlbumCollectionLayout.List -> stringResource(Res.string.settings_media_layout_list)
-    AlbumCollectionLayout.Grid -> stringResource(Res.string.settings_media_layout_grid)
-}
-
-@Composable
-private fun AlbumSortOrder.settingsLabel(): String = when (this) {
-    AlbumSortOrder.ReleaseYearAscending -> stringResource(Res.string.settings2_album_sort_oldest)
-    AlbumSortOrder.ReleaseYearDescending -> stringResource(Res.string.settings2_album_sort_newest)
-    AlbumSortOrder.Title -> stringResource(Res.string.tv_album_sort_title)
-}
-
-@Composable
 internal fun HomeScreenExperienceSettings(
     colors: NaviampColors,
     interfaceSettings: InterfaceSettings,
-    scrollState: ScrollState? = null,
-    viewportBounds: Rect = Rect.Zero,
     onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
 ) {
+    val frame = LocalNaviampSettingsPageFrame.current
     var selectedSectionId by rememberSaveable { mutableStateOf<String?>(null) }
     NaviampSystemBackHandler(enabled = selectedSectionId != null) { selectedSectionId = null }
 
@@ -1553,11 +660,13 @@ internal fun HomeScreenExperienceSettings(
         .resolvedHomeSectionOrder(HomeScreenSectionOptions.map { it.id })
         .mapNotNull { id -> HomeScreenSectionOptions.firstOrNull { it.id == id } }
         .map { section -> section.copy(title = section.titleResource?.let { stringResource(it) } ?: section.title) }
-    if (orderedSections.none { it.id == selectedSectionId }) {
+    val sectionOpen = orderedSections.any { it.id == selectedSectionId }
+    NaviampSettingsStandaloneSubpage(sectionOpen)
+    if (!sectionOpen) {
         HomeSectionOrderSettings(
             colors = colors,
-            scrollState = scrollState,
-            viewportBounds = viewportBounds,
+            scrollState = frame?.scrollState,
+            viewportBounds = frame?.viewport ?: Rect.Zero,
             sections = orderedSections,
             interfaceSettings = interfaceSettings,
             onSelected = { selectedSectionId = it },
@@ -2080,925 +1189,6 @@ private fun homeSectionDragGapOffset(
 
 private val HomeSectionOrderRowStep = 52.dp
 
-private enum class SwipeActionSlot(val title: StringResource, val subtitle: StringResource) {
-    LibraryRight(Res.string.settings2_swipe_library_right, Res.string.settings2_swipe_library_subtitle),
-    LibraryLeft(Res.string.settings2_swipe_library_left, Res.string.settings2_swipe_library_subtitle),
-    QueueRight(Res.string.settings2_swipe_queue_right, Res.string.settings2_swipe_queue_subtitle),
-    QueueLeft(Res.string.settings2_swipe_queue_left, Res.string.settings2_swipe_queue_subtitle),
-    RelatedRight(Res.string.settings2_swipe_related_right, Res.string.settings2_swipe_related_subtitle),
-    RelatedLeft(Res.string.settings2_swipe_related_left, Res.string.settings2_swipe_related_subtitle),
-    PlaylistEditRight(Res.string.settings2_swipe_playlist_edit_right, Res.string.settings2_swipe_playlist_edit_subtitle),
-    PlaylistEditLeft(Res.string.settings2_swipe_playlist_edit_left, Res.string.settings2_swipe_playlist_edit_subtitle),
-    DownloadsRight(Res.string.settings2_swipe_downloads_right, Res.string.settings2_swipe_downloads_subtitle),
-    DownloadsLeft(Res.string.settings2_swipe_downloads_left, Res.string.settings2_swipe_downloads_subtitle),
-}
-
-@Composable
-private fun SwipeActionSettings(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    var selectedSlot by remember { mutableStateOf<SwipeActionSlot?>(null) }
-    val settings = interfaceSettings.trackSwipes
-
-    selectedSlot?.let { slot ->
-        SettingsSubsectionHeader(stringResource(slot.title), stringResource(slot.subtitle), colors) { selectedSlot = null }
-        swipeActionChoices(slot).forEach { action ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = action.label(),
-                subtitle = action.subtitle(),
-                selected = settings.action(slot) == action,
-            ) {
-                onInterfaceSettingsChanged(
-                    interfaceSettings.copy(trackSwipes = settings.withAction(slot, action)).normalized(),
-                )
-            }
-        }
-        return
-    }
-
-    SwipeActionSlot.entries.forEach { slot ->
-        SettingsRow(
-            title = stringResource(slot.title),
-            subtitle = stringResource(slot.subtitle),
-            colors = colors,
-            value = settings.action(slot).label(),
-        ) {
-            selectedSlot = slot
-        }
-    }
-}
-
-private fun app.naviamp.domain.settings.TrackSwipeSettings.action(slot: SwipeActionSlot): TrackSwipeAction = when (slot) {
-    SwipeActionSlot.LibraryRight -> libraryRight
-    SwipeActionSlot.LibraryLeft -> libraryLeft
-    SwipeActionSlot.QueueRight -> queueRight
-    SwipeActionSlot.QueueLeft -> queueLeft
-    SwipeActionSlot.RelatedRight -> relatedRight
-    SwipeActionSlot.RelatedLeft -> relatedLeft
-    SwipeActionSlot.PlaylistEditRight -> playlistEditRight
-    SwipeActionSlot.PlaylistEditLeft -> playlistEditLeft
-    SwipeActionSlot.DownloadsRight -> downloadsRight
-    SwipeActionSlot.DownloadsLeft -> downloadsLeft
-}
-
-private fun app.naviamp.domain.settings.TrackSwipeSettings.withAction(
-    slot: SwipeActionSlot,
-    action: TrackSwipeAction,
-): app.naviamp.domain.settings.TrackSwipeSettings = when (slot) {
-    SwipeActionSlot.LibraryRight -> copy(libraryRight = action)
-    SwipeActionSlot.LibraryLeft -> copy(libraryLeft = action)
-    SwipeActionSlot.QueueRight -> copy(queueRight = action)
-    SwipeActionSlot.QueueLeft -> copy(queueLeft = action)
-    SwipeActionSlot.RelatedRight -> copy(relatedRight = action)
-    SwipeActionSlot.RelatedLeft -> copy(relatedLeft = action)
-    SwipeActionSlot.PlaylistEditRight -> copy(playlistEditRight = action)
-    SwipeActionSlot.PlaylistEditLeft -> copy(playlistEditLeft = action)
-    SwipeActionSlot.DownloadsRight -> copy(downloadsRight = action)
-    SwipeActionSlot.DownloadsLeft -> copy(downloadsLeft = action)
-}
-
-private fun swipeActionChoices(slot: SwipeActionSlot): List<TrackSwipeAction> = when (slot) {
-    SwipeActionSlot.PlaylistEditRight,
-    SwipeActionSlot.PlaylistEditLeft,
-    -> PlaylistEditSwipeActions
-    SwipeActionSlot.QueueRight,
-    SwipeActionSlot.QueueLeft,
-    -> listOf(
-        TrackSwipeAction.None,
-        TrackSwipeAction.PlayNext,
-        TrackSwipeAction.AddToPlaylist,
-        TrackSwipeAction.Download,
-        TrackSwipeAction.StartRadio,
-        TrackSwipeAction.ToggleFavorite,
-        TrackSwipeAction.GoToAlbum,
-        TrackSwipeAction.GoToArtist,
-        TrackSwipeAction.Remove,
-    )
-    SwipeActionSlot.DownloadsRight,
-    SwipeActionSlot.DownloadsLeft,
-    -> listOf(
-        TrackSwipeAction.None,
-        TrackSwipeAction.Play,
-        TrackSwipeAction.AddToPlaylist,
-        TrackSwipeAction.Remove,
-    )
-    else -> listOf(
-        TrackSwipeAction.None,
-        TrackSwipeAction.PlayNext,
-        TrackSwipeAction.AddToQueue,
-        TrackSwipeAction.AddToPlaylist,
-        TrackSwipeAction.Download,
-        TrackSwipeAction.StartRadio,
-        TrackSwipeAction.ToggleFavorite,
-        TrackSwipeAction.GoToAlbum,
-        TrackSwipeAction.GoToArtist,
-    )
-}
-
-@Composable
-private fun TrackSwipeAction.label(): String = stringResource(when (this) {
-    TrackSwipeAction.None -> Res.string.settings2_swipe_no_action
-    TrackSwipeAction.Play -> Res.string.transport_play
-    TrackSwipeAction.PlayNext -> Res.string.tv_play_next
-    TrackSwipeAction.AddToQueue -> Res.string.mix_add_to_queue
-    TrackSwipeAction.AddToPlaylist -> Res.string.action_add_to_playlist
-    TrackSwipeAction.Download -> Res.string.settings2_swipe_download
-    TrackSwipeAction.StartRadio -> Res.string.tv_start_radio
-    TrackSwipeAction.ToggleFavorite -> Res.string.settings2_swipe_toggle_favorite
-    TrackSwipeAction.GoToAlbum -> Res.string.playlist_item_go_album
-    TrackSwipeAction.GoToArtist -> Res.string.playlist_item_go_artist
-    TrackSwipeAction.Remove -> Res.string.mix_remove
-    TrackSwipeAction.MoveUp -> Res.string.home_settings_move_up
-    TrackSwipeAction.MoveDown -> Res.string.home_settings_move_down
-    TrackSwipeAction.MoveToTop -> Res.string.playlist_item_move_top
-    TrackSwipeAction.MoveToBottom -> Res.string.playlist_item_move_bottom
-})
-
-@Composable
-private fun TrackSwipeAction.subtitle(): String? = when (this) {
-    TrackSwipeAction.PlayNext -> stringResource(Res.string.settings2_swipe_play_next_subtitle)
-    else -> null
-}
-
-@Composable
-private fun NowPlayingDisplaySettings(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    showSoftwareVolumePreference: Boolean,
-    onAlbumYearPreferenceClick: () -> Unit,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    val settings = interfaceSettings.normalized().nowPlaying
-    fun update(transform: (app.naviamp.domain.settings.NowPlayingDisplaySettings) -> app.naviamp.domain.settings.NowPlayingDisplaySettings) {
-        onInterfaceSettingsChanged(interfaceSettings.copy(nowPlaying = transform(settings)).normalized())
-    }
-
-    SquareAlbumArtworkSetting(colors, interfaceSettings, onInterfaceSettingsChanged)
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.fillArtworkArea,
-        label = stringResource(Res.string.settings_fill_now_playing_artwork),
-        subtitle = stringResource(Res.string.settings_fill_now_playing_artwork_description),
-        onCheckedChange = { enabled -> update { it.copy(fillArtworkArea = enabled) } },
-    )
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.showAlbumYear,
-        label = stringResource(Res.string.settings_now_playing_show_album_year),
-        onCheckedChange = { enabled -> update { it.copy(showAlbumYear = enabled) } },
-    )
-    SettingsRow(
-        title = stringResource(Res.string.settings_now_playing_year_title),
-        colors = colors,
-        value = settings.albumYearPreference.label(),
-        enabled = settings.showAlbumYear,
-        onClick = onAlbumYearPreferenceClick,
-    )
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.showTrackCover,
-        label = stringResource(Res.string.settings_now_playing_show_track_cover),
-        subtitle = stringResource(Res.string.settings_now_playing_show_track_cover_subtitle),
-        onCheckedChange = { enabled -> update { it.copy(showTrackCover = enabled) } },
-    )
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.showAudioInfo,
-        label = stringResource(Res.string.settings_now_playing_show_audio_info),
-        onCheckedChange = { enabled -> update { it.copy(showAudioInfo = enabled) } },
-    )
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.showPlaybackSource,
-        label = stringResource(Res.string.settings_now_playing_show_playback_source),
-        subtitle = stringResource(Res.string.settings_now_playing_show_playback_source_subtitle),
-        onCheckedChange = { enabled -> update { it.copy(showPlaybackSource = enabled) } },
-    )
-    if (showSoftwareVolumePreference) {
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = settings.showVolumeBar,
-            label = stringResource(Res.string.settings_now_playing_show_volume_bar),
-            onCheckedChange = { enabled -> update { it.copy(showVolumeBar = enabled) } },
-        )
-    }
-    CompactBackgroundSlider(
-        label = stringResource(Res.string.settings_now_playing_split_background_opacity),
-        value = settings.splitPaneBackgroundOpacityPercent.toFloat(),
-        valueRange = 0f..100f,
-        valueText = stringResource(
-            Res.string.settings_now_playing_split_background_opacity_value,
-            settings.splitPaneBackgroundOpacityPercent,
-        ),
-        colors = colors,
-        onValueChange = { opacity ->
-            update { it.copy(splitPaneBackgroundOpacityPercent = opacity.roundToInt()) }
-        },
-    )
-
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.scrollTrackTitle,
-        label = stringResource(Res.string.settings_now_playing_scroll_track),
-        onCheckedChange = { enabled -> update { it.copy(scrollTrackTitle = enabled) } },
-    )
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.scrollArtistName,
-        label = stringResource(Res.string.settings_now_playing_scroll_artist),
-        onCheckedChange = { enabled -> update { it.copy(scrollArtistName = enabled) } },
-    )
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = settings.scrollAlbumName,
-        label = stringResource(Res.string.settings_now_playing_scroll_album),
-        onCheckedChange = { enabled -> update { it.copy(scrollAlbumName = enabled) } },
-    )
-}
-
-@Composable
-private fun PlaybackSettings.lyricsSummary(): String =
-    listOfNotNull(
-        effectiveLyricsTimingPreference().label(),
-        stringResource(
-            Res.string.settings_lyrics_summary_display,
-            lyricsDisplayPreference.label(),
-        ).takeIf { lyricsDisplayPreference != LyricsDisplayPreference.MatchDownload },
-        stringResource(Res.string.settings_lyrics_summary_download).takeIf { lrclibLyricsEnabled },
-    ).takeIf { it.isNotEmpty() }?.joinToString(", ") ?: stringResource(Res.string.common_off)
-
-@Composable
-private fun PlaybackSettings.radioSummary(): String =
-    listOfNotNull(
-        stringResource(if (effectiveSonicSimilarityEnabled()) Res.string.settings_related_sonic_similarity else Res.string.radio_instant_mix),
-        stringResource(Res.string.settings_related_sonic_autoplay).takeIf { sonicAutoplayEnabled },
-    ).joinToString(", ")
-
-@Composable
-private fun SettingsDetailHeader(
-    category: NaviampSettingsCategory,
-    languagePack: NaviampLanguagePack,
-    colors: NaviampColors,
-    onBack: () -> Unit,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
-            Icon(NaviampIcons.Back, contentDescription = stringResource(Res.string.common_back), tint = colors.primaryText)
-        }
-        Text(languagePack.categoryLabel(category), color = colors.primaryText, fontSize = SettingsCategoryTitleSize, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-internal fun SettingsCategoryRow(
-    category: NaviampSettingsCategory,
-    languagePack: NaviampLanguagePack,
-    colors: NaviampColors,
-    enabled: Boolean,
-    subtitle: String?,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            // A minimum, not a fixed height: larger text sizes need a taller row to show the subtitle.
-            .heightIn(min = 54.dp)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = category.icon,
-            contentDescription = null,
-            tint = if (enabled) colors.secondaryText else colors.mutedText,
-            modifier = Modifier.size(20.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                languagePack.categoryLabel(category),
-                color = if (enabled) colors.primaryText else colors.mutedText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            subtitle?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = colors.secondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Icon(NaviampIcons.ChevronRight, contentDescription = null, tint = colors.secondaryText, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-fun NaviampLanguageSettingsSection(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    languagePack: NaviampLanguagePack,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-    ) {
-        InterfaceLanguage.entries.forEach { language ->
-            SelectableTextOption(
-                title = languagePack.languageTitle(language),
-                subtitle = languagePack.languageSubtitle(language),
-                selected = interfaceSettings.language == language,
-                colors = colors,
-                enabled = true,
-                selectedLabel = languagePack.selectedLabel(),
-            ) {
-                onInterfaceSettingsChanged(interfaceSettings.copy(language = language).normalized())
-            }
-        }
-    }
-}
-
-@Composable
-fun NaviampAboutSettingsSection(
-    colors: NaviampColors,
-    about: NaviampAboutUi,
-) {
-    var page by remember { mutableStateOf<AboutSettingsPage?>(null) }
-    NaviampSystemBackHandler(enabled = page != null) { page = null }
-
-    page?.let { selected ->
-        SettingsSubsectionHeader(selected.title(), null, colors) { page = null }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-        ) {
-            when (selected) {
-                AboutSettingsPage.Thanks -> {
-                    SettingsSectionTitle(stringResource(Res.string.settings_about_libraries_title), colors)
-                    about.libraries.forEach { library ->
-                        Text(library, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-                    }
-                    SettingsSectionTitle(stringResource(Res.string.settings_about_fonts_title), colors)
-                    Text("Nunito Sans", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-                    Text("Inter", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-                    SettingsSectionTitle(stringResource(Res.string.settings_about_audio_title), colors)
-                    Text("BASS audio library", color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-                    SettingsSectionTitle(stringResource(Res.string.settings_about_artwork_title), colors)
-                    FanartTvCredit(colors)
-                }
-                AboutSettingsPage.Licenses -> {
-                    NaviampLegalNotices.forEach { notice ->
-                        SettingsSectionTitle(notice.localizedTitle(), colors)
-                        Text(
-                            notice.body,
-                            color = colors.secondaryText,
-                            fontSize = SettingsDetailRowSubtitleSize,
-                        )
-                    }
-                }
-                AboutSettingsPage.Changelog -> {
-                    SettingsSectionTitle(stringResource(Res.string.settings_about_latest_changes_title), colors)
-                    if (about.changelog.isEmpty()) {
-                        Text(stringResource(Res.string.settings_about_empty_changelog), color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-                    } else {
-                        about.changelog.forEach { section ->
-                            Text(
-                                section.title,
-                                color = colors.primaryText,
-                                fontSize = SettingsDetailRowTitleSize,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            section.entries.forEach { entry ->
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Text("•", color = colors.primaryText, fontSize = SettingsDetailRowSubtitleSize)
-                                    Text(
-                                        entry,
-                                        color = colors.secondaryText,
-                                        fontSize = SettingsDetailRowSubtitleSize,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
-    ) {
-        Image(
-            painter = painterResource(Res.drawable.naviamp),
-            contentDescription = null,
-            modifier = Modifier.size(78.dp),
-        )
-        Text("Naviamp", color = colors.primaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(stringResource(Res.string.settings_about_production), color = colors.secondaryText, fontSize = 14.sp)
-        Text(stringResource(Res.string.settings_about_version_build, about.version, about.buildNumber), color = colors.secondaryText, fontSize = 12.sp)
-        Text(
-            stringResource(
-                Res.string.settings_about_install_source_value,
-                LocalNaviampInstallEnvironment.current.installation.source.label(),
-            ),
-            color = colors.secondaryText,
-            fontSize = 12.sp,
-        )
-    }
-    NaviampAboutUpdateOffer(colors, about.version)
-    AboutSettingsPage.entries.forEach { aboutPage ->
-        SettingsRow(
-            title = aboutPage.title(),
-            colors = colors,
-        ) {
-            page = aboutPage
-        }
-    }
-}
-
-/** The newer release found by the update check, with the action that suits this installation. */
-@Composable
-private fun NaviampAboutUpdateOffer(colors: NaviampColors, currentVersion: String) {
-    val offer = LocalNaviampUpdateOffer.current.value ?: return
-    val install = LocalNaviampInstallEnvironment.current
-    val uriHandler = LocalUriHandler.current
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding).padding(bottom = 12.dp),
-    ) {
-        SettingsSectionTitle(stringResource(Res.string.misc2_update_available_title), colors)
-        Text(
-            stringResource(Res.string.misc2_update_available_message, offer.available.name, currentVersion),
-            color = colors.secondaryText,
-            fontSize = SettingsDetailRowSubtitleSize,
-        )
-        if (offer.storePending) {
-            Text(
-                stringResource(Res.string.settings_about_update_store_pending),
-                color = colors.secondaryText,
-                fontSize = SettingsDetailRowSubtitleSize,
-            )
-        }
-        PrimaryButton(offer.route.actionLabel.text(), colors, onClick = { install.open(offer.route, uriHandler::openUri) })
-        offer.route.terminalCommand?.let { command ->
-            SelectionContainer {
-                Text(
-                    stringResource(Res.string.settings_about_update_terminal_command, command),
-                    color = colors.secondaryText,
-                    fontSize = SettingsDetailRowSubtitleSize,
-                )
-            }
-        }
-    }
-}
-
-private enum class AboutSettingsPage {
-    Thanks,
-    Licenses,
-    Changelog,
-}
-
-@Composable
-private fun AboutSettingsPage.title(): String =
-    when (this) {
-        AboutSettingsPage.Thanks -> stringResource(Res.string.settings_about_thanks_title)
-        AboutSettingsPage.Licenses -> stringResource(Res.string.settings_about_licenses_title)
-        AboutSettingsPage.Changelog -> stringResource(Res.string.settings_about_changelog_title)
-    }
-
-@Composable
-private fun NaviampConnectionsSettingsSection(
-    colors: NaviampColors,
-    savedConnections: List<NaviampSavedConnectionUi>,
-    isConnectionFormOpen: Boolean,
-    editingSavedConnection: Boolean,
-    isConnecting: Boolean,
-    connectionStatus: String?,
-    connectionStatusIsError: Boolean,
-    connectionErrorOccurrence: Long = 0L,
-    settingsSyncStatus: String?,
-    availableMusicFolders: List<ConnectionFormMusicFolder>,
-    musicFoldersStatus: String?,
-    connectionForm: ConnectionFormState,
-    hasSavedConnection: Boolean,
-    connectionCapabilities: NaviampConnectionCapabilitiesUi,
-    onNewConnection: () -> Unit,
-    onEditConnection: (NaviampSavedConnectionUi) -> Unit,
-    onConnectConnection: (NaviampSavedConnectionUi) -> Unit,
-    onDeleteConnection: (NaviampSavedConnectionUi) -> Unit,
-    onImportSettingsSyncFile: (() -> Unit)?,
-    onChooseSettingsSyncFolder: (() -> Unit)?,
-    onSyncSettingsNow: (() -> Unit)?,
-    onExportSettingsSyncFolder: (() -> Unit)?,
-    settingsSyncAutoExportEnabled: Boolean,
-    onSettingsSyncAutoExportChanged: ((Boolean) -> Unit)?,
-    onConnectionFormChanged: (ConnectionFormState) -> Unit,
-    onChooseServerCertificate: (() -> Unit)? = null,
-    onChooseCompanionServerCertificate: (() -> Unit)? = null,
-    onChooseCompanionClientCertificate: (() -> Unit)? = null,
-    onChooseClientCertificate: (() -> Unit)? = null,
-    onConnect: () -> Unit,
-    onCancelConnectionForm: () -> Unit,
-    saveWithoutReconnect: Boolean = false,
-) {
-    var pendingDelete by remember { mutableStateOf<NaviampSavedConnectionUi?>(null) }
-    var selectedPage by rememberSaveable { mutableStateOf<SourceSettingsPage?>(null) }
-    NaviampSystemBackHandler(enabled = isConnectionFormOpen || selectedPage != null) {
-        if (isConnectionFormOpen) onCancelConnectionForm() else selectedPage = null
-    }
-    val hasSettingsSync =
-        onImportSettingsSyncFile != null ||
-            onChooseSettingsSyncFolder != null ||
-            onSyncSettingsNow != null ||
-            onExportSettingsSyncFolder != null
-
-    if (isConnectionFormOpen) {
-        SettingsSubsectionHeader(
-            title = if (hasSavedConnection) {
-                stringResource(Res.string.settings_source_edit_connection_title)
-            } else {
-                stringResource(Res.string.settings_source_new_connection_title)
-            },
-            colors = colors,
-            onBack = onCancelConnectionForm,
-        )
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding)) {
-            NaviampConnectionForm(
-                form = connectionForm,
-                colors = colors,
-                isReconnect = editingSavedConnection,
-                saveWithoutReconnect = saveWithoutReconnect,
-                isConnecting = isConnecting,
-                connectionStatus = connectionStatus,
-                connectionStatusIsError = connectionStatusIsError,
-                connectionErrorOccurrence = connectionErrorOccurrence,
-                settingsSyncStatus = settingsSyncStatus,
-                availableMusicFolders = availableMusicFolders,
-                musicFoldersStatus = musicFoldersStatus,
-                capabilities = connectionCapabilities,
-                onFormChanged = onConnectionFormChanged,
-                onChooseServerCertificate = onChooseServerCertificate,
-                        onChooseCompanionServerCertificate = onChooseCompanionServerCertificate,
-                        onChooseCompanionClientCertificate = onChooseCompanionClientCertificate,
-                onChooseClientCertificate = onChooseClientCertificate,
-                onConnect = onConnect,
-                onImportSettingsSyncFile = onImportSettingsSyncFile,
-                onCancel = onCancelConnectionForm,
-            )
-        }
-    } else when (selectedPage) {
-        SourceSettingsPage.Connections -> {
-            SettingsSubsectionHeader(
-                stringResource(Res.string.settings_source_connections_title),
-                colors = colors,
-            ) {
-                selectedPage = null
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-            ) {
-                if (savedConnections.isEmpty()) {
-                    Text(stringResource(Res.string.settings_source_no_connections), color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        savedConnections.forEach { connection ->
-                            NaviampSavedConnectionRow(
-                                colors = colors,
-                                connection = connection,
-                                enabled = !isConnecting,
-                                onEdit = { onEditConnection(connection) },
-                                onDelete = { pendingDelete = connection },
-                                onConnect = { onConnectConnection(connection) },
-                            )
-                        }
-                    }
-                }
-                PrimaryButton(stringResource(Res.string.settings_source_new_connection_button), colors, enabled = !isConnecting, onClick = onNewConnection)
-                connectionStatus?.let { NaviampConnectionStatusText(it, colors) }
-            }
-        }
-        SourceSettingsPage.SettingsSync -> {
-            SettingsSubsectionHeader(
-                stringResource(Res.string.settings_sync_title),
-                colors = colors,
-            ) {
-                selectedPage = null
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-            ) {
-                Text(
-                    stringResource(Res.string.settings_sync_description),
-                    color = colors.secondaryText,
-                    fontSize = SettingsDetailRowSubtitleSize,
-                )
-                onSettingsSyncAutoExportChanged?.let { onAutoExportChanged ->
-                    InlineSettingsToggleRow(
-                        colors = colors,
-                        checked = settingsSyncAutoExportEnabled,
-                        enabled = !isConnecting,
-                        label = stringResource(Res.string.settings_sync_auto_sync),
-                        onCheckedChange = onAutoExportChanged,
-                    )
-                }
-                onChooseSettingsSyncFolder?.let { chooseFolder ->
-                    PrimarySettingsButton(stringResource(Res.string.settings_sync_choose_folder), colors, enabled = !isConnecting, onClick = chooseFolder)
-                }
-                onSyncSettingsNow?.let { syncNow ->
-                    PrimarySettingsButton(stringResource(Res.string.settings_sync_now), colors, enabled = !isConnecting, onClick = syncNow)
-                }
-                onExportSettingsSyncFolder?.let { exportFolder ->
-                    PrimarySettingsButton(stringResource(Res.string.settings_sync_export_local), colors, enabled = !isConnecting, onClick = exportFolder)
-                }
-                onImportSettingsSyncFile?.let { importSettings ->
-                    PrimarySettingsButton(stringResource(Res.string.settings_sync_import_provider), colors, enabled = !isConnecting, onClick = importSettings)
-                }
-                settingsSyncStatus?.let {
-                    Text(it, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-                }
-            }
-        }
-        null -> {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-            ) {
-                SourceSubpageRow(
-                    title = stringResource(Res.string.settings_source_connections_title),
-                    value = savedConnections.firstOrNull { it.current }?.displayName
-                        ?: stringResource(Res.string.settings_source_saved_count, savedConnections.size),
-                    colors = colors,
-                    enabled = !isConnecting,
-                ) {
-                    selectedPage = SourceSettingsPage.Connections
-                }
-                if (hasSettingsSync) {
-                    SourceSubpageRow(
-                        title = stringResource(Res.string.settings_sync_title),
-                        subtitle = stringResource(Res.string.settings_sync_subtitle_period),
-                        value = settingsSyncStatus,
-                        colors = colors,
-                        enabled = !isConnecting,
-                    ) {
-                        selectedPage = SourceSettingsPage.SettingsSync
-                    }
-                }
-                connectionStatus?.let { NaviampConnectionStatusText(it, colors) }
-            }
-        }
-    }
-        pendingDelete?.let { connection ->
-            NaviampPopupPresence()
-            NaviampAlertDialog(
-                onDismissRequest = { pendingDelete = null },
-                title = { Text(stringResource(Res.string.settings_source_delete_title)) },
-                text = { Text(stringResource(Res.string.settings_source_delete_message, connection.displayName)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingDelete = null
-                            onDeleteConnection(connection)
-                        },
-                    ) {
-                        Text(stringResource(Res.string.common_delete))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDelete = null }) {
-                        Text(stringResource(Res.string.common_cancel))
-                    }
-                },
-            )
-        }
-}
-
-private enum class SourceSettingsPage {
-    Connections,
-    SettingsSync,
-}
-
-@Composable
-private fun SourceSubpageRow(
-    title: String,
-    subtitle: String? = null,
-    value: String?,
-    colors: NaviampColors,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = NaviampMinimumTouchTarget)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = SettingsDetailRowVerticalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = if (enabled) colors.primaryText else colors.mutedText, fontSize = SettingsDetailRowTitleSize)
-            subtitle?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = colors.mutedText, fontSize = SettingsDetailRowSubtitleSize, lineHeight = SettingsDetailRowSubtitleLineHeight)
-            }
-        }
-        value?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                it,
-                color = if (enabled) colors.secondaryText else colors.mutedText,
-                fontSize = SettingsDetailRowSubtitleSize,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(0.45f, fill = false)
-                    .padding(start = 10.dp),
-            )
-        }
-        Icon(
-            NaviampIcons.ChevronRight,
-            contentDescription = null,
-            tint = if (enabled) colors.secondaryText else colors.mutedText,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun NaviampSavedConnectionRow(
-    colors: NaviampColors,
-    connection: NaviampSavedConnectionUi,
-    enabled: Boolean,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onConnect: () -> Unit,
-) {
-    val cardShape = RoundedCornerShape(6.dp)
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.controlSurface.copy(alpha = 0.20f), cardShape)
-            .border(
-                1.dp,
-                if (connection.current) colors.primaryText.copy(alpha = 0.52f) else colors.border,
-                cardShape,
-            )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    connection.displayName,
-                    color = colors.primaryText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (connection.current) {
-                Text(
-                    stringResource(Res.string.common_current),
-                    color = colors.primaryText,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .background(colors.controlSurface.copy(alpha = 0.52f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
-            IconButton(enabled = enabled, onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                Icon(NaviampIcons.Edit, contentDescription = stringResource(Res.string.settings_source_edit_content_description), tint = if (enabled) colors.primaryText else colors.mutedText)
-            }
-            IconButton(enabled = enabled, onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                Icon(NaviampIcons.Trash, contentDescription = stringResource(Res.string.settings_source_delete_content_description), tint = if (enabled) colors.primaryText else colors.mutedText)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            NaviampServiceIcon(connection.providerId, colors.secondaryText)
-            Text(
-                "${localizedProviderName(connection.providerId)} · ${connection.username}",
-                color = colors.secondaryText,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Text(
-            connection.serverUrl,
-            color = colors.secondaryText,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (connection.selectedLibrarySummary.isNotBlank()) {
-            Text(
-                stringResource(Res.string.settings_source_libraries_prefix, connection.selectedLibrarySummary),
-                color = colors.secondaryText,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        TextButton(
-            enabled = enabled,
-            onClick = onConnect,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColors(
-                contentColor = colors.primaryText,
-                containerColor = colors.controlSurface.copy(alpha = 0.42f),
-                disabledContentColor = colors.secondaryText.copy(alpha = 0.78f),
-                disabledContainerColor = colors.controlSurface.copy(alpha = 0.18f),
-            ),
-        ) {
-            Text(
-                if (connection.current) stringResource(Res.string.common_reconnect) else stringResource(Res.string.common_connect),
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AboutInfoRow(
-    label: String,
-    value: String,
-    colors: NaviampColors,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(label, color = colors.mutedText, fontSize = 12.sp, modifier = Modifier.weight(0.38f))
-        Text(value, color = colors.primaryText, fontSize = 12.sp, modifier = Modifier.weight(0.62f))
-    }
-}
-
-@Composable
-fun NaviampDiagnosticsSettingsSection(
-    colors: NaviampColors,
-    title: String = stringResource(Res.string.tv_diagnostics),
-    diagnostics: NaviampDiagnosticsUi,
-    emptyText: String = stringResource(Res.string.settings2_no_diagnostics),
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-    ) {
-        SettingsSectionTitle(title, colors)
-        if (diagnostics.sections.isEmpty()) {
-            Text(emptyText, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-        } else {
-            diagnostics.sections.forEach { section ->
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(localizedDiagnosticLabel(section.title), color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize, fontWeight = FontWeight.SemiBold)
-                    section.rows.forEachIndexed { index, (label, _) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Text(
-                                localizedDiagnosticLabel(label),
-                                color = colors.mutedText,
-                                fontSize = SettingsDetailTinyTextSize,
-                                modifier = Modifier.weight(0.42f),
-                            )
-                            Text(
-                                section.localizedValue(index),
-                                color = colors.primaryText,
-                                fontSize = SettingsDetailTinyTextSize,
-                                modifier = Modifier.weight(0.58f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 private val DefaultNaviampLibraries = listOf(
     "Kotlin Multiplatform",
     "Compose Multiplatform and Material 3",
@@ -3033,185 +1223,6 @@ private val DefaultNaviampChangelog = listOf(
         ),
     ),
 )
-
-@Composable
-private fun SharedLocalDataActions(
-    colors: NaviampColors,
-    onClearCache: (() -> Unit)?,
-    onClearLibrary: (() -> Unit)?,
-    onRefreshLibrary: (() -> Unit)?,
-    onResetDatabase: (() -> Unit)?,
-) {
-    var confirmAction by remember { mutableStateOf<SharedLocalDataAction?>(null) }
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-    ) {
-        SettingsSectionTitle(stringResource(Res.string.settings_local_data_title), colors)
-        Text(
-            stringResource(Res.string.settings_local_data_description),
-            color = colors.secondaryText,
-            fontSize = SettingsDetailRowSubtitleSize,
-        )
-        onRefreshLibrary?.let { refresh ->
-            PrimarySettingsButton(stringResource(Res.string.settings2_refresh_library_index), colors, enabled = true, onClick = refresh)
-        }
-        PrimarySettingsButton(stringResource(Res.string.settings_local_clear_cache), colors, enabled = onClearCache != null) {
-            confirmAction = SharedLocalDataAction.ClearCache
-        }
-        PrimarySettingsButton(stringResource(Res.string.settings_local_clear_library), colors, enabled = onClearLibrary != null) {
-            confirmAction = SharedLocalDataAction.ClearLibrary
-        }
-        PrimarySettingsButton(stringResource(Res.string.settings_local_reset_database), colors, enabled = onResetDatabase != null) {
-            confirmAction = SharedLocalDataAction.ResetDatabase
-        }
-    }
-
-    confirmAction?.let { action ->
-        NaviampPopupPresence()
-        NaviampAlertDialog(
-            onDismissRequest = { confirmAction = null },
-            title = { Text(action.title()) },
-            text = { Text(action.message()) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmAction = null
-                        when (action) {
-                            SharedLocalDataAction.ClearCache -> onClearCache?.invoke()
-                            SharedLocalDataAction.ClearLibrary -> onClearLibrary?.invoke()
-                            SharedLocalDataAction.ResetDatabase -> onResetDatabase?.invoke()
-                        }
-                    },
-                ) {
-                    Text(action.confirmLabel())
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmAction = null }) {
-                    Text(stringResource(Res.string.common_cancel))
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun SharedCacheSettingsSection(
-    colors: NaviampColors,
-    cacheSettings: CacheSettings,
-    diagnostics: NaviampDiagnosticsUi,
-    onCacheSettingsChanged: (CacheSettings) -> Unit,
-) {
-    val normalized = cacheSettings.normalized()
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSectionTitle(stringResource(Res.string.settings_audio_cache_title), colors)
-        diagnosticRowValue(diagnostics, "Storage", "Audio cache")?.let { value ->
-            Text(value, color = colors.secondaryText, fontSize = 12.sp)
-        }
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = normalized.audioCachingEnabled,
-            label = stringResource(Res.string.settings_audio_cache_enable),
-            onCheckedChange = { enabled ->
-                onCacheSettingsChanged(normalized.copy(audioCachingEnabled = enabled).normalized())
-            },
-        )
-        DetentIntSettingsSlider(
-            colors = colors,
-            title = stringResource(Res.string.settings_audio_cache_prefetch_unmetered_title),
-            value = normalized.unmeteredAudioPrefetchDepth,
-            detents = PrefetchDepthOptions,
-            enabled = normalized.audioCachingEnabled,
-            valueLabel = { depth -> prefetchDepthLabel(depth) },
-            onValueChanged = { depth ->
-                onCacheSettingsChanged(normalized.copy(unmeteredAudioPrefetchDepth = depth).normalized())
-            },
-        )
-        Text(stringResource(Res.string.settings_audio_cache_prefetch_unmetered_subtitle), color = colors.secondaryText, fontSize = 12.sp)
-        DetentIntSettingsSlider(
-            colors = colors,
-            title = stringResource(Res.string.settings_audio_cache_prefetch_metered_title),
-            value = normalized.meteredAudioPrefetchDepth,
-            detents = PrefetchDepthOptions,
-            enabled = normalized.audioCachingEnabled,
-            valueLabel = { depth -> prefetchDepthLabel(depth) },
-            onValueChanged = { depth ->
-                onCacheSettingsChanged(normalized.copy(meteredAudioPrefetchDepth = depth).normalized())
-            },
-        )
-        Text(stringResource(Res.string.settings_audio_cache_prefetch_metered_subtitle), color = colors.secondaryText, fontSize = 12.sp)
-        DetentByteSettingsSlider(
-            colors = colors,
-            title = stringResource(Res.string.settings_audio_cache_budget_title),
-            valueBytes = normalized.maxAudioCacheBytes,
-            detents = AudioCacheBudgetOptions,
-            onValueChanged = { bytes ->
-                onCacheSettingsChanged(normalized.copy(maxAudioCacheBytes = bytes).normalized())
-            },
-        )
-
-        SettingsSectionTitle(stringResource(Res.string.settings_waveforms_title), colors)
-        diagnosticRowValue(diagnostics, "Storage", "Waveforms")?.let { value ->
-            Text(value, color = colors.secondaryText, fontSize = 12.sp)
-        }
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = normalized.waveformsEnabled,
-            label = stringResource(Res.string.settings_waveforms_generate),
-            onCheckedChange = { enabled ->
-                onCacheSettingsChanged(normalized.copy(waveformsEnabled = enabled).normalized())
-            },
-        )
-        DetentIntSettingsSlider(
-            colors = colors,
-            title = stringResource(Res.string.settings_waveforms_detail_title),
-            value = normalized.waveformBucketCount,
-            detents = WaveformBucketCountOptions,
-            enabled = normalized.waveformsEnabled,
-            valueLabel = { count -> stringResource(Res.string.settings_steps_count, count) },
-            onValueChanged = { count ->
-                onCacheSettingsChanged(normalized.copy(waveformBucketCount = count).normalized())
-            },
-        )
-
-        SettingsSectionTitle(stringResource(Res.string.settings_downloads_title), colors)
-        diagnosticRowValue(diagnostics, "Storage", "Downloads")?.let { value ->
-            Text(value, color = colors.secondaryText, fontSize = 12.sp)
-        }
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = normalized.offlineModeEnabled,
-            label = stringResource(Res.string.settings_downloads_offline_mode),
-            onCheckedChange = { enabled ->
-                onCacheSettingsChanged(normalized.copy(offlineModeEnabled = enabled).normalized())
-            },
-        )
-        Text(
-            stringResource(Res.string.settings_downloads_offline_mode_subtitle),
-            color = colors.secondaryText,
-            fontSize = 12.sp,
-        )
-        DetentByteSettingsSlider(
-            colors = colors,
-            title = stringResource(Res.string.settings_downloads_storage_budget_title),
-            valueBytes = normalized.maxDownloadBytes,
-            detents = DownloadBudgetOptions,
-            onValueChanged = { bytes ->
-                onCacheSettingsChanged(normalized.copy(maxDownloadBytes = bytes).normalized())
-            },
-        )
-
-        NaviampDiagnosticsSettingsSection(
-            colors = colors,
-            title = stringResource(Res.string.settings_storage_title),
-            diagnostics = diagnostics,
-            emptyText = stringResource(Res.string.settings_storage_empty),
-        )
-    }
-}
 
 @Composable
 private fun DetentIntSettingsSlider(
@@ -3256,472 +1267,6 @@ private fun DetentIntSettingsSlider(
             valueRange = 0f..(normalizedDetents.lastIndex.coerceAtLeast(0)).toFloat(),
             steps = (normalizedDetents.size - 2).coerceAtLeast(0),
         )
-    }
-}
-
-@Composable
-private fun DetentByteSettingsSlider(
-    colors: NaviampColors,
-    title: String,
-    valueBytes: Long,
-    detents: List<Long>,
-    onValueChanged: (Long) -> Unit,
-) {
-    val normalizedDetents = detents.distinct().sorted()
-    val selectedIndex = normalizedDetents.indexOf(valueBytes).takeIf { it >= 0 }
-        ?: normalizedDetents.indices.minByOrNull { index ->
-            kotlin.math.abs(normalizedDetents[index] - valueBytes)
-        }
-        ?: 0
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, color = colors.secondaryText, fontSize = 12.sp)
-            Text(normalizedDetents.getOrElse(selectedIndex) { valueBytes }.storageBytesLabel(), color = colors.primaryText, fontSize = 12.sp)
-        }
-        Slider(
-            enabled = normalizedDetents.size > 1,
-            value = selectedIndex.toFloat(),
-            onValueChange = { raw ->
-                val index = raw.toInt().coerceIn(normalizedDetents.indices)
-                onValueChanged(normalizedDetents[index])
-            },
-            valueRange = 0f..(normalizedDetents.lastIndex.coerceAtLeast(0)).toFloat(),
-            steps = (normalizedDetents.size - 2).coerceAtLeast(0),
-        )
-    }
-}
-
-@Composable
-private fun DetentIntSettingsPageRow(
-    colors: NaviampColors,
-    title: String,
-    subtitle: String,
-    value: Int,
-    detents: List<Int>,
-    enabled: Boolean = true,
-    valueLabel: @Composable (Int) -> String,
-    onValueChanged: (Int) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    val normalizedDetents = detents.distinct().sorted()
-    val selectedValue = normalizedDetents.firstOrNull { it == value }
-        ?: normalizedDetents.minByOrNull { kotlin.math.abs(it - value) }
-        ?: value
-
-    if (open) {
-        SettingsSubsectionHeader(title, subtitle, colors) { open = false }
-        normalizedDetents.forEach { option ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = valueLabel(option),
-                selected = option == selectedValue,
-                enabled = enabled,
-            ) {
-                onValueChanged(option)
-            }
-        }
-        return
-    }
-
-    SettingsRow(
-        title = title,
-        subtitle = subtitle,
-        colors = colors,
-        value = valueLabel(selectedValue),
-        enabled = enabled,
-    ) {
-        open = true
-    }
-}
-
-@Composable
-private fun DetentByteSettingsPageRow(
-    colors: NaviampColors,
-    title: String,
-    subtitle: String,
-    valueBytes: Long,
-    detents: List<Long>,
-    onValueChanged: (Long) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    val normalizedDetents = detents.distinct().sorted()
-    val selectedValue = normalizedDetents.firstOrNull { it == valueBytes }
-        ?: normalizedDetents.minByOrNull { kotlin.math.abs(it - valueBytes) }
-        ?: valueBytes
-
-    if (open) {
-        SettingsSubsectionHeader(title, subtitle, colors) { open = false }
-        normalizedDetents.forEach { option ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = option.storageBytesLabel(),
-                selected = option == selectedValue,
-            ) {
-                onValueChanged(option)
-            }
-        }
-        return
-    }
-
-    SettingsRow(
-        title = title,
-        subtitle = subtitle,
-        colors = colors,
-        value = selectedValue.storageBytesLabel(),
-    ) {
-        open = true
-    }
-}
-
-private fun diagnosticRowValue(
-    diagnostics: NaviampDiagnosticsUi,
-    sectionTitle: String,
-    label: String,
-): String? =
-    diagnostics.sections
-        .firstOrNull { section -> section.title == sectionTitle }
-        ?.rows
-        ?.firstOrNull { row -> row.first == label }
-        ?.second
-
-@Composable
-fun NaviampDownloadsSettingsSection(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    cacheSettings: CacheSettings,
-    diagnostics: NaviampDiagnosticsUi,
-    showMobileNetworkQuality: Boolean,
-    downloadBytes: Long,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-    onPlaybackSettingsChangedAndRedownload: (PlaybackSettings) -> Unit,
-    onCacheSettingsChanged: (CacheSettings) -> Unit,
-    locations: List<NaviampStorageLocationUi> = emptyList(),
-    selectedLocationId: String? = null,
-    onLocationChanged: (NaviampStorageLocationUi) -> Unit,
-) {
-    val normalized = cacheSettings.normalized()
-    var selectedPage by rememberSaveable { mutableStateOf<DownloadsSettingsPage?>(null) }
-    NaviampSystemBackHandler(enabled = selectedPage != null) { selectedPage = null }
-    var pendingDownloadQualitySettings by remember { mutableStateOf<PlaybackSettings?>(null) }
-
-    fun applyDownloadQuality(preference: StreamQualityPreference) {
-        val updated = playbackSettings.copy(downloadQuality = preference.normalized())
-        if (downloadBytes > 0L && preference.normalized() != playbackSettings.downloadQuality.normalized()) {
-            pendingDownloadQualitySettings = updated
-        } else {
-            onPlaybackSettingsChanged(updated)
-        }
-    }
-
-    selectedPage?.let { page ->
-        SettingsSubsectionHeader(page.title(), null, colors) { selectedPage = null }
-        when (page) {
-            DownloadsSettingsPage.SavedFiles -> QualityBitrateOptions(
-                colors = colors,
-                preference = playbackSettings.downloadQuality,
-                onPreferenceChanged = { preference -> applyDownloadQuality(preference) },
-            )
-            DownloadsSettingsPage.Playback -> DownloadedTrackPlayback.entries.forEach { preference ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = preference.settingsLabel(),
-                    subtitle = preference.settingsSubtitle(),
-                    selected = preference == playbackSettings.downloadedTrackPlayback,
-                ) {
-                    onPlaybackSettingsChanged(playbackSettings.copy(downloadedTrackPlayback = preference))
-                }
-            }
-            DownloadsSettingsPage.StorageBudget -> DownloadBudgetOptions.forEach { bytes ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = bytes.storageBytesLabel(),
-                    selected = bytes == normalized.maxDownloadBytes,
-                ) {
-                    onCacheSettingsChanged(normalized.copy(maxDownloadBytes = bytes).normalized())
-                }
-            }
-            DownloadsSettingsPage.Location -> locations.forEach { location ->
-                SelectableSettingsRow(colors = colors, title = location.displayLabel(), subtitle = location.path, selected = location.id == selectedLocationId) {
-                    onLocationChanged(location)
-                }
-            }
-        }
-        pendingDownloadQualitySettings?.let { pendingSettings ->
-            DownloadQualityChangeDialog(
-                pendingSettings = pendingSettings,
-                onDismiss = { pendingDownloadQualitySettings = null },
-                onKeepExisting = {
-                    pendingDownloadQualitySettings = null
-                    onPlaybackSettingsChanged(pendingSettings)
-                },
-                onRedownload = {
-                    pendingDownloadQualitySettings = null
-                    onPlaybackSettingsChangedAndRedownload(pendingSettings)
-                },
-            )
-        }
-        return
-    }
-
-    SettingsRow(
-        title = stringResource(Res.string.settings_downloads_saved_files_title),
-        subtitle = stringResource(Res.string.settings_downloads_saved_files_subtitle),
-        colors = colors,
-        value = playbackSettings.downloadQuality.summaryLabel(),
-    ) {
-        selectedPage = DownloadsSettingsPage.SavedFiles
-    }
-    SettingsRow(
-        title = stringResource(Res.string.settings_downloads_playback_title),
-        colors = colors,
-        value = playbackSettings.downloadedTrackPlayback.settingsLabel(),
-    ) {
-        selectedPage = DownloadsSettingsPage.Playback
-    }
-    if (showMobileNetworkQuality) {
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = playbackSettings.allowMobileDownloads,
-            label = stringResource(Res.string.settings_downloads_mobile_data),
-            onCheckedChange = { enabled ->
-                onPlaybackSettingsChanged(playbackSettings.copy(allowMobileDownloads = enabled))
-            },
-        )
-    }
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = normalized.offlineModeEnabled,
-        label = stringResource(Res.string.settings_downloads_offline_mode),
-        subtitle = stringResource(Res.string.settings_downloads_offline_mode_subtitle),
-        onCheckedChange = { enabled ->
-            onCacheSettingsChanged(normalized.copy(offlineModeEnabled = enabled).normalized())
-        },
-    )
-    SettingsRow(
-        title = stringResource(Res.string.settings_downloads_storage_budget_title),
-        colors = colors,
-        value = normalized.maxDownloadBytes.storageBytesLabel(),
-    ) {
-        selectedPage = DownloadsSettingsPage.StorageBudget
-    }
-    if (locations.isNotEmpty()) {
-        val selected = locations.firstOrNull { it.id == selectedLocationId } ?: locations.first()
-        SettingsRow(stringResource(Res.string.settings2_download_location), stringResource(Res.string.settings2_download_location_subtitle), colors, selected.displayLabel()) {
-            selectedPage = DownloadsSettingsPage.Location
-        }
-    }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-    ) {
-        SettingsSectionTitle(stringResource(Res.string.settings_storage_title), colors)
-        diagnosticRowValue(diagnostics, "Storage", "Downloads")?.let { value ->
-            Text(value, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-        }
-    }
-}
-
-private enum class DownloadsSettingsPage {
-    SavedFiles,
-    Playback,
-    StorageBudget,
-    Location,
-}
-
-@Composable
-private fun DownloadedTrackPlayback.settingsLabel(): String = when (this) {
-    DownloadedTrackPlayback.PreferDownloaded -> stringResource(Res.string.settings2_prefer_downloads)
-    DownloadedTrackPlayback.PreferServer -> stringResource(Res.string.settings2_prefer_server)
-}
-
-@Composable
-private fun DownloadedTrackPlayback.settingsSubtitle(): String = when (this) {
-    DownloadedTrackPlayback.PreferDownloaded -> stringResource(Res.string.settings2_prefer_downloads_subtitle)
-    DownloadedTrackPlayback.PreferServer -> stringResource(Res.string.settings2_prefer_server_subtitle)
-}
-
-@Composable
-private fun DownloadsSettingsPage.title(): String =
-    when (this) {
-        DownloadsSettingsPage.SavedFiles -> stringResource(Res.string.settings_downloads_saved_files_title)
-        DownloadsSettingsPage.Playback -> stringResource(Res.string.settings_downloads_playback_title)
-        DownloadsSettingsPage.StorageBudget -> stringResource(Res.string.settings_downloads_storage_budget_title)
-        DownloadsSettingsPage.Location -> stringResource(Res.string.settings2_download_location_title)
-    }
-
-@Composable
-fun NaviampAudioCacheSettingsSection(
-    colors: NaviampColors,
-    cacheSettings: CacheSettings,
-    diagnostics: NaviampDiagnosticsUi,
-    onCacheSettingsChanged: (CacheSettings) -> Unit,
-    locations: List<NaviampStorageLocationUi> = emptyList(),
-    selectedLocationId: String? = null,
-    onLocationChanged: (NaviampStorageLocationUi) -> Unit,
-) {
-    val normalized = cacheSettings.normalized()
-    var selectedPage by rememberSaveable { mutableStateOf<AudioCacheSettingsPage?>(null) }
-    NaviampSystemBackHandler(enabled = selectedPage != null) { selectedPage = null }
-
-    selectedPage?.let { page ->
-        SettingsSubsectionHeader(page.title(), null, colors) { selectedPage = null }
-        when (page) {
-            AudioCacheSettingsPage.UnmeteredPrefetchDepth -> PrefetchDepthOptions.forEach { depth ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = prefetchDepthLabel(depth),
-                    selected = depth == normalized.unmeteredAudioPrefetchDepth,
-                    enabled = normalized.audioCachingEnabled,
-                ) {
-                    onCacheSettingsChanged(normalized.copy(unmeteredAudioPrefetchDepth = depth).normalized())
-                }
-            }
-            AudioCacheSettingsPage.MeteredPrefetchDepth -> PrefetchDepthOptions.forEach { depth ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = prefetchDepthLabel(depth),
-                    selected = depth == normalized.meteredAudioPrefetchDepth,
-                    enabled = normalized.audioCachingEnabled,
-                ) {
-                    onCacheSettingsChanged(normalized.copy(meteredAudioPrefetchDepth = depth).normalized())
-                }
-            }
-            AudioCacheSettingsPage.AudioCacheBudget -> AudioCacheBudgetOptions.forEach { bytes ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = bytes.storageBytesLabel(),
-                    selected = bytes == normalized.maxAudioCacheBytes,
-                ) {
-                    onCacheSettingsChanged(normalized.copy(maxAudioCacheBytes = bytes).normalized())
-                }
-            }
-            AudioCacheSettingsPage.Location -> locations.forEach { location ->
-                SelectableSettingsRow(colors = colors, title = location.displayLabel(), subtitle = location.path, selected = location.id == selectedLocationId) {
-                    onLocationChanged(location)
-                }
-            }
-        }
-        return
-    }
-
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = normalized.audioCachingEnabled,
-        label = stringResource(Res.string.settings_audio_cache_enable),
-        onCheckedChange = { enabled ->
-            onCacheSettingsChanged(normalized.copy(audioCachingEnabled = enabled).normalized())
-        },
-    )
-    SettingsRow(
-        title = stringResource(Res.string.settings_audio_cache_prefetch_unmetered_title),
-        subtitle = stringResource(Res.string.settings_audio_cache_prefetch_unmetered_subtitle),
-        colors = colors,
-        value = prefetchDepthLabel(normalized.unmeteredAudioPrefetchDepth),
-        enabled = normalized.audioCachingEnabled,
-    ) {
-        selectedPage = AudioCacheSettingsPage.UnmeteredPrefetchDepth
-    }
-    SettingsRow(
-        title = stringResource(Res.string.settings_audio_cache_prefetch_metered_title),
-        subtitle = stringResource(Res.string.settings_audio_cache_prefetch_metered_subtitle),
-        colors = colors,
-        value = prefetchDepthLabel(normalized.meteredAudioPrefetchDepth),
-        enabled = normalized.audioCachingEnabled,
-    ) {
-        selectedPage = AudioCacheSettingsPage.MeteredPrefetchDepth
-    }
-    SettingsRow(
-        title = stringResource(Res.string.settings_audio_cache_budget_title),
-        colors = colors,
-        value = normalized.maxAudioCacheBytes.storageBytesLabel(),
-    ) {
-        selectedPage = AudioCacheSettingsPage.AudioCacheBudget
-    }
-    if (locations.isNotEmpty()) {
-        val selected = locations.firstOrNull { it.id == selectedLocationId } ?: locations.first()
-        SettingsRow(stringResource(Res.string.settings2_cache_location), stringResource(Res.string.settings2_cache_location_subtitle), colors, selected.displayLabel()) {
-            selectedPage = AudioCacheSettingsPage.Location
-        }
-    }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
-    ) {
-        SettingsSectionTitle(stringResource(Res.string.settings_storage_title), colors)
-        diagnosticRowValue(diagnostics, "Storage", "Audio cache")?.let { value ->
-            Text(value, color = colors.secondaryText, fontSize = SettingsDetailRowSubtitleSize)
-        }
-    }
-}
-
-private enum class AudioCacheSettingsPage {
-    UnmeteredPrefetchDepth,
-    MeteredPrefetchDepth,
-    AudioCacheBudget,
-    Location,
-}
-
-@Composable
-private fun prefetchDepthLabel(depth: Int): String =
-    if (depth == 0) stringResource(Res.string.common_off) else stringResource(Res.string.settings_tracks_count, depth)
-
-@Composable
-private fun AudioCacheSettingsPage.title(): String =
-    when (this) {
-        AudioCacheSettingsPage.UnmeteredPrefetchDepth -> stringResource(Res.string.settings_audio_cache_prefetch_unmetered_title)
-        AudioCacheSettingsPage.MeteredPrefetchDepth -> stringResource(Res.string.settings_audio_cache_prefetch_metered_title)
-        AudioCacheSettingsPage.AudioCacheBudget -> stringResource(Res.string.settings_audio_cache_budget_title)
-        AudioCacheSettingsPage.Location -> stringResource(Res.string.settings2_cache_location_title)
-    }
-
-@Composable
-private fun WaveformSettings(
-    colors: NaviampColors,
-    cacheSettings: CacheSettings,
-    onCacheSettingsChanged: (CacheSettings) -> Unit,
-) {
-    val normalized = cacheSettings.normalized()
-    var detailOpen by remember { mutableStateOf(false) }
-
-    if (detailOpen) {
-        SettingsSubsectionHeader(
-            stringResource(Res.string.settings_waveforms_detail_title),
-            colors = colors,
-        ) {
-            detailOpen = false
-        }
-        WaveformBucketCountOptions.forEach { count ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = stringResource(Res.string.settings_steps_count, count),
-                selected = count == normalized.waveformBucketCount,
-                enabled = normalized.waveformsEnabled,
-            ) {
-                onCacheSettingsChanged(normalized.copy(waveformBucketCount = count).normalized())
-            }
-        }
-        return
-    }
-
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = normalized.waveformsEnabled,
-        label = stringResource(Res.string.settings_waveforms_generate),
-        onCheckedChange = { enabled ->
-            onCacheSettingsChanged(normalized.copy(waveformsEnabled = enabled).normalized())
-        },
-    )
-    SettingsRow(
-        title = stringResource(Res.string.settings_waveforms_detail_title),
-        colors = colors,
-        value = stringResource(Res.string.settings_steps_count, normalized.waveformBucketCount),
-        enabled = normalized.waveformsEnabled,
-    ) {
-        detailOpen = true
     }
 }
 
@@ -3773,401 +1318,6 @@ internal fun InlineSettingsToggleRow(
     }
 }
 
-private enum class SharedLocalDataAction {
-    ClearCache,
-    ClearLibrary,
-    ResetDatabase,
-}
-
-@Composable
-private fun SharedLocalDataAction.title(): String =
-    when (this) {
-        SharedLocalDataAction.ClearCache -> stringResource(Res.string.settings_clear_cache_title)
-        SharedLocalDataAction.ClearLibrary -> stringResource(Res.string.settings_clear_library_title)
-        SharedLocalDataAction.ResetDatabase -> stringResource(Res.string.settings_reset_database_title)
-    }
-
-@Composable
-private fun SharedLocalDataAction.message(): String =
-    when (this) {
-        SharedLocalDataAction.ClearCache -> stringResource(Res.string.settings_clear_cache_message)
-        SharedLocalDataAction.ClearLibrary -> stringResource(Res.string.settings_clear_library_message)
-        SharedLocalDataAction.ResetDatabase -> stringResource(Res.string.settings_reset_database_message)
-    }
-
-@Composable
-private fun SharedLocalDataAction.confirmLabel(): String =
-    when (this) {
-        SharedLocalDataAction.ClearCache -> stringResource(Res.string.settings_clear_cache_confirm)
-        SharedLocalDataAction.ClearLibrary -> stringResource(Res.string.settings_clear_library_confirm)
-        SharedLocalDataAction.ResetDatabase -> stringResource(Res.string.settings_reset_database_confirm)
-    }
-
-@Composable
-fun NaviampPlaybackSettingsSection(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    djEditorOpen: Boolean = false,
-    onDjEditorOpenChanged: (Boolean) -> Unit = {},
-    supportsReplayGain: Boolean,
-    supportsGapless: Boolean,
-    supportsCrossfade: Boolean,
-    supportsStereoDownmix: Boolean = true,
-    supportsEqualizer: Boolean,
-    supportsAudioOutputDeviceSelection: Boolean = false,
-    audioOutputDevices: List<AudioOutputDevice> = emptyList(),
-    supportsSonicSimilarity: Boolean = false,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-    onPlaybackSettingsChangedAndRedownload: (PlaybackSettings) -> Unit = onPlaybackSettingsChanged,
-    showReplayGain: Boolean = true,
-    showCrossfade: Boolean = true,
-    showQueueBehavior: Boolean = true,
-    showDebugLogging: Boolean = true,
-    showLrclibLyrics: Boolean = true,
-    showMobileNetworkQuality: Boolean = false,
-    downloadBytes: Long = 0L,
-) {
-    var selectedSection by rememberSaveable { mutableStateOf<NaviampPlaybackSettingsSection?>(null) }
-    NaviampSystemBackHandler(enabled = selectedSection != null && !djEditorOpen) { selectedSection = null }
-
-    selectedSection?.let { section ->
-        if (section == NaviampPlaybackSettingsSection.AudioOutput) {
-            AudioOutputSettings(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                devices = audioOutputDevices,
-                supportsAudioDeviceSelection = supportsAudioOutputDeviceSelection,
-                supportsStereoDownmix = supportsStereoDownmix,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-                onBack = { selectedSection = null },
-            )
-            return@let
-        }
-        if (!(section == NaviampPlaybackSettingsSection.DjBuilder && djEditorOpen)) {
-            SettingsSubsectionHeader(section.title(), null, colors) { selectedSection = null }
-        }
-        when (section) {
-            NaviampPlaybackSettingsSection.AudioOutput -> Unit
-            NaviampPlaybackSettingsSection.AudioQuality -> StreamingQualitySettings(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                showMobileNetworkQuality = showMobileNetworkQuality,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-            )
-            NaviampPlaybackSettingsSection.ReplayGain -> ReplayGainSettings(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                supportsReplayGain = supportsReplayGain,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-            )
-            NaviampPlaybackSettingsSection.GaplessCrossfade -> GaplessCrossfadeSettings(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                supportsGapless = supportsGapless,
-                supportsCrossfade = supportsCrossfade,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-            )
-            NaviampPlaybackSettingsSection.Equalizer -> EqualizerSettings(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                supportsEqualizer = supportsEqualizer,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-            )
-            NaviampPlaybackSettingsSection.DjBuilder -> RadioDjSettingsSection(
-                colors = colors,
-                playbackSettings = playbackSettings,
-                onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-                onEditorOpenChanged = onDjEditorOpenChanged,
-            )
-        }
-    } ?: run {
-        playbackSettingsSections(showReplayGain, showCrossfade).forEach { section ->
-            SettingsRow(
-                title = section.title(),
-                subtitle = section.subtitle(),
-                colors = colors,
-                value = playbackSettingsSectionValue(section, playbackSettings),
-            ) {
-                selectedSection = section
-            }
-        }
-    }
-}
-
-private enum class NaviampPlaybackSettingsSection {
-    AudioOutput,
-    AudioQuality,
-    ReplayGain,
-    GaplessCrossfade,
-    Equalizer,
-    DjBuilder,
-}
-
-@Composable
-private fun NaviampPlaybackSettingsSection.title(): String =
-    when (this) {
-        NaviampPlaybackSettingsSection.AudioOutput -> stringResource(Res.string.settings_playback_output_title)
-        NaviampPlaybackSettingsSection.AudioQuality -> stringResource(Res.string.settings_playback_quality_title)
-        NaviampPlaybackSettingsSection.ReplayGain -> stringResource(Res.string.settings_playback_loudness_title)
-        NaviampPlaybackSettingsSection.GaplessCrossfade -> stringResource(Res.string.settings_playback_fades_title)
-        NaviampPlaybackSettingsSection.Equalizer -> stringResource(Res.string.settings_playback_equalizer_title)
-        NaviampPlaybackSettingsSection.DjBuilder -> stringResource(Res.string.settings_playback_radio_djs_title)
-    }
-
-@Composable
-private fun NaviampPlaybackSettingsSection.subtitle(): String? =
-    when (this) {
-        NaviampPlaybackSettingsSection.AudioOutput -> null
-        NaviampPlaybackSettingsSection.AudioQuality -> null
-        NaviampPlaybackSettingsSection.ReplayGain -> stringResource(Res.string.settings_playback_loudness_subtitle)
-        NaviampPlaybackSettingsSection.GaplessCrossfade -> null
-        NaviampPlaybackSettingsSection.Equalizer -> null
-        NaviampPlaybackSettingsSection.DjBuilder -> stringResource(Res.string.settings_playback_radio_djs_subtitle)
-    }
-
-@Composable
-private fun playbackSettingsSectionValue(
-    section: NaviampPlaybackSettingsSection,
-    playbackSettings: PlaybackSettings,
-): String? =
-    when (section) {
-        NaviampPlaybackSettingsSection.AudioOutput -> null
-        NaviampPlaybackSettingsSection.AudioQuality -> playbackSettings.wifiStreamingQuality.summaryLabel()
-        NaviampPlaybackSettingsSection.ReplayGain -> televisionReplayGainLabel(playbackSettings.replayGainMode)
-        NaviampPlaybackSettingsSection.GaplessCrossfade -> playbackSettings.fadeSummary()
-        NaviampPlaybackSettingsSection.Equalizer -> if (playbackSettings.equalizer.normalized().enabled) {
-            stringResource(Res.string.common_enabled)
-        } else {
-            stringResource(Res.string.common_off)
-        }
-        NaviampPlaybackSettingsSection.DjBuilder -> playbackSettings.radioDjs.size.takeIf { it > 0 }?.let {
-            stringResource(Res.string.settings_source_saved_count, it)
-        }
-    }
-
-private fun playbackSettingsSections(
-    showReplayGain: Boolean,
-    showCrossfade: Boolean,
-): List<NaviampPlaybackSettingsSection> =
-    buildList {
-        add(NaviampPlaybackSettingsSection.AudioOutput)
-        add(NaviampPlaybackSettingsSection.AudioQuality)
-        if (showReplayGain) add(NaviampPlaybackSettingsSection.ReplayGain)
-        if (showCrossfade) add(NaviampPlaybackSettingsSection.GaplessCrossfade)
-        add(NaviampPlaybackSettingsSection.Equalizer)
-        add(NaviampPlaybackSettingsSection.DjBuilder)
-    }
-
-@Composable
-private fun AudioDeviceSettings(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    devices: List<AudioOutputDevice>,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-) {
-    val normalizedDevices = devices.mapNotNull { it.normalized() }
-    val selected = playbackSettings.outputDevice.normalized()
-    val selectedDevice = normalizedDevices.firstOrNull { it.id == selected.deviceId }
-    val pinnedUnavailable = selected.mode == AudioOutputDeviceMode.Pinned &&
-        selectedDevice?.isEnabled != true
-
-    SelectableSettingsRow(
-        title = stringResource(Res.string.common_default),
-        subtitle = stringResource(Res.string.settings_output_default_subtitle),
-        colors = colors,
-        selected = selected.mode == AudioOutputDeviceMode.FollowSystem,
-    ) {
-        onPlaybackSettingsChanged(
-            playbackSettings.copy(outputDevice = AudioOutputDevicePreference()),
-        )
-    }
-    normalizedDevices
-        .filter { it.isEnabled && !it.isSyntheticDefaultOutputDevice() }
-        .forEach { device ->
-            val deviceSelected = selected.mode == AudioOutputDeviceMode.Pinned && selected.deviceId == device.id
-            SelectableSettingsRow(
-                title = device.outputDeviceDisplayName(),
-                subtitle = device.outputDeviceSubtitle(),
-                colors = colors,
-                selected = deviceSelected,
-            ) {
-                onPlaybackSettingsChanged(
-                    playbackSettings.copy(
-                        outputDevice = AudioOutputDevicePreference(
-                            mode = AudioOutputDeviceMode.Pinned,
-                            deviceId = device.id,
-                            deviceName = device.name,
-                        ).normalized(),
-                    ),
-                )
-            }
-        }
-    if (pinnedUnavailable) {
-        Text(
-            stringResource(
-                Res.string.settings_output_pinned_unavailable,
-                selected.deviceName ?: selected.deviceId.orEmpty(),
-            ),
-            color = colors.secondaryText,
-            fontSize = 12.sp,
-        )
-    }
-}
-
-@Composable
-private fun AudioOutputSettings(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    devices: List<AudioOutputDevice>,
-    supportsAudioDeviceSelection: Boolean,
-    supportsStereoDownmix: Boolean,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-    onBack: () -> Unit,
-) {
-    var selectedPage by rememberSaveable { mutableStateOf<AudioOutputSettingsPage?>(null) }
-    NaviampSystemBackHandler(enabled = true) {
-        if (selectedPage == null) onBack() else selectedPage = null
-    }
-    var pendingStrictCrossfadeConfirmation by remember { mutableStateOf(false) }
-    SettingsSubsectionHeader(
-        title = when (selectedPage) {
-            AudioOutputSettingsPage.AudioDevice -> stringResource(Res.string.settings_playback_device_title)
-            AudioOutputSettingsPage.SampleRateMatching -> stringResource(Res.string.settings_sample_rate_matching_title)
-            AudioOutputSettingsPage.SampleRateConverter -> stringResource(Res.string.settings_sample_rate_converter_title)
-            null -> stringResource(Res.string.settings_playback_output_title)
-        },
-        colors = colors,
-    ) {
-        if (selectedPage == null) onBack() else selectedPage = null
-    }
-    when (selectedPage) {
-        AudioOutputSettingsPage.AudioDevice -> AudioDeviceSettings(
-            colors = colors,
-            playbackSettings = playbackSettings,
-            devices = devices,
-            onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-        )
-        AudioOutputSettingsPage.SampleRateMatching -> SampleRateMatching.entries.forEach { mode ->
-            SelectableSettingsRow(
-                title = televisionSampleRateLabel(mode),
-                subtitle = televisionSampleRateSubtitle(mode),
-                colors = colors,
-                selected = playbackSettings.sampleRateMatching == mode,
-            ) {
-                if (
-                    mode == SampleRateMatching.Strict &&
-                    playbackSettings.sampleRateMatching != SampleRateMatching.Strict &&
-                    playbackSettings.crossfadeDurationSeconds > 0
-                ) {
-                    pendingStrictCrossfadeConfirmation = true
-                } else {
-                    onPlaybackSettingsChanged(playbackSettings.copy(sampleRateMatching = mode))
-                }
-            }
-        }
-        AudioOutputSettingsPage.SampleRateConverter -> SampleRateConverter.entries.forEach { converter ->
-            SelectableSettingsRow(
-                title = converter.settingsLabel(),
-                subtitle = converter.settingsSubtitle(),
-                colors = colors,
-                selected = playbackSettings.sampleRateConverter == converter,
-            ) {
-                onPlaybackSettingsChanged(playbackSettings.copy(sampleRateConverter = converter))
-            }
-        }
-        null -> {
-            if (supportsAudioDeviceSelection) {
-                SettingsRow(
-                    title = stringResource(Res.string.settings_playback_device_title),
-                    colors = colors,
-                    value = playbackSettings.outputDevice.outputSummary(),
-                ) { selectedPage = AudioOutputSettingsPage.AudioDevice }
-            }
-            SettingsRow(
-                title = stringResource(Res.string.settings_sample_rate_matching_title),
-                subtitle = stringResource(Res.string.settings_sample_rate_matching_subtitle),
-                colors = colors,
-                value = televisionSampleRateLabel(playbackSettings.sampleRateMatching),
-            ) { selectedPage = AudioOutputSettingsPage.SampleRateMatching }
-            SettingsRow(
-                title = stringResource(Res.string.settings_sample_rate_converter_title),
-                subtitle = stringResource(Res.string.settings_sample_rate_converter_subtitle),
-                colors = colors,
-                value = playbackSettings.sampleRateConverter.settingsLabel(),
-            ) { selectedPage = AudioOutputSettingsPage.SampleRateConverter }
-            if (supportsStereoDownmix) SettingsCheckboxRow(
-                colors = colors,
-                checked = playbackSettings.stereoDownmixEnabled,
-                label = stringResource(Res.string.settings_stereo_downmix_title),
-                subtitle = stringResource(Res.string.settings_stereo_downmix_subtitle),
-            ) { enabled ->
-                onPlaybackSettingsChanged(playbackSettings.copy(stereoDownmixEnabled = enabled))
-            }
-        }
-    }
-    if (pendingStrictCrossfadeConfirmation) {
-        NaviampPopupPresence()
-        NaviampAlertDialog(
-            onDismissRequest = { pendingStrictCrossfadeConfirmation = false },
-            title = { Text(stringResource(Res.string.settings_sample_rate_matching_strict_crossfade_title)) },
-            text = { Text(stringResource(Res.string.settings_sample_rate_matching_strict_crossfade_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingStrictCrossfadeConfirmation = false
-                        onPlaybackSettingsChanged(
-                            playbackSettings.copy(
-                                sampleRateMatching = SampleRateMatching.Strict,
-                                crossfadeDurationSeconds = 0,
-                            ),
-                        )
-                    },
-                ) {
-                    Text(stringResource(Res.string.settings_sample_rate_matching_strict_crossfade_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingStrictCrossfadeConfirmation = false }) {
-                    Text(stringResource(Res.string.common_cancel))
-                }
-            },
-        )
-    }
-}
-
-private enum class AudioOutputSettingsPage {
-    AudioDevice,
-    SampleRateMatching,
-    SampleRateConverter,
-}
-
-@Composable
-private fun AudioOutputDevicePreference.outputSummary(): String =
-    normalized().let { preference ->
-        when (preference.mode) {
-            AudioOutputDeviceMode.FollowSystem -> stringResource(Res.string.common_default)
-            AudioOutputDeviceMode.Pinned -> preference.deviceName ?: stringResource(Res.string.settings_output_pinned)
-        }
-    }
-
-@Composable
-private fun AudioOutputDevice.outputDeviceSubtitle(): String =
-    buildList {
-        if (isInitialized) add(stringResource(Res.string.common_active))
-        add(if (isEnabled) stringResource(Res.string.common_available) else stringResource(Res.string.common_unavailable))
-    }.joinToString(" / ")
-
-@Composable
-private fun AudioOutputDevice.outputDeviceDisplayName(): String =
-    if (isDefault && name.equals("Default", ignoreCase = true)) {
-        stringResource(Res.string.settings_output_system_default_device)
-    } else {
-        name
-    }
-
-private fun AudioOutputDevice.isSyntheticDefaultOutputDevice(): Boolean =
-    isDefault && name.equals("Default", ignoreCase = true)
-
 @Composable
 internal fun SelectableSettingsRow(
     colors: NaviampColors,
@@ -4216,7 +1366,6 @@ private fun SelectableTextOption(
     subtitle: String? = null,
     selected: Boolean,
     enabled: Boolean = true,
-    selectedLabel: String = stringResource(Res.string.settings_selected_label),
     onClick: () -> Unit,
 ) {
     Row(
@@ -4240,7 +1389,7 @@ private fun SelectableTextOption(
         }
         if (selected) {
             Text(
-                selectedLabel,
+                stringResource(Res.string.settings_selected_label),
                 color = if (enabled) colors.primaryText else colors.mutedText,
                 fontSize = SettingsDetailRowSubtitleSize,
                 fontWeight = FontWeight.SemiBold,
@@ -4251,77 +1400,7 @@ private fun SelectableTextOption(
 }
 
 @Composable
-private fun StreamQualityPreference.summaryLabel(): String =
-    normalized().let { quality ->
-        when (quality.mode) {
-            StreamQualityMode.Original -> stringResource(Res.string.settings_quality_maximum)
-            StreamQualityMode.Transcode -> "${quality.codec.label} ${stringResource(Res.string.settings_quality_kbps, quality.bitrateKbps)}"
-        }
-    }
-
-@Composable
-private fun PlaybackSettings.fadeSummary(): String =
-    when {
-        crossfadeDurationSeconds > 0 -> stringResource(Res.string.settings_seconds_short, crossfadeDurationSeconds)
-        gaplessEnabled -> stringResource(Res.string.settings_gapless_title)
-        else -> stringResource(Res.string.common_off)
-    }
-
-@Composable
-private fun PlaybackOptionRow(
-    colors: NaviampColors,
-    title: String,
-    subtitle: String,
-    value: String? = null,
-    onClick: () -> Unit,
-) {
-    SettingsRow(title = title, subtitle = subtitle, colors = colors, value = value, onClick = onClick)
-}
-
-@Composable
-private fun PlaybackToggleRow(
-    colors: NaviampColors,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = checked,
-        enabled = enabled,
-        label = title,
-        subtitle = subtitle,
-        onCheckedChange = onCheckedChange,
-    )
-}
-
-@Composable
-private fun QualityValueRow(
-    colors: NaviampColors,
-    title: String,
-    subtitle: String,
-    preference: StreamQualityPreference,
-    onPreferenceChanged: (StreamQualityPreference) -> Unit,
-) {
-    val normalized = preference.normalized()
-    PlaybackOptionRow(
-        colors = colors,
-        title = title,
-        subtitle = subtitle,
-        value = normalized.summaryLabel(),
-    ) {
-        val updated = when (normalized.mode) {
-            StreamQualityMode.Original -> normalized.copy(mode = StreamQualityMode.Transcode)
-            StreamQualityMode.Transcode -> normalized.copy(mode = StreamQualityMode.Original)
-        }
-        onPreferenceChanged(updated.normalized())
-    }
-}
-
-@Composable
-private fun QualityBitrateOptions(
+internal fun QualityBitrateOptions(
     colors: NaviampColors,
     preference: StreamQualityPreference,
     onPreferenceChanged: (StreamQualityPreference) -> Unit,
@@ -4358,7 +1437,7 @@ private fun QualityBitrateOptions(
 }
 
 @Composable
-private fun SettingsSubsectionHeader(
+internal fun SettingsSubsectionHeader(
     title: String,
     subtitle: String? = null,
     colors: NaviampColors,
@@ -4369,7 +1448,7 @@ private fun SettingsSubsectionHeader(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onBack, modifier = Modifier.size(NaviampMinimumTouchTarget)) {
             Icon(NaviampIcons.Back, contentDescription = stringResource(Res.string.common_back), tint = colors.primaryText)
         }
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -4382,380 +1461,7 @@ private fun SettingsSubsectionHeader(
 }
 
 @Composable
-private fun ReplayGainSettings(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    supportsReplayGain: Boolean,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-) {
-    var preampOpen by remember { mutableStateOf(false) }
-    var replayGainModeOpen by remember { mutableStateOf(false) }
-    if (replayGainModeOpen) {
-        SettingsSubsectionHeader(
-            stringResource(Res.string.settings_replay_gain_title),
-            colors = colors,
-        ) {
-            replayGainModeOpen = false
-        }
-        ReplayGainMode.entries.forEach { mode ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = televisionReplayGainLabel(mode),
-                subtitle = mode.replayGainSubtitle(),
-                selected = playbackSettings.replayGainMode == mode,
-                enabled = supportsReplayGain,
-            ) {
-                onPlaybackSettingsChanged(playbackSettings.copy(replayGainMode = mode))
-            }
-        }
-        return
-    }
-    if (preampOpen) {
-        SettingsSubsectionHeader(
-            stringResource(Res.string.settings_replay_gain_preamp_title),
-            colors = colors,
-        ) { preampOpen = false }
-        PreampDbOptions.forEach { gain ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = gain.preampLabel(),
-                subtitle = if (gain == 0f) stringResource(Res.string.common_default) else null,
-                selected = kotlin.math.abs(playbackSettings.replayGainPreampDb - gain) < 0.05f,
-                enabled = supportsReplayGain,
-            ) {
-                onPlaybackSettingsChanged(playbackSettings.copy(replayGainPreampDb = gain))
-            }
-        }
-        return
-    }
-
-    SettingsRow(
-        title = stringResource(Res.string.settings_replay_gain_title),
-        subtitle = playbackSettings.replayGainMode.replayGainSubtitle(),
-        colors = colors,
-        value = televisionReplayGainLabel(playbackSettings.replayGainMode),
-        enabled = supportsReplayGain,
-    ) {
-        replayGainModeOpen = true
-    }
-    SettingsRow(
-        title = stringResource(Res.string.settings_replay_gain_preamp_title),
-        subtitle = stringResource(Res.string.settings_replay_gain_preamp_row_subtitle),
-        colors = colors,
-        value = playbackSettings.replayGainPreampDb.preampLabel(),
-        enabled = supportsReplayGain,
-    ) {
-        preampOpen = true
-    }
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = playbackSettings.replayGainInspectorEnabled,
-        enabled = supportsReplayGain,
-        label = stringResource(Res.string.settings_replay_gain_inspector),
-        subtitle = stringResource(Res.string.settings_replay_gain_inspector_subtitle),
-        onCheckedChange = { enabled ->
-            onPlaybackSettingsChanged(playbackSettings.copy(replayGainInspectorEnabled = enabled))
-        },
-    )
-}
-
-@Composable
-private fun GaplessCrossfadeSettings(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    supportsGapless: Boolean,
-    supportsCrossfade: Boolean,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-) {
-    var crossfadeOpen by remember { mutableStateOf(false) }
-    var sleepTimerFadeOpen by remember { mutableStateOf(false) }
-    var albumPlaybackOpen by remember { mutableStateOf(false) }
-    var pendingCrossfadeDurationForStrict by remember { mutableStateOf<Int?>(null) }
-    if (sleepTimerFadeOpen) {
-        SettingsSubsectionHeader(
-            stringResource(Res.string.settings_sleep_timer_fade_title),
-            colors = colors,
-        ) { sleepTimerFadeOpen = false }
-        SleepTimerFadeMinuteOptions.forEach { minutes ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = sleepTimerFadeLabel(minutes),
-                selected = playbackSettings.sleepTimerFadeMinutes == minutes,
-            ) {
-                onPlaybackSettingsChanged(playbackSettings.copy(sleepTimerFadeMinutes = minutes))
-            }
-        }
-        return
-    }
-    if (crossfadeOpen) {
-        SettingsSubsectionHeader(
-            stringResource(Res.string.settings_crossfade_title),
-            colors = colors,
-        ) { crossfadeOpen = false }
-        CrossfadeDurationOptions.forEach { seconds ->
-            SelectableSettingsRow(
-                colors = colors,
-                title = if (seconds == 0) stringResource(Res.string.common_off) else stringResource(Res.string.settings_seconds_count, seconds),
-                selected = playbackSettings.crossfadeDurationSeconds == seconds,
-                enabled = supportsCrossfade || seconds == 0,
-            ) {
-                if (seconds > 0 && playbackSettings.sampleRateMatching == SampleRateMatching.Strict) {
-                    pendingCrossfadeDurationForStrict = seconds
-                } else {
-                    onPlaybackSettingsChanged(
-                        playbackSettings.copy(
-                            crossfadeDurationSeconds = seconds,
-                            gaplessEnabled = if (seconds > 0) false else playbackSettings.gaplessEnabled,
-                        ),
-                    )
-                }
-            }
-        }
-        pendingCrossfadeDurationForStrict?.let { seconds ->
-            NaviampPopupPresence()
-            NaviampAlertDialog(
-                onDismissRequest = { pendingCrossfadeDurationForStrict = null },
-                title = { Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_title)) },
-                text = { Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_message)) },
-                confirmButton = {
-                    Row {
-                        TextButton(
-                            onClick = {
-                                pendingCrossfadeDurationForStrict = null
-                                onPlaybackSettingsChanged(
-                                    playbackSettings.copy(
-                                        sampleRateMatching = SampleRateMatching.Disabled,
-                                        crossfadeDurationSeconds = seconds,
-                                        gaplessEnabled = false,
-                                    ),
-                                )
-                            },
-                        ) {
-                            Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_disabled))
-                        }
-                        TextButton(
-                            onClick = {
-                                pendingCrossfadeDurationForStrict = null
-                                onPlaybackSettingsChanged(
-                                    playbackSettings.copy(
-                                        sampleRateMatching = SampleRateMatching.Smart,
-                                        crossfadeDurationSeconds = seconds,
-                                        gaplessEnabled = false,
-                                    ),
-                                )
-                            },
-                        ) {
-                            Text(stringResource(Res.string.settings_crossfade_strict_rate_matching_smart))
-                        }
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingCrossfadeDurationForStrict = null }) {
-                        Text(stringResource(Res.string.common_cancel))
-                    }
-                },
-            )
-        }
-        return
-    }
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = playbackSettings.gaplessEnabled && playbackSettings.crossfadeDurationSeconds == 0,
-        enabled = supportsGapless,
-        label = stringResource(Res.string.settings_gapless_title),
-        onCheckedChange = { enabled ->
-            onPlaybackSettingsChanged(
-                playbackSettings.copy(
-                    gaplessEnabled = enabled,
-                    crossfadeDurationSeconds = if (enabled) 0 else playbackSettings.crossfadeDurationSeconds,
-                ),
-            )
-        },
-    )
-    SettingsRow(
-        title = stringResource(Res.string.settings_crossfade_title),
-        colors = colors,
-        value = if (playbackSettings.crossfadeDurationSeconds == 0) {
-            stringResource(Res.string.common_off)
-        } else {
-            stringResource(Res.string.settings_seconds_short, playbackSettings.crossfadeDurationSeconds)
-        },
-        enabled = supportsCrossfade,
-    ) {
-        crossfadeOpen = true
-    }
-    SettingsRow(
-        title = stringResource(Res.string.settings_album_playback_title),
-        subtitle = stringResource(Res.string.settings_album_playback_subtitle),
-        colors = colors,
-        value = albumPlaybackDefaultsSummary(playbackSettings.albumDefaults),
-    ) {
-        albumPlaybackOpen = true
-    }
-    if (albumPlaybackOpen) {
-        AlbumPlaybackDefaultsDialog(
-            colors = colors,
-            playbackSettings = playbackSettings,
-            onPlaybackSettingsChanged = onPlaybackSettingsChanged,
-            onDismissRequest = { albumPlaybackOpen = false },
-        )
-    }
-    SettingsRow(
-        title = stringResource(Res.string.settings_sleep_timer_fade_title),
-        colors = colors,
-        value = sleepTimerFadeLabel(playbackSettings.sleepTimerFadeMinutes),
-    ) {
-        sleepTimerFadeOpen = true
-    }
-}
-
-@Composable
-internal fun sleepTimerFadeLabel(minutes: Int): String =
-    if (minutes == 0) stringResource(Res.string.common_off) else stringResource(Res.string.settings_minutes_short, minutes)
-
-@Composable
-private fun PlayerExperienceSettings(
-    colors: NaviampColors,
-    interfaceSettings: InterfaceSettings,
-    playbackSettings: PlaybackSettings,
-    cacheSettings: CacheSettings,
-    showSoftwareVolumePreference: Boolean,
-    supportsResumeOnOutputReconnect: Boolean,
-    onInterfaceSettingsChanged: (InterfaceSettings) -> Unit,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-    onCacheSettingsChanged: (CacheSettings) -> Unit,
-) {
-    var selectedPage by rememberSaveable { mutableStateOf<PlayerBehaviorPage?>(null) }
-
-    selectedPage?.let { page ->
-        SettingsSubsectionHeader(page.title(), null, colors) { selectedPage = null }
-        when (page) {
-            PlayerBehaviorPage.PreviousClick -> PreviousButtonBehavior.entries.forEach { behavior ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = behavior.label(),
-                    // The restart threshold isn't obvious from the option name alone.
-                    subtitle = if (behavior == PreviousButtonBehavior.RestartThenPrevious) {
-                        stringResource(Res.string.settings_previous_restart_first_description)
-                    } else {
-                        null
-                    },
-                    selected = playbackSettings.previousButtonBehavior == behavior,
-                ) {
-                    onPlaybackSettingsChanged(playbackSettings.copy(previousButtonBehavior = behavior))
-                }
-            }
-            PlayerBehaviorPage.UpNextSelection -> UpNextSelectionBehavior.entries.forEach { behavior ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = behavior.label(),
-                    subtitle = behavior.upNextSelectionSubtitle(),
-                    selected = playbackSettings.upNextSelectionBehavior == behavior,
-                ) {
-                    onPlaybackSettingsChanged(playbackSettings.copy(upNextSelectionBehavior = behavior))
-                }
-            }
-            PlayerBehaviorPage.AlbumYear -> NowPlayingAlbumYearPreference.entries.forEach { preference ->
-                SelectableSettingsRow(
-                    colors = colors,
-                    title = preference.label(),
-                    subtitle = preference.subtitle(),
-                    selected = interfaceSettings.normalized().nowPlaying.albumYearPreference == preference,
-                ) {
-                    val normalized = interfaceSettings.normalized()
-                    onInterfaceSettingsChanged(
-                        normalized.copy(nowPlaying = normalized.nowPlaying.copy(albumYearPreference = preference)),
-                    )
-                }
-            }
-            PlayerBehaviorPage.Waveforms -> WaveformSettings(
-                colors = colors,
-                cacheSettings = cacheSettings,
-                onCacheSettingsChanged = onCacheSettingsChanged,
-            )
-        }
-        return
-    }
-
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = playbackSettings.removePlayedTracksFromQueue,
-        label = stringResource(Res.string.settings_player_remove_played),
-        onCheckedChange = { enabled ->
-            onPlaybackSettingsChanged(playbackSettings.copy(removePlayedTracksFromQueue = enabled))
-        },
-    )
-    if (supportsResumeOnOutputReconnect) SettingsCheckboxRow(
-        colors = colors,
-        checked = playbackSettings.resumeOnOutputReconnect,
-        label = stringResource(Res.string.settings_player_resume_on_reconnect),
-        subtitle = stringResource(Res.string.settings_player_resume_on_reconnect_subtitle,
-            app.naviamp.domain.playback.OutputReconnectResumeWindowMinutes),
-        onCheckedChange = { enabled ->
-            onPlaybackSettingsChanged(playbackSettings.copy(resumeOnOutputReconnect = enabled))
-        },
-    )
-    SettingsRow(
-        title = PlayerBehaviorPage.PreviousClick.title(),
-        subtitle = PlayerBehaviorPage.PreviousClick.subtitle(),
-        colors = colors,
-        value = playbackSettings.previousButtonBehavior.label(),
-    ) {
-        selectedPage = PlayerBehaviorPage.PreviousClick
-    }
-    SettingsRow(
-        title = PlayerBehaviorPage.UpNextSelection.title(),
-        subtitle = PlayerBehaviorPage.UpNextSelection.subtitle(),
-        colors = colors,
-        value = playbackSettings.upNextSelectionBehavior.label(),
-    ) {
-        selectedPage = PlayerBehaviorPage.UpNextSelection
-    }
-    NowPlayingDisplaySettings(
-        colors = colors,
-        interfaceSettings = interfaceSettings,
-        showSoftwareVolumePreference = showSoftwareVolumePreference,
-        onAlbumYearPreferenceClick = { selectedPage = PlayerBehaviorPage.AlbumYear },
-        onInterfaceSettingsChanged = onInterfaceSettingsChanged,
-    )
-    SettingsRow(
-        title = PlayerBehaviorPage.Waveforms.title(),
-        subtitle = PlayerBehaviorPage.Waveforms.subtitle(),
-        colors = colors,
-        value = if (cacheSettings.normalized().waveformsEnabled) {
-            stringResource(Res.string.common_enabled)
-        } else {
-            stringResource(Res.string.common_off)
-        },
-    ) {
-        selectedPage = PlayerBehaviorPage.Waveforms
-    }
-}
-
-private enum class PlayerBehaviorPage {
-    PreviousClick,
-    UpNextSelection,
-    AlbumYear,
-    Waveforms,
-}
-
-@Composable
-private fun PlayerBehaviorPage.title(): String =
-    when (this) {
-        PlayerBehaviorPage.PreviousClick -> stringResource(Res.string.settings_player_previous_click_title)
-        PlayerBehaviorPage.UpNextSelection -> stringResource(Res.string.settings_player_up_next_title)
-        PlayerBehaviorPage.AlbumYear -> stringResource(Res.string.settings_now_playing_year_title)
-        PlayerBehaviorPage.Waveforms -> stringResource(Res.string.settings_experience_waveforms_title)
-    }
-
-@Composable
-private fun PlayerBehaviorPage.subtitle(): String? =
-    when (this) {
-        PlayerBehaviorPage.PreviousClick -> null
-        PlayerBehaviorPage.UpNextSelection -> stringResource(Res.string.settings_player_up_next_subtitle)
-        PlayerBehaviorPage.AlbumYear -> null
-        PlayerBehaviorPage.Waveforms -> null
-    }
+internal fun sleepTimerFadeLabel(minutes: Int): String = sleepTimerFadeSettingLabel(minutes).resolve()
 
 @Composable
 private fun RadioTuningControls(
@@ -4833,18 +1539,6 @@ private fun RadioTuningControls(
 }
 
 @Composable
-private fun NowPlayingAlbumYearPreference.label(): String = when (this) {
-    NowPlayingAlbumYearPreference.Original -> stringResource(Res.string.settings_now_playing_year_original)
-    NowPlayingAlbumYearPreference.Release -> stringResource(Res.string.settings_now_playing_year_release)
-}
-
-@Composable
-private fun NowPlayingAlbumYearPreference.subtitle(): String = when (this) {
-    NowPlayingAlbumYearPreference.Original -> stringResource(Res.string.settings_now_playing_year_original_subtitle)
-    NowPlayingAlbumYearPreference.Release -> stringResource(Res.string.settings_now_playing_year_release_subtitle)
-}
-
-@Composable
 private fun SettingsNumberSlider(
     colors: NaviampColors,
     label: String,
@@ -4897,7 +1591,7 @@ internal fun NaviampRadioDjCreationDialog(
 }
 
 @Composable
-private fun RadioDjSettingsSection(
+internal fun RadioDjSettingsSection(
     colors: NaviampColors,
     playbackSettings: PlaybackSettings,
     onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
@@ -5023,170 +1717,6 @@ private fun RadioDjSettingsSection(
 }
 
 @Composable
-private fun LyricsSettings(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    showLrclibLyrics: Boolean,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-) {
-    var showSearchOrder by remember { mutableStateOf(false) }
-    var showDownloadTimingPreference by remember { mutableStateOf(false) }
-    var showDisplayTimingPreference by remember { mutableStateOf(false) }
-    if (showDownloadTimingPreference) {
-        SettingsSubsectionHeader(
-            title = stringResource(Res.string.settings_lyrics_download_timing),
-            colors = colors,
-        ) {
-            showDownloadTimingPreference = false
-        }
-        LyricsTimingSettings(
-            colors = colors,
-            selected = playbackSettings.effectiveLyricsTimingPreference(),
-            onSelected = { preference ->
-                onPlaybackSettingsChanged(
-                    playbackSettings.copy(
-                        lyricsTimingPreference = preference,
-                        preferSyncedLyrics = false,
-                        preferWordSyncedLyrics = false,
-                    ),
-                )
-            },
-        )
-        return
-    }
-    if (showDisplayTimingPreference) {
-        SettingsSubsectionHeader(
-            title = stringResource(Res.string.settings_lyrics_display_timing),
-            colors = colors,
-        ) {
-            showDisplayTimingPreference = false
-        }
-        LyricsDisplayTimingSettings(
-            colors = colors,
-            selected = playbackSettings.lyricsDisplayPreference,
-            onSelected = { preference ->
-                onPlaybackSettingsChanged(playbackSettings.copy(lyricsDisplayPreference = preference))
-            },
-        )
-        return
-    }
-    if (showSearchOrder) {
-        SettingsSubsectionHeader(
-            title = stringResource(Res.string.settings_lyrics_search_order),
-            colors = colors,
-        ) {
-            showSearchOrder = false
-        }
-        LyricsSearchOrderSettings(
-            colors = colors,
-            order = playbackSettings.lyricsSearchOrder.normalizedLyricsSearchOrder(),
-            onOrderChanged = { order ->
-                onPlaybackSettingsChanged(playbackSettings.copy(lyricsSearchOrder = order))
-            },
-        )
-        return
-    }
-
-    if (showLrclibLyrics) {
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = playbackSettings.lrclibLyricsEnabled,
-            label = stringResource(Res.string.settings_lyrics_download),
-            onCheckedChange = { enabled ->
-                onPlaybackSettingsChanged(playbackSettings.copy(lrclibLyricsEnabled = enabled))
-            },
-        )
-    }
-    SettingsRow(
-        title = stringResource(Res.string.settings_lyrics_download_timing),
-        colors = colors,
-        value = playbackSettings.effectiveLyricsTimingPreference().label(),
-    ) { showDownloadTimingPreference = true }
-    SettingsRow(
-        title = stringResource(Res.string.settings_lyrics_display_timing),
-        colors = colors,
-        value = playbackSettings.lyricsDisplayPreference.label(),
-    ) { showDisplayTimingPreference = true }
-    SettingsRow(
-        title = stringResource(Res.string.settings_lyrics_search_order),
-        colors = colors,
-        value = playbackSettings.lyricsSearchOrder.normalizedLyricsSearchOrder()
-            .map { source -> source.label() }
-            .joinToString(", "),
-    ) {
-        showSearchOrder = true
-    }
-}
-
-@Composable
-private fun LyricsDisplayTimingSettings(
-    colors: NaviampColors,
-    selected: LyricsDisplayPreference,
-    onSelected: (LyricsDisplayPreference) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        LyricsDisplayPreference.entries.forEach { preference ->
-            SettingsRow(
-                title = preference.label(),
-                subtitle = preference.subtitle(),
-                colors = colors,
-                value = stringResource(Res.string.settings_selected_label).takeIf { preference == selected },
-            ) { onSelected(preference) }
-        }
-    }
-}
-
-@Composable
-private fun LyricsDisplayPreference.label(): String = when (this) {
-    LyricsDisplayPreference.MatchDownload -> stringResource(Res.string.settings_lyrics_display_match_download)
-    LyricsDisplayPreference.Plain -> stringResource(Res.string.settings_lyrics_timing_plain)
-    LyricsDisplayPreference.LineSynced -> stringResource(Res.string.settings_lyrics_timing_synced)
-    LyricsDisplayPreference.WordSynced -> stringResource(Res.string.settings_lyrics_timing_word)
-}
-
-@Composable
-private fun LyricsDisplayPreference.subtitle(): String = when (this) {
-    LyricsDisplayPreference.MatchDownload -> stringResource(Res.string.settings_lyrics_display_match_download_subtitle)
-    LyricsDisplayPreference.Plain -> stringResource(Res.string.settings_lyrics_display_plain_subtitle)
-    LyricsDisplayPreference.LineSynced -> stringResource(Res.string.settings_lyrics_display_synced_subtitle)
-    LyricsDisplayPreference.WordSynced -> stringResource(Res.string.settings_lyrics_display_word_subtitle)
-}
-
-@Composable
-private fun LyricsTimingSettings(
-    colors: NaviampColors,
-    selected: LyricsTimingPreference,
-    onSelected: (LyricsTimingPreference) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        LyricsTimingPreference.entries.forEach { preference ->
-            SettingsRow(
-                title = preference.label(),
-                subtitle = preference.subtitle(),
-                colors = colors,
-                value = stringResource(Res.string.settings_selected_label).takeIf { preference == selected },
-            ) { onSelected(preference) }
-        }
-    }
-}
-
-@Composable
-private fun LyricsTimingPreference.label(): String = when (this) {
-    LyricsTimingPreference.FirstAvailable -> stringResource(Res.string.settings_lyrics_timing_first)
-    LyricsTimingPreference.Plain -> stringResource(Res.string.settings_lyrics_timing_plain)
-    LyricsTimingPreference.LineSynced -> stringResource(Res.string.settings_lyrics_timing_synced)
-    LyricsTimingPreference.WordSynced -> stringResource(Res.string.settings_lyrics_timing_word)
-}
-
-@Composable
-private fun LyricsTimingPreference.subtitle(): String = when (this) {
-    LyricsTimingPreference.FirstAvailable -> stringResource(Res.string.settings_lyrics_timing_first_subtitle)
-    LyricsTimingPreference.Plain -> stringResource(Res.string.settings_lyrics_timing_plain_subtitle)
-    LyricsTimingPreference.LineSynced -> stringResource(Res.string.settings_lyrics_timing_synced_subtitle)
-    LyricsTimingPreference.WordSynced -> stringResource(Res.string.settings_lyrics_timing_word_subtitle)
-}
-
-@Composable
 internal fun LyricsSearchOrderSettings(
     colors: NaviampColors,
     order: List<LyricsSourcePreference>,
@@ -5269,7 +1799,7 @@ internal fun LyricsSearchOrderSettings(
 }
 
 @Composable
-private fun LyricsSourcePreference.label(): String =
+internal fun LyricsSourcePreference.label(): String =
     when (this) {
         LyricsSourcePreference.Provider -> stringResource(Res.string.settings_lyrics_source_provider)
         LyricsSourcePreference.Embedded -> stringResource(Res.string.settings_lyrics_source_embedded)
@@ -5308,9 +1838,16 @@ internal fun RadioSettingsSection(
     onTestSimilarity: (() -> Unit)?,
     onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
     verticalFocusNavigation: Boolean = false,
+    /** Wraps the controls of each setting, for TV focus and row identity. */
+    rowModifier: @Composable (NaviampSettingId) -> Modifier = { Modifier },
 ) {
-    RadioSimilarityChoices(colors, playbackSettings, supportsSonicSimilarity, onPlaybackSettingsChanged)
-    Column(Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding)) {
+    Column(rowModifier(NaviampSettingIds.RadioMethod)) {
+        RadioSimilarityChoices(colors, playbackSettings, supportsSonicSimilarity, onPlaybackSettingsChanged)
+    }
+    Column(
+        rowModifier(NaviampSettingIds.RadioMinimumTracks)
+            .fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
+    ) {
         DetentIntSettingsSlider(
             colors = colors,
             title = stringResource(Res.string.settings_related_radio_minimum),
@@ -5325,16 +1862,21 @@ internal fun RadioSettingsSection(
         Text(stringResource(Res.string.settings_related_radio_minimum_subtitle), color = colors.secondaryText, fontSize = 12.sp)
     }
     run {
-        SettingsCheckboxRow(
-            colors = colors,
-            checked = playbackSettings.sonicAutoplayEnabled,
-            label = stringResource(Res.string.settings_related_sonic_autoplay),
-            subtitle = stringResource(Res.string.settings_related_sonic_autoplay_subtitle),
-            onCheckedChange = { enabled ->
-                onPlaybackSettingsChanged(playbackSettings.copy(sonicAutoplayEnabled = enabled))
-            },
-        )
-        Column(Modifier.fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding)) {
+        Column(rowModifier(NaviampSettingIds.RadioAutoplay)) {
+            SettingsCheckboxRow(
+                colors = colors,
+                checked = playbackSettings.sonicAutoplayEnabled,
+                label = stringResource(Res.string.settings_related_sonic_autoplay),
+                subtitle = stringResource(Res.string.settings_related_sonic_autoplay_subtitle),
+                onCheckedChange = { enabled ->
+                    onPlaybackSettingsChanged(playbackSettings.copy(sonicAutoplayEnabled = enabled))
+                },
+            )
+        }
+        Column(
+            rowModifier(NaviampSettingIds.RadioAutoplayMinimumTracks)
+                .fillMaxWidth().padding(horizontal = SettingsRowHorizontalPadding),
+        ) {
             DetentIntSettingsSlider(
                 colors = colors,
                 title = stringResource(Res.string.settings_related_autoplay_minimum),
@@ -5354,7 +1896,12 @@ internal fun RadioSettingsSection(
             )
         }
     }
-    NaviampSimilarityTestContent(colors, similarityTest, onTestSimilarity, radioDiagnostics)
+    Column(rowModifier(NaviampSettingIds.RadioSimilarityTest)) {
+        // A remote keeps its place on the button while the test runs.
+        NaviampSimilarityTestContent(
+            colors, similarityTest, onTestSimilarity, radioDiagnostics, keepEnabledWhileRunning = verticalFocusNavigation,
+        )
+    }
 }
 
 /** Show the effective method for this server while retaining the portable preference. */
@@ -5372,7 +1919,7 @@ internal fun RadioSimilarityChoices(
             val selected = settings.radioSimilarityMethod(supportsSonic) == method
             SelectableSettingsRow(
                 colors = colors,
-                title = stringResource(if (sonic) Res.string.settings_related_sonic_similarity else Res.string.radio_instant_mix),
+                title = method.settingLabel().resolve(),
                 subtitle = listOfNotNull(
                     stringResource(if (sonic) Res.string.settings_related_sonic_similarity_subtitle else Res.string.radio_instant_mix_description),
                     stringResource(Res.string.settings_related_requires_support).takeUnless { enabled },
@@ -5383,22 +1930,6 @@ internal fun RadioSimilarityChoices(
             )
         }
     }
-}
-
-@Composable
-fun NaviampDebugPlaybackSettingsSection(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-) {
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = playbackSettings.debugLoggingEnabled,
-        label = stringResource(Res.string.settings_debug_logging),
-        onCheckedChange = { enabled ->
-            onPlaybackSettingsChanged(playbackSettings.copy(debugLoggingEnabled = enabled))
-        },
-    )
 }
 
 /** Ten band labels share a narrow row, so large text or a wide font shrinks them to fit their slot. */
@@ -5605,6 +2136,8 @@ private fun EqualizerSettings(
     val activeProfile = equalizer.savedProfiles.firstOrNull { it.id == equalizer.profileId }
     var selectedPage by rememberSaveable { mutableStateOf<EqualizerSettingsPage?>(null) }
     NaviampSystemBackHandler(enabled = selectedPage != null) { selectedPage = null }
+    // A list has a title and Back of its own.
+    NaviampSettingsStandaloneSubpage(selectedPage != null)
     var profileDialogOpen by remember { mutableStateOf(false) }
     var profileName by remember(equalizer.profileId, activeProfile?.name) {
         mutableStateOf(activeProfile?.name.orEmpty())
@@ -5769,196 +2302,6 @@ private fun EqualizerSettingsPage.title(): String =
     }
 
 @Composable
-internal fun StreamingQualitySettings(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    showMobileNetworkQuality: Boolean,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-) {
-    var selectedPage by rememberSaveable { mutableStateOf<StreamingQualitySettingsPage?>(null) }
-    NaviampSystemBackHandler(enabled = selectedPage != null) { selectedPage = null }
-    selectedPage?.let { page ->
-        SettingsSubsectionHeader(page.title(), null, colors) { selectedPage = null }
-        when (page) {
-            StreamingQualitySettingsPage.Wifi -> QualityBitrateOptions(
-                colors = colors,
-                preference = playbackSettings.wifiStreamingQuality,
-                onPreferenceChanged = { preference ->
-                    onPlaybackSettingsChanged(playbackSettings.copy(wifiStreamingQuality = preference.normalized()))
-                },
-            )
-            StreamingQualitySettingsPage.Mobile -> QualityBitrateOptions(
-                colors = colors,
-                preference = playbackSettings.mobileStreamingQuality,
-                onPreferenceChanged = { preference ->
-                    onPlaybackSettingsChanged(playbackSettings.copy(mobileStreamingQuality = preference.normalized()))
-                },
-            )
-        }
-        return
-    }
-
-    SettingsRow(
-        title = stringResource(Res.string.settings_quality_wifi_title),
-        colors = colors,
-        value = playbackSettings.wifiStreamingQuality.summaryLabel(),
-    ) {
-        selectedPage = StreamingQualitySettingsPage.Wifi
-    }
-    if (showMobileNetworkQuality) {
-        SettingsRow(
-            title = stringResource(Res.string.settings_quality_mobile_title),
-            colors = colors,
-            value = playbackSettings.mobileStreamingQuality.summaryLabel(),
-        ) {
-            selectedPage = StreamingQualitySettingsPage.Mobile
-        }
-    }
-    SettingsCheckboxRow(
-        colors = colors,
-        checked = playbackSettings.upgradeCachedAudioOnWifi,
-        label = stringResource(Res.string.settings_quality_upgrade_cache_wifi_title),
-        subtitle = stringResource(Res.string.settings_quality_upgrade_cache_wifi_subtitle),
-        onCheckedChange = { enabled ->
-            onPlaybackSettingsChanged(playbackSettings.copy(upgradeCachedAudioOnWifi = enabled))
-        },
-    )
-}
-
-private enum class StreamingQualitySettingsPage {
-    Wifi,
-    Mobile,
-}
-
-@Composable
-private fun StreamingQualitySettingsPage.title(): String =
-    when (this) {
-        StreamingQualitySettingsPage.Wifi -> stringResource(Res.string.settings_quality_wifi_title)
-        StreamingQualitySettingsPage.Mobile -> stringResource(Res.string.settings_quality_mobile_title)
-    }
-
-@Composable
-private fun DownloadQualitySettings(
-    colors: NaviampColors,
-    playbackSettings: PlaybackSettings,
-    showMobileNetworkQuality: Boolean,
-    downloadBytes: Long,
-    onPlaybackSettingsChanged: (PlaybackSettings) -> Unit,
-    onPlaybackSettingsChangedAndRedownload: (PlaybackSettings) -> Unit,
-) {
-    var pendingDownloadQualitySettings by remember { mutableStateOf<PlaybackSettings?>(null) }
-    var savedFilesOpen by remember { mutableStateOf(false) }
-
-    fun applyDownloadQuality(preference: StreamQualityPreference) {
-        val updated = playbackSettings.copy(downloadQuality = preference.normalized())
-        if (downloadBytes > 0L && preference.normalized() != playbackSettings.downloadQuality.normalized()) {
-            pendingDownloadQualitySettings = updated
-        } else {
-            onPlaybackSettingsChanged(updated)
-        }
-    }
-
-    if (savedFilesOpen) {
-        SettingsSubsectionHeader(
-            stringResource(Res.string.settings_downloads_saved_files_title),
-            colors = colors,
-        ) { savedFilesOpen = false }
-        QualityBitrateOptions(
-            colors = colors,
-            preference = playbackSettings.downloadQuality,
-            onPreferenceChanged = { preference -> applyDownloadQuality(preference) },
-        )
-    } else {
-        SettingsSectionTitle(stringResource(Res.string.settings_downloads_title), colors)
-        SettingsRow(
-            title = stringResource(Res.string.settings_downloads_saved_files_title),
-            subtitle = stringResource(Res.string.settings_downloads_saved_files_subtitle),
-            colors = colors,
-            value = playbackSettings.downloadQuality.summaryLabel(),
-        ) {
-            savedFilesOpen = true
-        }
-        if (showMobileNetworkQuality) {
-            SettingsCheckboxRow(
-                colors = colors,
-                checked = playbackSettings.allowMobileDownloads,
-                label = stringResource(Res.string.settings_downloads_mobile_data),
-                onCheckedChange = { enabled ->
-                    onPlaybackSettingsChanged(playbackSettings.copy(allowMobileDownloads = enabled))
-                },
-            )
-        }
-    }
-    pendingDownloadQualitySettings?.let { pendingSettings ->
-        NaviampPopupPresence()
-        NaviampAlertDialog(
-            onDismissRequest = { pendingDownloadQualitySettings = null },
-            title = { Text(stringResource(Res.string.settings_downloads_change_quality_title)) },
-            text = {
-                Text(stringResource(Res.string.settings_downloads_change_quality_message))
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDownloadQualitySettings = null
-                        onPlaybackSettingsChanged(pendingSettings)
-                    },
-                ) {
-                    Text(stringResource(Res.string.settings_downloads_keep_existing))
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            pendingDownloadQualitySettings = null
-                            onPlaybackSettingsChangedAndRedownload(pendingSettings)
-                        },
-                    ) {
-                        Text(stringResource(Res.string.settings_downloads_redownload))
-                    }
-                    TextButton(onClick = { pendingDownloadQualitySettings = null }) {
-                        Text(stringResource(Res.string.common_cancel))
-                    }
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun DownloadQualityChangeDialog(
-    pendingSettings: PlaybackSettings,
-    onDismiss: () -> Unit,
-    onKeepExisting: () -> Unit,
-    onRedownload: () -> Unit,
-) {
-    NaviampPopupPresence()
-    NaviampAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.settings_downloads_change_quality_title)) },
-        text = {
-            Text(stringResource(Res.string.settings_downloads_change_quality_message))
-        },
-        confirmButton = {
-            TextButton(onClick = onKeepExisting) {
-                Text(stringResource(Res.string.settings_downloads_keep_existing))
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onRedownload) {
-                    Text(stringResource(Res.string.settings_downloads_redownload))
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(Res.string.common_cancel))
-                }
-            }
-        },
-    )
-}
-
-@Composable
 internal fun SettingsCheckboxRow(
     colors: NaviampColors,
     checked: Boolean,
@@ -5992,7 +2335,7 @@ internal fun SettingsCheckboxRow(
 }
 
 @Composable
-private fun CompactSettingsSwitch(
+internal fun CompactSettingsSwitch(
     colors: NaviampColors,
     checked: Boolean,
     enabled: Boolean,
@@ -6036,10 +2379,11 @@ fun SettingsRow(
     colors: NaviampColors,
     value: String? = null,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = SettingsRowHorizontalPadding)
             .fillMaxWidth()
             .heightIn(min = NaviampMinimumTouchTarget)
@@ -6074,36 +2418,7 @@ fun SettingsRow(
     }
 }
 
-@Composable
-private fun PreviousButtonBehavior.label(): String =
-    when (this) {
-        PreviousButtonBehavior.RestartThenPrevious -> stringResource(Res.string.settings_previous_restart_first)
-        PreviousButtonBehavior.AlwaysPrevious -> stringResource(Res.string.settings_previous_always_previous)
-    }
-
-@Composable
-private fun UpNextSelectionBehavior.label(): String =
-    when (this) {
-        UpNextSelectionBehavior.MoveSelectedToCurrent -> stringResource(Res.string.settings_up_next_move_selected)
-        UpNextSelectionBehavior.SkipToSelected -> stringResource(Res.string.settings_up_next_skip_selected)
-    }
-
-@Composable
-private fun UpNextSelectionBehavior.upNextSelectionSubtitle(): String =
-    when (this) {
-        UpNextSelectionBehavior.MoveSelectedToCurrent -> stringResource(Res.string.settings_up_next_move_selected_subtitle)
-        UpNextSelectionBehavior.SkipToSelected -> stringResource(Res.string.settings_up_next_skip_selected_subtitle)
-    }
-
-@Composable
-private fun ReplayGainMode.replayGainSubtitle(): String =
-    when (this) {
-        ReplayGainMode.Off -> stringResource(Res.string.settings_replay_gain_off_description)
-        ReplayGainMode.Track -> stringResource(Res.string.settings_replay_gain_track_description)
-        ReplayGainMode.Album -> stringResource(Res.string.settings_replay_gain_album_description)
-    }
-
-private val StreamingCodec.label: String
+internal val StreamingCodec.label: String
     get() = when (this) {
         StreamingCodec.Mp3 -> "MP3"
         StreamingCodec.Aac -> "AAC"
@@ -6149,24 +2464,6 @@ private fun RadioArtistRunMode.settingsLabel(): String = when (this) {
 }
 
 @Composable
-private fun SampleRateConverter.settingsLabel(): String = when (this) {
-    SampleRateConverter.Linear -> stringResource(Res.string.settings2_converter_linear)
-    SampleRateConverter.Sinc8 -> stringResource(Res.string.settings2_converter_sinc, 8)
-    SampleRateConverter.Sinc16 -> stringResource(Res.string.settings2_converter_sinc, 16)
-    SampleRateConverter.Sinc32 -> stringResource(Res.string.settings2_converter_sinc, 32)
-    SampleRateConverter.Sinc64 -> stringResource(Res.string.settings2_converter_sinc, 64)
-}
-
-@Composable
-private fun SampleRateConverter.settingsSubtitle(): String = stringResource(when (this) {
-    SampleRateConverter.Linear -> Res.string.settings2_converter_linear_subtitle
-    SampleRateConverter.Sinc8 -> Res.string.settings2_converter_sinc8_subtitle
-    SampleRateConverter.Sinc16 -> Res.string.settings2_converter_sinc16_subtitle
-    SampleRateConverter.Sinc32 -> Res.string.settings2_converter_sinc32_subtitle
-    SampleRateConverter.Sinc64 -> Res.string.settings2_converter_sinc64_subtitle
-})
-
-@Composable
 private fun EqualizerPreset.settingsLabel(): String = stringResource(when (this) {
     EqualizerPreset.Flat -> Res.string.settings2_eq_flat
     EqualizerPreset.BassBoost -> Res.string.settings2_eq_bass_boost
@@ -6202,52 +2499,27 @@ private fun Int.equalizerFrequencyLabel(): String =
 private fun Float.equalizerGainLabel(): String =
     if (this == 0f) "0 dB" else "${signedOneDecimalLabel()} dB"
 
-private fun Float.preampLabel(): String =
+internal fun Float.preampLabel(): String =
     when {
         this == 0f -> "0 dB"
         this % 1f == 0f -> "${toInt().signedLabel()} dB"
         else -> "${signedOneDecimalLabel()} dB"
     }
 
-private val CrossfadeDurationOptions = listOf(0, 3, 5, 8, 12)
-private val PreampDbOptions = listOf(6f, 5f, 4f, 3f, 2f, 1f, 0f, -1f, -2f, -3f, -4f, -5f, -6f, -9f, -12f)
 internal val SettingsRowHorizontalPadding = 14.dp
 private val SettingsDetailRowVerticalPadding = 4.dp
-private val SettingsDetailItemSpacing = 4.dp
-private val SettingsCategoryTitleSize = 17.sp
-private val SettingsDetailTitleSize = 16.sp
+internal val SettingsDetailTitleSize = 16.sp
 private val SettingsDetailSubtitleSize = 11.sp
-private val SettingsDetailRowTitleSize = 14.sp
+internal val SettingsDetailRowTitleSize = 14.sp
 private val SettingsDetailRowSubtitleSize = 11.sp
 private val SettingsDetailRowSubtitleLineHeight = 13.sp
-private val SettingsDetailTinyTextSize = 10.sp
 private val SettingsSectionTitleSize = 13.sp
 private const val NewRadioDjId = "__new_radio_dj__"
-private val PrefetchDepthOptions = listOf(0, 3, 5, 10, 15, 25)
-private val WaveformBucketCountOptions = listOf(
+internal val WaveformBucketCountOptions = listOf(
     MinWaveformBucketCount,
     DefaultWaveformBucketCount,
     250,
     320,
     400,
     MaxWaveformBucketCount,
-)
-private val AudioCacheBudgetOptions = listOf(
-    DefaultAudioCacheBytes,
-    512L * 1024L * 1024L,
-    1L * 1024L * 1024L * 1024L,
-    2L * 1024L * 1024L * 1024L,
-    5L * 1024L * 1024L * 1024L,
-    10L * 1024L * 1024L * 1024L,
-    20L * 1024L * 1024L * 1024L,
-)
-private val DownloadBudgetOptions = listOf(
-    DefaultDownloadStorageBytes,
-    1L * 1024L * 1024L * 1024L,
-    2L * 1024L * 1024L * 1024L,
-    5L * 1024L * 1024L * 1024L,
-    10L * 1024L * 1024L * 1024L,
-    25L * 1024L * 1024L * 1024L,
-    50L * 1024L * 1024L * 1024L,
-    100L * 1024L * 1024L * 1024L,
 )

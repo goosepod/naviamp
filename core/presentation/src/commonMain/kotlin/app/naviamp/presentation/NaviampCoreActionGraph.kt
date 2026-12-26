@@ -230,7 +230,14 @@ fun createNaviampCoreActions(
             onChangeDownloadLimit = {
                 send(NaviampCoreCommand.Downloads.DismissBudget)
                 send(NaviampCoreCommand.Downloads.DismissCollection)
-                send(NaviampCoreCommand.Settings.ShowCategory(app.naviamp.ui.NaviampSettingsCategory.Downloads))
+                send(
+                    NaviampCoreCommand.Settings.ShowCategory(
+                        app.naviamp.ui.NaviampSettingsRequest(
+                            app.naviamp.ui.NaviampSettingsCategory.DownloadsCache,
+                            app.naviamp.ui.NaviampSettingIds.DownloadsStorageBudget,
+                        ),
+                    ),
+                )
                 send(NaviampCoreCommand.Navigation.SelectRoute(app.naviamp.ui.SharedRoute.Settings))
             },
         ),

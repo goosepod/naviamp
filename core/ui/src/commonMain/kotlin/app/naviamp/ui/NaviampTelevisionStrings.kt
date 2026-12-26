@@ -7,32 +7,20 @@ import app.naviamp.ui.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun televisionBackgroundLabel(value: AppBackgroundStyle): String = when (value) {
-    AppBackgroundStyle.Aurora -> stringResource(Res.string.tv_aurora)
-    AppBackgroundStyle.AlbumBlur -> stringResource(Res.string.tv_album_blur)
-    AppBackgroundStyle.SingleColor -> stringResource(Res.string.tv_single_color_uppercase)
-}
+internal fun televisionBackgroundLabel(value: AppBackgroundStyle): String = value.settingLabel().resolve()
 
+/** TV words the balanced tone differently from the Appearance page in some languages. */
 @Composable
 internal fun televisionAuroraToneLabel(value: AuroraTone): String = when (value) {
-    AuroraTone.Light -> stringResource(Res.string.aurora_tone_light)
     AuroraTone.Dark -> stringResource(Res.string.mix_bias_balanced)
-    AuroraTone.DeepDark -> stringResource(Res.string.aurora_tone_dark)
+    AuroraTone.Light, AuroraTone.DeepDark -> value.settingLabel().resolve()
 }
 
 @Composable
-internal fun televisionReplayGainLabel(value: ReplayGainMode): String = when (value) {
-    ReplayGainMode.Off -> stringResource(Res.string.common_off)
-    ReplayGainMode.Track -> stringResource(Res.string.tv_track)
-    ReplayGainMode.Album -> stringResource(Res.string.tv_album)
-}
+internal fun televisionReplayGainLabel(value: ReplayGainMode): String = value.label().resolve()
 
 @Composable
-internal fun televisionSampleRateLabel(value: SampleRateMatching): String = when (value) {
-    SampleRateMatching.Disabled -> stringResource(Res.string.tv_disabled)
-    SampleRateMatching.Smart -> stringResource(Res.string.tv_smart)
-    SampleRateMatching.Strict -> stringResource(Res.string.tv_strict)
-}
+internal fun televisionSampleRateLabel(value: SampleRateMatching): String = value.settingLabel().resolve()
 
 @Composable
 internal fun televisionDestinationLabel(value: NaviampTelevisionDestination): String = when (value) {

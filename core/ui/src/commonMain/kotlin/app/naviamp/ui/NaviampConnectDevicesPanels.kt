@@ -129,7 +129,7 @@ internal fun NaviampConnectEnterCodePanel(
             label = { Text(stringResource(Res.string.connect_code_label)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 24.sp),
-            modifier = Modifier.fillMaxWidth().testTag("connect-code-entry"),
+            modifier = Modifier.fillMaxWidth().testTag("connect-code-entry").naviampTextInputFocus(),
         )
         connect.displayStatus()?.takeIf { connect.recovery == null }?.let {
             Text(it, color = colors.secondaryText, fontSize = 12.sp)
@@ -164,7 +164,7 @@ internal fun NaviampConnectEnterCodePanel(
                 onValueChange = { manualAddress = it },
                 singleLine = true,
                 label = { Text(stringResource(Res.string.connect_address_label)) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().naviampTextInputFocus(),
             )
             PrimaryButton(stringResource(Res.string.common_connect), colors,
                 enabled = manualAddress.isNotBlank(),

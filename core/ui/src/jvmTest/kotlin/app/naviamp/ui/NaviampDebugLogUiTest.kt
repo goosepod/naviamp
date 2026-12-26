@@ -1,15 +1,21 @@
 package app.naviamp.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import app.naviamp.domain.diagnostics.NaviampIncidentKind
+import app.naviamp.domain.settings.PlaybackSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -23,16 +29,16 @@ class NaviampDebugLogUiTest {
     }
 
     @Test
-    fun sectionShowsNoCrashesAndDispatchesPreviewAndConfirmedClear() = runComposeUiTest {
+    fun aboutShowsNoCrashesAndDispatchesPreviewAndConfirmedClear() = runComposeUiTest {
         var opened = 0
         var cleared = 0
-        setContent {
-            NaviampDebugLogSettingsSection(NaviampColors.Dark, NaviampDebugLogSummaryUi(), { opened++ }, { cleared++ })
-        }
-        onNodeWithText("No crashes recorded.").assertIsDisplayed()
-        onNodeWithText("Preview report").performClick()
+        setContent { DebugLogPage(NaviampDebugLogSummaryUi(), { opened++ }, { cleared++ }) }
+        onNodeWithTag(NaviampSettingIds.DiagnosticsDebugLog.value).performScrollTo()
+            .assertTextContains("No crashes recorded.")
+            .assertTextContains("Preview report")
+            .performClick()
         assertEquals(1, opened)
-        onNodeWithText("Clear log").performClick()
+        onNodeWithTag(NaviampSettingIds.DiagnosticsClearDebugLog.value).performScrollTo().performClick()
         assertEquals(0, cleared)
         onNodeWithText("Delete the debug log and the last crash report from this device?").assertIsDisplayed()
         onNodeWithText("Delete").performClick()
@@ -40,16 +46,28 @@ class NaviampDebugLogUiTest {
     }
 
     @Test
-    fun sectionShowsTheLastUnexpectedClose() = runComposeUiTest {
+    fun aboutShowsTheLastUnexpectedClose() = runComposeUiTest {
         setContent {
-            NaviampDebugLogSettingsSection(
-                NaviampColors.Dark,
-                NaviampDebugLogSummaryUi(1_800_000_000_000L, NaviampIncidentKind.UnexpectedClose),
-                {}, {},
-            )
+            DebugLogPage(NaviampDebugLogSummaryUi(1_800_000_000_000L, NaviampIncidentKind.UnexpectedClose), {}, {})
         }
-        onNodeWithText("Last unexpected close:", substring = true).assertIsDisplayed()
+        onNodeWithTag(NaviampSettingIds.DiagnosticsDebugLog.value).performScrollTo()
+            .assertTextContains("Last unexpected close:", substring = true)
     }
+
+    @Composable
+    private fun DebugLogPage(summary: NaviampDebugLogSummaryUi, onOpen: () -> Unit, onClear: () -> Unit) =
+        NaviampSharedSettingsContent(
+            colors = NaviampColors.Dark,
+            playbackSettings = PlaybackSettings(),
+            debugLog = summary,
+            onOpenDebugReport = onOpen,
+            onClearDebugLog = onClear,
+            onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
+            onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+            onInterfaceSettingsChanged = {}, onPlaybackSettingsChanged = {}, onPlaybackSettingsChangedAndRedownload = {},
+            onCacheSettingsChanged = {}, onDownloadLocationChanged = {}, onAudioCacheLocationChanged = {},
+            categoryRequest = remember { NaviampSettingsRequest(NaviampSettingsCategory.AboutDiagnostics) },
+        )
 
     @Test
     fun reportCopiesExactlyTheSnapshotAndSharesItsId() = runComposeUiTest {

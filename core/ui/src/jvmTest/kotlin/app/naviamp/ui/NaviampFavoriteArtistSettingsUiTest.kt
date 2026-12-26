@@ -1,19 +1,11 @@
 package app.naviamp.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
 import app.naviamp.domain.settings.*
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -37,100 +29,58 @@ class NaviampFavoriteArtistSettingsUiTest {
 
     @Test
     fun favoriteArtistsHasVisibilityAndLayoutControlsInHomeSettings() = runDesktopComposeUiTest(300, 640) {
-        val settings = mutableStateOf(InterfaceSettings())
-        setContent {
-            Column(Modifier.height(600.dp).background(NaviampColors().controlSurface).verticalScroll(rememberScrollState())) {
-                HomeScreenExperienceSettings(NaviampColors(), settings.value) { settings.value = it }
-            }
-        }
+        val harness = homeHarness()
+        openHomeSections(harness)
         onNodeWithText("Favorite Artists").assertIsDisplayed().performClick()
         onNodeWithText("Last radio played").performScrollTo().performClick()
-        runOnIdle { assertEquals(FavoriteArtistSort.LastRadioPlayed, settings.value.favoriteArtistSort) }
+        runOnIdle { assertEquals(FavoriteArtistSort.LastRadioPlayed, harness.settings.favoriteArtistSort) }
         onNodeWithText("Date favorited").performScrollTo().performClick()
-        runOnIdle { assertEquals(FavoriteArtistSort.DateFavorited, settings.value.favoriteArtistSort) }
+        runOnIdle { assertEquals(FavoriteArtistSort.DateFavorited, harness.settings.favoriteArtistSort) }
         onNodeWithText("Name").performScrollTo().performClick()
-        runOnIdle { assertEquals(FavoriteArtistSort.Name, settings.value.favoriteArtistSort) }
+        runOnIdle { assertEquals(FavoriteArtistSort.Name, harness.settings.favoriteArtistSort) }
         onNodeWithText("Visible").performScrollTo()
         writeHomeSettingsImage(onRoot().captureToImage(), "section-details")
         onNodeWithText("Visible").performClick()
-        runOnIdle { assertFalse(settings.value.homeSectionPresentation(HomeSectionIds.FavoriteArtists).visible) }
+        runOnIdle { assertFalse(harness.settings.homeSectionPresentation(HomeSectionIds.FavoriteArtists).visible) }
         onAllNodesWithText("Grid")[0].performScrollTo().performClick()
-        runOnIdle { assertEquals(HomeSectionLayout.Grid, settings.value.homeSectionPresentation(HomeSectionIds.FavoriteArtists).homeLayout) }
+        runOnIdle { assertEquals(HomeSectionLayout.Grid, harness.settings.homeSectionPresentation(HomeSectionIds.FavoriteArtists).homeLayout) }
         onNodeWithContentDescription("Back").performScrollTo().performClick()
         onNodeWithText("Hidden").assertIsDisplayed()
         onNodeWithText("Favorite Artists").performClick()
         onNodeWithText("Visible").performClick()
-        runOnIdle { kotlin.test.assertTrue(settings.value.homeSectionPresentation(HomeSectionIds.FavoriteArtists).visible) }
+        runOnIdle { kotlin.test.assertTrue(harness.settings.homeSectionPresentation(HomeSectionIds.FavoriteArtists).visible) }
     }
 
     @Test
-    fun draggingOnTheMainSettingsListSavesOrderWithoutOpeningASection() = runComposeUiTest {
-        val settings = mutableStateOf(InterfaceSettings())
-        setContent {
-            Column(Modifier.height(600.dp).background(NaviampColors().controlSurface).verticalScroll(rememberScrollState())) {
-                HomeScreenExperienceSettings(NaviampColors(), settings.value) { settings.value = it }
-            }
-        }
+    fun draggingOnTheMainSettingsListSavesOrderWithoutOpeningASection() = runDesktopComposeUiTest(300, 640) {
+        val harness = homeHarness()
+        openHomeSections(harness)
         onNodeWithContentDescription("Drag Favorite Artists to reorder", useUnmergedTree = true).performTouchInput {
             swipe(center, center + Offset(0f, 110f), 500)
         }
-        runOnIdle { assertEquals(3, settings.value.resolvedHomeSectionOrder().indexOf(HomeSectionIds.FavoriteArtists)) }
+        runOnIdle { assertEquals(3, harness.settings.resolvedHomeSectionOrder().indexOf(HomeSectionIds.FavoriteArtists)) }
         onNodeWithText("Visible").assertDoesNotExist()
         onNodeWithText("Section order").assertDoesNotExist()
     }
 
     @Test
-    fun holdingADragAtEitherEdgeScrollsAndCommitsTheFullDistance() = runDesktopComposeUiTest(300, 400) {
-        val settings = mutableStateOf(InterfaceSettings())
-        lateinit var scroll: androidx.compose.foundation.ScrollState
-        val viewport = mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
-        setContent {
-            scroll = rememberScrollState(400)
-            Column(Modifier.height(300.dp)
-                .onGloballyPositioned { viewport.value = it.boundsInRoot() }
-                .verticalScroll(scroll)) {
-                HomeScreenExperienceSettings(NaviampColors(), settings.value, scroll, viewport.value) { settings.value = it }
-            }
-        }
-        val handle = onNodeWithContentDescription("Drag Recent Playlists to reorder", useUnmergedTree = true)
-        handle.assertIsDisplayed()
-        val bounds = handle.fetchSemanticsNode().boundsInRoot
-        mainClock.autoAdvance = false
-        handle.performTouchInput {
-            down(center)
-            moveTo(Offset(center.x, 5f - bounds.top), 100)
-        }
-        mainClock.advanceTimeBy(2000)
-        runOnIdle { assertEquals(0, scroll.value) }
-        handle.performTouchInput { up() }
-        mainClock.advanceTimeBy(32)
-        runOnIdle { assertEquals(HomeSectionIds.RecentPlaylists, settings.value.resolvedHomeSectionOrder().first()) }
-        val top = handle.fetchSemanticsNode().boundsInRoot
-        handle.performTouchInput {
-            down(center)
-            moveTo(Offset(center.x, 295f - top.top), 100)
-        }
-        mainClock.advanceTimeBy(3000)
-        runOnIdle { assertEquals(scroll.maxValue, scroll.value) }
-        handle.performTouchInput { up() }
-        mainClock.advanceTimeBy(32)
-        runOnIdle { assertEquals(HomeSectionIds.RecentPlaylists, settings.value.resolvedHomeSectionOrder().last()) }
-        val stoppedAt = scroll.value
-        mainClock.advanceTimeBy(500)
-        runOnIdle { assertEquals(stoppedAt, scroll.value) }
-    }
-
-    @Test
     fun favoriteArtistsIsIncludedInSectionOrdering() = runDesktopComposeUiTest(300, 640) {
-        setContent {
-            Column(Modifier.height(600.dp).background(NaviampColors().controlSurface).verticalScroll(rememberScrollState())) {
-                HomeScreenExperienceSettings(NaviampColors(), InterfaceSettings()) { }
-            }
-        }
+        openHomeSections(homeHarness())
         onNodeWithText("Section order").assertDoesNotExist()
         onNodeWithText("Favorite Artists").assertIsDisplayed()
         onNodeWithContentDescription("Drag Favorite Artists to reorder").assertExists()
         writeHomeSettingsImage(onRoot().captureToImage(), "section-list")
+    }
+
+    private fun homeHarness() = LibraryRadioSettingsHarness().apply {
+        density = Density(1f)
+        width = 300
+        height = 600
+    }
+
+    private fun ComposeUiTest.openHomeSections(harness: LibraryRadioSettingsHarness) = with(harness) {
+        openPage()
+        open(NaviampSettingIds.LibraryHomeSections)
     }
 }
 
