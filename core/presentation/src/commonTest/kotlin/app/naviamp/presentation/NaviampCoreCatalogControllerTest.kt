@@ -318,6 +318,22 @@ class NaviampCoreCatalogControllerTest {
     }
 
     @Test
+    fun savedArtistIndexShowsLocallyKnownFavorites() = runTest {
+        val repository = CatalogIndexRepository()
+        repository.artists += listOf(Artist(ArtistId("favorite"), "Favorite"), Artist(ArtistId("other"), "Other"))
+        repository.knownFavoriteArtists = listOf(Artist(ArtistId("favorite"), "Favorite", "2026-01-01T00:00:00Z"))
+        val store = NaviampCoreStateStore()
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
+        val provider = CatalogTestProvider()
+
+        NaviampCoreCatalogController(store, { provider }, libraryIndex = repository).refreshAfterConnection()
+
+        assertEquals(listOf("favorite" to true, "other" to false),
+            store.state.value.shell.library.artists.items.map { it.id to it.favoriteActive })
+        assertTrue(provider.artistPageOffsets.isEmpty())
+    }
+
+    @Test
     fun failedTrackIndexRefreshCannotReportCompletedSync() = runTest {
         val repository = CatalogIndexRepository()
         val provider = object : MediaProvider by CatalogTestProvider() {
@@ -1252,6 +1268,9 @@ internal class CatalogTestProvider(
             private set
         var genres = emptyList<Genre>()
             private set
+        var knownFavoriteArtists = emptyList<Artist>()
+
+        override fun locallyKnownFavoriteArtists(sourceId: String, limit: Long): List<Artist> = knownFavoriteArtists
 
         override fun mediaSource(sourceId: String) =
             null

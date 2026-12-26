@@ -173,7 +173,13 @@ class HomeService(
             recentAlbums = runCatching { albumList(AlbumListType.Recent, limit = 6) }.getOrDefault(emptyList()),
             frequentAlbums = runCatching { albumList(AlbumListType.Frequent, limit = 6) }.getOrDefault(emptyList()),
             randomAlbums = randomPool.drop(8).ifEmpty { randomPool }.take(6),
-            artists = runCatching { artists(limit = artistLimit) }.getOrDefault(emptyList()),
+            artists = runCatching { artists(limit = artistLimit) }.getOrDefault(emptyList()).let { artists ->
+                // The artist response is saved without an expiry, so its favorite state can be old.
+                when (favoriteStatus) {
+                    FavoriteArtistsStatus.Ready, FavoriteArtistsStatus.Cached -> artists.withFavoritesFrom(favoriteArtists)
+                    FavoriteArtistsStatus.Unsupported, FavoriteArtistsStatus.Failed -> artists
+                }
+            },
             favoriteArtists = favoriteArtists,
             favoriteArtistsStatus = favoriteStatus,
             favoriteArtistLastPlayed = sourceId?.let { id ->
