@@ -204,6 +204,7 @@
     <string name="smart_playlist_duplicate_name">%1$s kopie</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s kopie %2$d</string>
     <string name="smart_playlist_duplicate_password">Voer je Navidrome-wachtwoord in om deze slimme afspeellijst te dupliceren.</string>
+    <string name="smart_playlist_edit_password">Voer je Navidrome-wachtwoord in om deze slimme afspeellijst te bewerken.</string>
     <string name="smart_playlist_inspection_read_only">Deze afspeellijst gebruikt regels of instellingen die deze editor niet veilig kan wijzigen. De oorspronkelijke definitie wordt alleen ter inzage getoond.</string>
     <string name="smart_playlist_inspection_missing">De server heeft de regels van deze afspeellijst niet verstrekt.</string>
     <string name="smart_playlist_inspection_permission">Je mag de regels van deze afspeellijst niet bekijken.</string>
@@ -862,6 +863,19 @@
     <string name="smart_playlist_section_json">Gegenereerde JSON</string>
     <string name="smart_playlist_section_sort_limit">Sortering en limiet</string>
     <string name="smart_playlist_section_templates">Sjablonen</string>
+    <string name="smart_playlist_new_name">Nieuwe slimme afspeellijst</string>
+    <string name="smart_playlist_template_recently_played">Onlangs afgespeeld</string>
+    <string name="smart_playlist_template_recently_played_description">Nummers die in de afgelopen 30 dagen zijn afgespeeld.</string>
+    <string name="smart_playlist_template_never_played">Nooit afgespeeld</string>
+    <string name="smart_playlist_template_never_played_description">Nooit afgespeelde nummers in willekeurige volgorde.</string>
+    <string name="smart_playlist_template_high_rated">Hoog gewaardeerd</string>
+    <string name="smart_playlist_template_high_rated_description">Nummers met vier of meer sterren.</string>
+    <string name="smart_playlist_template_favorite_albums">Favoriete albums</string>
+    <string name="smart_playlist_template_favorite_albums_description">Nummers van favoriete albums.</string>
+    <string name="smart_playlist_template_recently_added_unplayed">Onlangs toegevoegd, nog niet afgespeeld</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">Nieuwe aanwinsten in de bibliotheek die nog niet zijn afgespeeld.</string>
+    <string name="smart_playlist_template_long_unheard_favorites">Lang niet gehoorde favorieten</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">Favoriete nummers die de afgelopen zes maanden niet zijn afgespeeld.</string>
     <string name="smart_playlist_sort_numbered">Sortering %1$d</string>
     <string name="smart_playlist_template_use">Gebruiken</string>
     <string name="smart_playlist_track_limit">Nummerlimiet</string>
@@ -936,6 +950,11 @@
     <string name="misc2_add_album_to_queue">Album aan wachtrij toevoegen</string>
     <string name="misc2_add_album_to_playlist">Album aan afspeellijst toevoegen</string>
     <string name="misc2_total_duration">Totaal %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d u %2$d min</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="one">%1$d minuut</item>
+        <item quantity="other">%1$d minuten</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">Catalogus van artiest afspelen</string>
     <string name="misc2_start_artist_radio">Artiestenradio starten</string>
     <string name="misc2_hide_similar_artists">Vergelijkbare artiesten verbergen</string>

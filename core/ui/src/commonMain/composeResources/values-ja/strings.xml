@@ -204,6 +204,7 @@
     <string name="smart_playlist_duplicate_name">%1$s のコピー</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s のコピー %2$d</string>
     <string name="smart_playlist_duplicate_password">このスマートプレイリストを複製するには Navidrome のパスワードを入力してください。</string>
+    <string name="smart_playlist_edit_password">このスマートプレイリストを編集するには Navidrome のパスワードを入力してください。</string>
     <string name="smart_playlist_inspection_read_only">このプレイリストには、このエディターでは安全に変更できないルールや設定があります。元の定義は確認用に表示されます。</string>
     <string name="smart_playlist_inspection_missing">サーバーからこのプレイリストのルールが提供されませんでした。</string>
     <string name="smart_playlist_inspection_permission">このプレイリストのルールを表示する権限がありません。</string>
@@ -859,6 +860,19 @@
     <string name="smart_playlist_section_json">生成された JSON</string>
     <string name="smart_playlist_section_sort_limit">並べ替えと上限</string>
     <string name="smart_playlist_section_templates">テンプレート</string>
+    <string name="smart_playlist_new_name">新しいスマートプレイリスト</string>
+    <string name="smart_playlist_template_recently_played">最近再生した曲</string>
+    <string name="smart_playlist_template_recently_played_description">過去30日間に再生した曲。</string>
+    <string name="smart_playlist_template_never_played">未再生</string>
+    <string name="smart_playlist_template_never_played_description">一度も再生していない曲をランダムな順序で。</string>
+    <string name="smart_playlist_template_high_rated">高評価</string>
+    <string name="smart_playlist_template_high_rated_description">星4つ以上の曲。</string>
+    <string name="smart_playlist_template_favorite_albums">お気に入りのアルバム</string>
+    <string name="smart_playlist_template_favorite_albums_description">お気に入りのアルバムの曲。</string>
+    <string name="smart_playlist_template_recently_added_unplayed">最近追加した未再生の曲</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">ライブラリに新しく追加され、まだ再生していない曲。</string>
+    <string name="smart_playlist_template_long_unheard_favorites">しばらく聴いていないお気に入り</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">過去6か月間再生していないお気に入りの曲。</string>
     <string name="smart_playlist_sort_numbered">並べ替え %1$d</string>
     <string name="smart_playlist_template_use">使用</string>
     <string name="smart_playlist_track_limit">曲数の上限</string>
@@ -933,6 +947,10 @@
     <string name="misc2_add_album_to_queue">アルバムをキューに追加</string>
     <string name="misc2_add_album_to_playlist">アルバムをプレイリストに追加</string>
     <string name="misc2_total_duration">合計 %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d時間%2$d分</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="other">%1$d分</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">アーティストのカタログを再生</string>
     <string name="misc2_start_artist_radio">アーティストラジオを開始</string>
     <string name="misc2_hide_similar_artists">似ているアーティストを隠す</string>

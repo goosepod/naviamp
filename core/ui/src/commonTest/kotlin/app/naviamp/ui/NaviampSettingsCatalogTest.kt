@@ -622,6 +622,8 @@ class NaviampSettingsCatalogTest {
                 "library.album_sort_order",
                 "appearance.square_album_artwork",
                 "library.separate_release_types",
+                "library.artist_page_style",
+                "library.artist_logos",
                 "now_playing.waveform_detail",
                 "now_playing.show_album_year",
                 "now_playing.show_audio_info",

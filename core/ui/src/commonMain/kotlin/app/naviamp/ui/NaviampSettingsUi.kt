@@ -1205,18 +1205,50 @@ private val DefaultNaviampLibraries = listOf(
 // Release notes stay in English and out of localized string resources.
 private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
+        title = "Features",
+        entries = listOf(
+            "An optional Immersive artist page shows a large artist image across the top of the page, with the artist's logo in place of their name. Choose it with Artist page style under Settings → Experience → Artist details, or under Settings → Display on Android TV. Logos and backgrounds come from your server when it has them and otherwise from fanart.tv.",
+            "On Android, playback pauses when Bluetooth headphones, a speaker or a car stereo disconnects, instead of carrying on through the phone speaker. Turn on Resume when audio output reconnects under Settings → Experience → Player to resume when any supported external audio device connects within 30 minutes.",
+            "Ask Google Assistant or Siri to play an artist, album, playlist, song, saved station or genre in Naviamp by name.",
+        ),
+    ),
+    NaviampChangelogSectionUi(
+        title = "Improvements",
+        entries = listOf(
+            "Add to playlists opens at once from a saved copy of your playlists and refreshes only the ones that changed, so it works on a slow or mobile connection. The Playlists page opens from its saved list too.",
+            "When possible, Naviamp reuses the playback stream to cache the track and draw its waveform, reducing repeat downloads. Prefetch on mobile data now defaults to 1 track; Wi-Fi stays at 2, and a value you chose is kept.",
+            "The update notice appears at most 3 times for each release, at growing intervals of up to 3 days, and sends you to the store or package manager you installed Naviamp from. About shows where Naviamp was installed from.",
+            "Screen readers, keyboards and TV remotes can use the Library letter rail, ratings, swipe actions, equalizer bands and lyrics source order, and Reduce motion stops scrolling text and lyric animation.",
+            "Settings descriptions that only repeated the setting's name were removed.",
+            "The German translation is updated throughout, with consistent terms for tracks (Titel) and songs (Song).",
+        ),
+    ),
+    NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Opening a very large playlist, such as one with several thousand songs, no longer closes Naviamp on Android. Naviamp now prepares only the songs near the screen, so large playlists also open faster.",
-            "On Linux with KDE Plasma on Wayland, clicking Naviamp in the taskbar brings it to the front again when another window is covering it.",
+            "Add to playlists no longer keeps checking or fails to load on a mobile connection.",
+            "Playlist track counts, album lengths and smart playlist templates appear in your language, and a playlist's card shows the right count after you open it.",
+            "The Shuffle button in Now Playing is dimmed while shuffle is off, like Repeat, and playlist rows offer Shuffle only when the playlist has more than one track.",
+            "On Windows, macOS, iPhone and iPad, the waveform no longer stays at the top of the window when Now Playing with full cover art scrolls down to the queue.",
+            "Covers that could not load while Naviamp was offline, such as the mini player's, appear once you are back online, and connecting to a server yourself turns Offline Mode off.",
+            "The pull-to-refresh arrow no longer stays on screen after scrolling back to the top with a mouse wheel or keyboard.",
+            "On macOS, the window title bar follows Dark mode.",
+            "In German and other long translations, the playlist editor's Undo and Save changes buttons no longer squeeze into a narrow column.",
+        ),
+    ),
+    NaviampChangelogSectionUi(
+        title = "Upgrade notes",
+        entries = listOf(
+            "No special upgrade steps are required.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Known issues",
         entries = listOf(
+            "Gemini does not pass music requests to other apps. On Android, use Google Assistant to ask Naviamp for music by name.",
             "Naviamp Connect is beta and is not included on iPhone, iPad, or Apple TV. In-app QR scanning is Android only.",
             "When the network is up but the server cannot be reached, startup still waits for the server timeout before going offline.",
-            "Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release.",
+            "Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release. Siri requests were not verified on a physical iPhone.",
             "On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report so the cause can be fixed.",
             "On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.",
             "Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.",

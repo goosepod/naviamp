@@ -75,6 +75,7 @@ import androidx.compose.ui.window.PopupProperties
 import app.naviamp.domain.playback.ReplayGainMode
 import app.naviamp.domain.settings.AppBackgroundStyle
 import app.naviamp.domain.settings.AlbumSortOrder
+import app.naviamp.domain.settings.ArtistPageStyle
 import app.naviamp.domain.settings.AuroraTone
 import app.naviamp.domain.settings.DefaultWaveformBucketCount
 import app.naviamp.domain.settings.LyricsDisplayPreference
@@ -1235,6 +1236,43 @@ internal fun TelevisionDisplaySettings(
                 },
                 modifier = modifier,
             )
+        }
+        row(NaviampSettingIds.LibraryArtistPageStyle) { modifier ->
+            val immersive = settings.artistPage.style == ArtistPageStyle.Immersive
+            TelevisionSettingsRow(
+                stringResource(Res.string.settings_artist_page_style),
+                subtitle = stringResource(Res.string.settings_artist_page_style_subtitle),
+                value = stringResource(
+                    if (immersive) Res.string.settings_artist_page_style_immersive
+                    else Res.string.settings_artist_page_style_standard,
+                ),
+                icon = NaviampIcons.Artist,
+                colors = colors,
+                onClick = {
+                    val style = if (immersive) ArtistPageStyle.Standard else ArtistPageStyle.Immersive
+                    actions.onInterfaceSettingsChanged(
+                        settings.copy(artistPage = settings.artistPage.copy(style = style)).normalized(),
+                    )
+                },
+                modifier = modifier,
+            )
+        }
+        if (settings.artistPage.style == ArtistPageStyle.Immersive) {
+            row(NaviampSettingIds.LibraryArtistLogos) { modifier ->
+                TelevisionSettingsToggleRow(
+                    stringResource(Res.string.settings_show_artist_logos),
+                    checked = settings.artistPage.showArtistLogos,
+                    colors = colors,
+                    onClick = {
+                        actions.onInterfaceSettingsChanged(
+                            settings.copy(
+                                artistPage = settings.artistPage.copy(showArtistLogos = !settings.artistPage.showArtistLogos),
+                            ).normalized(),
+                        )
+                    },
+                    modifier = modifier,
+                )
+            }
         }
         row(NaviampSettingIds.NowPlayingWaveformDetail) { modifier ->
             TelevisionSettingsRow(

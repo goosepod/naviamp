@@ -891,6 +891,10 @@ class NaviampCore private constructor(
                 },
                 networkMetering = services.playback.networkMetering,
                 offlineModeEnabled = { stateStore.state.value.shell.cache.settings.offlineModeEnabled },
+                turnOffOfflineMode = {
+                    settings.dispatch(NaviampCoreCommand.Settings.ChangeCache(
+                        stateStore.state.value.shell.cache.settings.copy(offlineModeEnabled = false)))
+                },
                 // Refresh what offline hid (library, playlists, Home, Keep downloaded) and keep playing.
                 onReconnected = { sourceId -> refreshConnectedSource(sourceId, false, false) },
                 onOfflineModeEntered = {

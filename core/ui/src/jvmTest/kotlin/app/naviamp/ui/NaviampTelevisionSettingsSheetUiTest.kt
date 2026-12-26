@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import app.naviamp.domain.settings.AppBackgroundStyle
+import app.naviamp.domain.settings.ArtistPageDisplaySettings
+import app.naviamp.domain.settings.ArtistPageStyle
 import app.naviamp.domain.settings.CacheSettings
 import app.naviamp.domain.settings.InterfaceFontFamily
 import app.naviamp.domain.settings.InterfaceSettings
@@ -362,7 +364,7 @@ class NaviampTelevisionSettingsSheetUiTest {
             NaviampSettingIds.PlaybackLoudnessLeveling, NaviampSettingIds.AudioQualityStereoDownmix,
             NaviampSettingIds.ServersStatus,
             NaviampSettingIds.DiagnosticsServerVersion, NaviampSettingIds.DevicesDeviceName,
-            NaviampSettingIds.AboutUpdateOffer,
+            NaviampSettingIds.AboutUpdateOffer, NaviampSettingIds.LibraryArtistLogos,
         ).forEach { assertTrue(it.value !in seen, it.value) }
     }
 
@@ -487,6 +489,8 @@ class NaviampTelevisionSettingsSheetUiTest {
         general = NaviampGeneralSettingsUi(about = NaviampAboutUi(
             version = "v2.13.0", buildNumber = "7",
             changelog = listOf(NaviampChangelogSectionUi("Changes", listOf("One", "Two"))),
+        ), interfaceSettings = InterfaceSettings(
+            artistPage = ArtistPageDisplaySettings(style = ArtistPageStyle.Immersive),
         )),
         playback = NaviampPlaybackSettingsUi(
             replayGainAvailable = true, crossfadeAvailable = true, similarityDiagnosticsAvailable = true,
@@ -647,7 +651,8 @@ class NaviampTelevisionSettingsSheetUiTest {
                 TelevisionSettingsCategory.Home to listOf(LibraryHomeSections),
                 TelevisionSettingsCategory.Display to listOf(
                     AppLanguage, AppearanceFont, AppKeepScreenAwake, AppearanceBackground, LibraryAlbumSortOrder,
-                    AppearanceSquareAlbumArtwork, LibrarySeparateReleaseTypes, NowPlayingWaveformDetail,
+                    AppearanceSquareAlbumArtwork, LibrarySeparateReleaseTypes, LibraryArtistPageStyle, LibraryArtistLogos,
+                    NowPlayingWaveformDetail,
                     NowPlayingShowAlbumYear, NowPlayingShowAudioInfo, NowPlayingShowPlaybackSource,
                     NowPlayingShowTrackCover, NowPlayingKeepTvControlsVisible,
                 ),

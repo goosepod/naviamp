@@ -138,4 +138,33 @@ class NaviampDesktopFeedbackUiTest {
         onNodeWithText("New playlist").performClick()
         onNodeWithText("Create playlist and add song").assertIsDisplayed()
     }
+
+    @Test
+    fun membershipFoundWhileRefreshingIsVisibleWithoutScrolling() = checkMembershipFoundWhileRefreshing(scrollToRow = 0) {
+        onNodeWithText("Contains song").assertIsDisplayed().assertIsOn()
+    }
+
+    @Test
+    fun membershipFoundWhileRefreshingKeepsThePlaceTheUserScrolledTo() =
+        checkMembershipFoundWhileRefreshing(scrollToRow = 15) {
+            onNodeWithText("Playlist 15").assertIsDisplayed()
+        }
+
+    /** A playlist holding the song is read after the rows that do not hold it, then sorts above them. */
+    private fun checkMembershipFoundWhileRefreshing(scrollToRow: Int, check: ComposeUiTest.() -> Unit) = runComposeUiTest {
+        val unchecked = (0 until 30).map {
+            NaviampPlaylistMembershipRowUi(NaviampPlaylistChoiceUi("$it", "Playlist $it"), false, false)
+        }
+        val editor = mutableStateOf(NaviampTrackPlaylistMembershipUi("song", "A song", rows = unchecked, loading = true))
+        setContent {
+            TrackPlaylistMembershipDialog(editor.value, NaviampColors(), onToggle = {}, onApply = {}, onDismissRequest = {})
+        }
+        if (scrollToRow > 0) onNode(hasScrollToIndexAction()).performScrollToIndex(scrollToRow)
+        runOnIdle {
+            editor.value = editor.value.copy(loading = false, rows = unchecked +
+                NaviampPlaylistMembershipRowUi(NaviampPlaylistChoiceUi("member", "Contains song"), true, true))
+        }
+        waitForIdle()
+        check()
+    }
 }

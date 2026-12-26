@@ -142,6 +142,73 @@ class PlaybackFocusControllerTest {
         assertEquals(0, interrupted.resumes)
     }
 
+    // Many Bluetooth speakers and cars send their own Pause just before they power off; Android
+    // reports the lost output about half a second later (#855).
+    @Test fun aPauseMomentsBeforeOutputLossCountsAsTheDisconnect() {
+        val f = Fixture(resumeOnReconnect = true)
+        f.start()
+        f.controller.userPaused()
+        assertEquals(true, f.focus.lossObserving.last(), "output loss must still be reported after the pause")
+        f.wake.now += OutputLossAfterPauseGraceMillis
+        f.change(PlaybackFocusChange.OutputLost)
+        assertEquals(false, f.focus.lossObserving.last())
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(1, f.resumes)
+    }
+
+    @Test fun anOrdinaryPauseNeverResumesOnReconnect() {
+        val late = Fixture(resumeOnReconnect = true)
+        late.start()
+        late.controller.userPaused()
+        late.wake.now += OutputLossAfterPauseGraceMillis + 1
+        late.change(PlaybackFocusChange.OutputLost)
+        late.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, late.resumes)
+
+        val alreadyPaused = Fixture(resumeOnReconnect = true)
+        alreadyPaused.start()
+        alreadyPaused.controller.onPlaybackState(PlaybackState.Paused)
+        alreadyPaused.controller.userPaused()
+        assertEquals(false, alreadyPaused.focus.lossObserving.last())
+        alreadyPaused.change(PlaybackFocusChange.OutputLost)
+        alreadyPaused.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, alreadyPaused.resumes)
+
+        val stopped = Fixture(resumeOnReconnect = true)
+        stopped.start()
+        stopped.controller.userPausedOrStopped()
+        assertEquals(false, stopped.focus.lossObserving.last())
+        stopped.change(PlaybackFocusChange.OutputLost)
+        stopped.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, stopped.resumes)
+
+        val settingOff = Fixture()
+        settingOff.start()
+        settingOff.controller.userPaused()
+        settingOff.change(PlaybackFocusChange.OutputLost)
+        settingOff.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, settingOff.resumes)
+    }
+
+    @Test fun playingAgainAfterAPauseForgetsIt() {
+        val f = Fixture(resumeOnReconnect = true)
+        f.start()
+        f.controller.userPaused()
+        f.start()
+        f.controller.onPlaybackState(PlaybackState.Paused)
+        f.change(PlaybackFocusChange.OutputLost)
+        f.change(PlaybackFocusChange.OutputConnected)
+        assertEquals(0, f.resumes)
+    }
+
+    @Test fun outputLossIsObservedOnlyWhilePlaybackHoldsFocus() {
+        val f = Fixture()
+        f.start()
+        assertEquals(listOf(true), f.focus.lossObserving)
+        f.change(PlaybackFocusChange.Loss)
+        assertEquals(listOf(true, false), f.focus.lossObserving)
+    }
+
     @Test fun reconnectDoesNotResumeWhenFocusIsDenied() {
         val f = Fixture(resumeOnReconnect = true)
         f.start()
@@ -265,10 +332,14 @@ class PlaybackFocusControllerTest {
         var abandoned = 0
         var requests = 0
         val observing = mutableListOf<Boolean>()
+        val lossObserving = mutableListOf<Boolean>()
         lateinit var listener: (PlaybackFocusChange) -> Unit
         override fun request(onChange: (PlaybackFocusChange) -> Unit): Boolean { requests++; listener = onChange; return granted }
         override fun abandon() { abandoned++ }
         override fun observeOutputConnections(active: Boolean) { observing += active }
+        override fun observeOutputLoss(active: Boolean) {
+            if (lossObserving.lastOrNull() != active) lossObserving += active
+        }
     }
     private class Wake : PlaybackWakeLockEffect {
         override var isHeld = false

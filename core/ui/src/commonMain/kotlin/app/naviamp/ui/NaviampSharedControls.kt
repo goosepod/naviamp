@@ -282,6 +282,7 @@ fun SharedTransportControls(
             onClick = onShuffle ?: {},
             enabled = onShuffle != null,
             toggled = shuffleEnabled,
+            inactive = !shuffleEnabled,
             size = sideSize,
         )
         TransportIconButton(

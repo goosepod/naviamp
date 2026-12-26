@@ -14,6 +14,7 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.connect.NaviampConnectQueuePlacement
+import app.naviamp.domain.media.ArtistDiscography
 import app.naviamp.domain.playback.NamedMediaHints
 import app.naviamp.domain.playback.NamedMediaKind
 import app.naviamp.domain.playback.NamedMediaRequest
@@ -221,6 +222,14 @@ class NaviampCoreNamedMediaControllerTest {
         assertTrue(harness.played.isEmpty())
         harness.say("play the song Halo by Queens of the Stone Age")
         assertEquals("Halo", (harness.played.last() as NaviampNamedMediaSelection.SingleTrack).track.title)
+    }
+
+    @Test fun anArtistWhoOnlyAppearsOnOtherReleasesPlaysTheSongsTheyAreCreditedOn() = runTest {
+        val harness = Harness(VoiceCatalog())
+        assertEquals(NaviampNamedMediaStatus.Started, harness.say("play Michael Buffer").status)
+        val played = assertIs<NaviampNamedMediaSelection.ArtistCatalog>(harness.played.single())
+        assertEquals(listOf(TrackId("rumble")), played.tracks.map { it.id })
+        assertTrue(harness.failures.isEmpty())
     }
 
     @Test fun unresolvedRequestsReportWithoutStartingAnything() = runTest {
@@ -697,8 +706,16 @@ private class VoiceCatalog(
     private val stoneAge = artist("qotsa", "Queens of the Stone Age")
     private val eraVulgaris = album("era-vulgaris", "Era Vulgaris", stoneAge)
     private val eraExtraordinary = album("era-extraordinary", "Era Extraordinary", stoneAge)
-    val artists = listOf(camelPhat, darkMatterBand, albumLeaf, justice, stoneAge)
-    val albums = listOf(cola, darkMatter, silence, woven, leafAlbum, eraVulgaris, eraExtraordinary)
+    // Credited only on a compilation: the artist has no release of their own.
+    private val michaelBuffer = artist("michael-buffer", "Michael Buffer")
+    private val jockJams = album("jock-jams", "Jock Jams", artist("various", "Various Artists"))
+    private val rumble = Track(
+        id = TrackId("rumble"), title = "Let's Get Ready to Rumble", artistId = michaelBuffer.id,
+        artistName = michaelBuffer.name, albumId = jockJams.id, albumTitle = jockJams.title, durationSeconds = 26,
+        coverArtId = null, audioInfo = null, replayGain = null,
+    )
+    val artists = listOf(camelPhat, darkMatterBand, albumLeaf, justice, stoneAge, michaelBuffer)
+    val albums = listOf(cola, darkMatter, silence, woven, leafAlbum, eraVulgaris, eraExtraordinary, jockJams)
     private val albumTracks = mapOf(
         cola.id to listOf(track("cola-track", "Cola", cola)),
         darkMatter.id to listOf(track("dark-matter-1", "Hypnotized", darkMatter), track("home-camelphat", "Home", darkMatter)),
@@ -707,6 +724,7 @@ private class VoiceCatalog(
         leafAlbum.id to listOf(track("twentytwofourteen", "Twentytwofourteen", leafAlbum)),
         eraVulgaris.id to listOf(track("halo", "Halo", eraVulgaris), track("blue-sky", "Blue Sky", eraVulgaris)),
         eraExtraordinary.id to listOf(track("blue-moon", "Blue Moon", eraExtraordinary)),
+        jockJams.id to listOf(rumble),
     )
     val tracks = albumTracks.values.flatten()
     val playlists = listOf(
@@ -742,6 +760,11 @@ private class VoiceCatalog(
         checkOnline()
         val artist = artists.first { it.id == artistId }
         return ArtistDetails(artist, albums.filter { it.artistName == artist.name })
+    }
+    override suspend fun artistDiscography(artistId: ArtistId): ArtistDiscography {
+        val primary = artist(artistId)
+        val primaryAlbums = primary.albums.map { it.id }.toSet()
+        return ArtistDiscography(primary, appearanceTracks = tracks.filter { it.artistId == artistId && it.albumId !in primaryAlbums })
     }
     override suspend fun artists(limit: Int) = artists
     override suspend fun tracks(limit: Int) = tracks

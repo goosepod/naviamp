@@ -6,6 +6,7 @@ import app.naviamp.domain.Genre
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
+import app.naviamp.domain.media.reconciledAppearances
 import app.naviamp.domain.playback.NamedMediaKind
 import app.naviamp.domain.playback.NamedMediaMatch
 import app.naviamp.domain.playback.NamedMediaMatchStatus
@@ -541,11 +542,18 @@ class NaviampCoreNamedMediaController(
             is Pick.GenreRadio -> NaviampNamedMediaSelection.GenreRadio(pick.value)
         }
 
-        /** The artist's normal Play: every album in the provider's order. */
-        suspend fun artistCatalog(artist: Artist) = NaviampNamedMediaSelection.ArtistCatalog(
-            artist,
-            provider.artist(artist.id).albums.flatMap { provider.album(it.id).tracks },
-        )
+        /**
+         * The artist's normal Play: every album in the provider's order. An artist credited only on
+         * other releases, such as a compilation, has no album of their own and plays the songs they
+         * appear on instead, as their page lists them.
+         */
+        suspend fun artistCatalog(artist: Artist): NaviampNamedMediaSelection.ArtistCatalog {
+            val primary = provider.artist(artist.id).albums.flatMap { provider.album(it.id).tracks }
+            val tracks = primary.ifEmpty {
+                provider.artistDiscography(artist.id).reconciledAppearances().appearanceTracks
+            }
+            return NaviampNamedMediaSelection.ArtistCatalog(artist, tracks)
+        }
 
         private suspend fun <T> load(lenient: Boolean, fetch: suspend () -> List<T>): List<T> =
             if (!lenient) fetch() else try {

@@ -597,7 +597,11 @@ class NaviampCorePlaylistBrowseController(
                     shell.copy(
                         playlists = shell.playlists.copy(playlists = shell.playlists.playlists.map { card ->
                             if (card.id == playlist.id) {
-                                card.copy(trackCount = mappedPlaylist.trackCount, subtitle = mappedPlaylist.subtitle)
+                                card.copy(
+                                    trackCount = mappedPlaylist.trackCount,
+                                    subtitle = mappedPlaylist.subtitle,
+                                    subtitleLabel = mappedPlaylist.subtitleLabel,
+                                )
                             } else card
                         }),
                         playlistChoices = shell.playlistChoices.map { choice ->

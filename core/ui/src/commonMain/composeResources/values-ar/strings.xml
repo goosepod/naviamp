@@ -202,6 +202,7 @@
     <string name="smart_playlist_duplicate_name">%1$s (نسخة)</string>
     <string name="smart_playlist_duplicate_name_numbered">%1$s (نسخة %2$d)</string>
     <string name="smart_playlist_duplicate_password">أدخل كلمة مرور Navidrome لتكرار قائمة التشغيل الذكية هذه.</string>
+    <string name="smart_playlist_edit_password">أدخل كلمة مرور Navidrome لتعديل قائمة التشغيل الذكية هذه.</string>
     <string name="smart_playlist_inspection_read_only">تستخدم هذه القائمة قواعد أو إعدادات لا يمكن لهذا المحرر تغييرها بأمان. يُعرض تعريفها الأصلي للفحص فقط.</string>
     <string name="smart_playlist_inspection_missing">لم يقدّم الخادم قواعد قائمة التشغيل هذه.</string>
     <string name="smart_playlist_inspection_permission">ليس لديك إذن لعرض قواعد قائمة التشغيل هذه.</string>
@@ -874,6 +875,19 @@
     <string name="smart_playlist_section_json">JSON المُنشأ</string>
     <string name="smart_playlist_section_sort_limit">الفرز والحد</string>
     <string name="smart_playlist_section_templates">القوالب</string>
+    <string name="smart_playlist_new_name">قائمة تشغيل ذكية جديدة</string>
+    <string name="smart_playlist_template_recently_played">شُغِّلت مؤخرًا</string>
+    <string name="smart_playlist_template_recently_played_description">المقاطع التي شُغِّلت خلال آخر 30 يومًا.</string>
+    <string name="smart_playlist_template_never_played">لم تُشغَّل قط</string>
+    <string name="smart_playlist_template_never_played_description">مقاطع لم تُشغَّل من قبل بترتيب عشوائي.</string>
+    <string name="smart_playlist_template_high_rated">ذات تقييم مرتفع</string>
+    <string name="smart_playlist_template_high_rated_description">مقاطع بتقييم أربع نجوم أو أكثر.</string>
+    <string name="smart_playlist_template_favorite_albums">الألبومات المفضلة</string>
+    <string name="smart_playlist_template_favorite_albums_description">مقاطع من الألبومات المفضلة.</string>
+    <string name="smart_playlist_template_recently_added_unplayed">أُضيفت مؤخرًا ولم تُشغَّل</string>
+    <string name="smart_playlist_template_recently_added_unplayed_description">إضافات جديدة إلى المكتبة لم تُشغَّل بعد.</string>
+    <string name="smart_playlist_template_long_unheard_favorites">مفضلات لم تُسمَع منذ مدة</string>
+    <string name="smart_playlist_template_long_unheard_favorites_description">مقاطع مفضلة لم تُشغَّل خلال آخر ستة أشهر.</string>
     <string name="smart_playlist_sort_numbered">الفرز %1$d</string>
     <string name="smart_playlist_template_use">استخدام</string>
     <string name="smart_playlist_track_limit">حد المقاطع</string>
@@ -948,6 +962,15 @@
     <string name="misc2_add_album_to_queue">إضافة الألبوم إلى قائمة الانتظار</string>
     <string name="misc2_add_album_to_playlist">إضافة الألبوم إلى قائمة تشغيل</string>
     <string name="misc2_total_duration">الإجمالي %1$s</string>
+    <string name="album_duration_hours_minutes">%1$d س %2$d د</string>
+    <plurals name="album_duration_minutes">
+        <item quantity="zero">%1$d دقيقة</item>
+        <item quantity="one">%1$d دقيقة</item>
+        <item quantity="two">%1$d دقيقة</item>
+        <item quantity="few">%1$d دقائق</item>
+        <item quantity="many">%1$d دقيقة</item>
+        <item quantity="other">%1$d دقيقة</item>
+    </plurals>
     <string name="misc2_play_artist_catalog">تشغيل أعمال الفنان</string>
     <string name="misc2_start_artist_radio">بدء راديو الفنان</string>
     <string name="misc2_hide_similar_artists">إخفاء الفنانين المشابهين</string>

@@ -318,44 +318,29 @@ object SmartPlaylistRefreshDelay {
     }
 }
 
+/** The templates the editor offers; the UI words each one in the selected language. */
+enum class SmartPlaylistTemplateId {
+    RecentlyPlayed,
+    NeverPlayed,
+    HighRated,
+    FavoriteAlbums,
+    RecentlyAddedButUnplayed,
+    LongUnheardFavorites,
+}
+
 data class SmartPlaylistTemplate(
-    val title: String,
-    val description: String,
+    val id: SmartPlaylistTemplateId,
     val definition: SmartPlaylistDefinition,
 )
 
 object SmartPlaylistTemplates {
     val recommended: List<SmartPlaylistTemplate> = listOf(
-        SmartPlaylistTemplate(
-            title = "Recently Played",
-            description = "Tracks played in the last 30 days.",
-            definition = recentlyPlayed(),
-        ),
-        SmartPlaylistTemplate(
-            title = "Never Played",
-            description = "Tracks with zero plays in random order.",
-            definition = neverPlayed(),
-        ),
-        SmartPlaylistTemplate(
-            title = "High Rated",
-            description = "Four-star-or-better tracks.",
-            definition = highRated(),
-        ),
-        SmartPlaylistTemplate(
-            title = "Favorite Albums",
-            description = "Tracks from favorited albums.",
-            definition = favoriteAlbums(),
-        ),
-        SmartPlaylistTemplate(
-            title = "Recently Added but Unplayed",
-            description = "New library additions that have not been played yet.",
-            definition = recentlyAddedButUnplayed(),
-        ),
-        SmartPlaylistTemplate(
-            title = "Long-Unheard Favorites",
-            description = "Loved tracks not played in the last six months.",
-            definition = longUnheardFavorites(),
-        ),
+        SmartPlaylistTemplate(SmartPlaylistTemplateId.RecentlyPlayed, recentlyPlayed()),
+        SmartPlaylistTemplate(SmartPlaylistTemplateId.NeverPlayed, neverPlayed()),
+        SmartPlaylistTemplate(SmartPlaylistTemplateId.HighRated, highRated()),
+        SmartPlaylistTemplate(SmartPlaylistTemplateId.FavoriteAlbums, favoriteAlbums()),
+        SmartPlaylistTemplate(SmartPlaylistTemplateId.RecentlyAddedButUnplayed, recentlyAddedButUnplayed()),
+        SmartPlaylistTemplate(SmartPlaylistTemplateId.LongUnheardFavorites, longUnheardFavorites()),
     )
 
     fun recentlyPlayed(days: Int = 30, limit: Int = 100): SmartPlaylistDefinition =
