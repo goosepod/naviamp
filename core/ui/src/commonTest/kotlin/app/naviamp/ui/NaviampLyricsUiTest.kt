@@ -12,6 +12,27 @@ import kotlin.test.assertTrue
 
 class NaviampLyricsUiTest {
     @Test
+    fun fullWidthApostropheInLatinWordsIsShownPlainAndWordsStillResolve() {
+        val lyrics = Lyrics(
+            source = LyricsSource.Provider,
+            synced = true,
+            lines = listOf(LyricLine(0, "I\uFF07m livin\uFF07 here"), LyricLine(5_000, "\u65E5\uFF07\u672C")),
+            cueLines = listOf(LyricCueLine(0, 0, 3_000, "I\uFF07m livin\uFF07 here", cues = listOf(
+                LyricCue(0, 1_000, "I\uFF07m", 0, 4),
+                LyricCue(1_000, 2_000, "livin\uFF07", 6, 13),
+                LyricCue(2_000, 3_000, "here", 15, 18),
+            ))),
+        )
+        val lines = lyrics.toNaviampLyricLinesUi()
+        assertEquals("I'm livin' here", lines[0].text)
+        assertEquals("\u65E5\uFF07\u672C", lines[1].text)
+        assertEquals(
+            listOf("I'm", "livin'", "here"),
+            lines[0].karaokeWords().map { lines[0].text.substring(it.start, it.endExclusive) },
+        )
+    }
+
+    @Test
     fun activeLyricsCenterUsingRenderedBounds() {
         assertEquals(0f, centeredLyricScrollDelta(0, 400, 170, 60))
         assertEquals(-130f, centeredLyricScrollDelta(0, 400, 40, 60))
@@ -117,36 +138,71 @@ class NaviampLyricsUiTest {
     }
 
     @Test
-    fun textLayoutRevisionOnlyChangesAtWordBoundaries() {
-        val line = NaviampLyricLineUi(
-            startMillis = 1_000,
-            endMillis = 3_000,
-            text = "one two",
-            cues = listOf(
-                NaviampLyricCueUi(1_000, 1_800, "one"),
-                NaviampLyricCueUi(2_000, 3_000, "two"),
-            ),
+    fun activeLineAndNextWakeFollowLineStartsAndOffset() {
+        val lines = listOf(
+            NaviampLyricLineUi(1_000, text = "one"),
+            NaviampLyricLineUi(null, text = "untimed"),
+            NaviampLyricLineUi(5_000, text = "two"),
         )
 
-        assertEquals(0, line.karaokeHighlightRevision(1_000, offsetMillis = 0))
-        assertEquals(1, line.karaokeHighlightRevision(1_100, offsetMillis = 0))
-        assertEquals(1, line.karaokeHighlightRevision(1_900, offsetMillis = 0))
-        assertEquals(2, line.karaokeHighlightRevision(2_100, offsetMillis = 0))
-    }
+        assertEquals(-1, lines.activeLyricLineIndex(null, offsetMillis = 0))
+        assertEquals(-1, lines.activeLyricLineIndex(800, offsetMillis = 0))
+        assertEquals(0, lines.activeLyricLineIndex(900, offsetMillis = 0))
+        assertEquals(2, lines.activeLyricLineIndex(4_900, offsetMillis = 0))
+        assertEquals(0, lines.activeLyricLineIndex(4_900, offsetMillis = 500))
 
-    @Test
-    fun textLayoutRevisionAppliesTheLyricsOffset() {
-        val line = NaviampLyricLineUi(
-            startMillis = 1_000,
-            text = "one",
-            cues = listOf(NaviampLyricCueUi(1_000, 1_800, "one")),
-        )
-
-        assertEquals(0, line.karaokeHighlightRevision(1_400, offsetMillis = 500))
-        assertEquals(1, line.karaokeHighlightRevision(1_600, offsetMillis = 500))
+        assertEquals(null, lines.millisUntilNextLyricLine(null, offsetMillis = 0))
+        assertEquals(100L, lines.millisUntilNextLyricLine(800, offsetMillis = 0))
+        assertEquals(4_000L, lines.millisUntilNextLyricLine(900, offsetMillis = 0))
+        assertEquals(500L, lines.millisUntilNextLyricLine(900, offsetMillis = 500))
+        assertEquals(4_000L, lines.millisUntilNextLyricLine(1_400, offsetMillis = 500))
+        assertEquals(null, lines.millisUntilNextLyricLine(4_900, offsetMillis = 0))
     }
 
     private fun assertProgress(expected: Float, actual: Float) {
         assertTrue(abs(expected - actual) < 0.0001f, "expected=$expected actual=$actual")
+    }
+
+    @Test
+    fun breaksAreTheIntroductionAndLongSilencesAfterLinesThatSayWhenTheyEnd() {
+        val lines = listOf(
+            NaviampLyricLineUi(null, text = "untimed heading"),
+            NaviampLyricLineUi(12_000, text = "one", endMillis = 15_000, cues = listOf(NaviampLyricCueUi(12_000, 15_000, "one"))),
+            // A breath, not a break.
+            NaviampLyricLineUi(17_000, text = "two", endMillis = 20_000),
+            NaviampLyricLineUi(40_000, text = "three"),
+            // Nothing says when "three" stopped, so no break is assumed after it.
+            NaviampLyricLineUi(90_000, text = "four", endMillis = 95_000),
+        )
+
+        assertEquals(
+            listOf(NaviampLyricBreak(1, 0, 12_000), NaviampLyricBreak(3, 20_000, 40_000)),
+            lines.lyricBreaks(),
+        )
+        assertEquals(emptyList(), listOf(NaviampLyricLineUi(2_000, text = "early", endMillis = 3_000)).lyricBreaks())
+        assertEquals(emptyList(), listOf(NaviampLyricLineUi(null, text = "untimed")).lyricBreaks())
+        // Lines shown line by line carry no word timing: their introduction shows no dots.
+        assertEquals(emptyList(), lines.map { it.copy(cues = emptyList()) }.lyricBreaks())
+        assertEquals(emptyList(), listOf(NaviampLyricLineUi(8_000, text = "line-synced")).lyricBreaks())
+    }
+
+    @Test
+    fun activeBreakAndItsNextChangeFollowThePositionAndOffset() {
+        val breaks = listOf(NaviampLyricBreak(1, 0, 12_000), NaviampLyricBreak(3, 20_000, 40_000))
+
+        assertEquals(breaks[0], breaks.activeLyricBreak(5_000, 0))
+        // The break gives way when its line becomes active, a moment before the line's start.
+        assertEquals(null, breaks.activeLyricBreak(12_000 - LyricsAutoScrollLeadMillis, 0))
+        assertEquals(null, breaks.activeLyricBreak(15_000, 0))
+        assertEquals(breaks[1], breaks.activeLyricBreak(20_000, 0))
+        assertEquals(breaks[1], breaks.activeLyricBreak(20_500, 500))
+        assertEquals(null, breaks.activeLyricBreak(20_000, 500))
+        assertEquals(null, breaks.activeLyricBreak(null, 0))
+
+        assertEquals(12_000 - LyricsAutoScrollLeadMillis - 5_000, breaks.millisUntilLyricBreakChange(5_000, 0))
+        assertEquals(5_000, breaks.millisUntilLyricBreakChange(15_000, 0))
+        assertEquals(5_500, breaks.millisUntilLyricBreakChange(15_000, 500))
+        assertEquals(null, breaks.millisUntilLyricBreakChange(40_000, 0))
+        assertEquals(null, breaks.millisUntilLyricBreakChange(null, 0))
     }
 }

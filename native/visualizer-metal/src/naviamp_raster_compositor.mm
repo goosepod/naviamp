@@ -22,6 +22,8 @@ struct RasterImage {
     double duration;
     bool repeat;
     int kind;
+    // Vertical offset, opacity, then each one's timeline: duration, point count, values, times.
+    std::vector<double> emphasis;
 };
 
 // AWT and AppKit synchronously call into one another for accessibility and input. Waiting in either
@@ -83,10 +85,27 @@ static void animate(CALayer* layer, NSString* key, const RasterImage& image, dou
     motion.removedOnCompletion = NO; motion.fillMode = kCAFillModeForwards;
     [layer addAnimation:motion forKey:key];
 }
+// Reads one timeline of RasterImage::emphasis at `offset` and animates `key` with it; returns the
+// offset of whatever follows. Values are multiplied to convert shared pixels to layer points and
+// added to the layer's resting value.
+static size_t animateEmphasis(CALayer* layer, NSString* key, const std::vector<double>& data, size_t offset,
+                              double multiplier, double add, double begin) {
+    if (offset + 2 > data.size()) return data.size();
+    const double duration = data[offset];
+    const size_t count = (size_t) data[offset + 1];
+    const size_t next = offset + 2 + count * 2;
+    if (count < 2 || next > data.size()) return count < 2 ? offset + 2 : data.size();
+    RasterImage timeline;
+    timeline.values.assign(data.begin() + offset + 2, data.begin() + offset + 2 + count);
+    timeline.times.assign(data.begin() + offset + 2 + count, data.begin() + next);
+    timeline.duration = duration; timeline.repeat = false; timeline.kind = 0;
+    animate(layer, key, timeline, multiplier, add, begin);
+    return next;
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_app_naviamp_ui_DesktopRasterNative_presentNormalized(
     JNIEnv* env, jobject, jlong handle, jdoubleArray regionGeometry, jobjectArray pngs,
     jobjectArray geometries, jobjectArray values, jobjectArray times, jdoubleArray durations,
-    jintArray kinds, jbooleanArray repeats) {
+    jintArray kinds, jbooleanArray repeats, jobjectArray emphases) {
     @autoreleasepool {
         auto region = regionFor(handle);
         if (!region) return JNI_FALSE;
@@ -109,8 +128,9 @@ extern "C" JNIEXPORT jboolean JNICALL Java_app_naviamp_ui_DesktopRasterNative_pr
             auto g = (jdoubleArray) env->GetObjectArrayElement(geometries, i);
             auto v = (jdoubleArray) env->GetObjectArrayElement(values, i);
             auto t = (jdoubleArray) env->GetObjectArrayElement(times, i);
-            images.push_back({pixels, doubles(env,g), doubles(env,v), doubles(env,t), durationValues[i], repeatValues[i] != 0, kindValues[i]});
-            env->DeleteLocalRef(g); env->DeleteLocalRef(v); env->DeleteLocalRef(t);
+            auto e = (jdoubleArray) env->GetObjectArrayElement(emphases, i);
+            images.push_back({pixels, doubles(env,g), doubles(env,v), doubles(env,t), durationValues[i], repeatValues[i] != 0, kindValues[i], doubles(env,e)});
+            env->DeleteLocalRef(g); env->DeleteLocalRef(v); env->DeleteLocalRef(t); env->DeleteLocalRef(e);
         }
         runOnAppKitThread(^{
             if (region->closed.load()) return;
@@ -158,6 +178,12 @@ extern "C" JNIEXPORT jboolean JNICALL Java_app_naviamp_ui_DesktopRasterNative_pr
                         animate(clip,@"position.x",image,viewportWidth,(geometry[0]-geometry[2])/scale,begin);
                     }
                     animate(clip,@"bounds.size.width",image,inverse ? -viewportWidth : viewportWidth,inverse ? viewportWidth : 0,begin);
+                }
+                if (image.emphasis.size() >= 2) {
+                    pixels.position = CGPointMake(pixels.position.x, pixels.position.y + image.emphasis[0]/scale);
+                    pixels.opacity = image.emphasis[1];
+                    const size_t opacityAt = animateEmphasis(pixels, @"position.y", image.emphasis, 2, 1.0/scale, g[1]/scale, begin);
+                    animateEmphasis(pixels, @"opacity", image.emphasis, opacityAt, 1.0, 0, begin);
                 }
             }
             [CATransaction commit];

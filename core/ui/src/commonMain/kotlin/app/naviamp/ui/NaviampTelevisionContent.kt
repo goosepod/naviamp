@@ -1,4 +1,13 @@
 package app.naviamp.ui
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.text.TextStyle
 import app.naviamp.domain.settings.NowPlayingDisplaySettings
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -2207,15 +2216,35 @@ private fun TelevisionLyrics(
 ) {
     val listState = remember(nowPlaying.id) { LazyListState() }
     val positionMillis = positionSeconds?.times(1000)?.toLong()
-    val activeIndex = nowPlaying.lyricsLines.indexOfLast { line ->
-        line.startMillis?.plus(nowPlaying.lyricsOffsetMillis)?.let { start ->
-            positionMillis != null && start <= positionMillis
-        } == true
+    // The word fill reads a position that keeps running between progress reports, and the active
+    // line changes on its own start time, not on the next report.
+    val anchor = remember(nowPlaying.id) { mutableStateOf<LyricPositionAnchor?>(null) }
+    val playing by rememberUpdatedState(nowPlaying.isPlaying)
+    LaunchedEffect(anchor, positionMillis, nowPlaying.isPlaying) {
+        anchor.value = positionMillis?.let { LyricPositionAnchor(it, currentTimeMillis()) }
+    }
+    val position = remember(anchor) {
+        { anchor.value?.currentPositionMillis(nowMillis = currentTimeMillis(), playing = playing) }
+    }
+    var activeIndex by remember(nowPlaying.id) { mutableIntStateOf(-1) }
+    LaunchedEffect(anchor, nowPlaying.isPlaying, nowPlaying.lyricsLines, nowPlaying.lyricsOffsetMillis) {
+        snapshotFlow { anchor.value }.collectLatest {
+            while (true) {
+                val now = position()
+                activeIndex = nowPlaying.lyricsLines.activeLyricLineIndex(now, nowPlaying.lyricsOffsetMillis)
+                if (!nowPlaying.isPlaying) break
+                delay(nowPlaying.lyricsLines.millisUntilNextLyricLine(now, nowPlaying.lyricsOffsetMillis) ?: break)
+            }
+        }
     }
     val reducedMotion = naviampReducedMotion()
     LaunchedEffect(listState, activeIndex, nowPlaying.lyricsLines, nowPlaying.lyricsOffsetMillis) {
         if (activeIndex >= 0) listState.animateToActiveLyricLine(activeIndex, reducedMotion)
     }
+    val scrolling = remember(listState) { { listState.isScrollInProgress } }
+    val activeBreak by rememberActiveLyricBreak(
+        nowPlaying.lyricsLines, position, nowPlaying.lyricsOffsetMillis, nowPlaying.isPlaying,
+    )
     when {
         nowPlaying.lyricsStatus != null -> Text(
             nowPlaying.lyricsStatus.resolve(),
@@ -2235,7 +2264,9 @@ private fun TelevisionLyrics(
                     nowPlaying.lyricsLines,
                     key = { index, line -> "lyric:$index:${line.startMillis}:${line.text}" },
                 ) { index, line ->
-                    val active = index == activeIndex || (activeIndex < 0 && index == 0)
+                    // Before the first line starts it is shown as the one to come, unless the dots of
+                    // an introduction already say so: a bold line under them would read as being sung.
+                    val active = index == activeIndex || (activeIndex < 0 && index == 0 && activeBreak == null)
                     val emphasis by animateFloatAsState(
                         targetValue = if (active) 1f else 0f,
                         animationSpec = tween(
@@ -2245,14 +2276,71 @@ private fun TelevisionLyrics(
                         label = "TV lyric line emphasis",
                     )
                     val inactiveColor = colors.mutedText
-                    Text(
-                        line.text,
-                        modifier = Modifier.semantics { selected = active },
-                        color = androidx.compose.ui.graphics.lerp(inactiveColor, colors.primaryText, emphasis),
-                        fontSize = (21f + 8f * emphasis).sp,
-                        lineHeight = (26f + 8f * emphasis).sp,
-                        fontWeight = if (emphasis >= 0.5f) FontWeight.Black else FontWeight.Medium,
+                    Column {
+                    // An instrumental break shows above the line it leads to.
+                    NaviampLyricBreakSlot(
+                        lyricBreak = activeBreak?.takeIf { it.beforeLineIndex == index },
+                        dotSize = 14.dp,
+                        spaceBelow = 14.dp,
+                        pendingColor = colors.primaryText.copy(alpha = TelevisionUnsungLyricAlpha / 2f),
+                        completedColor = colors.primaryText,
+                        positionMillis = position,
+                        offsetMillis = nowPlaying.lyricsOffsetMillis,
+                        playing = nowPlaying.isPlaying,
+                        scrolling = scrolling,
                     )
+                    val currentlyActive by rememberUpdatedState(active)
+                    val settled by remember { derivedStateOf { currentlyActive && emphasis >= 1f && !scrolling() } }
+                    // A leaving line keeps its fill drawing until the window alone draws it, so
+                    // the plain text replaces it within one window frame.
+                    var fillInCompositor by remember { mutableStateOf(false) }
+                    if (line.cues.isNotEmpty() && (active || fillInCompositor)) {
+                        // Word-synced: each word fills for as long as it is sung, from the moment
+                        // the line becomes active. The line is laid out at its full size and
+                        // grows to it, so the fill is never re-measured while it moves.
+                        // Television text colors are all the primary color, so unsung words are
+                        // that color dimmed.
+                        val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        NaviampKaraokeLineText(
+                            line = line,
+                            style = TextStyle(
+                                fontSize = TelevisionActiveLyricFontSize.sp,
+                                lineHeight = TelevisionActiveLyricLineHeight.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            pendingColor = colors.primaryText.copy(alpha = TelevisionUnsungLyricAlpha),
+                            completedColor = colors.primaryText,
+                            positionMillis = position,
+                            offsetMillis = nowPlaying.lyricsOffsetMillis,
+                            playing = nowPlaying.isPlaying,
+                            settled = settled,
+                            modifier = Modifier
+                                .semantics { selected = active }
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    val height = (placeable.height * televisionLyricScale(emphasis)).roundToInt()
+                                    layout(placeable.width, height) { placeable.place(0, 0) }
+                                }
+                                .graphicsLayer {
+                                    val scale = televisionLyricScale(emphasis)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    transformOrigin = TransformOrigin(if (rightToLeft) 1f else 0f, 0f)
+                                },
+                            onCompositorChange = { fillInCompositor = it },
+                        )
+                    } else {
+                        Text(
+                            line.text,
+                            modifier = Modifier.semantics { selected = active },
+                            color = androidx.compose.ui.graphics.lerp(inactiveColor, colors.primaryText, emphasis),
+                            fontSize = (TelevisionLyricFontSize +
+                                (TelevisionActiveLyricFontSize - TelevisionLyricFontSize) * emphasis).sp,
+                            lineHeight = (26f + (TelevisionActiveLyricLineHeight - 26f) * emphasis).sp,
+                            fontWeight = if (emphasis >= 0.5f) FontWeight.Black else FontWeight.Medium,
+                        )
+                    }
+                    }
                 }
             }
         }
@@ -2484,3 +2572,14 @@ internal const val TelevisionHomeViewAllTestTagPrefix = "television-home-view-al
 internal const val TelevisionHomeCollectionTestTag = "television-home-collection"
 internal const val TelevisionHomeCollectionBackTestTag = "television-home-collection-back"
 internal const val TelevisionHomeCollectionItemTestTagPrefix = "television-home-collection-item-"
+
+private const val TelevisionActiveLyricFontSize = 29f
+private const val TelevisionActiveLyricLineHeight = 34f
+private const val TelevisionUnsungLyricAlpha = 0.5f
+private const val TelevisionLyricFontSize = 21f
+
+/** How large an active line is drawn while it grows from, or shrinks to, the size of the others. */
+private fun televisionLyricScale(emphasis: Float): Float {
+    val resting = TelevisionLyricFontSize / TelevisionActiveLyricFontSize
+    return resting + (1f - resting) * emphasis
+}

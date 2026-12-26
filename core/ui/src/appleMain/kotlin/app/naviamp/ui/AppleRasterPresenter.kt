@@ -36,6 +36,8 @@ fun NaviampAppleRasterHost(rootLayer: () -> CALayer?, content: @Composable () ->
 }
 
 private class AppleRasterPresenter(private val rootLayer: () -> CALayer?) : NaviampRasterPresenter {
+    override val presentsVerticalMotion = true
+    override val presentsOpacity = true
     private val regions = mutableSetOf<AppleRasterRegion>()
     override fun create(): NaviampRasterRegion = AppleRasterRegion(rootLayer) { regions.remove(it) }.also(regions::add)
     fun close() { regions.toList().forEach(AppleRasterRegion::close); regions.clear() }
@@ -88,15 +90,18 @@ private class AppleRasterRegion(
             }
             val pixels = CALayer.layer().apply {
                 anchorPoint = CGPointMake(0.0, 0.0)
-                position = CGPointMake((spec.origin.x / density).toDouble(), (spec.origin.y / density).toDouble())
+                position = CGPointMake((spec.origin.x / density).toDouble(), ((spec.origin.y + spec.offsetY) / density).toDouble())
                 this.bounds = platform.CoreGraphics.CGRectMake(
                     0.0, 0.0, spec.image.width / density, spec.image.height / density,
                 )
                 contentsScale = density
                 contents = imageContents[index]
+                opacity = spec.opacity
             }
             clipLayer.addSublayer(pixels)
             root.addSublayer(clipLayer)
+            animate(pixels, "position.y", spec.offsetYMotion, 1.0 / density, spec.origin.y / density, begin)
+            animate(pixels, "opacity", spec.opacityMotion, 1.0, 0.0, begin)
             val motion = spec.translation ?: spec.revealMotion
             if (spec.translation != null) animate(pixels, "transform.translation.x", motion, 1.0 / density, 0.0, begin)
             else {

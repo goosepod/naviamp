@@ -22,6 +22,10 @@ internal class LinuxRasterPresenter(
     /** How the overlay stays with [window]; see [LinuxRasterAttachment]. */
     private val attachment: LinuxRasterAttachment = LinuxRasterAttachment.OverrideRedirect,
 ) : NaviampRasterPresenter {
+    override val presentsVerticalMotion = true
+    // Each layer is an X11 child window: its transparent pixels show the application window,
+    // not the layer under it, and a child window has no opacity of its own.
+    override val blendsOverlappingLayers = false
     // AWT-owned top-level windows cannot guarantee stacking below every owned popup.
     // The shared raster environment already handles that presentation fallback.
 
@@ -79,7 +83,7 @@ internal class LinuxRasterPresenter(
                     else bitmap.toLinuxRasterPixels()
                 }.toTypedArray()
                 val placements = layers.map { it.placement(bounds.width, bounds.height) }
-                val scalars = placements.flatMap { listOf(it.x, it.left, it.right) }
+                val scalars = placements.flatMap { listOf(it.x, it.left, it.right, it.top) }
                 LinuxRasterNative.present(
                     handle,
                     doubleArrayOf(
@@ -92,7 +96,7 @@ internal class LinuxRasterPresenter(
                     pixels.mapIndexed { index, image -> image?.height ?: images[index].height }.toIntArray(),
                     placements.map {
                         doubleArrayOf(
-                            it.x.value.toDouble(), it.y.toDouble(), it.left.value.toDouble(),
+                            it.x.value.toDouble(), it.top.value.toDouble(), it.left.value.toDouble(),
                             it.right.value.toDouble(), it.height.toDouble(),
                         )
                     }.toTypedArray(),
