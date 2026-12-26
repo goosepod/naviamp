@@ -9,6 +9,7 @@ import app.naviamp.app.NaviampRecentRadioStreamController
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
+import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.home.FavoriteArtistActivityRepository
 import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
 import app.naviamp.domain.playback.PlaybackProfile
@@ -43,9 +44,12 @@ import app.naviamp.ui.sessionSubtitleLabel
 import app.naviamp.domain.Genre
 import app.naviamp.domain.settings.RecentRadioStream
 import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
+import app.naviamp.ui.NaviampHomeScreenUi
 import app.naviamp.ui.NaviampPlaylistChoiceUi
 import app.naviamp.ui.NaviampQueueUndoKind
 import app.naviamp.ui.NaviampStatusMessage
+import app.naviamp.ui.SharedHomeCollectionSectionUi
+import app.naviamp.ui.SharedMediaItemKind
 import app.naviamp.ui.SharedMediaItemUi
 import app.naviamp.ui.withRecentRadioStreams
 import kotlinx.coroutines.CancellationException
@@ -183,6 +187,7 @@ class NaviampCoreMediaTransactions(
     private val favoriteArtistActivity: FavoriteArtistActivityRepository? = null,
     private val onFavoriteArtistActivityChanged: () -> Unit = {},
     private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
+    private val providerResponses: ProviderResponseService? = null,
     private val queueUndo: NaviampCoreQueueUndoController? = null,
     private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
     /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
@@ -553,21 +558,25 @@ class NaviampCoreMediaTransactions(
         }
     }
 
-    suspend fun toggleFavorite(album: Album) {
+    /** Reverses the state the user saw: a saved copy of the album may hold an older one. */
+    suspend fun toggleFavorite(album: Album, shownAsFavorite: Boolean) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteAlbumUpdate(provider, album, favoritedAtIso8601()) }) {
+        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteAlbumUpdate(provider, album, favoritedAtIso8601(), favorite = !shownAsFavorite) }) {
             if (sourceId != activeSourceId()) return@mutate
             registry.updateAlbum(it)
             updateAlbumFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
+            // Home rebuilds from these saved lists, which would bring the old heart back.
+            runCatching { providerResponses?.updateAlbumFavorite(provider, it) }
             onAlbumUpdated(provider, it)
         }
     }
 
-    suspend fun toggleFavorite(artist: Artist) {
+    /** Reverses the state the user saw: a saved copy of the artist may hold an older one. */
+    suspend fun toggleFavorite(artist: Artist, shownAsFavorite: Boolean) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteArtistUpdate(provider, artist, favoritedAtIso8601()) }) {
+        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteArtistUpdate(provider, artist, favoritedAtIso8601(), favorite = !shownAsFavorite) }) {
             if (sourceId != activeSourceId()) return@mutate
             registry.updateArtist(it)
             activeSourceId()?.let { sourceId ->
@@ -828,11 +837,12 @@ class NaviampCoreMediaTransactions(
     private fun updateAlbumFavoriteUi(id: String, active: Boolean) {
         fun List<SharedMediaItemUi>.updated() = map { if (it.id == id) it.copy(favoriteActive = active) else it }
         stateStore.updateShell { shell ->
-            val home = shell.home.content
+            val homeScreen = shell.home.withFavorite(id, SharedMediaItemKind.Album, active)
+            val home = homeScreen.content
             val artist = shell.artistDetail.detail
             shell.copy(
                 library = shell.library.copy(albums = shell.library.albums.copy(items = shell.library.albums.items.updated())),
-                home = shell.home.copy(content = home.copy(
+                home = homeScreen.copy(content = home.copy(
                     recentlyAddedAlbums = home.recentlyAddedAlbums.updated(),
                     mixAlbums = home.mixAlbums.updated(),
                     recentAlbums = home.recentAlbums.updated(),
@@ -860,6 +870,7 @@ class NaviampCoreMediaTransactions(
     private fun updateArtistFavoriteUi(id: String, active: Boolean) {
         fun List<SharedMediaItemUi>.updated() = map { if (it.id == id) it.copy(favoriteActive = active) else it }
         stateStore.updateShell { shell -> shell.copy(
+            home = shell.home.withFavorite(id, SharedMediaItemKind.Artist, active),
             search = shell.search.copy(results = shell.search.results.copy(artists = shell.search.results.artists.updated())),
             library = shell.library.copy(
                 artists = shell.library.artists.copy(items = shell.library.artists.items.updated()),
@@ -899,3 +910,19 @@ class NaviampCoreMediaTransactions(
         ) }
     }
 }
+
+/** Home's collections and the open collection page, so the next tap on a card reverses the new state. */
+private fun NaviampHomeScreenUi.withFavorite(id: String, kind: SharedMediaItemKind, active: Boolean) = copy(
+    content = content.copy(collectionSections = content.collectionSections.map { it.withFavorite(id, kind, active) }),
+    collectionPage = collectionPage?.let { it.copy(section = it.section.withFavorite(id, kind, active)) },
+)
+
+private fun SharedHomeCollectionSectionUi.withFavorite(id: String, kind: SharedMediaItemKind, active: Boolean) = copy(
+    items = items.map { item ->
+        if (item.mediaKind == kind && item.mediaItem.id == id) {
+            item.copy(mediaItem = item.mediaItem.copy(favoriteActive = active))
+        } else {
+            item
+        }
+    },
+)

@@ -2,6 +2,7 @@ package app.naviamp.presentation
 
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumDetails
+import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.Playlist
@@ -150,7 +151,17 @@ class NaviampCoreMediaRegistry {
         )
     }
 
+    /** Counts album favorite changes, so a load that began before one can tell. */
+    var albumFavoriteRevision = 0L
+        private set
+    private val albumFavoriteChanges = mutableMapOf<AlbumId, Pair<Long, String?>>()
+
+    /** The favorite dates set after [revision], null meaning no longer a favorite. */
+    fun albumFavoritesSince(revision: Long): Map<AlbumId, String?> =
+        albumFavoriteChanges.filterValues { it.first > revision }.mapValues { it.value.second }
+
     fun updateAlbum(album: Album) {
+        albumFavoriteChanges[album.id] = ++albumFavoriteRevision to album.favoritedAtIso8601
         libraryAlbums = libraryAlbums.replace(album)
         artistAppearanceAlbums = artistAppearanceAlbums.replace(album)
         home = home.copy(

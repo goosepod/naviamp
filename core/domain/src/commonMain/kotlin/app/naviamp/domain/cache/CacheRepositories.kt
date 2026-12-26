@@ -84,6 +84,9 @@ interface ProviderResponseCacheRepository {
     /** Saves [payload] for [cachedProviderPayload], created at the current time. */
     fun storeProviderPayload(provider: MediaProvider, resourceType: String, resourceId: String, payload: String) = Unit
 
+    /** Edits every saved payload of [resourceType] without changing its age; null from [update] leaves one as it is. */
+    fun updateProviderPayloads(provider: MediaProvider, resourceType: String, update: (String) -> String?) = Unit
+
     /** A response from a service outside the media server (for example fanart.tv), shared by every connection. */
     fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? = null
 

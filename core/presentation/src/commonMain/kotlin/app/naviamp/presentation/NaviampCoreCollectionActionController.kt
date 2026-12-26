@@ -55,11 +55,11 @@ class NaviampCoreCollectionActionController(
         when (command) {
             is NaviampCoreCommand.Home.SelectStation -> executeStation(command.station.id)
             is NaviampCoreCommand.Home.StartAlbumMix -> transactions.startAlbumMix(command.album, command.seed)
-            is NaviampCoreCommand.Detail.Album -> executeAlbum(command.request.album.id, command.request.command)
+            is NaviampCoreCommand.Detail.Album -> executeAlbum(command.request.album, command.request.command)
             is NaviampCoreCommand.Detail.Artist -> executeArtist(command.request.artist.id, command.request.artist, command.request.command)
-            is NaviampCoreCommand.Detail.ArtistAlbum -> executeAlbum(command.request.album.id, command.request.command)
+            is NaviampCoreCommand.Detail.ArtistAlbum -> executeAlbum(command.request.album, command.request.command)
             is NaviampCoreCommand.Media.ItemAction -> when (val item = command.request.command) {
-                is NaviampMediaItemCommand.Album -> executeAlbum(command.request.item.id, item.command)
+                is NaviampMediaItemCommand.Album -> executeAlbum(command.request.item, item.command)
                 is NaviampMediaItemCommand.Artist -> executeArtistMedia(command.request.item.id, command.request.item, item.command)
                 NaviampMediaItemCommand.PlayAlbum -> playAlbum(command.request.item.id)
                 NaviampMediaItemCommand.PlayAlbumMix -> playAlbumMix(command.request.item.id)
@@ -83,13 +83,13 @@ class NaviampCoreCollectionActionController(
         }
     }
 
-    private suspend fun executeAlbum(id: String, command: NaviampAlbumDetailCommand) {
-        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
-        executeAlbum(album, command)
+    private suspend fun executeAlbum(item: SharedMediaItemUi, command: NaviampAlbumDetailCommand) {
+        val album = registry.album(item.id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        executeAlbum(album, item, command)
     }
 
-    private suspend fun executeAlbum(id: String, command: NaviampArtistAlbumCommand) {
-        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+    private suspend fun executeAlbum(item: SharedMediaItemUi, command: NaviampArtistAlbumCommand) {
+        val album = registry.album(item.id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         when (command) {
             NaviampArtistAlbumCommand.Select -> Unit
             NaviampArtistAlbumCommand.StartRadio -> transactions.startAlbumRadio(album)
@@ -97,7 +97,7 @@ class NaviampCoreCollectionActionController(
             NaviampArtistAlbumCommand.AddToQueue -> transactions.addAlbumToQueue(album, albumTracks(album))
             is NaviampArtistAlbumCommand.AddToPlaylist -> transactions.addToPlaylist(albumTracks(album), command.choice)
             is NaviampArtistAlbumCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(albumTracks(album), command.name)
-            NaviampArtistAlbumCommand.ToggleFavorite -> transactions.toggleFavorite(album)
+            NaviampArtistAlbumCommand.ToggleFavorite -> transactions.toggleFavorite(album, item.favoriteActive)
         }
     }
 
@@ -114,7 +114,7 @@ class NaviampCoreCollectionActionController(
         if (issue != null) issue(resolved) else execute(resolved)
     }
 
-    private suspend fun executeAlbum(album: Album, command: NaviampAlbumDetailCommand) {
+    private suspend fun executeAlbum(album: Album, item: SharedMediaItemUi, command: NaviampAlbumDetailCommand) {
         when (command) {
             is NaviampAlbumDetailCommand.Play -> transactions.playAlbum(album, albumTracks(album), command.shuffle)
             NaviampAlbumDetailCommand.StartRadio -> transactions.startAlbumRadio(album)
@@ -122,7 +122,7 @@ class NaviampCoreCollectionActionController(
             NaviampAlbumDetailCommand.AddToQueue -> transactions.addAlbumToQueue(album, albumTracks(album))
             is NaviampAlbumDetailCommand.AddToPlaylist -> transactions.addToPlaylist(albumTracks(album), command.choice)
             is NaviampAlbumDetailCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(albumTracks(album), command.name)
-            NaviampAlbumDetailCommand.ToggleFavorite -> transactions.toggleFavorite(album)
+            NaviampAlbumDetailCommand.ToggleFavorite -> transactions.toggleFavorite(album, item.favoriteActive)
             is NaviampAlbumDetailCommand.SavePlaybackProfile ->
                 playbackProfiles?.saveAlbumProfile(album.id.value, command.profile)
             is NaviampAlbumDetailCommand.SaveArtworkPreference ->
@@ -138,7 +138,7 @@ class NaviampCoreCollectionActionController(
             NaviampArtistDetailCommand.AddToQueue -> transactions.addToQueue(catalogTracks())
             is NaviampArtistDetailCommand.AddToPlaylist -> transactions.addToPlaylist(catalogTracks(), command.choice)
             is NaviampArtistDetailCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(catalogTracks(), command.name)
-            NaviampArtistDetailCommand.ToggleFavorite -> transactions.toggleFavorite(artist)
+            NaviampArtistDetailCommand.ToggleFavorite -> transactions.toggleFavorite(artist, item.favoriteActive)
             NaviampArtistDetailCommand.PlayPopular -> transactions.play(registry.artistPopularTracks)
             NaviampArtistDetailCommand.StartPopularRadio -> transactions.startPopularTracksRadio(registry.artistPopularTracks)
             NaviampArtistDetailCommand.AddPopularToQueue -> transactions.addToQueue(registry.artistPopularTracks)
@@ -169,7 +169,7 @@ class NaviampCoreCollectionActionController(
             NaviampArtistMediaCommand.AddToQueue -> transactions.addToQueue(artistTracks(artist))
             is NaviampArtistMediaCommand.AddToPlaylist -> transactions.addToPlaylist(artistTracks(artist), command.choice)
             is NaviampArtistMediaCommand.CreatePlaylistAndAdd -> transactions.createPlaylist(artistTracks(artist), command.name)
-            NaviampArtistMediaCommand.ToggleFavorite -> transactions.toggleFavorite(artist)
+            NaviampArtistMediaCommand.ToggleFavorite -> transactions.toggleFavorite(artist, item.favoriteActive)
         }
     }
 

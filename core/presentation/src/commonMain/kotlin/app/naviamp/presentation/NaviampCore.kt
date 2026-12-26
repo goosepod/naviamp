@@ -665,6 +665,7 @@ class NaviampCore private constructor(
                 favoriteArtistActivity = services.content.homeLibrary,
                 onFavoriteArtistActivityChanged = { scope.launch { home.refreshAfterConnection() } },
                 onAlbumUpdated = { provider, album -> services.content.albumIndex?.updateAlbum(provider, album) },
+                providerResponses = services.content.providerResponses,
                 queueUndo = queueUndo,
                 onPlaylistContentsChanged = playlistBrowse::forgetContents,
                 onAlbumDownloadFinished = { album, outcome ->

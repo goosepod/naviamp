@@ -15,6 +15,7 @@ import app.naviamp.domain.Playlist
 import app.naviamp.domain.ReplayGain
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.home.withFavorites
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.AlbumListType
@@ -177,6 +178,17 @@ class ProviderResponseService(
             encode = { json.encodeToString(it.map { album -> AlbumDto.fromAlbum(album) }) },
             fetch = { provider.albumsByYear(fromYear, toYear, limit) },
         )
+
+    /** Gives [album]'s favorite state to every saved album list that holds it. */
+    fun updateAlbumFavorite(provider: MediaProvider, album: Album) {
+        listOf(AlbumListResourceType, AlbumsByGenreResourceType, AlbumsByYearResourceType).forEach { resourceType ->
+            cacheRepository.updateProviderPayloads(provider, resourceType) { payload ->
+                val saved = json.decodeFromString<List<AlbumDto>>(payload).map { it.toAlbum() }
+                val updated = saved.withFavorites(mapOf(album.id to album.favoritedAtIso8601))
+                if (updated == saved) null else json.encodeToString(updated.map { AlbumDto.fromAlbum(it) })
+            }
+        }
+    }
 
     suspend fun album(
         provider: MediaProvider,

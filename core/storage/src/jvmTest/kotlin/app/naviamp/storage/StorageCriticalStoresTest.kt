@@ -346,6 +346,12 @@ class StorageCriticalStoresTest {
         assertEquals("Lrclib", lyrics.cachedOnlineLyrics(fixture.sourceId, "track", "lrclib")?.lyricSource)
         assertEquals(375, offsets.lyricsOffsetMillis(fixture.sourceId, TrackId("track")))
         assertEquals("{}", responses.cachedResponse("key")?.payload)
+        responses.upsertResponse("other-type", "navidrome", "artist", "one", "{}", 1L, 1L)
+        responses.upsertResponse("other-provider", "jellyfin", "album", "one", "{}", 1L, 1L)
+        assertEquals(mapOf("key" to "{}"), responses.responsePayloads("navidrome", "album"))
+        responses.updateResponsePayload("key", "[]")
+        assertEquals(app.naviamp.domain.cache.CachedProviderResponse("[]", 1L), responses.cachedResponse("key"))
+        assertEquals("{}", responses.cachedResponse("other-provider")?.payload)
         assertEquals(
             "failed",
             fixture.queries.selectCachedSidecarStatus(fixture.sourceId, "track", "original").executeAsOne().status,
