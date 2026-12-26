@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import app.naviamp.domain.settings.LyricsSourcePreference
+import app.naviamp.domain.settings.PlaybackSettings
+import app.naviamp.domain.settings.normalizedLyricsSearchOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -109,6 +111,22 @@ class NaviampAccessibilityActionsTest {
         rows.last().config[SemanticsActions.CustomActions].single().action()
         runOnIdle {
             assertEquals(listOf(LyricsSourcePreference.Provider, LyricsSourcePreference.Online, LyricsSourcePreference.Embedded), order.value)
+        }
+    }
+
+    @Test fun lyricsSourcesStillReorderWithoutDraggingFromTheSettingsPage() = runDesktopComposeUiTest(420, 1600) {
+        val playback = mutableStateOf(PlaybackSettings())
+        setContent { SettingsUnderTest(NaviampSettingsCategory.NowPlayingLyrics, playback = playback) }
+        onNodeWithTag(NaviampSettingIds.LyricsSearchOrder.value).performScrollTo().performClick()
+        waitForIdle()
+        val rows = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)).fetchSemanticsNodes()
+        assertEquals(3, rows.size)
+        runOnIdle { rows.last().config[SemanticsActions.CustomActions].single().action() }
+        runOnIdle {
+            assertEquals(
+                listOf(LyricsSourcePreference.Provider, LyricsSourcePreference.Online, LyricsSourcePreference.Embedded),
+                playback.value.lyricsSearchOrder.normalizedLyricsSearchOrder().take(3),
+            )
         }
     }
 

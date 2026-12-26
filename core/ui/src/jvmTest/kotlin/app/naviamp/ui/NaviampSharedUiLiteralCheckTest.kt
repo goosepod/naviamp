@@ -15,10 +15,10 @@ class NaviampSharedUiLiteralCheckTest {
 
     private val allowed = listOf(
         Allowed("NaviampSharedUi.kt", "Naviamp", "Product name"),
-        Allowed("NaviampSettingsUi.kt", "Naviamp", "Product name in the About credits"),
-        Allowed("NaviampSettingsUi.kt", "Nunito Sans", "Font name in the About credits"),
-        Allowed("NaviampSettingsUi.kt", "Inter", "Font name in the About credits"),
-        Allowed("NaviampSettingsUi.kt", "BASS audio library", "Third-party product name in the About credits"),
+        Allowed("NaviampSettingsAboutDiagnosticsPage.kt", "Naviamp", "Product name in the About credits"),
+        Allowed("NaviampSettingsAboutDiagnosticsPage.kt", "Nunito Sans", "Font name in the About credits"),
+        Allowed("NaviampSettingsAboutDiagnosticsPage.kt", "Inter", "Font name in the About credits"),
+        Allowed("NaviampSettingsAboutDiagnosticsPage.kt", "BASS audio library", "Third-party product name in the About credits"),
         Allowed("NaviampSettingsUi.kt", "\$label: \$normalized", "Joins a translated label with its value"),
         Allowed("NaviampMediaComponents.kt", " - \$albumTitle", "Separator before the album title"),
     )

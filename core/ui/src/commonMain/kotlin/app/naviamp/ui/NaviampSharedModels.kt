@@ -1608,8 +1608,14 @@ data class NaviampGeneralSettingsUi(
     val interfaceSettings: InterfaceSettings = InterfaceSettings(),
     val about: NaviampAboutUi = NaviampAboutUi(),
     val globalShortcutStatuses: Map<GlobalShortcutAction, GlobalShortcutRegistrationUi> = emptyMap(),
-    /** A Settings category another screen asked to open; Settings reports it shown so it opens once. */
-    val categoryRequest: NaviampSettingsCategory? = null,
+    /** A Settings page another screen asked to open; Settings reports it shown so it opens once. */
+    val categoryRequest: NaviampSettingsRequest? = null,
+)
+
+/** Asks Settings to open [category], pointing out [setting] when there is one. */
+data class NaviampSettingsRequest(
+    val category: NaviampSettingsCategory,
+    val setting: NaviampSettingId? = null,
 )
 
 enum class GlobalShortcutRegistrationState { Registered, Conflict, Unavailable }

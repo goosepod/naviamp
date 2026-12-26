@@ -2,7 +2,6 @@ package app.naviamp.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -48,7 +47,7 @@ class NaviampTelevisionAcceptanceSettingsTest {
         val about = NaviampAboutUi(changelog = listOf(NaviampChangelogSectionUi("Fixture changes",
             (1..8).map { "Release entry $it: " + "Readable complete content. ".repeat(8) })))
         setContent { TelevisionAboutSettings(NaviampAppShellUiState(general = NaviampGeneralSettingsUi(about = about)),
-            NaviampColors.Dark, FocusRequester()) }
+            NaviampColors.Dark) }
         onNodeWithText("Naviamp").performSemanticsAction(SemanticsActions.RequestFocus)
         onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
         onNodeWithText(about.changelog.single().entries.first()).assertIsFocused().assertIsDisplayed()

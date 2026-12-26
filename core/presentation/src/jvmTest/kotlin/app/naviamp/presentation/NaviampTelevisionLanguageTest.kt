@@ -16,7 +16,7 @@ import kotlin.test.assertFalse
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampTelevisionLanguageTest {
-    @Test fun remoteLanguageSelectionKeepsThePageAndBackRestoresFocusAt720p() {
+    @Test fun remoteLanguageSelectionReturnsToTheLanguageRowAndBackRestoresFocusAt720p() {
         val original = Locale.getDefault()
         Locale.setDefault(Locale.ENGLISH)
         try {
@@ -37,6 +37,8 @@ class NaviampTelevisionLanguageTest {
                         .performKeyInput { pressKey(Key.Enter) }
                     onNodeWithText("Spanish").performSemanticsAction(SemanticsActions.RequestFocus)
                         .performKeyInput { pressKey(Key.Enter) }
+                    // Confirming returns to the Language row, which shows the new value.
+                    onNodeWithText("Idioma").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
                     onNodeWithText("Español").assertIsFocused()
                     onNodeWithText("Predeterminado del sistema").assertIsDisplayed()
                     val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -53,11 +55,11 @@ class NaviampTelevisionLanguageTest {
                     onNodeWithText("Predeterminado del sistema")
                         .performSemanticsAction(SemanticsActions.RequestFocus)
                         .performKeyInput { pressKey(Key.Enter) }
-                    onNodeWithText("System Default").assertIsFocused()
+                    onNodeWithText("Language").assertIsFocused()
                     runOnIdle { assertEquals(InterfaceLanguage.System, core.state.value.shell.general.interfaceSettings.language) }
+                    onNodeWithText("Language").performKeyInput { pressKey(Key.Enter) }
                     onNodeWithText("Spanish").performSemanticsAction(SemanticsActions.RequestFocus)
                         .performKeyInput { pressKey(Key.Enter) }
-                    onNodeWithText("Español").performKeyInput { pressKey(Key.Escape) }
                     onNodeWithText("Idioma").assertIsFocused()
                     onNodeWithText("Idioma").performKeyInput { pressKey(Key.Back) }
                     onNodeWithText("Pantalla").assertIsFocused()

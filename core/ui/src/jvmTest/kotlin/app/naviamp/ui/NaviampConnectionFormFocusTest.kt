@@ -164,6 +164,21 @@ class NaviampConnectionFormFocusTest {
     }
 
     @Test
+    fun aHostWithItsOwnBackLeavesOutTheFormsBackAndKeepsSystemBack() = runComposeUiTest {
+        val back = NaviampSystemBackDispatcher()
+        var cancellations = 0
+        setContent {
+            CompositionLocalProvider(LocalNaviampSystemBackDispatcher provides back) {
+                NaviampConnectionForm(ConnectionFormState(), NaviampColors.Dark, true,
+                    onFormChanged = {}, onConnect = {}, onCancel = { cancellations++ }, showCancelAction = false)
+            }
+        }
+        onNodeWithTag(ConnectionBackButtonTestTag).assertDoesNotExist()
+        runOnIdle { requireNotNull(back.currentHandler).invoke() }
+        assertEquals(1, cancellations)
+    }
+
+    @Test
     fun initialSetupDoesNotOfferAnExitWithoutACancelDestination() = runComposeUiTest {
         setContent {
             NaviampConnectionForm(ConnectionFormState(), NaviampColors.Dark, false,

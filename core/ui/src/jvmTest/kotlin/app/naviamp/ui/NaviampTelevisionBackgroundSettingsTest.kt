@@ -1,7 +1,6 @@
 package app.naviamp.ui
 
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
@@ -26,7 +25,6 @@ class NaviampTelevisionBackgroundSettingsTest {
                             general = state.value.general.copy(interfaceSettings = updated),
                         )
                     },
-                    firstFocusRequester = FocusRequester(),
                 )
             }
 

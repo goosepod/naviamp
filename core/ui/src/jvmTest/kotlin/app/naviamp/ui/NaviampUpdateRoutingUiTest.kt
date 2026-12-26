@@ -10,6 +10,9 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,6 +64,9 @@ class NaviampUpdateRoutingUiTest {
         ) { content() }
     }
 
+    private fun ComposeUiTest.installSource(source: String, title: String = "Install source") =
+        onNodeWithTag(NaviampSettingIds.AboutInstallSource.value).assertTextContains(title).assertTextContains(source)
+
     @Composable
     private fun Notice(checker: NaviampApplicationUpdateChecker, offer: MutableState<NaviampUpdateOffer?>) =
         NaviampApplicationUpdateEffect(
@@ -104,16 +110,16 @@ class NaviampUpdateRoutingUiTest {
         show(host, offer) {
             Column {
                 Notice(Checker(release), offer)
-                NaviampAboutSettingsSection(NaviampColors.Dark, NaviampAboutUi(version = "v2.13.0"))
+                SettingsUnderTest(NaviampSettingsCategory.AboutDiagnostics, about = NaviampAboutUi(version = "v2.13.0"))
             }
         }
         waitUntil(timeoutMillis = 5_000) { offer.value != null }
-        onNodeWithText("Install source: Google Play").assertExists()
+        installSource("Google Play")
         onNodeWithText("Naviamp v2.14.0 is available. You are currently running v2.13.0.").assertExists()
         onNodeWithText("A new release can take a while to reach the store you installed from.").assertExists()
         onAllNodesWithText("View Release").assertCountEquals(0)
         onAllNodesWithText("Later").assertCountEquals(0)
-        onNodeWithText("Open Google Play").performClick()
+        onNodeWithText("Open Google Play").performScrollTo().performClick()
         assertEquals(listOf(NaviampGooglePlayListingUrl to "com.android.vending"), host.openedInInstaller)
         assertEquals(emptyList(), opened)
     }
@@ -122,19 +128,19 @@ class NaviampUpdateRoutingUiTest {
         val host = Host(NaviampInstallSignals(NaviampInstallPlatform.Linux, flatpakApplicationId = "io.github.goosepod.Naviamp"))
         val route = naviampUpdateRoute(naviampInstallation(host), releaseUrl)
         show(host, mutableStateOf(NaviampUpdateOffer(release, route, announced = null))) {
-            Column { NaviampAboutSettingsSection(NaviampColors.Dark, NaviampAboutUi(version = "v2.13.0")) }
+            SettingsUnderTest(NaviampSettingsCategory.AboutDiagnostics, about = NaviampAboutUi(version = "v2.13.0"))
         }
-        onNodeWithText("Install source: Flatpak").assertExists()
+        installSource("Flatpak")
         onNodeWithText("Or update from a terminal: flatpak update io.github.goosepod.Naviamp").assertExists()
-        onNodeWithText("Open Software Center").performClick()
+        onNodeWithText("Open Software Center").performScrollTo().performClick()
         assertEquals(listOf("appstream://io.github.goosepod.Naviamp"), opened)
     }
 
     @Test fun aboutNamesADirectOrUnknownSourceAndOffersNothingWithoutANewerRelease() = runComposeUiTest {
         show(Host(NaviampInstallSignals(NaviampInstallPlatform.Windows))) {
-            Column { NaviampAboutSettingsSection(NaviampColors.Dark, NaviampAboutUi(version = "v2.13.0")) }
+            SettingsUnderTest(NaviampSettingsCategory.AboutDiagnostics, about = NaviampAboutUi(version = "v2.13.0"))
         }
-        onNodeWithText("Install source: Direct download").assertExists()
+        installSource("Direct download")
         onAllNodesWithText("Naviamp Update Available").assertCountEquals(0)
         onAllNodesWithText("View Release").assertCountEquals(0)
     }
@@ -142,11 +148,11 @@ class NaviampUpdateRoutingUiTest {
     @Test fun aboutNamesAnUnknownSourceAndRoutesItsActionToTheRelease() = runComposeUiTest {
         val route = naviampUpdateRoute(NaviampInstallation.Unknown, releaseUrl)
         show(host = null, mutableStateOf(NaviampUpdateOffer(release, route, announced = release))) {
-            Column { NaviampAboutSettingsSection(NaviampColors.Dark, NaviampAboutUi(version = "v2.13.0")) }
+            SettingsUnderTest(NaviampSettingsCategory.AboutDiagnostics, about = NaviampAboutUi(version = "v2.13.0"))
         }
-        onNodeWithText("Install source: Unknown").assertExists()
+        installSource("Unknown")
         onAllNodesWithText("A new release can take a while to reach the store you installed from.").assertCountEquals(0)
-        onNodeWithText("View Release").performClick()
+        onNodeWithText("View Release").performScrollTo().performClick()
         assertEquals(listOf(releaseUrl), opened)
     }
 
@@ -156,7 +162,6 @@ class NaviampUpdateRoutingUiTest {
             TelevisionAboutSettings(
                 NaviampAppShellUiState(general = NaviampGeneralSettingsUi(about = NaviampAboutUi(version = "v2.13.0"))),
                 NaviampColors.Dark,
-                androidx.compose.ui.focus.FocusRequester(),
             )
         }
         onNodeWithText("Install source").assertExists()
@@ -172,7 +177,7 @@ class NaviampUpdateRoutingUiTest {
         )
         show(host) {
             NaviampApplicationUpdates(state.shellChrome, state.general.interfaceSettings, "v2.13.0", Checker(release), notices = null) {
-                TelevisionAboutSettings(state, NaviampColors.Dark, androidx.compose.ui.focus.FocusRequester())
+                TelevisionAboutSettings(state, NaviampColors.Dark)
             }
         }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Open Google Play").fetchSemanticsNodes().isNotEmpty() }
@@ -188,10 +193,10 @@ class NaviampUpdateRoutingUiTest {
         val route = naviampUpdateRoute(naviampInstallation(host), releaseUrl)
         show(host, mutableStateOf(NaviampUpdateOffer(release, route, announced = null))) {
             NaviampLocaleEnvironment(app.naviamp.domain.settings.InterfaceLanguage.German, createNaviampLocaleEffect()) {
-                Column { NaviampAboutSettingsSection(NaviampColors.Dark, NaviampAboutUi(version = "v2.13.0")) }
+                SettingsUnderTest(NaviampSettingsCategory.AboutDiagnostics, about = NaviampAboutUi(version = "v2.13.0"))
             }
         }
-        onNodeWithText("Installationsquelle: Microsoft Store").assertExists()
+        installSource("Microsoft Store", title = "Installationsquelle")
         onNodeWithText("Microsoft Store öffnen").assertExists()
     }
 }

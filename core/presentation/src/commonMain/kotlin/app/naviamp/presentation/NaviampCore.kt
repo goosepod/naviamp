@@ -80,6 +80,7 @@ fun NaviampCoreInitialState.withShellCapabilities(
                 audioOutputDevices = audioOutputDevices,
                 sonicSimilarityAvailable = capabilities.sonicSimilarity,
                 softwareVolumeControlAvailable = capabilities.softwareVolumeControl,
+                hoverTooltipsAvailable = capabilities.hoverTooltips,
                 showMobileNetworkQuality = capabilities.showMobileNetworkQuality,
             ),
             cache = product.shell.cache.copy(fileSelectionAvailable = capabilities.fileSelection),

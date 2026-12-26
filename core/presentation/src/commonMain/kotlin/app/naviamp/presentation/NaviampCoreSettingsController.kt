@@ -157,7 +157,7 @@ class NaviampCoreSettingsController(
             }
             NaviampCoreCommand.Settings.OpenStats -> updateStatsVisibility(true)
             is NaviampCoreCommand.Settings.ShowCategory -> stateStore.updateShell { shell ->
-                shell.copy(general = shell.general.copy(categoryRequest = settings.category))
+                shell.copy(general = shell.general.copy(categoryRequest = settings.request))
             }
             NaviampCoreCommand.Settings.CategoryShown -> stateStore.updateShell { shell ->
                 shell.copy(general = shell.general.copy(categoryRequest = null))

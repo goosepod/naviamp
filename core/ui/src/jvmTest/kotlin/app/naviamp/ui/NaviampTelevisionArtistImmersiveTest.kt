@@ -145,10 +145,10 @@ class NaviampTelevisionArtistImmersiveTest {
         setContent {
             TelevisionDisplaySettings(
                 NaviampAppShellUiState(general = NaviampGeneralSettingsUi(interfaceSettings = settings.value)),
-                NaviampColors.Dark, actions, FocusRequester(), FocusRequester(), null,
+                NaviampColors.Dark, actions,
             ) {}
         }
-        val style = onNodeWithTag("tv-artist-page-style")
+        val style = onNodeWithTag(NaviampSettingIds.LibraryArtistPageStyle.value)
         style.assertExists()
         assertTrue(onAllNodesWithText("Show artist logos").fetchSemanticsNodes().isEmpty())
 

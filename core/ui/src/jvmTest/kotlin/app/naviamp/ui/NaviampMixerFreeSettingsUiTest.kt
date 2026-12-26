@@ -1,11 +1,6 @@
 package app.naviamp.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.*
 import app.naviamp.domain.settings.PlaybackSettings
 import kotlin.test.Test
@@ -18,21 +13,18 @@ class NaviampMixerFreeSettingsUiTest {
         val available = mutableStateOf(true)
         val saved = PlaybackSettings(stereoDownmixEnabled = true)
         setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                NaviampPlaybackSettingsSection(
-                    colors = NaviampColors(), playbackSettings = saved,
-                    supportsReplayGain = true, supportsGapless = false, supportsCrossfade = false,
-                    supportsStereoDownmix = available.value, supportsEqualizer = true,
-                    onPlaybackSettingsChanged = { error("Capability changes must not write settings") },
-                )
-            }
+            AudioQualityPageUnderTest(
+                playback = saved,
+                capabilities = NaviampShellCapabilitiesUi(stereoDownmix = available.value),
+                onPlaybackSettingsChanged = { error("Capability changes must not write settings") },
+            )
         }
-        onNodeWithText("Audio Output").performClick()
-        onNodeWithText("Stereo Downmix").performScrollTo().assertIsDisplayed()
+        val downmix = NaviampSettingIds.AudioQualityStereoDownmix.value
+        onNodeWithTag(downmix).performScrollTo().assertIsDisplayed()
         runOnIdle { available.value = false }
-        onNodeWithText("Stereo Downmix").assertDoesNotExist()
+        onNodeWithTag(downmix).assertDoesNotExist()
         runOnIdle { assertTrue(saved.stereoDownmixEnabled); available.value = true }
-        onNodeWithText("Stereo Downmix").performScrollTo().assertIsDisplayed()
+        onNodeWithTag(downmix).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -46,8 +38,7 @@ class NaviampMixerFreeSettingsUiTest {
                     stereoDownmixAvailable = available.value)),
                 colors = NaviampTelevisionColors,
                 actions = NaviampSettingsValueActions({}, { error("Unexpected settings write") }, {}, {}, {}, {}),
-                onTestSimilarity = {}, firstFocusRequester = FocusRequester(), returnFocusRequester = FocusRequester(),
-                returnChoice = null, onChoiceSelected = {},
+                onTestSimilarity = {}, onChoiceSelected = {},
             )
         }
         onNodeWithText("Stereo downmix").performScrollTo().assertIsDisplayed()

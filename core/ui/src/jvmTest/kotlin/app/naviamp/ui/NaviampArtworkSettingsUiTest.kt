@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import app.naviamp.domain.settings.InterfaceSettings
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 
@@ -92,6 +93,14 @@ class NaviampArtworkSettingsUiTest {
             resetJvmPlatformCoverArtByteLoader()
             resetNaviampCoverArtCache()
         }
+    }
+
+    @Test fun theAppearanceRowTurnsSquareCornersOn() = runDesktopComposeUiTest(420, 1600) {
+        val settings = mutableStateOf(InterfaceSettings())
+        setContent { SettingsUnderTest(NaviampSettingsCategory.Appearance, interfaceSettings = settings) }
+        onNodeWithTag(NaviampSettingIds.AppearanceSquareAlbumArtwork.value).performScrollTo().assertIsOff().performClick()
+        runOnIdle { assertEquals(InterfaceSettings(squareAlbumArtwork = true), settings.value) }
+        onNodeWithTag(NaviampSettingIds.AppearanceSquareAlbumArtwork.value).assertIsOn()
     }
 
     @Test fun togglingSquareCornersClipsImagesAndPlaceholdersWithoutReloadingOrSquaringArtists() = runComposeUiTest {

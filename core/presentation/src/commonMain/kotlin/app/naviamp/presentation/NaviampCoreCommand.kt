@@ -82,7 +82,7 @@ sealed interface NaviampCoreCommand {
         data class ChangeDownloadLocation(val location: NaviampStorageLocationUi) : Settings
         data class ChangeAudioCacheLocation(val location: NaviampStorageLocationUi) : Settings
         data object OpenStats : Settings
-        data class ShowCategory(val category: app.naviamp.ui.NaviampSettingsCategory) : Settings
+        data class ShowCategory(val request: app.naviamp.ui.NaviampSettingsRequest) : Settings
         data object CategoryShown : Settings
         data object TestSimilarity : Settings
         data object DismissRadioNotice : Settings

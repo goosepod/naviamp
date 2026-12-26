@@ -1,11 +1,10 @@
 package app.naviamp.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import app.naviamp.domain.settings.*
@@ -13,34 +12,31 @@ import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampArtistSectionLayoutsUiTest {
-    @Test fun settingsKeepBothLayoutsIndependentAndRetainHiddenPlaylistChoice() = runComposeUiTest {
-        val settings = mutableStateOf(InterfaceSettings())
-        setContent {
-            Column(Modifier.width(480.dp).height(600.dp).verticalScroll(rememberScrollState())) {
-                NaviampExperienceSettingsSection(NaviampColors(), installedVersion = "v2.10.0",
-                    interfaceSettings = settings.value, playbackSettings = PlaybackSettings(), cacheSettings = CacheSettings(),
-                    showQueueBehavior = true, showLrclibLyrics = true, showSoftwareVolumePreference = false,
-                    supportsSonicSimilarity = false, onInterfaceSettingsChanged = { settings.value = it },
-                    onPlaybackSettingsChanged = {}, onCacheSettingsChanged = {})
+    @Test fun settingsKeepBothLayoutsIndependentAndRetainHiddenPlaylistChoice() = runLibraryRadioSettingsTest { ui ->
+        with(ui) {
+            openPage()
+            val playlists = NaviampSettingIds.LibraryArtistPlaylistLayout
+            val appearances = NaviampSettingIds.LibraryArtistAppearanceLayout
+            fun assertLayout(id: NaviampSettingId, expected: String) = assertEquals(
+                expected, row(id).fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+            )
+            choose(playlists, "Grid")
+            runOnIdle {
+                assertEquals(AlbumCollectionLayout.Grid, settings.artistPlaylistLayout)
+                assertEquals(AlbumCollectionLayout.List, settings.artistAppearanceAlbumLayout)
+                assertEquals(AlbumCollectionLayout.List, settings.albumCollectionLayout)
             }
+            choose(appearances, "Grid")
+            choose(playlists, "List")
+            runOnIdle { assertEquals(AlbumCollectionLayout.Grid, settings.artistAppearanceAlbumLayout) }
+            open(NaviampSettingIds.LibraryArtistPlaylists)
+            row(playlists).assertIsNotEnabled()
+            assertLayout(playlists, "List")
+            open(NaviampSettingIds.LibraryArtistPlaylists)
+            row(playlists).assertIsEnabled()
+            assertLayout(playlists, "List")
+            assertLayout(appearances, "Grid")
         }
-        onNodeWithText("Artist details").performScrollTo().performClick()
-        fun option(tag: String, name: String) = onNode(hasText(name) and hasAnyAncestor(hasTestTag(tag)))
-        option("artist_playlist_layout", "Grid").performScrollTo().performClick()
-        runOnIdle {
-            assertEquals(AlbumCollectionLayout.Grid, settings.value.artistPlaylistLayout)
-            assertEquals(AlbumCollectionLayout.List, settings.value.artistAppearanceAlbumLayout)
-            assertEquals(AlbumCollectionLayout.List, settings.value.albumCollectionLayout)
-        }
-        option("artist_appearance_album_layout", "Grid").performScrollTo().performClick()
-        option("artist_playlist_layout", "List").performScrollTo().performClick()
-        runOnIdle { assertEquals(AlbumCollectionLayout.Grid, settings.value.artistAppearanceAlbumLayout) }
-        onNodeWithText("Show playlists on artist pages").performScrollTo().performClick()
-        option("artist_playlist_layout", "Grid").assertIsNotEnabled()
-        option("artist_playlist_layout", "List").assertIsSelected()
-        onNodeWithText("Show playlists on artist pages").performClick()
-        option("artist_playlist_layout", "List").assertIsEnabled().assertIsSelected()
-        option("artist_appearance_album_layout", "Grid").assertIsSelected()
     }
 
     @Test fun playlistGridFitsNarrowWidthAndKeepsSelection() = verifyGrid(240)

@@ -1,14 +1,11 @@
 package app.naviamp.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Modifier
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -43,14 +40,12 @@ class NaviampAboutUiTest {
                 ),
                 typography = rememberNaviampTypography(),
             ) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    NaviampAboutSettingsSection(colors = colors, about = NaviampAboutUi())
-                }
+                SettingsUnderTest(NaviampSettingsCategory.AboutDiagnostics)
             }
         }
 
-        onNodeWithText("v2.14.0", substring = true).assertIsDisplayed()
-        onNodeWithText("Changelog").assertIsDisplayed().performClick()
+        onNodeWithTag(NaviampSettingIds.AboutVersion.value).performScrollTo().assertTextContains("v2.14.0", substring = true)
+        onNodeWithTag(NaviampSettingIds.AboutChangelog.value).performScrollTo().assertIsDisplayed().performClick()
         onNodeWithText("Latest Changes").assertIsDisplayed()
         onNodeWithText(NaviampAboutUi().changelog.first().entries.first()).assertIsDisplayed()
         val roots = onAllNodes(isRoot())

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.Density
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.radio.*
@@ -61,30 +62,24 @@ class NaviampSimilarityTestRenderingTest {
     @Test
     fun missingSonicSupportStillAllowsTestingAndRunningTestCannotBeStartedAgain() = runDesktopComposeUiTest(480, 800) {
         var requests = 0
-        val test = mutableStateOf(NaviampSimilarityTestUi())
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Column(Modifier.fillMaxSize().background(NaviampColors.Dark.background).verticalScroll(rememberScrollState())) {
-                    NaviampExperienceSettingsSection(
-                        colors = NaviampColors.Dark, installedVersion = "test",
-                        interfaceSettings = InterfaceSettings(), playbackSettings = PlaybackSettings(), cacheSettings = CacheSettings(),
-                        showQueueBehavior = false, showLrclibLyrics = false, showSoftwareVolumePreference = false,
-                        supportsSonicSimilarity = false, similarityTest = test.value,
-                        onTestSimilarity = { requests++; test.value = NaviampSimilarityTestUi(SimilarityTestState.Running) },
-                        onInterfaceSettingsChanged = {}, onPlaybackSettingsChanged = {}, onCacheSettingsChanged = {},
-                    )
-                }
-            }
+        val harness = LibraryRadioSettingsHarness()
+        with(harness) {
+            density = Density(1f)
+            width = 480
+            height = 800
+            sonicSimilarity = false
+            onTestSimilarity = { requests++; similarityTest = NaviampSimilarityTestUi(SimilarityTestState.Running) }
+            openPage()
+            open(NaviampSettingIds.RadioSimilarityTest)
+            assertEquals(1, requests)
+            onNode(isDialog()).assertExists()
+            onNode(hasText("Loading…") and hasAnyAncestor(isDialog())).assertExists()
+            row(NaviampSettingIds.RadioSimilarityTest).assertIsNotEnabled()
+            onNodeWithText("Close").performClick()
+            onNode(isDialog()).assertDoesNotExist()
+            runOnIdle { similarityTest = NaviampSimilarityTestUi() }
+            row(NaviampSettingIds.RadioSimilarityTest).assertIsEnabled()
         }
-        onNodeWithText("Radio").performClick()
-        onNodeWithText("Test similarity").performScrollTo().performClick()
-        assertEquals(1, requests)
-        onNode(isDialog()).assertExists()
-        onAllNodesWithText("Loading…").filter(hasClickAction()).onFirst().assertIsNotEnabled()
-        onNodeWithText("Close").performClick()
-        onNode(isDialog()).assertDoesNotExist()
-        runOnIdle { test.value = NaviampSimilarityTestUi() }
-        onNodeWithText("Test similarity").assertIsEnabled()
     }
 
     @Test

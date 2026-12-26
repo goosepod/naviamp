@@ -364,12 +364,7 @@ private fun InstalledFontRow(colors: NaviampColors, name: String, selected: Bool
 }
 
 @Composable
-internal fun InterfaceFontFamily.title(): String = when (this) {
-    // Typeface names are proper names and stay untranslated.
-    InterfaceFontFamily.NunitoSans -> "Nunito Sans"
-    InterfaceFontFamily.Inter -> "Inter"
-    InterfaceFontFamily.System -> stringResource(Res.string.settings_font_system)
-}
+internal fun InterfaceFontFamily.title(): String = settingLabel().resolve()
 
 @Composable
 internal fun InterfaceFontFamily.subtitle(): String = when (this) {
