@@ -188,9 +188,9 @@ suspend fun favoriteArtistUpdate(
     provider: MediaProvider,
     artist: Artist,
     favoritedAtIso8601: String?,
+    favorite: Boolean = artist.favoritedAtIso8601 == null,
 ): Artist? {
     if (!provider.capabilities.supportsArtistFavorites) return null
-    val favorite = artist.favoritedAtIso8601 == null
     provider.setArtistFavorite(artist.id, favorite)
     return artist.copy(favoritedAtIso8601 = if (favorite) favoritedAtIso8601 else null)
 }
@@ -199,9 +199,9 @@ suspend fun favoriteAlbumUpdate(
     provider: MediaProvider,
     album: Album,
     favoritedAtIso8601: String?,
+    favorite: Boolean = album.favoritedAtIso8601 == null,
 ): Album? {
     if (!provider.capabilities.supportsAlbumFavorites) return null
-    val favorite = album.favoritedAtIso8601 == null
     provider.setAlbumFavorite(album.id, favorite)
     return album.copy(favoritedAtIso8601 = if (favorite) favoritedAtIso8601 else null)
 }

@@ -3,6 +3,7 @@ package app.naviamp.presentation
 import app.naviamp.domain.diagnostics.NaviampLog as catalogLog
 import app.naviamp.domain.diagnostics.NaviampLogField as Field
 import app.naviamp.domain.Album
+import app.naviamp.domain.home.withFavoritesFrom
 import app.naviamp.domain.library.AlbumLibraryIndex
 import app.naviamp.domain.library.orderAlbumCatalog
 import app.naviamp.domain.library.syncLibraryIndexAndMarkScanChecked
@@ -416,7 +417,10 @@ class NaviampCoreCatalogController(
         val load = libraryLoads.getValue(NaviampLibraryView.Artists)
         val generation = load.generation
         val sourceKey = provider.id.value to provider.cacheNamespace
-        publishLibraryArtists(cached, provider)
+        // The saved artist index has no favorite state; without it a favorite would look like none.
+        val favorites = runCatching { repository.locallyKnownFavoriteArtists(sourceId, Long.MAX_VALUE) }
+            .getOrDefault(emptyList())
+        publishLibraryArtists(cached.withFavoritesFrom(favorites), provider)
         load.nextRequest = null
         load.loadedSource = sourceKey
         val scan = try {
