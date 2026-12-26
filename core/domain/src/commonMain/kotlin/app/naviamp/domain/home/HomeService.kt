@@ -24,6 +24,8 @@ data class HomeContent(
     val artists: List<Artist> = emptyList(),
     val favoriteArtists: List<Artist> = emptyList(),
     val favoriteArtistsStatus: FavoriteArtistsStatus = FavoriteArtistsStatus.Unsupported,
+    /** Every favorite artist, to correct other lists with; null when it is not known to be complete. */
+    val allFavoriteArtists: List<Artist>? = null,
     val favoriteArtistLastPlayed: Map<app.naviamp.domain.ArtistId, String> = emptyMap(),
     val playlists: List<Playlist> = emptyList(),
     val navibeatMixes: List<NavibeatMix> = emptyList(),
@@ -175,12 +177,10 @@ class HomeService(
             randomAlbums = randomPool.drop(8).ifEmpty { randomPool }.take(6),
             artists = runCatching { artists(limit = artistLimit) }.getOrDefault(emptyList()).let { artists ->
                 // The artist response is saved without an expiry, so its favorite state can be old.
-                when (favoriteStatus) {
-                    FavoriteArtistsStatus.Ready, FavoriteArtistsStatus.Cached -> artists.withFavoritesFrom(favoriteArtists)
-                    FavoriteArtistsStatus.Unsupported, FavoriteArtistsStatus.Failed -> artists
-                }
+                allFavoriteArtists?.let(artists::withFavoritesFrom) ?: artists
             },
             favoriteArtists = favoriteArtists,
+            allFavoriteArtists = allFavoriteArtists,
             favoriteArtistsStatus = favoriteStatus,
             favoriteArtistLastPlayed = sourceId?.let { id ->
                 runCatching { libraryRepository?.favoriteArtistRadioLastPlayed(id) }.getOrNull()
@@ -206,10 +206,24 @@ class HomeService(
     }
 
     private var favoriteStatus = FavoriteArtistsStatus.Unsupported
+    private var allFavoriteArtists: List<Artist>? = null
 
     private suspend fun loadFavoriteArtists(): List<Artist> {
+        val favorites = requestFavoriteArtists()
+        allFavoriteArtists = when {
+            favoriteStatus != FavoriteArtistsStatus.Ready && favoriteStatus != FavoriteArtistsStatus.Cached -> null
+            favorites.size < FavoriteArtistRequestLimit -> favorites
+            // A full response may leave favorites out; the local record keeps the ones it has seen.
+            else -> sourceId?.let { id ->
+                runCatching { libraryRepository?.locallyKnownFavoriteArtists(id, Long.MAX_VALUE) }.getOrNull()
+            }?.takeIf { it.size >= favorites.size }
+        }
+        return favorites
+    }
+
+    private suspend fun requestFavoriteArtists(): List<Artist> {
         if (!provider.capabilities.supportsArtistFavorites) return emptyList()
-        val result = try { Result.success(provider.favoriteArtists(limit = 500)) }
+        val result = try { Result.success(provider.favoriteArtists(limit = FavoriteArtistRequestLimit)) }
         catch (cause: kotlinx.coroutines.CancellationException) { throw cause }
         catch (cause: Exception) { Result.failure(cause) }
         favoriteStatus = if (result.isSuccess) FavoriteArtistsStatus.Ready else FavoriteArtistsStatus.Failed
@@ -219,11 +233,11 @@ class HomeService(
         return result.fold(
             onSuccess = { artists ->
                 runCatching {
-                    repository.reconcileFavoriteArtists(id, artists, observedAtIso8601(), complete = artists.size < 500)
+                    repository.reconcileFavoriteArtists(id, artists, observedAtIso8601(), complete = artists.size < FavoriteArtistRequestLimit)
                 }.getOrDefault(artists)
             },
             onFailure = {
-                runCatching { repository.locallyKnownFavoriteArtists(id, 500) }
+                runCatching { repository.locallyKnownFavoriteArtists(id, FavoriteArtistRequestLimit.toLong()) }
                     .getOrDefault(emptyList()).also {
                         if (it.isNotEmpty()) favoriteStatus = FavoriteArtistsStatus.Cached
                     }
@@ -282,6 +296,7 @@ class HomeService(
             ?: provider.internetRadioStations()
 }
 
+private const val FavoriteArtistRequestLimit = 500
 private const val HomeRecentlyAddedMaximumAgeMillis = 5 * 60 * 1000L
 
 /** What a Home station plays; the shared UI words its title and subtitle in the selected language. */

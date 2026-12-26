@@ -36,6 +36,12 @@ interface ProviderResponseStore {
         resourceType: String,
         resourceId: String,
     )
+
+    /** The payloads saved for one resource type, by cache key. */
+    fun responsePayloads(providerId: String, resourceType: String): Map<String, String> = emptyMap()
+
+    /** Replaces a saved payload; its age stays, so it still expires when it would have. */
+    fun updateResponsePayload(cacheKey: String, payload: String) = Unit
 }
 
 class ProviderResponseCacheService(
@@ -154,6 +160,12 @@ class ProviderResponseCacheService(
             createdAtEpochMillis = now,
             lastAccessedEpochMillis = now,
         )
+    }
+
+    override fun updateProviderPayloads(provider: MediaProvider, resourceType: String, update: (String) -> String?) {
+        store.responsePayloads(provider.cacheNamespace, resourceType).forEach { (key, payload) ->
+            update(payload)?.let { store.updateResponsePayload(key, it) }
+        }
     }
 
     override fun cachedExternalResponse(namespace: String, resourceType: String, resourceId: String): CachedProviderResponse? {

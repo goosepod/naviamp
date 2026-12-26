@@ -586,6 +586,12 @@ SELECT payload, created_at_epoch_millis
 FROM cached_response
 WHERE cache_key = ?;
 
+selectResponsesByProviderAndType:
+SELECT cache_key, payload
+FROM cached_response
+WHERE provider_id = ?
+  AND resource_type = ?;
+
 selectResponsesByType:
 SELECT cache_key, payload
 FROM cached_response

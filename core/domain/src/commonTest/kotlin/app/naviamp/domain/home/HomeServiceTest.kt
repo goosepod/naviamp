@@ -63,6 +63,25 @@ class HomeServiceTest {
     }
 
     @Test
+    fun artistsBeyondTheFavoriteRequestLimitKeepTheirLocallyKnownFavorite() = runTest {
+        val listed = List(500) { Artist(ArtistId("favorite-$it"), "Favorite $it", "2026-01-01T00:00:00Z") }
+        val beyond = Artist(ArtistId("artist-5"), "Artist 5", "2026-01-01T00:00:00Z")
+        val repository = object : HomeLibraryRepository {
+            override fun albumYears(sourceId: String) = emptyList<HomeAlbumYear>()
+            override fun locallyKnownFavoriteArtists(sourceId: String, limit: Long) =
+                (listed + beyond).take(limit.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        }
+        val home = HomeService(
+            provider = FakeHomeProvider(supportsArtistFavorites = true, favoriteArtists = listed),
+            libraryRepository = repository,
+            sourceId = "source",
+            date = HomeDate(2026, 1),
+        ).load(artistLimit = 5)
+
+        assertEquals(beyond.favoritedAtIso8601, home.artists.single().favoritedAtIso8601)
+    }
+
+    @Test
     fun favoriteArtistPersistenceFailureDoesNotSuppressHomeContent() = runTest {
         val nativeFavorite = Artist(ArtistId("native"), "Native")
         val repository = object : HomeLibraryRepository {

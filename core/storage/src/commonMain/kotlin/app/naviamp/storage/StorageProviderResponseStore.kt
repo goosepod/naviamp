@@ -38,6 +38,15 @@ class StorageProviderResponseStore(
         )
     }
 
+    override fun responsePayloads(providerId: String, resourceType: String): Map<String, String> =
+        queries.selectResponsesByProviderAndType(provider_id = providerId, resource_type = resourceType)
+            .executeAsList()
+            .associate { it.cache_key to it.payload }
+
+    override fun updateResponsePayload(cacheKey: String, payload: String) {
+        queries.updateResponsePayload(payload, cacheKey)
+    }
+
     override fun deleteResponsesByProviderAndType(
         providerId: String,
         resourceType: String,
