@@ -3024,7 +3024,8 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Upgrade notes",
         entries = listOf(
-            "No special upgrade steps are required.",
+            "On Windows, upgrading or uninstalling with the MSI or EXE installer deletes device-identity.json and the logs folder from %LOCALAPPDATA%\\Naviamp. A Jellyfin server then sees this PC as a new device. To keep them, close Naviamp and copy both to another folder before you upgrade, then copy them back before you open Naviamp again. Settings, saved servers and sign-ins are not affected, and neither are the Microsoft Store and ZIP versions.",
+            "No upgrade steps are needed on other platforms.",
         ),
     ),
     NaviampChangelogSectionUi(

@@ -16,6 +16,9 @@ class NaviampChangelogTest {
         assertTrue(fixes[0].startsWith("Favorite artist now works for every artist") &&
             fixes[0].contains("Removing a favorite") && fixes[0].contains("albums"))
         assertTrue(fixes[1].contains("heart in the Library"))
+        val upgrade = sections.getValue("Upgrade notes")
+        assertTrue(upgrade[0].contains("MSI or EXE") && upgrade[0].contains("device-identity.json") &&
+            upgrade[0].contains("before you upgrade"))
         val known = sections.getValue("Known issues")
         assertTrue(known.first().contains("Gemini") && known.first().contains("Google Assistant"))
         assertTrue(known.any { it.contains("Naviamp Connect is beta") && it.contains("iPhone") })
