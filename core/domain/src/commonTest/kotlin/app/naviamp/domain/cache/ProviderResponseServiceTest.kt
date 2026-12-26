@@ -27,6 +27,32 @@ import kotlin.test.assertTrue
 
 class ProviderResponseServiceTest {
     @Test
+    fun albumFavoriteChangesEverySavedAlbumListWithoutRefreshingOrAgingIt() = runTest {
+        var now = 1_000L
+        val provider = FakeSearchProvider()
+        val shared = album("shared")
+        provider.albumListResults = listOf(shared, album("other"))
+        val service = ProviderResponseService(ProviderResponseCacheService(MemoryProviderResponseStore(), { now }))
+        suspend fun saved() = listOf(
+            service.albumList(provider, AlbumListType.Frequent, 6),
+            service.albumList(provider, AlbumListType.Newest, 8, 300L),
+        )
+        saved()
+        val calls = provider.albumListCalls
+
+        for (favoritedAt in listOf("2026-01-01T00:00:00Z", null)) {
+            now += 100L
+            service.updateAlbumFavorite(provider, shared.copy(title = "Ignored", favoritedAtIso8601 = favoritedAt))
+            saved().forEach { assertEquals(listOf(shared.copy(favoritedAtIso8601 = favoritedAt), album("other")), it) }
+        }
+        assertEquals(calls, provider.albumListCalls)
+
+        now = 1_300L
+        service.albumList(provider, AlbumListType.Newest, 8, 300L)
+        assertEquals(calls + 1, provider.albumListCalls, "Changing a favorite must not extend the list's life")
+    }
+
+    @Test
     fun albumListRevalidatesAfterMaximumAgeAndKeepsStaleValueOnFailure() = runTest {
         var now = 1_000L
         val provider = FakeSearchProvider()
@@ -552,6 +578,11 @@ class ProviderResponseServiceTest {
     private class MemoryProviderResponseStore : ProviderResponseStore {
         private val values = mutableMapOf<String, CachedProviderResponse>()
         override fun cachedResponse(cacheKey: String) = values[cacheKey]
+        override fun responsePayloads(providerId: String, resourceType: String) =
+            values.filterKeys { it.startsWith("$providerId:$resourceType:") }.mapValues { it.value.payload }
+        override fun updateResponsePayload(cacheKey: String, payload: String) {
+            values[cacheKey] = values.getValue(cacheKey).copy(payload = payload)
+        }
         override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
         override fun upsertResponse(
             cacheKey: String,

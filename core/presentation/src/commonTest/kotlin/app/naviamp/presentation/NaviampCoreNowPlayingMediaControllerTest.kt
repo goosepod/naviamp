@@ -1125,6 +1125,55 @@ class NaviampCoreNowPlayingMediaControllerTest {
         }
     }
 
+    private fun MediaFixture.home(responses: app.naviamp.domain.cache.ProviderResponseService) = NaviampCoreHomeController(
+        store, { provider },
+        NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
+            NaviampCoreArtistNavigator { error("unused") }),
+        NaviampCoreHomeDateSource { app.naviamp.domain.home.HomeDate(2026, 100) },
+        providerResponseService = responses, mediaRegistry = registry)
+
+    private fun MediaFixture.frequentCard() = store.state.value.shell.home.content.frequentAlbums.single()
+
+    private fun savedResponses() = app.naviamp.domain.cache.ProviderResponseService(
+        app.naviamp.domain.cache.ProviderResponseCacheService(MemoryResponseStore()) { 1L })
+
+    @Test
+    fun albumFavoriteSurvivesAHomeRefreshFromTheSavedAlbumList() = runTest {
+        val responses = savedResponses()
+        val fixture = mediaFixture(this, providerResponses = responses)
+        fixture.provider.frequentAlbums = listOf(Album(AlbumId("frequent"), "Frequent", "Artist", null, null))
+        val home = fixture.home(responses)
+        home.refreshAfterConnection()
+
+        for (expected in listOf(true, false, true)) {
+            fixture.collections.execute(favoriteToggle(fixture.frequentCard(), app.naviamp.ui.SharedMediaItemKind.Album))
+            home.refreshAfterConnection()
+            assertEquals(expected, fixture.frequentCard().favoriteActive)
+            assertEquals("frequent" to expected, fixture.provider.collectionFavorites.last())
+        }
+    }
+
+    @Test
+    fun homeRefreshStartedBeforeAnAlbumFavoriteCannotRestoreTheOldHeart() = runTest {
+        val responses = savedResponses()
+        val fixture = mediaFixture(this, providerResponses = responses)
+        val album = Album(AlbumId("frequent"), "Frequent", "Artist", null, null)
+        fixture.provider.frequentAlbums = listOf(album)
+        fixture.provider.artistsGate = CompletableDeferred()
+        fixture.registry.updateLibraryAlbums(listOf(album), replace = true)
+        val home = fixture.home(responses)
+        val refresh = launch { home.refreshAfterConnection() }
+        runCurrent()
+
+        fixture.collections.execute(favoriteToggle(
+            SharedMediaItemUi("frequent", "Frequent", "", canFavorite = true), app.naviamp.ui.SharedMediaItemKind.Album))
+        fixture.provider.artistsGate!!.complete(Unit)
+        refresh.join()
+
+        assertTrue(fixture.frequentCard().favoriteActive)
+        assertTrue(fixture.registry.home.frequentAlbums.single().favoritedAtIso8601 != null)
+    }
+
     @Test
     fun favoriteToggleUpdatesHomeCardsAndTheOpenCollectionPage() = runTest {
         for (kind in listOf(app.naviamp.ui.SharedMediaItemKind.Artist, app.naviamp.ui.SharedMediaItemKind.Album)) {
@@ -1234,6 +1283,7 @@ private data class MediaFixture(
 private fun mediaFixture(
     scope: kotlinx.coroutines.CoroutineScope,
     profiles: app.naviamp.domain.playback.PlaybackProfileRepository = app.naviamp.domain.playback.EmptyPlaybackProfileRepository,
+    providerResponses: app.naviamp.domain.cache.ProviderResponseService? = null,
 ): MediaFixture {
     val provider = NowPlayingTestProvider()
     val store = NaviampCoreStateStore()
@@ -1324,6 +1374,7 @@ private fun mediaFixture(
         busyIndicator = NaviampCoreBusyIndicator(store),
         providerSource = { provider },
         registry = registry,
+        providerResponses = providerResponses,
         playback = live,
         queue = queue,
         effects = effects,
@@ -1487,7 +1538,11 @@ internal class NowPlayingTestProvider : MediaProvider {
         Artist(artistId, if (artistId.value == "david-guetta") "David Guetta" else "Artist"),
         listOf(album(AlbumId("artist-album")).album),
     )
-    override suspend fun artists(limit: Int) = emptyList<Artist>()
+    var artistsGate: CompletableDeferred<Unit>? = null
+    override suspend fun artists(limit: Int): List<Artist> { artistsGate?.await(); return emptyList() }
+    var frequentAlbums = emptyList<Album>()
+    override suspend fun albumList(type: app.naviamp.domain.provider.AlbumListType, limit: Int) =
+        if (type == app.naviamp.domain.provider.AlbumListType.Frequent) frequentAlbums else emptyList()
     override suspend fun tracks(limit: Int) = emptyList<Track>()
     override suspend fun search(query: String, limit: Int) = when {
         query.equals("David Guetta", ignoreCase = true) -> MediaSearchResults(

@@ -9,6 +9,7 @@ import app.naviamp.app.NaviampRecentRadioStreamController
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
+import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.home.FavoriteArtistActivityRepository
 import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
 import app.naviamp.domain.playback.PlaybackProfile
@@ -186,6 +187,7 @@ class NaviampCoreMediaTransactions(
     private val favoriteArtistActivity: FavoriteArtistActivityRepository? = null,
     private val onFavoriteArtistActivityChanged: () -> Unit = {},
     private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
+    private val providerResponses: ProviderResponseService? = null,
     private val queueUndo: NaviampCoreQueueUndoController? = null,
     private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
     /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
@@ -564,6 +566,8 @@ class NaviampCoreMediaTransactions(
             if (sourceId != activeSourceId()) return@mutate
             registry.updateAlbum(it)
             updateAlbumFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
+            // Home rebuilds from these saved lists, which would bring the old heart back.
+            runCatching { providerResponses?.updateAlbumFavorite(provider, it) }
             onAlbumUpdated(provider, it)
         }
     }
