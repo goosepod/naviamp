@@ -40,6 +40,9 @@ class NaviampRecoveryFailureScreenTest {
         failure.value = NaviampRecoveryFailureUi.SecureStorageLocked
         waitForIdle()
         onNodeWithText("Unlock your system keyring", substring = true).assertIsDisplayed()
+        failure.value = NaviampRecoveryFailureUi.SecureStorageKeyInvalid
+        waitForIdle()
+        onNodeWithText("Naviamp has not changed it", substring = true).assertIsDisplayed()
         onNodeWithTag("storage-recovery-reset").assertDoesNotExist()
         onNodeWithTag("storage-recovery-retry").performClick()
         assertEquals(1, retries)

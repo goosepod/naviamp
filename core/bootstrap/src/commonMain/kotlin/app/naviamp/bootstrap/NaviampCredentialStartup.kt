@@ -64,13 +64,16 @@ class NaviampCredentialStartupController(
             mutableState.value = if (failure == null) {
                 NaviampCredentialStartupState.Ready
             } else {
-                val locked = (failure as? StorageCredentialServiceException)?.reason ==
-                    StorageCredentialServiceFailure.Locked
-                NaviampLog.warn(if (locked) "credentials.startup.locked" else "credentials.startup.unavailable")
-                NaviampCredentialStartupState.Failed(
-                    if (locked) NaviampRecoveryFailureUi.SecureStorageLocked
-                    else NaviampRecoveryFailureUi.SecureStorageUnavailable,
-                )
+                val (event, status) = when ((failure as? StorageCredentialServiceException)?.reason) {
+                    StorageCredentialServiceFailure.Locked ->
+                        "credentials.startup.locked" to NaviampRecoveryFailureUi.SecureStorageLocked
+                    StorageCredentialServiceFailure.InvalidKey ->
+                        "credentials.startup.invalid-key" to NaviampRecoveryFailureUi.SecureStorageKeyInvalid
+                    StorageCredentialServiceFailure.Unavailable, null ->
+                        "credentials.startup.unavailable" to NaviampRecoveryFailureUi.SecureStorageUnavailable
+                }
+                NaviampLog.warn(event)
+                NaviampCredentialStartupState.Failed(status)
             }
         }
     }

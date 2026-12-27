@@ -32,7 +32,9 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import app.naviamp.ui.generated.resources.*
 
-enum class NaviampRecoveryFailureUi { Capacity, Unreadable, Conflict, Unavailable, SecureStorageUnavailable, SecureStorageLocked }
+enum class NaviampRecoveryFailureUi {
+    Capacity, Unreadable, Conflict, Unavailable, SecureStorageUnavailable, SecureStorageLocked, SecureStorageKeyInvalid,
+}
 
 /** Shared, remote-focusable recovery UI; native hosts never invent failure/reset behavior. */
 @Composable
@@ -78,6 +80,7 @@ private fun RecoveryFailureContent(
         failure == NaviampRecoveryFailureUi.Conflict -> Res.string.storage_recovery_conflict
         failure == NaviampRecoveryFailureUi.SecureStorageUnavailable -> Res.string.storage_recovery_keyring_unavailable
         failure == NaviampRecoveryFailureUi.SecureStorageLocked -> Res.string.connect_recovery_secure_storage
+        failure == NaviampRecoveryFailureUi.SecureStorageKeyInvalid -> Res.string.storage_recovery_keyring_key_invalid
         else -> Res.string.storage_recovery_unavailable
     })
     val actions: @Composable () -> Unit = {

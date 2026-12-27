@@ -557,6 +557,7 @@
     <string name="storage_recovery_conflict">تغيرت الإعدادات المحفوظة أثناء هذه العملية. أعد تحميلها قبل المحاولة مرة أخرى.</string>
     <string name="storage_recovery_unavailable">الإعدادات المحفوظة غير متاحة مؤقتًا. حاول مرة أخرى.</string>
     <string name="storage_recovery_keyring_unavailable">تعذّر على Naviamp الوصول إلى سلسلة مفاتيح النظام التي تحمي بيانات تسجيل الدخول المحفوظة. تأكد من تثبيت خدمة سلسلة مفاتيح وأداة secret-tool ومن أن الخدمة قيد التشغيل، ثم أعد المحاولة. لم تتغير الاتصالات المحفوظة.</string>
+    <string name="storage_recovery_keyring_key_invalid">المفتاح الذي يحمي بيانات تسجيل الدخول المحفوظة موجود في سلسلة مفاتيح النظام، لكنه تالف. لم يغيّره Naviamp. استعد الإدخال “Naviamp credentials” في سلسلة المفاتيح، ثم أعد المحاولة. إذا تعذّرت استعادته، فاحذف هذا الإدخال وأعد المحاولة؛ وستحتاج إلى تسجيل الدخول مرة أخرى.</string>
     <string name="storage_recovery_reset_title">إعادة ضبط الإعدادات المحفوظة؟</string>
     <string name="storage_recovery_reset_message">ستُمحى الإعدادات والاتصالات المحفوظة على هذا الجهاز. لن تُحذف مكتبتك على الخادم.</string>
     <string name="transport_play">تشغيل</string>

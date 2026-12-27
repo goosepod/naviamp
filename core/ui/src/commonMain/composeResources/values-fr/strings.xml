@@ -557,6 +557,7 @@
     <string name="storage_recovery_conflict">Les paramètres enregistrés ont changé pendant cette opération. Rechargez-les avant de réessayer.</string>
     <string name="storage_recovery_unavailable">Les paramètres enregistrés sont temporairement indisponibles. Réessayez.</string>
     <string name="storage_recovery_keyring_unavailable">Naviamp n&apos;a pas pu accéder au trousseau du système qui protège vos identifiants enregistrés. Vérifiez qu&apos;un service de trousseau et secret-tool sont installés et que le service est en cours d&apos;exécution, puis réessayez. Vos connexions enregistrées n&apos;ont pas été modifiées.</string>
+    <string name="storage_recovery_keyring_key_invalid">La clé qui protège vos identifiants enregistrés est présente dans le trousseau du système, mais elle est endommagée. Naviamp ne l&apos;a pas modifiée. Restaurez l&apos;entrée « Naviamp credentials » dans votre trousseau, puis réessayez. Si vous ne pouvez pas la restaurer, supprimez cette entrée et réessayez ; vous devrez vous reconnecter.</string>
     <string name="storage_recovery_reset_title">Réinitialiser les paramètres enregistrés ?</string>
     <string name="storage_recovery_reset_message">Les paramètres et connexions enregistrés sur cet appareil seront effacés. Votre bibliothèque sur le serveur ne sera pas supprimée.</string>
     <string name="transport_play">Lire</string>

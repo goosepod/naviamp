@@ -47,6 +47,11 @@ class NaviampCredentialStartupControllerTest {
         assertEquals(failed(NaviampRecoveryFailureUi.SecureStorageLocked), controller.state.value)
         assertEquals(2, attempts)
 
+        failure = service(StorageCredentialServiceFailure.InvalidKey)
+        controller.retry()
+        runCurrent()
+        assertEquals(failed(NaviampRecoveryFailureUi.SecureStorageKeyInvalid), controller.state.value)
+
         failure = null
         controller.retry()
         runCurrent()
@@ -54,7 +59,7 @@ class NaviampCredentialStartupControllerTest {
 
         controller.retry()
         runCurrent()
-        assertEquals(3, attempts)
+        assertEquals(4, attempts)
     }
 
     @Test

@@ -58,9 +58,29 @@ class StorageCredentialKeyTest {
         assertEquals("abc", store.stored)
     }
 
+    @Test
+    fun aPresentButInvalidKeyIsReportedAndNeverReplaced() {
+        listOf(false, true).forEach { hidden ->
+            val store = FakeKeyStore(stored = "damaged", hiddenUntilPrepared = hidden)
+
+            repeat(2) {
+                assertEquals(
+                    StorageCredentialServiceFailure.InvalidKey,
+                    assertFailsWith<StorageCredentialServiceException> { load(store) }.reason,
+                )
+            }
+            assertEquals("damaged", store.stored)
+            assertEquals(false, "write" in store.calls)
+
+            // Restoring the entry is enough to continue.
+            store.stored = "abc"
+            assertContentEquals("abc".encodeToByteArray(), load(store))
+        }
+    }
+
     private fun load(store: StorageCredentialKeyStore): ByteArray = loadOrCreateStorageCredentialKey(
         store = store,
-        decode = String::encodeToByteArray,
+        decode = { value -> value.encodeToByteArray().takeUnless { value == "damaged" } },
         generate = { "new".encodeToByteArray() },
         encode = ByteArray::decodeToString,
     )

@@ -6,9 +6,12 @@ enum class StorageCredentialServiceFailure {
 
     /** The secure store answered, but the user has not unlocked it. */
     Locked,
+
+    /** The secure store holds a key, but its value is not one this installation can use. */
+    InvalidKey,
 }
 
-/** The secure store could not be used, which says nothing about whether a key exists in it. */
+/** The key could not be loaded from the secure store. Nothing was written to it. */
 class StorageCredentialServiceException(
     val reason: StorageCredentialServiceFailure,
     message: String,
@@ -34,8 +37,8 @@ interface StorageCredentialKeyStore {
 
 /**
  * Returns the stored key, creating one only when the store is open and confirms that none exists.
- * Replacing a key that was merely out of reach would make every stored credential unreadable, so
- * any service failure propagates with nothing written.
+ * Replacing a key that was merely out of reach, or that is present but damaged and could still be
+ * restored, would make every stored credential unreadable. Both fail with nothing written.
  */
 fun loadOrCreateStorageCredentialKey(
     store: StorageCredentialKeyStore,
@@ -44,6 +47,10 @@ fun loadOrCreateStorageCredentialKey(
     encode: (ByteArray) -> String,
 ): ByteArray {
     val stored = store.read() ?: if (store.prepareToCreate()) store.read() else null
-    stored?.let(decode)?.let { return it }
+    if (stored != null) {
+        return decode(stored) ?: throw StorageCredentialServiceException(
+            StorageCredentialServiceFailure.InvalidKey, "The stored credential key is not valid.",
+        )
+    }
     return generate().also { store.write(encode(it)) }
 }

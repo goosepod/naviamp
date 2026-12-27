@@ -114,6 +114,16 @@ class LinuxSecretServiceValueStoreTest {
     }
 
     @Test
+    fun aStoredKeyThatCannotBeDecodedIsLeftInTheKeyring() {
+        listOf("not base64!", ByteArray(8).encoded()).forEach { damaged ->
+            val tool = FakeSecretTool(key = damaged)
+
+            assertFailure(StorageCredentialServiceFailure.InvalidKey, tool)
+            assertEquals(damaged, tool.key)
+        }
+    }
+
+    @Test
     fun missingToolIsReportedAsUnavailable() {
         assertFailure(StorageCredentialServiceFailure.Unavailable) { arguments, input, timeoutMillis ->
             runCredentialProcess(listOf("naviamp-test-no-such-tool") + arguments, input, timeoutMillis)

@@ -627,6 +627,7 @@
     <string name="storage_recovery_conflict">Zapisane ustawienia zmieniły się podczas tej operacji. Wczytaj je ponownie przed kolejną próbą.</string>
     <string name="storage_recovery_unavailable">Zapisane ustawienia są tymczasowo niedostępne. Spróbuj ponownie.</string>
     <string name="storage_recovery_keyring_unavailable">Naviamp nie może połączyć się z systemowym pękiem kluczy, który chroni zapisane dane logowania. Upewnij się, że usługa pęku kluczy i secret-tool są zainstalowane, a usługa działa, a następnie spróbuj ponownie. Zapisane połączenia nie zostały zmienione.</string>
+    <string name="storage_recovery_keyring_key_invalid">Klucz, który chroni zapisane dane logowania, jest w systemowym pęku kluczy, ale jest uszkodzony. Naviamp go nie zmienił. Przywróć wpis „Naviamp credentials” w pęku kluczy i spróbuj ponownie. Jeśli nie możesz go przywrócić, usuń ten wpis i spróbuj ponownie; trzeba będzie zalogować się jeszcze raz.</string>
     <string name="storage_recovery_reset_title">Zresetować zapisane ustawienia?</string>
     <string name="storage_recovery_reset_message">Zapisane ustawienia i połączenia na tym urządzeniu zostaną usunięte. Biblioteka na serwerze nie zostanie usunięta.</string>
     <string name="transport_play">Odtwórz</string>

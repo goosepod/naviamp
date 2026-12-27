@@ -557,6 +557,7 @@
     <string name="storage_recovery_conflict">Pengaturan tersimpan berubah selama operasi ini. Muat ulang sebelum mencoba lagi.</string>
     <string name="storage_recovery_unavailable">Pengaturan tersimpan untuk sementara tidak tersedia. Coba lagi.</string>
     <string name="storage_recovery_keyring_unavailable">Naviamp tidak dapat mengakses keyring sistem yang melindungi info masuk tersimpan Anda. Pastikan layanan keyring dan secret-tool terpasang serta layanannya berjalan, lalu coba lagi. Koneksi tersimpan Anda tidak diubah.</string>
+    <string name="storage_recovery_keyring_key_invalid">Kunci yang melindungi info masuk tersimpan Anda ada di keyring sistem, tetapi rusak. Naviamp tidak mengubahnya. Pulihkan entri “Naviamp credentials” di keyring Anda, lalu coba lagi. Jika tidak dapat dipulihkan, hapus entri tersebut dan coba lagi; Anda perlu masuk kembali.</string>
     <string name="storage_recovery_reset_title">Atur ulang pengaturan tersimpan?</string>
     <string name="storage_recovery_reset_message">Pengaturan dan koneksi yang tersimpan di perangkat ini akan dihapus. Koleksi di server Anda tidak akan dihapus.</string>
     <string name="transport_play">Putar</string>
