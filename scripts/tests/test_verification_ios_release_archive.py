@@ -67,23 +67,26 @@ class ReleaseArchiveEvidenceTest(unittest.TestCase):
         return baseline, candidate
 
     def toolchain_sources(self):
-        return ['gradle/libs.versions.toml', 'kotlin = "2.3.21"', 'kotlin = "2.4.21"',
-                'kotlin.native.binary.gc=pmcs', 'classpath("com.android.tools:r8:9.1.57")']
+        return ['gradle/libs.versions.toml', 'kotlin = "2.3.21"\nagp = "9.5.1"', 'kotlin = "2.4.21"\nagp = "9.5.1"',
+                'kotlin.native.binary.gc=pmcs']
 
     def test_toolchain_comparison_isolates_compiler_with_gc_and_optimizer_held_constant(self):
         with patch.object(ARCHIVE.CACHE, 'command', side_effect=self.toolchain_sources()):
             result = ARCHIVE.compare_toolchain(ROOT, *self.toolchain_pair())
         self.assertEqual(75, result['linkImprovementPercent'])
         self.assertEqual('pmcs', result['configuredNativeGc'])
-        self.assertEqual('9.1.57', result['configuredR8'])
+        self.assertEqual('9.5.1', result['configuredAgp'])
         self.assertFalse(result['hostedImprovementEstablished'])
 
     def test_toolchain_comparison_rejects_changed_runtime_policy_or_additional_source_changes(self):
-        for index, replacement in [(0, 'core/ui/Changed.kt'), (2, 'kotlin = "2.4.21"\ncompose = "other"'),
-                                   (3, ''), (3, 'kotlin.native.binary.gc=cms'),
-                                   (4, 'classpath("com.android.tools:r8:8.13.19")')]:
-            sources = self.toolchain_sources(); sources[index] = replacement
-            with self.subTest(index=index, value=replacement), patch.object(ARCHIVE.CACHE, 'command', side_effect=sources), self.assertRaises(ValueError):
+        for changes in ({0: 'core/ui/Changed.kt'}, {2: 'kotlin = "2.4.21"\nagp = "9.5.1"\ncompose = "other"'},
+                        {2: 'kotlin = "2.4.21"\nagp = "9.6.0"'},
+                        {3: ''}, {3: 'kotlin.native.binary.gc=cms'},
+                        {1: 'kotlin = "2.3.21"', 2: 'kotlin = "2.4.21"'},
+                        {1: 'kotlin = "2.3.21"\nagp = "8.5.2"', 2: 'kotlin = "2.4.21"\nagp = "8.5.2"'}):
+            sources = self.toolchain_sources()
+            for index, replacement in changes.items(): sources[index] = replacement
+            with self.subTest(changes=changes), patch.object(ARCHIVE.CACHE, 'command', side_effect=sources), self.assertRaises(ValueError):
                 ARCHIVE.compare_toolchain(ROOT, *self.toolchain_pair())
 
     def test_toolchain_comparison_rejects_cached_compilation_and_mismatched_measurement_flags(self):

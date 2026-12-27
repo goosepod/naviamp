@@ -197,16 +197,16 @@ def compare_toolchain(root, baseline, candidate):
     props = CACHE.command('git', '-C', str(root), 'show', before['source'] + ':gradle.properties')
     if re.findall(r'^kotlin\.native\.binary\.gc\s*=\s*(\S+)\s*$', props, re.M) != ['pmcs']:
         raise ValueError('Both sources must explicitly preserve the existing PMCS runtime policy')
-    script = CACHE.command('git', '-C', str(root), 'show', before['source'] + ':build.gradle.kts')
-    optimizer = re.search(r'com\.android\.tools:r8:(\d+)\.(\d+)\.(\d+)', script)
-    if not optimizer or tuple(map(int, optimizer.groups())) < (9, 1, 29):
-        raise ValueError('Both sources need the same Kotlin 2.4-compatible Android optimizer')
+    # AGP bundles R8. The catalogs differ only in Kotlin, so one check covers both sources.
+    agp = re.search(r'^agp = "(\d+)\.(\d+)\.(\d+)"$', original, re.M)
+    if not agp or tuple(map(int, agp.groups())) < (8, 8, 2):
+        raise ValueError('Both sources need the same Kotlin 2.5-compatible Android Gradle plugin')
     seconds = [result['releaseLinks'][0]['durationMillis'] / 1000 for result in (baseline, candidate)]
     if min(*seconds, baseline['totalSeconds'], candidate['totalSeconds']) <= 0:
         raise ValueError('Invalid compiler timing evidence')
     return dict(baselineSource=before['source'], candidateSource=after['source'],
                 baselineKotlin=old, candidateKotlin=new, configuredNativeGc='pmcs',
-                configuredR8='.'.join(optimizer.groups()),
+                configuredAgp='.'.join(agp.groups()),
                 baselineLinkSeconds=seconds[0], candidateLinkSeconds=seconds[1],
                 linkImprovementPercent=(seconds[0] - seconds[1]) * 100 / seconds[0],
                 baselineArchiveSeconds=baseline['totalSeconds'], candidateArchiveSeconds=candidate['totalSeconds'],
