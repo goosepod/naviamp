@@ -62,6 +62,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -565,7 +566,7 @@ class JellyfinProvider(
         positionSeconds: Double?,
         stream: StreamRequest?,
     ) {
-        playbackMutex.withLock {
+        val replaced = playbackMutex.withLock {
             // A seek, a retry or a saved copy can replace the stream during one play. Reporting the
             // new stream as progress keeps Jellyfin from counting another play.
             val previousStream = playbackSession?.stream
@@ -601,21 +602,23 @@ class JellyfinProvider(
                     ).toString(),
                 )
             }
-            endReplacedTranscodes(stream, previousStream)
-            // The stop report itself ends the transcode it names.
-            if (state == PlaybackReportState.Stopped) stream?.playbackId?.let { id -> openTranscodes.update { it - id } }
+            takeReplacedTranscodes(stream, previousStream).also {
+                // The stop report itself ends the transcode it names.
+                if (state == PlaybackReportState.Stopped) stream?.playbackId?.let { id -> openTranscodes.update { it - id } }
+            }
         }
+        endTranscodes(replaced)
     }
 
     /**
-     * Ends the transcodes that playback has moved past. A seek, a retry or a saved copy replaces a
+     * Takes the transcodes that playback has moved past, to be ended. A seek, a retry or a saved copy replaces a
      * stream without a stop report, and Jellyfin ends only the transcode a stop report names.
      *
      * Streams open in playing order, so everything opened before [stream] is finished, while a later
      * one may be prepared to follow it. A stream that is not a known transcode only shows that the
      * [previous] one ended.
      */
-    private suspend fun endReplacedTranscodes(stream: StreamRequest?, previous: StreamRequest?) {
+    private fun takeReplacedTranscodes(stream: StreamRequest?, previous: StreamRequest?): List<String> {
         val open = openTranscodes.value
         val current = open.indexOf(stream?.playbackId)
         val replaced = when {
@@ -623,20 +626,32 @@ class JellyfinProvider(
             previous?.playbackId != stream?.playbackId -> open.take(open.indexOf(previous?.playbackId) + 1)
             else -> emptyList()
         }
-        if (replaced.isEmpty()) return
-        openTranscodes.update { it - replaced.toSet() }
-        replaced.forEach { playSessionId ->
-            try {
-                val connection = readyConnection()
-                service.delete(
-                    connection = connection,
-                    path = "Videos/ActiveEncodings",
-                    parameters = listOf("deviceId" to connection.deviceId, "playSessionId" to playSessionId),
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Jellyfin ends an abandoned transcode by itself later; playback must not fail over it.
+        if (replaced.isNotEmpty()) openTranscodes.update { it - replaced.toSet() }
+        return replaced
+    }
+
+    /**
+     * Asks Jellyfin to end these transcodes. Later reports wait for this one, so all requests go out
+     * together and share one short limit.
+     */
+    private suspend fun endTranscodes(playSessionIds: List<String>) {
+        if (playSessionIds.isEmpty()) return
+        withTimeoutOrNull(JellyfinTranscodeCleanupTimeoutMillis) {
+            playSessionIds.forEach { playSessionId ->
+                launch {
+                    try {
+                        val connection = readyConnection()
+                        service.delete(
+                            connection = connection,
+                            path = "Videos/ActiveEncodings",
+                            parameters = listOf("deviceId" to connection.deviceId, "playSessionId" to playSessionId),
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Jellyfin ends an abandoned transcode by itself later; playback must not fail over it.
+                    }
+                }
             }
         }
     }
@@ -1175,6 +1190,7 @@ private const val JellyfinTicksPerSecond = 10_000_000L
 private const val JellyfinRememberedPlaybackDecisions = 8
 private const val JellyfinRememberedTranscodes = 32
 private const val JellyfinPlaybackDecisionTimeoutMillis = 1_000L
+private const val JellyfinTranscodeCleanupTimeoutMillis = 1_000L
 private const val JellyfinPlaylistItemLimit = 10_000
 private const val JellyfinMetadataSource = "jellyfin"
 internal const val PendingJellyfinUserId = "pending"

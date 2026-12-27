@@ -756,6 +756,43 @@ class JellyfinProviderTest {
     }
 
     @Test
+    fun stalledTranscodeCleanupDelaysTheNextReportOnlyBriefly() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1")))
+        val streams = (1..4).map { playbackRequest("track-1", "play-$it") }
+        fixture.http.deleteDelayMillis = 60_000
+        streams.forEach { fixture.provider.streamUrl(it) }
+        val current = streams.last()
+
+        // Core sends one report after another, so the next one waits for this one.
+        fixture.provider.reportPlaybackState(current.trackId, PlaybackReportState.Playing, 1.0, current)
+        assertEquals(1_000, currentTime, "The whole batch shares one limit")
+        fixture.provider.reportPlaybackState(current.trackId, PlaybackReportState.Stopped, 2.0, current)
+
+        assertEquals(1_000, currentTime, "Cleanup is not repeated")
+        assertEquals(listOf("play-1", "play-2", "play-3"), fixture.http.endedTranscodes())
+        assertTrue(fixture.http.jsonPosts.last().first.endsWith("/Sessions/Playing/Stopped"))
+    }
+
+    @Test
+    fun stalledTranscodeCleanupDoesNotHoldBackAConcurrentReport() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1")))
+        val first = playbackRequest("track-1", "play-1")
+        val second = playbackRequest("track-1", "play-2")
+        fixture.http.deleteDelayMillis = 60_000
+        fixture.provider.streamUrl(first)
+        fixture.provider.streamUrl(second)
+        val stalled = async {
+            fixture.provider.reportPlaybackState(second.trackId, PlaybackReportState.Playing, 1.0, second)
+        }
+        delay(100)
+
+        fixture.provider.reportPlaybackState(second.trackId, PlaybackReportState.Paused, 1.0, second)
+
+        assertEquals(100, currentTime)
+        stalled.await()
+    }
+
+    @Test
     fun localFilesReportDirectPlayEvenAfterTheirDownloadWasTranscoded() = runTest {
         val fixture = fixture()
 
@@ -974,6 +1011,7 @@ private class FixtureJellyfinHttpClient(
     var playbackInfoDelayMillis = 0L
     var playbackInfoFailure: Exception? = null
     var deleteFailure: Exception? = null
+    var deleteDelayMillis = 0L
     var lastBinaryHeaders: Map<String, String> = emptyMap()
     var downloadedUrl: String? = null
     var downloadHeaders: Map<String, String> = emptyMap()
@@ -1013,6 +1051,7 @@ private class FixtureJellyfinHttpClient(
 
     override suspend fun delete(url: String, headers: Map<String, String>): JellyfinHttpResponse {
         mutations += "DELETE" to url
+        delay(deleteDelayMillis)
         deleteFailure?.let { throw it }
         return JellyfinHttpResponse(200, "{}")
     }
