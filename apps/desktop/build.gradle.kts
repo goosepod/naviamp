@@ -106,6 +106,7 @@ kotlin {
     sourceSets {
         val desktopMain by getting {
             dependencies {
+                implementation(project(":core:bootstrap"))
                 implementation(project(":core:presentation"))
                 implementation(project(":core:ui"))
                 implementation(project(":platforms:desktop"))

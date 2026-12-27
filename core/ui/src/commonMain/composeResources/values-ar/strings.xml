@@ -556,6 +556,7 @@
     <string name="storage_recovery_unreadable">تعذر فتح الإعدادات المحفوظة. تم الاحتفاظ بها. حاول مرة أخرى، أو أعد ضبطها لإعداد هذا الجهاز من جديد.</string>
     <string name="storage_recovery_conflict">تغيرت الإعدادات المحفوظة أثناء هذه العملية. أعد تحميلها قبل المحاولة مرة أخرى.</string>
     <string name="storage_recovery_unavailable">الإعدادات المحفوظة غير متاحة مؤقتًا. حاول مرة أخرى.</string>
+    <string name="storage_recovery_keyring_unavailable">تعذّر على Naviamp الوصول إلى سلسلة مفاتيح النظام التي تحمي بيانات تسجيل الدخول المحفوظة. تأكد من تثبيت خدمة سلسلة مفاتيح وأداة secret-tool ومن أن الخدمة قيد التشغيل، ثم أعد المحاولة. لم تتغير الاتصالات المحفوظة.</string>
     <string name="storage_recovery_reset_title">إعادة ضبط الإعدادات المحفوظة؟</string>
     <string name="storage_recovery_reset_message">ستُمحى الإعدادات والاتصالات المحفوظة على هذا الجهاز. لن تُحذف مكتبتك على الخادم.</string>
     <string name="transport_play">تشغيل</string>

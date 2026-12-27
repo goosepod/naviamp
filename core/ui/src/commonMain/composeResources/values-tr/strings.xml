@@ -556,6 +556,7 @@
     <string name="storage_recovery_unreadable">Kayıtlı ayarlar açılamadı. Ayarlar korundu. Yeniden deneyin veya bu cihazı yeniden kurmak için ayarları sıfırlayın.</string>
     <string name="storage_recovery_conflict">Bu işlem sırasında kayıtlı ayarlar değişti. Yeniden denemeden önce ayarları yeniden yükleyin.</string>
     <string name="storage_recovery_unavailable">Kayıtlı ayarlar geçici olarak kullanılamıyor. Yeniden deneyin.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp, kayıtlı oturum açma bilgilerinizi koruyan sistem anahtarlığına ulaşamadı. Bir anahtarlık hizmetinin ve secret-tool aracının yüklü olduğundan ve hizmetin çalıştığından emin olup yeniden deneyin. Kayıtlı bağlantılarınız değiştirilmedi.</string>
     <string name="storage_recovery_reset_title">Kayıtlı ayarlar sıfırlansın mı?</string>
     <string name="storage_recovery_reset_message">Bu cihazdaki kayıtlı ayarlar ve bağlantılar silinecek. Sunucu kitaplığınız silinmeyecek.</string>
     <string name="transport_play">Oynat</string>

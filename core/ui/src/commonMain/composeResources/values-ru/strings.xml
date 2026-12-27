@@ -556,6 +556,7 @@
     <string name="storage_recovery_unreadable">Не удалось открыть сохранённые настройки. Они сохранены. Повторите попытку или сбросьте их, чтобы настроить устройство заново.</string>
     <string name="storage_recovery_conflict">Сохранённые настройки изменились во время этой операции. Загрузите их заново перед повторной попыткой.</string>
     <string name="storage_recovery_unavailable">Сохранённые настройки временно недоступны. Повторите попытку.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp не удалось подключиться к системной связке ключей, которая защищает сохранённые данные для входа. Убедитесь, что служба связки ключей и secret-tool установлены и служба запущена, затем повторите попытку. Сохранённые подключения не изменены.</string>
     <string name="storage_recovery_reset_title">Сбросить сохранённые настройки?</string>
     <string name="storage_recovery_reset_message">Сохранённые настройки и подключения на этом устройстве будут удалены. Библиотека на сервере не будет удалена.</string>
     <string name="transport_play">Воспроизвести</string>
