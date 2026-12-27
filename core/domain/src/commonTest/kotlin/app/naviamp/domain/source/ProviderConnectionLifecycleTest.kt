@@ -25,6 +25,18 @@ import kotlin.test.assertTrue
 
 class ProviderConnectionLifecycleTest {
     @Test
+    fun onlyABasicChallengeRequestsHttpBasicSignIn() {
+        for (basic in listOf("Basic", "basic realm=\"Private\"", "Bearer realm=\"a, b\", Basic realm=\"c\"")) {
+            assertTrue(requestsHttpBasicSignIn(listOf(basic)), basic)
+        }
+        assertTrue(requestsHttpBasicSignIn(listOf("Negotiate", "Basic realm=\"c\"")))
+        for (other in listOf("", "Bearer realm=\"x, Basic y\"", "MediaBrowser", "Basically realm=\"x\"")) {
+            assertFalse(requestsHttpBasicSignIn(listOf(other)), other)
+        }
+        assertFalse(requestsHttpBasicSignIn(emptyList()))
+    }
+
+    @Test
     fun lifecyclePreparesValidatesClearsAndPersistsMediaSource() = runTest {
         val calls = mutableListOf<String>()
         val cache = FakeCacheMaintenanceRepository(calls)

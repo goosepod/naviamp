@@ -45,6 +45,8 @@ data class JellyfinClientIdentity(
 data class JellyfinHttpResponse(
     val statusCode: Int,
     val body: String,
+    /** The response asked for HTTP Basic sign-in, which a proxy does and Jellyfin does not. */
+    val basicSignInRequested: Boolean = false,
 ) {
     val successful: Boolean
         get() = statusCode in 200..299
@@ -363,7 +365,7 @@ private fun JellyfinHttpResponse.requireSuccess(
             404 -> "$action. Check that the server address points to Jellyfin."
             else -> "$action (HTTP $statusCode)."
         }
-        throw JellyfinException(message, credentialRejected = authenticationAttempt && statusCode == 401)
+        throw JellyfinException(message, credentialRejected = authenticationAttempt && statusCode == 401 && !basicSignInRequested)
     }
 }
 

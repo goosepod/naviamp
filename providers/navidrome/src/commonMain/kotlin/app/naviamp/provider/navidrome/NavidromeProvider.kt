@@ -2908,9 +2908,14 @@ class NavidromePasswordRequiredException :
 
 private const val NavidromeEmptyArtistIndexMessage = "Library not found or empty"
 
-class NavidromeHttpException(val statusCode: Int, val responseBody: String? = null) :
+class NavidromeHttpException(
+    val statusCode: Int,
+    val responseBody: String? = null,
+    /** The response asked for HTTP Basic sign-in, which a proxy does and Navidrome does not. */
+    val basicSignInRequested: Boolean = false,
+) :
     NavidromeException("Navidrome returned HTTP $statusCode.") {
-    override val credentialRejected: Boolean get() = statusCode == 401
+    override val credentialRejected: Boolean get() = statusCode == 401 && !basicSignInRequested
 }
 
 class NavidromeRateLimitException(
