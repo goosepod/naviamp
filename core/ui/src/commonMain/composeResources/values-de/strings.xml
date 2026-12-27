@@ -1378,6 +1378,7 @@
     <string name="connect_status_account_copy_failed">Deine Konten konnten nicht kopiert werden. Versuche es erneut.</string>
     <string name="connect_link_confirm_title">Mit %1$s verbinden?</string>
     <string name="connect_link_confirm_body">Ein Link hat Naviamp geöffnet, um eine Verbindung mit %1$s herzustellen. Fahre nur fort, wenn dieses Gerät dir gehört und gerade einen Naviamp-Code anzeigt.</string>
+    <string name="connect_status_link_not_supported">Dieses Gerät kann sich nicht über einen Link verbinden. Verwende stattdessen seinen Code: Gib auf deinem anderen Gerät den Code ein, den dieses Gerät bei der Einrichtung oder unter Einstellungen → Geräte → Anderes Gerät verbinden lassen anzeigt.</string>
     <string name="connect_status_qr_not_recognized">Dieser QR-Code ist kein Naviamp-Verbindungscode.</string>
     <string name="connect_status_qr_needs_newer_version">Dieser QR-Code erfordert eine neuere Naviamp-Version. Aktualisiere dieses Gerät oder gib stattdessen den Code ein.</string>
     <string name="connect_status_qr_is_this_device">Dieser QR-Code gehört zu diesem Gerät. Scanne den Code auf dem anderen Gerät.</string>

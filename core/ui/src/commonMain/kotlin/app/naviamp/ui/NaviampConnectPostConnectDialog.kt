@@ -229,6 +229,7 @@ internal fun NaviampConnectLinkStatusDialog(
     busy: Boolean,
     colors: NaviampColors,
     actions: NaviampConnectSettingsActions,
+    television: Boolean = false,
 ) {
     NaviampAlertDialog(
         onDismissRequest = actions.onDismissLinkStatus,
@@ -236,7 +237,11 @@ internal fun NaviampConnectLinkStatusDialog(
             Text(status.localized(), color = colors.secondaryText, modifier = Modifier.testTag("connect-link-status"))
         },
         confirmButton = {
-            TextButton(onClick = actions.onDismissLinkStatus, enabled = !busy,
+            // A remote has no pointer: the TV button takes focus as soon as the dialog opens.
+            if (television) TelevisionDialogAction(stringResource(Res.string.common_close), colors,
+                initialFocus = true, modifier = Modifier.testTag("connect-link-status-close"),
+                onClick = actions.onDismissLinkStatus)
+            else TextButton(onClick = actions.onDismissLinkStatus, enabled = !busy,
                 modifier = Modifier.testTag("connect-link-status-close")) {
                 Text(stringResource(Res.string.common_close))
             }

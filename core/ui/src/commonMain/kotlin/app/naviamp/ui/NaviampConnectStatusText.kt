@@ -89,6 +89,7 @@ enum class NaviampConnectStatusText(val resource: StringResource) {
     QrDeviceNotFound(Res.string.connect_status_qr_device_not_found),
     QrNoLongerShown(Res.string.connect_status_qr_no_longer_shown),
     QrNotVerified(Res.string.connect_status_qr_not_verified),
+    LinkNotSupported(Res.string.connect_status_link_not_supported),
     CouldNotValidateThatConnectionCheckTheServerAndCredentialThenRetry(Res.string.connect_status_could_not_validate_that_connection_check_the_server_and_credential_then_retry),
     ConnectionSetupRequestRejected(Res.string.connect_status_connection_setup_request_rejected),
     SetupTimedOut(Res.string.connect_setup_timed_out),

@@ -746,6 +746,7 @@
     <string name="connect_status_account_copy_failed">Hesaplarınız kopyalanamadı. Tekrar deneyin.</string>
     <string name="connect_link_confirm_title">%1$s cihazına bağlanılsın mı?</string>
     <string name="connect_link_confirm_body">Bir bağlantı, %1$s cihazına bağlanmak için Naviamp'ı açtı. Yalnızca bu cihaz sizinse ve şu anda bir Naviamp kodu gösteriyorsa devam edin.</string>
+    <string name="connect_status_link_not_supported">Bu cihaz bir bağlantı üzerinden bağlanamaz. Bunun yerine kodunu kullanın: diğer cihazınızda, bu cihazın kurulum sırasında veya Ayarlar → Cihazlar → Başka bir cihazın bağlanmasına izin ver bölümünde gösterdiği kodu girin.</string>
     <string name="connect_status_qr_not_recognized">Bu QR kodu bir Naviamp bağlantı kodu değil.</string>
     <string name="connect_status_qr_needs_newer_version">Bu QR kodu için daha yeni bir Naviamp sürümü gerekiyor. Bu cihazı güncelleyin veya kodu girin.</string>
     <string name="connect_status_qr_is_this_device">Bu QR kodu bu cihaza ait. Diğer cihazda gösterilen kodu tarayın.</string>

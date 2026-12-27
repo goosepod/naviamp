@@ -216,6 +216,8 @@ class NaviampCoreConnectController(
     private var linkHosts: List<String> = emptyList()
     /** A link opened from outside the app shows its progress and outcome app-wide until dismissed. */
     private var linkStatusVisible = false
+    /** The answer to a link this device can never use; kept apart from [status], which setup also writes. */
+    private var linkNotice: NaviampConnectStatusMessage? = null
     /** A link from outside the app, waiting for the user to confirm the device it names. */
     private var pendingLinkConfirmation: app.naviamp.domain.connect.NaviampConnectLinkOffer? = null
     /** Failed code attempts while the panel stays open; each failure rotates the code. */
@@ -3478,10 +3480,15 @@ class NaviampCoreConnectController(
      * A scanned QR code or an opened `naviamp://connect` link (#715). It connects to the device that
      * showed it with no typing, then continues into the same post-connect sheet as a code. Another app
      * can hand Naviamp a link, so a link from outside the app connects nothing and trusts no one until
-     * the user confirms the device it names.
+     * the user confirms the device it names. Opening a link takes the controller role, so a target-only
+     * device (a TV) answers every link by pointing to its own code instead (#889).
      */
     fun openConnectLink(text: String, fromOutsideApp: Boolean = false) {
-        if (!canControl) return
+        if (!canControl) {
+            linkNotice = NaviampConnectStatusMessage(NaviampConnectStatusText.LinkNotSupported)
+            publish()
+            return
+        }
         if (codePairingInFlight) return
         linkStatusVisible = fromOutsideApp
         pendingLinkConfirmation = null
@@ -3526,6 +3533,7 @@ class NaviampCoreConnectController(
     /** Dismissing the confirmation or the result leaves nothing connected and nothing trusted. */
     private fun dismissLinkStatus() {
         pendingLinkConfirmation = null
+        linkNotice = null
         linkStatusVisible = false
         publish()
     }
@@ -3683,7 +3691,7 @@ class NaviampCoreConnectController(
                     },
                     listeningPort = listener?.port,
                     pairingLink = pairingLink(),
-                    linkStatus = statusMessage?.takeIf { linkStatusVisible && pendingLinkConfirmation == null },
+                    linkStatus = linkNotice ?: statusMessage?.takeIf { linkStatusVisible && pendingLinkConfirmation == null },
                     linkConfirmationDeviceName = pendingLinkConfirmation?.displayName,
                     enteredPairingCode = enteredCode,
                     connectScreenVisible = connectScreenVisible,
