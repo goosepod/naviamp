@@ -326,9 +326,9 @@ jobs:
     needs:
       - version
     runs-on: xcode-27
-    # v2.10.0 already used almost 45 minutes; allow cold optimized linking and upload margin.
+    # v2.14.0 used 88 minutes and v2.14.1 exceeded 90, nearly all in the optimized framework link; keep upload margin.
     # Functional/native assertion deadlines remain in the separate verification workflow.
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
