@@ -12,6 +12,7 @@ import app.naviamp.domain.source.ConnectionFailure
 import app.naviamp.domain.source.NaviampConnectionStatus
 import app.naviamp.domain.source.connectionFailure
 import app.naviamp.domain.source.connectionFailureAllowsOfflineRestoration
+import app.naviamp.domain.source.connectionFailureRejectsCredential
 import app.naviamp.ui.NaviampSavedConnectionUi
 import app.naviamp.ui.NaviampLibrarySourcePickerUi
 import app.naviamp.ui.NaviampLibrarySourcePickerError
@@ -395,15 +396,10 @@ class NaviampCoreConnectionController(
         )
         return when {
             accepted -> NaviampCoreCredentialCheck.Accepted
-            failure?.let(::refusesCredential) == true -> NaviampCoreCredentialCheck.Rejected
+            failure?.let(::connectionFailureRejectsCredential) == true -> NaviampCoreCredentialCheck.Rejected
             else -> NaviampCoreCredentialCheck.Unknown
         }
     }
-
-    /** An outage says nothing about the credential, and no password fixes an untrusted certificate. */
-    private fun refusesCredential(failure: Throwable): Boolean =
-        !connectionFailureAllowsOfflineRestoration(failure) &&
-            generateSequence(failure) { it.cause }.none { connectionFailure(it) == ConnectionFailure.CertificateVerification }
 
     /**
      * Saves a transferred account without changing the active account (#714). Returns its id, or

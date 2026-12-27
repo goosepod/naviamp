@@ -147,6 +147,18 @@ fun connectionFailureAllowsOfflineRestoration(error: Throwable): Boolean {
     return !requiresReconnect
 }
 
+/**
+ * A provider failure that knows whether the server itself refused the sign-in. Message text cannot
+ * tell: a wrong address or an outage can also be reported as a failed authentication.
+ */
+interface ProviderCredentialFailure {
+    val credentialRejected: Boolean
+}
+
+/** Whether the server confirmed that it refused the username and password. */
+fun connectionFailureRejectsCredential(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.any { (it as? ProviderCredentialFailure)?.credentialRejected == true }
+
 const val UnusedSourceScopeRetentionMillis: Long = 30L * 24L * 60L * 60L * 1_000L
 
 fun unusedSourceScopeCleanupCutoff(nowEpochMillis: Long): Long =

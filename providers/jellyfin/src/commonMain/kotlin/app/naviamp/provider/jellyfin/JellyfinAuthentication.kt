@@ -7,6 +7,7 @@ import app.naviamp.domain.provider.ProviderIdJellyfin
 import app.naviamp.domain.source.ConnectionHeaderDefinition
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.source.ConnectionTlsSettings
+import app.naviamp.domain.source.ProviderCredentialFailure
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.source.normalizedBaseUrl
 import kotlinx.serialization.json.Json
@@ -342,7 +343,10 @@ class JellyfinSessionService(
         )
 }
 
-class JellyfinException(message: String) : RuntimeException(message)
+class JellyfinException(
+    message: String,
+    override val credentialRejected: Boolean = false,
+) : RuntimeException(message), ProviderCredentialFailure
 
 private fun JellyfinHttpResponse.requireSuccess(
     action: String,
@@ -359,7 +363,7 @@ private fun JellyfinHttpResponse.requireSuccess(
             404 -> "$action. Check that the server address points to Jellyfin."
             else -> "$action (HTTP $statusCode)."
         }
-        throw JellyfinException(message)
+        throw JellyfinException(message, credentialRejected = authenticationAttempt && statusCode == 401)
     }
 }
 

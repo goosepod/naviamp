@@ -44,7 +44,7 @@ class NaviampCoreConnectSetupRecoveryTest {
     @Test
     fun aSavedCredentialTheServerRejectsStillOffersRecoveryAndPreservesTheTargetSource() = runTest {
         val network = ConnectTestNetwork()
-        val source = ConnectTestSource(configured = true, savedCredentialFailure = "Wrong username or password")
+        val source = ConnectTestSource(configured = true, savedCredentialFailure = RefusedSignIn())
         val destination = ConnectTestSource(configured = true, sourceId = "existing", failValidation = true)
         val phone = connectPeer("phone", "mac", network, source)
         val mac = connectPeer("mac", "phone", network, destination)
@@ -85,8 +85,10 @@ class NaviampCoreConnectSetupRecoveryTest {
 
     @Test
     fun anUncheckableSavedCredentialReportsTheFailureWithoutAskingForAPassword() = runTest {
-        for (failure in listOf("Connection timed out", "HTTP 503", "SSL certificate verification failed")) setUp(
-            ConnectTestSource(configured = true, savedCredentialFailure = failure),
+        for (failure in listOf("Connection timed out", "HTTP 503", "SSL certificate verification failed",
+            // A wrong address, worded by the provider as a failed sign-in.
+            "Jellyfin authentication failed. Check that the server address points to Jellyfin.")) setUp(
+            ConnectTestSource(configured = true, savedCredentialFailure = IllegalStateException(failure)),
             ConnectTestSource(configured = false, failValidation = true),
         ) { phone, _, _ ->
             assertFalse(phone.state.value.shell.connect.needsProvisioningCredential, failure)
@@ -260,13 +262,17 @@ class NaviampCoreConnectSetupRecoveryTest {
     }
 }
 
+private class RefusedSignIn : IllegalStateException("Refused"), app.naviamp.domain.source.ProviderCredentialFailure {
+    override val credentialRejected = true
+}
+
 internal class ConnectTestSource(
     configured: Boolean,
     private val sourceId: String = "fixture",
     private val validationDelayMillis: Long = 0,
     private val failValidation: Boolean = false,
-    /** Why the server refuses the saved credential when it is checked again; null accepts it. */
-    private val savedCredentialFailure: String? = null,
+    /** Why checking the saved credential again fails; null accepts it. */
+    private val savedCredentialFailure: Exception? = null,
 ) : NaviampCoreProviderSessionPort {
     private var inventory = if (configured) configuredInventory() else NaviampCoreConnectionInventory()
     var exports = 0
@@ -289,7 +295,7 @@ internal class ConnectTestSource(
         connects++
         (request as? NaviampCoreConnectionRequest.Form)?.let { receivedForms += it.form }
         delay(validationDelayMillis)
-        savedCredentialFailure?.let { error(it) }
+        savedCredentialFailure?.let { throw it }
         check(!failValidation) { "Synthetic validation failure" }
         inventory = configuredInventory()
         return NaviampCoreConnectedSession(sourceId, "Fixture source", "test", inventory)

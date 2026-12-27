@@ -256,6 +256,20 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun onlyARefusedPasswordRejectsTheCredential() = runTest {
+        for ((code, rejected) in listOf(40 to true, 41 to false, 50 to false, 0 to false)) {
+            val provider = NavidromeProvider(
+                connection("https://music.example.test"),
+                FakeHttpClient("""{"subsonic-response":{"status":"failed","error":{"code":$code,"message":"Wrong username or password"}}}"""),
+            )
+            val error = assertFailsWith<NavidromeException> { provider.validateConnection() }
+            assertEquals(rejected, error.credentialRejected, "code $code")
+        }
+        assertTrue(NavidromeHttpException(401).credentialRejected)
+        assertFalse(NavidromeHttpException(404).credentialRejected)
+    }
+
+    @Test
     fun structuredError41IsPreservedForNegotiation() = runTest {
         val provider = NavidromeProvider(
             connection("https://music.example.test"),

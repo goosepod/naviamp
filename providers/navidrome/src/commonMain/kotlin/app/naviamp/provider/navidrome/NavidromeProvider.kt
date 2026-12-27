@@ -2898,7 +2898,10 @@ internal fun String?.sanitizedNavidromeErrorMessage(): String? {
 open class NavidromeException(
     message: String,
     val subsonicErrorCode: Int? = null,
-) : RuntimeException(message)
+) : RuntimeException(message), app.naviamp.domain.source.ProviderCredentialFailure {
+    /** Subsonic code 40 is "wrong username or password"; every other code leaves the password in doubt. */
+    override val credentialRejected: Boolean get() = subsonicErrorCode == 40
+}
 
 class NavidromePasswordRequiredException :
     NavidromeException(ConnectionPasswordRequiredStatus, 41)
@@ -2906,7 +2909,9 @@ class NavidromePasswordRequiredException :
 private const val NavidromeEmptyArtistIndexMessage = "Library not found or empty"
 
 class NavidromeHttpException(val statusCode: Int, val responseBody: String? = null) :
-    NavidromeException("Navidrome returned HTTP $statusCode.")
+    NavidromeException("Navidrome returned HTTP $statusCode.") {
+    override val credentialRejected: Boolean get() = statusCode == 401
+}
 
 class NavidromeRateLimitException(
     val retryAtEpochMillis: Long,

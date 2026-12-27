@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import app.naviamp.domain.source.connectionFailureRejectsCredential
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -116,6 +117,19 @@ class JellyfinSessionServiceTest {
 
         assertTrue(error.message.orEmpty().contains("Check the username"))
         assertFalse(error.message.orEmpty().contains("sensitive server response"))
+    }
+
+    @Test
+    fun onlyARefusedSignInRejectsTheCredential() = runTest {
+        for ((status, rejected) in listOf(401 to true, 403 to false, 404 to false, 429 to false, 503 to false)) {
+            val service = JellyfinSessionService(
+                RecordingJellyfinHttpClient(postResponse = JellyfinHttpResponse(status, "")), identity(),
+            )
+            val error = assertFailsWith<JellyfinException> {
+                service.authenticate(JellyfinAuthenticationRequest("https://music.example.test", "alice", "secret"))
+            }
+            assertEquals(rejected, connectionFailureRejectsCredential(IllegalStateException("wrapped", error)), "HTTP $status")
+        }
     }
 
     @Test
