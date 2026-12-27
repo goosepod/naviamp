@@ -89,6 +89,36 @@ class NaviampCoreSimilarArtistSelectionTest {
         native = Catalog(listOf(catalogArtist(1, "Second"), catalogArtist(2, "second"))),
     ) { assertOpensSearchThenReturns() }
 
+    @Test fun exactMatchesOnSeparatePagesOpenTheCatalogSearch() = similarTest(
+        native = Catalog(emptyList(), pages = listOf(listOf(catalogArtist(1, "Second")), listOf(catalogArtist(2, "second")))),
+    ) { assertOpensSearchThenReturns(lookupPages = 2) }
+
+    @Test fun oneMatchAcrossAllPagesOpensThatAurralArtist() = similarTest(
+        native = Catalog(emptyList(), pages = listOf(
+            listOf(catalogArtist(1, "Seconds")), listOf(catalogArtist(2, "Second")), listOf(catalogArtist(3, "Second Act")))),
+    ) {
+        select(1)
+        assertEquals(listOf(0, 1, 2), native!!.offsets)
+        assertEquals(mbid(2), discovery.artistDetail?.artist?.id)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test fun aMatchThatCannotBeConfirmedAsTheOnlyOneOpensTheCatalogSearch() {
+        val match = ProviderCatalogPage(ProviderDiscoveryStatus.Ready, artists = listOf(catalogArtist(1, "Second")), nextOffset = 1)
+        for (later in listOf<suspend () -> ProviderCatalogPage>(
+            { ProviderCatalogPage(ProviderDiscoveryStatus.Unavailable) },
+            { error("offline") },
+            { awaitCancellation() },
+            { match },
+        )) similarTest(native = Catalog(emptyList(), answer = { _, offset -> if (offset == 0) match else later() })) {
+            assertOpensSearchThenReturns(lookupPages = 2)
+        }
+        // More results than a lookup reads.
+        similarTest(native = Catalog(emptyList(), answer = { _, offset -> match.copy(nextOffset = offset + 1) })) {
+            assertOpensSearchThenReturns(lookupPages = 5)
+        }
+    }
+
     @Test fun noCatalogMatchOpensTheCatalogSearch() = similarTest(
         native = Catalog(listOf(catalogArtist(1, "Seconds"))),
     ) { assertOpensSearchThenReturns() }
@@ -103,7 +133,7 @@ class NaviampCoreSimilarArtistSelectionTest {
             { ProviderCatalogPage(ProviderDiscoveryStatus.SignInRequired) },
             { error("offline") },
             { awaitCancellation() },
-        )) similarTest(native = Catalog(emptyList(), answer = { failure() })) {
+        )) similarTest(native = Catalog(emptyList(), answer = { _, _ -> failure() })) {
             select(1)
             assertEquals(listOf(rows[1].candidate.externalUrl), opened)
             assertOnOriginatingArtist()
@@ -180,7 +210,7 @@ class NaviampCoreSimilarArtistSelectionTest {
             ProviderCatalogPage(ProviderDiscoveryStatus.Unavailable),
         )) {
             val gate = CompletableDeferred<ProviderCatalogPage>()
-            similarTest(native = Catalog(emptyList(), answer = { gate.await() })) {
+            similarTest(native = Catalog(emptyList(), answer = { _, _ -> gate.await() })) {
                 core.dispatch(command(NaviampArtistDetailCommand.SelectSimilar(row(1))))
                 scope.runCurrent()
                 assertNotNull(shell.artistDetail.detail?.similarArtistsStatus, "The pending lookup is visible")
@@ -197,7 +227,7 @@ class NaviampCoreSimilarArtistSelectionTest {
 
     @Test fun homeLoadingBehindThePageDoesNotAbandonTheLookup() {
         val gate = CompletableDeferred<ProviderCatalogPage>()
-        similarTest(native = Catalog(emptyList(), answer = { gate.await() })) {
+        similarTest(native = Catalog(emptyList(), answer = { _, _ -> gate.await() })) {
             assertNull(shell.home.providerDiscovery)
             core.dispatch(command(NaviampArtistDetailCommand.SelectSimilar(row(1))))
             scope.runCurrent()
@@ -228,7 +258,7 @@ class NaviampCoreSimilarArtistSelectionTest {
 
     @Test fun theLastSelectedRowWins() {
         val first = CompletableDeferred<ProviderCatalogPage>()
-        similarTest(native = Catalog(emptyList(), answer = { query ->
+        similarTest(native = Catalog(emptyList(), answer = { query, _ ->
             if (query == "First") first.await()
             else ProviderCatalogPage(ProviderDiscoveryStatus.Ready, artists = listOf(catalogArtist(2, "Second")))
         })) {
@@ -261,8 +291,10 @@ class NaviampCoreSimilarArtistSelectionTest {
         assertEquals(SharedRoute.Library, shell.shellChrome.selectedRoute)
     }
 
-    private suspend fun Fixture.assertOpensSearchThenReturns() {
+    private suspend fun Fixture.assertOpensSearchThenReturns(lookupPages: Int = 1) {
         select(1)
+        // The search page then reads its own first page.
+        assertEquals(lookupPages + 1, native!!.offsets.size)
         assertFalse(discovery.artistPage)
         assertEquals(DiscoveryBrowsePage.Search, discovery.browser?.page)
         assertEquals("Second", discovery.browser?.query)
@@ -376,14 +408,18 @@ private class Catalog(
     private val artists: List<ProviderDiscoveryArtist>,
     private val libraryArtist: Artist? = null,
     private val detailStatus: ProviderDiscoveryStatus = ProviderDiscoveryStatus.Ready,
-    private val answer: (suspend (String) -> ProviderCatalogPage)? = null,
+    private val pages: List<List<ProviderDiscoveryArtist>> = listOf(artists),
+    private val answer: (suspend (String, Int) -> ProviderCatalogPage)? = null,
 ) : ProviderDiscovery {
     val searches = mutableListOf<String>()
+    val offsets = mutableListOf<Int>()
     var detailReads = 0
     override suspend fun load() = ProviderDiscoveryFeed()
     override suspend fun searchCatalog(query: String, scope: ProviderCatalogScope, offset: Int, limit: Int): ProviderCatalogPage {
         searches += query
-        return answer?.invoke(query) ?: ProviderCatalogPage(ProviderDiscoveryStatus.Ready, artists = artists)
+        offsets += offset
+        return answer?.invoke(query, offset) ?: ProviderCatalogPage(ProviderDiscoveryStatus.Ready, artists = pages[offset],
+            nextOffset = (offset + 1).takeIf { it < pages.size })
     }
     override suspend fun artistDetails(artist: ProviderDiscoveryArtist): ProviderDiscoveryArtistResult {
         detailReads++

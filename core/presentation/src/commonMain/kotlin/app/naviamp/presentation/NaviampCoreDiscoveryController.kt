@@ -24,6 +24,8 @@ data class NaviampSimilarArtistInAurral(val originArtistId: String, val name: St
 
 /** How long a selected artist may take to look up before its external page opens instead. */
 private const val SimilarArtistLookupTimeoutMillis = 10_000L
+/** A name with more results than this opens the search instead of reading the whole catalog. */
+private const val SimilarArtistLookupPages = 5
 
 private sealed interface SimilarArtistLookup {
     data class Found(val artist: ProviderDiscoveryArtist, val result: ProviderDiscoveryArtistResult? = null) : SimilarArtistLookup
@@ -362,7 +364,7 @@ class NaviampCoreDiscoveryController(
         val status = app.naviamp.ui.NaviampMediaDetailStatus.Loading(similar.name)
         updateSimilarArtistsStatus(similar.originArtistId) { status }
         val lookup = try {
-            whileOnPage(page) { withTimeoutOrNull(SimilarArtistLookupTimeoutMillis) { native.lookUp(similar) } ?: SimilarArtistLookup.Failed }
+            whileOnPage(page) { native.lookUp(similar) }
         } finally {
             updateSimilarArtistsStatus(similar.originArtistId) { current -> current.takeIf { it !== status } }
         }
@@ -387,21 +389,42 @@ class NaviampCoreDiscoveryController(
         val known = similar.musicBrainzId?.let { ProviderDiscoveryArtist(it, similar.name, detailsAvailable = true) }
             ?.takeIf { it.artistMbid != null }
         if (known != null) {
-            val result = artistDetails(known)
-            if (result.status == ProviderDiscoveryStatus.Ready) SimilarArtistLookup.Found(known, result) else SimilarArtistLookup.Failed
-        } else {
-            val catalog = searchCatalog(similar.name, ProviderCatalogScope.Artist)
-            val key = artistNameKey(similar.name)
-            val match = catalog.artists.filter { artistNameKey(it.name) == key }.distinctBy { it.id }.singleOrNull()
-            when {
-                catalog.status != ProviderDiscoveryStatus.Ready -> SimilarArtistLookup.Failed
-                match?.artistMbid != null -> SimilarArtistLookup.Found(match)
-                else -> SimilarArtistLookup.Ambiguous
-            }
-        }
+            val result = withTimeoutOrNull(SimilarArtistLookupTimeoutMillis) { artistDetails(known) }
+            if (result?.status == ProviderDiscoveryStatus.Ready) SimilarArtistLookup.Found(known, result) else SimilarArtistLookup.Failed
+        } else lookUpByName(similar.name)
     } catch (error: Throwable) {
         if (error is CancellationException) throw error
         SimilarArtistLookup.Failed
+    }
+
+    /**
+     * One exact name match counts only when no other result can share the name, so every page is read.
+     * Once Aurral has answered, anything that leaves this open leads to its search.
+     */
+    private suspend fun ProviderDiscovery.lookUpByName(name: String): SimilarArtistLookup {
+        val key = artistNameKey(name)
+        val matches = mutableMapOf<String, ProviderDiscoveryArtist>()
+        var undecided: SimilarArtistLookup = SimilarArtistLookup.Failed
+        return withTimeoutOrNull(SimilarArtistLookupTimeoutMillis) {
+            var offset = 0
+            repeat(SimilarArtistLookupPages) {
+                val catalog = try {
+                    searchCatalog(name, ProviderCatalogScope.Artist, offset)
+                } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
+                    return@withTimeoutOrNull undecided
+                }
+                if (catalog.status != ProviderDiscoveryStatus.Ready) return@withTimeoutOrNull undecided
+                undecided = SimilarArtistLookup.Ambiguous
+                catalog.artists.filter { artistNameKey(it.name) == key }.forEach { matches[it.id] = it }
+                if (matches.size > 1) return@withTimeoutOrNull undecided
+                val next = catalog.nextOffset ?: return@withTimeoutOrNull matches.values.singleOrNull()
+                    ?.takeIf { it.artistMbid != null }?.let { SimilarArtistLookup.Found(it) } ?: undecided
+                if (next <= offset) return@withTimeoutOrNull undecided
+                offset = next
+            }
+            undecided
+        } ?: undecided
     }
 
     /** Runs [read] only while [page] stays visible; null when the user left it or selected again. */
