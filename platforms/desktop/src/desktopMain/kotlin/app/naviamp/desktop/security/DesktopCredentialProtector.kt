@@ -149,7 +149,8 @@ internal class LinuxSecretServiceValueStore(
             listOf("lookup") + KeyAttributes,
             timeoutFailure = if (keyExists) StorageCredentialServiceFailure.Locked else StorageCredentialServiceFailure.Unavailable,
         )
-        if (lookup.exitCode == 0 && lookup.output.isNotEmpty()) return lookup.output
+        // Success means the item was read, so an empty value is a damaged key, not a locked one.
+        if (lookup.exitCode == 0) return lookup.output
         if (lookup.errorOutput.lineSequence().any { it.startsWith("secret-tool:") }) throw unavailable()
         if (keyExists) throw locked()
         return null

@@ -115,7 +115,7 @@ class LinuxSecretServiceValueStoreTest {
 
     @Test
     fun aStoredKeyThatCannotBeDecodedIsLeftInTheKeyring() {
-        listOf("not base64!", ByteArray(8).encoded()).forEach { damaged ->
+        listOf("not base64!", ByteArray(8).encoded(), "", " \n").forEach { damaged ->
             val tool = FakeSecretTool(key = damaged)
 
             assertFailure(StorageCredentialServiceFailure.InvalidKey, tool)
