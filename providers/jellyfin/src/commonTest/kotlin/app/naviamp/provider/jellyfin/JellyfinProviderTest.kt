@@ -687,6 +687,75 @@ class JellyfinProviderTest {
     }
 
     @Test
+    fun seekingThenStoppingEndsEveryTranscodeThatWasReplaced() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1"), transcodeAnswer("track-2")))
+        val first = playbackRequest("track-1", "play-1")
+        fixture.provider.streamUrl(first)
+        fixture.provider.reportPlaybackState(first.trackId, PlaybackReportState.Playing, 1.0, first)
+        // The next track is prepared, then two quick seeks replace both before anything is reported.
+        fixture.provider.streamUrl(playbackRequest("track-2", "next-1"))
+        fixture.provider.streamUrl(playbackRequest("track-1", "play-2").copy(startPositionSeconds = 30.0))
+        val current = playbackRequest("track-1", "play-3").copy(startPositionSeconds = 60.0)
+        fixture.provider.streamUrl(current)
+        assertTrue(fixture.http.endedTranscodes().isEmpty())
+
+        fixture.provider.reportPlaybackState(current.trackId, PlaybackReportState.Playing, 60.0, current)
+        assertEquals(listOf("play-1", "next-1", "play-2"), fixture.http.endedTranscodes())
+        assertTrue(fixture.http.mutations.all { "deviceId=device-id" in it.second })
+
+        // The stop report names the last one, which Jellyfin then ends itself.
+        fixture.provider.reportPlaybackState(current.trackId, PlaybackReportState.Stopped, 61.0, current)
+        assertEquals("Playing/Stopped" to ("Transcode" to "play-3"), fixture.http.reports().last())
+        assertEquals(3, fixture.http.endedTranscodes().size)
+    }
+
+    @Test
+    fun switchingToASavedCopyEndsTheTranscodeButNotAPreparedOne() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1"), transcodeAnswer("track-2")))
+        val stream = playbackRequest("track-1", "play-1")
+        val next = playbackRequest("track-2", "next-1")
+        fixture.provider.streamUrl(stream)
+        fixture.provider.reportPlaybackState(stream.trackId, PlaybackReportState.Playing, 1.0, stream)
+        fixture.provider.streamUrl(next)
+
+        fixture.provider.reportPlaybackState(stream.trackId, PlaybackReportState.Playing, 2.0, null)
+        fixture.provider.reportPlaybackState(stream.trackId, PlaybackReportState.Stopped, 3.0, null)
+        fixture.provider.reportPlaybackState(next.trackId, PlaybackReportState.Playing, 0.0, next)
+
+        assertEquals(listOf("play-1"), fixture.http.endedTranscodes())
+    }
+
+    @Test
+    fun aPreparedRepeatOfTheSameTrackIsNotEnded() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1")))
+        val first = playbackRequest("track-1", "play-1")
+        val repeated = playbackRequest("track-1", "play-2")
+        fixture.provider.streamUrl(first)
+        fixture.provider.streamUrl(repeated)
+
+        fixture.provider.reportPlaybackState(first.trackId, PlaybackReportState.Playing, 1.0, first)
+        fixture.provider.reportPlaybackState(first.trackId, PlaybackReportState.Stopped, 2.0, first)
+        fixture.provider.reportPlaybackState(repeated.trackId, PlaybackReportState.Playing, 0.0, repeated)
+
+        assertTrue(fixture.http.endedTranscodes().isEmpty())
+    }
+
+    @Test
+    fun failingToEndAReplacedTranscodeDoesNotFailTheReport() = runTest {
+        val fixture = fixture(mapOf(transcodeAnswer("track-1")))
+        val first = playbackRequest("track-1", "play-1")
+        val second = playbackRequest("track-1", "play-2")
+        fixture.http.deleteFailure = IllegalStateException("connection reset")
+        fixture.provider.streamUrl(first)
+        fixture.provider.reportPlaybackState(first.trackId, PlaybackReportState.Playing, 1.0, first)
+        fixture.provider.streamUrl(second)
+
+        fixture.provider.reportPlaybackState(second.trackId, PlaybackReportState.Playing, 2.0, second)
+
+        assertEquals("Transcode" to "play-2", fixture.http.reports().last().second)
+    }
+
+    @Test
     fun localFilesReportDirectPlayEvenAfterTheirDownloadWasTranscoded() = runTest {
         val fixture = fixture()
 
@@ -769,6 +838,10 @@ class JellyfinProviderTest {
           "TranscodingUrl":"/audio/$trackId/stream.mp3?&AudioCodec=mp3&PlaySessionId=server-id&TranscodeReasons=ContainerBitrateExceedsLimit"
         }],"PlaySessionId":"server-id"}
     """.trimIndent()
+
+    private fun FixtureJellyfinHttpClient.endedTranscodes(): List<String> =
+        mutations.filter { (method, url) -> method == "DELETE" && "/Videos/ActiveEncodings?" in url }
+            .map { it.second.substringAfter("playSessionId=").substringBefore("&") }
 
     /** Each playback report as its endpoint, play method and play session id. */
     private fun FixtureJellyfinHttpClient.reports(): List<Pair<String, Pair<String, String>>> =
@@ -900,6 +973,7 @@ private class FixtureJellyfinHttpClient(
     val jsonPosts = mutableListOf<Pair<String, String>>()
     var playbackInfoDelayMillis = 0L
     var playbackInfoFailure: Exception? = null
+    var deleteFailure: Exception? = null
     var lastBinaryHeaders: Map<String, String> = emptyMap()
     var downloadedUrl: String? = null
     var downloadHeaders: Map<String, String> = emptyMap()
@@ -939,6 +1013,7 @@ private class FixtureJellyfinHttpClient(
 
     override suspend fun delete(url: String, headers: Map<String, String>): JellyfinHttpResponse {
         mutations += "DELETE" to url
+        deleteFailure?.let { throw it }
         return JellyfinHttpResponse(200, "{}")
     }
 

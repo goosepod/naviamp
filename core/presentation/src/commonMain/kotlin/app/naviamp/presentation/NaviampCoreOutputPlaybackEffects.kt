@@ -39,6 +39,8 @@ internal class NaviampCoreOutputPlaybackEffects(
 
     private val castSelected: Boolean get() =
         (outputs.state.value as? NaviampPlaybackOutputSelection.Remote)?.target?.kind == NaviampRemoteOutputKind.Cast
+    private val remoteActive: Boolean get() = castSelected &&
+        (outputs.hasRemotePlaybackAuthority() || cast?.suppressLocalObservations == true)
 
     override val capabilities: NaviampCorePlaybackCapabilities get() =
         if (castSelected) local.capabilities.copy(
@@ -49,11 +51,10 @@ internal class NaviampCoreOutputPlaybackEffects(
     override val downloadedOnlyQueue: Boolean get() = !castSelected && local.downloadedOnlyQueue
     override val playbackSource: PlaybackSource get() = local.playbackSource
     override val playbackQuality: StreamQuality? get() = local.playbackQuality
-    override val playbackStream: StreamRequest? get() = local.playbackStream.takeUnless { castSelected }
+    // Until the cast takes over, the local stream is still the one playing.
+    override val playbackStream: StreamRequest? get() = local.playbackStream.takeUnless { remoteActive }
 
     override fun attach(observer: NaviampCorePlaybackObserver) = local.attach(object : NaviampCorePlaybackObserver {
-        private val remoteActive: Boolean get() = castSelected &&
-            (outputs.hasRemotePlaybackAuthority() || cast?.suppressLocalObservations == true)
         override fun onStateChanged(state: PlaybackState) {
             if (!remoteActive) observer.onStateChanged(state)
         }
