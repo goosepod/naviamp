@@ -39,8 +39,9 @@ Android's R8 table had no Kotlin 2.5 row on 2026-12-27, so shrinking and lint we
 
 - The cold compiler jobs are limited to 150 minutes, matching the release job, instead of 90.
 - `compare-toolchain` required an R8 pin in `build.gradle.kts`, which #610 removed when AGP's
-  bundled R8 became sufficient. It now requires a compatible AGP version in the version catalog and
-  still rejects any catalog difference other than Kotlin.
+  bundled R8 became sufficient. It now requires AGP 9.5.1 or later in the version catalog, the
+  version whose bundled R8 was verified here. The Kotlin plugin's lower AGP minimum is not enough:
+  AGP 8.8.2 bundles R8 8.8.34. Any catalog difference other than Kotlin is still rejected.
 
 ## Local verification (Windows 11, JDK 21)
 

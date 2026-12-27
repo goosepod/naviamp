@@ -83,7 +83,8 @@ class ReleaseArchiveEvidenceTest(unittest.TestCase):
                         {2: 'kotlin = "2.4.21"\nagp = "9.6.0"'},
                         {3: ''}, {3: 'kotlin.native.binary.gc=cms'},
                         {1: 'kotlin = "2.3.21"', 2: 'kotlin = "2.4.21"'},
-                        {1: 'kotlin = "2.3.21"\nagp = "8.5.2"', 2: 'kotlin = "2.4.21"\nagp = "8.5.2"'}):
+                        # Meets the Kotlin Gradle plugin minimum, but bundles R8 8.8.34.
+                        {1: 'kotlin = "2.3.21"\nagp = "8.8.2"', 2: 'kotlin = "2.4.21"\nagp = "8.8.2"'}):
             sources = self.toolchain_sources()
             for index, replacement in changes.items(): sources[index] = replacement
             with self.subTest(changes=changes), patch.object(ARCHIVE.CACHE, 'command', side_effect=sources), self.assertRaises(ValueError):

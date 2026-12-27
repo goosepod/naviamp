@@ -197,10 +197,11 @@ def compare_toolchain(root, baseline, candidate):
     props = CACHE.command('git', '-C', str(root), 'show', before['source'] + ':gradle.properties')
     if re.findall(r'^kotlin\.native\.binary\.gc\s*=\s*(\S+)\s*$', props, re.M) != ['pmcs']:
         raise ValueError('Both sources must explicitly preserve the existing PMCS runtime policy')
-    # AGP bundles R8. The catalogs differ only in Kotlin, so one check covers both sources.
+    # AGP bundles R8, which must read this Kotlin's metadata. The Kotlin plugin's own AGP minimum is
+    # lower. 9.5.1 bundles R8 9.5.29, verified with Kotlin 2.5.0 (#921).
     agp = re.search(r'^agp = "(\d+)\.(\d+)\.(\d+)"$', original, re.M)
-    if not agp or tuple(map(int, agp.groups())) < (8, 8, 2):
-        raise ValueError('Both sources need the same Kotlin 2.5-compatible Android Gradle plugin')
+    if not agp or tuple(map(int, agp.groups())) < (9, 5, 1):
+        raise ValueError('Both sources need an Android Gradle plugin with a verified Kotlin 2.5-compatible R8')
     seconds = [result['releaseLinks'][0]['durationMillis'] / 1000 for result in (baseline, candidate)]
     if min(*seconds, baseline['totalSeconds'], candidate['totalSeconds']) <= 0:
         raise ValueError('Invalid compiler timing evidence')
