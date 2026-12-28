@@ -1325,6 +1325,8 @@
     <string name="storage_recovery_unreadable">No se pudieron abrir los ajustes guardados. Se han conservado. Inténtalo de nuevo o restablécelos para configurar este dispositivo otra vez.</string>
     <string name="storage_recovery_conflict">Los ajustes guardados cambiaron durante esta operación. Vuelve a cargarlos antes de intentarlo de nuevo.</string>
     <string name="storage_recovery_unavailable">Los ajustes guardados no están disponibles temporalmente. Inténtalo de nuevo.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp no pudo acceder al llavero del sistema que protege tus inicios de sesión guardados. Comprueba que haya un servicio de llavero y secret-tool instalados y que el servicio esté en ejecución, e inténtalo de nuevo. Tus conexiones guardadas no han cambiado.</string>
+    <string name="storage_recovery_keyring_key_invalid">La clave que protege tus inicios de sesión guardados está en el llavero del sistema, pero está dañada. Naviamp no la ha modificado. Restaura la entrada «Naviamp credentials» en tu llavero e inténtalo de nuevo. Si no puedes restaurarla, elimina esa entrada e inténtalo de nuevo; tendrás que volver a iniciar sesión.</string>
     <string name="storage_recovery_reset_title">¿Restablecer los ajustes guardados?</string>
     <string name="storage_recovery_reset_message">Se borrarán los ajustes y conexiones guardados en este dispositivo. No se borrará la biblioteca del servidor.</string>
 

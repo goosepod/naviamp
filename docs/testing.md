@@ -26,6 +26,12 @@ libraries, `libsecret-tools`, and an Android SDK containing API 36 because the r
 configures the Android application. Set the SDK with `ANDROID_HOME`, `ANDROID_SDK_ROOT`, or an ignored
 `local.properties` file. Diagnostics are written under `build/linux-test`.
 
+`make linux-keyring-verify` then starts that staged app without a session bus and with a locked
+keyring, and checks that Naviamp shows its keyring status, keeps the stored credentials, and recovers
+through Retry with the same key. It uses a disposable profile, bus, keyring and X display, and needs
+`dbus`, `gnome-keyring`, `libsecret-tools`, `python3`, `xdotool` and `xvfb-run`. Evidence is written
+under `build/linux-keyring-test`.
+
 Kover measures JVM and Android unit-test execution. Kotlin/Native, XCTest, Android instrumentation,
 and native C/JNI execution are intentionally represented by explicit CI gates rather than being
 misreported as JVM line coverage.

@@ -1249,6 +1249,8 @@
     <string name="storage_recovery_unreadable">Gespeicherte Einstellungen konnten nicht geöffnet werden. Sie bleiben erhalten. Versuche es erneut oder setze sie zurück, um dieses Gerät neu einzurichten.</string>
     <string name="storage_recovery_conflict">Die gespeicherten Einstellungen wurden während dieses Vorgangs geändert. Lade sie vor einem erneuten Versuch neu.</string>
     <string name="storage_recovery_unavailable">Gespeicherte Einstellungen sind vorübergehend nicht verfügbar. Versuche es erneut.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp konnte den Schlüsselbund des Systems, der deine gespeicherten Anmeldedaten schützt, nicht erreichen. Stelle sicher, dass ein Schlüsselbunddienst und secret-tool installiert sind und der Dienst läuft, und versuche es erneut. Deine gespeicherten Verbindungen wurden nicht geändert.</string>
+    <string name="storage_recovery_keyring_key_invalid">Der Schlüssel, der deine gespeicherten Anmeldedaten schützt, ist im Schlüsselbund des Systems vorhanden, aber beschädigt. Naviamp hat ihn nicht geändert. Stelle den Eintrag „Naviamp credentials“ in deinem Schlüsselbund wieder her und versuche es erneut. Wenn das nicht möglich ist, lösche den Eintrag und versuche es erneut; du musst dich dann neu anmelden.</string>
     <string name="storage_recovery_reset_title">Gespeicherte Einstellungen zurücksetzen?</string>
     <string name="storage_recovery_reset_message">Gespeicherte Einstellungen und Verbindungen auf diesem Gerät werden gelöscht. Deine Serverbibliothek wird nicht gelöscht.</string>
     <string name="vehicle_connection_setup_on_phone">Füge Verbindungen auf deinem Telefon hinzu oder aktualisiere sie.</string>

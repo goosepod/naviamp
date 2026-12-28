@@ -1327,6 +1327,8 @@
     <string name="storage_recovery_unreadable">Não foi possível abrir as configurações salvas. Elas foram preservadas. Tente novamente ou redefina-as para configurar este dispositivo de novo.</string>
     <string name="storage_recovery_conflict">As configurações salvas mudaram durante esta operação. Recarregue-as antes de tentar novamente.</string>
     <string name="storage_recovery_unavailable">As configurações salvas estão temporariamente indisponíveis. Tente novamente.</string>
+    <string name="storage_recovery_keyring_unavailable">O Naviamp não conseguiu acessar o chaveiro do sistema que protege seus logins salvos. Verifique se um serviço de chaveiro e o secret-tool estão instalados e se o serviço está em execução e tente novamente. Suas conexões salvas não foram alteradas.</string>
+    <string name="storage_recovery_keyring_key_invalid">A chave que protege seus logins salvos está no chaveiro do sistema, mas está danificada. O Naviamp não a alterou. Restaure a entrada “Naviamp credentials” no seu chaveiro e tente novamente. Se não for possível restaurá-la, exclua essa entrada e tente novamente; você precisará fazer login de novo.</string>
     <string name="storage_recovery_reset_title">Redefinir as configurações salvas?</string>
     <string name="storage_recovery_reset_message">As configurações e conexões salvas neste dispositivo serão apagadas. Sua biblioteca no servidor não será excluída.</string>
 
