@@ -481,6 +481,7 @@ private fun ArtistDetailContent(
                     detail.similarArtists.forEach { artist ->
                         SimilarArtistRow(
                             artist = artist,
+                            opensInAurral = detail.aurralSourceId != null,
                             colors = colors,
                             onSimilarArtistSelected = onSimilarArtistSelected,
                             onSimilarArtistExternalSelected = onSimilarArtistExternalSelected,
@@ -767,6 +768,7 @@ internal fun artistAlbumGridTileSize(availableWidth: Dp): Dp =
 @Composable
 private fun SimilarArtistRow(
     artist: SharedSimilarArtistUi,
+    opensInAurral: Boolean,
     colors: NaviampColors,
     onSimilarArtistSelected: (SharedSimilarArtistUi) -> Unit,
     onSimilarArtistExternalSelected: (String) -> Unit,
@@ -780,12 +782,8 @@ private fun SimilarArtistRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(5.dp))
             .background(Color.Black.copy(alpha = 0.12f))
-            .clickable(enabled = opensLocalArtist || externalUrl != null) {
-                if (opensLocalArtist) {
-                    onSimilarArtistSelected(artist)
-                } else if (externalUrl != null) {
-                    onSimilarArtistExternalSelected(externalUrl)
-                }
+            .clickable(enabled = opensLocalArtist || opensInAurral || externalUrl != null) {
+                onSimilarArtistSelected(artist)
             }
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
@@ -803,7 +801,7 @@ private fun SimilarArtistRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                naviampMediaText(artist.displaySubtitle()),
+                naviampMediaText(artist.displaySubtitle(opensInAurral)),
                 color = colors.secondaryText,
                 fontSize = 11.sp,
                 maxLines = 1,
