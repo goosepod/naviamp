@@ -15,6 +15,7 @@ import app.naviamp.app.NaviampConnectTrustStorageEffect
 import app.naviamp.desktop.security.DesktopCredentialProtector
 import app.naviamp.domain.connect.NaviampConnectServiceType
 import app.naviamp.presentation.NaviampCoreMutableSettingsValueStore
+import app.naviamp.storage.StorageCredentialServiceException
 import java.net.InetAddress
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -117,7 +118,11 @@ class DesktopNaviampConnectStorageEffects(
             factory.generatePublic(X509EncodedKeySpec(publicBytes)),
             factory.generatePrivate(PKCS8EncodedKeySpec(privateBytes)),
         )
-    }.getOrNull()
+    }.getOrElse { failure ->
+        // Regenerating here would replace the identity that paired devices trust.
+        if (failure is StorageCredentialServiceException) throw failure
+        null
+    }
 
     private fun credentialKey(peerDeviceId: String) = "$CredentialPrefix$peerDeviceId"
 
