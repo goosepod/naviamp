@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -18,6 +19,7 @@ import kotlinx.coroutines.launch
  * share one ordered worker because hosts may share a DNS-SD instance. Callbacks return to the owner
  * and are scoped to the request that produced them. Stop invalidates callbacks immediately; native
  * teardown completes in the background. Close drains cleanup independently of the owner's Job.
+ * [NaviampConnectAdvertisingScheduler] decides when a changed advertisement is registered again.
  */
 class NaviampConnectNetworkEffects(
     private val owner: CoroutineScope,
@@ -27,7 +29,6 @@ class NaviampConnectNetworkEffects(
 ) {
     private val closed = MutableStateFlow(false)
     private val discoveryGeneration = MutableStateFlow(0L)
-    private val advertisingGeneration = MutableStateFlow(0L)
     private val operations = Channel<() -> Unit>(Channel.UNLIMITED)
     private val workerScope = CoroutineScope(SupervisorJob() + dispatcher)
     private val worker = workerScope.launch {
@@ -75,37 +76,13 @@ class NaviampConnectNetworkEffects(
         }
     }
 
-    val advertising: NaviampConnectAdvertisingEffect? = nativeAdvertising?.let { effect ->
-        object : NaviampConnectAdvertisingEffect {
-            override fun start(service: NaviampConnectRegistrationService, listener: NaviampConnectAdvertisingListener): NaviampConnectAdvertisingStartResult {
-                if (closed.value) return NaviampConnectAdvertisingStartResult.Started
-                advertisingGeneration.update { it + 1 }
-                val generation = advertisingGeneration.value
-                fun deliver(action: () -> Unit) = callback(advertisingGeneration, generation, action)
-                val callback = object : NaviampConnectAdvertisingListener {
-                    override fun onServiceRegistered(registeredServiceName: String) { deliver { listener.onServiceRegistered(registeredServiceName) } }
-                    override fun onRegistrationFailed(message: String) { deliver { listener.onRegistrationFailed(message) } }
-                    override fun onPermissionDenied() { deliver { listener.onPermissionDenied() } }
-                }
-                operations.trySend {
-                    if (!closed.value && advertisingGeneration.value == generation) {
-                        when (val result = runCatching { effect.start(service, callback) }.getOrElse {
-                            NaviampConnectAdvertisingStartResult.Unavailable(it.message.orEmpty())
-                        }) {
-                            NaviampConnectAdvertisingStartResult.Started -> Unit
-                            NaviampConnectAdvertisingStartResult.PermissionDenied -> callback.onPermissionDenied()
-                            is NaviampConnectAdvertisingStartResult.Unavailable -> callback.onRegistrationFailed(result.message)
-                        }
-                    }
-                }
-                return NaviampConnectAdvertisingStartResult.Started
-            }
-            override fun stop() {
-                advertisingGeneration.update { it + 1 }
-                if (!closed.value) operations.trySend { effect.stop() }
-            }
+    private val advertisingScheduler = nativeAdvertising?.let { effect ->
+        NaviampConnectAdvertisingScheduler(owner, effect, isClosed = { closed.value || !owner.isActive }) { operation ->
+            if (!closed.value) operations.trySend(operation)
         }
     }
+
+    val advertising: NaviampConnectAdvertisingEffect? = advertisingScheduler
 
     init {
         owner.coroutineContext[Job]?.invokeOnCompletion { close() }
@@ -119,6 +96,7 @@ class NaviampConnectNetworkEffects(
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
+        advertisingScheduler?.cancel()
         operations.trySend {
             // One failing native stop must not prevent the other resource from being released.
             runCatching { nativeDiscovery?.stop() }

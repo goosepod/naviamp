@@ -11,6 +11,7 @@ import app.naviamp.app.NaviampConnectDiscoveryStartResult
 import app.naviamp.app.NaviampConnectAdvertisingEffect
 import app.naviamp.app.NaviampConnectAdvertisingListener
 import app.naviamp.app.NaviampConnectAdvertisingStartResult
+import app.naviamp.app.NaviampConnectNetworkEffects
 import app.naviamp.app.NaviampConnectRegistrationService
 import app.naviamp.app.NaviampConnectResolvedService
 import app.naviamp.domain.connect.NaviampConnectAdvertisement
@@ -25,6 +26,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.fail
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -61,11 +67,13 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
         } finally {
             effect.stop()
         }
+        // Core waits for this report before it registers a replacement.
+        registration.awaitEnd("initial registration")
     }
 
     @Test
-    fun nativeRegistrationCanRestartBeforeUnregisterCallbacksFinish() {
-        val effect = AndroidNaviampConnectAdvertisingEffect(ApplicationProvider.getApplicationContext())
+    fun registrationCanRestartRightAfterAStop() {
+        val effect = CoreAdvertising(ApplicationProvider.getApplicationContext())
         try {
             repeat(3) { index ->
                 val registration = RegistrationOutcome()
@@ -75,14 +83,14 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
                     "restart cycle ${index + 1} did not start: ${registration.diagnostics()}",
                 )
                 registration.awaitSuccess("restart cycle ${index + 1}")
-                // Start the next cycle immediately, while this unregister callback may still be pending.
+                // Start the next cycle immediately, as Core does when the advertised details change.
                 effect.stop()
             }
             val finalRegistration = RegistrationOutcome()
             assertEquals(NaviampConnectAdvertisingStartResult.Started,
                 effect.start(registrationService("Naviamp Restart Test"), finalRegistration))
             finalRegistration.awaitSuccess("final restart")
-        } finally { effect.stop() }
+        } finally { effect.close() }
     }
 
     @Test
@@ -104,7 +112,7 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
     @Test
     fun refreshResolvesAServiceWhoseTxtChanged() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val advertising = AndroidNaviampConnectAdvertisingEffect(context)
+        val advertising = CoreAdvertising(context)
         val discovery = AndroidNaviampConnectDiscoveryEffect(context)
         val serviceName = "Naviamp Refresh Test"
         val resolved = java.util.concurrent.LinkedBlockingQueue<NaviampConnectResolvedService>()
@@ -152,7 +160,7 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
             awaitCodeFlag(changedName, "1", "refresh")
         } finally {
             discovery.stop()
-            advertising.stop()
+            advertising.close()
         }
     }
 
@@ -404,8 +412,30 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
         assertEquals(NaviampConnectDiscoveryMetadata.encode(advertisement), translated.textAttributes)
     }
 
+    /**
+     * Advertises through Core's own policy, as the app does: a replacement waits for the previous
+     * registration to end, and one that Android refuses or never answers is repeated.
+     */
+    private class CoreAdvertising(context: android.content.Context) {
+        private val owner = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        private val effects = NaviampConnectNetworkEffects(owner, null, AndroidNaviampConnectAdvertisingEffect(context))
+        private val advertising = checkNotNull(effects.advertising)
+
+        fun start(service: NaviampConnectRegistrationService, listener: NaviampConnectAdvertisingListener) =
+            runBlocking(Dispatchers.Main) { advertising.start(service, listener) }
+
+        fun stop() = runBlocking(Dispatchers.Main) { advertising.stop() }
+
+        fun close() = runBlocking {
+            effects.close()
+            effects.awaitClosed()
+            owner.cancel()
+        }
+    }
+
     private class RegistrationOutcome : NaviampConnectAdvertisingListener {
         private val completed = CountDownLatch(1)
+        private val ended = CountDownLatch(1)
         private val startedAt = SystemClock.elapsedRealtime()
         @Volatile private var serviceName: String? = null
         @Volatile private var failure: String? = null
@@ -418,6 +448,12 @@ class AndroidNaviampConnectDiscoveryInstrumentedTest {
         override fun onRegistrationFailed(message: String) {
             failure = message
             completed.countDown()
+        }
+
+        override fun onRegistrationEnded() = ended.countDown()
+
+        fun awaitEnd(stage: String) {
+            if (!ended.await(30, TimeUnit.SECONDS)) fail("$stage did not report its end after a stop: ${diagnostics()}")
         }
 
         /** Waits for the registration and returns the name Android registered, which may be renamed. */
