@@ -40,6 +40,18 @@ class NavidromeCoreProviderSessionPortTest {
         assertEquals(source.password.orEmpty(), router.currentProvisioningConnection()!!.form.password)
     }
 
+    @Test fun provisioningAfterARestartCarriesTheSavedPasswordButNeverAnApiKeyAsOne() = runTest {
+        suspend fun provisioningForm(source: SavedMediaSource) = NavidromeCoreProviderSessionPort(
+            mediaSources = TestMediaSourceRepository(source), initialSource = source,
+            sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("No login expected") },
+        ).currentProvisioningConnection()!!.form
+        assertEquals("saved-secret", provisioningForm(savedSource().copy(password = "saved-secret")).password)
+        val keyed = provisioningForm(savedSource().copy(token = "api-key",
+            authenticationMode = app.naviamp.domain.source.SubsonicAuthApiKey))
+        assertEquals("", keyed.password)
+        assertEquals(app.naviamp.domain.source.SubsonicAuthApiKey, keyed.authenticationMode)
+    }
+
     @Test fun aTransferredAccountIsSavedWithoutSwitchingAccountsOrPruningCaches() = runTest {
         val source = savedSource()
         val repository = TestMediaSourceRepository(source)

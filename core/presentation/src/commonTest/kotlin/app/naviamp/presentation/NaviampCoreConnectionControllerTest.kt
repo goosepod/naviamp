@@ -1899,6 +1899,14 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun offlineModeLeavesTheSavedCredentialUncheckedWithoutContactingTheServer() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(offlineModeEnabled = { true })
+        assertEquals(NaviampCoreCredentialCheck.Unknown,
+            fixture.controller.checkSavedProvisioningCredential("source-1", "saved"))
+        assertTrue(fixture.port.connectRequests.isEmpty())
+    }
+
+    @Test
     fun provisioningPasswordCannotChangeAnotherSourceOrSubmitBlankCredentials() = kotlinx.coroutines.test.runTest {
         val fixture = fixture()
         assertFalse(fixture.controller.updateProvisioningCredential("other-source", "replacement"))

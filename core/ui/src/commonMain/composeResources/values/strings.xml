@@ -851,6 +851,9 @@
     <string name="settings_now_playing_show_playback_source_subtitle">Show the collection that started the current queue.</string>
     <string name="connect_pairing_code">Pairing code</string>
     <string name="connect_setup_timed_out">Device setup timed out. Check the playback device, then retry.</string>
+    <string name="connect_setup_target_could_not_connect">%1$s could not connect to this source. The sign-in saved on this device still works, so check that %1$s can reach the server, then try again.</string>
+    <string name="connect_setup_interrupted">The connection to %1$s ended before setup finished. Connect to it again, then retry the setup.</string>
+    <string name="connect_setup_api_key_unsupported">This source signs in with an API key, which %1$s cannot receive. Update Naviamp on that device, or set the source up there.</string>
     <string name="library_sort_title">Sort albums: Title</string>
     <string name="library_sort_recently_added">Sort albums: Recently added</string>
     <string name="library_sources_choose">Choose libraries</string>

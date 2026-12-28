@@ -2,6 +2,7 @@ package app.naviamp.provider.jellyfin
 
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.network.isHttpDownloadComplete
+import app.naviamp.domain.source.requestsHttpBasicSignIn
 import io.ktor.http.HttpHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -154,6 +155,7 @@ class KtorJellyfinHttpClient(
         return JellyfinHttpResponse(
             statusCode = response.status.value,
             body = response.bodyAsText(),
+            basicSignInRequested = requestsHttpBasicSignIn(response.headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty()),
         )
     }
 }

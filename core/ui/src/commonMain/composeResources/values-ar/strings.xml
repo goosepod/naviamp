@@ -33,6 +33,9 @@
     <string name="smart_playlist_refresh_delay_invalid">استخدم مدة صالحة مثل 12h أو 1d أو 1w.</string>
     <string name="connect_pairing_code">رمز الاقتران</string>
     <string name="connect_setup_timed_out">انتهت مهلة إعداد الجهاز. تحقق من جهاز التشغيل ثم أعد المحاولة.</string>
+    <string name="connect_setup_target_could_not_connect">تعذّر على %1$s الاتصال بهذا المصدر. بيانات تسجيل الدخول المحفوظة على هذا الجهاز ما زالت صالحة، لذا تحقق من أن %1$s يمكنه الوصول إلى الخادم، ثم حاول مرة أخرى.</string>
+    <string name="connect_setup_interrupted">انقطع الاتصال بـ %1$s قبل اكتمال الإعداد. اتصل به مرة أخرى، ثم أعد محاولة الإعداد.</string>
+    <string name="connect_setup_api_key_unsupported">يستخدم هذا المصدر مفتاح API لتسجيل الدخول، ولا يمكن لـ %1$s استقباله. حدّث Naviamp على ذلك الجهاز، أو قم بإعداد المصدر عليه.</string>
     <string name="library_sort_title">ترتيب الألبومات: العنوان</string>
     <string name="library_sort_recently_added">ترتيب الألبومات: المضافة حديثًا</string>
     <string name="diagnostics_listen_reporting_mode">وضع الإبلاغ عن الاستماع</string>

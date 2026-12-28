@@ -80,6 +80,12 @@ private fun SavedMediaSource.usesCertificateFiles(): Boolean =
     tlsSettings.hasCustomCertificate || tlsSettings.hasClientCertificate ||
         aurralCompanion?.takeIf { it.enabled }?.tlsSettings?.let { it.hasCustomCertificate || it.hasClientCertificate } == true
 
+/**
+ * The long-lived secret this device saved for the account, or null when only session tokens (or
+ * nothing) are stored. Account transfer and connection setup both decide with it what can be sent.
+ */
+fun SavedMediaSource.naviampConnectSavedCredential(): NaviampConnectAccountCredential? = portableCredential(typedSecret = null)
+
 private fun SavedMediaSource.portableCredential(typedSecret: String?): NaviampConnectAccountCredential? {
     val apiKeyMode = authenticationMode == SubsonicAuthApiKey
     val secret = typedSecret?.takeIf { it.isNotBlank() }

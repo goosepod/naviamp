@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">12h, 1d 또는 1w와 같은 올바른 기간을 입력하세요.</string>
     <string name="connect_pairing_code">페어링 코드</string>
     <string name="connect_setup_timed_out">기기 설정 시간이 초과되었습니다. 재생 기기를 확인한 후 다시 시도하세요.</string>
+    <string name="connect_setup_target_could_not_connect">%1$s에서 이 소스에 연결할 수 없습니다. 이 기기에 저장된 로그인 정보는 계속 작동하므로 %1$s에서 서버에 접근할 수 있는지 확인한 후 다시 시도하세요.</string>
+    <string name="connect_setup_interrupted">설정이 완료되기 전에 %1$s 연결이 종료되었습니다. 다시 연결한 후 설정을 다시 시도하세요.</string>
+    <string name="connect_setup_api_key_unsupported">이 소스는 API 키로 로그인하지만 %1$s에서 API 키를 받을 수 없습니다. 해당 기기에서 Naviamp를 업데이트하거나 소스를 직접 설정하세요.</string>
     <string name="library_sort_title">앨범 정렬: 제목</string>
     <string name="library_sort_recently_added">앨범 정렬: 최근 추가</string>
     <string name="diagnostics_listen_reporting_mode">재생 보고 모드</string>

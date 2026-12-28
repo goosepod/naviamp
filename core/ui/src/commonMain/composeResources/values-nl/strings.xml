@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">Gebruik een geldige duur zoals 12h, 1d of 1w.</string>
     <string name="connect_pairing_code">Koppelingscode</string>
     <string name="connect_setup_timed_out">De apparaatconfiguratie duurde te lang. Controleer het afspeelapparaat en probeer het opnieuw.</string>
+    <string name="connect_setup_target_could_not_connect">%1$s kon geen verbinding maken met deze bron. De inloggegevens op dit apparaat werken nog, dus controleer of %1$s de server kan bereiken en probeer het opnieuw.</string>
+    <string name="connect_setup_interrupted">De verbinding met %1$s werd verbroken voordat de configuratie klaar was. Maak opnieuw verbinding en probeer de configuratie nogmaals.</string>
+    <string name="connect_setup_api_key_unsupported">Deze bron gebruikt een API-sleutel die %1$s niet kan ontvangen. Werk Naviamp op dat apparaat bij of stel de bron daar in.</string>
     <string name="library_sort_title">Albums sorteren: Titel</string>
     <string name="library_sort_recently_added">Albums sorteren: Onlangs toegevoegd</string>
     <string name="diagnostics_listen_reporting_mode">Luisterrapportagemodus</string>

@@ -218,6 +218,11 @@ class NaviampCoreConnectController(
     private var linkStatusVisible = false
     /** The answer to a link this device can never use; kept apart from [status], which setup also writes. */
     private var linkNotice: NaviampConnectStatusMessage? = null
+    /**
+     * Why the setup the user started did not finish, when no password prompt or sign-in sheet is left
+     * to say so. Shown app-wide until dismissed or retried, whatever reconnecting reports meanwhile.
+     */
+    private var setupNotice: NaviampConnectStatusMessage? = null
     /** A link from outside the app, waiting for the user to confirm the device it names. */
     private var pendingLinkConfirmation: app.naviamp.domain.connect.NaviampConnectLinkOffer? = null
     /** Failed code attempts while the panel stays open; each failure rotates the code. */
@@ -400,7 +405,12 @@ class NaviampCoreConnectController(
         onOpenPermissionSettings = ::openPermissionSettings,
         onStopPairingMode = ::stopPairingMode,
         onConnectScreenVisibilityChanged = ::changeConnectScreenVisibility,
-        onPostConnectSignInChanged = { selected -> postConnectSignIn = selected && postConnectCanSignIn(); publish() },
+        onPostConnectSignInChanged = { selected ->
+            postConnectSignIn = selected && postConnectCanSignIn()
+            // Ticking it again after a failed attempt asks for another one.
+            if (postConnectSignIn) postConnectSignInFailed = false
+            publish()
+        },
         onPostConnectPlayOnDevice = { finishPostConnect(playOnDevice = true) },
         onPostConnectDone = { finishPostConnect(playOnDevice = false) },
         onPostConnectDismiss = ::dismissPostConnect,
@@ -2190,6 +2200,7 @@ class NaviampCoreConnectController(
     private fun openPostConnectSheet() {
         postConnectSignInFailed = false
         val remote = controllerSession?.state?.value ?: return
+        setupNotice = null
         val hasAccounts = controllerTargetHasSavedAccounts
         postConnectDeviceHasAccounts = hasAccounts
         resetAccountChoices()
@@ -2602,6 +2613,12 @@ class NaviampCoreConnectController(
     }
 
     private fun sessionEnded(message: NaviampConnectStatusText?, reconnectAutomatically: Boolean = true) {
+        // Closing the session ends a waiting prompt or running setup with it, so say what happened.
+        if (needsProvisioningCredential || controllerProvisioningBusy) {
+            controllerSession?.state?.value?.target?.displayName?.let { name ->
+                setupNotice = NaviampConnectStatusMessage(NaviampConnectStatusText.SetupInterrupted, listOf(name))
+            }
+        }
         // A picker's Continue belongs to the session it was asked in.
         pickerSignInFirst = null
         signInFirstRetry = null
@@ -2871,6 +2888,7 @@ class NaviampCoreConnectController(
         }
         if (password != null && sourceId != provisioningCredentialSourceId) return
         sourceMismatchRecoveryVisible = false
+        setupNotice = null
         controllerProvisioningBusy = true
         val attemptId = services.newOpaqueId()
         controllerProvisioningAttemptId = attemptId
@@ -2886,12 +2904,21 @@ class NaviampCoreConnectController(
                     return@launch
                 }
                 val editable = sessions.currentProvisioningConnection()
-                if (controllerSession !== connected || sessions.currentSourceId() != sourceId) return@launch
-                if (editable == null) {
+                if (controllerSession !== connected) return@launch
+                if (editable == null || sessions.currentSourceId() != sourceId) {
+                    // A prompt for a source that is no longer active could not be answered.
+                    needsProvisioningCredential = false
+                    provisioningCredentialSourceId = null
                     provisioningFailed()
                     return@launch
                 }
-                when (val exported = editable.form.toConnectProvisioningExport()) {
+                val saved = localSettingsSnapshot()?.serverProfiles?.firstOrNull { it.id == sourceId }
+                when (val exported = editable.form.toConnectProvisioningExport(saved)) {
+                    NaviampCoreConnectProvisioningExport.ApiKeyAccount -> {
+                        needsProvisioningCredential = false
+                        provisioningCredentialSourceId = null
+                        signedIn = provisionApiKeyAccount(connected, sourceId)
+                    }
                     is NaviampCoreConnectProvisioningExport.Unsupported -> {
                         needsProvisioningCredential = exported.credentialUnavailable
                         provisioningCredentialSourceId = sourceId.takeIf { exported.credentialUnavailable }
@@ -2935,10 +2962,26 @@ class NaviampCoreConnectController(
                                 } else if (result.rejected) {
                                     statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.ConnectionSetupRequestRejected)
                                 } else {
-                                    provisioningFailed()
-                                    // Revalidation is available for a stale saved password as well as a missing one.
-                                    needsProvisioningCredential = true
-                                    provisioningCredentialSourceId = sourceId
+                                    // The target does not say why it failed. Ask for a password only when
+                                    // the source refuses this one here too; a typed one was just accepted.
+                                    val credential = if (password != null) NaviampCoreCredentialCheck.Accepted
+                                        else checkSentCredential(sourceId, exported.profile.password)
+                                    if (controllerSession !== connected) return@launch
+                                    if (sessions.currentSourceId() != sourceId) {
+                                        provisioningFailed()
+                                        return@launch
+                                    }
+                                    if (credential == NaviampCoreCredentialCheck.Accepted) {
+                                        statusMessage = NaviampConnectStatusMessage(
+                                            NaviampConnectStatusText.SetupTargetCouldNotConnect,
+                                            listOf(connected.state.value.target?.displayName))
+                                    } else {
+                                        provisioningFailed()
+                                    }
+                                    if (credential == NaviampCoreCredentialCheck.Rejected) {
+                                        needsProvisioningCredential = true
+                                        provisioningCredentialSourceId = sourceId
+                                    }
                                 }
                             }
                             null -> Unit // The bounded write already entered connection recovery.
@@ -2959,11 +3002,49 @@ class NaviampCoreConnectController(
                 if (controllerSession === connected && controllerProvisioningAttemptId == attemptId) {
                     controllerProvisioningAttemptId = null
                     controllerProvisioningBusy = false
+                    // The sheet and the password prompt show the outcome themselves.
+                    if (!signedIn && !needsProvisioningCredential && !postConnectOpen) setupNotice = statusMessage
                     postConnectSignInFinished(signedIn)
                     publish()
                 }
             }
         }
+    }
+
+    private suspend fun checkSentCredential(sourceId: String, password: String): NaviampCoreCredentialCheck =
+        withTimeoutOrNull(SavedCredentialCheckTimeoutMillis) {
+            localConnection?.checkSavedProvisioningCredential(sourceId, password)
+        } ?: NaviampCoreCredentialCheck.Unknown
+
+    /**
+     * Sets the target up with an account that signs in with an API key: a setup offer carries only a
+     * password, so the one account travels as an account transfer. Returns whether it arrived.
+     */
+    private suspend fun provisionApiKeyAccount(connected: NaviampConnectControllerSession, sourceId: String): Boolean {
+        if (!controllerAccountTransferSupported) {
+            statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.SetupApiKeyUnsupported,
+                listOf(connected.state.value.target?.displayName))
+            return false
+        }
+        val waiter = services.newOpaqueId() to
+            kotlinx.coroutines.CompletableDeferred<app.naviamp.domain.connect.NaviampConnectMessage?>()
+        val outcome = try {
+            accountTransferWaiter = waiter
+            // As in the post-connect sheet, settings follow the account onto an empty device only.
+            sendAccounts(connected, waiter, includeSettings = !controllerTargetHasSavedAccounts, onlySourceId = sourceId)
+        } finally {
+            if (accountTransferWaiter === waiter) accountTransferWaiter = null
+            waiter.second.cancel()
+        }
+        if (controllerSession !== connected) return false
+        val arrived = outcome is AccountCopyOutcome.Copied && outcome.results.any { it.copied() }
+        if (arrived) {
+            controllerInitialSetupAllowed = false
+            statusMessage = NaviampConnectStatusMessage(NaviampConnectStatusText.TvSetupCompletedSecurely)
+        } else {
+            provisioningFailed()
+        }
+        return arrived
     }
 
     /**
@@ -3013,9 +3094,12 @@ class NaviampCoreConnectController(
         data class Copied(val results: List<app.naviamp.domain.connect.NaviampConnectAccountResult>) : AccountCopyOutcome
     }
 
+    /** Sends the accounts chosen in the post-connect sheet, or only [onlySourceId] when it is given. */
     private suspend fun sendAccounts(
         connected: NaviampConnectControllerSession,
         waiter: Pair<String, kotlinx.coroutines.CompletableDeferred<app.naviamp.domain.connect.NaviampConnectMessage?>>,
+        includeSettings: Boolean = postConnectIncludeSettings,
+        onlySourceId: String? = null,
     ): AccountCopyOutcome {
         val snapshot = localSettingsSnapshot() ?: return AccountCopyOutcome.Failed
         val visibleIds = app.naviamp.domain.connect.naviampConnectTransferReadiness(
@@ -3023,8 +3107,8 @@ class NaviampCoreConnectController(
         val transfer = app.naviamp.domain.connect.buildNaviampConnectAccountTransfer(
             snapshot = snapshot,
             activeSourceId = providerSessions?.currentSourceId(),
-            includeSettings = postConnectIncludeSettings,
-            selectedSourceIds = visibleIds - postConnectDeselected,
+            includeSettings = includeSettings,
+            selectedSourceIds = onlySourceId?.let(::setOf) ?: (visibleIds - postConnectDeselected),
             typedSecrets = postConnectTypedSecrets.toMap(),
             nowEpochMillis = services.nowEpochMillis(),
             deviceId = localIdentity.deviceId,
@@ -3491,6 +3575,7 @@ class NaviampCoreConnectController(
         }
         if (codePairingInFlight) return
         linkStatusVisible = fromOutsideApp
+        setupNotice = null
         pendingLinkConfirmation = null
         val offer = when (val parsed = app.naviamp.domain.connect.parseNaviampConnectLink(text)) {
             is app.naviamp.domain.connect.NaviampConnectLinkParse.Offer -> parsed.offer
@@ -3535,6 +3620,7 @@ class NaviampCoreConnectController(
         pendingLinkConfirmation = null
         linkNotice = null
         linkStatusVisible = false
+        setupNotice = null
         publish()
     }
 
@@ -3691,7 +3777,8 @@ class NaviampCoreConnectController(
                     },
                     listeningPort = listener?.port,
                     pairingLink = pairingLink(),
-                    linkStatus = linkNotice ?: statusMessage?.takeIf { linkStatusVisible && pendingLinkConfirmation == null },
+                    linkStatus = linkNotice ?: (setupNotice ?: statusMessage?.takeIf { linkStatusVisible })
+                        ?.takeIf { pendingLinkConfirmation == null },
                     linkConfirmationDeviceName = pendingLinkConfirmation?.displayName,
                     enteredPairingCode = enteredCode,
                     connectScreenVisible = connectScreenVisible,
@@ -3830,6 +3917,9 @@ internal data class NaviampCoreConnectContinueRequest(
 
 /** A Continue still waiting for its device after this long is dropped: it never moves a later queue. */
 internal const val NaviampConnectContinueRequestTimeoutMillis = 30_000L
+
+/** Checking the saved sign-in after a failed setup must not hold the setup up for long. */
+private const val SavedCredentialCheckTimeoutMillis = 20_000L
 
 /** A sign-in-first retry waits this long for the device to report the same source before giving up. */
 internal const val NaviampConnectContinueSourceWaitMillis = 15_000L

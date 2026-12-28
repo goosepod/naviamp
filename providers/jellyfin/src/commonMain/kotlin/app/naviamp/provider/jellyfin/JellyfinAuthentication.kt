@@ -7,6 +7,7 @@ import app.naviamp.domain.provider.ProviderIdJellyfin
 import app.naviamp.domain.source.ConnectionHeaderDefinition
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.source.ConnectionTlsSettings
+import app.naviamp.domain.source.ProviderCredentialFailure
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.source.normalizedBaseUrl
 import kotlinx.serialization.json.Json
@@ -44,6 +45,8 @@ data class JellyfinClientIdentity(
 data class JellyfinHttpResponse(
     val statusCode: Int,
     val body: String,
+    /** The response asked for HTTP Basic sign-in, which a proxy does and Jellyfin does not. */
+    val basicSignInRequested: Boolean = false,
 ) {
     val successful: Boolean
         get() = statusCode in 200..299
@@ -342,7 +345,10 @@ class JellyfinSessionService(
         )
 }
 
-class JellyfinException(message: String) : RuntimeException(message)
+class JellyfinException(
+    message: String,
+    override val credentialRejected: Boolean = false,
+) : RuntimeException(message), ProviderCredentialFailure
 
 private fun JellyfinHttpResponse.requireSuccess(
     action: String,
@@ -359,7 +365,7 @@ private fun JellyfinHttpResponse.requireSuccess(
             404 -> "$action. Check that the server address points to Jellyfin."
             else -> "$action (HTTP $statusCode)."
         }
-        throw JellyfinException(message)
+        throw JellyfinException(message, credentialRejected = authenticationAttempt && statusCode == 401 && !basicSignInRequested)
     }
 }
 
