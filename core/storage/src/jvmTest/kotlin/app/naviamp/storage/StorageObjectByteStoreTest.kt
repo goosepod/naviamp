@@ -31,7 +31,7 @@ class StorageObjectByteStoreTest {
 
     @Test
     fun coversAroundThePartSizeAreReadBackUnchanged() = withStore { store, _ ->
-        listOf(0, 1, ImageReadPartBytes - 1, ImageReadPartBytes, ImageReadPartBytes + 1, ImageReadPartBytes * 2)
+        listOf(0, 1, PartBytes - 1, PartBytes, PartBytes + 1, PartBytes * 2)
             .forEach { size ->
                 val cover = Random(size).nextBytes(size)
                 store.writeObjectBytes("cover-$size", cover)
@@ -40,17 +40,35 @@ class StorageObjectByteStoreTest {
     }
 
     @Test
+    fun aDriverWithoutARowLimitReadsALargeCoverWithOneQuery() = withStore(partBytes = null) { store, driver ->
+        val cover = Random(924).nextBytes(AndroidRowLimitBytes * 2)
+        store.writeObjectBytes("cover", cover)
+        driver.imageReads = 0
+        assertContentEquals(cover, store.objectBytes("cover"))
+        assertEquals(1, driver.imageReads)
+    }
+
+    @Test
     fun aMissingCoverIsNull() = withStore { store, _ ->
         assertNull(store.objectBytes("missing"))
     }
 
-    private fun withStore(test: suspend (StorageObjectByteStore, AndroidRowLimitDriver) -> Unit) {
+    private fun withStore(
+        partBytes: Int? = PartBytes,
+        test: suspend (StorageObjectByteStore, AndroidRowLimitDriver) -> Unit,
+    ) {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { jdbc ->
             NaviampStorageDatabase.Schema.create(jdbc)
-            val driver = AndroidRowLimitDriver(jdbc)
+            val driver = AndroidRowLimitDriver(jdbc, limited = partBytes != null)
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
             runBlocking {
-                test(StorageObjectByteStore(queries, nowMillis = { 1L }, maxImageCacheBytes = Long.MAX_VALUE), driver)
+                val store = StorageObjectByteStore(
+                    queries,
+                    nowMillis = { 1L },
+                    maxImageCacheBytes = Long.MAX_VALUE,
+                    imagePartBytes = partBytes,
+                )
+                test(store, driver)
             }
         }
     }
@@ -58,9 +76,13 @@ class StorageObjectByteStoreTest {
 
 /** Android's CursorWindow holds 2 MB, and a row that does not fit in it cannot be read. */
 private const val AndroidRowLimitBytes = 2 * 1024 * 1024
+private const val PartBytes = 1024 * 1024
 
-/** Runs real SQLite, but refuses the rows that Android refuses. */
-private class AndroidRowLimitDriver(private val driver: SqlDriver) : SqlDriver by driver {
+/** Runs real SQLite and counts image reads. When [limited], refuses the rows that Android refuses. */
+private class AndroidRowLimitDriver(
+    private val driver: SqlDriver,
+    private val limited: Boolean,
+) : SqlDriver by driver {
     var imageReads = 0
 
     override fun <R> executeQuery(
@@ -71,7 +93,7 @@ private class AndroidRowLimitDriver(private val driver: SqlDriver) : SqlDriver b
         binders: (SqlPreparedStatement.() -> Unit)?,
     ): QueryResult<R> {
         if ("bytes" in sql && "FROM cached_image" in sql && "size_bytes" !in sql) imageReads++
-        return driver.executeQuery(identifier, sql, { mapper(RowLimitCursor(it)) }, parameters, binders)
+        return driver.executeQuery(identifier, sql, { mapper(if (limited) RowLimitCursor(it) else it) }, parameters, binders)
     }
 
     private class RowLimitCursor(private val cursor: SqlCursor) : SqlCursor by cursor {
