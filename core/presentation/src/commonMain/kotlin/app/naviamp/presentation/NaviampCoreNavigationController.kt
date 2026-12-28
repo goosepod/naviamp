@@ -4,10 +4,12 @@ import app.naviamp.app.NaviampDetailBackCommand
 import app.naviamp.app.NaviampDetailKind
 import app.naviamp.app.NaviampNavigationController
 import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import app.naviamp.domain.app.NaviampRoute
 import app.naviamp.ui.NaviampAlbumDetailScreenUi
 import app.naviamp.ui.NaviampArtistDetailScreenUi
 import app.naviamp.ui.NaviampPlaylistDetailScreenUi
+import app.naviamp.ui.pageOpen
 import app.naviamp.ui.toNaviampRoute
 import app.naviamp.ui.toSharedRoute
 
@@ -55,6 +57,7 @@ class NaviampCoreNavigationController(
     }
 
     fun openAlbumDetail(backRouteOverride: NaviampRoute? = null) {
+        showDetailAboveDiscovery()
         recordAlbumOpened(backRouteOverride)
         navigation.navigate(NaviampRoute.AlbumDetail)
         publishDetailRoute()
@@ -78,6 +81,7 @@ class NaviampCoreNavigationController(
         backRouteOverride: NaviampRoute? = null,
         pushCurrentArtist: Boolean = true,
     ) {
+        showDetailAboveDiscovery()
         recordArtistOpened(artist, backRouteOverride, pushCurrentArtist)
         navigation.navigate(NaviampRoute.ArtistDetail)
         publishDetailRoute()
@@ -93,12 +97,42 @@ class NaviampCoreNavigationController(
         stateStore.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = app.naviamp.ui.SharedRoute.Home)) }
     }
 
+    /** Closing the last discovery page also returns to the library artist it was opened from. */
     fun returnFromDiscoveryPage(route: app.naviamp.ui.SharedRoute) {
+        val origin = stateStore.state.value.shell.home.providerDiscovery?.takeIf { !it.pageOpen }?.origin
         navigation.navigate(route.toNaviampRoute())
-        stateStore.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = route)) }
+        stateStore.updateShell { shell ->
+            shell.copy(
+                shellChrome = shell.shellChrome.copy(selectedRoute = route),
+                home = if (origin == null) shell.home else shell.home.copy(
+                    providerDiscovery = shell.home.providerDiscovery?.copy(origin = null, aboveDetail = false)),
+            )
+        }
+        if (origin == null) return
+        if (stateStore.state.value.shell.artistDetail.selectedArtist?.id == origin.artist.id) {
+            navigation.navigate(NaviampRoute.ArtistDetail)
+        } else {
+            artistNavigator.openArtist(Artist(ArtistId(origin.artist.id), origin.artist.title))
+        }
+    }
+
+    private fun showDetailAboveDiscovery() = setDiscoveryAboveDetail(false)
+
+    private fun setDiscoveryAboveDetail(above: Boolean) {
+        val discovery = stateStore.state.value.shell.home.providerDiscovery ?: return
+        if (discovery.aboveDetail == above) return
+        stateStore.updateShell { shell -> shell.copy(home = shell.home.copy(
+            providerDiscovery = shell.home.providerDiscovery?.copy(aboveDetail = above))) }
+    }
+
+    /** A detail opened from a discovery page closed: that page covers its originating artist again. */
+    private fun revealDiscoveryAgain() {
+        val discovery = stateStore.state.value.shell.home.providerDiscovery ?: return
+        if (discovery.origin != null && discovery.pageOpen) setDiscoveryAboveDetail(true)
     }
 
     fun openPlaylistDetail() {
+        showDetailAboveDiscovery()
         navigation.recordPlaylistDetailOpened()
         navigation.navigate(NaviampRoute.PlaylistDetail)
         publishDetailRoute()
@@ -144,7 +178,7 @@ class NaviampCoreNavigationController(
                 playlistDetail = NaviampPlaylistDetailScreenUi(),
                 home = shell.home.copy(collectionPage = if (route == NaviampRoute.Home) null else shell.home.collectionPage,
                     providerDiscovery = shell.home.providerDiscovery?.copy(artistDetail = null, artistPage = false,
-                        artistBackStack = emptyList(), releasePage = null)),
+                        artistBackStack = emptyList(), releasePage = null, origin = null, aboveDetail = false)),
             )
         }
         persistNowPlayingOpen(stateStore.state.value.shell.shellChrome.nowPlayingOpen)
@@ -167,6 +201,7 @@ class NaviampCoreNavigationController(
                         albumDetail = NaviampAlbumDetailScreenUi(),
                     )
                 }
+                revealDiscoveryAgain()
                 if (result.reopenNowPlaying) setNowPlayingOpen(true)
             }
             is NaviampDetailBackCommand.OpenArtist ->
@@ -184,6 +219,7 @@ class NaviampCoreNavigationController(
                         artistDetail = NaviampArtistDetailScreenUi(),
                     )
                 }
+                revealDiscoveryAgain()
                 if (result.reopenNowPlaying) setNowPlayingOpen(true)
             }
             is NaviampDetailBackCommand.OpenArtist -> artistNavigator.openArtist(result.artist)
@@ -211,6 +247,7 @@ class NaviampCoreNavigationController(
                 stateStore.updateShell { shell -> shell.copy(
                     shellChrome = shell.shellChrome.copy(selectedRoute = result.route.toSharedRoute()),
                 ) }
+                revealDiscoveryAgain()
             }
         }
     }

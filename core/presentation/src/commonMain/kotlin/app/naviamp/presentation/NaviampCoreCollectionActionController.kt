@@ -5,6 +5,7 @@ import app.naviamp.domain.media.inAlbumOrder
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
+import app.naviamp.domain.popular.selectedMatch
 import app.naviamp.domain.radio.RecentRadioAction
 import app.naviamp.domain.radio.homeStationRadioAction
 import app.naviamp.ui.NaviampAlbumDetailCommand
@@ -24,6 +25,8 @@ class NaviampCoreCollectionActionController(
     private val settings: NaviampCoreSettingsController? = null,
     /** Issues a resolved command through the full (Connect-aware) handler; local when absent. */
     private val issueResolvedCommand: (suspend (NaviampCoreCommand) -> Unit)? = null,
+    /** Opens an artist outside the library in Aurral; false leaves it to the external page. */
+    private val openSimilarInAurral: suspend (NaviampSimilarArtistInAurral) -> Boolean = { false },
 ) : NaviampCoreCommandController {
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
         is NaviampCoreCommand.Home.SelectStation ->
@@ -144,14 +147,16 @@ class NaviampCoreCollectionActionController(
             NaviampArtistDetailCommand.AddPopularToQueue -> transactions.addToQueue(registry.artistPopularTracks)
             NaviampArtistDetailCommand.FindSimilar -> mediaDetails.toggleSimilarArtists(item)
             is NaviampArtistDetailCommand.SelectSimilar -> {
-                val similar = registry.artistSimilarArtists.firstOrNull { match ->
-                    match.candidate.sourceArtistId == command.artist.id ||
-                        match.matchedArtist?.id?.value == command.artist.localArtistId
-                }
+                val similar = registry.artistSimilarArtists.selectedMatch(command.artist.id, command.artist.localArtistId)
                 val localArtist = similar?.matchedArtist
                 val resolvedExternalUrl = similar?.candidate?.externalUrl ?: command.artist.externalUrl
                 when {
                     localArtist != null -> mediaDetails.selectArtist(localArtist.toItem())
+                    openSimilarInAurral(NaviampSimilarArtistInAurral(
+                        originArtistId = id,
+                        name = similar?.candidate?.name ?: command.artist.title,
+                        musicBrainzId = similar?.candidate?.musicBrainzId,
+                    )) -> Unit
                     resolvedExternalUrl != null -> transactions.openExternal(resolvedExternalUrl)
                     else -> transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
                 }

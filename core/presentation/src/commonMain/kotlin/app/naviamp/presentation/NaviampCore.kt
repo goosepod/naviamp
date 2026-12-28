@@ -767,6 +767,7 @@ class NaviampCore private constructor(
                 playbackProfiles,
                 settings,
                 issueResolvedCommand = { command -> checkNotNull(resolvedCommandHandler).execute(command) },
+                openSimilarInAurral = home::openSimilarInAurral,
             )
             val somethingNew = NaviampCoreSomethingNewController(
                 stateStore = stateStore,
