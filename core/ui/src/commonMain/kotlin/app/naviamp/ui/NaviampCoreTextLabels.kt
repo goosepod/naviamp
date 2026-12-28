@@ -72,10 +72,13 @@ fun SharedGenreMixItemUi.displaySubtitle(): String = listOfNotNull(
 fun NaviampPlaylistChoiceUi.displaySubtitle(): String =
     trackCount?.let { pluralStringResource(Res.plurals.tv_track_count, it, it) }.orEmpty()
 
-/** Whether a similar artist is in the library or opens in the browser, in the selected language. */
+/** Whether a similar artist is in the library, or opens in Aurral or the browser, in the selected language. */
 @Composable
-fun SharedSimilarArtistUi.displaySubtitle(): String =
-    stringResource(if (localArtistId != null) Res.string.media_in_library else Res.string.misc2_view_in_browser)
+fun SharedSimilarArtistUi.displaySubtitle(opensInAurral: Boolean = false): String = stringResource(when {
+    localArtistId != null -> Res.string.media_in_library
+    opensInAurral -> Res.string.discovery_find_in_aurral
+    else -> Res.string.misc2_view_in_browser
+})
 
 /** A recent radio stream's subtitle: its session's track count, or Radio when it has none. */
 fun app.naviamp.domain.settings.RecentRadioStream.sessionSubtitleLabel(): NaviampLabel =

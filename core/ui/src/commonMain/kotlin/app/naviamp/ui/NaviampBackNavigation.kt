@@ -16,9 +16,9 @@ enum class NaviampBackTarget { NowPlaying, DiscoveryRequests, DiscoveryArtist, D
 
 fun naviampBackTarget(shell: NaviampAppShellUiState): NaviampBackTarget? = when {
     shell.shellChrome.nowPlayingOpen && !shell.shellChrome.playerDocked -> NaviampBackTarget.NowPlaying
-    shell.shellChrome.selectedRoute == SharedRoute.Home && shell.home.providerDiscovery?.requestsOpen == true -> NaviampBackTarget.DiscoveryRequests
-    shell.shellChrome.selectedRoute == SharedRoute.Home && shell.home.providerDiscovery?.let { it.artistPage && it.artistDetail != null } == true -> NaviampBackTarget.DiscoveryArtist
-    shell.shellChrome.selectedRoute == SharedRoute.Home && shell.home.providerDiscovery?.browser != null -> NaviampBackTarget.DiscoveryBrowser
+    shell.discoveryVisible() && shell.home.providerDiscovery?.requestsOpen == true -> NaviampBackTarget.DiscoveryRequests
+    shell.discoveryVisible() && shell.home.providerDiscovery?.let { it.artistPage && it.artistDetail != null } == true -> NaviampBackTarget.DiscoveryArtist
+    shell.discoveryVisible() && shell.home.providerDiscovery?.browser != null -> NaviampBackTarget.DiscoveryBrowser
     shell.shellChrome.selectedRoute == SharedRoute.Home && shell.home.collectionPage != null -> NaviampBackTarget.HomeCollection
     shell.playlistDetail.selectedPlaylist != null -> NaviampBackTarget.Playlist
     shell.albumDetail.selectedAlbum != null -> NaviampBackTarget.Album
@@ -26,6 +26,11 @@ fun naviampBackTarget(shell: NaviampAppShellUiState): NaviampBackTarget? = when 
     shell.shellChrome.nowPlayingOpen -> NaviampBackTarget.NowPlaying
     else -> null
 }
+
+/** A library detail page opened from a discovery page shows above it. */
+private fun NaviampAppShellUiState.discoveryVisible(): Boolean = shellChrome.selectedRoute == SharedRoute.Home &&
+    (discoveryCoversDetail() || albumDetail.selectedAlbum == null && artistDetail.selectedArtist == null &&
+        playlistDetail.selectedPlaylist == null)
 
 internal fun performNaviampBack(target: NaviampBackTarget, actions: NaviampAppShellActions) = when (target) {
     NaviampBackTarget.NowPlaying -> actions.navigationActions.onCloseNowPlaying()
