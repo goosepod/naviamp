@@ -556,6 +556,8 @@
     <string name="storage_recovery_unreadable">Impossibile aprire le impostazioni salvate. Sono state conservate. Riprova o reimpostale per configurare nuovamente il dispositivo.</string>
     <string name="storage_recovery_conflict">Le impostazioni salvate sono cambiate durante questa operazione. Ricaricale prima di riprovare.</string>
     <string name="storage_recovery_unavailable">Le impostazioni salvate non sono al momento disponibili. Riprova.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp non è riuscito a raggiungere il portachiavi di sistema che protegge le credenziali di accesso salvate. Verifica che un servizio di portachiavi e secret-tool siano installati e che il servizio sia in esecuzione, quindi riprova. Le connessioni salvate non sono state modificate.</string>
+    <string name="storage_recovery_keyring_key_invalid">La chiave che protegge le credenziali di accesso salvate è presente nel portachiavi di sistema, ma è danneggiata. Naviamp non l&apos;ha modificata. Ripristina la voce “Naviamp credentials” nel portachiavi, quindi riprova. Se non puoi ripristinarla, elimina la voce e riprova; dovrai accedere di nuovo.</string>
     <string name="storage_recovery_reset_title">Reimpostare le impostazioni salvate?</string>
     <string name="storage_recovery_reset_message">Le impostazioni e le connessioni salvate su questo dispositivo verranno cancellate. La libreria sul server non verrà eliminata.</string>
     <string name="transport_play">Riproduci</string>

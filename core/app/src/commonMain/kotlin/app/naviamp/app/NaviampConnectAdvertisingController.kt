@@ -37,10 +37,22 @@ interface NaviampConnectAdvertisingListener {
     fun onServiceRegistered(registeredServiceName: String)
     fun onRegistrationFailed(message: String)
     fun onPermissionDenied() = onRegistrationFailed("Permission denied")
+
+    /** The platform refused this registration with an internal error that a later attempt may not hit. */
+    fun onRegistrationRefused(message: String) = onRegistrationFailed(message)
+
+    /** After stop, the platform is finished with this registration, whether or not its removal succeeded. */
+    fun onRegistrationEnded() = Unit
 }
 
 /** Narrow host effect for native DNS-SD registration and its unavoidable resource lifetime. */
 interface NaviampConnectAdvertisingEffect {
+    /**
+     * True when [stop] only requests the removal and [NaviampConnectAdvertisingListener.onRegistrationEnded]
+     * reports its end. False when the registration is gone once [stop] returns.
+     */
+    val reportsRegistrationEnd: Boolean get() = false
+
     fun start(
         service: NaviampConnectRegistrationService,
         listener: NaviampConnectAdvertisingListener,
