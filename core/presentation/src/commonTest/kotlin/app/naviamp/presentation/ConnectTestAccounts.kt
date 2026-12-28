@@ -22,6 +22,8 @@ internal class ConnectTestAccounts(
     /** Replaces the password in the editable form, as when the form does not carry the saved one. */
     private val formPassword: String? = null,
     private val editForm: (ConnectionFormState) -> ConnectionFormState = { it },
+    /** How long the server takes to answer each sign-in. */
+    private val validationDelayMillis: Long = 0,
 ) : NaviampCoreProviderSessionPort {
     val sources = initial.toMutableList()
     var activeId: String? = active
@@ -41,6 +43,7 @@ internal class ConnectTestAccounts(
 
     override suspend fun saveValidatedConnection(form: ConnectionFormState, savedConnectionId: String?): String {
         val secret = form.apiKey.ifBlank { form.password }
+        kotlinx.coroutines.delay(validationDelayMillis)
         validatedSecrets += secret
         check(secret.isNotBlank() && secret !in rejectedSecrets) { "Synthetic validation failure" }
         val id = savedConnectionId ?: "${form.providerId}|${form.serverUrl}|${form.username}"

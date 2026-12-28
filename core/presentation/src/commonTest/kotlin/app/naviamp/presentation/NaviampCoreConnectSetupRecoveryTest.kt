@@ -201,6 +201,54 @@ class NaviampCoreConnectSetupRecoveryTest {
     }
 
     @Test
+    fun aConnectionDroppedWhileTheConnectSheetSendsAccountsIsExplainedAndCanBeRetried() =
+        accountCopyInterrupted(pull = false)
+
+    @Test
+    fun aConnectionDroppedWhileTheConnectSheetGetsAccountsIsExplainedAndCanBeRetried() =
+        accountCopyInterrupted(pull = true)
+
+    private fun accountCopyInterrupted(pull: Boolean) = runTest {
+        val network = ConnectTestNetwork()
+        val signedIn = ConnectTestAccounts(listOf(testAccount("home", "https://home.example")))
+        val empty = ConnectTestAccounts(validationDelayMillis = 5_000)
+        val (phoneAccounts, macAccounts) = if (pull) empty to signedIn else signedIn to empty
+        val phone = connectPeer("phone", "mac", network, phoneAccounts, accounts = phoneAccounts)
+        val mac = connectPeer("mac", "phone", network, macAccounts, accounts = macAccounts)
+        try {
+            runCurrent()
+            fun connect() = phone.state.value.shell.connect
+            val actions = phone.actions.shell.connectActions!!
+            fun copyAccounts() {
+                val device = connect().trustedDevices.single()
+                if (pull) actions.onGetAccountsFromDevice(device) else actions.onSendAccountsToDevice(device)
+                runCurrent()
+                assertTrue(assertNotNull(connect().postConnect).signInSelected)
+                actions.onPostConnectDone()
+                repeat(3) { runCurrent() }
+            }
+            copyAccounts()
+            assertTrue(connect().provisioningBusy)
+            network.disconnect()
+            runCurrent()
+            assertFalse(connect().provisioningBusy)
+            assertNull(connect().postConnect)
+            assertFalse(connect().needsProvisioningCredential)
+            assertEquals(NaviampConnectStatusText.SetupInterrupted, connect().linkStatus?.text)
+            assertEquals(listOf<String?>("mac"), connect().linkStatus?.arguments)
+            advanceTimeBy(20_000)
+            runCurrent()
+            assertEquals("mac", connect().connectedTargetName, "The device reconnects by itself")
+            copyAccounts()
+            assertNull(connect().linkStatus, "A retry replaces the explanation")
+            advanceTimeBy(5_001)
+            runCurrent()
+            assertEquals(1, empty.sources.size)
+            assertNull(connect().linkStatus)
+        } finally { phone.close(); mac.close(); runCurrent() }
+    }
+
+    @Test
     fun aTypedPasswordFinishesTheSetup() = runTest {
         val accounts = ConnectTestAccounts(listOf(testAccount("home", "https://home.example", password = null, token = "session")),
             rejectedSecrets = setOf("wrong"))

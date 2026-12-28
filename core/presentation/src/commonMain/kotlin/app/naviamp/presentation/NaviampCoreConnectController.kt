@@ -2612,7 +2612,7 @@ class NaviampCoreConnectController(
 
     private fun sessionEnded(message: NaviampConnectStatusText?, reconnectAutomatically: Boolean = true) {
         // Closing the session ends a waiting prompt or running setup with it, so say what happened.
-        if (needsProvisioningCredential || controllerProvisioningAttemptId != null) {
+        if (needsProvisioningCredential || controllerProvisioningBusy) {
             controllerSession?.state?.value?.target?.displayName?.let { name ->
                 setupNotice = NaviampConnectStatusMessage(NaviampConnectStatusText.SetupInterrupted, listOf(name))
             }
