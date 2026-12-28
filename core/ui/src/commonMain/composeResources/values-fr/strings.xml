@@ -750,6 +750,7 @@
     <string name="connect_status_account_copy_failed">Impossible de copier vos comptes. Réessayez.</string>
     <string name="connect_link_confirm_title">Se connecter à %1$s ?</string>
     <string name="connect_link_confirm_body">Un lien a ouvert Naviamp pour se connecter à %1$s. Continuez uniquement si cet appareil vous appartient et affiche un code Naviamp en ce moment.</string>
+    <string name="connect_status_link_not_supported">Cet appareil ne peut pas se connecter à partir d’un lien. Utilisez plutôt son code : sur votre autre appareil, saisissez le code que cet appareil affiche pendant la configuration ou dans Paramètres → Appareils → Autoriser un autre appareil à se connecter.</string>
     <string name="connect_status_qr_not_recognized">Ce code QR n’est pas un code de connexion Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Ce code QR nécessite une version plus récente de Naviamp. Mettez à jour cet appareil ou saisissez plutôt le code.</string>
     <string name="connect_status_qr_is_this_device">Ce code QR correspond à cet appareil. Scannez le code affiché sur l’autre appareil.</string>

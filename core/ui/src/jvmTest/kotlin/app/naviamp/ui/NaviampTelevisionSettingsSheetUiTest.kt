@@ -695,9 +695,9 @@ class NaviampTelevisionSettingsSheetUiTest {
 }
 
 /** The shell needs every action; none of them matters here unless a test replaces it. */
-private fun stubAppShellActions(): NaviampAppShellActions = stubOf(NaviampAppShellActions::class.java)
+internal fun stubAppShellActions(): NaviampAppShellActions = stubOf(NaviampAppShellActions::class.java)
 
-private fun <T> stubOf(type: Class<T>): T {
+internal fun <T> stubOf(type: Class<T>): T {
     if (type.isInterface) {
         @Suppress("UNCHECKED_CAST")
         return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, arguments ->

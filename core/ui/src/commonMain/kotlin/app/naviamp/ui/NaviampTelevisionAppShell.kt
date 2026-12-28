@@ -514,6 +514,14 @@ private fun NaviampTelevisionAppShellContent(
                 }
             }
             NaviampAccountSwitcher(uiState.connectionSettings, actions.connectionActions, colors)
+            // A link can arrive on any screen, including setup, so its answer belongs to the shell.
+            uiState.connect.linkStatus?.let { status ->
+                actions.connectActions?.let { connectActions ->
+                    NaviampPopupPresence()
+                    NaviampConnectLinkStatusDialog(status, uiState.connect.codeEntryBusy, colors, connectActions,
+                        television = true)
+                }
+            }
         }
     }
     }

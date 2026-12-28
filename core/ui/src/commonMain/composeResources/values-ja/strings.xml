@@ -745,6 +745,7 @@
     <string name="connect_status_account_copy_failed">アカウントをコピーできませんでした。もう一度お試しください。</string>
     <string name="connect_link_confirm_title">%1$s に接続しますか？</string>
     <string name="connect_link_confirm_body">リンクから Naviamp が開き、%1$s に接続しようとしています。そのデバイスがあなたのもので、今 Naviamp のコードを表示している場合にのみ続行してください。</string>
+    <string name="connect_status_link_not_supported">このデバイスはリンクから接続できません。代わりにコードを使用してください。もう一方のデバイスで、このデバイスのセットアップ中、または 設定 → デバイス → 別のデバイスからの接続を許可 に表示されるコードを入力してください。</string>
     <string name="connect_status_qr_not_recognized">この QR コードは Naviamp の接続コードではありません。</string>
     <string name="connect_status_qr_needs_newer_version">この QR コードには新しいバージョンの Naviamp が必要です。このデバイスを更新するか、コードを入力してください。</string>
     <string name="connect_status_qr_is_this_device">この QR コードはこのデバイスのものです。もう一方のデバイスに表示されたコードをスキャンしてください。</string>

@@ -748,6 +748,7 @@
     <string name="connect_status_account_copy_failed">Je accounts konden niet worden gekopieerd. Probeer het opnieuw.</string>
     <string name="connect_link_confirm_title">Verbinden met %1$s?</string>
     <string name="connect_link_confirm_body">Een link heeft Naviamp geopend om verbinding te maken met %1$s. Ga alleen verder als dat apparaat van jou is en nu een Naviamp-code toont.</string>
+    <string name="connect_status_link_not_supported">Dit apparaat kan geen verbinding maken via een link. Gebruik in plaats daarvan de code: voer op je andere apparaat de code in die dit apparaat toont tijdens het instellen of bij Instellingen → Apparaten → Ander apparaat laten verbinden.</string>
     <string name="connect_status_qr_not_recognized">Die QR-code is geen Naviamp-verbindingscode.</string>
     <string name="connect_status_qr_needs_newer_version">Voor die QR-code is een nieuwere versie van Naviamp nodig. Werk dit apparaat bij of voer de code in.</string>
     <string name="connect_status_qr_is_this_device">Die QR-code is van dit apparaat. Scan de code op het andere apparaat.</string>

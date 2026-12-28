@@ -1101,6 +1101,49 @@ class NaviampCoreConnectControllerTest {
         controller.close()
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aLinkOpenedOnATargetOnlyDeviceSaysToUseTheCodeInstead() = runTest {
+        val transport = PortRecordingTransport(busyPorts = emptySet(), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, RecordingAdvertisingEffect(), store)
+        fun connect() = store.state.value.shell.connect
+        val valid = app.naviamp.domain.connect.NaviampConnectLinkOffer("Pixel", listOf("192.168.1.20"), 42_430,
+            "0f".repeat(32), "offer-1", app.naviamp.domain.connect.naviampConnectLinkSecret(ByteArray(16) { 5 })).toUri()
+
+        // A target cannot tell whether an offer expired without connecting, so every link has one answer.
+        listOf(valid, "naviamp://connect?v=9#n=Pixel", "naviamp://connect", "not a link").forEach { link ->
+            controller.openConnectLink(link, fromOutsideApp = true)
+            runCurrent()
+            assertEquals(app.naviamp.ui.NaviampConnectStatusText.LinkNotSupported, connect().linkStatus?.text, link)
+            assertNull(connect().linkConfirmationDeviceName, "Nothing is offered that cannot work")
+            assertNull(connect().statusMessage, "The devices page keeps its own status")
+            controller.actions.onDismissLinkStatus()
+            assertNull(connect().linkStatus)
+        }
+        controller.close()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun showingTheCodeDoesNotReplaceTheAnswerToALink() = runTest {
+        val transport = PortRecordingTransport(busyPorts = emptySet(), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, RecordingAdvertisingEffect(), store)
+
+        // A cold start on the setup screen handles the link and creates its code at the same time.
+        controller.openConnectLink("naviamp://connect?v=1#x", fromOutsideApp = true)
+        controller.actions.onStartPairingMode()
+        runCurrent()
+
+        val connect = store.state.value.shell.connect
+        assertEquals("123456", connect.pairingCode)
+        assertEquals(app.naviamp.ui.NaviampConnectStatusText.LinkNotSupported, connect.linkStatus?.text)
+        controller.actions.onDismissLinkStatus()
+        assertEquals("123456", store.state.value.shell.connect.pairingCode, "Dismissing keeps the code on screen")
+        controller.close()
+    }
+
     private fun CoroutineScope.portRecordingController(
         transport: PortRecordingTransport,
         advertising: NaviampConnectAdvertisingEffect,
