@@ -27,6 +27,27 @@ class NaviampRecoveryFailureScreenTest {
         assertEquals(1, retries)
     }
 
+    @Test fun secureStorageFailuresExplainTheKeyringAndOfferRetry() = runDesktopComposeUiTest(1280, 720) {
+        val failure = mutableStateOf(NaviampRecoveryFailureUi.SecureStorageUnavailable)
+        var retries = 0
+        setContent {
+            MaterialTheme {
+                NaviampRecoveryFailureScreen(failure.value, false, false, false,
+                    { retries++ }, {}, {}, {}, {}, resetAvailable = false)
+            }
+        }
+        onNodeWithText("could not reach the system keyring", substring = true).assertIsDisplayed()
+        failure.value = NaviampRecoveryFailureUi.SecureStorageLocked
+        waitForIdle()
+        onNodeWithText("Unlock your system keyring", substring = true).assertIsDisplayed()
+        failure.value = NaviampRecoveryFailureUi.SecureStorageKeyInvalid
+        waitForIdle()
+        onNodeWithText("Naviamp has not changed it", substring = true).assertIsDisplayed()
+        onNodeWithTag("storage-recovery-reset").assertDoesNotExist()
+        onNodeWithTag("storage-recovery-retry").performClick()
+        assertEquals(1, retries)
+    }
+
     private fun checkRecovery(surface: NaviampApplicationSurface) = runDesktopComposeUiTest(1280, 720) {
         val confirming = mutableStateOf(false)
         var resets = 0

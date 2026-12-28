@@ -556,6 +556,8 @@
     <string name="storage_recovery_unreadable">保存済みの設定を開けませんでした。設定は保持されています。再試行するか、設定をリセットしてこのデバイスを再設定してください。</string>
     <string name="storage_recovery_conflict">この操作中に保存済みの設定が変更されました。設定を再読み込みしてから、もう一度お試しください。</string>
     <string name="storage_recovery_unavailable">保存済みの設定を一時的に利用できません。もう一度お試しください。</string>
+    <string name="storage_recovery_keyring_unavailable">保存済みのサインイン情報を保護するシステムのキーリングに Naviamp が接続できませんでした。キーリングサービスと secret-tool がインストールされ、サービスが実行中であることを確認してから、もう一度お試しください。保存済みの接続は変更されていません。</string>
+    <string name="storage_recovery_keyring_key_invalid">保存済みのサインイン情報を保護するキーはシステムのキーリングにありますが、破損しています。Naviamp はこのキーを変更していません。キーリングの「Naviamp credentials」項目を復元してから、もう一度お試しください。復元できない場合は、その項目を削除してもう一度お試しください。その場合は、再度サインインする必要があります。</string>
     <string name="storage_recovery_reset_title">保存済みの設定をリセットしますか？</string>
     <string name="storage_recovery_reset_message">このデバイスに保存された設定と接続が消去されます。サーバーのライブラリは削除されません。</string>
     <string name="transport_play">再生</string>

@@ -556,6 +556,8 @@
     <string name="storage_recovery_unreadable">De opgeslagen instellingen konden niet worden geopend. Ze zijn behouden. Probeer het opnieuw of stel ze opnieuw in om dit apparaat opnieuw te configureren.</string>
     <string name="storage_recovery_conflict">De opgeslagen instellingen zijn tijdens deze bewerking gewijzigd. Laad ze opnieuw voordat je het nogmaals probeert.</string>
     <string name="storage_recovery_unavailable">Opgeslagen instellingen zijn tijdelijk niet beschikbaar. Probeer het opnieuw.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp kon de sleutelbos van het systeem die je opgeslagen aanmeldgegevens beschermt niet bereiken. Controleer of een sleutelbosservice en secret-tool zijn geïnstalleerd en of de service actief is, en probeer het opnieuw. Je opgeslagen verbindingen zijn niet gewijzigd.</string>
+    <string name="storage_recovery_keyring_key_invalid">De sleutel die je opgeslagen aanmeldgegevens beschermt staat in de sleutelbos van het systeem, maar is beschadigd. Naviamp heeft hem niet gewijzigd. Herstel het item ‘Naviamp credentials’ in je sleutelbos en probeer het opnieuw. Als dat niet lukt, verwijder je dat item en probeer je het opnieuw; je moet je dan opnieuw aanmelden.</string>
     <string name="storage_recovery_reset_title">Opgeslagen instellingen opnieuw instellen?</string>
     <string name="storage_recovery_reset_message">Opgeslagen instellingen en verbindingen op dit apparaat worden gewist. Je serverbibliotheek wordt niet verwijderd.</string>
     <string name="transport_play">Afspelen</string>

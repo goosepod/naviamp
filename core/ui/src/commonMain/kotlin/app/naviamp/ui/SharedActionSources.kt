@@ -8,6 +8,7 @@ import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
 import app.naviamp.domain.popular.SimilarArtistMatch
+import app.naviamp.domain.popular.selectedMatch
 
 /** Resolves shared detail action IDs against the current domain snapshot. */
 data class SharedDetailActionSources(
@@ -40,9 +41,7 @@ data class SharedDetailActionSources(
         ids.mapNotNull { id -> artistDetail?.albums?.firstOrNull { it.id.value == id } }
 
     fun similarArtist(item: SharedSimilarArtistUi): Pair<Artist?, String?> {
-        val match = artistSimilarArtists.firstOrNull { candidate ->
-            candidate.candidate.sourceArtistId == item.id || candidate.matchedArtist?.id?.value == item.localArtistId
-        }
+        val match = artistSimilarArtists.selectedMatch(item.id, item.localArtistId)
         return match?.matchedArtist to (match?.candidate?.externalUrl ?: item.externalUrl)
     }
 }

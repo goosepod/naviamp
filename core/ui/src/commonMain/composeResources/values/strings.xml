@@ -1355,6 +1355,8 @@
     <string name="storage_recovery_unreadable">Saved settings could not be opened. They have been preserved. Try again, or reset them to set up this device again.</string>
     <string name="storage_recovery_conflict">Saved settings changed while this operation was running. Reload them before trying again.</string>
     <string name="storage_recovery_unavailable">Saved settings are temporarily unavailable. Try again.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp could not reach the system keyring that protects your saved sign-ins. Make sure a keyring service and secret-tool are installed and the service is running, then retry. Your saved connections have not been changed.</string>
+    <string name="storage_recovery_keyring_key_invalid">The key that protects your saved sign-ins is in the system keyring, but it is damaged. Naviamp has not changed it. Restore the “Naviamp credentials” entry in your keyring, then retry. If you cannot restore it, delete that entry and retry; you will need to sign in again.</string>
     <string name="storage_recovery_reset_title">Reset saved settings?</string>
     <string name="storage_recovery_reset_message">Saved settings and connections on this device will be erased. Your server library will not be deleted.</string>
 

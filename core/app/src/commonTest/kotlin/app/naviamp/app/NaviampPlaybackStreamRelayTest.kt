@@ -102,6 +102,26 @@ class NaviampPlaybackStreamRelayTest {
         }
     }
 
+    @Test fun repeatedPlaybackSharesAnOriginalFileButNeverAForwardedTranscode() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val provider = provider { _, _, _, _ -> true }
+                val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                try {
+                    for ((quality, shared) in listOf(StreamQuality.Original to true, StreamQuality.Transcoded(AudioCodec.Mp3, 192) to false)) {
+                        val playing = StreamRequest(TrackId("track"), quality, playbackId = "play-1")
+                        val repeated = playing.copy(playbackId = "play-2")
+                        val current = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, playing)
+                        val next = relay.url(NaviampPlaybackStreamRelay.Slot.PreparedNext, provider, repeated)
+                        assertEquals(shared, current == next)
+                        assertEquals(playing, relay.request(current))
+                        assertEquals(if (shared) playing else repeated, relay.request(next))
+                    }
+                } finally { relay.close() }
+            }
+        }
+    }
+
     @Test fun revokesOldCurrentStreamsAndPreparedLeasesWithoutRevokingPromotedPlayback() = runTest {
         withContext(Dispatchers.Default) {
             coroutineScope {
@@ -203,6 +223,10 @@ class NaviampPlaybackStreamRelayTest {
                             assertContentEquals(audio, body.readAll())
                         }
                     }
+                    // A repeat reads the same download, so its reports must name that stream too.
+                    val repeated = relay.url(NaviampPlaybackStreamRelay.Slot.PreparedNext, provider, transcode.copy(playbackId = "repeat"))
+                    assertEquals(url, repeated)
+                    assertEquals(transcode, relay.request(repeated))
                     assertEquals(1, downloads)
                 } finally { relay.close() }
             }

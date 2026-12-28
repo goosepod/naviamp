@@ -205,6 +205,9 @@ class NaviampCoreHomeController(
 
     suspend fun maintainDiscoveryAcquisitions() = discoveryController.maintainAcquisitions()
 
+    internal suspend fun openSimilarInAurral(artist: NaviampSimilarArtistInAurral): Boolean =
+        discoveryController.openSimilarArtist(artist)
+
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult {
         val discoveryResult = discoveryController.dispatch(command)
         if (discoveryResult != NaviampCoreImmediateCommandResult.Unhandled) return discoveryResult

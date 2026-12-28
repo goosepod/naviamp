@@ -1137,6 +1137,22 @@ class NaviampCorePlaybackControllerTest {
     }
 
     @Test
+    fun playbackReportsCarryTheStreamOnlyWhileItBelongsToTheCurrentTrack() = runTest {
+        val fixture = playbackFixture(this)
+        val previous = StreamRequest(app.naviamp.domain.TrackId("one"), app.naviamp.domain.StreamQuality.Original, playbackId = "play-1")
+        val current = StreamRequest(app.naviamp.domain.TrackId("two"), app.naviamp.domain.StreamQuality.Original, playbackId = "play-2")
+        fixture.controller.attachNativePlayback()
+
+        fixture.effects.playbackStream = previous
+        fixture.effects.observer?.onStateChanged(PlaybackState.Playing)
+        fixture.effects.playbackStream = current
+        fixture.effects.observer?.onStateChanged(PlaybackState.Paused)
+        advanceUntilIdle()
+
+        assertEquals(listOf(null, null, current), fixture.provider.reportedStreams)
+    }
+
+    @Test
     fun localListenAccountingReceivesProgressBetweenThrottledPresenceReports() = runTest {
         var now = 0L
         val fixture = playbackFixture(this, nowEpochMillis = { now })
@@ -1831,6 +1847,7 @@ private fun PlaybackFixture.moveToQueueEnd() {
 private class PlaybackTestEffects : NaviampCorePlaybackEffectPort {
     override val capabilities = NaviampCorePlaybackCapabilities(supportsVisualizer = true)
     override val playbackSource = PlaybackSource.ProviderStream
+    override var playbackStream: StreamRequest? = null
     var pauses = 0
     var resumes = 0
     var starts = 0
@@ -1926,6 +1943,7 @@ private class PlaybackTestProvider(
     val created = mutableListOf<String>()
     val nowPlayingReports = mutableListOf<String>()
     val stateReports = mutableListOf<String>()
+    val reportedStreams = mutableListOf<StreamRequest?>()
     val listenTimestamps = mutableListOf<Long>()
     val sonicRequests = mutableListOf<String>()
     val sonicMatchesBySeed = mutableMapOf<String, List<SonicSimilarTrack>>()
@@ -1964,7 +1982,9 @@ private class PlaybackTestProvider(
         trackId: TrackId,
         state: PlaybackReportState,
         positionSeconds: Double?,
+        stream: StreamRequest?,
     ) {
+        reportedStreams += stream
         stateReports += "${trackId.value}:${state.providerValue}:$positionSeconds"
     }
     override suspend fun submitListen(trackId: TrackId, startedAtEpochMillis: Long) {

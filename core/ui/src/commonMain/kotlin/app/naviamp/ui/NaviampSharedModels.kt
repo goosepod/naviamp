@@ -1066,7 +1066,26 @@ data class SharedProviderDiscoveryUi(
     val requestsStatus: app.naviamp.domain.provider.ProviderDiscoveryStatus? = null,
     val contextQuery: String? = null,
     val isCompanion: Boolean = false,
+    /** The library artist page these discovery pages were opened from; Back returns to it. */
+    val origin: SharedDiscoveryOriginUi? = null,
+    /** True while a discovery page opened from a library detail page shows above that page. */
+    val aboveDetail: Boolean = false,
 )
+
+data class SharedDiscoveryOriginUi(val route: SharedRoute, val artist: SharedMediaItemUi)
+
+/** Whether any discovery destination is open, visible or not. */
+val SharedProviderDiscoveryUi.pageOpen: Boolean
+    get() = requestsOpen || (artistPage && artistDetail != null) || browser != null
+
+/** Library detail pages normally show above the selected route; discovery opened from one covers it. */
+fun NaviampAppShellUiState.discoveryCoversDetail(): Boolean =
+    shellChrome.selectedRoute == SharedRoute.Home &&
+        home.providerDiscovery?.let { it.aboveDetail && it.pageOpen } == true
+
+internal fun NaviampAppShellUiState.withoutCoveredDetails(): NaviampAppShellUiState =
+    if (!discoveryCoversDetail()) this else copy(albumDetail = NaviampAlbumDetailScreenUi(),
+        artistDetail = NaviampArtistDetailScreenUi(), playlistDetail = NaviampPlaylistDetailScreenUi())
 
 data class SharedDiscoveryReleaseUi(
     val release: app.naviamp.domain.provider.ProviderDiscoveryRelease,

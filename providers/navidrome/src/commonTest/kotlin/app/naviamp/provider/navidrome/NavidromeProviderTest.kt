@@ -1568,6 +1568,7 @@ class NavidromeProviderTest {
         assertEquals(NavidromeAgentMetadataSource, artists.single().source)
         assertEquals("artist-2", artists.single().sourceArtistId)
         assertEquals("Electronic", artists.single().name)
+        assertEquals("55f1f4e6-2a97-4da6-9a7c-b451a2f22475", artists.single().musicBrainzId)
         assertEquals(
             "https://music.example.test/rest/getCoverArt.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&id=artist-2-cover&size=512",
             artists.single().imageUrl,
@@ -1576,6 +1577,42 @@ class NavidromeProviderTest {
         assertEquals(
             "https://music.example.test/rest/getArtistInfo2.view?u=demo&t=token&s=salt&v=1.16.1&$ExpectedClientQuery&f=json&id=artist-1&count=20&includeNotPresent=true",
             httpClient.urls.single(),
+        )
+    }
+
+    @Test
+    fun similarArtistsOutsideTheLibraryGetTheirOwnIds() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test"),
+            httpClient = FakeHttpClient(
+                """
+                {
+                  "subsonic-response": {
+                    "status": "ok",
+                    "artistInfo2": {
+                      "similarArtist": [
+                        { "id": "library-artist", "name": "Electronic" },
+                        { "id": "-1", "name": "Doves" },
+                        { "id": "-1", "name": "椎名林檎" },
+                        { "id": "-1", "name": "宇多田ヒカル" },
+                        { "id": "", "name": "!!!" },
+                        { "name": "Elbow" }
+                      ]
+                    }
+                  }
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val ids = provider.similarArtists(Artist(ArtistId("artist-1"), "New Order"), limit = 20).map { it.sourceArtistId }
+
+        assertEquals("library-artist", ids.first())
+        assertEquals(6, ids.distinct().size, ids.toString())
+        assertTrue(ids.none { it.isBlank() || it == "-1" }, ids.toString())
+        assertEquals(
+            ids,
+            provider.similarArtists(Artist(ArtistId("artist-1"), "New Order"), limit = 20).map { it.sourceArtistId },
         )
     }
 

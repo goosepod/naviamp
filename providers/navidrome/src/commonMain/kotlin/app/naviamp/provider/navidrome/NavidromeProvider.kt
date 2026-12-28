@@ -60,6 +60,7 @@ import app.naviamp.domain.popular.ArtistPopularTracksResult
 import app.naviamp.domain.popular.NavidromeAgentMetadataSource
 import app.naviamp.domain.popular.SimilarArtistCandidate
 import app.naviamp.domain.popular.SimilarArtistsClient
+import app.naviamp.domain.popular.similarArtistFallbackId
 import app.naviamp.domain.smartplaylist.SmartPlaylistCondition
 import app.naviamp.domain.smartplaylist.SmartPlaylistDefinition
 import app.naviamp.domain.smartplaylist.SmartPlaylistFields
@@ -1073,7 +1074,9 @@ class NavidromeProvider(
                     ?: return@mapNotNull null
                 SimilarArtistCandidate(
                     source = source,
-                    sourceArtistId = similarArtist.stringValue("id") ?: name,
+                    // Navidrome answers "-1" for every similar artist outside the library.
+                    sourceArtistId = similarArtist.stringValue("id")?.takeUnless { it.isBlank() || it == "-1" }
+                        ?: similarArtistFallbackId(source, name),
                     name = name,
                     imageUrl = similarArtist.stringValue("artistImageUrl")
                         ?: similarArtist.stringValue("largeImageUrl")
@@ -1081,6 +1084,7 @@ class NavidromeProvider(
                         ?: similarArtist.stringValue("smallImageUrl")
                         ?: similarArtist.stringValue("coverArt")?.let(::coverArtUrl),
                     externalUrl = similarArtist.similarArtistExternalUrl(name),
+                    musicBrainzId = similarArtist.stringValue("musicBrainzId")?.takeIf { it.isNotBlank() },
                 )
             }
     }
@@ -1821,6 +1825,7 @@ class NavidromeProvider(
         trackId: TrackId,
         state: PlaybackReportState,
         positionSeconds: Double?,
+        stream: StreamRequest?,
     ) {
         if (trackId.isDiscoveryPreview() || !supportsPlaybackReport) return
         reportPlayback(

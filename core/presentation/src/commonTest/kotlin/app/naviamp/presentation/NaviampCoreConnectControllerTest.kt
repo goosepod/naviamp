@@ -545,6 +545,75 @@ class NaviampCoreConnectControllerTest {
         controller.close()
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun showingACodeOnATrustedTargetRegistersAgainOnlyAfterTheOldRegistrationEnds() = runTest {
+        var storedTrust: String? = null
+        val trust = NaviampConnectTrustRepository(object : NaviampConnectTrustStorageEffect {
+            override fun read() = storedTrust
+            override fun write(value: String) { storedTrust = value }
+        })
+        trust.upsert(
+            NaviampConnectTrustRecord(
+                "trusted-phone",
+                NaviampConnectDevice("phone", "Pixel", NaviampConnectDeviceRole.Controller),
+                "phone-fingerprint",
+                "phone-key",
+                1L,
+            ),
+        )
+        // Like Android: a stop is confirmed later, through the stopped registration's own listener.
+        val calls = mutableListOf<String>()
+        val registrations = mutableListOf<NaviampConnectAdvertisingListener>()
+        val advertising = object : NaviampConnectAdvertisingEffect {
+            override val reportsRegistrationEnd = true
+            override fun start(service: NaviampConnectRegistrationService, listener: NaviampConnectAdvertisingListener)
+                : NaviampConnectAdvertisingStartResult {
+                calls += "start code=${service.textAttributes["code"]}"
+                registrations += listener
+                return NaviampConnectAdvertisingStartResult.Started
+            }
+            override fun stop() { calls += "stop" }
+        }
+        val listener = WaitingListener(42425)
+        val store = NaviampCoreStateStore()
+        val controller = targetController(
+            listener = listener,
+            store = store,
+            nowEpochMillis = { testScheduler.currentTime + 1_000L },
+            pairingHelloTimeoutMillis = 1_000L,
+            pairingLifetimeMillis = 60_000L,
+            trust = trust,
+            advertising = advertising,
+        )
+        runCurrent()
+        registrations.single().onServiceRegistered("Naviamp Living Room TV")
+        runCurrent()
+
+        controller.actions.onStartPairingMode()
+        runCurrent()
+        assertEquals(listOf("start code=0", "stop"), calls)
+        assertEquals(NaviampConnectPairingUiPhase.Starting, store.state.value.shell.connect.pairingPhase)
+
+        registrations.first().onRegistrationEnded()
+        runCurrent()
+        assertEquals(listOf("start code=0", "stop", "start code=1"), calls)
+
+        // Android 8 can still refuse the new registration; the code and its listener survive the retry.
+        registrations.last().onRegistrationRefused("error 0")
+        runCurrent()
+        assertNull(store.state.value.shell.connect.recovery)
+        assertFalse(listener.closed)
+        advanceTimeBy(5_000L)
+        runCurrent()
+        registrations.last().onServiceRegistered("Naviamp Living Room TV")
+        runCurrent()
+        assertEquals(3, registrations.size)
+        assertEquals("123456", store.state.value.shell.connect.pairingCode)
+        assertEquals(NaviampConnectPairingUiPhase.Advertising, store.state.value.shell.connect.pairingPhase)
+        controller.close()
+    }
+
     @Test
     fun trustedControllerStaysLocalUntilTheUserSelectsAPlaybackDevice() {
         var storedTrust: String? = null

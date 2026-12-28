@@ -54,10 +54,11 @@ class DesktopAurralAcquisitionAcceptanceTest {
                 provider.reportLegacyNowPlaying(trackId)
             }
             override suspend fun reportPlaybackState(trackId: app.naviamp.domain.TrackId,
-                state: PlaybackReportState, positionSeconds: Double?) {
+                state: PlaybackReportState, positionSeconds: Double?,
+                stream: app.naviamp.domain.StreamRequest?) {
                 require(trackId == track.id)
                 reported += trackId
-                provider.reportPlaybackState(trackId, state, positionSeconds)
+                provider.reportPlaybackState(trackId, state, positionSeconds, stream)
             }
             override suspend fun submitListen(trackId: app.naviamp.domain.TrackId, startedAtEpochMillis: Long) {
                 require(trackId == track.id && attempts == 0)

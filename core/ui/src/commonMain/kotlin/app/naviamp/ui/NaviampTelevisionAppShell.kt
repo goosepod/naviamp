@@ -99,7 +99,7 @@ fun NaviampTelevisionAppShell(
         NaviampBackNavigation(uiState, actions,
             modifier.naviampTelevisionPlaybackKeys(uiState.nowPlaying, onPlayback = actions.nowPlayingActions.onPlaybackAction),
             remoteKeys = true) { contentModifier ->
-            NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
+            NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState.withoutCoveredDetails(), settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
         }
     }
 }

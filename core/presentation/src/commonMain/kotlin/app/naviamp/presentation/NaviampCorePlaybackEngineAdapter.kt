@@ -2,6 +2,7 @@ package app.naviamp.presentation
 
 import app.naviamp.domain.provider.isDiscoveryPreview
 
+import app.naviamp.domain.playback.withPlaybackId
 import app.naviamp.domain.playback.withAudioStreamOffsetSupport
 import app.naviamp.domain.playback.playingQuality
 import app.naviamp.domain.playback.originalFileCandidateLength
@@ -171,6 +172,11 @@ class NaviampCorePlaybackEngineAdapter(
         private set
     override var playbackQuality: StreamQuality? = null
         private set
+    override var playbackStream: app.naviamp.domain.StreamRequest? = null
+        private set
+    /** What the engine holds for a gapless transition; [request] is null when that is a local file. */
+    private class PreparedStream(val trackId: TrackId, val request: app.naviamp.domain.StreamRequest?)
+    private var preparedStream: PreparedStream? = null
 
     private var observer: NaviampCorePlaybackObserver? = null
     private var queue = PlaybackQueue()
@@ -290,6 +296,8 @@ class NaviampCorePlaybackEngineAdapter(
             authenticatedStreams?.clearCurrent()
             startCurrent(positionSeconds, pauseWhenStarted = preservePausedState)
         } else {
+            // Seeking inside the loaded stream discards what the engine prepared to follow it.
+            preparedStream = null
             engine.seek(positionSeconds)
         }
     }
@@ -324,6 +332,7 @@ class NaviampCorePlaybackEngineAdapter(
         unstreamableRecoveryJob = null
         cancelAudioPrefetch()
         clearAudioPrefetchCompletions()
+        preparedStream = null
         (engine as? QueueAwarePlaybackEngine)?.clearPreparedNext()
         (engine as? DownloadFallbackAwarePlaybackEngine)?.setDownloadFallbackListener(null)
         authenticatedStreams?.close()
@@ -347,6 +356,7 @@ class NaviampCorePlaybackEngineAdapter(
         cancelAudioPrefetch()
         clearAudioPrefetchCompletions()
         if (clearPreparedNext) {
+            preparedStream = null
             (engine as? QueueAwarePlaybackEngine)?.clearPreparedNext()
             authenticatedStreams?.clearPrepared()
             preparedForGeneration = -1L
@@ -377,6 +387,7 @@ class NaviampCorePlaybackEngineAdapter(
         resumePositionSeconds = startPositionSeconds
         deferredStart = true
         pauseRequested.store(true)
+        preparedStream = null
         (engine as? QueueAwarePlaybackEngine)?.clearPreparedNext()
         authenticatedStreams?.clearPrepared()
         preparedForGeneration = -1L
@@ -451,6 +462,7 @@ class NaviampCorePlaybackEngineAdapter(
     }
 
     private fun schedulePreparedNextInvalidation() {
+        preparedStream = null
         authenticatedStreams?.clearPrepared()
         val queueEngine = engine as? QueueAwarePlaybackEngine ?: return
         preparedForGeneration = -1L
@@ -505,6 +517,12 @@ class NaviampCorePlaybackEngineAdapter(
         val requestGeneration = ++generation
         replaceStreamCaptureOutcomes(keep = track.id)
         startingTrackId.value = track.id
+        // The engine continues with a stream it prepared for this track, whatever is requested now.
+        val adopted = preparedStream?.takeIf {
+            it.trackId == track.id && (startPositionSeconds ?: 0.0) <= 0.0 &&
+                recoveryLocalAudio == null && recoveryQuality == null
+        }
+        preparedStream = null
         val preparedNextInvalidation = preparedNextBarrier.currentInvalidation()
         resolutionJob?.cancel()
         // Invalidate callbacks first, then stop before a dispatcher can start the next stream inline.
@@ -522,7 +540,7 @@ class NaviampCorePlaybackEngineAdapter(
             val requestedQuality = recoveryQuality ?: playbackSettings.streamQualityForNetwork(mobileData)
             val quality = provider?.capabilities?.effectiveStreamingQuality(requestedQuality)
                 ?: requestedQuality
-            val plannedAudioSource = try { if (externalStreamUrl != null) {
+            val sourcePlan = try { if (externalStreamUrl != null) {
                 null
             } else if (recoveryQuality != null) {
                 providerPlaybackAudioSourcePlan(
@@ -557,6 +575,8 @@ class NaviampCorePlaybackEngineAdapter(
                 reportResolutionFailure(requestGeneration, failure)
                 return@launch
             }
+            val plannedAudioSource = sourcePlan?.withPlaybackIdContinuing(adopted?.request)
+            var openedStream: app.naviamp.domain.StreamRequest? = null
             var usesProviderTransport = false
             var randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null
             var resolvedAudioSource = plannedAudioSource
@@ -571,6 +591,7 @@ class NaviampCorePlaybackEngineAdapter(
                     usesProviderTransport = resolved.usesProviderTransport
                     randomAccess = resolved.randomAccess
                     resolvedAudioSource = resolved.plan
+                    openedStream = resolved.request
                     resolved.url
                 }
             }.getOrElse { failure ->
@@ -591,6 +612,11 @@ class NaviampCorePlaybackEngineAdapter(
             val meterApplies = AtomicBoolean(false)
             if (requestGeneration != generation) return@launch
             if (!usesProviderTransport) authenticatedStreams?.clearCurrent()
+            playbackStream = when {
+                externalStreamUrl != null -> null
+                adopted != null -> adopted.request
+                else -> openedStream
+            }
             if (audioSource == null) {
                 publishPlaybackSource(PlaybackSource.ProviderStream, null)
             } else {
@@ -651,6 +677,7 @@ class NaviampCorePlaybackEngineAdapter(
                 audioSource?.fallbackLocalAudio?.let { fallback ->
                     {
                         if (requestGeneration == generation) {
+                            playbackStream = null
                             publishPlaybackSource(
                                 audioSource.fallbackSource,
                                 fallback.playingQuality ?: quality,
@@ -1020,13 +1047,16 @@ class NaviampCorePlaybackEngineAdapter(
             downloadedOnly = downloadsOnly(),
             allowMismatchedCachedAudio = playbackSettings.allowMismatchedCachedAudioForNetwork(mobileData),
         ).withExpectedOriginalFile(provider.sendsOriginalFile(next, nextQuality))
+            .withPlaybackIdContinuing(null)
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { return }
         var randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource? = null
+        var openedStream: app.naviamp.domain.StreamRequest? = null
         val streamUrl = runCatching {
             audioSource.playbackStreamUrl { _ ->
                 resolveProviderStream(provider, audioSource, NaviampPlaybackStreamRelay.Slot.PreparedNext, next).let { resolved ->
                     randomAccess = resolved.randomAccess
+                    openedStream = resolved.request
                     resolved.url
                 }
             }
@@ -1047,11 +1077,27 @@ class NaviampCorePlaybackEngineAdapter(
             engineStartPositionSeconds = audioSource.target.engineStartPositionSeconds,
             coverArtUrl = next.coverArtId?.let(provider::coverArtUrl),
         )
+        preparedStream = PreparedStream(next.id, openedStream)
         queueEngine.prepareNext(work.request.copy(randomAccess = randomAccess))
     }
 
+    /**
+     * Names the server stream of a new playback. One that continues the [prepared] stream keeps its
+     * name, so the provider returns the same stream; a changed request is another stream.
+     */
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+    private fun app.naviamp.domain.playback.PlaybackAudioSourcePlan.withPlaybackIdContinuing(
+        prepared: app.naviamp.domain.StreamRequest?,
+    ): app.naviamp.domain.playback.PlaybackAudioSourcePlan =
+        withPlaybackId(
+            prepared?.playbackId?.takeIf { prepared.copy(playbackId = null) == target.providerStreamRequest }
+                ?: kotlin.uuid.Uuid.random().toString(),
+        )
+
     private class ResolvedProviderStream(
         val url: String,
+        /** The request that opened the stream at [url]. */
+        val request: app.naviamp.domain.StreamRequest,
         val usesProviderTransport: Boolean,
         val randomAccess: app.naviamp.domain.playback.PlaybackRandomAccessSource?,
         val plan: app.naviamp.domain.playback.PlaybackAudioSourcePlan,
@@ -1098,7 +1144,8 @@ class NaviampCorePlaybackEngineAdapter(
                 track,
             )
         }
-        return ResolvedProviderStream(url, usesTransport, randomAccess, plan)
+        val opened = if (usesTransport) authenticatedStreams?.request(url) else null
+        return ResolvedProviderStream(url, opened ?: request, usesTransport, randomAccess, plan)
     }
 
     private fun app.naviamp.domain.provider.MediaProvider.liveTranscodeKey(): String =
