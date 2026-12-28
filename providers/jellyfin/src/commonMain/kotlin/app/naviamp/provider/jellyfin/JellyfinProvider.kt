@@ -6,6 +6,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistCredit
@@ -57,8 +59,13 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class JellyfinMusicLibrary(
     val id: String,
@@ -75,6 +82,10 @@ class JellyfinProvider(
     private val playbackMutex = Mutex()
     private var playbackSessionCounter = 0L
     private var playbackSession: JellyfinPlaybackSession? = null
+    /** The server's decisions for recently played tracks, oldest first. */
+    private val playbackDecisions = MutableStateFlow<List<JellyfinPlaybackDecision>>(emptyList())
+    /** Transcodes requested for playback under their own session id, oldest first, until they end. */
+    private val openTranscodes = MutableStateFlow<List<String>>(emptyList())
     val connection: JellyfinConnection
         get() = activeConnection
 
@@ -553,11 +564,17 @@ class JellyfinProvider(
         trackId: TrackId,
         state: PlaybackReportState,
         positionSeconds: Double?,
+        stream: StreamRequest?,
     ) {
-        playbackMutex.withLock {
+        val replaced = playbackMutex.withLock {
+            // A seek, a retry or a saved copy can replace the stream during one play. Reporting the
+            // new stream as progress keeps Jellyfin from counting another play.
+            val previousStream = playbackSession?.stream
             val session = playbackSession
                 ?.takeIf { it.trackId == trackId }
-                ?: startPlaybackSession(trackId)
+                ?.copy(stream = stream)
+                ?.also { playbackSession = it }
+                ?: startPlaybackSession(trackId, stream)
             val positionTicks = positionSeconds
                 ?.takeIf { it >= 0.0 }
                 ?.times(JellyfinTicksPerSecond)
@@ -585,6 +602,57 @@ class JellyfinProvider(
                     ).toString(),
                 )
             }
+            takeReplacedTranscodes(stream, previousStream).also {
+                // The stop report itself ends the transcode it names.
+                if (state == PlaybackReportState.Stopped) stream?.playbackId?.let { id -> openTranscodes.update { it - id } }
+            }
+        }
+        endTranscodes(replaced)
+    }
+
+    /**
+     * Takes the transcodes that playback has moved past, to be ended. A seek, a retry or a saved copy replaces a
+     * stream without a stop report, and Jellyfin ends only the transcode a stop report names.
+     *
+     * Streams open in playing order, so everything opened before [stream] is finished, while a later
+     * one may be prepared to follow it. A stream that is not a known transcode only shows that the
+     * [previous] one ended.
+     */
+    private fun takeReplacedTranscodes(stream: StreamRequest?, previous: StreamRequest?): List<String> {
+        val open = openTranscodes.value
+        val current = open.indexOf(stream?.playbackId)
+        val replaced = when {
+            current >= 0 -> open.take(current)
+            previous?.playbackId != stream?.playbackId -> open.take(open.indexOf(previous?.playbackId) + 1)
+            else -> emptyList()
+        }
+        if (replaced.isNotEmpty()) openTranscodes.update { it - replaced.toSet() }
+        return replaced
+    }
+
+    /**
+     * Asks Jellyfin to end these transcodes. Later reports wait for this one, so all requests go out
+     * together and share one short limit.
+     */
+    private suspend fun endTranscodes(playSessionIds: List<String>) {
+        if (playSessionIds.isEmpty()) return
+        withTimeoutOrNull(JellyfinTranscodeCleanupTimeoutMillis) {
+            playSessionIds.forEach { playSessionId ->
+                launch {
+                    try {
+                        val connection = readyConnection()
+                        service.delete(
+                            connection = connection,
+                            path = "Videos/ActiveEncodings",
+                            parameters = listOf("deviceId" to connection.deviceId, "playSessionId" to playSessionId),
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Jellyfin ends an abandoned transcode by itself later; playback must not fail over it.
+                    }
+                }
+            }
         }
     }
 
@@ -610,7 +678,31 @@ class JellyfinProvider(
             )
             is StreamQuality.Transcoded -> {
                 val codec = quality.codec.jellyfinCodec()
-                val bitrate = (quality.bitrateKbps.coerceAtLeast(1) * 1_000).toString()
+                val bitrate = quality.jellyfinBitrate().toString()
+                playbackDecision(request, quality)?.let { decision ->
+                    when (decision.method) {
+                        JellyfinPlayMethod.DirectPlay ->
+                            return streamUrl(request.copy(quality = StreamQuality.Original))
+                        JellyfinPlayMethod.Transcode -> {
+                            request.playbackId?.let(::rememberOpenTranscode)
+                            return connection.apiUrl(
+                                path = "Audio/${request.trackId.value}/stream.$codec",
+                                parameters = buildList {
+                                    addAll(authentication)
+                                    add("playSessionId" to request.playbackId.orEmpty())
+                                    add("audioCodec" to codec)
+                                    add("audioBitRate" to bitrate)
+                                    add("copyTimestamps" to "true")
+                                    decision.transcodeReasons?.let { add("transcodeReasons" to it) }
+                                    request.startPositionSeconds
+                                        ?.takeIf { it > 0.0 }
+                                        ?.let { add("startTimeTicks" to (it * JellyfinTicksPerSecond).toLong().toString()) }
+                                },
+                            )
+                        }
+                        null -> Unit
+                    }
+                }
                 connection.apiUrl(
                     path = "Audio/${request.trackId.value}/universal",
                     parameters = buildList {
@@ -630,6 +722,99 @@ class JellyfinProvider(
                 )
             }
         }
+    }
+
+    /**
+     * How the server will deliver a transcoded [request] made for playback; null for any other use.
+     * The universal endpoint makes the same decision, but replaces the client's play session id with
+     * one it does not return. Jellyfin reads a Transcode report as DirectPlay unless its id matches
+     * a running transcode, so playback asks first and then requests the stream under its own id.
+     *
+     * The answer, or its absence, is kept for the track and quality, so seeking and repeating do not
+     * ask again. A slow answer must not hold up playback, which the universal endpoint can still start.
+     */
+    private suspend fun playbackDecision(
+        request: StreamRequest,
+        quality: StreamQuality.Transcoded,
+    ): JellyfinPlaybackDecision? {
+        if (request.playbackId == null) return null
+        return rememberedDecision(request.trackId, quality) ?: remember(
+            withTimeoutOrNull(JellyfinPlaybackDecisionTimeoutMillis) { decidePlayback(request, quality) }
+                ?: JellyfinPlaybackDecision(request.trackId, quality, method = null, transcodeReasons = null),
+        )
+    }
+
+    /** Reopening a stream, as a reconnect does, keeps its place. */
+    private fun rememberOpenTranscode(playbackId: String) = openTranscodes.update { open ->
+        if (playbackId in open) open else (open + playbackId).takeLast(JellyfinRememberedTranscodes)
+    }
+
+    private fun rememberedDecision(trackId: TrackId, quality: StreamQuality): JellyfinPlaybackDecision? =
+        playbackDecisions.value.firstOrNull { it.trackId == trackId && it.quality == quality }
+
+    /** Keeps the first decision when two requests asked at once, so both use the same stream. */
+    private fun remember(decision: JellyfinPlaybackDecision): JellyfinPlaybackDecision {
+        playbackDecisions.update { decisions ->
+            if (decisions.any { it.trackId == decision.trackId && it.quality == decision.quality }) decisions
+            else (decisions + decision).takeLast(JellyfinRememberedPlaybackDecisions)
+        }
+        return rememberedDecision(decision.trackId, decision.quality) ?: decision
+    }
+
+    private suspend fun decidePlayback(
+        request: StreamRequest,
+        quality: StreamQuality.Transcoded,
+    ): JellyfinPlaybackDecision {
+        val source = try {
+            val connection = readyConnection()
+            val codec = quality.codec.jellyfinCodec()
+            service.postJson(
+                connection = connection,
+                path = "Items/${request.trackId.value}/PlaybackInfo",
+                body = buildJsonObject {
+                    put("UserId", connection.userId)
+                    put("MaxStreamingBitrate", quality.jellyfinBitrate())
+                    putJsonObject("DeviceProfile") {
+                        putJsonArray("DirectPlayProfiles") {
+                            addJsonObject {
+                                put("Type", "Audio")
+                                put("Container", codec)
+                            }
+                        }
+                        putJsonArray("TranscodingProfiles") {
+                            addJsonObject {
+                                put("Type", "Audio")
+                                put("Context", "Streaming")
+                                put("Container", codec)
+                                put("AudioCodec", codec)
+                                put("Protocol", "http")
+                            }
+                        }
+                    }
+                }.toString(),
+            ).array("MediaSources").firstOrNull() as? JsonObject
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The universal endpoint can still play the track, only without a linked session.
+            null
+        }
+        return JellyfinPlaybackDecision(
+            trackId = request.trackId,
+            quality = quality,
+            // Jellyfin sets SupportsDirectStream here when the original file can be sent as is.
+            method = when (source?.boolean("SupportsDirectStream")) {
+                true -> JellyfinPlayMethod.DirectPlay
+                false -> JellyfinPlayMethod.Transcode
+                null -> null
+            },
+            transcodeReasons = source?.string("TranscodingUrl")
+                ?.split('?', '&')
+                ?.firstOrNull { it.startsWith("TranscodeReasons=", ignoreCase = true) }
+                ?.substringAfter('=')
+                ?.replace("%2C", ",", ignoreCase = true)
+                ?.takeIf(String::isNotEmpty),
+        )
     }
 
     override fun coverArtUrl(coverArtId: String): String =
@@ -700,10 +885,14 @@ class JellyfinProvider(
         }
     }
 
-    private suspend fun startPlaybackSession(trackId: TrackId): JellyfinPlaybackSession {
+    private suspend fun startPlaybackSession(
+        trackId: TrackId,
+        stream: StreamRequest? = null,
+    ): JellyfinPlaybackSession {
         val session = JellyfinPlaybackSession(
             trackId = trackId,
-            id = "naviamp-${activeConnection.deviceId}-${++playbackSessionCounter}",
+            localId = "naviamp-${activeConnection.deviceId}-${++playbackSessionCounter}",
+            stream = stream,
         )
         playbackSession = session
         service.postJsonWithoutResponse(
@@ -722,9 +911,19 @@ class JellyfinProvider(
         put("ItemId", session.trackId.value)
         put("PlaySessionId", session.id)
         put("PositionTicks", positionTicks.coerceAtLeast(0L))
-        put("PlayMethod", "DirectPlay")
+        put("PlayMethod", session.playMethod().name)
         put("CanSeek", true)
         put("IsPaused", isPaused)
+    }
+
+    /**
+     * Without a remembered decision, such as in a new provider after the session was renewed, a
+     * transcoded request reports Transcode; Jellyfin corrects that when no transcode has its id.
+     */
+    private fun JellyfinPlaybackSession.playMethod(): JellyfinPlayMethod = when (stream?.quality) {
+        null, StreamQuality.Original -> JellyfinPlayMethod.DirectPlay
+        is StreamQuality.Transcoded ->
+            rememberedDecision(stream.trackId, stream.quality)?.method ?: JellyfinPlayMethod.Transcode
     }
 
     private suspend fun instantMix(path: String, count: Int): List<Track> {
@@ -988,6 +1187,10 @@ private fun List<JsonElement>.stringValues(): List<String> =
         .distinct()
 
 private const val JellyfinTicksPerSecond = 10_000_000L
+private const val JellyfinRememberedPlaybackDecisions = 8
+private const val JellyfinRememberedTranscodes = 32
+private const val JellyfinPlaybackDecisionTimeoutMillis = 1_000L
+private const val JellyfinTranscodeCleanupTimeoutMillis = 1_000L
 private const val JellyfinPlaylistItemLimit = 10_000
 private const val JellyfinMetadataSource = "jellyfin"
 internal const val PendingJellyfinUserId = "pending"
@@ -1007,7 +1210,24 @@ private fun AudioCodec.jellyfinCodec(): String = when (this) {
 private fun String.utf8ByteOffset(characterIndex: Int): Int =
     substring(0, characterIndex.coerceIn(0, length)).encodeToByteArray().size
 
+private fun StreamQuality.Transcoded.jellyfinBitrate(): Int = bitrateKbps.coerceAtLeast(1) * 1_000
+
 private data class JellyfinPlaybackSession(
     val trackId: TrackId,
-    val id: String,
+    /** The id used while no server stream plays. */
+    val localId: String,
+    val stream: StreamRequest?,
+) {
+    val id: String get() = stream?.playbackId ?: localId
+}
+
+/** Jellyfin's names for how media reaches the player. */
+private enum class JellyfinPlayMethod { DirectPlay, Transcode }
+
+private class JellyfinPlaybackDecision(
+    val trackId: TrackId,
+    val quality: StreamQuality.Transcoded,
+    /** Null when the server gave no decision. */
+    val method: JellyfinPlayMethod?,
+    val transcodeReasons: String?,
 )

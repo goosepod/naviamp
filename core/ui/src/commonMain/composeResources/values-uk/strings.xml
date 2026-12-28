@@ -559,6 +559,8 @@
     <string name="storage_recovery_unreadable">Не вдалося відкрити збережені налаштування. Їх збережено. Спробуйте знову або скиньте їх, щоб налаштувати пристрій заново.</string>
     <string name="storage_recovery_conflict">Збережені налаштування змінилися під час цієї операції. Завантажте їх знову перед повторною спробою.</string>
     <string name="storage_recovery_unavailable">Збережені налаштування тимчасово недоступні. Спробуйте знову.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp не вдалося підключитися до системної в’язки ключів, яка захищає збережені дані для входу. Переконайтеся, що службу в’язки ключів і secret-tool встановлено та служба працює, і спробуйте ще раз. Збережені підключення не змінено.</string>
+    <string name="storage_recovery_keyring_key_invalid">Ключ, який захищає збережені дані для входу, є в системній в’язці ключів, але він пошкоджений. Naviamp його не змінював. Відновіть запис «Naviamp credentials» у в’язці ключів і спробуйте ще раз. Якщо відновити його неможливо, видаліть цей запис і спробуйте ще раз; потрібно буде увійти знову.</string>
     <string name="storage_recovery_reset_title">Скинути збережені налаштування?</string>
     <string name="storage_recovery_reset_message">Збережені налаштування та підключення на цьому пристрої буде видалено. Бібліотеку на сервері не буде видалено.</string>
     <string name="transport_play">Відтворити</string>
@@ -755,6 +757,7 @@
     <string name="connect_status_account_copy_failed">Не вдалося скопіювати ваші облікові записи. Спробуйте ще раз.</string>
     <string name="connect_link_confirm_title">Підключитися до %1$s?</string>
     <string name="connect_link_confirm_body">Посилання відкрило Naviamp для підключення до %1$s. Продовжуйте, лише якщо це ваш пристрій і на ньому зараз показано код Naviamp.</string>
+    <string name="connect_status_link_not_supported">Цей пристрій не може підключитися за посиланням. Використайте його код: на іншому пристрої введіть код, який цей пристрій показує під час налаштування або в розділі Налаштування → Пристрої → Дозволити підключення іншого пристрою.</string>
     <string name="connect_status_qr_not_recognized">Цей QR-код не є кодом підключення Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Для цього QR-коду потрібна новіша версія Naviamp. Оновіть цей пристрій або введіть код.</string>
     <string name="connect_status_qr_is_this_device">Цей QR-код належить цьому пристрою. Відскануйте код на іншому пристрої.</string>

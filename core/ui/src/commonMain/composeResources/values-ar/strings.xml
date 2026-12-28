@@ -559,6 +559,8 @@
     <string name="storage_recovery_unreadable">تعذر فتح الإعدادات المحفوظة. تم الاحتفاظ بها. حاول مرة أخرى، أو أعد ضبطها لإعداد هذا الجهاز من جديد.</string>
     <string name="storage_recovery_conflict">تغيرت الإعدادات المحفوظة أثناء هذه العملية. أعد تحميلها قبل المحاولة مرة أخرى.</string>
     <string name="storage_recovery_unavailable">الإعدادات المحفوظة غير متاحة مؤقتًا. حاول مرة أخرى.</string>
+    <string name="storage_recovery_keyring_unavailable">تعذّر على Naviamp الوصول إلى سلسلة مفاتيح النظام التي تحمي بيانات تسجيل الدخول المحفوظة. تأكد من تثبيت خدمة سلسلة مفاتيح وأداة secret-tool ومن أن الخدمة قيد التشغيل، ثم أعد المحاولة. لم تتغير الاتصالات المحفوظة.</string>
+    <string name="storage_recovery_keyring_key_invalid">المفتاح الذي يحمي بيانات تسجيل الدخول المحفوظة موجود في سلسلة مفاتيح النظام، لكنه تالف. لم يغيّره Naviamp. استعد الإدخال “Naviamp credentials” في سلسلة المفاتيح، ثم أعد المحاولة. إذا تعذّرت استعادته، فاحذف هذا الإدخال وأعد المحاولة؛ وستحتاج إلى تسجيل الدخول مرة أخرى.</string>
     <string name="storage_recovery_reset_title">إعادة ضبط الإعدادات المحفوظة؟</string>
     <string name="storage_recovery_reset_message">ستُمحى الإعدادات والاتصالات المحفوظة على هذا الجهاز. لن تُحذف مكتبتك على الخادم.</string>
     <string name="transport_play">تشغيل</string>
@@ -761,6 +763,7 @@
     <string name="connect_status_account_copy_failed">تعذّر نسخ حساباتك. حاول مرة أخرى.</string>
     <string name="connect_link_confirm_title">هل تريد الاتصال بـ %1$s؟</string>
     <string name="connect_link_confirm_body">فتح رابط Naviamp للاتصال بـ %1$s. تابع فقط إذا كان هذا الجهاز ملكك ويعرض رمز Naviamp الآن.</string>
+    <string name="connect_status_link_not_supported">لا يمكن لهذا الجهاز الاتصال عبر رابط. استخدم رمزه بدلاً من ذلك: على جهازك الآخر، أدخل الرمز الذي يعرضه هذا الجهاز أثناء الإعداد أو في الإعدادات → الأجهزة → السماح لجهاز آخر بالاتصال.</string>
     <string name="connect_status_qr_not_recognized">رمز QR هذا ليس رمز اتصال من Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">يحتاج رمز QR هذا إلى إصدار أحدث من Naviamp. حدّث هذا الجهاز أو أدخل الرمز بدلاً من ذلك.</string>
     <string name="connect_status_qr_is_this_device">رمز QR هذا خاص بهذا الجهاز. امسح الرمز المعروض على الجهاز الآخر.</string>

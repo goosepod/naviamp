@@ -559,6 +559,8 @@
     <string name="storage_recovery_unreadable">Impossible d’ouvrir les paramètres enregistrés. Ils ont été conservés. Réessayez ou réinitialisez-les pour reconfigurer cet appareil.</string>
     <string name="storage_recovery_conflict">Les paramètres enregistrés ont changé pendant cette opération. Rechargez-les avant de réessayer.</string>
     <string name="storage_recovery_unavailable">Les paramètres enregistrés sont temporairement indisponibles. Réessayez.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp n&apos;a pas pu accéder au trousseau du système qui protège vos identifiants enregistrés. Vérifiez qu&apos;un service de trousseau et secret-tool sont installés et que le service est en cours d&apos;exécution, puis réessayez. Vos connexions enregistrées n&apos;ont pas été modifiées.</string>
+    <string name="storage_recovery_keyring_key_invalid">La clé qui protège vos identifiants enregistrés est présente dans le trousseau du système, mais elle est endommagée. Naviamp ne l&apos;a pas modifiée. Restaurez l&apos;entrée « Naviamp credentials » dans votre trousseau, puis réessayez. Si vous ne pouvez pas la restaurer, supprimez cette entrée et réessayez ; vous devrez vous reconnecter.</string>
     <string name="storage_recovery_reset_title">Réinitialiser les paramètres enregistrés ?</string>
     <string name="storage_recovery_reset_message">Les paramètres et connexions enregistrés sur cet appareil seront effacés. Votre bibliothèque sur le serveur ne sera pas supprimée.</string>
     <string name="transport_play">Lire</string>
@@ -751,6 +753,7 @@
     <string name="connect_status_account_copy_failed">Impossible de copier vos comptes. Réessayez.</string>
     <string name="connect_link_confirm_title">Se connecter à %1$s ?</string>
     <string name="connect_link_confirm_body">Un lien a ouvert Naviamp pour se connecter à %1$s. Continuez uniquement si cet appareil vous appartient et affiche un code Naviamp en ce moment.</string>
+    <string name="connect_status_link_not_supported">Cet appareil ne peut pas se connecter à partir d’un lien. Utilisez plutôt son code : sur votre autre appareil, saisissez le code que cet appareil affiche pendant la configuration ou dans Paramètres → Appareils → Autoriser un autre appareil à se connecter.</string>
     <string name="connect_status_qr_not_recognized">Ce code QR n’est pas un code de connexion Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Ce code QR nécessite une version plus récente de Naviamp. Mettez à jour cet appareil ou saisissez plutôt le code.</string>
     <string name="connect_status_qr_is_this_device">Ce code QR correspond à cet appareil. Scannez le code affiché sur l’autre appareil.</string>

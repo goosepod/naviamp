@@ -87,6 +87,7 @@ class NaviampCorePlaybackController(
         val progress: PlaybackProgress,
         val now: Long,
         val presenceState: app.naviamp.domain.provider.PlaybackReportState?,
+        val stream: app.naviamp.domain.StreamRequest?,
     )
     private val listenReporting = app.naviamp.app.NaviampListenReporting()
     private var listenReportJob: Job? = null
@@ -708,7 +709,9 @@ class NaviampCorePlaybackController(
                 nowEpochMillis = now,
             ),
         )
-        val observation = ListenObservation(provider, track, state, progress, now, presenceReport?.state)
+        val observation = ListenObservation(provider, track, state, progress, now, presenceReport?.state,
+            // Until the next track's stream is resolved, this is still the previous track's.
+            stream = effects.playbackStream?.takeIf { it.trackId == track.id })
         val previous = listenReportJob
         listenReportJob = scope.launch {
             previous?.join()
@@ -719,6 +722,7 @@ class NaviampCorePlaybackController(
                 observation.progress,
                 observation.now,
                 observation.presenceState,
+                observation.stream,
             )
         }
     }

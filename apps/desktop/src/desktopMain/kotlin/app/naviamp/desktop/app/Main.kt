@@ -3,6 +3,8 @@ package app.naviamp.desktop
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
@@ -12,6 +14,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import app.naviamp.bootstrap.NaviampCredentialStartupController
+import app.naviamp.bootstrap.NaviampCredentialStartupScreen
+import app.naviamp.bootstrap.NaviampCredentialStartupState
 import app.naviamp.desktop.platform.DesktopWindowGeometry
 import app.naviamp.desktop.platform.DesktopWindowGeometryStore
 import app.naviamp.desktop.platform.MinDesktopWindowHeightDp
@@ -21,9 +26,11 @@ import app.naviamp.desktop.platform.configureDesktopHostAppearance
 import app.naviamp.desktop.platform.configureDesktopApplicationIcon
 import app.naviamp.desktop.platform.configureDesktopWindowAppearance
 import app.naviamp.desktop.platform.configureDesktopWindowIcon
+import app.naviamp.desktop.security.desktopCredentialStartupPreparation
 import app.naviamp.ui.NaviampWindowController
 import app.naviamp.ui.NaviampWindowSnapshot
 import app.naviamp.ui.naviampAppIconPainter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -58,7 +65,13 @@ fun main() {
     application(exitProcessOnExit = false) {
         val scope = rememberCoroutineScope()
         val lifecycle = remember(scope) { app.naviamp.presentation.NaviampCoreLifecycleController(scope) }
-        val composition = remember { DesktopComposition.create(scope) }
+        val credentialStartup = remember(scope) {
+            NaviampCredentialStartupController(scope, Dispatchers.IO, desktopCredentialStartupPreparation())
+        }
+        val credentialState by credentialStartup.state.collectAsState()
+        val composition = remember(credentialState == NaviampCredentialStartupState.Ready) {
+            if (credentialState == NaviampCredentialStartupState.Ready) DesktopComposition.create(scope) else null
+        }
         val windowGeometryStore = remember { DesktopWindowGeometryStore() }
         val initialWindowGeometry = remember {
             windowGeometryStore.load().normalized(availableDesktopScreenBounds())
@@ -75,7 +88,7 @@ fun main() {
         DisposableEffect(composition) {
             onDispose {
                 windowGeometryStore.save(windowController.windowedSnapshot.geometry())
-                composition.close()
+                composition?.close()
             }
         }
         LaunchedEffect(windowController) {
@@ -106,7 +119,11 @@ fun main() {
                 MinDesktopWindowHeightDp.toInt(),
             )
             app.naviamp.ui.NaviampDesktopRasterHost(window, windowState) {
-                DesktopNaviampCoreHost(composition.environment, window, windowController = windowController, lifecycle = lifecycle)
+                if (composition == null) {
+                    NaviampCredentialStartupScreen(credentialStartup)
+                } else {
+                    DesktopNaviampCoreHost(composition.environment, window, windowController = windowController, lifecycle = lifecycle)
+                }
             }
         }
     }

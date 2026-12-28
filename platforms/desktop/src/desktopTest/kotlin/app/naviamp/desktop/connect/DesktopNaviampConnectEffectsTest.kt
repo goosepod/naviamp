@@ -6,7 +6,12 @@ import app.naviamp.app.NaviampConnectDiscoveryListener
 import app.naviamp.app.NaviampConnectDiscoveryStartResult
 import app.naviamp.app.NaviampConnectRegistrationService
 import app.naviamp.app.NaviampConnectResolvedService
+import app.naviamp.desktop.security.DesktopCredentialProtector
+import app.naviamp.presentation.NaviampCoreMutableSettingsValueStore
+import app.naviamp.storage.StorageCredentialServiceException
+import app.naviamp.storage.StorageCredentialServiceFailure
 import java.lang.reflect.Proxy
+import javax.crypto.spec.SecretKeySpec
 import javax.jmdns.JmDNS
 import javax.jmdns.JmmDNS
 import javax.jmdns.ServiceEvent
@@ -14,6 +19,7 @@ import javax.jmdns.ServiceInfo
 import javax.jmdns.ServiceListener
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -119,6 +125,30 @@ class DesktopNaviampConnectEffectsTest {
         requested.clear()
         discovery.refresh()
         assertTrue(requested.isEmpty(), "A stopped browse refreshes nothing")
+    }
+
+    @Test
+    fun unreachableKeyringKeepsTheStoredIdentity() {
+        val values = object : NaviampCoreMutableSettingsValueStore {
+            val entries = mutableMapOf<String, String>()
+            override fun read(key: String) = entries[key]
+            override fun write(key: String, value: String) { entries[key] = value }
+            override fun remove(key: String) { entries.remove(key) }
+        }
+        val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+        val identity = DesktopNaviampConnectStorageEffects(values, DesktopCredentialProtector { key }).loadOrCreate()
+        val stored = values.entries.toMap()
+
+        // The keyring fails for the first use only, so a regenerated identity could be saved.
+        var uses = 0
+        val recovering = DesktopNaviampConnectStorageEffects(values, DesktopCredentialProtector {
+            if (uses++ == 0) throw StorageCredentialServiceException(StorageCredentialServiceFailure.Unavailable, "test")
+            key
+        })
+        assertFailsWith<StorageCredentialServiceException> { recovering.loadOrCreate() }
+
+        assertEquals(stored, values.entries.toMap())
+        assertEquals(identity, recovering.loadOrCreate())
     }
 
     private fun browsedEvent(name: String): ServiceEvent = object : ServiceEvent(Any()) {

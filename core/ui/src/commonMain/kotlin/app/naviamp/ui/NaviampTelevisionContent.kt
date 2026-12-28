@@ -745,7 +745,7 @@ internal fun TelevisionInternetRadio(
 }
 
 @Composable
-private fun TelevisionDialogAction(
+internal fun TelevisionDialogAction(
     label: String,
     colors: NaviampColors,
     initialFocus: Boolean = false,

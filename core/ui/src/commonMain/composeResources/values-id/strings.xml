@@ -559,6 +559,8 @@
     <string name="storage_recovery_unreadable">Pengaturan tersimpan tidak dapat dibuka. Pengaturan tetap disimpan. Coba lagi, atau atur ulang untuk menyiapkan perangkat ini kembali.</string>
     <string name="storage_recovery_conflict">Pengaturan tersimpan berubah selama operasi ini. Muat ulang sebelum mencoba lagi.</string>
     <string name="storage_recovery_unavailable">Pengaturan tersimpan untuk sementara tidak tersedia. Coba lagi.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp tidak dapat mengakses keyring sistem yang melindungi info masuk tersimpan Anda. Pastikan layanan keyring dan secret-tool terpasang serta layanannya berjalan, lalu coba lagi. Koneksi tersimpan Anda tidak diubah.</string>
+    <string name="storage_recovery_keyring_key_invalid">Kunci yang melindungi info masuk tersimpan Anda ada di keyring sistem, tetapi rusak. Naviamp tidak mengubahnya. Pulihkan entri “Naviamp credentials” di keyring Anda, lalu coba lagi. Jika tidak dapat dipulihkan, hapus entri tersebut dan coba lagi; Anda perlu masuk kembali.</string>
     <string name="storage_recovery_reset_title">Atur ulang pengaturan tersimpan?</string>
     <string name="storage_recovery_reset_message">Pengaturan dan koneksi yang tersimpan di perangkat ini akan dihapus. Koleksi di server Anda tidak akan dihapus.</string>
     <string name="transport_play">Putar</string>
@@ -746,6 +748,7 @@
     <string name="connect_status_account_copy_failed">Akun Anda tidak dapat disalin. Coba lagi.</string>
     <string name="connect_link_confirm_title">Hubungkan ke %1$s?</string>
     <string name="connect_link_confirm_body">Sebuah tautan membuka Naviamp untuk terhubung ke %1$s. Lanjutkan hanya jika perangkat itu milik Anda dan sedang menampilkan kode Naviamp.</string>
+    <string name="connect_status_link_not_supported">Perangkat ini tidak dapat terhubung dari tautan. Gunakan kodenya: di perangkat Anda yang lain, masukkan kode yang ditampilkan perangkat ini saat penyiapan atau di Pengaturan → Perangkat → Izinkan perangkat lain terhubung.</string>
     <string name="connect_status_qr_not_recognized">Kode QR itu bukan kode sambungan Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Kode QR itu memerlukan versi Naviamp yang lebih baru. Perbarui perangkat ini atau masukkan kodenya saja.</string>
     <string name="connect_status_qr_is_this_device">Kode QR itu milik perangkat ini. Pindai kode yang ditampilkan di perangkat lain.</string>

@@ -559,6 +559,8 @@
     <string name="storage_recovery_unreadable">저장된 설정을 열 수 없습니다. 설정은 보존되었습니다. 다시 시도하거나 설정을 초기화하여 이 기기를 다시 설정하세요.</string>
     <string name="storage_recovery_conflict">이 작업 중에 저장된 설정이 변경되었습니다. 다시 시도하기 전에 설정을 다시 불러오세요.</string>
     <string name="storage_recovery_unavailable">저장된 설정을 일시적으로 사용할 수 없습니다. 다시 시도하세요.</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp가 저장된 로그인 정보를 보호하는 시스템 키링에 연결할 수 없습니다. 키링 서비스와 secret-tool이 설치되어 있고 서비스가 실행 중인지 확인한 후 다시 시도하세요. 저장된 연결은 변경되지 않았습니다.</string>
+    <string name="storage_recovery_keyring_key_invalid">저장된 로그인 정보를 보호하는 키가 시스템 키링에 있지만 손상되었습니다. Naviamp는 이 키를 변경하지 않았습니다. 키링에서 “Naviamp credentials” 항목을 복원한 후 다시 시도하세요. 복원할 수 없으면 해당 항목을 삭제하고 다시 시도하세요. 이 경우 다시 로그인해야 합니다.</string>
     <string name="storage_recovery_reset_title">저장된 설정을 초기화할까요?</string>
     <string name="storage_recovery_reset_message">이 기기에 저장된 설정과 연결이 삭제됩니다. 서버의 라이브러리는 삭제되지 않습니다.</string>
     <string name="transport_play">재생</string>
@@ -746,6 +748,7 @@
     <string name="connect_status_account_copy_failed">계정을 복사할 수 없습니다. 다시 시도하세요.</string>
     <string name="connect_link_confirm_title">%1$s에 연결할까요?</string>
     <string name="connect_link_confirm_body">링크가 %1$s에 연결하도록 Naviamp를 열었습니다. 해당 기기가 본인의 기기이고 지금 Naviamp 코드를 표시하고 있는 경우에만 계속하세요.</string>
+    <string name="connect_status_link_not_supported">이 기기는 링크로 연결할 수 없습니다. 대신 이 기기의 코드를 사용하세요. 다른 기기에서, 이 기기의 설정 과정이나 설정 → 기기 → 다른 기기 연결 허용에 표시되는 코드를 입력하세요.</string>
     <string name="connect_status_qr_not_recognized">이 QR 코드는 Naviamp 연결 코드가 아닙니다.</string>
     <string name="connect_status_qr_needs_newer_version">이 QR 코드를 사용하려면 최신 버전의 Naviamp가 필요합니다. 이 기기를 업데이트하거나 코드를 입력하세요.</string>
     <string name="connect_status_qr_is_this_device">이 QR 코드는 이 기기의 코드입니다. 다른 기기에 표시된 코드를 스캔하세요.</string>

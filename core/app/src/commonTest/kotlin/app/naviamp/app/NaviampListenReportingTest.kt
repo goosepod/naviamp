@@ -57,14 +57,16 @@ class NaviampListenReportingTest {
         val events = mutableListOf<String>()
         val listens = mutableListOf<Long>()
         val timelineAttempts = mutableListOf<PlaybackReportState>()
+        val reportedStreams = mutableListOf<StreamRequest?>()
         var timelineFailure: PlaybackReportState? = null
         var timelineFailureMessage = "timeline unavailable"
         var presenceFails = false
         var offline = false
         override suspend fun reportNowPlaying(trackId: TrackId) { if (offline || presenceFails) error("unavailable"); events += "now" }
         override suspend fun reportLegacyNowPlaying(trackId: TrackId) = reportNowPlaying(trackId)
-        override suspend fun reportPlaybackState(trackId: TrackId, state: PlaybackReportState, positionSeconds: Double?) {
+        override suspend fun reportPlaybackState(trackId: TrackId, state: PlaybackReportState, positionSeconds: Double?, stream: StreamRequest?) {
             timelineAttempts += state
+            reportedStreams += stream
             if (state == timelineFailure) error(timelineFailureMessage)
             if (offline) error("offline")
             events += state.providerValue
@@ -91,6 +93,19 @@ class NaviampListenReportingTest {
         assertEquals(listOf("now", "now", "now"), p.events)
         assertEquals(listOf(PlaybackReportState.Starting), p.timelineAttempts)
         assertEquals(listOf(1_000L), p.listens)
+    }
+
+    @Test fun aSkippedTracksStopReportNamesItsOwnStream() = runTest {
+        val p = Provider(timeline = true)
+        val reporter = NaviampListenReporting()
+        val next = track.copy(id = TrackId("next"))
+        val first = StreamRequest(track.id, StreamQuality.Original, playbackId = "play-1")
+        val second = StreamRequest(next.id, StreamQuality.Original, playbackId = "play-2")
+        reporter.observe(p, track, PlaybackState.Playing, PlaybackProgress(0.0, 60.0), 0, stream = first)
+        reporter.observe(p, next, PlaybackState.Playing, PlaybackProgress(0.0, 60.0), 1_000, stream = second)
+        assertEquals(listOf(PlaybackReportState.Starting, PlaybackReportState.Playing, PlaybackReportState.Stopped,
+            PlaybackReportState.Starting, PlaybackReportState.Playing), p.timelineAttempts)
+        assertEquals(listOf<StreamRequest?>(first, first, first, second, second), p.reportedStreams)
     }
 
     @Test fun failedPlayingReportFallsBackInTheSameObservation() = runTest {

@@ -559,6 +559,8 @@
     <string name="storage_recovery_unreadable">सहेजी गई सेटिंग खोली नहीं जा सकीं। उन्हें सुरक्षित रखा गया है। फिर से कोशिश करें या इस डिवाइस को दोबारा सेट अप करने के लिए उन्हें रीसेट करें।</string>
     <string name="storage_recovery_conflict">इस प्रक्रिया के दौरान सहेजी गई सेटिंग बदल गईं। फिर से कोशिश करने से पहले उन्हें दोबारा लोड करें।</string>
     <string name="storage_recovery_unavailable">सहेजी गई सेटिंग फ़िलहाल उपलब्ध नहीं हैं। फिर से कोशिश करें।</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp सिस्टम कीरिंग तक नहीं पहुँच सका, जो आपकी सहेजी गई साइन-इन जानकारी की सुरक्षा करती है। पक्का करें कि कीरिंग सेवा और secret-tool इंस्टॉल हैं और सेवा चल रही है, फिर दोबारा प्रयास करें। आपके सहेजे गए कनेक्शन नहीं बदले गए हैं।</string>
+    <string name="storage_recovery_keyring_key_invalid">आपकी सहेजी गई साइन-इन जानकारी की सुरक्षा करने वाली कुंजी सिस्टम कीरिंग में है, लेकिन वह खराब हो गई है। Naviamp ने उसे नहीं बदला है। अपनी कीरिंग में “Naviamp credentials” प्रविष्टि को पुनर्स्थापित करें, फिर दोबारा प्रयास करें। अगर उसे पुनर्स्थापित नहीं किया जा सकता, तो वह प्रविष्टि हटाएँ और दोबारा प्रयास करें; आपको फिर से साइन इन करना होगा।</string>
     <string name="storage_recovery_reset_title">सहेजी गई सेटिंग रीसेट करें?</string>
     <string name="storage_recovery_reset_message">इस डिवाइस पर सहेजी गई सेटिंग और कनेक्शन मिटा दिए जाएंगे। सर्वर पर आपकी लाइब्रेरी नहीं मिटाई जाएगी।</string>
     <string name="transport_play">चलाएँ</string>
@@ -749,6 +751,7 @@
     <string name="connect_status_account_copy_failed">आपके खाते कॉपी नहीं हो सके। फिर से कोशिश करें।</string>
     <string name="connect_link_confirm_title">%1$s से कनेक्ट करें?</string>
     <string name="connect_link_confirm_body">एक लिंक ने %1$s से कनेक्ट करने के लिए Naviamp खोला है। तभी जारी रखें जब वह डिवाइस आपका हो और अभी Naviamp कोड दिखा रहा हो।</string>
+    <string name="connect_status_link_not_supported">यह डिवाइस लिंक से कनेक्ट नहीं हो सकता। इसके बजाय इसका कोड इस्तेमाल करें: अपने दूसरे डिवाइस पर वह कोड डालें जो यह डिवाइस सेटअप के दौरान या सेटिंग्स → डिवाइस → दूसरे डिवाइस को कनेक्ट होने दें में दिखाता है।</string>
     <string name="connect_status_qr_not_recognized">यह QR कोड Naviamp कनेक्ट कोड नहीं है।</string>
     <string name="connect_status_qr_needs_newer_version">इस QR कोड के लिए Naviamp का नया संस्करण चाहिए। इस डिवाइस को अपडेट करें या इसके बजाय कोड दर्ज करें।</string>
     <string name="connect_status_qr_is_this_device">यह QR कोड इसी डिवाइस का है। दूसरे डिवाइस पर दिखाया गया कोड स्कैन करें।</string>

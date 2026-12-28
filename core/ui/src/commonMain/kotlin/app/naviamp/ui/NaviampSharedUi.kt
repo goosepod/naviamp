@@ -715,8 +715,9 @@ internal fun ConnectedContent(
         playlistDetailScrollState.scrollTo(0)
     }
 
+    val detailsVisible = !uiState.discoveryCoversDetail()
     val browseContent: @Composable () -> Unit = { when {
-        albumDetail.selectedAlbum != null -> NaviampAlbumDetailContent(
+        detailsVisible && albumDetail.selectedAlbum != null -> NaviampAlbumDetailContent(
             colors = colors,
             screen = albumDetail,
             albumPlaybackDefaults = playback.settings.albumDefaults,
@@ -728,7 +729,7 @@ internal fun ConnectedContent(
             playlistChoices = playlistChoices,
             playlistActionStatus = playlists.status?.resolve(),
         )
-        artistDetail.selectedArtist != null -> NaviampArtistDetailContent(
+        detailsVisible && artistDetail.selectedArtist != null -> NaviampArtistDetailContent(
             colors = colors,
             screen = artistDetail,
             albumCollectionLayout = interfaceSettings.albumCollectionLayout,
@@ -743,7 +744,7 @@ internal fun ConnectedContent(
             scrollState = artistDetailScrollState,
             appearanceState = artistAppearanceState,
         )
-        playlistDetail.selectedPlaylist != null -> NaviampPlaylistDetailContent(
+        detailsVisible && playlistDetail.selectedPlaylist != null -> NaviampPlaylistDetailContent(
             colors = colors,
             screen = playlistDetail,
             actions = playlistDetailActions,

@@ -99,7 +99,7 @@ fun NaviampTelevisionAppShell(
         NaviampBackNavigation(uiState, actions,
             modifier.naviampTelevisionPlaybackKeys(uiState.nowPlaying, onPlayback = actions.nowPlayingActions.onPlaybackAction),
             remoteKeys = true) { contentModifier ->
-            NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState, settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
+            NaviampTelevisionAppShellContent(modifier = contentModifier, uiState = uiState.withoutCoveredDetails(), settingsSync = settingsSync, playbackProgress = playbackProgress, visualizerBandsProvider = visualizerBandsProvider, actions = actions, syncActions = syncActions)
         }
     }
 }
@@ -514,6 +514,14 @@ private fun NaviampTelevisionAppShellContent(
                 }
             }
             NaviampAccountSwitcher(uiState.connectionSettings, actions.connectionActions, colors)
+            // A link can arrive on any screen, including setup, so its answer belongs to the shell.
+            uiState.connect.linkStatus?.let { status ->
+                actions.connectActions?.let { connectActions ->
+                    NaviampPopupPresence()
+                    NaviampConnectLinkStatusDialog(status, uiState.connect.codeEntryBusy, colors, connectActions,
+                        television = true)
+                }
+            }
         }
     }
     }

@@ -545,6 +545,75 @@ class NaviampCoreConnectControllerTest {
         controller.close()
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun showingACodeOnATrustedTargetRegistersAgainOnlyAfterTheOldRegistrationEnds() = runTest {
+        var storedTrust: String? = null
+        val trust = NaviampConnectTrustRepository(object : NaviampConnectTrustStorageEffect {
+            override fun read() = storedTrust
+            override fun write(value: String) { storedTrust = value }
+        })
+        trust.upsert(
+            NaviampConnectTrustRecord(
+                "trusted-phone",
+                NaviampConnectDevice("phone", "Pixel", NaviampConnectDeviceRole.Controller),
+                "phone-fingerprint",
+                "phone-key",
+                1L,
+            ),
+        )
+        // Like Android: a stop is confirmed later, through the stopped registration's own listener.
+        val calls = mutableListOf<String>()
+        val registrations = mutableListOf<NaviampConnectAdvertisingListener>()
+        val advertising = object : NaviampConnectAdvertisingEffect {
+            override val reportsRegistrationEnd = true
+            override fun start(service: NaviampConnectRegistrationService, listener: NaviampConnectAdvertisingListener)
+                : NaviampConnectAdvertisingStartResult {
+                calls += "start code=${service.textAttributes["code"]}"
+                registrations += listener
+                return NaviampConnectAdvertisingStartResult.Started
+            }
+            override fun stop() { calls += "stop" }
+        }
+        val listener = WaitingListener(42425)
+        val store = NaviampCoreStateStore()
+        val controller = targetController(
+            listener = listener,
+            store = store,
+            nowEpochMillis = { testScheduler.currentTime + 1_000L },
+            pairingHelloTimeoutMillis = 1_000L,
+            pairingLifetimeMillis = 60_000L,
+            trust = trust,
+            advertising = advertising,
+        )
+        runCurrent()
+        registrations.single().onServiceRegistered("Naviamp Living Room TV")
+        runCurrent()
+
+        controller.actions.onStartPairingMode()
+        runCurrent()
+        assertEquals(listOf("start code=0", "stop"), calls)
+        assertEquals(NaviampConnectPairingUiPhase.Starting, store.state.value.shell.connect.pairingPhase)
+
+        registrations.first().onRegistrationEnded()
+        runCurrent()
+        assertEquals(listOf("start code=0", "stop", "start code=1"), calls)
+
+        // Android 8 can still refuse the new registration; the code and its listener survive the retry.
+        registrations.last().onRegistrationRefused("error 0")
+        runCurrent()
+        assertNull(store.state.value.shell.connect.recovery)
+        assertFalse(listener.closed)
+        advanceTimeBy(5_000L)
+        runCurrent()
+        registrations.last().onServiceRegistered("Naviamp Living Room TV")
+        runCurrent()
+        assertEquals(3, registrations.size)
+        assertEquals("123456", store.state.value.shell.connect.pairingCode)
+        assertEquals(NaviampConnectPairingUiPhase.Advertising, store.state.value.shell.connect.pairingPhase)
+        controller.close()
+    }
+
     @Test
     fun trustedControllerStaysLocalUntilTheUserSelectsAPlaybackDevice() {
         var storedTrust: String? = null
@@ -1029,6 +1098,49 @@ class NaviampCoreConnectControllerTest {
         val link = assertNotNull(store.state.value.shell.connect.pairingLink)
         val parsed = app.naviamp.domain.connect.parseNaviampConnectLink(link)
         assertEquals(51_000, assertIs<app.naviamp.domain.connect.NaviampConnectLinkParse.Offer>(parsed).offer.port)
+        controller.close()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aLinkOpenedOnATargetOnlyDeviceSaysToUseTheCodeInstead() = runTest {
+        val transport = PortRecordingTransport(busyPorts = emptySet(), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, RecordingAdvertisingEffect(), store)
+        fun connect() = store.state.value.shell.connect
+        val valid = app.naviamp.domain.connect.NaviampConnectLinkOffer("Pixel", listOf("192.168.1.20"), 42_430,
+            "0f".repeat(32), "offer-1", app.naviamp.domain.connect.naviampConnectLinkSecret(ByteArray(16) { 5 })).toUri()
+
+        // A target cannot tell whether an offer expired without connecting, so every link has one answer.
+        listOf(valid, "naviamp://connect?v=9#n=Pixel", "naviamp://connect", "not a link").forEach { link ->
+            controller.openConnectLink(link, fromOutsideApp = true)
+            runCurrent()
+            assertEquals(app.naviamp.ui.NaviampConnectStatusText.LinkNotSupported, connect().linkStatus?.text, link)
+            assertNull(connect().linkConfirmationDeviceName, "Nothing is offered that cannot work")
+            assertNull(connect().statusMessage, "The devices page keeps its own status")
+            controller.actions.onDismissLinkStatus()
+            assertNull(connect().linkStatus)
+        }
+        controller.close()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun showingTheCodeDoesNotReplaceTheAnswerToALink() = runTest {
+        val transport = PortRecordingTransport(busyPorts = emptySet(), portForZero = 51_000)
+        val store = NaviampCoreStateStore()
+        val controller = portRecordingController(transport, RecordingAdvertisingEffect(), store)
+
+        // A cold start on the setup screen handles the link and creates its code at the same time.
+        controller.openConnectLink("naviamp://connect?v=1#x", fromOutsideApp = true)
+        controller.actions.onStartPairingMode()
+        runCurrent()
+
+        val connect = store.state.value.shell.connect
+        assertEquals("123456", connect.pairingCode)
+        assertEquals(app.naviamp.ui.NaviampConnectStatusText.LinkNotSupported, connect.linkStatus?.text)
+        controller.actions.onDismissLinkStatus()
+        assertEquals("123456", store.state.value.shell.connect.pairingCode, "Dismissing keeps the code on screen")
         controller.close()
     }
 

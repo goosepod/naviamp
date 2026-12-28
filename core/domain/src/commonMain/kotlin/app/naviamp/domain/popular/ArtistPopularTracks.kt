@@ -44,6 +44,7 @@ data class SimilarArtistCandidate(
     val name: String,
     val imageUrl: String? = null,
     val externalUrl: String? = null,
+    val musicBrainzId: String? = null,
 )
 
 data class SimilarArtistMatch(
@@ -181,15 +182,15 @@ class SimilarArtistsService(
         artist: Artist,
         limit: Int = 10,
     ): List<SimilarArtistMatch> {
-        val candidates = client.similarArtists(artist, limit)
+        val candidates = client.similarArtists(artist, limit).withDistinctIds()
         if (candidates.isEmpty()) return emptyList()
 
         return candidates.map { candidate ->
-            val searchName = candidate.name.artistSearchText()
+            val searchName = artistNameKey(candidate.name)
             val matchedArtist = libraryArtistsSearch(candidate.name, SimilarArtistMatchSearchLimit)
-                .firstOrNull { it.name.artistSearchText() == searchName }
+                .firstOrNull { artistNameKey(it.name) == searchName }
                 ?: fallbackArtistsSearch(candidate.name, SimilarArtistMatchSearchLimit)
-                    .firstOrNull { it.name.artistSearchText() == searchName }
+                    .firstOrNull { artistNameKey(it.name) == searchName }
             SimilarArtistMatch(
                 candidate = candidate,
                 matchedArtist = matchedArtist,
@@ -279,12 +280,6 @@ private fun String.fuzzyTitleMatches(other: String): Boolean {
     if (length < 4 || other.length < 4) return false
     return startsWith(other) || other.startsWith(this)
 }
-
-private fun String.artistSearchText(): String =
-    lowercase()
-        .replace(Regex("&"), " and ")
-        .replace(Regex("[^a-z0-9]+"), " ")
-        .trim()
 
 const val NavidromeAgentMetadataSource = "navidrome"
 
