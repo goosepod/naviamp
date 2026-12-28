@@ -46,7 +46,7 @@ jobs:
     name: iOS cold compiler (${{ matrix.variant }})
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'cold-compiler-benchmark'
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
