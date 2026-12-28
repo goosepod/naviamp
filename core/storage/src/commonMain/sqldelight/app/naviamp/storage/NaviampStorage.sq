@@ -540,10 +540,11 @@ ON playback_history(source_id, played_at_epoch_millis);
 CREATE INDEX pending_provider_action_source_created
 ON pending_provider_action(source_id, created_at_epoch_millis);
 
-selectImage:
-SELECT bytes
+selectImagePart:
+SELECT length(bytes) AS total_bytes,
+  coalesce(CAST(substr(bytes, CAST(:first AS INTEGER), CAST(:count AS INTEGER)) AS BLOB), bytes) AS part
 FROM cached_image
-WHERE url = ?;
+WHERE url = :url;
 
 selectImageKeys:
 SELECT url
