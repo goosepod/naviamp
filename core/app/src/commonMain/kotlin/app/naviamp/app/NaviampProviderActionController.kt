@@ -95,8 +95,9 @@ class NaviampProviderActionController(
                 trackId: TrackId,
                 state: app.naviamp.domain.provider.PlaybackReportState,
                 positionSeconds: Double?,
+                stream: app.naviamp.domain.StreamRequest?,
             ) {
-                if (!offline()) provider.reportPlaybackState(trackId, state, positionSeconds)
+                if (!offline()) provider.reportPlaybackState(trackId, state, positionSeconds, stream)
             }
 
             override suspend fun submitListen(trackId: TrackId, startedAtEpochMillis: Long) {

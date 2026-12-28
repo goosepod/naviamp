@@ -67,6 +67,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertFalse
 import kotlinx.coroutines.async
 import kotlin.test.assertTrue
@@ -1643,6 +1644,128 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(listOf("next-1", "next-2"), preparedSidecarIds)
     }
 
+    private fun kotlinx.coroutines.test.TestScope.playbackStreamAdapter(
+        provider: FakeCoreMediaProvider,
+        engine: RecordingPlaybackEngine,
+        settings: () -> PlaybackSettings = { TranscodedGaplessSettings },
+        savedTrackIds: Set<String> = emptySet(),
+    ) = NaviampCorePlaybackEngineAdapter(
+        scope = this,
+        engine = engine,
+        providerSource = NaviampCoreMediaProviderSource { provider },
+        settings = settings,
+        activeSourceId = { "source" },
+        audioAssets = if (savedTrackIds.isEmpty()) {
+            app.naviamp.domain.playback.emptyPlaybackAudioAssetRepository()
+        } else {
+            localAssets(savedTrackIds)
+        },
+    )
+
+    @Test
+    fun everyPlaybackNamesItsOwnStreamAndAPreparedStreamKeepsItsName() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val engine = RecordingPlaybackEngine()
+        val adapter = playbackStreamAdapter(provider, engine)
+        adapter.applyRepeatMode(app.naviamp.domain.queue.RepeatMode.Track)
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track), 0), 0)
+        runCurrent()
+        val first = assertNotNull(adapter.playbackStream)
+        assertNotNull(first.playbackId)
+        assertEquals(provider.streamRequests.single(), first)
+
+        engine.emitProgress(PlaybackProgress(175.0, 180.0))
+        runCurrent()
+        val prepared = provider.streamRequests.last()
+        assertEquals(first.trackId, prepared.trackId)
+        assertTrue(prepared.playbackId != first.playbackId, "A repeat is another playback")
+        assertEquals(first, adapter.playbackStream, "Preparing must not rename what still plays")
+
+        adapter.replayCurrent(0.0)
+        runCurrent()
+        assertEquals(prepared, adapter.playbackStream)
+
+        adapter.seek(60.0)
+        runCurrent()
+        val sought = assertNotNull(adapter.playbackStream)
+        assertEquals(provider.streamRequests.last(), sought)
+        assertTrue(sought.playbackId !in setOf(first.playbackId, prepared.playbackId))
+    }
+
+    @Test
+    fun anAdoptedPreparedStreamIsReportedAtTheQualityItWasRequestedWith() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val engine = RecordingPlaybackEngine()
+        var settings = TranscodedGaplessSettings
+        val adapter = playbackStreamAdapter(provider, engine, settings = { settings })
+        val next = provider.track.copy(id = TrackId("next"))
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, next), 0), 0)
+        runCurrent()
+        engine.emitProgress(PlaybackProgress(175.0, 180.0))
+        runCurrent()
+        val prepared = provider.streamRequests.last()
+
+        // As when the network changes between preparing and playing: the engine keeps its stream.
+        settings = settings.copy(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference())
+        adapter.applyAutomaticNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+
+        assertEquals(prepared, adapter.playbackStream)
+        assertTrue(provider.streamRequests.last().playbackId != prepared.playbackId)
+    }
+
+    @Test
+    fun anAutomaticAdvanceRequestsThePreparedStreamAgainInsteadOfAnother() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val engine = RecordingPlaybackEngine()
+        val adapter = playbackStreamAdapter(provider, engine)
+        val next = provider.track.copy(id = TrackId("next"))
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, next), 0), 0)
+        runCurrent()
+        engine.emitProgress(PlaybackProgress(175.0, 180.0))
+        runCurrent()
+        val prepared = provider.streamRequests.last()
+
+        adapter.applyAutomaticNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+
+        assertEquals(prepared, adapter.playbackStream)
+        assertEquals(prepared, provider.streamRequests.last())
+        assertEquals(3, provider.streamRequests.size)
+    }
+
+    @Test
+    fun aManualSkipDoesNotReportTheDiscardedPreparedStream() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val engine = RecordingPlaybackEngine()
+        val adapter = playbackStreamAdapter(provider, engine)
+        val next = provider.track.copy(id = TrackId("next"))
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, next), 0), 0)
+        runCurrent()
+        engine.emitProgress(PlaybackProgress(175.0, 180.0))
+        runCurrent()
+        val prepared = provider.streamRequests.last()
+
+        adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+        runCurrent()
+
+        assertEquals(TrackId("next"), adapter.playbackStream?.trackId)
+        assertTrue(adapter.playbackStream?.playbackId != prepared.playbackId)
+        assertEquals(provider.streamRequests.last(), adapter.playbackStream)
+    }
+
+    @Test
+    fun localAudioHasNoPlaybackStream() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val engine = RecordingPlaybackEngine()
+        val adapter = playbackStreamAdapter(provider, engine, savedTrackIds = setOf("saved"))
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track.copy(id = TrackId("saved"))), 0), 0)
+        runCurrent()
+
+        assertEquals("file:///downloads/saved", engine.request?.url)
+        assertEquals(null, adapter.playbackStream)
+    }
+
     @Test
     fun preparedNextPlaybackCancelsLowerPriorityPrefetchWork() = runTest {
         val provider = FakeCoreMediaProvider()
@@ -2773,6 +2896,12 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(375, sidecars.snapshot().lyrics?.offsetMillis)
     }
 }
+
+private val TranscodedGaplessSettings = PlaybackSettings(
+    gaplessEnabled = true,
+    wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+        app.naviamp.domain.settings.StreamQualityMode.Transcode),
+)
 
 private class RecordingPlaybackEngine(
     override val supportsReplayGain: Boolean = false,

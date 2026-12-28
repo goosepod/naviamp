@@ -222,10 +222,12 @@ interface MediaProvider {
     /** Forces the legacy presence endpoint after timeline reporting is unavailable. */
     suspend fun reportLegacyNowPlaying(trackId: TrackId) = reportNowPlaying(trackId)
     suspend fun submitListen(trackId: TrackId, startedAtEpochMillis: Long) = Unit
+    /** [stream] is the server stream being played; null when a local file plays or it is not known. */
     suspend fun reportPlaybackState(
         trackId: TrackId,
         state: PlaybackReportState,
         positionSeconds: Double?,
+        stream: StreamRequest? = null,
     ) = Unit
     suspend fun streamUrl(request: StreamRequest): String
 

@@ -1825,6 +1825,7 @@ class NavidromeProvider(
         trackId: TrackId,
         state: PlaybackReportState,
         positionSeconds: Double?,
+        stream: StreamRequest?,
     ) {
         if (trackId.isDiscoveryPreview() || !supportsPlaybackReport) return
         reportPlayback(

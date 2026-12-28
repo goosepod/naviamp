@@ -41,6 +41,10 @@ fun PlaybackAudioSourcePlan.withExpectedOriginalFile(expected: Boolean): Playbac
     ))
 }
 
+/** Name the playback the server stream of this plan is for. */
+fun PlaybackAudioSourcePlan.withPlaybackId(playbackId: String): PlaybackAudioSourcePlan =
+    copy(target = target.copy(providerStreamRequest = target.providerStreamRequest.copy(playbackId = playbackId)))
+
 /**
  * The length to compare with the track's original file size, or null when what plays cannot be an
  * unconfirmed original: a local copy saved for a transcode request (its file size), or a stream the
