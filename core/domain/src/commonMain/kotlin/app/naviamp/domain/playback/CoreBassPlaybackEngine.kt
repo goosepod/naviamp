@@ -263,7 +263,7 @@ open class CoreBassPlaybackEngine(
                         stream = playbackHandle
                         currentSourceStream = createdPlayback.sourceHandle
                         currentReplayGainAdjustment = createdPlayback.replayGainAdjustment
-                        val endState = attachEndSync(bass, createdPlayback.sourceHandle, currentPlaybackId, onStateChanged, activeRequest.isLive, activeRequest.randomAccess)
+                        val endState = attachEndSync(bass, createdPlayback.sourceHandle, currentPlaybackId, onStateChanged, activeRequest)
                         createdPlayback = null
                         applyOutputVolume(bass)
                         applyEqualizer(bass)
@@ -534,7 +534,7 @@ open class CoreBassPlaybackEngine(
                         randomAccess = request.randomAccess,
                     ).getOrThrow()
                     crossfadeActive = prepared.crossfadeActive
-                    attachEndSync(bass, prepared.sourceHandle, execution.currentPlaybackId, isLive = request.isLive, randomAccess = request.randomAccess)
+                    attachEndSync(bass, prepared.sourceHandle, execution.currentPlaybackId, request = request)
                     preparedBassPlaybackSucceeded(
                         preparedHandle = prepared.sourceHandle,
                         request = request,
@@ -753,7 +753,7 @@ open class CoreBassPlaybackEngine(
         currentReplayGainAdjustment = update.replayGainAdjustment
         applyEqualizer(bass)
         crossfadeActive = false
-        val endState = attachEndSync(bass, queuedSource, currentPlaybackId, onStateChanged, request.isLive, request.randomAccess)
+        val endState = attachEndSync(bass, queuedSource, currentPlaybackId, onStateChanged, request)
         applyPreparedReset(update.preparedReset)
         onProgressChanged(PlaybackProgress.Unknown)
         onStateChanged(PlaybackState.Playing)
@@ -841,8 +841,7 @@ open class CoreBassPlaybackEngine(
         source: Int,
         currentPlaybackId: Int,
         stateCallback: ((PlaybackState) -> Unit)? = null,
-        isLive: Boolean = false,
-        randomAccess: PlaybackRandomAccessSource? = null,
+        request: PlaybackRequest,
     ): () -> PlaybackState {
         val handle = BassStreamHandle(source)
         // Capture before a truncated download can change the native end estimate. Byte counts,
@@ -851,8 +850,9 @@ open class CoreBassPlaybackEngine(
         val audioEnd = bass.filePosition(handle, BassFilePosition.End)
         var failure: PlaybackState.Error? = null
         val endState = {
-            failure ?: randomAccess?.failure?.let { PlaybackState.Error(it.message ?: "BASS playback failed.") } ?: bassStreamEndState(
-                isLive = isLive,
+            failure ?: request.randomAccess?.failure?.let { PlaybackState.Error(it.message ?: "BASS playback failed.") } ?: bassStreamEndState(
+                isLive = request.isLive,
+                interrupted = request.interruption?.isInterrupted == true,
                 fileSizeBytes = fileSize,
                 audioEndBytes = audioEnd,
                 downloadedBytes = bass.filePosition(handle, BassFilePosition.Download),

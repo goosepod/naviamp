@@ -745,6 +745,7 @@ class NaviampCorePlaybackEngineAdapterTest {
                     }
                     if (caching) {
                         assertTrue(url.startsWith("http://127.0.0.1:"), "A saved transcode is read through the relay")
+                        assertEquals(false, engine.request!!.interruption?.isInterrupted, "The player can ask whether it was cut off")
                         assertTrue(fixture.streamRequests.isEmpty())
                         // The copy completes at network speed, without the player having read a byte,
                         // and here before playback even reports Playing: its outcome must outlive that.
@@ -764,6 +765,7 @@ class NaviampCorePlaybackEngineAdapterTest {
                     } else {
                         // Nothing is saved, so the player keeps fetching the transcode itself.
                         assertTrue(!url.startsWith("http://127.0.0.1:"))
+                        assertEquals(null, engine.request!!.interruption)
                         assertEquals(1, fixture.streamRequests.size)
                         assertEquals(0, downloads.value)
                         assertEquals(null, saved)

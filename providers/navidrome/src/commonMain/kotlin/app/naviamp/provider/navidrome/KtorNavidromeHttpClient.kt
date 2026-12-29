@@ -2,6 +2,7 @@ package app.naviamp.provider.navidrome
 
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.network.isHttpDownloadComplete
+import app.naviamp.domain.network.withoutTransferTimeLimit
 import app.naviamp.domain.network.NaviampPlayerUserAgent
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -275,6 +276,7 @@ class KtorNavidromeHttpClient private constructor(
             // Keep audio on the live response channel instead of allowing Ktor to save the full
             // response in memory before the cache writer receives its first chunk.
             client.prepareGet(url) {
+                withoutTransferTimeLimit()
                 navidromeHeaders(headers)
             }.execute { response ->
                 val statusCode = response.status.value
