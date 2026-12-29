@@ -233,6 +233,62 @@ class NaviampPlaybackStreamRelayTest {
         }
     }
 
+    @Test fun aStreamCutOffByTheServerIsReportedAndACompleteOneIsNot() = runTest {
+        withContext(Dispatchers.Default) {
+            for (saved in listOf(true, false)) for (ending in listOf("complete", "failed", "short")) {
+                coroutineScope {
+                    val transcode = StreamRequest(TrackId("private-track"), StreamQuality.Transcoded(AudioCodec.Opus, 128))
+                    val provider = provider { _, _, respond, write ->
+                        respond(ProviderMediaByteResponse(200, "audio/ogg", null, null, "none"))
+                        write("abcdef".encodeToByteArray(), 6)
+                        if (ending == "failed") error("Request timeout has expired")
+                        ending == "complete"
+                    }
+                    val spool = NaviampPlaybackStreamSpool()
+                    val file = MemoryRangeFile(0)
+                    val collected = async {
+                        runCatching {
+                            spool.collect(file)
+                            spool.saved { offset, count -> file.bytes.copyOfRange(offset.toInt(), minOf(offset.toInt() + count, file.bytes.size)) }
+                        }
+                    }
+                    val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                    try {
+                        val url = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode, spool = { spool.takeIf { saved } })
+                        val interruption = relay.interruption(url)!!
+                        assertFalse(interruption.isInterrupted)
+                        wire(url) { code, _, body -> assertEquals(200, code); body.readAll() }
+                        assertEquals(ending != "complete", interruption.isInterrupted, "saved=$saved $ending")
+                        assertEquals(null, relay.interruption("http://127.0.0.1:1/playback/other"))
+                    } finally { spool.abandon(); collected.await(); relay.close() }
+                }
+            }
+        }
+    }
+
+    @Test fun aPlayerThatStopsReadingDoesNotReportACutOffStream() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val transcode = StreamRequest(TrackId("private-track"), StreamQuality.Transcoded(AudioCodec.Opus, 128))
+                val left = CompletableDeferred<Unit>()
+                val provider = provider { _, _, respond, write ->
+                    respond(ProviderMediaByteResponse(200, "audio/ogg", null, null, "none"))
+                    val chunk = ByteArray(65_536)
+                    try { while (true) write(chunk, chunk.size) } finally { left.complete(Unit) }
+                    @Suppress("UNREACHABLE_CODE") true
+                }
+                val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                try {
+                    val url = relay.url(NaviampPlaybackStreamRelay.Slot.Current, provider, transcode)
+                    val interruption = relay.interruption(url)!!
+                    wire(url) { code, _, body -> assertEquals(200, code); body.readFully(ByteArray(1_000)) }
+                    withTimeout(5_000) { left.await() }
+                    assertFalse(interruption.isInterrupted)
+                } finally { relay.close() }
+            }
+        }
+    }
+
     @Test fun aSpoolStillWaitingForItsFileIsAbandonedWhenPlaybackMovesOn() = runTest {
         withContext(Dispatchers.Default) {
             coroutineScope {

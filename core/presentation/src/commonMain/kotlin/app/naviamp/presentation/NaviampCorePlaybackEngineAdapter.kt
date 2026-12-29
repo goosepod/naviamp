@@ -662,7 +662,7 @@ class NaviampCorePlaybackEngineAdapter(
                 supportsReplayGain = engine.supportsReplayGain,
                 engineStartPositionSeconds = requireNotNull(audioSource).target.engineStartPositionSeconds,
                 coverArtUrl = track.coverArtId?.let { provider?.coverArtUrl(it) },
-            ).request.copy(randomAccess = randomAccess)
+            ).request.copy(randomAccess = randomAccess, interruption = authenticatedStreams?.interruption(streamUrl))
             // Upcoming downloads wait until this stream is playing: started together, they compete
             // with its first buffer and cause a slow start and dropouts on uncached tracks (#829).
             val prefetchAfterStart = AtomicBoolean(provider != null && prefetchOnStart)
@@ -1078,7 +1078,8 @@ class NaviampCorePlaybackEngineAdapter(
             coverArtUrl = next.coverArtId?.let(provider::coverArtUrl),
         )
         preparedStream = PreparedStream(next.id, openedStream)
-        queueEngine.prepareNext(work.request.copy(randomAccess = randomAccess))
+        queueEngine.prepareNext(work.request.copy(
+            randomAccess = randomAccess, interruption = authenticatedStreams?.interruption(streamUrl)))
     }
 
     /**

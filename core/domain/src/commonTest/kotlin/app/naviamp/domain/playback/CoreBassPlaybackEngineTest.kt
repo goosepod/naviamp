@@ -151,6 +151,21 @@ class CoreBassPlaybackEngineTest {
     }
 
     @Test
+    fun aCutOffStreamOfUnknownLengthNeverAdvancesTheQueue() = runTest {
+        for (endSync in listOf(false, true)) for (cutOff in listOf(true, false)) {
+            val backend = RecordingPlaybackBackend(emitEndSync = endSync)
+            val engine = CoreBassPlaybackEngine(Result.success(backend), FakeBassPlaybackEngineRuntime)
+            val states = mutableListOf<PlaybackState>()
+            val interruption = object : PlaybackStreamInterruption { override val isInterrupted = cutOff }
+            engine.play(this, PlaybackRequest(url = "file:///fixture.wav", interruption = interruption), states::add, {})
+            advanceUntilIdle()
+            assertEquals(cutOff, states.any { it is PlaybackState.Error })
+            assertEquals(!cutOff, PlaybackState.Finished in states)
+            engine.release()
+        }
+    }
+
+    @Test
     fun finiteSourcesWithoutCountersStillCompleteNormally() = runTest {
         for (endSync in listOf(false, true)) {
             val backend = RecordingPlaybackBackend(emitEndSync = endSync)
