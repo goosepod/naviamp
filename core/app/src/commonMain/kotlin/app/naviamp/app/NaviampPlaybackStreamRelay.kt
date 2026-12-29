@@ -198,9 +198,15 @@ class NaviampPlaybackStreamRelay(
         }
     }
 
-    /** The engine is about to start a stream of its own in place of the adopted one. */
-    fun releaseAdopted() {
-        val previous = state.getAndUpdate { it.copy(slots = it.slots - Slot.Adopted) }
+    /**
+     * The engine is about to start [startingTrackId]. An adopted stream of that same track stays:
+     * when an automatic advance is started again, the engine still continues with it.
+     */
+    fun releaseAdopted(startingTrackId: TrackId) {
+        val previous = state.getAndUpdate {
+            if (it.slots[Slot.Adopted]?.request?.trackId == startingTrackId) it
+            else it.copy(slots = it.slots - Slot.Adopted)
+        }
         releaseUnused(previous, state.value)
     }
 

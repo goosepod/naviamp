@@ -665,7 +665,7 @@ class NaviampCorePlaybackEngineAdapter(
             )
             val executionFinished = AtomicBoolean(false)
             // A stream adopted for the previous track plays until this one replaces it.
-            if (!continuesAdopted) authenticatedStreams?.releaseAdopted()
+            if (!continuesAdopted) authenticatedStreams?.releaseAdopted(track.id)
             engine.play(
                 scope = scope,
                 request = request,
@@ -1148,12 +1148,7 @@ class NaviampCorePlaybackEngineAdapter(
         // well would download it twice, so that is saved only when prefetch is off.
         val saveStream = slot == NaviampPlaybackStreamRelay.Slot.Current ||
             cacheSettings().audioPrefetchDepthFor(networkMetering) == 0
-        // A live transcode can be saved only when its bytes pass through the relay, which also sees
-        // whether it was cut off. Prefetch has stopped by the time the next track is prepared, so a
-        // transcode that is not saved by then is saved from its prepared stream.
-        val spools = provider.supportsPlaybackByteTransport && !request.requestsOriginalFile &&
-            savesStream(track, request)
-        if (!spools && !provider.usesProviderPlaybackTransport(request)) return provider.streamUrl(request) to false
+        if (!provider.usesProviderPlaybackTransport(request)) return provider.streamUrl(request) to false
         val relay = authenticatedStreams ?: NaviampPlaybackStreamRelay(scope) { candidate ->
             providerSource.current() === candidate
         }.also { authenticatedStreams = it }
@@ -1161,15 +1156,20 @@ class NaviampCorePlaybackEngineAdapter(
             capture = { lengthBytes ->
                 if (saveStream) saveStream(track, request, lengthBytes, app.naviamp.app.NaviampPlaybackStreamCapture(lengthBytes)) else null
             },
-            spool = { if (spools) saveStream(track, request, null, app.naviamp.app.NaviampPlaybackStreamSpool()) else null },
+            // Preparing the next track stops prefetch, so a transcode that is not saved by then is
+            // saved from its prepared stream.
+            spool = { saveStream(track, request, null, app.naviamp.app.NaviampPlaybackStreamSpool()) },
         ) to true
     }
 
+    /**
+     * Whether the relay fetches the stream for the player. Only the relay can tell that a live
+     * transcode, which has no declared length, was cut off rather than complete.
+     */
     private fun app.naviamp.domain.provider.MediaProvider.usesProviderPlaybackTransport(
         request: app.naviamp.domain.StreamRequest,
     ): Boolean = requiresAuthenticatedPlaybackTransport ||
-        (supportsPlaybackByteTransport && request.requestsOriginalFile &&
-            !request.trackId.isDiscoveryPreview())
+        (supportsPlaybackByteTransport && !request.trackId.isDiscoveryPreview())
 
     private fun effectivePlaybackSettingsForTrack(index: Int, global: PlaybackSettings = settings()): PlaybackSettings {
         return resolvePlaybackProfile(queue.groupAt(index), global).settings.effectiveForEngine(engine)
