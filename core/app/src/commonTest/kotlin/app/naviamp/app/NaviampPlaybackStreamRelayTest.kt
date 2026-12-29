@@ -292,6 +292,34 @@ class NaviampPlaybackStreamRelayTest {
         }
     }
 
+    @Test fun anAdoptedStreamStaysUntilAnotherTrackStarts() = runTest {
+        withContext(Dispatchers.Default) {
+            coroutineScope {
+                val provider = provider { _, _, respond, write ->
+                    respond(ProviderMediaByteResponse(200, "audio/ogg", null, null, "none"))
+                    write(byteArrayOf(1), 1)
+                    true
+                }
+                val relay = NaviampPlaybackStreamRelay(this) { it === provider }
+                suspend fun assertServes(url: String, code: Int) = wire(url) { actual, _, _ -> assertEquals(code, actual) }
+                try {
+                    val next = TrackId("next")
+                    val prepared = relay.url(NaviampPlaybackStreamRelay.Slot.PreparedNext, provider,
+                        StreamRequest(next, StreamQuality.Transcoded(AudioCodec.Opus, 128)))
+                    assertFalse(relay.adoptPrepared(TrackId("other")))
+                    assertTrue(relay.adoptPrepared(next))
+                    relay.clearPrepared()
+                    relay.clearCurrent(keepAdopted = true)
+                    // Starting the same track again must not cut off the stream the engine continues with.
+                    relay.releaseAdopted(startingTrackId = next)
+                    assertServes(prepared, 200)
+                    relay.releaseAdopted(startingTrackId = TrackId("other"))
+                    assertServes(prepared, 404)
+                } finally { relay.close() }
+            }
+        }
+    }
+
     @Test fun aSpoolStillWaitingForItsFileIsAbandonedWhenPlaybackMovesOn() = runTest {
         withContext(Dispatchers.Default) {
             coroutineScope {

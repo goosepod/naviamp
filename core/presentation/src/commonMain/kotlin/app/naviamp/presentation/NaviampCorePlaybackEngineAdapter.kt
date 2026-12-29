@@ -689,7 +689,7 @@ class NaviampCorePlaybackEngineAdapter(
             )
             val executionFinished = AtomicBoolean(false)
             // A stream adopted for the previous track plays until this one replaces it.
-            if (!continuesAdopted) authenticatedStreams?.releaseAdopted()
+            if (!continuesAdopted) authenticatedStreams?.releaseAdopted(track.id)
             engine.play(
                 scope = scope,
                 request = request,
