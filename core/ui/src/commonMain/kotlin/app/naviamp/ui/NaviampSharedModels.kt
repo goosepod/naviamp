@@ -1594,7 +1594,7 @@ data class NaviampSettingsSyncActions(
     val onDirectoryChanged: (String?) -> Unit,
     val onDirectorySelectedForImport: (String) -> Unit,
     val onAutoExportChanged: (Boolean) -> Unit,
-    val onExport: () -> Unit,
+    val onSyncNow: () -> Unit,
     val onImport: () -> Unit,
     val onImportFile: (() -> Unit)? = null,
     val onChooseFolder: (() -> Unit)? = null,

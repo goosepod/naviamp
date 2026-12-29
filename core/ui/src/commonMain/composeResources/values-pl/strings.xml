@@ -1333,7 +1333,8 @@
     <string name="settings_sync_status_exported_local">Synchronizacja ustawień wyeksportowała ustawienia lokalne.</string>
     <string name="settings_sync_status_up_to_date">Synchronizacja ustawień jest aktualna.</string>
     <string name="settings_sync_status_newer_version">Plik synchronizacji ustawień został utworzony przez nowszą wersję Naviamp.</string>
-    <string name="settings_sync_status_choose_setup">Wybierz sposób konfiguracji Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">To urządzenie i folder synchronizacji mają różne ustawienia. Wyeksportuj, aby zachować ustawienia tego urządzenia, lub zaimportuj plik z folderu, aby użyć jego ustawień.</string>
+    <string name="settings_sync_status_failed">Naviamp nie może użyć pliku ustawień. Sprawdź plik i jego folder, a następnie spróbuj ponownie. Aby zastąpić uszkodzony plik w folderze synchronizacji, wyeksportuj ustawienia tego urządzenia.</string>
     <string name="settings_sync_status_choose_folder">Najpierw wybierz folder do synchronizacji ustawień.</string>
     <string name="settings_sync_status_auto_enabled">Włączono automatyczną synchronizację.</string>
     <string name="settings_sync_status_auto_disabled">Wyłączono automatyczną synchronizację.</string>

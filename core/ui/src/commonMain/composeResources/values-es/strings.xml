@@ -1856,7 +1856,8 @@
     <string name="settings_sync_status_exported_local">La sincronización de ajustes exportó los ajustes locales.</string>
     <string name="settings_sync_status_up_to_date">La sincronización de ajustes está al día.</string>
     <string name="settings_sync_status_newer_version">El archivo de sincronización de ajustes se creó con una versión más reciente de Naviamp.</string>
-    <string name="settings_sync_status_choose_setup">Elige cómo configurar Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">Este dispositivo y la carpeta de sincronización tienen ajustes diferentes. Exporta para conservar los de este dispositivo o importa el archivo de la carpeta para usar los suyos.</string>
+    <string name="settings_sync_status_failed">Naviamp no pudo usar el archivo de ajustes. Comprueba el archivo y su carpeta e inténtalo de nuevo. Para reemplazar un archivo dañado en la carpeta de sincronización, exporta los ajustes de este dispositivo.</string>
     <string name="settings_sync_status_choose_folder">Primero elige una carpeta de sincronización de ajustes.</string>
     <string name="settings_sync_status_auto_enabled">Sincronización automática activada.</string>
     <string name="settings_sync_status_auto_disabled">Sincronización automática desactivada.</string>

@@ -7,6 +7,7 @@ import app.naviamp.domain.source.ConnectionHeaderDefinition
 import app.naviamp.domain.source.ConnectionTlsSettings
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.source.SavedMediaSource
+import app.naviamp.domain.source.normalizedMusicFolderIds
 
 data class SettingsSyncLocalSnapshot(
     val serverProfiles: List<SavedMediaSource> = emptyList(),
@@ -194,7 +195,7 @@ fun importSettingsSyncServerProfiles(
     profiles.forEach { profile ->
         val existing = (repository as? app.naviamp.domain.cache.MediaSourceRepository)?.mediaSources()
             ?.firstOrNull { profile.identifies(it) }
-        repository.upsertProviderMediaSource(
+        repository.importProviderMediaSource(
             connection = profile.toProviderMediaSourceConnection(existing),
             cacheNamespace = existing?.cacheNamespace ?: profile.cacheNamespace,
             preferredSourceId = existing?.id,
@@ -245,7 +246,8 @@ private fun SettingsSyncServerProfile.toProviderMediaSourceConnection(existing: 
     )
 
 private val SettingsSyncServerProfile.cacheNamespace: String
-    get() = "${providerId}:${primaryUrl}:${username}"
+    get() = "${providerId}:${primaryUrl}:${username}" +
+        normalizedMusicFolderIds(selectedMusicFolderIds).takeIf { it.isNotEmpty() }?.joinToString(",", prefix = ":folders=").orEmpty()
 
 private fun PlaybackSettings.withoutDeviceLocalSettings(): PlaybackSettings =
     withDeviceLocalSettingsFrom(PlaybackSettings())

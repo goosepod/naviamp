@@ -366,7 +366,7 @@ fun createNaviampCoreActions(
         onDirectoryChanged = { send(NaviampCoreCommand.SettingsSync.ChangeDirectory(it)) },
         onDirectorySelectedForImport = { send(NaviampCoreCommand.SettingsSync.SelectImportDirectory(it)) },
         onAutoExportChanged = { send(NaviampCoreCommand.SettingsSync.ChangeAutoExport(it)) },
-        onExport = { send(NaviampCoreCommand.SettingsSync.Export) },
+        onSyncNow = { send(NaviampCoreCommand.SettingsSync.SyncNow) },
         onImport = { send(NaviampCoreCommand.SettingsSync.Import) },
         onImportFile = if (availability.importFile) ({ send(NaviampCoreCommand.SettingsSync.ImportFile) }) else null,
         onChooseFolder = if (availability.chooseSyncFolder) ({ send(NaviampCoreCommand.SettingsSync.ChooseFolder) }) else null,

@@ -1227,7 +1227,8 @@
     <string name="settings_sync_status_exported_local">설정 동기화에서 로컬 설정을 내보냈습니다.</string>
     <string name="settings_sync_status_up_to_date">설정 동기화가 최신 상태입니다.</string>
     <string name="settings_sync_status_newer_version">설정 동기화 파일이 더 새로운 Naviamp 버전에서 만들어졌습니다.</string>
-    <string name="settings_sync_status_choose_setup">Naviamp 설정 방법을 선택하세요.</string>
+    <string name="settings_sync_status_choose_setup">이 기기와 동기화 폴더의 설정이 다릅니다. 이 기기의 설정을 유지하려면 내보내고, 폴더의 설정을 사용하려면 폴더의 파일을 가져오세요.</string>
+    <string name="settings_sync_status_failed">설정 파일을 사용할 수 없습니다. 파일과 폴더를 확인한 후 다시 시도하세요. 동기화 폴더의 손상된 파일을 바꾸려면 이 기기의 설정을 내보내세요.</string>
     <string name="settings_sync_status_choose_folder">먼저 설정 동기화 폴더를 선택하세요.</string>
     <string name="settings_sync_status_auto_enabled">자동 동기화를 켰습니다.</string>
     <string name="settings_sync_status_auto_disabled">자동 동기화를 껐습니다.</string>

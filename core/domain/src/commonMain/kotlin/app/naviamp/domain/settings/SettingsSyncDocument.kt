@@ -3,7 +3,12 @@ package app.naviamp.domain.settings
 import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.source.normalizedMusicFolderIds
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 const val SettingsSyncFileName = "naviamp-settings.json"
 const val CurrentSettingsSyncSchemaVersion = 1
@@ -16,6 +21,10 @@ data class SettingsSyncDocument(
     val serverProfiles: List<SettingsSyncServerProfile> = emptyList(),
     val preferences: SettingsSyncPreferences = SettingsSyncPreferences(),
 ) {
+    /** The text this document was read from, which shows the settings its writer did not know. */
+    @Transient
+    internal var readFrom: JsonObject? = null
+
     fun normalized(): SettingsSyncDocument =
         copy(
             lastWriterDeviceId = lastWriterDeviceId?.trim()?.takeIf { it.isNotEmpty() },
@@ -141,7 +150,12 @@ object SettingsSyncJson {
         format.encodeToString(SettingsSyncDocument.serializer(), document.normalized())
 
     fun decode(text: String): SettingsSyncDocument =
-        format.decodeFromString(SettingsSyncDocument.serializer(), text).normalized()
+        format.parseToJsonElement(text).let { json ->
+            val version = json.jsonObject["schemaVersion"]?.jsonPrimitive?.intOrNull ?: CurrentSettingsSyncSchemaVersion
+            // A newer version may hold values this one cannot read, and none of them may be used.
+            if (version > CurrentSettingsSyncSchemaVersion) SettingsSyncDocument(schemaVersion = version)
+            else format.decodeFromJsonElement(SettingsSyncDocument.serializer(), json).normalized().also { it.readFrom = json.jsonObject }
+        }
 }
 
 private fun normalizeSyncUrl(url: String): String? =

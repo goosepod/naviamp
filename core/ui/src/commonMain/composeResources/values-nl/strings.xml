@@ -1241,7 +1241,8 @@
     <string name="settings_sync_status_exported_local">Instellingensynchronisatie heeft de lokale instellingen geëxporteerd.</string>
     <string name="settings_sync_status_up_to_date">Instellingensynchronisatie is up-to-date.</string>
     <string name="settings_sync_status_newer_version">Het synchronisatiebestand is gemaakt door een nieuwere versie van Naviamp.</string>
-    <string name="settings_sync_status_choose_setup">Kies hoe je Naviamp wilt instellen.</string>
+    <string name="settings_sync_status_choose_setup">Dit apparaat en de synchronisatiemap hebben verschillende instellingen. Exporteer om de instellingen van dit apparaat te behouden, of importeer het bestand uit de map om die te gebruiken.</string>
+    <string name="settings_sync_status_failed">Naviamp kon het instellingenbestand niet gebruiken. Controleer het bestand en de map en probeer het opnieuw. Exporteer de instellingen van dit apparaat om een beschadigd bestand in de synchronisatiemap te vervangen.</string>
     <string name="settings_sync_status_choose_folder">Kies eerst een map voor instellingensynchronisatie.</string>
     <string name="settings_sync_status_auto_enabled">Automatisch synchroniseren ingeschakeld.</string>
     <string name="settings_sync_status_auto_disabled">Automatisch synchroniseren uitgeschakeld.</string>

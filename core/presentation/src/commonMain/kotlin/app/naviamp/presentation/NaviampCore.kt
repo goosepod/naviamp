@@ -114,6 +114,7 @@ class NaviampCore private constructor(
     private val connectionAttemptLog: NaviampConnectionAttemptLog,
     /** Starts offline reconnection on the runtime scope; runtime-owned like provider-session renewal. */
     private val startConnectionRecovery: (CoroutineScope) -> Unit = {},
+    private val syncSettingsAtStartup: suspend () -> Unit,
     private val runtimeScope: CoroutineScope,
     private val homeController: NaviampCoreHomeController,
     private val providerSource: NaviampCoreMediaProviderSource,
@@ -338,8 +339,18 @@ class NaviampCore private constructor(
     /** Starts runtime-owned work once, including when an external surface launches without phone UI. */
     fun startRuntimeServices() {
         if (closed) return
+        startSettingsSync()
         providerSessionLifecycle.start(runtimeScope)
         startConnectionRecovery(runtimeScope)
+    }
+
+    private var settingsSyncStarted = false
+
+    /** Compares the settings here with the shared ones once, also before any server is connected. */
+    fun startSettingsSync() {
+        if (closed || settingsSyncStarted) return
+        settingsSyncStarted = true
+        runtimeScope.launch { syncSettingsAtStartup() }
     }
 
     /** A mounted surface may await renewal without owning or cancelling the runtime's job. */
@@ -912,6 +923,8 @@ class NaviampCore private constructor(
             }
             routeSelected = connection::routeSelected
             completeDatabaseReset = {
+                // The servers are gone here because of the reset, not because they were removed.
+                services.settings.sync.controller.forgetLastSync()
                 playback.resetAfterDatabaseClear()
                 connection.resetAfterDatabaseClear()
                 navigation.resetAfterDatabaseClear()
@@ -1178,6 +1191,7 @@ class NaviampCore private constructor(
                 providerSessionLifecycle = providerSessionLifecycle,
                 connectionAttemptLog = connection.attemptLog,
                 startConnectionRecovery = connection::startRecovery,
+                syncSettingsAtStartup = settingsSync::syncAutomatically,
                 runtimeScope = scope,
                 homeController = home,
                 providerSource = providerSource,

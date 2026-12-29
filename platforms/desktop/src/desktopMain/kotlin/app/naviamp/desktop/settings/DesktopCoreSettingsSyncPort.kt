@@ -24,18 +24,22 @@ class DesktopCoreSettingsSyncPort(
         configurationStore.save(configuration)
     }
 
-    override suspend fun readDocument(directoryPath: String) =
+    override suspend fun readDocument(directoryPath: String) = withContext(Dispatchers.IO) {
         DesktopSettingsSyncDocumentStore(Path.of(directoryPath)).read()
+    }
 
-    override suspend fun readDocumentFile(filePath: String) =
+    override suspend fun readDocumentFile(filePath: String) = withContext(Dispatchers.IO) {
         DesktopSettingsSyncFile.readFile(Path.of(filePath))
+    }
 
     override suspend fun writeDocument(
         directoryPath: String,
         document: app.naviamp.domain.settings.SettingsSyncDocument,
-    ): String = DesktopSettingsSyncDocumentStore(Path.of(directoryPath)).let { store ->
-        store.write(document)
-        store.displayName
+    ): String = withContext(Dispatchers.IO) {
+        DesktopSettingsSyncDocumentStore(Path.of(directoryPath)).let { store ->
+            store.write(document)
+            store.displayName
+        }
     }
 
     override suspend fun chooseDirectory(currentPath: String?, title: String): String? = withContext(Dispatchers.IO) {

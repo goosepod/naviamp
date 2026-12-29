@@ -14,7 +14,10 @@ import app.naviamp.presentation.NaviampCoreSettingsValueStore
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import platform.Foundation.NSURL
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerMode
@@ -129,10 +132,10 @@ class IosCoreSettingsSyncPort(
         host.presentViewController(picker, animated = true, completion = null)
     }
 
-    private fun <T> withResolvedReference(reference: String, block: (NSURL) -> T): T {
+    private suspend fun <T> withResolvedReference(reference: String, block: (NSURL) -> T): T = withContext(Dispatchers.IO) {
         val url = AppleSecurityScopedBookmarks.url(reference)
             ?: error("The selected settings location is no longer available. Choose it again.")
-        return AppleSecurityScopedBookmarks.withAccess(url, block)
+        AppleSecurityScopedBookmarks.withAccess(url, block)
     }
 }
 

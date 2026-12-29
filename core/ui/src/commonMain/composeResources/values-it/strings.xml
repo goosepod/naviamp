@@ -1243,7 +1243,8 @@
     <string name="settings_sync_status_exported_local">La sincronizzazione ha esportato le impostazioni locali.</string>
     <string name="settings_sync_status_up_to_date">La sincronizzazione delle impostazioni è aggiornata.</string>
     <string name="settings_sync_status_newer_version">Il file di sincronizzazione è stato creato da una versione più recente di Naviamp.</string>
-    <string name="settings_sync_status_choose_setup">Scegli come configurare Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">Questo dispositivo e la cartella di sincronizzazione hanno impostazioni diverse. Esporta per mantenere quelle di questo dispositivo oppure importa il file dalla cartella per usare le sue.</string>
+    <string name="settings_sync_status_failed">Naviamp non ha potuto usare il file delle impostazioni. Controlla il file e la sua cartella, poi riprova. Per sostituire un file danneggiato nella cartella di sincronizzazione, esporta le impostazioni di questo dispositivo.</string>
     <string name="settings_sync_status_choose_folder">Scegli prima una cartella di sincronizzazione delle impostazioni.</string>
     <string name="settings_sync_status_auto_enabled">Sincronizzazione automatica attivata.</string>
     <string name="settings_sync_status_auto_disabled">Sincronizzazione automatica disattivata.</string>

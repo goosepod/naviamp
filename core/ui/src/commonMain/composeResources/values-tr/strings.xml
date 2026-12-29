@@ -1241,7 +1241,8 @@
     <string name="settings_sync_status_exported_local">Ayar eşitleme yerel ayarları dışa aktardı.</string>
     <string name="settings_sync_status_up_to_date">Ayar eşitleme güncel.</string>
     <string name="settings_sync_status_newer_version">Ayar eşitleme dosyası daha yeni bir Naviamp sürümüyle oluşturulmuş.</string>
-    <string name="settings_sync_status_choose_setup">Naviamp'ın nasıl kurulacağını seçin.</string>
+    <string name="settings_sync_status_choose_setup">Bu cihazın ve eşitleme klasörünün ayarları farklı. Bu cihazın ayarlarını korumak için dışa aktarın veya klasördeki ayarları kullanmak için dosyayı içe aktarın.</string>
+    <string name="settings_sync_status_failed">Naviamp ayar dosyasını kullanamadı. Dosyayı ve klasörünü kontrol edip yeniden deneyin. Eşitleme klasöründeki bozuk bir dosyayı değiştirmek için bu cihazın ayarlarını dışa aktarın.</string>
     <string name="settings_sync_status_choose_folder">Önce bir ayar eşitleme klasörü seçin.</string>
     <string name="settings_sync_status_auto_enabled">Otomatik eşitleme etkinleştirildi.</string>
     <string name="settings_sync_status_auto_disabled">Otomatik eşitleme devre dışı bırakıldı.</string>

@@ -1227,7 +1227,8 @@
     <string name="settings_sync_status_exported_local">设置同步已导出本地设置。</string>
     <string name="settings_sync_status_up_to_date">设置同步已是最新。</string>
     <string name="settings_sync_status_newer_version">设置同步文件由较新版本的 Naviamp 创建。</string>
-    <string name="settings_sync_status_choose_setup">请选择 Naviamp 的设置方式。</string>
+    <string name="settings_sync_status_choose_setup">此设备与同步文件夹中的设置不同。要保留此设备的设置，请导出；要使用文件夹中的设置，请导入其中的文件。</string>
+    <string name="settings_sync_status_failed">Naviamp 无法使用设置文件。请检查该文件及其文件夹，然后重试。要替换同步文件夹中已损坏的文件，请导出此设备的设置。</string>
     <string name="settings_sync_status_choose_folder">请先选择设置同步文件夹。</string>
     <string name="settings_sync_status_auto_enabled">已启用自动同步。</string>
     <string name="settings_sync_status_auto_disabled">已停用自动同步。</string>

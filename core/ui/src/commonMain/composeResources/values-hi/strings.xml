@@ -1241,7 +1241,8 @@
     <string name="settings_sync_status_exported_local">सेटिंग सिंक ने स्थानीय सेटिंग एक्सपोर्ट कीं।</string>
     <string name="settings_sync_status_up_to_date">सेटिंग सिंक अप-टू-डेट है।</string>
     <string name="settings_sync_status_newer_version">सेटिंग सिंक फ़ाइल Naviamp के नए संस्करण से बनाई गई थी।</string>
-    <string name="settings_sync_status_choose_setup">चुनें कि Naviamp को कैसे सेट अप करना है।</string>
+    <string name="settings_sync_status_choose_setup">इस डिवाइस और सिंक फ़ोल्डर की सेटिंग अलग-अलग हैं। इस डिवाइस की सेटिंग रखने के लिए निर्यात करें, या फ़ोल्डर की सेटिंग इस्तेमाल करने के लिए उसकी फ़ाइल आयात करें।</string>
+    <string name="settings_sync_status_failed">Naviamp सेटिंग फ़ाइल का इस्तेमाल नहीं कर सका। फ़ाइल और उसका फ़ोल्डर जाँचें, फिर दोबारा कोशिश करें। सिंक फ़ोल्डर की खराब फ़ाइल बदलने के लिए इस डिवाइस की सेटिंग निर्यात करें।</string>
     <string name="settings_sync_status_choose_folder">पहले सेटिंग सिंक फ़ोल्डर चुनें।</string>
     <string name="settings_sync_status_auto_enabled">ऑटो-सिंक चालू किया गया।</string>
     <string name="settings_sync_status_auto_disabled">ऑटो-सिंक बंद किया गया।</string>

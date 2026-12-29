@@ -1269,7 +1269,8 @@
     <string name="settings_sync_status_exported_local">Синхронизация настроек экспортировала локальные настройки.</string>
     <string name="settings_sync_status_up_to_date">Синхронизация настроек актуальна.</string>
     <string name="settings_sync_status_newer_version">Файл синхронизации настроек создан более новой версией Naviamp.</string>
-    <string name="settings_sync_status_choose_setup">Выберите способ настройки Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">Настройки этого устройства и папки синхронизации различаются. Выполните экспорт, чтобы сохранить настройки этого устройства, или импортируйте файл из папки, чтобы использовать её настройки.</string>
+    <string name="settings_sync_status_failed">Naviamp не удалось использовать файл настроек. Проверьте файл и его папку и повторите попытку. Чтобы заменить повреждённый файл в папке синхронизации, экспортируйте настройки этого устройства.</string>
     <string name="settings_sync_status_choose_folder">Сначала выберите папку синхронизации настроек.</string>
     <string name="settings_sync_status_auto_enabled">Автосинхронизация включена.</string>
     <string name="settings_sync_status_auto_disabled">Автосинхронизация выключена.</string>

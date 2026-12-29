@@ -3,19 +3,13 @@ package app.naviamp.app
 import app.naviamp.domain.settings.SettingsSyncCoordinator
 import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncLocalSnapshot
-import app.naviamp.domain.settings.SettingsSyncMirrorDocumentSelection
 import app.naviamp.domain.settings.SettingsSyncOperationResult
+import app.naviamp.domain.settings.SettingsSyncPlan
 import app.naviamp.domain.settings.SettingsSyncRuntimeState
 import app.naviamp.domain.settings.buildSettingsSyncDocument
 import app.naviamp.domain.settings.settingsSyncImportNeedsCredentials
-import app.naviamp.domain.settings.selectSettingsSyncMirrorDocument
 
-data class NaviampSettingsSyncReconciliation(
-    val selection: SettingsSyncMirrorDocumentSelection,
-    val result: SettingsSyncOperationResult,
-)
-
-/** Shared application owner for settings snapshots, timestamps, import, export, and reconciliation. */
+/** Shared application owner for settings snapshots, import, export, and sync. */
 class NaviampSettingsSyncController(
     deviceId: String,
     state: () -> SettingsSyncRuntimeState,
@@ -27,7 +21,6 @@ class NaviampSettingsSyncController(
     afterDocumentApplied: (SettingsSyncDocument) -> Unit = {},
 ) {
     private val coordinator = SettingsSyncCoordinator(
-        deviceId = deviceId,
         state = state,
         saveState = saveState,
         nowEpochMillis = nowEpochMillis,
@@ -46,36 +39,24 @@ class NaviampSettingsSyncController(
 
     fun markLocalChanged() = coordinator.markLocalChanged()
 
-    fun setAutoExportEnabled(enabled: Boolean) = coordinator.setAutoExportEnabled(enabled)
+    fun forgetLastSync() = coordinator.forgetLastSync()
 
     fun localSnapshot(): SettingsSyncLocalSnapshot = snapshot()
+
+    /** Whether this device has used the shared file in the current folder before. */
+    val hasSynced: Boolean get() = coordinator.hasSynced
+
+    fun planSync(synced: SettingsSyncDocument?): SettingsSyncPlan = coordinator.planSync(synced)
+
+    fun planExport(replacing: SettingsSyncDocument? = null): SettingsSyncPlan = coordinator.planExport(replacing)
+
+    fun finish(plan: SettingsSyncPlan): SettingsSyncOperationResult = coordinator.finish(plan)
 
     fun applySyncedDocument(document: SettingsSyncDocument): SettingsSyncOperationResult =
         coordinator.applySyncedDocument(document)
 
-    fun exportCurrent(markChanged: Boolean = false): SettingsSyncOperationResult =
-        coordinator.exportCurrent(markChanged)
-
-    fun documentWritten(document: SettingsSyncDocument) = coordinator.documentWritten(document)
-
-    fun autoExport(): SettingsSyncOperationResult? = coordinator.autoExport()
-
-    fun reconcileStartup(
-        syncedDocument: SettingsSyncDocument?,
-        syncLocationConfigured: Boolean,
-    ): SettingsSyncOperationResult = coordinator.reconcileStartup(syncedDocument, syncLocationConfigured)
-
-    fun reconcileDocuments(
-        localMirrorDocument: SettingsSyncDocument?,
-        providerDocument: SettingsSyncDocument?,
-        syncLocationConfigured: Boolean,
-    ): NaviampSettingsSyncReconciliation {
-        val selection = selectSettingsSyncMirrorDocument(localMirrorDocument, providerDocument)
-        return NaviampSettingsSyncReconciliation(
-            selection = selection,
-            result = reconcileStartup(selection.document, syncLocationConfigured),
-        )
-    }
+    fun applyOtherDocument(document: SettingsSyncDocument): SettingsSyncOperationResult =
+        coordinator.applyOtherDocument(document)
 }
 
 fun settingsSyncAutoExportEnabled(requested: Boolean, locationConfigured: Boolean): Boolean =

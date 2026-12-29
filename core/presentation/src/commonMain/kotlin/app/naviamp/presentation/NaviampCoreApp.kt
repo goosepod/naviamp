@@ -125,6 +125,7 @@ fun NaviampCoreApp(
         playbackActive = selectedCast?.playbackAuthorityActive == true,
         unavailable = selectedCast?.phase == NaviampRemoteOutputPhase.Unavailable,
     )
+    LaunchedEffect(core) { core.startSettingsSync() }
     LaunchedEffect(core, state.shell.connectionSettings.currentSourceId) {
         if (state.shell.connectionSettings.currentSourceId != null) {
             core.maintainProviderSession()

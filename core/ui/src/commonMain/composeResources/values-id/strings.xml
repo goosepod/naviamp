@@ -1227,7 +1227,8 @@
     <string name="settings_sync_status_exported_local">Sinkronisasi pengaturan mengekspor pengaturan lokal.</string>
     <string name="settings_sync_status_up_to_date">Sinkronisasi pengaturan sudah terbaru.</string>
     <string name="settings_sync_status_newer_version">File sinkronisasi pengaturan dibuat oleh versi Naviamp yang lebih baru.</string>
-    <string name="settings_sync_status_choose_setup">Pilih cara menyiapkan Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">Perangkat ini dan folder sinkronisasi memiliki pengaturan yang berbeda. Ekspor untuk mempertahankan pengaturan perangkat ini, atau impor file dari folder untuk menggunakan pengaturannya.</string>
+    <string name="settings_sync_status_failed">Naviamp tidak dapat menggunakan file pengaturan. Periksa file dan foldernya, lalu coba lagi. Untuk mengganti file yang rusak di folder sinkronisasi, ekspor pengaturan perangkat ini.</string>
     <string name="settings_sync_status_choose_folder">Pilih folder sinkronisasi pengaturan terlebih dahulu.</string>
     <string name="settings_sync_status_auto_enabled">Sinkronisasi otomatis diaktifkan.</string>
     <string name="settings_sync_status_auto_disabled">Sinkronisasi otomatis dinonaktifkan.</string>

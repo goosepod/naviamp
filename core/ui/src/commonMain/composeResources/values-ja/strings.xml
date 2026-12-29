@@ -1227,7 +1227,8 @@
     <string name="settings_sync_status_exported_local">設定の同期でローカル設定をエクスポートしました。</string>
     <string name="settings_sync_status_up_to_date">設定の同期は最新です。</string>
     <string name="settings_sync_status_newer_version">設定の同期ファイルは新しいバージョンの Naviamp で作成されています。</string>
-    <string name="settings_sync_status_choose_setup">Naviamp のセットアップ方法を選択してください。</string>
+    <string name="settings_sync_status_choose_setup">このデバイスと同期フォルダーの設定が異なります。このデバイスの設定を残すにはエクスポートし、フォルダーの設定を使うにはフォルダー内のファイルをインポートしてください。</string>
+    <string name="settings_sync_status_failed">設定ファイルを使用できませんでした。ファイルとそのフォルダーを確認してから、もう一度お試しください。同期フォルダー内の破損したファイルを置き換えるには、このデバイスの設定をエクスポートしてください。</string>
     <string name="settings_sync_status_choose_folder">先に設定の同期フォルダーを選択してください。</string>
     <string name="settings_sync_status_auto_enabled">自動同期を有効にしました。</string>
     <string name="settings_sync_status_auto_disabled">自動同期を無効にしました。</string>

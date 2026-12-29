@@ -5,7 +5,6 @@ import app.naviamp.domain.settings.SettingsSyncDocument
 import app.naviamp.domain.settings.SettingsSyncLocalSnapshot
 import app.naviamp.domain.settings.SettingsSyncOperationKind
 import app.naviamp.domain.settings.SettingsSyncRuntimeState
-import app.naviamp.domain.settings.SettingsSyncMirrorDocumentSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -20,8 +19,7 @@ class NaviampSettingsSyncControllerTest {
             snapshot = { SettingsSyncLocalSnapshot(interfaceSettings = expectedInterface) },
         )
 
-        controller.markLocalChanged()
-        val result = controller.exportCurrent()
+        val result = controller.planExport()
 
         assertEquals(SettingsSyncOperationKind.Exported, result.kind)
         assertEquals(100L, result.documentToWrite?.updatedAtEpochMillis)
@@ -46,43 +44,6 @@ class NaviampSettingsSyncControllerTest {
         assertEquals(document, applied)
         assertEquals(20L, runtime.lastLocalUpdateEpochMillis)
         assertEquals(20L, runtime.lastAppliedSyncUpdateEpochMillis)
-    }
-
-    @Test
-    fun autoExportConfigurationIsStoredInTheSharedRuntimeState() {
-        var runtime = SettingsSyncRuntimeState()
-        val controller = controller(
-            state = { runtime },
-            saveState = { runtime = it },
-        )
-
-        controller.setAutoExportEnabled(true)
-
-        assertEquals(true, runtime.autoExportEnabled)
-        assertEquals(SettingsSyncLocalSnapshot(), controller.localSnapshot())
-    }
-
-    @Test
-    fun reconciliationSelectsTheNewestAvailableDocumentBeforeApplyingIt() {
-        var runtime = SettingsSyncRuntimeState(lastLocalUpdateEpochMillis = 10L)
-        var applied: SettingsSyncDocument? = null
-        val controller = controller(
-            state = { runtime },
-            saveState = { runtime = it },
-            applyDocument = { applied = it },
-        )
-        val localMirror = SettingsSyncDocument(updatedAtEpochMillis = 15L)
-        val provider = SettingsSyncDocument(updatedAtEpochMillis = 20L)
-
-        val reconciliation = controller.reconcileDocuments(
-            localMirrorDocument = localMirror,
-            providerDocument = provider,
-            syncLocationConfigured = true,
-        )
-
-        assertEquals(SettingsSyncMirrorDocumentSource.Provider, reconciliation.selection.source)
-        assertEquals(SettingsSyncOperationKind.Imported, reconciliation.result.kind)
-        assertEquals(provider, applied)
     }
 
     @Test
