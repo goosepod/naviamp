@@ -556,6 +556,8 @@
     <string name="storage_recovery_unreadable">无法打开已保存的设置。设置已保留。请重试，或重置设置以重新配置此设备。</string>
     <string name="storage_recovery_conflict">此操作期间，已保存的设置发生了变化。请重新加载设置后再试。</string>
     <string name="storage_recovery_unavailable">已保存的设置暂时不可用。请重试。</string>
+    <string name="storage_recovery_keyring_unavailable">Naviamp 无法访问保护已保存登录信息的系统密钥环。请确认已安装密钥环服务和 secret-tool，并且该服务正在运行，然后重试。已保存的连接未被更改。</string>
+    <string name="storage_recovery_keyring_key_invalid">保护已保存登录信息的密钥存在于系统密钥环中，但已损坏。Naviamp 未对其进行更改。请在密钥环中恢复“Naviamp credentials”条目，然后重试。如果无法恢复，请删除该条目并重试；届时您需要重新登录。</string>
     <string name="storage_recovery_reset_title">重置已保存的设置？</string>
     <string name="storage_recovery_reset_message">此设备上保存的设置和连接将被清除。服务器上的音乐库不会被删除。</string>
     <string name="transport_play">播放</string>

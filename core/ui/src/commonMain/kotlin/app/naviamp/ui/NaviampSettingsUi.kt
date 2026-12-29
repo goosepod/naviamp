@@ -3017,13 +3017,14 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Favorite artist now works for every artist. For some artists it did nothing, because an old saved copy made Naviamp remove the favorite instead of adding it. Removing a favorite could fail the same way, and albums are fixed too.",
-            "Favorite artists keep their heart in the Library after Naviamp restarts.",
+            "On Linux, Naviamp now explains when the system keyring is locked or unavailable and lets you retry. Before, it could show an error window or open with saved servers signed out.",
+            "On Linux, closing the keyring's unlock prompt no longer risks losing saved sign-ins. Naviamp could replace the key that protects them, which made every saved sign-in unreadable. It now creates a key only when the open keyring confirms that there is none, and leaves a damaged key in place.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Upgrade notes",
         entries = listOf(
+            "On Linux, Naviamp now waits for the keyring before it opens your library, so downloaded music is also unavailable until the keyring is ready. If an earlier version already lost your saved sign-ins, sign in again.",
             "On Windows, upgrading or uninstalling with the MSI or EXE installer deletes device-identity.json and the logs folder from %LOCALAPPDATA%\\Naviamp. A Jellyfin server then sees this PC as a new device. To keep them, close Naviamp and copy both to another folder before you upgrade, then copy them back before you open Naviamp again. Settings, saved servers and sign-ins are not affected, and neither are the Microsoft Store and ZIP versions.",
             "No upgrade steps are needed on other platforms.",
         ),
@@ -3031,6 +3032,7 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Known issues",
         entries = listOf(
+            "On Linux, the keyring fix was checked with GNOME Keyring. KDE's KWallet and the Flatpak were not tested.",
             "Gemini does not pass music requests to other apps. On Android, use Google Assistant to ask Naviamp for music by name.",
             "Naviamp Connect is beta and is not included on iPhone, iPad, or Apple TV. In-app QR scanning is Android only.",
             "When the network is up but the server cannot be reached, startup still waits for the server timeout before going offline.",
