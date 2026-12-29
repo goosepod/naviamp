@@ -540,10 +540,11 @@ ON playback_history(source_id, played_at_epoch_millis);
 CREATE INDEX pending_provider_action_source_created
 ON pending_provider_action(source_id, created_at_epoch_millis);
 
-selectImage:
-SELECT bytes
+selectImagePart:
+SELECT CAST(substr(bytes, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS BLOB) AS bytes_part
 FROM cached_image
-WHERE url = ?;
+-- Drivers return an empty BLOB as null, so a part past the end is no row at all.
+WHERE url = :url AND length(bytes) >= CAST(:start AS INTEGER);
 
 selectImageKeys:
 SELECT url
@@ -581,21 +582,16 @@ deleteImage:
 DELETE FROM cached_image
 WHERE url = ?;
 
-selectResponse:
-SELECT payload, created_at_epoch_millis
+selectResponsePart:
+SELECT substr(payload, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS payload_part, created_at_epoch_millis
 FROM cached_response
-WHERE cache_key = ?;
+WHERE cache_key = :cache_key;
 
-selectResponsesByProviderAndType:
-SELECT cache_key, payload
+selectResponseKeysByProviderAndType:
+SELECT cache_key
 FROM cached_response
 WHERE provider_id = ?
   AND resource_type = ?;
-
-selectResponsesByType:
-SELECT cache_key, payload
-FROM cached_response
-WHERE resource_type = ?;
 
 upsertResponse:
 INSERT OR REPLACE INTO cached_response(
@@ -1372,8 +1368,13 @@ FROM keep_downloaded_collection
 WHERE source_id = ?
 ORDER BY name COLLATE NOCASE;
 
-selectDownloadJobs:
-SELECT request_json FROM download_job WHERE source_id = ? ORDER BY job_id;
+selectDownloadJobIds:
+SELECT job_id FROM download_job WHERE source_id = ? ORDER BY job_id;
+
+selectDownloadJobPart:
+SELECT substr(request_json, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS request_part
+FROM download_job
+WHERE source_id = :source_id AND job_id = :job_id;
 
 upsertDownloadJob:
 INSERT OR REPLACE INTO download_job(source_id, job_id, request_json) VALUES (?, ?, ?);
@@ -2198,8 +2199,10 @@ CREATE TABLE album_catalog_snapshot (
   PRIMARY KEY(source_id, catalog_key)
 );
 
-selectAlbumCatalogSnapshot:
-SELECT * FROM album_catalog_snapshot WHERE source_id = ? AND catalog_key = ?;
+selectAlbumCatalogSnapshotPart:
+SELECT substr(albums_json, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS albums_part, refreshed_at_epoch_millis
+FROM album_catalog_snapshot
+WHERE source_id = :source_id AND catalog_key = :catalog_key;
 
 replaceAlbumCatalogSnapshot:
 INSERT OR REPLACE INTO album_catalog_snapshot(source_id, catalog_key, albums_json, refreshed_at_epoch_millis)

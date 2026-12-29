@@ -18,8 +18,11 @@ class StorageObjectByteStore(
     override suspend fun objectBytes(key: String): ByteArray? =
         withContext(workContext + NonCancellable) {
             val now = nowMillis()
-            queries.selectImage(key).executeAsOneOrNull()?.also {
+            queries.readStoredParts(ByteArray::size) { start, length ->
+                queries.selectImagePart(start, length, key).executeAsOneOrNull()
+            }?.let { parts ->
                 queries.touchImage(now, key)
+                parts.singleOrNull() ?: parts.join()
             }
         }
 
@@ -79,4 +82,13 @@ class StorageImageCacheRepository(
         url: String,
         fetch: suspend () -> ByteArray,
     ): ByteArray = service.bytesForProvider(provider, url, fetch)
+}
+
+private fun List<ByteArray>.join(): ByteArray {
+    val joined = ByteArray(sumOf { it.size })
+    fold(0) { offset, part ->
+        part.copyInto(joined, offset)
+        offset + part.size
+    }
+    return joined
 }

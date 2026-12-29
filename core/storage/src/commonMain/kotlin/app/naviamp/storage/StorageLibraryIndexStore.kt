@@ -37,10 +37,13 @@ class StorageLibraryIndexStore(
         private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
         override fun readAlbumCatalog(scope: AlbumCatalogScope): AlbumCatalogSnapshot? {
-            val row = queries.selectAlbumCatalogSnapshot(scope.sourceId, scope.catalogKey).executeAsOneOrNull() ?: return null
+            val parts = queries.readStoredParts({ it.albums_part.length }) { start, length ->
+                queries.selectAlbumCatalogSnapshotPart(start, length, scope.sourceId, scope.catalogKey).executeAsOneOrNull()
+            } ?: return null
             return runCatching {
                 AlbumCatalogSnapshot(
-                    json.decodeFromString<List<Album>>(row.albums_json), row.refreshed_at_epoch_millis,
+                    json.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part }),
+                    parts.first().refreshed_at_epoch_millis,
                 )
             }.getOrNull()
         }

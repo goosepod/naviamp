@@ -22,8 +22,12 @@ class StorageKeepDownloadedStore(
     private val jobJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     override fun savedDownloadJobs(sourceId: String): List<PersistedDownloadJob> =
-        queries.selectDownloadJobs(sourceId).executeAsList().mapNotNull { encoded ->
-            runCatching { jobJson.decodeFromString<PersistedDownloadJob>(encoded) }.getOrNull()
+        queries.selectDownloadJobIds(sourceId).executeAsList().mapNotNull { jobId ->
+            queries.readStoredParts(String::length) { start, length ->
+                queries.selectDownloadJobPart(start, length, sourceId, jobId).executeAsOneOrNull()
+            }?.let { parts ->
+                runCatching { jobJson.decodeFromString<PersistedDownloadJob>(parts.joinToString("")) }.getOrNull()
+            }
         }.filter { it.sourceId == sourceId }
 
     override fun saveDownloadJob(job: PersistedDownloadJob) {

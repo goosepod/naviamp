@@ -156,15 +156,15 @@ class StorageProviderIdentityMigrationStoreTest {
             assertEquals("new-playlist", playbackSession?.internetRadioStation?.id)
             assertEquals("new-artist", queries.selectFavoriteArtistActivities(source.id).executeAsOne().remote_artist_id)
             assertEquals("Gapless", queries.selectPlaybackProfile(source.id, "Album", "new-album").executeAsOne().transition_mode)
-            assertNull(queries.selectAlbumCatalogSnapshot(source.id, "all").executeAsOneOrNull())
+            assertNull(queries.selectAlbumCatalogSnapshotPart("1", "10", source.id, "all").executeAsOneOrNull())
             assertEquals("new-track", queries.selectPlaybackHistory(source.id, 1L).executeAsOne().remote_track_id)
             assertEquals("new-disc-cover", queries.selectPlaybackHistory(source.id, 1L).executeAsOne().disc_cover_art_id)
             assertEquals("new-track", queries.selectPendingProviderActions(source.id, 1L).executeAsOne().entity_id)
-            assertNull(queries.selectResponse("$namespace:playlists-v2:50").executeAsOneOrNull())
-            assertNull(queries.selectResponse("$namespace:playlistTracks:$oldPlaylist").executeAsOneOrNull())
-            assertNull(queries.selectResponse("legacy").executeAsOneOrNull())
+            assertNull(queries.selectResponsePart("1", "10", "$namespace:playlists-v2:50").executeAsOneOrNull())
+            assertNull(queries.selectResponsePart("1", "10", "$namespace:playlistTracks:$oldPlaylist").executeAsOneOrNull())
+            assertNull(queries.selectResponsePart("1", "10", "legacy").executeAsOneOrNull())
             otherNamespaces.forEach { other ->
-                assertEquals("[]", queries.selectResponse("$other:playlists-v2:50").executeAsOne().payload)
+                assertEquals("[]", queries.selectResponsePart("1", "10", "$other:playlists-v2:50").executeAsOne().payload_part)
             }
             assertEquals(otherNamespaces.size.toLong(), queries.responseCacheCount().executeAsOne())
             assertEquals(3L, catalog.mediaSources.providerIdentityVersion(source.id))
@@ -174,7 +174,7 @@ class StorageProviderIdentityMigrationStoreTest {
 
             queries.upsertResponse("$namespace:playlists-v2:50", namespace, "playlists-v2", "50", "[]", 2L, 2L)
             assertFalse(catalog.mediaSources.migrateProviderIdentities(source.id, "navidrome", 3L, transform).migrated)
-            assertEquals("[]", queries.selectResponse("$namespace:playlists-v2:50").executeAsOne().payload)
+            assertEquals("[]", queries.selectResponsePart("1", "10", "$namespace:playlists-v2:50").executeAsOne().payload_part)
         } finally {
             driver.close()
         }
