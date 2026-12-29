@@ -2,6 +2,29 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
+## v2.14.2
+
+Naviamp 2.14.2 fixes songs that skipped partway through on a slow server or connection, and protects saved sign-ins on Linux when the system keyring is locked or unavailable.
+
+### Bug fixes
+
+- Songs no longer skip partway through when the server or connection is slow. Naviamp stopped any stream or download that took longer than 30 seconds to arrive, and could treat a converted stream that was cut off as a finished song. (#913)
+- When the connection drops while a converted stream is playing, Naviamp now stops on that song instead of skipping to the next one. Press Play to continue. (#913)
+- On Linux, Naviamp now explains when the system keyring is locked or unavailable and lets you retry. Before, it could show an error window or open with saved servers signed out. (#194)
+- On Linux, closing the keyring's unlock prompt no longer risks losing saved sign-ins. Naviamp could replace the key that protects them, which made every saved sign-in unreadable. It now creates a key only when the open keyring confirms that there is none, and leaves a damaged key in place. (#194)
+
+### Upgrade notes
+
+- On Linux, Naviamp now waits for the keyring before it opens your library, so downloaded music is also unavailable until the keyring is ready. If an earlier version already lost your saved sign-ins, sign in again.
+- On Windows, upgrading or uninstalling with the MSI or EXE installer deletes `device-identity.json` and the `logs` folder from `%LOCALAPPDATA%\Naviamp`. A Jellyfin server then sees this PC as a new device. To keep them, close Naviamp and copy both to another folder before you upgrade, then copy them back before you open Naviamp again. Settings, saved servers and sign-ins are not affected, and neither are the Microsoft Store and ZIP versions. (#898)
+- No upgrade steps are needed on other platforms.
+
+### Known issues
+
+- The skipping fix was checked with playback on an Android phone and with automated tests. Desktop, iPhone and iPad use the same code but were not checked by listening.
+- On Linux, the keyring fix was checked with GNOME Keyring. KDE's KWallet and the Flatpak were not tested.
+- Known issues from 2.14.1 still apply.
+
 ## v2.14.1
 
 Naviamp 2.14.1 fixes Favorite artist doing nothing for some artists.
