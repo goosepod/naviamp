@@ -2,7 +2,9 @@ package app.naviamp.app
 
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.PlaybackRandomAccessSource
+import app.naviamp.domain.playback.PlaybackStreamInterruption
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import io.ktor.network.selector.SelectorManager
@@ -25,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -46,7 +49,10 @@ class NaviampPlaybackStreamRelay(
     scope: CoroutineScope,
     private val isCurrentProvider: (MediaProvider) -> Boolean,
 ) {
-    enum class Slot { Current, PreparedNext }
+    /** [Adopted] is a prepared stream that the engine plays on as the current one: see [adoptPrepared]. */
+    enum class Slot { Current, PreparedNext, Adopted }
+
+    private data class Delivery(val request: Job, val cutOff: Boolean = false)
 
     private class Lease(
         val provider: MediaProvider,
@@ -55,7 +61,15 @@ class NaviampPlaybackStreamRelay(
         val job: Job,
         val captureFor: (lengthBytes: Long) -> NaviampPlaybackStreamCapture?,
         val spoolFor: () -> NaviampPlaybackStreamSpool?,
-    ) {
+    ) : PlaybackStreamInterruption {
+        /** The newest request for the stream's bytes: a player that reconnects starts over. */
+        private val delivery = MutableStateFlow<Delivery?>(null)
+        override val isInterrupted: Boolean get() = delivery.value?.cutOff == true
+        fun deliveryStarted(request: Job) { delivery.value = Delivery(request) }
+        fun deliveryCutOff(request: Job) {
+            // Revoking the lease or closing the player's connection also ends a request early.
+            if (job.isActive && request.isActive) delivery.update { if (it?.request === request) it.copy(cutOff = true) else it }
+        }
         var capture: NaviampPlaybackStreamCapture? = null
         var spoolAsked = false
         var spool: NaviampPlaybackStreamSpool? = null
@@ -174,8 +188,44 @@ class NaviampPlaybackStreamRelay(
     fun probeShowsLiveTranscode(url: String): Boolean =
         state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") }?.probe?.isLiveTranscode == true
 
-    fun clearCurrent() {
-        val previous = state.getAndUpdate { it.copy(slots = it.slots - Slot.Current) }
+    /** Reports whether the stream at [url] was cut off; null when [url] is not one of this relay's. */
+    fun interruption(url: String): PlaybackStreamInterruption? =
+        state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") }
+
+    /**
+     * The engine continues with the stream prepared for [trackId], whatever is requested for that
+     * track now, so its lease stays until [releaseAdopted] or [clearCurrent]. False when the relay
+     * holds no stream prepared for that track.
+     */
+    fun adoptPrepared(trackId: TrackId): Boolean {
+        while (true) {
+            val before = state.value
+            val lease = before.slots[Slot.PreparedNext]?.takeIf { it.request.trackId == trackId } ?: return false
+            val next = before.copy(preparedEpoch = before.preparedEpoch + 1,
+                slots = before.slots - Slot.PreparedNext + (Slot.Adopted to lease))
+            if (!state.compareAndSet(before, next)) continue
+            releaseUnused(before, next)
+            return true
+        }
+    }
+
+    /**
+     * The engine is about to start [startingTrackId]. An adopted stream of that same track stays:
+     * when an automatic advance is started again, the engine still continues with it.
+     */
+    fun releaseAdopted(startingTrackId: TrackId) {
+        val previous = state.getAndUpdate {
+            if (it.slots[Slot.Adopted]?.request?.trackId == startingTrackId) it
+            else it.copy(slots = it.slots - Slot.Adopted)
+        }
+        releaseUnused(previous, state.value)
+    }
+
+    /** Releases the current stream; [keepAdopted] when only the one requested for it is unused. */
+    fun clearCurrent(keepAdopted: Boolean = false) {
+        val previous = state.getAndUpdate {
+            it.copy(slots = if (keepAdopted) it.slots - Slot.Current else it.slots - Slot.Current - Slot.Adopted)
+        }
         releaseUnused(previous, state.value)
     }
 
@@ -288,6 +338,7 @@ class NaviampPlaybackStreamRelay(
             // Link cancellation to both the accepted socket request and its revocable playback lease.
             val requestJob = currentCoroutineContext()[Job]!!
             val revocation = lease.job.invokeOnCompletion { requestJob.cancel() }
+            if (method != "HEAD") lease.deliveryStarted(requestJob)
             try {
                 val spool = spooled(lease)
                 if (spool != null) {
@@ -301,7 +352,10 @@ class NaviampPlaybackStreamRelay(
                     })
                     var offset = 0L
                     while (method != "HEAD") {
-                        val bytes = spool.read(offset, SpoolReadBytes)
+                        val bytes = try { spool.read(offset, SpoolReadBytes) } catch (failure: Throwable) {
+                            lease.deliveryCutOff(requestJob)
+                            throw failure
+                        }
                         if (bytes.isEmpty()) break
                         check(isCurrentProvider(lease.provider))
                         output.writeFully(bytes, 0, bytes.size)
@@ -310,7 +364,8 @@ class NaviampPlaybackStreamRelay(
                     }
                     return
                 }
-                val success = lease.provider.streamTrackBytes(lease.request, range, method == "HEAD",
+                var playerLeft = false
+                val success = try { lease.provider.streamTrackBytes(lease.request, range, method == "HEAD",
                     onResponse = { upstream ->
                         check(isCurrentProvider(lease.provider) && lease.job.isActive)
                         check(upstream.statusCode in 200..599)
@@ -323,10 +378,16 @@ class NaviampPlaybackStreamRelay(
                     },
                     writeChunk = { bytes, count ->
                         check(started && count in 0..bytes.size && isCurrentProvider(lease.provider))
-                        if (method != "HEAD") { output.writeFully(bytes, 0, count); output.flush() }
+                        if (method != "HEAD") {
+                            try { output.writeFully(bytes, 0, count); output.flush() }
+                            catch (failure: Throwable) { playerLeft = true; throw failure }
+                        }
                     },
-                )
-                if (!success && !started) begin(502)
+                ) } catch (failure: Throwable) {
+                    if (!playerLeft) lease.deliveryCutOff(requestJob)
+                    throw failure
+                }
+                if (!success) { if (started) lease.deliveryCutOff(requestJob) else begin(502) }
             } finally { revocation.dispose() }
         } catch (cancelled: CancellationException) {
             throw cancelled
