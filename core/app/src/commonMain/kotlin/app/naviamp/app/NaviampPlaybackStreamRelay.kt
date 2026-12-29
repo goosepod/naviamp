@@ -193,18 +193,25 @@ class NaviampPlaybackStreamRelay(
         state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") }
 
     /**
-     * Playback moves on to another track. The engine continues with the stream prepared for [trackId],
-     * whatever is requested for that track now, so its lease stays until the next track or
-     * [clearCurrent]. Pass null when the engine starts a stream of its own.
+     * The engine continues with the stream prepared for [trackId], whatever is requested for that
+     * track now, so its lease stays until [releaseAdopted] or [clearCurrent]. False when the relay
+     * holds no stream prepared for that track.
      */
-    fun adoptPrepared(trackId: TrackId?) {
-        val adopting = { state: State -> state.slots[Slot.PreparedNext]?.takeIf { it.request.trackId == trackId } }
-        val previous = state.getAndUpdate { before ->
-            val lease = adopting(before)
-            val others = before.slots - Slot.Adopted
-            if (lease == null) before.copy(slots = others)
-            else before.copy(preparedEpoch = before.preparedEpoch + 1, slots = others - Slot.PreparedNext + (Slot.Adopted to lease))
+    fun adoptPrepared(trackId: TrackId): Boolean {
+        while (true) {
+            val before = state.value
+            val lease = before.slots[Slot.PreparedNext]?.takeIf { it.request.trackId == trackId } ?: return false
+            val next = before.copy(preparedEpoch = before.preparedEpoch + 1,
+                slots = before.slots - Slot.PreparedNext + (Slot.Adopted to lease))
+            if (!state.compareAndSet(before, next)) continue
+            releaseUnused(before, next)
+            return true
         }
+    }
+
+    /** The engine is about to start a stream of its own in place of the adopted one. */
+    fun releaseAdopted() {
+        val previous = state.getAndUpdate { it.copy(slots = it.slots - Slot.Adopted) }
         releaseUnused(previous, state.value)
     }
 

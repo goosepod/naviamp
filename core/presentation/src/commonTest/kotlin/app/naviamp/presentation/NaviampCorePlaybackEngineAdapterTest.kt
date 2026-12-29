@@ -490,14 +490,15 @@ class NaviampCorePlaybackEngineAdapterTest {
                     assertEquals(if (probe == confirmedOriginal) StreamQuality.Original else mp3At320, adapter.playbackQuality,
                         "Only a confirmed original file shows its own codec and bit rate")
                     if (transcodes) {
-                        assertEquals(90.0, fixture.streamRequests.single().startPositionSeconds,
+                        assertEquals(90.0, adapter.playbackStream?.startPositionSeconds,
                             "An established transcode lets the server apply the offset")
-                        assertEquals(mp3At320, fixture.streamRequests.single().quality)
+                        assertEquals(mp3At320, adapter.playbackStream?.quality)
+                        assertEquals(false, engine.request?.interruption?.isInterrupted, "Resuming keeps cut-off detection")
                         assertEquals(null, engine.request?.startPositionSeconds)
                     } else {
                         assertEquals(90.0, engine.request?.startPositionSeconds,
                             "An inconclusive probe must keep the local seek, or an ignored offset restarts at zero")
-                        assertTrue(fixture.streamRequests.none { it.startPositionSeconds != null })
+                        assertEquals(null, adapter.playbackStream?.startPositionSeconds)
                     }
                 } finally { adapter.stop() }
             }
@@ -578,9 +579,9 @@ class NaviampCorePlaybackEngineAdapterTest {
                     adapter.startOrRestore()
                     kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
                     if (start > 0.0) {
-                        assertEquals(start, fixture.streamRequests.last().startPositionSeconds, "The server applies the offset")
+                        assertEquals(start, adapter.playbackStream?.startPositionSeconds, "The server applies the offset")
                     }
-                    assertEquals(track.id, fixture.streamRequests.last().trackId)
+                    assertEquals(track.id, adapter.playbackStream?.trackId)
                     assertEquals(null, engine.request?.startPositionSeconds?.takeIf { it > 0.0 })
                 }
                 assertEquals(listOf("first", "resumed", "lower"), probes.map { it.value },
@@ -744,10 +745,10 @@ class NaviampCorePlaybackEngineAdapterTest {
                         while (engine.request == null) kotlinx.coroutines.delay(5)
                         engine.request!!.url
                     }
+                    assertTrue(url.startsWith("http://127.0.0.1:"), "The relay sees how a transcode ends")
+                    assertEquals(false, engine.request!!.interruption?.isInterrupted, "The player can ask whether it was cut off")
+                    assertTrue(fixture.streamRequests.isEmpty())
                     if (caching) {
-                        assertTrue(url.startsWith("http://127.0.0.1:"), "A saved transcode is read through the relay")
-                        assertEquals(false, engine.request!!.interruption?.isInterrupted, "The player can ask whether it was cut off")
-                        assertTrue(fixture.streamRequests.isEmpty())
                         // The copy completes at network speed, without the player having read a byte,
                         // and here before playback even reports Playing: its outcome must outlive that.
                         kotlinx.coroutines.withTimeout(5_000) { while (saved == null) kotlinx.coroutines.delay(5) }
@@ -764,10 +765,8 @@ class NaviampCorePlaybackEngineAdapterTest {
                         assertEquals(null, expectedLength)
                         assertEquals(1, downloads.value)
                     } else {
-                        // Nothing is saved, so the player keeps fetching the transcode itself.
-                        assertTrue(!url.startsWith("http://127.0.0.1:"))
-                        assertEquals(null, engine.request!!.interruption)
-                        assertEquals(1, fixture.streamRequests.size)
+                        // Nothing is saved, so the download waits for the player to connect.
+                        kotlinx.coroutines.delay(50)
                         assertEquals(0, downloads.value)
                         assertEquals(null, saved)
                     }
