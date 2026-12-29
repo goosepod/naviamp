@@ -68,6 +68,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.async
 import kotlin.test.assertTrue
 
@@ -489,14 +490,12 @@ class NaviampCorePlaybackEngineAdapterTest {
                     assertEquals(if (probe == confirmedOriginal) StreamQuality.Original else mp3At320, adapter.playbackQuality,
                         "Only a confirmed original file shows its own codec and bit rate")
                     if (transcodes) {
-                        assertEquals(90.0, fixture.streamRequests.single().startPositionSeconds,
+                        assertEquals(false, engine.request?.interruption?.isInterrupted, "Resuming keeps cut-off detection")
+                        assertEquals(null, engine.request?.startPositionSeconds,
                             "An established transcode lets the server apply the offset")
-                        assertEquals(mp3At320, fixture.streamRequests.single().quality)
-                        assertEquals(null, engine.request?.startPositionSeconds)
                     } else {
                         assertEquals(90.0, engine.request?.startPositionSeconds,
                             "An inconclusive probe must keep the local seek, or an ignored offset restarts at zero")
-                        assertTrue(fixture.streamRequests.none { it.startPositionSeconds != null })
                     }
                 } finally { adapter.stop() }
             }
@@ -576,11 +575,8 @@ class NaviampCorePlaybackEngineAdapterTest {
                     adapter.restoreQueue(PlaybackQueue(listOf(track), 0), start)
                     adapter.startOrRestore()
                     kotlinx.coroutines.withTimeout(5_000) { while (engine.request == null) kotlinx.coroutines.delay(10) }
-                    if (start > 0.0) {
-                        assertEquals(start, fixture.streamRequests.last().startPositionSeconds, "The server applies the offset")
-                    }
-                    assertEquals(track.id, fixture.streamRequests.last().trackId)
-                    assertEquals(null, engine.request?.startPositionSeconds?.takeIf { it > 0.0 })
+                    assertEquals(track.id.value, engine.request?.mediaId)
+                    assertEquals(null, engine.request?.startPositionSeconds?.takeIf { it > 0.0 }, "The server applies the offset")
                 }
                 assertEquals(listOf("first", "resumed", "lower"), probes.map { it.value },
                     "A source at or above a transcoded rate starting at zero is not probed again")
@@ -743,9 +739,10 @@ class NaviampCorePlaybackEngineAdapterTest {
                         while (engine.request == null) kotlinx.coroutines.delay(5)
                         engine.request!!.url
                     }
+                    assertTrue(url.startsWith("http://127.0.0.1:"), "The relay sees how a transcode ends")
+                    assertEquals(false, engine.request!!.interruption?.isInterrupted, "The player can ask whether it was cut off")
+                    assertTrue(fixture.streamRequests.isEmpty())
                     if (caching) {
-                        assertTrue(url.startsWith("http://127.0.0.1:"), "A saved transcode is read through the relay")
-                        assertTrue(fixture.streamRequests.isEmpty())
                         // The copy completes at network speed, without the player having read a byte,
                         // and here before playback even reports Playing: its outcome must outlive that.
                         kotlinx.coroutines.withTimeout(5_000) { while (saved == null) kotlinx.coroutines.delay(5) }
@@ -762,15 +759,122 @@ class NaviampCorePlaybackEngineAdapterTest {
                         assertEquals(null, expectedLength)
                         assertEquals(1, downloads.value)
                     } else {
-                        // Nothing is saved, so the player keeps fetching the transcode itself.
-                        assertTrue(!url.startsWith("http://127.0.0.1:"))
-                        assertEquals(1, fixture.streamRequests.size)
+                        // Nothing is saved, so the download waits for the player to connect.
+                        kotlinx.coroutines.delay(50)
                         assertEquals(0, downloads.value)
                         assertEquals(null, saved)
                     }
                 } finally { adapter.stop() }
             }
         }
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.playbackStreamAdapter(
+        provider: FakeCoreMediaProvider,
+        engine: RecordingPlaybackEngine,
+        settings: () -> PlaybackSettings = { TranscodedGaplessSettings },
+        savedTrackIds: Set<String> = emptySet(),
+    ) = NaviampCorePlaybackEngineAdapter(
+        scope = this,
+        engine = engine,
+        providerSource = NaviampCoreMediaProviderSource { provider },
+        settings = settings,
+        activeSourceId = { "source" },
+        audioAssets = if (savedTrackIds.isEmpty()) {
+            app.naviamp.domain.playback.emptyPlaybackAudioAssetRepository()
+        } else {
+            localAssets(savedTrackIds)
+        },
+    )
+
+    @Test
+    fun aPreparedTranscodeCanReportACutOffAndOutlivesItsPreparation() = runTest {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val fixture = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+            val nextOpened = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val nextClosed = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val provider = object : MediaProvider by fixture {
+                override val supportsPlaybackByteTransport = true
+                override suspend fun streamTrackBytes(request: app.naviamp.domain.StreamRequest, rangeHeader: String?, headOnly: Boolean,
+                    onResponse: suspend (app.naviamp.domain.provider.ProviderMediaByteResponse) -> Unit,
+                    writeChunk: suspend (ByteArray, Int) -> Unit): Boolean {
+                    onResponse(app.naviamp.domain.provider.ProviderMediaByteResponse(200, "audio/mpeg", null, null, "none"))
+                    writeChunk(byteArrayOf(1, 2, 3), 3)
+                    if (request.trackId.value != "next" || !nextOpened.complete(Unit)) return true
+                    try { kotlinx.coroutines.awaitCancellation() } finally { nextClosed.complete(Unit) }
+                }
+            }
+            val engine = RecordingPlaybackEngine()
+            var settings = TranscodedGaplessSettings
+            val adapter = NaviampCorePlaybackEngineAdapter(
+                scope = this,
+                engine = engine,
+                providerSource = NaviampCoreMediaProviderSource { provider },
+                settings = { settings },
+                isMobileData = { false },
+                activeSourceId = { "source" },
+                // Prefetch is on, but the next track could not be saved in time.
+                cacheSettings = { CacheSettings(audioCachingEnabled = true, unmeteredAudioPrefetchDepth = 1, meteredAudioPrefetchDepth = 1) },
+                cacheAudio = { _, _, _, _ -> null },
+                cacheStreamedAudio = { _, _, _, _, feed ->
+                    feed(object : app.naviamp.domain.cache.AudioRangeFile {
+                        override suspend fun write(offset: Long, chunk: ByteArray, count: Int) = Unit
+                        override suspend fun read(offset: Long, count: Int) = ByteArray(0)
+                    })
+                    null
+                },
+            )
+            suspend fun eventually(condition: () -> Boolean) =
+                kotlinx.coroutines.withTimeout(5_000) { while (!condition()) kotlinx.coroutines.delay(5) }
+            val next = fixture.track.copy(id = TrackId("next"))
+            val last = fixture.track.copy(id = TrackId("last"))
+            val queue = PlaybackQueue(listOf(fixture.track, next, last), 0)
+            try {
+                adapter.playQueueSelection(queue, 0)
+                eventually { engine.request != null }
+                engine.emitProgress(PlaybackProgress(175.0, 180.0))
+                eventually { engine.preparedRequest != null }
+                val prepared = engine.preparedRequest!!
+                assertTrue(prepared.url.startsWith("http://127.0.0.1:"), "The relay sees how the prepared stream ends")
+                assertEquals(false, assertNotNull(prepared.interruption).isInterrupted)
+                kotlinx.coroutines.withTimeout(5_000) { nextOpened.await() }
+
+                // The engine keeps the prepared stream although another quality is requested now.
+                settings = settings.copy(wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference())
+                adapter.applyAutomaticNavigation(PlaybackQueueNavigationCommand.Next)
+                eventually { engine.requests.size == 2 }
+                adapter.applyQueue(queue.next(app.naviamp.domain.queue.RepeatMode.Off), clearPreparedNext = true)
+                engine.emitProgress(PlaybackProgress(175.0, 180.0))
+                eventually { engine.preparedRequest?.mediaId == "last" }
+                kotlinx.coroutines.delay(100)
+                assertFalse(nextClosed.isCompleted, "Preparing or editing what follows must not cut off what plays")
+
+                adapter.applyNavigation(PlaybackQueueNavigationCommand.Next)
+                kotlinx.coroutines.withTimeout(5_000) { nextClosed.await() }
+            } finally { adapter.stop() }
+        }
+    }
+
+    @Test
+    fun anErrorDiscardsTheTrackPreparedToFollow() = runTest {
+        val provider = FakeCoreMediaProvider(supportsStreamingTranscode = true)
+        val engine = RecordingPlaybackEngine()
+        val adapter = playbackStreamAdapter(provider, engine)
+        adapter.playQueueSelection(PlaybackQueue(listOf(provider.track, provider.track.copy(id = TrackId("next"))), 0), 0)
+        runCurrent()
+        engine.emitProgress(PlaybackProgress(175.0, 180.0))
+        runCurrent()
+        assertEquals("next", engine.preparedRequest?.mediaId)
+
+        engine.emitState(PlaybackState.Error("BASS playback failed."))
+        runCurrent()
+
+        assertEquals(null, engine.preparedRequest)
+        adapter.startOrRestore()
+        runCurrent()
+        engine.emitProgress(PlaybackProgress(175.0, 180.0))
+        runCurrent()
+        assertEquals("next", engine.preparedRequest?.mediaId, "Resuming prepares it again")
     }
 
     @Test
@@ -2773,6 +2877,12 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(375, sidecars.snapshot().lyrics?.offsetMillis)
     }
 }
+
+private val TranscodedGaplessSettings = PlaybackSettings(
+    gaplessEnabled = true,
+    wifiStreamingQuality = app.naviamp.domain.settings.StreamQualityPreference(
+        app.naviamp.domain.settings.StreamQualityMode.Transcode),
+)
 
 private class RecordingPlaybackEngine(
     override val supportsReplayGain: Boolean = false,
