@@ -99,6 +99,38 @@ class StorageCriticalStoresTest {
     }
 
     @Test
+    fun anAlbumCatalogOfAnySizeIsReadBackUnchanged() = withStorage { fixture ->
+        val scope = app.naviamp.domain.library.AlbumCatalogScope(fixture.sourceId, "large")
+        val albums = (0 until 12_000).map { Album(AlbumId("album-$it"), "Título 🎵 $it", "Artist ${it % 700}", "cover-$it", null) }
+        val snapshot = app.naviamp.domain.library.AlbumCatalogSnapshot(albums, 1000L)
+        fixture.library.albumCatalog.replaceAlbumCatalog(scope, snapshot)
+        assertEquals(snapshot, fixture.library.albumCatalog.readAlbumCatalog(scope))
+    }
+
+    @Test
+    fun storedResponsesAndImagesOfAnySizeAreReadBackUnchanged() = withStorage { fixture ->
+        val responses = StorageProviderResponseStore(fixture.queries)
+        val images = StorageObjectByteStore(fixture.queries, { 1L }, Long.MAX_VALUE)
+        val part = StoredPartLength.toInt()
+        listOf(0, 1, part - 1, part, part + 1, part * 2, part * 9 + 5).forEach { length ->
+            listOf("a", "é", "🎵").forEach { character ->
+                val payload = character.repeat(length)
+                responses.upsertResponse("key", "provider", "tracks", "id", payload, 7L, 8L)
+                val stored = responses.cachedResponse("key")
+                assertTrue(payload == stored?.payload, "$length of $character")
+                assertEquals(7L, stored?.createdAtEpochMillis)
+                assertTrue(mapOf("key" to payload) == responses.responsePayloads("provider", "tracks"))
+            }
+            val bytes = ByteArray(length) { it.toByte() }
+            runBlocking { images.writeObjectBytes("image", bytes) }
+            val stored = runBlocking { images.objectBytes("image") }
+            if (length == 0) assertNull(stored) else assertTrue(bytes.contentEquals(stored), "$length bytes")
+        }
+        assertNull(responses.cachedResponse("missing"))
+        assertNull(runBlocking { images.objectBytes("missing") })
+    }
+
+    @Test
     fun partialFavoriteSnapshotsDoNotDeactivateUnreturnedArtists() = withStorage { fixture ->
         val first = Artist(ArtistId("first"), "First")
         val second = Artist(ArtistId("second"), "Second")
