@@ -45,22 +45,6 @@ class PlaybackQueueMutationManager(
         )
     }
 
-    fun appendQueueTracks(
-        currentQueue: PlaybackQueue,
-        tracksToAdd: List<Track>,
-        maxHistory: Int? = null,
-    ): PlaybackQueueMutationUpdate {
-        val update = appendTracks(
-            currentQueue = currentQueue,
-            tracksToAdd = tracksToAdd,
-            maxHistory = maxHistory,
-        )
-        return PlaybackQueueMutationUpdate(
-            queue = update.queue,
-            changed = update.tracksChanged,
-        )
-    }
-
     fun playNextTracks(
         currentQueue: PlaybackQueue,
         tracksToAdd: List<Track>,

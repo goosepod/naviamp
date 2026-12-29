@@ -31,17 +31,6 @@ internal fun playbackQueueAddOutcome(
     else -> PlaybackQueueAddOutcome.NothingFound
 }
 
-fun applyPlaybackQueueUpdate(
-    update: PlaybackQueueUpdate,
-    setStatus: (String) -> Unit,
-    replaceQueue: (PlaybackQueue) -> Unit,
-): Boolean {
-    setStatus(update.status)
-    if (!update.tracksChanged) return false
-    replaceQueue(update.queue)
-    return true
-}
-
 data class PlaybackShuffleUpdate(
     val queue: PlaybackQueue,
     val shuffledSnapshot: app.naviamp.domain.queue.UpcomingShuffleSnapshot?,
@@ -71,8 +60,6 @@ data class PlaybackQueueFinishedUpdate(
     /** The finished track was the last one a sleep timer allowed; the queue did not advance. */
     val endedBySleepTimer: Boolean = false,
 ) {
-    val shouldPlay: Boolean
-        get() = command != PlaybackQueueFinishedCommand.None
 }
 
 data class PlaybackQueueSelectionUpdate(

@@ -1,5 +1,6 @@
 package app.naviamp.domain.playback
 
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -84,4 +85,7 @@ class StereoDownmixTest {
 
         assertTrue(result.isFailure)
     }
+
+    private fun AudioMixingMatrix.absoluteRowSum(output: Int): Float =
+        (0 until inputChannels).map { abs(this[output, it]) }.sum()
 }

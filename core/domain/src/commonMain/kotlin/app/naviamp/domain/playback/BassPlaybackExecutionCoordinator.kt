@@ -48,10 +48,6 @@ class BassPlaybackExecutionCoordinator {
         nextPlaybackId()
     }
 
-    fun clearRequest() {
-        currentRequest = null
-    }
-
     fun clear() {
         invalidate()
         currentRequest = null
@@ -62,5 +58,4 @@ class BassPlaybackExecutionCoordinator {
 
     fun publishProgress(progress: PlaybackProgress) = callbacks?.onProgressChanged?.invoke(progress)
 
-    fun publishMetadata(metadata: PlaybackStreamMetadata) = callbacks?.onMetadataChanged?.invoke(metadata)
 }

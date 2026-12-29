@@ -9,6 +9,7 @@ import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class SleepTimerTest {
@@ -23,8 +24,8 @@ class SleepTimerTest {
 
         assertEquals(SleepTimerDisplay.Remaining(minutes = 15, seconds = 0), sleepTimerDisplay(timer, 1_000L))
         assertEquals(SleepTimerDisplay.Remaining(minutes = 0, seconds = 1), sleepTimerDisplay(timer, 1_000L + 15 * 60_000L - 1))
-        assertFalse(shouldExpireSleepTimer(timer, 1_000L + 14 * 60_000L, snapshot(trackId = "one")))
-        assertTrue(shouldExpireSleepTimer(timer, 1_000L + 15 * 60_000L, snapshot(trackId = "one")))
+        assertNotEquals(0L, sleepTimerRemainingMillis(timer, 1_000L + 14 * 60_000L))
+        assertEquals(0L, sleepTimerRemainingMillis(timer, 1_000L + 15 * 60_000L))
     }
 
     @Test
@@ -65,11 +66,7 @@ class SleepTimerTest {
         assertFalse(sleepTimerEndsAfterCurrentTrack(null, queue))
         assertFalse(sleepTimerEndsAfterCurrentTrack(
             sleepTimerState(SleepTimerRequest.DurationMinutes(5), 0L, snapshot(trackId = "a1"), "a1"), queue))
-        assertFalse(shouldExpireSleepTimer(
-            sleepTimerState(SleepTimerRequest.TrackEnd, 0L, snapshot(trackId = "a1"), "a1"),
-            0L,
-            snapshot(trackId = "a1", position = 179.9, duration = 180.0).copy(playbackEnded = true),
-        ))
+        assertNotEquals(0L, sleepTimerRemainingMillis(sleepTimerState(SleepTimerRequest.TrackEnd, 0L, snapshot(trackId = "a1"), "a1"), 0L))
     }
 
     @Test
@@ -87,18 +84,18 @@ class SleepTimerTest {
         val quarter = sleepTimerFadeVolumeFactor(timer, 17 * 60_000L + 45_000L)
         val half = sleepTimerFadeVolumeFactor(timer, 18 * 60_000L + 30_000L)
         assertTrue(quarter in half..1f && half > 0f)
-        assertFalse(shouldExpireSleepTimer(timer, 20 * 60_000L - 1L, snapshot(trackId = "one")))
+        assertNotEquals(0L, sleepTimerRemainingMillis(timer, 20 * 60_000L - 1L))
         assertEquals(0f, sleepTimerFadeVolumeFactor(timer, 20 * 60_000L))
-        assertTrue(shouldExpireSleepTimer(timer, 20 * 60_000L, snapshot(trackId = "one")))
+        assertEquals(0L, sleepTimerRemainingMillis(timer, 20 * 60_000L))
 
         val paused = timer.withPlaybackActive(active = false, nowEpochMillis = 18 * 60_000L + 30_000L)
         val frozen = sleepTimerFadeVolumeFactor(paused, 30 * 60_000L)
         assertEquals(half, frozen)
         assertEquals(90_000L, sleepTimerRemainingMillis(paused, 30 * 60_000L))
-        assertFalse(shouldExpireSleepTimer(paused, 30 * 60_000L, snapshot(trackId = "one")))
+        assertNotEquals(0L, sleepTimerRemainingMillis(paused, 30 * 60_000L))
         val resumed = paused.withPlaybackActive(active = true, nowEpochMillis = 30 * 60_000L)
         assertEquals(half, sleepTimerFadeVolumeFactor(resumed, 30 * 60_000L))
-        assertTrue(shouldExpireSleepTimer(resumed, 31 * 60_000L + 30_000L, snapshot(trackId = "one")))
+        assertEquals(0L, sleepTimerRemainingMillis(resumed, 31 * 60_000L + 30_000L))
     }
 
     @Test

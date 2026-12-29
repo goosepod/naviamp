@@ -56,9 +56,6 @@ fun PlaybackQueue.groupForTransition(
     return currentGroup.takeIf { toIndex in it }
 }
 
-fun PlaybackQueue.withSingleGroup(group: PlaybackQueueGroup): PlaybackQueue =
-    copy(groups = listOfNotNull(group.normalized(tracks.size)))
-
 internal fun List<PlaybackQueueGroup>.afterDroppingPrefix(
     droppedTrackCount: Int,
     remainingTrackCount: Int,

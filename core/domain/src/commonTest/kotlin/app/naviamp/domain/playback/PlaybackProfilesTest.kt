@@ -1,5 +1,6 @@
 package app.naviamp.domain.playback
 
+import app.naviamp.domain.queue.PlaybackQueueGroup
 import app.naviamp.domain.settings.PlaybackSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +17,7 @@ class PlaybackProfilesTest {
             replayGainMode = ReplayGainMode.Track,
         )
 
-        assertEquals(global, PlaybackProfile().resolveAgainst(global))
+        assertEquals(global, PlaybackProfile().resolvedWith(global))
         assertTrue(PlaybackProfile().isInherited)
     }
 
@@ -32,7 +33,7 @@ class PlaybackProfilesTest {
         val resolved = PlaybackProfile(
             transitionMode = PlaybackTransitionMode.Gapless,
             replayGainMode = PlaybackReplayGainMode.Album,
-        ).resolveAgainst(global)
+        ).resolvedWith(global)
 
         assertTrue(resolved.gaplessEnabled)
         assertEquals(0, resolved.crossfadeDurationSeconds)
@@ -50,7 +51,7 @@ class PlaybackProfilesTest {
 
         val resolved = PlaybackProfile(
             transitionMode = PlaybackTransitionMode.Crossfade,
-        ).resolveAgainst(PlaybackSettings(crossfadeDurationSeconds = 0))
+        ).resolvedWith(PlaybackSettings(crossfadeDurationSeconds = 0))
         assertFalse(resolved.gaplessEnabled)
         assertEquals(DefaultPlaybackProfileCrossfadeSeconds, resolved.crossfadeDurationSeconds)
     }
@@ -69,4 +70,10 @@ class PlaybackProfilesTest {
             PlaybackProfileTarget(PlaybackProfileTargetType.Album, " album-1 ").normalized()?.id,
         )
     }
+
+    private fun PlaybackProfile.resolvedWith(global: PlaybackSettings) =
+        resolvePlaybackProfile(
+            PlaybackQueueGroup("group", PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, "mix"), "", 0, 1, profile = this),
+            global,
+        ).settings
 }

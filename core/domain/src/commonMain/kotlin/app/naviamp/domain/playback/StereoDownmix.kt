@@ -20,8 +20,6 @@ data class AudioMixingMatrix(
     operator fun get(outputChannel: Int, inputChannel: Int): Float =
         coefficients[outputChannel * inputChannels + inputChannel]
 
-    fun absoluteRowSum(outputChannel: Int): Float =
-        (0 until inputChannels).sumOf { input -> abs(this[outputChannel, input]).toDouble() }.toFloat()
 }
 
 data class StereoDownmixPlan(

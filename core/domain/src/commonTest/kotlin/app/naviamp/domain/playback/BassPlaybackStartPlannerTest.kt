@@ -14,54 +14,21 @@ class BassPlaybackStartPlannerTest {
         )
         val prePlay = planBassPlaybackPrePlay(start, seekedBeforePlay = false)
 
-        assertTrue(start.shouldSeekBeforePlay)
-        assertTrue(prePlay.shouldMuteBeforePlay)
-        assertTrue(prePlay.shouldRetrySeekAfterPlay)
-    }
-
-    @Test
-    fun androidPolicyMutesAndRetriesWhenInitialSeekFails() {
-        val start = planBassPlaybackStart(
-            request = request(startPositionSeconds = 42.0),
-            policy = BassPlaybackStartPolicy.AndroidService,
-        )
-        val prePlay = planBassPlaybackPrePlay(
-            start = start,
-            seekedBeforePlay = false,
-        )
-
         assertEquals(42.0, start.startSeekSeconds)
         assertTrue(start.shouldSeekBeforePlay)
         assertTrue(prePlay.shouldMuteBeforePlay)
         assertTrue(prePlay.shouldRetrySeekAfterPlay)
-    }
-
-    @Test
-    fun desktopPolicySeeksBeforePlayWithoutRetryMute() {
-        val start = planBassPlaybackStart(
-            request = request(startPositionSeconds = 42.0),
-            policy = BassPlaybackStartPolicy.DesktopEngine,
-        )
-        val prePlay = planBassPlaybackPrePlay(
-            start = start,
-            seekedBeforePlay = false,
-        )
-
-        assertEquals(42.0, start.startSeekSeconds)
-        assertTrue(start.shouldSeekBeforePlay)
-        assertFalse(prePlay.shouldMuteBeforePlay)
-        assertFalse(prePlay.shouldRetrySeekAfterPlay)
     }
 
     @Test
     fun skipsStartSeekWhenPositionIsMissingOrZero() {
         val missing = planBassPlaybackStart(
             request = request(startPositionSeconds = null),
-            policy = BassPlaybackStartPolicy.AndroidService,
+            policy = BassPlaybackStartPolicy.CoreEngine,
         )
         val zero = planBassPlaybackStart(
             request = request(startPositionSeconds = 0.0),
-            policy = BassPlaybackStartPolicy.AndroidService,
+            policy = BassPlaybackStartPolicy.CoreEngine,
         )
 
         assertEquals(null, missing.startSeekSeconds)
@@ -73,7 +40,7 @@ class BassPlaybackStartPlannerTest {
         val prePlay = planBassPlaybackPrePlay(
             start = planBassPlaybackStart(
                 request = request(startPositionSeconds = 42.0),
-                policy = BassPlaybackStartPolicy.AndroidService,
+                policy = BassPlaybackStartPolicy.CoreEngine,
             ),
             seekedBeforePlay = true,
         )

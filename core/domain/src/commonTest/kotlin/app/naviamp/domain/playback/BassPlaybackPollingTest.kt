@@ -29,48 +29,6 @@ class BassPlaybackPollingTest {
     }
 
     @Test
-    fun androidServicePolicySkipsDuplicateProgressAndFinishesOnSourceEnd() {
-        val progress = PlaybackProgress(positionSeconds = 9.5, durationSeconds = 10.0)
-        val update = planBassPlaybackPollingUpdate(
-            snapshot = snapshot(
-                activeState = BassActiveState.Playing,
-                sourceActiveState = BassActiveState.Stopped,
-                progress = progress,
-            ),
-            previous = BassPlaybackPollingState(
-                lastProgress = progress,
-                lastActiveState = BassActiveState.Playing,
-            ),
-            policy = BassPlaybackPollingPolicy.AndroidService,
-        )
-
-        assertEquals(1_000L, BassPlaybackPollingPolicy.AndroidService.pollIntervalMillis)
-        assertNull(update.progress)
-        assertTrue(update.finished)
-        assertFalse(update.shouldContinue)
-        assertFalse(BassPlaybackPollingPolicy.AndroidService.finishWhenPollingStops)
-    }
-
-    @Test
-    fun desktopPolicySkipsDuplicateProgressAndFinishesWhenPollingStops() {
-        val progress = PlaybackProgress(positionSeconds = 3.0, durationSeconds = 10.0)
-        val update = planBassPlaybackPollingUpdate(
-            snapshot = snapshot(activeState = BassActiveState.Playing, progress = progress),
-            previous = BassPlaybackPollingState(
-                lastProgress = progress,
-                lastActiveState = BassActiveState.Playing,
-            ),
-            policy = BassPlaybackPollingPolicy.DesktopEngine,
-        )
-
-        assertEquals(250L, BassPlaybackPollingPolicy.DesktopEngine.pollIntervalMillis)
-        assertNull(update.progress)
-        assertFalse(update.finished)
-        assertTrue(update.shouldContinue)
-        assertTrue(BassPlaybackPollingPolicy.DesktopEngine.finishWhenPollingStops)
-    }
-
-    @Test
     fun emitsChangedActiveStateProgressAndMetadata() {
         val metadata = PlaybackStreamMetadata(title = "Live title")
         val update = planBassPlaybackPollingUpdate(
@@ -80,8 +38,7 @@ class BassPlaybackPollingTest {
                 metadata = metadata,
             ),
             previous = BassPlaybackPollingState(),
-            emitDuplicateProgress = false,
-            finishOnSourceEnd = false,
+            policy = BassPlaybackPollingPolicy.CoreEngine.copy(emitDuplicateProgress = false, finishOnSourceEnd = false),
         )
 
         assertTrue(update.activeStateChanged)
@@ -103,14 +60,12 @@ class BassPlaybackPollingTest {
         val skipped = planBassPlaybackPollingUpdate(
             snapshot = snapshot(activeState = BassActiveState.Playing, progress = progress),
             previous = previous,
-            emitDuplicateProgress = false,
-            finishOnSourceEnd = false,
+            policy = BassPlaybackPollingPolicy.CoreEngine.copy(emitDuplicateProgress = false, finishOnSourceEnd = false),
         )
         val emitted = planBassPlaybackPollingUpdate(
             snapshot = snapshot(activeState = BassActiveState.Playing, progress = progress),
             previous = previous,
-            emitDuplicateProgress = true,
-            finishOnSourceEnd = false,
+            policy = BassPlaybackPollingPolicy.CoreEngine.copy(emitDuplicateProgress = true, finishOnSourceEnd = false),
         )
 
         assertNull(skipped.progress)
@@ -128,14 +83,12 @@ class BassPlaybackPollingTest {
         val ignored = planBassPlaybackPollingUpdate(
             snapshot = snapshot,
             previous = BassPlaybackPollingState(lastActiveState = BassActiveState.Playing),
-            emitDuplicateProgress = false,
-            finishOnSourceEnd = false,
+            policy = BassPlaybackPollingPolicy.CoreEngine.copy(emitDuplicateProgress = false, finishOnSourceEnd = false),
         )
         val finished = planBassPlaybackPollingUpdate(
             snapshot = snapshot,
             previous = BassPlaybackPollingState(lastActiveState = BassActiveState.Playing),
-            emitDuplicateProgress = false,
-            finishOnSourceEnd = true,
+            policy = BassPlaybackPollingPolicy.CoreEngine.copy(emitDuplicateProgress = false, finishOnSourceEnd = true),
         )
 
         assertFalse(ignored.finished)
@@ -146,7 +99,7 @@ class BassPlaybackPollingTest {
     }
 
     @Test
-    fun androidServicePolicyFinishesWhenPositionOverrunsDuration() {
+    fun finishesWhenPositionOverrunsDuration() {
         val update = planBassPlaybackPollingUpdate(
             snapshot = snapshot(
                 activeState = BassActiveState.Playing,
@@ -154,7 +107,7 @@ class BassPlaybackPollingTest {
                 progress = PlaybackProgress(positionSeconds = 10.6, durationSeconds = 10.0),
             ),
             previous = BassPlaybackPollingState(lastActiveState = BassActiveState.Playing),
-            policy = BassPlaybackPollingPolicy.AndroidService,
+            policy = BassPlaybackPollingPolicy.CoreEngine,
         )
 
         assertTrue(update.finished)
@@ -167,8 +120,7 @@ class BassPlaybackPollingTest {
         val update = planBassPlaybackPollingUpdate(
             snapshot = snapshot(activeState = BassActiveState.Stopped),
             previous = BassPlaybackPollingState(lastActiveState = BassActiveState.Playing),
-            emitDuplicateProgress = false,
-            finishOnSourceEnd = false,
+            policy = BassPlaybackPollingPolicy.CoreEngine.copy(emitDuplicateProgress = false, finishOnSourceEnd = false),
         )
 
         assertFalse(update.shouldContinue)

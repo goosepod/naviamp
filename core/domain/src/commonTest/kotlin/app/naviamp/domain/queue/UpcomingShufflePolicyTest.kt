@@ -21,7 +21,7 @@ class UpcomingShufflePolicyTest {
         val policy = UpcomingShufflePolicy(unchangedRandom())
         var previous = tracks
         repeat(12) {
-            val shuffled = policy.selectOrder(tracks)
+            val shuffled = policy.shuffled(tracks)
             assertNotEquals(tracks, shuffled)
             assertNotEquals(previous, shuffled)
             assertEquals(tracks.toSet(), shuffled.toSet())
@@ -47,8 +47,8 @@ class UpcomingShufflePolicyTest {
             override fun nextBits(bitCount: Int): Int = 0
         })
         val tracks = (1..5).map { track(it.toString()) }
-        val first = policy.selectOrder(tracks)
-        val second = policy.selectOrder(tracks)
+        val first = policy.shuffled(tracks)
+        val second = policy.shuffled(tracks)
         assertNotEquals(tracks, first)
         assertNotEquals(tracks, second)
         assertNotEquals(first, second)
@@ -62,7 +62,7 @@ class UpcomingShufflePolicyTest {
             val policy = UpcomingShufflePolicy(unchangedRandom())
             var previous = tracks
             repeat(6) {
-                val shuffled = policy.selectOrder(tracks)
+                val shuffled = policy.shuffled(tracks)
                 assertNotEquals(tracks, shuffled)
                 assertNotEquals(previous, shuffled)
                 assertEquals(tracks.groupingBy { it }.eachCount(), shuffled.groupingBy { it }.eachCount())
@@ -77,16 +77,16 @@ class UpcomingShufflePolicyTest {
         val b = track("b")
         val policy = UpcomingShufflePolicy(unchangedRandom())
         for (tracks in listOf(emptyList(), listOf(a), listOf(a, a, a))) {
-            assertEquals(tracks, policy.selectOrder(tracks))
+            assertEquals(tracks, policy.shuffled(tracks))
         }
-        repeat(3) { assertEquals(listOf(b, a), policy.selectOrder(listOf(a, b))) }
+        repeat(3) { assertEquals(listOf(b, a), policy.shuffled(listOf(a, b))) }
     }
 
     @Test
     fun largeQueuesUseFullRandomPermutationsWithBroadVariation() {
         val tracks = (1..100).map { track(it.toString()) }
         val policy = UpcomingShufflePolicy(Random(580))
-        val orders = List(30) { policy.selectOrder(tracks) }
+        val orders = List(30) { policy.shuffled(tracks) }
         assertEquals(30, orders.toSet().size)
         for (order in orders) {
             assertEquals(tracks.toSet(), order.toSet())
@@ -94,6 +94,8 @@ class UpcomingShufflePolicyTest {
         }
         assertTrue(orders.map { it.first() }.toSet().size > 15)
     }
+
+    private fun UpcomingShufflePolicy.shuffled(tracks: List<Track>) = selectIndexOrder(tracks).map(tracks::get)
 
     private fun track(id: String) = Track(
         id = TrackId(id), title = id, artistName = "Artist", albumTitle = "Album",

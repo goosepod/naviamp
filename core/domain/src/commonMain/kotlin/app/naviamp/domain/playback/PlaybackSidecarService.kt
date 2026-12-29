@@ -150,61 +150,6 @@ class PlaybackSidecarService(
         )
     }
 
-    suspend fun prepareDetailedLyrics(
-        sourceId: String,
-        provider: MediaProvider,
-        track: Track,
-        quality: StreamQuality,
-        audioCachingEnabled: Boolean,
-    ): PlaybackSidecarPrepResult {
-        var failed = 0
-        var lastError: String? = null
-
-        suspend fun runSidecar(sidecarType: String, block: suspend () -> Unit) {
-            runCatching { block() }
-                .onSuccess {
-                    sidecarStatusRepository.recordSidecarSuccess(
-                        sourceId = sourceId,
-                        trackId = track.id,
-                        quality = quality,
-                        sidecarType = sidecarType,
-                    )
-                }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
-                    val message = sidecarFailureStatus(error)
-                    sidecarStatusRepository.recordSidecarFailure(
-                        sourceId = sourceId,
-                        trackId = track.id,
-                        quality = quality,
-                        sidecarType = sidecarType,
-                        errorMessage = message,
-                    )
-                    failed += 1
-                    lastError = message
-                }
-        }
-
-        runSidecar(SidecarTypeProviderLyrics) {
-            lyricsSidecarService.providerLyrics(sourceId, provider, track)
-        }
-        runSidecar(SidecarTypeEmbeddedLyrics) {
-            lyricsSidecarService.embeddedLyrics(
-                sourceId = sourceId,
-                track = track,
-                quality = quality,
-                audioCachingEnabled = audioCachingEnabled,
-            )
-        }
-        lyricsSidecarService.onlineProviders.forEach { lyricsProvider ->
-            runSidecar("${SidecarTypeOnlineLyrics}_${lyricsProvider.id}") {
-                lyricsSidecarService.onlineLyrics(sourceId, track, lyricsProvider)
-            }
-        }
-
-        return PlaybackSidecarPrepResult(failed = failed, lastError = lastError)
-    }
-
     private fun recordFailure(
         sourceId: String?,
         track: Track,

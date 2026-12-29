@@ -2,7 +2,8 @@ package app.naviamp.storage
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.domain.playback.PlaybackProfile
-import app.naviamp.domain.playback.resolveAgainst
+import app.naviamp.domain.playback.resolvePlaybackProfile
+import app.naviamp.domain.queue.PlaybackQueueGroup
 import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackReplayGainMode
@@ -38,7 +39,7 @@ class StoragePlaybackProfileStoreTest {
                 profiles.forEach { (target, expected) ->
                     val restored = kotlin.test.assertNotNull(store.playbackProfile("source", target))
                     assertEquals(expected, restored)
-                    val effective = restored.resolveAgainst(global)
+                    val effective = resolvePlaybackProfile(PlaybackQueueGroup("group", target, "", 0, 1, restored), global).settings
                     assertEquals(if (expected.transitionMode == PlaybackTransitionMode.Crossfade) 3 else 0,
                         effective.crossfadeDurationSeconds)
                     assertEquals(expected.transitionMode == PlaybackTransitionMode.Gapless, effective.gaplessEnabled)

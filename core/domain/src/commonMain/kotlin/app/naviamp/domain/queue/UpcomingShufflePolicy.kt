@@ -7,8 +7,6 @@ import kotlin.random.Random
 class UpcomingShufflePolicy(private val random: Random = Random.Default) {
     private var previousOrder: List<Track>? = null
 
-    fun selectOrder(tracks: List<Track>): List<Track> = selectIndexOrder(tracks).map(tracks::get)
-
     /** A new order as original positions, so queue groups can follow their tracks. */
     fun selectIndexOrder(tracks: List<Track>): List<Int> {
         fun order(indexes: List<Int>) = indexes.map(tracks::get)

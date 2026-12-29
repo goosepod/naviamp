@@ -8,11 +8,6 @@ import app.naviamp.domain.TrackId
 import app.naviamp.domain.queue.PlaybackQueue
 import kotlinx.coroutines.CancellationException
 
-data class CacheRuntimeStats(
-    val playbackSource: PlaybackSource = PlaybackSource.Unknown,
-    val prefetch: AudioPrefetchStats = AudioPrefetchStats(),
-)
-
 data class AudioPrefetchStats(
     val enabled: Boolean = false,
     val configuredDepth: Int = 0,

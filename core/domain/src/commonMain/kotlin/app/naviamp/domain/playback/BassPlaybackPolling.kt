@@ -23,21 +23,6 @@ data class BassPlaybackPollingPolicy(
                 finishWhenPollingStops = true,
             )
 
-        val AndroidService: BassPlaybackPollingPolicy =
-            BassPlaybackPollingPolicy(
-                pollIntervalMillis = DefaultAndroidBassPollingIntervalMillis,
-                emitDuplicateProgress = false,
-                finishOnSourceEnd = true,
-                finishWhenPollingStops = false,
-            )
-
-        val DesktopEngine: BassPlaybackPollingPolicy =
-            BassPlaybackPollingPolicy(
-                pollIntervalMillis = DefaultDesktopBassPollingIntervalMillis,
-                emitDuplicateProgress = false,
-                finishOnSourceEnd = false,
-                finishWhenPollingStops = true,
-            )
     }
 }
 
@@ -87,23 +72,4 @@ fun planBassPlaybackPollingUpdate(
     )
 }
 
-fun planBassPlaybackPollingUpdate(
-    snapshot: BassPlaybackSnapshot,
-    previous: BassPlaybackPollingState,
-    emitDuplicateProgress: Boolean,
-    finishOnSourceEnd: Boolean,
-): BassPlaybackPollingUpdate =
-    planBassPlaybackPollingUpdate(
-        snapshot = snapshot,
-        previous = previous,
-        policy = BassPlaybackPollingPolicy(
-            pollIntervalMillis = DefaultBassPollingIntervalMillis,
-            emitDuplicateProgress = emitDuplicateProgress,
-            finishOnSourceEnd = finishOnSourceEnd,
-            finishWhenPollingStops = false,
-        ),
-    )
-
 const val DefaultBassPollingIntervalMillis = 1_000L
-const val DefaultAndroidBassPollingIntervalMillis = 1_000L
-const val DefaultDesktopBassPollingIntervalMillis = 250L

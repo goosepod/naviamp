@@ -68,17 +68,4 @@ class PlaybackQueueControlManager {
             PlaybackQueueNavigationCommand.None
         }
 
-    fun jumpCommand(
-        queue: PlaybackQueue,
-        index: Int,
-        moveSelectedToCurrent: Boolean = true,
-    ): PlaybackQueueNavigationCommand =
-        if (index in queue.tracks.indices && index != queue.currentIndex) {
-            PlaybackQueueNavigationCommand.JumpTo(
-                index = index,
-                moveSelectedToCurrent = moveSelectedToCurrent,
-            )
-        } else {
-            PlaybackQueueNavigationCommand.None
-        }
 }
