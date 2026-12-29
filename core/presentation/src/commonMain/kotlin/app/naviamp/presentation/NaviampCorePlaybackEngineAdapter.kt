@@ -505,6 +505,10 @@ class NaviampCorePlaybackEngineAdapter(
         val requestGeneration = ++generation
         replaceStreamCaptureOutcomes(keep = track.id)
         startingTrackId.value = track.id
+        // The engine continues with a stream it prepared for this track, whatever is requested now.
+        val continuesAdopted = (startPositionSeconds ?: 0.0) <= 0.0 &&
+            recoveryLocalAudio == null && recoveryQuality == null &&
+            authenticatedStreams?.adoptPrepared(track.id) == true
         val preparedNextInvalidation = preparedNextBarrier.currentInvalidation()
         resolutionJob?.cancel()
         // Invalidate callbacks first, then stop before a dispatcher can start the next stream inline.
@@ -590,7 +594,7 @@ class NaviampCorePlaybackEngineAdapter(
                 (originalFileLength != null && (track.audioInfo?.sizeBytes ?: 0L) > 0L && !originalFileConfirmed)
             val meterApplies = AtomicBoolean(false)
             if (requestGeneration != generation) return@launch
-            if (!usesProviderTransport) authenticatedStreams?.clearCurrent()
+            if (!usesProviderTransport) authenticatedStreams?.clearCurrent(keepAdopted = true)
             if (audioSource == null) {
                 publishPlaybackSource(PlaybackSource.ProviderStream, null)
             } else {
@@ -660,6 +664,8 @@ class NaviampCorePlaybackEngineAdapter(
                 },
             )
             val executionFinished = AtomicBoolean(false)
+            // A stream adopted for the previous track plays until this one replaces it.
+            if (!continuesAdopted) authenticatedStreams?.releaseAdopted()
             engine.play(
                 scope = scope,
                 request = request,
@@ -671,6 +677,8 @@ class NaviampCorePlaybackEngineAdapter(
                         if (state == PlaybackState.Finished && !executionFinished.compareAndSet(false, true)) return@play
                         if (state is PlaybackState.Error) {
                             authenticatedStreams?.clearCurrent()
+                            // Nothing follows a track that failed, so what was prepared must not play on.
+                            clearPreparedTransition()
                             app.naviamp.domain.diagnostics.NaviampLog.error(
                                 "playback.error",
                                 "reason" to app.naviamp.domain.diagnostics.NaviampLogField.TypeName(state.reason?.name ?: "Unknown"),
@@ -1136,12 +1144,14 @@ class NaviampCorePlaybackEngineAdapter(
         slot: NaviampPlaybackStreamRelay.Slot,
         track: app.naviamp.domain.Track,
     ): Pair<String, Boolean> {
-        // The next track is normally saved by audio prefetch; saving its prepared stream as well
-        // would download it twice, so that stream is saved only when prefetch is off.
+        // The next track is normally saved by audio prefetch; saving its prepared original file as
+        // well would download it twice, so that is saved only when prefetch is off.
         val saveStream = slot == NaviampPlaybackStreamRelay.Slot.Current ||
             cacheSettings().audioPrefetchDepthFor(networkMetering) == 0
-        // A live transcode can be saved only when its bytes pass through the relay.
-        val spools = saveStream && provider.supportsPlaybackByteTransport && !request.requestsOriginalFile &&
+        // A live transcode can be saved only when its bytes pass through the relay, which also sees
+        // whether it was cut off. Prefetch has stopped by the time the next track is prepared, so a
+        // transcode that is not saved by then is saved from its prepared stream.
+        val spools = provider.supportsPlaybackByteTransport && !request.requestsOriginalFile &&
             savesStream(track, request)
         if (!spools && !provider.usesProviderPlaybackTransport(request)) return provider.streamUrl(request) to false
         val relay = authenticatedStreams ?: NaviampPlaybackStreamRelay(scope) { candidate ->

@@ -2,6 +2,7 @@ package app.naviamp.app
 
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.PlaybackRandomAccessSource
 import app.naviamp.domain.playback.PlaybackStreamInterruption
 import app.naviamp.domain.provider.MediaProvider
@@ -48,7 +49,8 @@ class NaviampPlaybackStreamRelay(
     scope: CoroutineScope,
     private val isCurrentProvider: (MediaProvider) -> Boolean,
 ) {
-    enum class Slot { Current, PreparedNext }
+    /** [Adopted] is a prepared stream that the engine plays on as the current one: see [adoptPrepared]. */
+    enum class Slot { Current, PreparedNext, Adopted }
 
     private data class Delivery(val request: Job, val cutOff: Boolean = false)
 
@@ -179,8 +181,34 @@ class NaviampPlaybackStreamRelay(
     fun interruption(url: String): PlaybackStreamInterruption? =
         state.value.slots.values.firstOrNull { url.endsWith("/playback/${it.token}") }
 
-    fun clearCurrent() {
-        val previous = state.getAndUpdate { it.copy(slots = it.slots - Slot.Current) }
+    /**
+     * The engine continues with the stream prepared for [trackId], whatever is requested for that
+     * track now, so its lease stays until [releaseAdopted] or [clearCurrent]. False when the relay
+     * holds no stream prepared for that track.
+     */
+    fun adoptPrepared(trackId: TrackId): Boolean {
+        while (true) {
+            val before = state.value
+            val lease = before.slots[Slot.PreparedNext]?.takeIf { it.request.trackId == trackId } ?: return false
+            val next = before.copy(preparedEpoch = before.preparedEpoch + 1,
+                slots = before.slots - Slot.PreparedNext + (Slot.Adopted to lease))
+            if (!state.compareAndSet(before, next)) continue
+            releaseUnused(before, next)
+            return true
+        }
+    }
+
+    /** The engine is about to start a stream of its own in place of the adopted one. */
+    fun releaseAdopted() {
+        val previous = state.getAndUpdate { it.copy(slots = it.slots - Slot.Adopted) }
+        releaseUnused(previous, state.value)
+    }
+
+    /** Releases the current stream; [keepAdopted] when only the one requested for it is unused. */
+    fun clearCurrent(keepAdopted: Boolean = false) {
+        val previous = state.getAndUpdate {
+            it.copy(slots = if (keepAdopted) it.slots - Slot.Current else it.slots - Slot.Current - Slot.Adopted)
+        }
         releaseUnused(previous, state.value)
     }
 

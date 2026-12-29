@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -259,6 +260,8 @@ class NaviampPlaybackStreamRelayTest {
                     val interruption = relay.interruption(url)!!
                     wire(url) { code, _, body -> assertEquals(200, code); body.readFully(ByteArray(1_000)) }
                     withTimeout(5_000) { left.await() }
+                    // The relay sees the failed write only after the provider has let go of it.
+                    delay(200)
                     assertFalse(interruption.isInterrupted)
                 } finally { relay.close() }
             }

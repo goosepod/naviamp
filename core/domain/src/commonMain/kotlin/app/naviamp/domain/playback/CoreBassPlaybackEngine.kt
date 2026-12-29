@@ -370,7 +370,8 @@ open class CoreBassPlaybackEngine(
                 }
             } finally {
                 if (execution.isCurrent(currentPlaybackId)) {
-                    if (!shouldRetainPreparedPlaybackAfterCurrentFinishes(preparedStream)) {
+                    if (interruptedPlaybackId == currentPlaybackId ||
+                        !shouldRetainPreparedPlaybackAfterCurrentFinishes(preparedStream)) {
                         val reset = freeAllStreams(bass)
                         applyStreamReset(reset.stream)
                         onProgressChanged(PlaybackProgress.Unknown)
@@ -753,7 +754,11 @@ open class CoreBassPlaybackEngine(
         currentReplayGainAdjustment = update.replayGainAdjustment
         applyEqualizer(bass)
         crossfadeActive = false
-        val endState = attachEndSync(bass, queuedSource, currentPlaybackId, onStateChanged, request)
+        // The prepared stream plays on, so its own source and not the one requested now tells how it ends.
+        val playing = preparedRequest?.let {
+            request.copy(randomAccess = it.randomAccess, interruption = it.interruption)
+        } ?: request
+        val endState = attachEndSync(bass, queuedSource, currentPlaybackId, onStateChanged, playing)
         applyPreparedReset(update.preparedReset)
         onProgressChanged(PlaybackProgress.Unknown)
         onStateChanged(PlaybackState.Playing)
@@ -797,7 +802,8 @@ open class CoreBassPlaybackEngine(
                 }
             } finally {
                 if (execution.isCurrent(currentPlaybackId)) {
-                    if (!shouldRetainPreparedPlaybackAfterCurrentFinishes(preparedStream)) {
+                    if (interruptedPlaybackId == currentPlaybackId ||
+                        !shouldRetainPreparedPlaybackAfterCurrentFinishes(preparedStream)) {
                         val reset = freeAllStreams(bass)
                         applyStreamReset(reset.stream)
                         onProgressChanged(PlaybackProgress.Unknown)
@@ -849,7 +855,7 @@ open class CoreBassPlaybackEngine(
         val fileSize = bass.filePosition(handle, BassFilePosition.Size)
         val audioEnd = bass.filePosition(handle, BassFilePosition.End)
         var failure: PlaybackState.Error? = null
-        val endState = {
+        val currentEndState = {
             failure ?: request.randomAccess?.failure?.let { PlaybackState.Error(it.message ?: "BASS playback failed.") } ?: bassStreamEndState(
                 isLive = request.isLive,
                 interrupted = request.interruption?.isInterrupted == true,
@@ -859,13 +865,13 @@ open class CoreBassPlaybackEngine(
                 connected = bass.filePosition(handle, BassFilePosition.Connected),
             )
         }
+        val endState = {
+            currentEndState().also { if (it is PlaybackState.Error) interruptedPlaybackId = currentPlaybackId }
+        }
         bass.setEndSync(source) { channel ->
             if (channel.value == source && source == currentSourceStream && execution.isCurrent(currentPlaybackId)) {
                 val state = endState()
-                if (state is PlaybackState.Error) {
-                    failure = state
-                    interruptedPlaybackId = currentPlaybackId
-                }
+                if (state is PlaybackState.Error) failure = state
                 (stateCallback ?: execution.callbacks?.onStateChanged)?.invoke(state)
             }
         }
