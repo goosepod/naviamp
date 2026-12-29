@@ -20,7 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -275,8 +277,12 @@ class NaviampPlaybackStreamRelayTest {
                 val provider = provider { _, _, respond, write ->
                     respond(ProviderMediaByteResponse(200, "audio/ogg", null, null, "none"))
                     val chunk = ByteArray(65_536)
-                    try { while (true) write(chunk, chunk.size) } finally { left.complete(Unit) }
-                    @Suppress("UNREACHABLE_CODE") true
+                    // Far more than the sockets buffer, but bounded: a platform that reports the
+                    // closed connection late must not keep this test writing forever.
+                    try {
+                        repeat(512) { currentCoroutineContext().ensureActive(); write(chunk, chunk.size) }
+                    } finally { left.complete(Unit) }
+                    true
                 }
                 val relay = NaviampPlaybackStreamRelay(this) { it === provider }
                 try {
