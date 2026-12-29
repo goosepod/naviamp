@@ -211,6 +211,37 @@ Do not touch platform product files merely to keep a legacy graph compiling when
 scheduled for deletion. Prefer deleting or isolating the obsolete graph, or document the compile
 exception in the active migration plan.
 
+## Leave No Dead or Duplicate Code
+
+Every change must leave the code it touches without leftovers. This applies to features, fixes,
+refactors, migrations, and tests. The change that makes code obsolete also removes it; do not leave
+the removal for a later cleanup.
+
+Before adding code or tests, search for an existing implementation, helper, or test and extend it.
+When replacing behavior, move every caller and delete the old path in the same pull request.
+
+Before committing, check the complete diff:
+
+- Search for remaining callers of everything the change replaced, stopped calling, or added. Include
+  Kotlin, Swift, native code, manifests, and build files. A caller in a test does not make production
+  code used. Removing code can leave its helpers, types, constants, strings, resources, and
+  dependencies unused too, so repeat the search until nothing is left.
+- Do not keep code for a possible future use or add production code that only tests call. Put test
+  helpers in test sources.
+- Delete tests that only exercise removed code. First move any check of behavior the app still has to
+  a test of the code that now provides it.
+- Do not add a test that repeats another test's behavior, inputs, and assertions. Keep tests for
+  different branches, failure cases, past bugs, and separate layers.
+- Remove a test as a duplicate only after naming the test that still covers each of its assertions.
+  Never delete or weaken a test to make a change pass.
+
+Unused code can also be a feature that was disconnected by mistake. Check its history and whether
+anything live does the same job before deleting it. If users lost something, open an issue instead.
+
+Keep the pull request focused: record leftovers unrelated to the change in an issue instead of
+removing them there. If something unused must stay, state why in the pull request. List removed tests
+and what still covers their behavior there as well.
+
 ## Platform-Diff Accountability
 
 Before every commit that changes platform production code, inspect the platform diff separately.
