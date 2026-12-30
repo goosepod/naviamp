@@ -256,6 +256,41 @@ class StorageAudioDownloadSafetyTest {
         }
     }
 
+    /** Until the drive is back, a file on it is only out of reach. */
+    @Test
+    fun aRowIsKeptWhileTheDriveOfItsFileIsAway() = runBlocking {
+        val downloaded = store().downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE)
+        val cached = store().cacheAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original)
+        val away = store(fileExists = { false }, folderAvailable = { false })
+
+        assertNull(away.downloadedAudioFile("source", TrackId("track")))
+        assertNull(away.cachedAudioFile("source", TrackId("track")))
+
+        assertEquals(downloaded.filePath, store().downloadedAudioFile("source", TrackId("track"))?.filePath)
+        assertEquals(cached.filePath, store().cachedAudioFile("source", TrackId("track"))?.filePath)
+
+        val gone = store(fileExists = { false })
+        assertNull(gone.downloadedAudioFile("source", TrackId("track")))
+        assertNull(gone.cachedAudioFile("source", TrackId("track")))
+        assertEquals(0, queries.selectAllDownloadedAudio().executeAsList().size)
+        assertEquals(0, queries.selectAllCachedAudio().executeAsList().size)
+    }
+
+    /** A long list from an earlier start must not hold up the first song; the clean-up after the start has it. */
+    @Test
+    fun aWriteLeavesTheFilesOfEarlierStartsToTheCleanUp() = runBlocking {
+        files.files["/downloads/earlier.flac"] = flac()
+        queries.insertPendingFile("/downloads/earlier.flac", DownloadStoreKind, 1L)
+        val store = store()
+
+        val saved = store.downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE)
+        assertEquals(setOf("/downloads/earlier.flac", saved.filePath), files.files.keys)
+
+        store.reconcileInterruptedAudioWrites()
+        assertEquals(setOf(saved.filePath), files.files.keys)
+        assertEquals(0, queries.selectPendingFiles().executeAsList().size)
+    }
+
     @Test
     fun cachedAudioUsesTheSameValidatedCommit() = runBlocking {
         assertFails { store().cacheAudioTrack("source", FakeTransport("<html>".encodeToByteArray()), track(), StreamQuality.Original) }

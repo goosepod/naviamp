@@ -137,14 +137,14 @@ class StorageAudioStore(
         ).executeAsOneOrNull()
     }
 
-    /** Records the use of the row [select] finds, or removes the row when its file is gone. */
+    /** Records the use of the row [select] finds, or removes the row when its file is gone, not only out of reach. */
     private suspend fun usableCachedAudio(select: () -> Cached_audio?): StorageCachedAudioFile? {
         if (executor.read(select) == null) return null
         return executor.write {
             // Another write may have replaced or evicted the row since it was read.
             val row = select() ?: return@write null
             if (!journal.fileExists(row.file_path, CacheStoreKind)) {
-                queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
+                if (journal.folderAvailable(row.file_path)) queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
                 return@write null
             }
             queries.touchCachedAudio(nowEpochMillis(), row.source_id, row.remote_track_id, row.quality_key)
@@ -294,7 +294,7 @@ class StorageAudioStore(
         ).executeAsOneOrNull()
     }
 
-    /** The row [select] finds, or null after removing it when its file is gone. */
+    /** The row [select] finds, or null. The row is removed when its file is gone, not only out of reach. */
     private suspend fun usableDownloadedAudio(select: () -> Downloaded_audio?): StorageDownloadedAudioFile? {
         val (row, exists) = executor.read {
             select()?.let { it to journal.fileExists(it.file_path, DownloadStoreKind) }
@@ -304,7 +304,9 @@ class StorageAudioStore(
             // Another write may have replaced the row since it was read.
             val current = select() ?: return@write null
             if (journal.fileExists(current.file_path, DownloadStoreKind)) return@write current.toDownloadedAudioFile()
-            queries.deleteDownloadedAudio(current.source_id, current.remote_track_id, current.quality_key)
+            if (journal.folderAvailable(current.file_path)) {
+                queries.deleteDownloadedAudio(current.source_id, current.remote_track_id, current.quality_key)
+            }
             null
         }
     }
@@ -398,7 +400,6 @@ class StorageAudioStore(
         write: suspend (recordPendingFile: suspend (String) -> Unit) -> StoredAudioBytes,
         recordRows: TransactionCallbacks.(StoredAudioBytes) -> Unit,
     ): StoredAudioBytes {
-        reconcileInterruptedAudioWrites()
         val pendingPaths = mutableListOf<String>()
         var folderWasMissing = false
         try {

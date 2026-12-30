@@ -25,7 +25,8 @@ class StorageLeftoverCleanup(
         if (executor.read { queries.selectStorageConversion(LeftoversName, NoSource).executeAsOneOrNull()?.state == DoneState }) return
         var previous = emptyMap<Reference, List<Long>>()
         while (true) {
-            // Reads every table, so it stays off the writer.
+            // Reads every table, so it takes no turn from other writes. Android runs a PRAGMA on its writing connection
+            // all the same, so there a write waits until it ends.
             val found = executor.read(::rowsWithoutParent)
             if (found.isEmpty()) break
             // A row that was removed or changed is not found again.
