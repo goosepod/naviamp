@@ -1100,6 +1100,11 @@ class NaviampCoreConnectionController(
         }
     }
 
+    private fun endDeletion(sourceIds: Set<String>) {
+        sourcesBeingDeleted -= sourceIds
+        publishDeletingSources()
+    }
+
     /** Deletes the server, not only the shown folder selection. */
     private suspend fun delete(saved: NaviampSavedConnectionUi) {
         cancelDelete()
@@ -1116,7 +1121,7 @@ class NaviampCoreConnectionController(
             deleteSources(saved, sourceIds)
         } finally {
             // Only now, so that a deleted server never looks usable again before it leaves the list.
-            publishDeletingSources()
+            endDeletion(sourceIds)
         }
     }
 
@@ -1141,7 +1146,7 @@ class NaviampCoreConnectionController(
         } catch (cause: Exception) {
             deleteFailed(saved, cause)
         } finally {
-            sourcesBeingDeleted -= sourceIds
+            if (!deleted) endDeletion(sourceIds)
             onServerDeletionFinished(sourceIds, deleted)
             if (!deleted) resumeRecoveryIfOffline()
         }

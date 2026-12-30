@@ -419,8 +419,10 @@ class NaviampCore private constructor(
                 onLeaveDiscovery = samplePlayback::stop,
                 onRouteSelected = { route -> routeSelected(route.toSharedRoute()) },
                 persistNowPlayingOpen = { open ->
-                    val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
-                    services.playback.sessions.updateNowPlayingOpen(open, sourceId)
+                    val source = stateStore.state.value.shell.connectionSettings
+                    if (!source.deletingCurrentSource) {
+                        services.playback.sessions.updateNowPlayingOpen(open, source.currentSourceId)
+                    }
                 },
             )
             val mediaDetails = NaviampCoreMediaDetailController(

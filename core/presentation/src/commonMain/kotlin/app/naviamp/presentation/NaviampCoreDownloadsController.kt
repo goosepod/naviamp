@@ -90,8 +90,6 @@ class NaviampCoreDownloadsController(
     private val jobSources = mutableMapOf<String, String>()
     private val persistedJobs = mutableMapOf<String, PersistedDownloadJob>()
     private val runningJobs = mutableMapOf<String, RunningJob>()
-    /** Nothing new starts for these servers, and what fails because their data goes is not reported. */
-    private val serversBeingDeleted = mutableSetOf<String>()
     private val jobController = NaviampDownloadJobController(
         jobs = { jobs },
         setJobs = { updated ->
@@ -130,7 +128,6 @@ class NaviampCoreDownloadsController(
 
     /** Stops the downloads of a server that is about to be deleted, and returns once none is running. */
     suspend fun stopForServerDeletion(sourceIds: Set<String>) {
-        serversBeingDeleted += sourceIds
         jobs.filter { it.canCancel && jobSources[it.id] in sourceIds }.forEach { jobController.cancel(it.id) }
         // A finished job may still be saving artwork; it is no longer listed.
         runningJobs.values.filter { it.sourceId in sourceIds }.forEach { it.job.cancelAndJoin() }
@@ -144,7 +141,6 @@ class NaviampCoreDownloadsController(
             persistedJobs -= gone
             gone.forEach(jobController::dismiss)
         }
-        serversBeingDeleted -= sourceIds
         publishJobs()
         val sourceId = currentSourceId()?.takeIf { !deleted && it in sourceIds } ?: return
         // The stopped downloads may have saved some tracks.
@@ -949,14 +945,13 @@ class NaviampCoreDownloadsController(
     }
 
     private fun publishStatus(message: NaviampDownloadsStatus) {
-        if (shownSourceId() in serversBeingDeleted) return
+        // What fails because its server's data goes is not reported.
+        if (stateStore.state.value.shell.connectionSettings.deletingCurrentSource) return
         stateStore.updateShell { shell -> shell.copy(downloads = shell.downloads.copy(status = message)) }
     }
 
-    private fun shownSourceId(): String? = stateStore.state.value.shell.connectionSettings.currentSourceId
-
     /** The server to work for: none while the shown one is being deleted. */
-    private fun currentSourceId(): String? = shownSourceId()?.takeUnless { it in serversBeingDeleted }
+    private fun currentSourceId(): String? = stateStore.state.value.shell.connectionSettings.writableSourceId
 
     private fun sourceIdOrPublish(): String? = currentSourceId().also {
         if (it == null) publishStatus(NaviampDownloadsStatus.ConnectionRequired)

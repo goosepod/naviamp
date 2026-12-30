@@ -2038,6 +2038,25 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun aDeletedServerStaysMarkedWhileItIsShownAlsoWhenAnotherDeletionEnds() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+        fixture.controller.restoreInitialConnection()
+        val sessionCleared = CompletableDeferred<Unit>()
+        fixture.port.onClearActiveSession = { sessionCleared.await() }
+        fun settings() = fixture.store.state.value.shell.connectionSettings
+        val first = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi())) }
+        runCurrent()
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")))
+        if (settings().currentSourceId == "source-1") assertEquals(setOf("source-1"), settings().deletingSourceIds)
+        sessionCleared.complete(Unit)
+        first.join()
+
+        assertEquals(null, settings().currentSourceId)
+        assertEquals(emptySet(), settings().deletingSourceIds)
+    }
+
+    @Test
     fun aTemporaryServerOutageKeepsRecoveringEvenWhenTheProviderCallsItAnAuthenticationFailure() =
         kotlinx.coroutines.test.runTest {
             val fixture = fixture(
@@ -2957,7 +2976,9 @@ private class FakeProviderSessionPort(
     }
     override suspend fun smartPlaylistProvider(password: String?) = null
     override suspend fun persistActiveSession() = Unit
+    var onClearActiveSession: suspend () -> Unit = {}
     override suspend fun clearActiveSession() {
         activeSessionCleared = true
+        onClearActiveSession()
     }
 }

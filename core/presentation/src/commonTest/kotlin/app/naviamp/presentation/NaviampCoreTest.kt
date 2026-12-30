@@ -160,7 +160,13 @@ class NaviampCoreTest {
             }
         }
         var certificatesInUse: () -> Set<String> = { error("Not connected to storage") }
-        val core = createTrackedCore(scope, defaults.copy(connection = port, keepCertificatesOfOpenForm = { certificatesInUse = it }),
+        val savedSessions = mutableListOf<String?>()
+        private val sessions = NaviampPlaybackSessionController(object : PlaybackSessionRepository {
+            override fun loadPlaybackSession(sourceId: String?) = PlaybackSessionSettings(nowPlayingOpen = true)
+            override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) { savedSessions += sourceId }
+        })
+        val core = createTrackedCore(scope, defaults.copy(connection = port, playback = defaults.playback.copy(sessions = sessions),
+            keepCertificatesOfOpenForm = { certificatesInUse = it }),
             initialState = NaviampCoreInitialState(
                 connection = NaviampConnectionRuntimeState(phase = NaviampConnectionPhase.Connected, sourceId = "alice"),
                 connectionInventory = NaviampCoreConnectionInventory(records, "alice"),
@@ -236,6 +242,26 @@ class NaviampCoreTest {
             fixture.core.handleGlobalShortcut(app.naviamp.domain.settings.GlobalShortcutAction.PlayPause)
             advanceUntilIdle()
             assertEquals(starts + 1, fixture.events.count { it == "start" }, "Play works again after a failed deletion")
+        }
+    }
+
+    /** Once its row is gone from storage, writing a session for it would fail. */
+    @Test
+    fun closingNowPlayingSavesNothingForAServerBeingDeleted() = runTest {
+        for ((deleted, saves) in listOf("alice" to 0, "bob" to 1)) {
+            val fixture = ServerDeletionFixture(this)
+            advanceUntilIdle()
+            var savedWhileDeleting = -1
+            fixture.whileDeleting = {
+                val before = fixture.savedSessions.size
+                fixture.core.dispatch(NaviampCoreCommand.Navigation.CloseNowPlaying)
+                savedWhileDeleting = fixture.savedSessions.size - before
+            }
+
+            fixture.delete(deleted)
+            advanceUntilIdle()
+
+            assertEquals(saves, savedWhileDeleting, deleted)
         }
     }
 

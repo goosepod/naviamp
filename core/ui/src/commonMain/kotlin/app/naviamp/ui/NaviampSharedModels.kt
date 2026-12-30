@@ -1546,7 +1546,13 @@ data class NaviampConnectionSettingsUi(
     val pendingDeletion: NaviampServerDeletionUi? = null,
     /** The saved sources being deleted right now, under every folder selection of their server. */
     val deletingSourceIds: Set<String> = emptySet(),
-)
+) {
+    /** Its row may be gone from storage before the deletion ends, and saving anything for it would then fail. */
+    val deletingCurrentSource: Boolean get() = currentSourceId in deletingSourceIds
+
+    /** The current source, unless it is being deleted. */
+    val writableSourceId: String? get() = currentSourceId.takeUnless { deletingCurrentSource }
+}
 
 data class NaviampServerDeletionUi(
     val connection: NaviampSavedConnectionUi,

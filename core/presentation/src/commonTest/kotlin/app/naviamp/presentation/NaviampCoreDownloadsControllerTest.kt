@@ -317,6 +317,7 @@ class NaviampCoreDownloadsControllerTest {
         runCurrent()
         val before = fixture.store.state.value.shell.downloads.status
 
+        fixture.store.markDeleting(setOf("source", "folder"))
         fixture.controller.stopForServerDeletion(setOf("source", "folder"))
         assertEquals(listOf("transfer"), stopped, "The download has ended before the server's rows go")
         assertFalse(fixture.controller.downloading.value)
@@ -328,6 +329,10 @@ class NaviampCoreDownloadsControllerTest {
         assertTrue(fixture.store.state.value.shell.downloads.jobs.isEmpty())
         assertEquals(before, fixture.store.state.value.shell.downloads.status)
         assertEquals(1, fixture.transfer.requests.size)
+
+        fixture.keep.sourceDeleted = false
+        assertFalse(fixture.controller.downloadTracks("later", listOf(downloadTrack("three"))),
+            "Nothing starts for a deleted server that is still shown")
     }
 
     @Test
@@ -340,6 +345,7 @@ class NaviampCoreDownloadsControllerTest {
         fixture.controller.downloadTracks("selection", listOf(downloadTrack("one")))
         runCurrent()
 
+        fixture.store.markDeleting(setOf("source"))
         fixture.controller.stopForServerDeletion(setOf("source"))
 
         assertTrue(ended)
@@ -352,8 +358,10 @@ class NaviampCoreDownloadsControllerTest {
         fixture.controller.downloadTracks("selection", listOf(downloadTrack("one")))
         runCurrent()
 
+        fixture.store.markDeleting(setOf("source"))
         fixture.controller.stopForServerDeletion(setOf("source"))
         fixture.storage.downloads += NaviampCoreDownloadedTrack("file-saved", downloadTrack("saved"), 1_000, "MP3")
+        fixture.store.markDeleting(emptySet())
         fixture.controller.serverDeletionFinished(setOf("source"), deleted = false)
         advanceUntilIdle()
         assertTrue(fixture.store.state.value.shell.downloads.downloads.any { it.id == "file-saved" },
@@ -377,6 +385,7 @@ class NaviampCoreDownloadsControllerTest {
         fixture.controller.downloadTracks("selection", listOf(downloadTrack("one")))
         runCurrent()
 
+        fixture.store.markDeleting(setOf("other"))
         fixture.controller.stopForServerDeletion(setOf("other"))
         fixture.controller.serverDeletionFinished(setOf("other"), deleted = true)
         assertTrue(fixture.controller.downloading.value)
@@ -401,6 +410,7 @@ class NaviampCoreDownloadsControllerTest {
             entered.await()
             val before = fixture.store.state.value.shell.downloads.status
 
+            fixture.store.markDeleting(setOf("source"))
             fixture.controller.stopForServerDeletion(setOf("source"))
             fixture.keep.sourceDeleted = true
             fixture.controller.serverDeletionFinished(setOf("source"), deleted = true)
@@ -1094,3 +1104,6 @@ private fun downloadTrack(id: String) = Track(
     audioInfo = null,
     replayGain = null,
 )
+
+private fun NaviampCoreStateStore.markDeleting(sourceIds: Set<String>) =
+    updateShell { it.copy(connectionSettings = it.connectionSettings.copy(deletingSourceIds = sourceIds)) }
