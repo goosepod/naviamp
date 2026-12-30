@@ -680,9 +680,11 @@ class NaviampCoreConnectionController(
     /** Whether [request] connects to the server with these saved sources, also with a form for the same login. */
     private fun connectsTo(request: NaviampCoreConnectionRequest, sourceIds: Set<String>): Boolean = when (request) {
         is NaviampCoreConnectionRequest.Saved -> request.id in sourceIds
-        is NaviampCoreConnectionRequest.Form -> request.savedConnectionId in sourceIds ||
-            inventory.connections.any { it.id in sourceIds && it.isSameLogin(request.form) }
+        is NaviampCoreConnectionRequest.Form -> request.savedConnectionId in sourceIds || connectionsOf(request, sourceIds).isNotEmpty()
     }
+
+    private fun connectionsOf(request: NaviampCoreConnectionRequest.Form, sourceIds: Set<String>) =
+        inventory.connections.filter { it.id in sourceIds && (it.id == request.savedConnectionId || it.isSameLogin(request.form)) }
 
     private fun isDeleted(id: String): Boolean = try {
         sessionPort.sourceIdsOfServer(id).isEmpty()
@@ -721,8 +723,9 @@ class NaviampCoreConnectionController(
         }
         if (connectsTo(request, sourcesBeingDeleted) || savedId != null && isDeleted(savedId)) {
             attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Refused)
-            if (trigger == NaviampConnectionAttemptTrigger.EditorSave && savedId != null) {
-                showFormError(NaviampConnectionStatus.Key(ConnectionSaveFailedStatus))
+            if (request is NaviampCoreConnectionRequest.Form && trigger in FormTriggers) {
+                showFormError(connectionsOf(request, sourcesBeingDeleted).firstOrNull()?.let { NaviampConnectionStatus.Deleting(it.displayName) }
+                    ?: NaviampConnectionStatus.Key(ConnectionSaveFailedStatus))
             }
             return false
         }
@@ -1445,6 +1448,9 @@ internal fun aurralCompanionVerificationError(status: app.naviamp.domain.provide
 
 /** Resource key shown when saving an edit fails without a more specific reason. */
 internal const val ConnectionSaveFailedStatus = "connection_save_failed"
+
+/** Attempts the user started from an open form, which shows why one was refused. */
+private val FormTriggers = setOf(NaviampConnectionAttemptTrigger.EditorSave, NaviampConnectionAttemptTrigger.AccountSwitch)
 
 /**
  * True when two server URLs name the same server. Scheme and host are case-insensitive; the path

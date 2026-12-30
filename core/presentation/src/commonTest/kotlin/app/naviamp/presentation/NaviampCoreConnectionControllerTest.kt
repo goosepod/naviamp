@@ -1690,6 +1690,35 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun addingAServerAgainWhileItIsBeingDeletedSaysWhyItDoesNotConnect() = kotlinx.coroutines.test.runTest {
+        for (open in listOf(NaviampCoreCommand.Connection.New, NaviampCoreCommand.Connection.AddAccount)) {
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2", serverUrl = "https://other.example")))
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi().copy(id = "source-2")))
+            val gate = CompletableDeferred<Unit>()
+            fixture.port.onDelete = { gate.await() }
+            val deletion = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi())) }
+            runCurrent()
+            fixture.controller.dispatch(open)
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(
+                ConnectionFormState(serverUrl = "https://music.example/", username = "demo", password = "secret")))
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+
+            val refused = fixture.store.state.value.shell.connectionSettings
+            assertEquals(1, fixture.port.connectRequests.size, "$open")
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Deleting("Home Music"), refused.connection.status, "$open")
+            assertTrue(refused.connection.statusIsError, "$open")
+            assertTrue(refused.connection.editingConnection, "$open")
+            assertFalse(refused.accountSwitcher.connecting, "$open")
+
+            gate.complete(Unit)
+            deletion.join()
+            fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+            assertEquals(2, fixture.port.connectRequests.size, "$open")
+        }
+    }
+
+    @Test
     fun aServerThatIsNoLongerSavedIsNotConnected() = kotlinx.coroutines.test.runTest {
         val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
         fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))

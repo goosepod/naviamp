@@ -6,6 +6,7 @@ sealed interface NaviampConnectionStatus {
     data class Connected(val name: String) : NaviampConnectionStatus
     data object Offline : NaviampConnectionStatus
     data object DatabaseReset : NaviampConnectionStatus
+    data class Deleting(val name: String) : NaviampConnectionStatus
     data class Deleted(val name: String) : NaviampConnectionStatus
     data class DeleteFailed(val name: String) : NaviampConnectionStatus
     data object NoActiveConnection : NaviampConnectionStatus
