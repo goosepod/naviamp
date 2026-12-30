@@ -557,7 +557,7 @@ interface CacheMaintenanceRepository<Stats> {
 
     fun clearDownloadData()
 
-    fun clearAll()
+    suspend fun clearAll()
 
     /** Removes music folder selections that were replaced and not used since. Returns how many. */
     suspend fun pruneUnusedSourceScopes(

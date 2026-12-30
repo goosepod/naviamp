@@ -116,7 +116,10 @@ class StorageConnectionRecoveryTest {
             sources.delete(driver, id)
             assertEquals(emptyList(), fixture.open().connections())
             sources.upsertProviderMediaSource(connection(), "scope", "navidrome")
-            StorageMaintenanceStore(queries, state).clearAllRows()
+            runBlocking {
+                StorageServerDataStore(queries, sources, NaviampStorageExecutor(kotlinx.coroutines.Dispatchers.Default), journal(driver))
+                    .deleteAllServers()
+            }
             assertEquals(emptyList(), fixture.open().connections())
         } finally { driver.close() }
     }
@@ -272,14 +275,15 @@ class StorageConnectionRecoveryTest {
 }
 
 private fun StorageMediaSourceStore.delete(driver: SqlDriver, sourceId: String) {
-    val journal = StorageFileJournal(
-        queries = NaviampStorageDatabase(driver).naviampStorageQueries,
-        cachedAudioFileExists = { false }, downloadedAudioFileExists = { false },
-        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true },
-        folderAvailable = { true }, nowEpochMillis = { 1L },
-    )
-    deleteSources(journal) { listOf(sourceId) }
+    deleteSources(journal(driver)) { listOf(sourceId) }
 }
+
+private fun journal(driver: SqlDriver) = StorageFileJournal(
+    queries = NaviampStorageDatabase(driver).naviampStorageQueries,
+    cachedAudioFileExists = { false }, downloadedAudioFileExists = { false },
+    deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true },
+    folderAvailable = { true }, nowEpochMillis = { 1L },
+)
 
 private class TestCertificateFiles(private val root: String) : StorageRecoveryFiles {
     val files = mutableMapOf<String, ByteArray>()

@@ -108,7 +108,6 @@ private val synchronousFunctions = listOf(
     "AudioCacheRepository.cachedAudioMetadata",
     "AudioCacheRepository.cachedAudioReader",
     "AudioCacheRepository.updateAudioCacheLimit",
-    "CacheMaintenanceRepository.clearAll",
     "CacheMaintenanceRepository.clearCacheData",
     "CacheMaintenanceRepository.clearDownloadData",
     "CacheMaintenanceRepository.clearProviderData",

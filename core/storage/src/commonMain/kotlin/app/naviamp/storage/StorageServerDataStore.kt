@@ -24,6 +24,10 @@ class StorageServerDataStore(
 
     override suspend fun deleteServer(sourceId: String): Set<String> = delete { serverSourceIds(sourceId) }.toSet()
 
+    suspend fun deleteAllServers() {
+        delete { mediaSources.mediaSources().map { it.id } }
+    }
+
     /** Returns how many sources were removed. */
     suspend fun pruneUnusedSourceScopes(
         activeSourceIds: Set<String>,

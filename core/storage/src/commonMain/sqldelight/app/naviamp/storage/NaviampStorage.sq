@@ -2127,9 +2127,6 @@ DELETE FROM library_album;
 clearLibraryArtists:
 DELETE FROM library_artist;
 
-clearMediaSources:
-DELETE FROM media_source;
-
 selectGenreOntologyMetadata:
 SELECT source_name, source_url, snapshot_version, payload_sha256
 FROM genre_ontology_metadata

@@ -279,7 +279,7 @@ class JellyfinCoreProviderSessionPortTest {
         override fun clearProviderData() = Unit
         override fun clearCacheData() = Unit
         override fun clearDownloadData() = Unit
-        override fun clearAll() = Unit
+        override suspend fun clearAll() = Unit
         override fun stats() = Unit
     }
 

@@ -108,7 +108,7 @@ class StorageCoreRepositoryCatalogTest {
             assertEquals(123L, catalog.maintenance.stats().databaseBytes)
             assertEquals("history", catalog.playbackHistory.playbackHistory(source.id, 10).single().track.id.value)
 
-            catalog.maintenance.clearAll()
+            kotlinx.coroutines.runBlocking { catalog.maintenance.clearAll() }
 
             assertEquals(listOf("/known/cache.opus"), deletedCacheFiles)
             assertEquals(listOf("/known/download.opus"), deletedDownloadFiles)

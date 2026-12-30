@@ -501,6 +501,66 @@ class StorageServerDataStoreTest {
             assertEquals(emptyList(), fixture.recorded())
         }
     }
+
+    @Test fun clearingTheDatabaseDeletesTheFilesOfEveryServerAndRemembersTheRest() = withServers { fixture ->
+        val home = fixture.save("home", tls = ConnectionTlsSettings(customCertificatePath = Ca), aurral = ConnectionTlsSettings(customCertificatePath = AurralCa))
+        val work = fixture.save("work", tls = ConnectionTlsSettings(customCertificatePath = Client))
+        val earlier = "/earlier/0123456789abcdef0123456789abcdef.flac"
+        val unplugged = "/drive/fedcba9876543210fedcba9876543210.flac"
+        fixture.cache(home, "/cache/1.flac")
+        fixture.cache(work, "/cache/locked.flac")
+        listOf("/downloads/1.flac", "/downloads/locked.flac", earlier).forEach { fixture.download(home, it) }
+        fixture.download(work, unplugged)
+        fixture.files += listOf(Ca, AurralCa, Client)
+        fixture.locked += listOf("/cache/locked.flac", "/downloads/locked.flac", Client)
+        fixture.outsideCurrentFolder += listOf("/earlier/", "/drive/")
+        fixture.unplugged += "/drive/"
+        val catalog = fixture.catalog()
+        val preset = app.naviamp.domain.radio.RadioDjPreset("dj", "My DJ")
+        catalog.radioDjPresets.replaceRadioDjPresets(listOf(preset))
+
+        catalog.maintenance.clearAll()
+
+        assertEquals(emptyList(), fixture.sources.mediaSources())
+        assertEquals(listOf(preset), catalog.radioDjPresets.radioDjPresets(), "It belongs to no server")
+        val kept = fixture.locked + unplugged
+        assertEquals(kept, fixture.files)
+        assertEquals(kept, fixture.recorded().toSet())
+
+        fixture.locked.clear()
+        fixture.unplugged.clear()
+        fixture.settleAsANewStart()
+        assertEquals(emptySet(), fixture.files)
+        assertEquals(emptyList(), fixture.recorded())
+    }
+
+    /** Whatever step the app closes at, a file is known to a server or to the journal, so clearing again leaves none. */
+    @Test fun clearingTheDatabaseForgetsNoFileWhenTheAppClosesPartway() {
+        var stop = 1
+        while (true) {
+            var stopped = false
+            withServers { fixture ->
+                val home = fixture.save("home", tls = ConnectionTlsSettings(customCertificatePath = Ca))
+                fixture.cache(home, "/cache/1.flac")
+                listOf("/downloads/1.flac", "/earlier/0123456789abcdef0123456789abcdef.flac").forEach { fixture.download(home, it) }
+                fixture.files += Ca
+                fixture.outsideCurrentFolder += "/earlier/"
+                val closing = FailingDriver(fixture.driver, stop, onlyInTransaction = false)
+
+                runCatching { fixture.catalog(closing).maintenance.clearAll() }
+                stopped = closing.completed.size + closing.queried.size == stop - 1
+
+                fixture.settleAsANewStart()
+                if (fixture.sources.mediaSources().isEmpty()) assertEquals(emptySet(), fixture.files, "stop $stop")
+                fixture.catalog().maintenance.clearAll()
+                assertEquals(emptySet(), fixture.files, "stop $stop")
+                assertEquals(emptyList(), fixture.recorded(), "stop $stop")
+            }
+            if (!stopped) break
+            stop++
+        }
+        assertTrue(stop > 10)
+    }
 }
 
 private const val CaName = "0f8fad5b-d9cb-469f-a165-70867728950e"
@@ -559,13 +619,26 @@ private class ServerFixture(val driver: SqlDriver) {
     private fun certificates(queries: NaviampStorageQueries) = StorageCertificateFiles(
         queries = queries,
         credentialProtector = PassthroughStorageCredentialProtector,
-        folder = StorageCertificateFolder(
-            filePath = { "/data/certificates/$it" },
-            deleteRegularFile = { exists(it) && it !in links && it !in unreadable && delete(it) },
-            hasNoRegularFile = { it !in unreadable && (!exists(it) || it in links) },
-        ),
+        folder = certificateFolder,
         folderAvailable = { path -> unplugged.none(path::startsWith) },
     ).also { it.inOpenForm = { openForm } }
+
+    private val certificateFolder = StorageCertificateFolder(
+        filePath = { "/data/certificates/$it" },
+        deleteRegularFile = { exists(it) && it !in links && it !in unreadable && delete(it) },
+        hasNoRegularFile = { it !in unreadable && (!exists(it) || it in links) },
+    )
+
+    /** Everything a host uses, as a new start of the app creates it. */
+    fun catalog(driver: SqlDriver = this.driver) = StorageCoreRepositoryCatalog(
+        NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(InlineDispatcher), PassthroughStorageCredentialProtector,
+        nowEpochMillis = { now }, databaseLabel = "test.db",
+        cachedAudioFileExists = ::exists, downloadedAudioFileExists = ::exists,
+        deleteKnownAudioCacheFile = ::deleteInCurrentFolder, deleteKnownDownloadFile = ::deleteInCurrentFolder,
+        audioFolderAvailable = { path -> unplugged.none(path::startsWith) },
+        deleteAudioFileInAnyFolder = ::delete,
+        certificateFolder = certificateFolder,
+    )
 
     fun record(certificatePath: String) = queries.insertPendingFile(certificatePath, CertificateStoreKind, now)
 

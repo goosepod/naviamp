@@ -42,7 +42,7 @@ class StorageCoreRepositoryCatalog(
     certificateFolder: StorageCertificateFolder? = null,
 ) {
     private val queries = database.naviampStorageQueries
-    private val rows = StorageMaintenanceStore(queries, recoveryState)
+    private val rows = StorageMaintenanceStore(queries)
     private val certificates = certificateFolder?.let { StorageCertificateFiles(queries, credentialProtector, it, audioFolderAvailable) }
     private var currentMaxAudioBytes = maxAudioBytes.coerceAtLeast(0L)
 
@@ -118,12 +118,12 @@ class StorageCoreRepositoryCatalog(
 
             override fun clearDownloadData() = rows.clearDownloadData(deleteKnownDownloadFile)
 
-            override fun clearAll() {
+            override suspend fun clearAll() {
                 clearCacheData()
                 clearDownloadData()
                 libraryIndex.clearLibraryData(null)
                 playbackHistory.clear()
-                rows.clearAllRows()
+                serverData.deleteAllServers()
                 clearAdditionalData()
             }
 
