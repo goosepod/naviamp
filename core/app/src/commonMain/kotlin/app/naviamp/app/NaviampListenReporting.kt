@@ -2,6 +2,7 @@ package app.naviamp.app
 
 import app.naviamp.domain.provider.isDiscoveryPreview
 
+import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.isInternetRadioTrack
 import app.naviamp.domain.playback.PlaybackProgress
@@ -16,6 +17,8 @@ class NaviampListenReporting {
         var provider: MediaProvider, val track: Track, val startedAt: Long,
         var lastAt: Long, var position: Double, var state: PlaybackState,
         val timeline: Boolean = provider.capabilities.supportsPlaybackTimeline,
+        /** The server stream last observed for this session, so its stop report names that stream. */
+        var stream: StreamRequest? = null,
         var listened: Double = 0.0, var accounted: Boolean = false, var timelineFailed: Boolean = false,
     )
     private var session: Session? = null
@@ -28,6 +31,7 @@ class NaviampListenReporting {
         progress: PlaybackProgress,
         now: Long,
         presenceState: PlaybackReportState? = state.toPlaybackReportState(),
+        stream: StreamRequest? = null,
     ) {
         if (track.id.isDiscoveryPreview()) { session?.let { close(it) }; session = null; return }
         if (!provider.capabilities.supportsPlayReporting || track.isInternetRadioTrack()) return
@@ -36,10 +40,10 @@ class NaviampListenReporting {
             (prior.state.isTerminal() && !state.isTerminal() && state != PlaybackState.Idle)
         if (newSession) {
             prior?.let { close(it) }
-            session = Session(provider, track, now, now, progress.positionSeconds ?: 0.0, state).also {
+            session = Session(provider, track, now, now, progress.positionSeconds ?: 0.0, state, stream = stream).also {
                 if (provider.capabilities.supportsPlaybackTimeline && !state.isTerminal() && state != PlaybackState.Idle) {
                     it.timelineFailed = !attempt("Timeline starting") {
-                        provider.reportPlaybackState(track.id, PlaybackReportState.Starting, progress.positionSeconds)
+                        provider.reportPlaybackState(track.id, PlaybackReportState.Starting, progress.positionSeconds, stream)
                     }
                 } else if (state == PlaybackState.Playing) {
                     attempt("Legacy presence") { provider.reportLegacyNowPlaying(track.id) }
@@ -48,6 +52,7 @@ class NaviampListenReporting {
         }
         val current = session ?: return
         current.provider = provider
+        current.stream = stream
         if (current.timeline && !provider.capabilities.supportsPlaybackTimeline) current.timelineFailed = true
         val position = progress.positionSeconds?.takeIf { it.isFinite() && it >= 0.0 } ?: current.position
         if (current.state == PlaybackState.Playing) {
@@ -60,7 +65,7 @@ class NaviampListenReporting {
         if (current.timeline && !current.timelineFailed && presenceState != null &&
             !(newSession && presenceState == PlaybackReportState.Starting)) {
             current.timelineFailed = !attempt("Timeline ${presenceState.providerValue}") {
-                provider.reportPlaybackState(track.id, presenceState, position)
+                provider.reportPlaybackState(track.id, presenceState, position, stream)
             }
         }
         // A failed timeline report must fall back in this same observation, even
@@ -91,7 +96,7 @@ class NaviampListenReporting {
     private suspend fun close(current: Session) {
         if (!current.state.isTerminal() && current.timeline && !current.timelineFailed) {
             current.timelineFailed = !attempt("Timeline stopped") {
-                current.provider.reportPlaybackState(current.track.id, PlaybackReportState.Stopped, current.position)
+                current.provider.reportPlaybackState(current.track.id, PlaybackReportState.Stopped, current.position, current.stream)
             }
         }
         qualify(current)

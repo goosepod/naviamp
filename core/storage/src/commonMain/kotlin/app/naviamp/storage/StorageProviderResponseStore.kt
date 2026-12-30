@@ -7,8 +7,13 @@ class StorageProviderResponseStore(
     private val queries: NaviampStorageQueries,
 ) : ProviderResponseStore {
     override fun cachedResponse(cacheKey: String): CachedProviderResponse? =
-        queries.selectResponse(cacheKey).executeAsOneOrNull()?.let {
-            CachedProviderResponse(it.payload, it.created_at_epoch_millis)
+        queries.readStoredParts({ it.payload_part.length }) { start, length ->
+            queries.selectResponsePart(start, length, cacheKey).executeAsOneOrNull()
+        }?.let { parts ->
+            CachedProviderResponse(
+                payload = parts.joinToString("") { it.payload_part },
+                createdAtEpochMillis = parts.first().created_at_epoch_millis,
+            )
         }
 
     override fun touchResponse(
@@ -39,9 +44,10 @@ class StorageProviderResponseStore(
     }
 
     override fun responsePayloads(providerId: String, resourceType: String): Map<String, String> =
-        queries.selectResponsesByProviderAndType(provider_id = providerId, resource_type = resourceType)
+        queries.selectResponseKeysByProviderAndType(provider_id = providerId, resource_type = resourceType)
             .executeAsList()
-            .associate { it.cache_key to it.payload }
+            .mapNotNull { key -> cachedResponse(key)?.let { key to it.payload } }
+            .toMap()
 
     override fun updateResponsePayload(cacheKey: String, payload: String) {
         queries.updateResponsePayload(payload, cacheKey)

@@ -95,7 +95,7 @@ class AndroidConnectInitialSetupInstrumentedTest {
             source.serverUrl = "http://127.0.0.1:1"
             withContext(Dispatchers.Main) { controller.actions.onSubmitProvisioningCredential("fixture") }
             waitFor("target rejects an unreachable source") { !store.state.value.shell.connect.provisioningBusy }
-            assertTrue(store.state.value.shell.connect.needsProvisioningCredential)
+            assertFalse(store.state.value.shell.connect.needsProvisioningCredential, "The password was just accepted here")
             assertNull(target.state.value.shell.connectionSettings.currentSourceId)
             assertFalse(target.state.value.shell.general.interfaceSettings.startPlayingOnLaunch)
             source.serverUrl = "http://127.0.0.1:18080"

@@ -6,6 +6,13 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import app.naviamp.domain.source.connectionFailureRejectsCredential
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -116,6 +123,36 @@ class JellyfinSessionServiceTest {
 
         assertTrue(error.message.orEmpty().contains("Check the username"))
         assertFalse(error.message.orEmpty().contains("sensitive server response"))
+    }
+
+    @Test
+    fun onlyARefusedSignInRejectsTheCredential() = runTest {
+        for ((status, rejected) in listOf(401 to true, 403 to false, 404 to false, 429 to false, 503 to false)) {
+            val service = JellyfinSessionService(
+                RecordingJellyfinHttpClient(postResponse = JellyfinHttpResponse(status, "")), identity(),
+            )
+            val error = assertFailsWith<JellyfinException> {
+                service.authenticate(JellyfinAuthenticationRequest("https://music.example.test", "alice", "secret"))
+            }
+            assertEquals(rejected, connectionFailureRejectsCredential(IllegalStateException("wrapped", error)), "HTTP $status")
+        }
+    }
+
+    @Test
+    fun aProxySignInChallengeDoesNotRejectTheCredential() = runTest {
+        for ((challenge, rejected) in listOf("Basic realm=\"Private\"" to false, null to true)) {
+            val client = HttpClient(MockEngine {
+                respond("", HttpStatusCode.Unauthorized,
+                    challenge?.let { headersOf(HttpHeaders.WWWAuthenticate, it) } ?: headersOf())
+            })
+            try {
+                val error = assertFailsWith<JellyfinException> {
+                    JellyfinSessionService(KtorJellyfinHttpClient(client), identity())
+                        .authenticate(JellyfinAuthenticationRequest("https://music.example.test", "alice", "secret"))
+                }
+                assertEquals(rejected, connectionFailureRejectsCredential(error), "challenge $challenge")
+            } finally { client.close() }
+        }
     }
 
     @Test

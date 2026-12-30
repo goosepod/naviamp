@@ -19,6 +19,11 @@ internal class ConnectTestAccounts(
     initial: List<SavedMediaSource> = emptyList(),
     active: String? = initial.firstOrNull()?.id,
     private val rejectedSecrets: Set<String> = emptySet(),
+    /** Replaces the password in the editable form, as when the form does not carry the saved one. */
+    private val formPassword: String? = null,
+    private val editForm: (ConnectionFormState) -> ConnectionFormState = { it },
+    /** How long the server takes to answer each sign-in. */
+    private val validationDelayMillis: Long = 0,
 ) : NaviampCoreProviderSessionPort {
     val sources = initial.toMutableList()
     var activeId: String? = active
@@ -38,6 +43,7 @@ internal class ConnectTestAccounts(
 
     override suspend fun saveValidatedConnection(form: ConnectionFormState, savedConnectionId: String?): String {
         val secret = form.apiKey.ifBlank { form.password }
+        kotlinx.coroutines.delay(validationDelayMillis)
         validatedSecrets += secret
         check(secret.isNotBlank() && secret !in rejectedSecrets) { "Synthetic validation failure" }
         val id = savedConnectionId ?: "${form.providerId}|${form.serverUrl}|${form.username}"
@@ -69,11 +75,11 @@ internal class ConnectTestAccounts(
     }
 
     override suspend fun editableConnection(id: String) = sources.first { it.id == id }.let { saved ->
-        NaviampCoreEditableConnection(ConnectionFormState(
+        NaviampCoreEditableConnection(editForm(ConnectionFormState(
             providerId = saved.providerId, displayName = saved.displayName, serverUrl = saved.baseUrl,
-            username = saved.username, password = saved.password.orEmpty(),
+            username = saved.username, authenticationMode = saved.authenticationMode, password = formPassword ?: saved.password.orEmpty(),
             customHeaders = saved.customHeaders.map { ConnectionFormHeader(it.name, it.value.orEmpty(), it.valueIsSecret) },
-        ))
+        )))
     }
 
     override suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory {

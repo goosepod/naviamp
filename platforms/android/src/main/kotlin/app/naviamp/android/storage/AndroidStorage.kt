@@ -195,8 +195,6 @@ private class AndroidStorageGraph(
             nowMillis = ::nowMillis,
             maxImageCacheBytes = MaximumPersistentArtworkCacheBytes,
             workContext = Dispatchers.IO,
-            // Android's CursorWindow cannot return a row larger than about 2 MB.
-            imagePartBytes = 1024 * 1024,
         ),
     )
     val lyricsSidecars = CachedLyricsSidecarRepository(

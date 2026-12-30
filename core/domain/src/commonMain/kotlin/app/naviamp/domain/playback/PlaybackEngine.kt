@@ -349,6 +349,8 @@ data class PlaybackRequest(
     /** A live source has no successful natural end; retry reconnects at the live edge. */
     val isLive: Boolean = false,
     val randomAccess: PlaybackRandomAccessSource? = null,
+    /** Tells a stream that was cut off from one that ended; null when nothing can tell. */
+    val interruption: PlaybackStreamInterruption? = null,
 )
 
 fun PlaybackRequest.downloadFallbackRequest(positionSeconds: Double? = null): PlaybackRequest? =
@@ -357,6 +359,7 @@ fun PlaybackRequest.downloadFallbackRequest(positionSeconds: Double? = null): Pl
             url = downloadedUrl,
             fallbackUrl = null,
             randomAccess = null,
+            interruption = null,
             startPositionSeconds = positionSeconds ?: startPositionSeconds,
         )
     }

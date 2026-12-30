@@ -170,6 +170,8 @@ class NaviampStoredApplication(
             nowMillis = ::naviampNowEpochMillis,
             maxImageCacheBytes = MaximumPersistentArtworkCacheBytes,
             workContext = Dispatchers.Default,
+            // Only the iOS and tvOS hosts use this, and their SQLite driver has no row size limit.
+            readsWholeImages = true,
         ),
         fetch = { url ->
             sessions.currentProvider()?.bytesForOwnedUrl(url)

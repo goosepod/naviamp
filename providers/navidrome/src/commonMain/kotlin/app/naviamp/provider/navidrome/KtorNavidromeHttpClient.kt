@@ -2,7 +2,9 @@ package app.naviamp.provider.navidrome
 
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.network.isHttpDownloadComplete
+import app.naviamp.domain.network.withoutTransferTimeLimit
 import app.naviamp.domain.network.NaviampPlayerUserAgent
+import app.naviamp.domain.source.requestsHttpBasicSignIn
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpSend
@@ -157,7 +159,11 @@ class KtorNavidromeHttpClient private constructor(
                 } finally {
                     channel.cancel(null)
                 }
-                throw NavidromeHttpException(statusCode, errorBody)
+                throw NavidromeHttpException(
+                    statusCode,
+                    errorBody,
+                    requestsHttpBasicSignIn(response.headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty()),
+                )
             }
             NavidromeHttpResponse(
                 body = response.body<String>(),
@@ -275,6 +281,7 @@ class KtorNavidromeHttpClient private constructor(
             // Keep audio on the live response channel instead of allowing Ktor to save the full
             // response in memory before the cache writer receives its first chunk.
             client.prepareGet(url) {
+                withoutTransferTimeLimit()
                 navidromeHeaders(headers)
             }.execute { response ->
                 val statusCode = response.status.value

@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">Utilisez une durée valide comme 12h, 1d ou 1w.</string>
     <string name="connect_pairing_code">Code d’association</string>
     <string name="connect_setup_timed_out">Le délai de configuration a expiré. Vérifiez l’appareil de lecture, puis réessayez.</string>
+    <string name="connect_setup_target_could_not_connect">%1$s n’a pas pu se connecter à cette source. Les identifiants enregistrés sur cet appareil fonctionnent toujours : vérifiez que %1$s peut joindre le serveur, puis réessayez.</string>
+    <string name="connect_setup_interrupted">La connexion à %1$s a pris fin avant la fin de la configuration. Reconnectez-vous, puis relancez la configuration.</string>
+    <string name="connect_setup_api_key_unsupported">Cette source utilise une clé API que %1$s ne peut pas recevoir. Mettez à jour Naviamp sur cet appareil ou configurez-y la source.</string>
     <string name="library_sort_title">Trier les albums : Titre</string>
     <string name="library_sort_recently_added">Trier les albums : Ajoutés récemment</string>
     <string name="diagnostics_listen_reporting_mode">Mode de suivi des écoutes</string>
@@ -750,6 +753,7 @@
     <string name="connect_status_account_copy_failed">Impossible de copier vos comptes. Réessayez.</string>
     <string name="connect_link_confirm_title">Se connecter à %1$s ?</string>
     <string name="connect_link_confirm_body">Un lien a ouvert Naviamp pour se connecter à %1$s. Continuez uniquement si cet appareil vous appartient et affiche un code Naviamp en ce moment.</string>
+    <string name="connect_status_link_not_supported">Cet appareil ne peut pas se connecter à partir d’un lien. Utilisez plutôt son code : sur votre autre appareil, saisissez le code que cet appareil affiche pendant la configuration ou dans Paramètres → Appareils → Autoriser un autre appareil à se connecter.</string>
     <string name="connect_status_qr_not_recognized">Ce code QR n’est pas un code de connexion Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Ce code QR nécessite une version plus récente de Naviamp. Mettez à jour cet appareil ou saisissez plutôt le code.</string>
     <string name="connect_status_qr_is_this_device">Ce code QR correspond à cet appareil. Scannez le code affiché sur l’autre appareil.</string>

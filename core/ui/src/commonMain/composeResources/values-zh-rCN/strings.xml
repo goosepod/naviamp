@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">请输入有效时长，例如 12h、1d 或 1w。</string>
     <string name="connect_pairing_code">配对码</string>
     <string name="connect_setup_timed_out">设备设置超时。请检查播放设备，然后重试。</string>
+    <string name="connect_setup_target_could_not_connect">%1$s 无法连接到此音乐源。此设备上保存的登录信息仍然有效，请检查 %1$s 能否访问服务器，然后重试。</string>
+    <string name="connect_setup_interrupted">设置完成前，与 %1$s 的连接已断开。请重新连接，然后重试设置。</string>
+    <string name="connect_setup_api_key_unsupported">此音乐源使用 API 密钥登录，而 %1$s 无法接收该密钥。请在该设备上更新 Naviamp，或直接在该设备上设置音乐源。</string>
     <string name="library_sort_title">专辑排序：标题</string>
     <string name="library_sort_recently_added">专辑排序：最近添加</string>
     <string name="diagnostics_listen_reporting_mode">收听报告模式</string>
@@ -745,6 +748,7 @@
     <string name="connect_status_account_copy_failed">无法复制你的账户。请重试。</string>
     <string name="connect_link_confirm_title">连接到 %1$s？</string>
     <string name="connect_link_confirm_body">一个链接打开了 Naviamp 以连接到 %1$s。只有当该设备属于你并且现在正显示 Naviamp 代码时才继续。</string>
+    <string name="connect_status_link_not_supported">此设备无法通过链接连接。请改用它的代码：在你的另一台设备上，输入此设备在设置过程中或“设置”→“设备”→“允许其他设备连接”中显示的代码。</string>
     <string name="connect_status_qr_not_recognized">这个二维码不是 Naviamp 连接码。</string>
     <string name="connect_status_qr_needs_newer_version">这个二维码需要更新版本的 Naviamp。请更新此设备，或改为输入代码。</string>
     <string name="connect_status_qr_is_this_device">这个二维码属于此设备。请扫描另一台设备上显示的代码。</string>

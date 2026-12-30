@@ -3,6 +3,9 @@ package app.naviamp.presentation
 import app.naviamp.app.NaviampPlaybackOutputSelectionController
 import app.naviamp.app.NaviampRemoteOutputKind
 import app.naviamp.app.NaviampRemoteOutputTarget
+import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.StreamRequest
+import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackSource
@@ -123,6 +126,22 @@ class NaviampCoreOutputPlaybackEffectsTest {
         outputs.activatePlaybackAuthority(selection)
         local.observer?.onStateChanged(PlaybackState.Stopped)
         assertEquals(listOf<PlaybackState>(PlaybackState.Playing), observed)
+    }
+
+    @Test
+    fun theLocalStreamIsReportedUntilTheCastTakesOver() {
+        val outputs = NaviampPlaybackOutputSelectionController()
+        val stream = StreamRequest(TrackId("track"), StreamQuality.Original, playbackId = "play-1")
+        val base = RecordingLocalEffects()
+        val local = object : NaviampCorePlaybackEffectPort by base {
+            override val playbackStream = stream
+        }
+        val routed = NaviampCoreOutputPlaybackEffects(local, outputs)
+        val selection = outputs.select(NaviampRemoteOutputTarget(NaviampRemoteOutputKind.Cast, "tv", "TV"))
+        outputs.connected(selection)
+        assertEquals(stream, routed.playbackStream)
+        outputs.activatePlaybackAuthority(selection)
+        assertEquals(null, routed.playbackStream)
     }
 
     private class RecordingCastRoute : NaviampCoreCastPlaybackRoute {

@@ -10,51 +10,28 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
- * [imagePartBytes] is the most image bytes to read per row. Set it only where the database driver
- * cannot return a whole image in one row, because SQLite loads the full image again for every part.
+ * Set [readsWholeImages] only where the database driver has no row size limit. It avoids loading a
+ * large image again for every part, but Android's driver cannot read such a row.
  */
 class StorageObjectByteStore(
     private val queries: NaviampStorageQueries,
     private val nowMillis: () -> Long,
     private val maxImageCacheBytes: Long,
     private val workContext: CoroutineContext = EmptyCoroutineContext,
-    private val imagePartBytes: Int? = null,
+    readsWholeImages: Boolean = false,
 ) : ObjectByteStore {
+    private val imagePartLength = if (readsWholeImages) Int.MAX_VALUE.toLong() else StoredPartLength
+
     override suspend fun objectBytes(key: String): ByteArray? =
         withContext(workContext + NonCancellable) {
             val now = nowMillis()
-            val image = if (imagePartBytes == null) {
-                queries.selectImage(key).executeAsOneOrNull()
-            } else {
-                readImageInParts(key, imagePartBytes)
-            }
-            image?.also {
+            queries.readStoredParts(ByteArray::size, imagePartLength) { start, length ->
+                queries.selectImagePart(start, length, key).executeAsOneOrNull()
+            }?.let { parts ->
                 queries.touchImage(now, key)
+                parts.singleOrNull() ?: parts.join()
             }
         }
-
-    private fun readImageInParts(key: String, partBytes: Int): ByteArray? {
-        val first = imagePart(key, offset = 0, partBytes) ?: return null
-        if (first.part.size.toLong() == first.total_bytes) return first.part
-        // One transaction, so that a cover replaced during the read cannot mix two images.
-        return queries.transactionWithResult {
-            val start = imagePart(key, offset = 0, partBytes) ?: return@transactionWithResult null
-            val image = start.part.copyOf(start.total_bytes.toInt())
-            var offset = start.part.size
-            while (offset < image.size) {
-                val part = imagePart(key, offset, partBytes)?.part?.takeIf { it.isNotEmpty() }
-                    ?: return@transactionWithResult null
-                part.copyInto(image, offset)
-                offset += part.size
-            }
-            image
-        }
-    }
-
-    /** SQLite counts bytes from 1. SQLDelight types substr parameters as text; the query casts them. */
-    private fun imagePart(key: String, offset: Int, partBytes: Int): SelectImagePart? =
-        queries.selectImagePart(first = (offset + 1).toString(), count = partBytes.toString(), url = key)
-            .executeAsOneOrNull()
 
     override suspend fun objectKeys(): List<String> =
         withContext(workContext + NonCancellable) {
@@ -112,4 +89,13 @@ class StorageImageCacheRepository(
         url: String,
         fetch: suspend () -> ByteArray,
     ): ByteArray = service.bytesForProvider(provider, url, fetch)
+}
+
+private fun List<ByteArray>.join(): ByteArray {
+    val joined = ByteArray(sumOf { it.size })
+    fold(0) { offset, part ->
+        part.copyInto(joined, offset)
+        offset + part.size
+    }
+    return joined
 }

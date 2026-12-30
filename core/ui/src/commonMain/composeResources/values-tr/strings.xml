@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">12h, 1d veya 1w gibi geçerli bir süre kullanın.</string>
     <string name="connect_pairing_code">Eşleştirme kodu</string>
     <string name="connect_setup_timed_out">Cihaz kurulumu zaman aşımına uğradı. Oynatma cihazını kontrol edip yeniden deneyin.</string>
+    <string name="connect_setup_target_could_not_connect">%1$s bu kaynağa bağlanamadı. Bu cihazda kayıtlı oturum bilgileri hâlâ çalışıyor. %1$s cihazının sunucuya erişebildiğini kontrol edip yeniden deneyin.</string>
+    <string name="connect_setup_interrupted">%1$s bağlantısı kurulum tamamlanmadan sona erdi. Yeniden bağlanın, ardından kurulumu tekrar deneyin.</string>
+    <string name="connect_setup_api_key_unsupported">Bu kaynak, %1$s cihazının alamadığı bir API anahtarıyla oturum açıyor. O cihazda Naviamp’i güncelleyin veya kaynağı orada kurun.</string>
     <string name="library_sort_title">Albüm sırası: Başlık</string>
     <string name="library_sort_recently_added">Albüm sırası: Son eklenenler</string>
     <string name="diagnostics_listen_reporting_mode">Dinleme bildirim modu</string>
@@ -748,6 +751,7 @@
     <string name="connect_status_account_copy_failed">Hesaplarınız kopyalanamadı. Tekrar deneyin.</string>
     <string name="connect_link_confirm_title">%1$s cihazına bağlanılsın mı?</string>
     <string name="connect_link_confirm_body">Bir bağlantı, %1$s cihazına bağlanmak için Naviamp'ı açtı. Yalnızca bu cihaz sizinse ve şu anda bir Naviamp kodu gösteriyorsa devam edin.</string>
+    <string name="connect_status_link_not_supported">Bu cihaz bir bağlantı üzerinden bağlanamaz. Bunun yerine kodunu kullanın: diğer cihazınızda, bu cihazın kurulum sırasında veya Ayarlar → Cihazlar → Başka bir cihazın bağlanmasına izin ver bölümünde gösterdiği kodu girin.</string>
     <string name="connect_status_qr_not_recognized">Bu QR kodu bir Naviamp bağlantı kodu değil.</string>
     <string name="connect_status_qr_needs_newer_version">Bu QR kodu için daha yeni bir Naviamp sürümü gerekiyor. Bu cihazı güncelleyin veya kodu girin.</string>
     <string name="connect_status_qr_is_this_device">Bu QR kodu bu cihaza ait. Diğer cihazda gösterilen kodu tarayın.</string>

@@ -296,6 +296,11 @@ data class StreamRequest(
      * may try random access and local seeking.
      */
     val expectsOriginalFile: Boolean = false,
+    /**
+     * Identifies the one playback this stream is for, so playback reports can name the stream they
+     * describe. Requests for other purposes, such as prefetch, downloads and analysis, have none.
+     */
+    val playbackId: String? = null,
 ) {
     /** Whether the response should be the original file, which supports byte-range random access. */
     val requestsOriginalFile: Boolean get() = quality == StreamQuality.Original || expectsOriginalFile

@@ -1825,6 +1825,7 @@ class NavidromeProvider(
         trackId: TrackId,
         state: PlaybackReportState,
         positionSeconds: Double?,
+        stream: StreamRequest?,
     ) {
         if (trackId.isDiscoveryPreview() || !supportsPlaybackReport) return
         reportPlayback(
@@ -2902,15 +2903,25 @@ internal fun String?.sanitizedNavidromeErrorMessage(): String? {
 open class NavidromeException(
     message: String,
     val subsonicErrorCode: Int? = null,
-) : RuntimeException(message)
+) : RuntimeException(message), app.naviamp.domain.source.ProviderCredentialFailure {
+    /** Subsonic code 40 is "wrong username or password"; every other code leaves the password in doubt. */
+    override val credentialRejected: Boolean get() = subsonicErrorCode == 40
+}
 
 class NavidromePasswordRequiredException :
     NavidromeException(ConnectionPasswordRequiredStatus, 41)
 
 private const val NavidromeEmptyArtistIndexMessage = "Library not found or empty"
 
-class NavidromeHttpException(val statusCode: Int, val responseBody: String? = null) :
-    NavidromeException("Navidrome returned HTTP $statusCode.")
+class NavidromeHttpException(
+    val statusCode: Int,
+    val responseBody: String? = null,
+    /** The response asked for HTTP Basic sign-in, which a proxy does and Navidrome does not. */
+    val basicSignInRequested: Boolean = false,
+) :
+    NavidromeException("Navidrome returned HTTP $statusCode.") {
+    override val credentialRejected: Boolean get() = statusCode == 401 && !basicSignInRequested
+}
 
 class NavidromeRateLimitException(
     val retryAtEpochMillis: Long,

@@ -2,6 +2,8 @@ package app.naviamp.provider.jellyfin
 
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.network.isHttpDownloadComplete
+import app.naviamp.domain.network.withoutTransferTimeLimit
+import app.naviamp.domain.source.requestsHttpBasicSignIn
 import io.ktor.http.HttpHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -60,6 +62,7 @@ class KtorJellyfinHttpClient(
         headers: Map<String, String>,
         writeChunk: suspend (bytes: ByteArray, count: Int) -> Unit,
     ): Boolean = client.prepareGet(url) {
+        withoutTransferTimeLimit()
         headers { headers.forEach { (name, value) -> append(name, value) } }
     }.execute { response ->
         if (response.status.value !in 200..299) return@execute false
@@ -96,6 +99,7 @@ class KtorJellyfinHttpClient(
         onResponse: suspend (ProviderMediaByteResponse) -> Unit,
         writeChunk: suspend (bytes: ByteArray, count: Int) -> Unit,
     ): Boolean = client.prepareGet(url) {
+        withoutTransferTimeLimit()
         headers { (headers + (HttpHeaders.AcceptEncoding to "identity")).forEach { (name, value) -> append(name, value) } }
     }.execute { response ->
         if (response.status.value == 416) {
@@ -154,6 +158,7 @@ class KtorJellyfinHttpClient(
         return JellyfinHttpResponse(
             statusCode = response.status.value,
             body = response.bodyAsText(),
+            basicSignInRequested = requestsHttpBasicSignIn(response.headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty()),
         )
     }
 }

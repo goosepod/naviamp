@@ -10,6 +10,7 @@ import app.naviamp.domain.settings.SampleRateMatching
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
@@ -146,6 +147,65 @@ class CoreBassPlaybackEngineTest {
             assertFalse(PlaybackState.Finished in states)
             engine.stop()
             assertEquals(PlaybackState.Stopped, states.last())
+            engine.release()
+        }
+    }
+
+    @Test
+    fun aCutOffStreamOfUnknownLengthNeverAdvancesTheQueue() = runTest {
+        for (endSync in listOf(false, true)) for (cutOff in listOf(true, false)) {
+            val backend = RecordingPlaybackBackend(emitEndSync = endSync)
+            val engine = CoreBassPlaybackEngine(Result.success(backend), FakeBassPlaybackEngineRuntime)
+            val states = mutableListOf<PlaybackState>()
+            val interruption = object : PlaybackStreamInterruption { override val isInterrupted = cutOff }
+            engine.play(this, PlaybackRequest(url = "file:///fixture.wav", interruption = interruption), states::add, {})
+            advanceUntilIdle()
+            assertEquals(cutOff, states.any { it is PlaybackState.Error })
+            assertEquals(!cutOff, PlaybackState.Finished in states)
+            engine.release()
+        }
+    }
+
+    @Test
+    fun aCutOffTrackDoesNotHandOverToThePreparedNextOne() = runTest {
+        for (cutOff in listOf(true, false)) {
+            val backend = MixerPlaybackBackend()
+            val engine = CoreBassPlaybackEngine(Result.success(backend), FakeBassPlaybackEngineRuntime)
+            val states = mutableListOf<PlaybackState>()
+            engine.play(this, PlaybackRequest(url = "https://one", mediaId = "one", interruption = Interruption(cutOff)), states::add, {})
+            runCurrent()
+            engine.prepareNext(PlaybackRequest(url = "https://two", mediaId = "two"))
+            val prepared = backend.sources.getValue("https://two")
+            backend.end("https://one")
+            // The mixer may play on, so its polling has no end to wait for.
+            advanceTimeBy(3_000)
+            assertEquals(cutOff, states.last() is PlaybackState.Error)
+            assertEquals(cutOff, prepared in backend.released, "A prepared track must not play on behind an error")
+            engine.release()
+        }
+    }
+
+    @Test
+    fun anAdoptedTrackIsCheckedAgainstTheStreamThatWasPrepared() = runTest {
+        for (cutOff in listOf(true, false)) {
+            val backend = MixerPlaybackBackend()
+            val engine = CoreBassPlaybackEngine(Result.success(backend), FakeBassPlaybackEngineRuntime)
+            engine.play(this, PlaybackRequest(url = "https://one", mediaId = "one"), {}, {})
+            runCurrent()
+            engine.prepareNext(PlaybackRequest(url = "https://two", mediaId = "two", interruption = Interruption(cutOff)))
+            backend.end("https://one")
+            // The mixer may play on, so its polling has no end to wait for.
+            advanceTimeBy(3_000)
+            // As when the network, and so the quality, changed since the track was prepared.
+            val states = mutableListOf<PlaybackState>()
+            engine.play(this, PlaybackRequest(url = "https://two-other-quality", mediaId = "two", interruption = Interruption(!cutOff)), states::add, {})
+            runCurrent()
+            assertFalse("https://two-other-quality" in backend.sources, "The prepared stream plays on")
+            backend.end("https://two")
+            // The mixer may play on, so its polling has no end to wait for.
+            advanceTimeBy(3_000)
+            assertEquals(cutOff, states.last() is PlaybackState.Error)
+            assertEquals(!cutOff, PlaybackState.Finished in states)
             engine.release()
         }
     }
@@ -486,6 +546,51 @@ private class RecordingPlaybackBackend(
 
     override fun freeStream(stream: BassStreamHandle): Result<Unit> {
         releasedHandles += stream
+        return Result.success(Unit)
+    }
+}
+
+private class Interruption(override val isInterrupted: Boolean) : PlaybackStreamInterruption
+
+/** A mixer whose sources play until [end] is called for their URL. */
+private class MixerPlaybackBackend : BassAudioBackend {
+    override val supportsMixer = true
+    val sources = mutableMapOf<String, BassStreamHandle>()
+    val released = mutableListOf<BassStreamHandle>()
+    private val ended = mutableSetOf<BassStreamHandle>()
+    private val endCallbacks = mutableMapOf<BassStreamHandle, (BassStreamHandle) -> Unit>()
+    private var nextHandle = 100
+    fun end(url: String) {
+        val source = sources.getValue(url)
+        ended += source
+        endCallbacks[source]?.invoke(source)
+    }
+    override fun init(): Result<Unit> = Result.success(Unit)
+    override fun createFileDecodeStream(path: String): Result<BassStreamHandle> = error("Not used")
+    override fun setSampleRateConverterQuality(quality: Int): Result<Unit> = Result.success(Unit)
+    override fun createUrlDecodeStream(url: String): Result<BassStreamHandle> =
+        Result.success(BassStreamHandle(nextHandle++).also { sources[url] = it })
+    override fun channelInfo(stream: BassStreamHandle): Result<app.naviamp.domain.bass.BassStreamInfo> =
+        Result.success(app.naviamp.domain.bass.BassStreamInfo(44_100, 2))
+    override fun createMixer(frequency: Int, channels: Int, queueSources: Boolean): Result<BassStreamHandle> =
+        Result.success(BassStreamHandle(1))
+    override fun addMixerChannel(mixer: BassStreamHandle, stream: BassStreamHandle): Result<Unit> = Result.success(Unit)
+    override fun removeMixerChannel(stream: BassStreamHandle): Result<Unit> = Result.success(Unit)
+    override fun setEndSync(stream: BassStreamHandle, callback: (BassStreamHandle) -> Unit): Result<Int> {
+        endCallbacks[stream] = callback
+        return Result.success(1)
+    }
+    override fun play(stream: BassStreamHandle): Result<Unit> = Result.success(Unit)
+    override fun stop(stream: BassStreamHandle): Result<Unit> = Result.success(Unit)
+    override fun activeState(stream: BassStreamHandle): Int =
+        if (stream in ended || (stream.value == 1 && ended.size == sources.size)) BassActiveState.Stopped else BassActiveState.Playing
+    override fun setVolume(stream: BassStreamHandle, volume: Float): Result<Unit> = Result.success(Unit)
+    override fun positionSeconds(stream: BassStreamHandle): Double = 1.0
+    override fun durationSeconds(stream: BassStreamHandle): Double = 180.0
+    override fun lengthBytes(stream: BassStreamHandle): Long? = null
+    override fun readFloatData(stream: BassStreamHandle, buffer: FloatArray): Result<Int> = Result.success(0)
+    override fun freeStream(stream: BassStreamHandle): Result<Unit> {
+        released += stream
         return Result.success(Unit)
     }
 }

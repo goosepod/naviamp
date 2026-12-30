@@ -35,6 +35,9 @@
     <string name="smart_playlist_refresh_delay_invalid">Вкажіть дійсну тривалість, наприклад 12h, 1d або 1w.</string>
     <string name="connect_pairing_code">Код сполучення</string>
     <string name="connect_setup_timed_out">Час налаштування пристрою минув. Перевірте пристрій відтворення та спробуйте знову.</string>
+    <string name="connect_setup_target_could_not_connect">Пристрою %1$s не вдалося підключитися до цього джерела. Дані для входу, збережені на цьому пристрої, досі працюють. Перевірте, чи має %1$s доступ до сервера, і спробуйте знову.</string>
+    <string name="connect_setup_interrupted">З’єднання з %1$s перервалося до завершення налаштування. Підключіться знову й повторіть налаштування.</string>
+    <string name="connect_setup_api_key_unsupported">Для входу в це джерело використовується ключ API, який %1$s не може прийняти. Оновіть Naviamp на тому пристрої або налаштуйте джерело на ньому.</string>
     <string name="library_sort_title">Сортування альбомів: за назвою</string>
     <string name="library_sort_recently_added">Сортування альбомів: нещодавно додані</string>
     <string name="diagnostics_listen_reporting_mode">Режим звітів про прослуховування</string>
@@ -754,6 +757,7 @@
     <string name="connect_status_account_copy_failed">Не вдалося скопіювати ваші облікові записи. Спробуйте ще раз.</string>
     <string name="connect_link_confirm_title">Підключитися до %1$s?</string>
     <string name="connect_link_confirm_body">Посилання відкрило Naviamp для підключення до %1$s. Продовжуйте, лише якщо це ваш пристрій і на ньому зараз показано код Naviamp.</string>
+    <string name="connect_status_link_not_supported">Цей пристрій не може підключитися за посиланням. Використайте його код: на іншому пристрої введіть код, який цей пристрій показує під час налаштування або в розділі Налаштування → Пристрої → Дозволити підключення іншого пристрою.</string>
     <string name="connect_status_qr_not_recognized">Цей QR-код не є кодом підключення Naviamp.</string>
     <string name="connect_status_qr_needs_newer_version">Для цього QR-коду потрібна новіша версія Naviamp. Оновіть цей пристрій або введіть код.</string>
     <string name="connect_status_qr_is_this_device">Цей QR-код належить цьому пристрою. Відскануйте код на іншому пристрої.</string>

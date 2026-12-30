@@ -147,6 +147,28 @@ fun connectionFailureAllowsOfflineRestoration(error: Throwable): Boolean {
     return !requiresReconnect
 }
 
+/**
+ * A provider failure that knows whether the server itself refused the sign-in. Message text cannot
+ * tell: a wrong address or an outage can also be reported as a failed authentication.
+ */
+interface ProviderCredentialFailure {
+    val credentialRejected: Boolean
+}
+
+/** Whether the server confirmed that it refused the username and password. */
+fun connectionFailureRejectsCredential(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.any { (it as? ProviderCredentialFailure)?.credentialRejected == true }
+
+/**
+ * Whether WWW-Authenticate values ask for HTTP Basic sign-in. Music servers refuse a password without
+ * one, so a 401 that carries it comes from a proxy in front and says nothing about the saved password.
+ */
+fun requestsHttpBasicSignIn(challenges: List<String>): Boolean =
+    challenges.any { BasicChallenge.containsMatchIn(it.replace(QuotedChallengeValue, "")) }
+
+private val QuotedChallengeValue = Regex(""""(?:\\.|[^"\\])*"""")
+private val BasicChallenge = Regex("""(?:^|,)\s*basic(?=\s|,|$)""", RegexOption.IGNORE_CASE)
+
 const val UnusedSourceScopeRetentionMillis: Long = 30L * 24L * 60L * 60L * 1_000L
 
 fun unusedSourceScopeCleanupCutoff(nowEpochMillis: Long): Long =
