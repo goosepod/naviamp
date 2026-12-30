@@ -5,6 +5,7 @@ import app.naviamp.domain.settings.SettingsSyncFileName
 import app.naviamp.domain.settings.SettingsSyncJson
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
@@ -36,7 +37,15 @@ object DesktopSettingsSyncFile {
 
     fun write(directory: Path, document: SettingsSyncDocument) {
         val prepared = prepareDirectory(directory)
-        syncFile(prepared).writeText(SettingsSyncJson.encode(document))
+        // Other devices read this file, so they must never find half of it.
+        val target = syncFile(prepared).let { if (it.exists()) it.toRealPath() else it }
+        val temporary = target.resolveSibling(".$SettingsSyncFileName.tmp")
+        try {
+            temporary.writeText(SettingsSyncJson.encode(document))
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
     }
 }
 

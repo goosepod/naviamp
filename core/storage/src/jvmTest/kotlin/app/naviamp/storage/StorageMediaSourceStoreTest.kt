@@ -6,6 +6,8 @@ import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.source.ConnectionHeaderDefinition
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.source.ConnectionTlsSettings
+import app.naviamp.domain.settings.importSettingsSyncServerProfiles
+import app.naviamp.domain.settings.toSettingsSyncServerProfile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -266,6 +268,29 @@ class StorageMediaSourceStoreTest {
 
             assertEquals("Could not securely store source password.", failure.message)
             assertTrue(database.naviampStorageQueries.selectMediaSources().executeAsList().isEmpty())
+        }
+    }
+
+    @Test
+    fun importedConnectionsNeverReplaceTheCurrentOne() {
+        withDatabase { database ->
+            var now = 100L
+            val store = StorageMediaSourceStore(database.naviampStorageQueries, { now++ })
+            val current = store.upsertProviderMediaSource(providerConnection(), "current", "navidrome")
+            val account = requireNotNull(store.latestMediaSource()).toSettingsSyncServerProfile()
+
+            // The same account with another library selection, and another server.
+            importSettingsSyncServerProfiles(
+                listOf(
+                    account.copy(selectedMusicFolderIds = listOf("library-1")),
+                    account.copy(primaryUrl = "https://second.example"),
+                    account,
+                ),
+                store,
+            )
+
+            assertEquals(3, store.mediaSources().size)
+            assertEquals(current.id, store.latestMediaSource()?.id)
         }
     }
 

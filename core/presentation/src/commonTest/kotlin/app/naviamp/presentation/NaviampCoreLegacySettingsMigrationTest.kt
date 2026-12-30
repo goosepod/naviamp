@@ -45,7 +45,6 @@ class NaviampCoreLegacySettingsMigrationTest {
                 "selected_visualizer" to "AudioBars",
                 "recent_radio_streams" to "[]",
                 "recent_internet_radio_stations" to "[]",
-                "settings_sync_auto_export_enabled" to "true",
                 "settings_sync_last_local_update_epoch_millis" to "123",
                 "settings_sync_last_applied_update_epoch_millis" to "-8",
             ),
@@ -82,7 +81,6 @@ class NaviampCoreLegacySettingsMigrationTest {
             stored.loadCache().maxAudioCacheBytes,
         )
         assertEquals("AudioBars", stored.loadVisualizer().selectedVisualizer)
-        assertTrue(stored.loadSyncRuntime().autoExportEnabled)
         assertEquals(123L, stored.loadSyncRuntime().lastLocalUpdateEpochMillis)
         assertEquals(0L, stored.loadSyncRuntime().lastAppliedSyncUpdateEpochMillis)
     }
@@ -109,7 +107,7 @@ class NaviampCoreLegacySettingsMigrationTest {
             mutableMapOf(
                 "interfaceSettings" to """{"language":"Spanish"}""",
                 "recentPlaylistIds" to "[\"one\",\"two\"]",
-                "settingsSyncRuntime" to """{"autoExportEnabled":true}""",
+                "settingsSyncRuntime" to """{"autoExportEnabled":true,"lastLocalUpdateEpochMillis":45}""",
             ),
         )
 
@@ -118,7 +116,7 @@ class NaviampCoreLegacySettingsMigrationTest {
 
         assertEquals(InterfaceLanguage.Spanish, stored.loadInterface().language)
         assertEquals(listOf("one", "two"), stored.loadRecentPlaylistIds())
-        assertTrue(stored.loadSyncRuntime().autoExportEnabled)
+        assertEquals(45L, stored.loadSyncRuntime().lastLocalUpdateEpochMillis)
         assertTrue(NaviampCoreSettingsMigrationSection.Interface in migrated)
         assertTrue(NaviampCoreSettingsMigrationSection.RecentPlaylists in migrated)
     }

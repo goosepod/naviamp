@@ -114,6 +114,21 @@ class StorageMediaSourceStore(
         cacheNamespace: String,
         providerId: String,
         preferredSourceId: String?,
+    ): MediaSourceIdentity = saveProviderMediaSource(connection, cacheNamespace, providerId, preferredSourceId, used = true)
+
+    override fun importProviderMediaSource(
+        connection: ProviderMediaSourceConnection,
+        cacheNamespace: String,
+        providerId: String,
+        preferredSourceId: String?,
+    ): MediaSourceIdentity = saveProviderMediaSource(connection, cacheNamespace, providerId, preferredSourceId, used = false)
+
+    private fun saveProviderMediaSource(
+        connection: ProviderMediaSourceConnection,
+        cacheNamespace: String,
+        providerId: String,
+        preferredSourceId: String?,
+        used: Boolean,
     ): MediaSourceIdentity = mutate {
         val now = nowMillis()
         val existingForNamespace = queries.selectMediaSourceByCacheNamespace(cacheNamespace).executeAsOneOrNull()
@@ -126,6 +141,13 @@ class StorageMediaSourceStore(
             "A connection with this provider, server, username, and library selection already exists."
         }
         val existing = preferred ?: existingForNamespace
+        // The latest connection is the current one, so one that is only imported sorts after it.
+        val lastConnected = when {
+            used -> now
+            existing != null -> existing.last_connected_at_epoch_millis
+            else -> queries.selectLatestMediaSource().executeAsOneOrNull()
+                ?.let { (it.last_connected_at_epoch_millis ?: it.created_at_epoch_millis) - 1L } ?: now
+        }
         val id = preferredSourceId ?: existing?.id ?: stableMediaSourceId(cacheNamespace)
         val serverConnectionKey = connection.serverConnectionKey(providerId)
         val libraryScopeKey = connection.libraryScopeKey()
@@ -152,7 +174,7 @@ class StorageMediaSourceStore(
             custom_headers_json = values.customHeadersJson,
             selected_music_folder_ids_json = values.selectedMusicFolderIdsJson,
             created_at_epoch_millis = existing?.created_at_epoch_millis ?: now,
-            last_connected_at_epoch_millis = now,
+            last_connected_at_epoch_millis = lastConnected,
             last_sync_started_at_epoch_millis = existing?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = existing?.last_sync_completed_at_epoch_millis,
             last_library_scan_signature = existing?.last_library_scan_signature,
@@ -179,7 +201,7 @@ class StorageMediaSourceStore(
             secondary_urls_json = values.secondaryUrlsJson,
             custom_headers_json = values.customHeadersJson,
             selected_music_folder_ids_json = values.selectedMusicFolderIdsJson,
-            last_connected_at_epoch_millis = now,
+            last_connected_at_epoch_millis = lastConnected,
             last_sync_started_at_epoch_millis = existing?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = existing?.last_sync_completed_at_epoch_millis,
             last_library_scan_signature = existing?.last_library_scan_signature,

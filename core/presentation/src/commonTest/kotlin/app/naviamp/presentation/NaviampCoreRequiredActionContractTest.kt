@@ -134,7 +134,7 @@ class NaviampCoreRequiredActionContractTest {
         }
         actions.settingsSync.apply {
             onDirectoryChanged("/sync"); onDirectorySelectedForImport("/import"); onAutoExportChanged(true)
-            onExport(); onImport(); assertNotNull(onImportFile).invoke(); assertNotNull(onChooseFolder).invoke()
+            onSyncNow(); onImport(); assertNotNull(onImportFile).invoke(); assertNotNull(onChooseFolder).invoke()
             assertNotNull(onImportFolder).invoke(); assertNotNull(onExportFolder).invoke()
         }
 

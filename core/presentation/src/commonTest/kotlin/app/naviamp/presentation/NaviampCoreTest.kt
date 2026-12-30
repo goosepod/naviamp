@@ -221,7 +221,7 @@ class NaviampCoreTest {
 
         core.actions.shell.navigationActions.onRouteSelected(SharedRoute.Library)
         core.actions.shell.searchActions.onQueryChanged("ambient")
-        core.actions.settingsSync.onExport()
+        core.actions.settingsSync.onSyncNow()
         advanceUntilIdle()
 
         assertEquals(SharedRoute.Library, core.state.value.shell.shellChrome.selectedRoute)

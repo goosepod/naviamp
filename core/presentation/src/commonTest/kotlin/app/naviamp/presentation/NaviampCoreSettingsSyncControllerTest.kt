@@ -46,7 +46,7 @@ class NaviampCoreSettingsSyncControllerTest {
 
         controller.execute(NaviampCoreCommand.SettingsSync.ChangeDirectory("/sync"))
         controller.execute(NaviampCoreCommand.SettingsSync.ChangeAutoExport(true))
-        controller.execute(NaviampCoreCommand.SettingsSync.Export)
+        controller.execute(NaviampCoreCommand.SettingsSync.SyncNow)
         port.document = SettingsSyncDocument(
             updatedAtEpochMillis = 200L,
             preferences = SettingsSyncPreferences(
@@ -55,12 +55,11 @@ class NaviampCoreSettingsSyncControllerTest {
         )
         controller.execute(NaviampCoreCommand.SettingsSync.Import)
 
-        assertEquals(listOf("write:/sync", "write:/sync", "read:/sync"), port.operations)
+        assertEquals(listOf("read:/sync", "write:/sync", "read:/sync", "read:/sync"), port.operations)
         assertEquals(port.document, applied)
         assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Reconciled(app.naviamp.domain.settings.SettingsSyncOperationKind.Imported), store.state.value.settingsSync.status)
         assertEquals("/sync", store.state.value.settingsSync.directoryPath)
         assertTrue(store.state.value.settingsSync.autoExportEnabled)
-        assertTrue(runtime.autoExportEnabled)
         assertEquals(false, store.state.value.shell.general.interfaceSettings.showDesktopTooltips)
         assertTrue(store.state.value.shell.general.interfaceSettings.keepScreenAwake)
         assertEquals(snapshot, publishedSnapshot)
@@ -142,6 +141,7 @@ class NaviampCoreSettingsSyncControllerTest {
         val store = NaviampCoreStateStore()
         val port = RecordingSettingsSyncPort()
         var runtime = SettingsSyncRuntimeState()
+        var snapshot = SettingsSyncLocalSnapshot()
         val controller = NaviampCoreSettingsSyncController(
             store,
             NaviampCoreSettingsSyncServices(
@@ -151,7 +151,7 @@ class NaviampCoreSettingsSyncControllerTest {
                     state = { runtime },
                     saveState = { runtime = it },
                     nowEpochMillis = { 100L },
-                    snapshot = { SettingsSyncLocalSnapshot() },
+                    snapshot = { snapshot },
                     applyDocument = {},
                 ),
                 port = port,
@@ -161,11 +161,12 @@ class NaviampCoreSettingsSyncControllerTest {
         controller.execute(NaviampCoreCommand.SettingsSync.ChangeAutoExport(true))
         port.operations.clear()
 
+        snapshot = SettingsSyncLocalSnapshot(interfaceSettings = app.naviamp.domain.settings.InterfaceSettings(keepScreenAwake = true))
         controller.localSettingsChanged()
 
-        assertEquals(listOf("write:/sync"), port.operations)
+        assertEquals(listOf("read:/sync", "write:/sync"), port.operations)
         assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Exported("naviamp-settings.json", automatic = true), store.state.value.settingsSync.status)
-        assertEquals(101L, runtime.lastLocalUpdateEpochMillis)
+        assertEquals(102L, runtime.lastLocalUpdateEpochMillis)
     }
 
     @Test
@@ -191,7 +192,7 @@ class NaviampCoreSettingsSyncControllerTest {
         )
 
         controller.localSettingsChanged()
-        controller.execute(NaviampCoreCommand.SettingsSync.Export)
+        controller.execute(NaviampCoreCommand.SettingsSync.SyncNow)
 
         assertTrue(port.operations.none { it.startsWith("write:") })
     }
@@ -286,10 +287,10 @@ class NaviampCoreSettingsSyncControllerTest {
         val controller = grantTestController(store, port)
 
         controller.execute(NaviampCoreCommand.SettingsSync.ChangeDirectory("grant:old"))
-        controller.execute(NaviampCoreCommand.SettingsSync.Export)
+        controller.execute(NaviampCoreCommand.SettingsSync.SyncNow)
 
         assertEquals(listOf("grant:old"), grants.recreatedTokens)
-        assertEquals(listOf("write:grant:new"), port.operations)
+        assertEquals(listOf("read:grant:new", "write:grant:new"), port.operations)
         assertEquals("grant:new", port.configuration().directoryPath)
         assertEquals("grant:new", store.state.value.settingsSync.directoryPath)
         assertEquals(app.naviamp.ui.NaviampSettingsSyncStatus.Exported("naviamp-settings.json", automatic = false), store.state.value.settingsSync.status)

@@ -107,7 +107,7 @@ sealed interface NaviampCoreCommand {
         data class ChangeDirectory(val path: String?) : SettingsSync
         data class SelectImportDirectory(val path: String) : SettingsSync
         data class ChangeAutoExport(val enabled: Boolean) : SettingsSync
-        data object Export : SettingsSync
+        data object SyncNow : SettingsSync
         data object Import : SettingsSync
         data object ImportFile : SettingsSync
         data class ImportFilePath(val path: String) : SettingsSync

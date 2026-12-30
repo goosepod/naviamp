@@ -1297,7 +1297,8 @@
     <string name="settings_sync_status_exported_local">صدّرت مزامنة الإعدادات الإعدادات المحلية.</string>
     <string name="settings_sync_status_up_to_date">مزامنة الإعدادات محدّثة.</string>
     <string name="settings_sync_status_newer_version">أُنشئ ملف مزامنة الإعدادات بإصدار أحدث من Naviamp.</string>
-    <string name="settings_sync_status_choose_setup">اختر طريقة إعداد Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">تختلف إعدادات هذا الجهاز عن إعدادات مجلد المزامنة. صدّر الإعدادات للاحتفاظ بإعدادات هذا الجهاز، أو استورد الملف من المجلد لاستخدام إعداداته.</string>
+    <string name="settings_sync_status_failed">تعذّر على Naviamp استخدام ملف الإعدادات. تحقّق من الملف ومجلده ثم حاول مجددًا. لاستبدال ملف تالف في مجلد المزامنة، صدّر إعدادات هذا الجهاز.</string>
     <string name="settings_sync_status_choose_folder">اختر مجلد مزامنة الإعدادات أولًا.</string>
     <string name="settings_sync_status_auto_enabled">تم تفعيل المزامنة التلقائية.</string>
     <string name="settings_sync_status_auto_disabled">تم إيقاف المزامنة التلقائية.</string>

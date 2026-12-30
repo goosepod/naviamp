@@ -97,7 +97,7 @@ class NaviampStoredApplicationTest {
             assertEquals(15, settings.loadCache().unmeteredAudioPrefetchDepth)
             assertEquals(25, settings.loadCache().meteredAudioPrefetchDepth)
             assertFalse(settings.loadCache().waveformsEnabled, "Device-local cache settings are kept")
-            val exported = assertNotNull(sync.exportCurrent().documentToWrite)
+            val exported = assertNotNull(sync.planExport().documentToWrite)
             assertEquals(SettingsSyncAudioPrefetch(unmeteredDepth = 15, meteredDepth = 25), exported.preferences.audioPrefetch)
             app.close()
         } finally { driver.close() }
@@ -152,7 +152,7 @@ class NaviampStoredApplicationTest {
             try {
                 val app = application(driver, values, state, protector,
                     identity = keychain?.let(::NaviampDeviceIdentityValueStore) ?: values)
-                val exported = assertNotNull(app.environment.services.settings.sync.controller.exportCurrent().documentToWrite)
+                val exported = assertNotNull(app.environment.services.settings.sync.controller.planExport().documentToWrite)
                 assertEquals(listOf("https://fixture.invalid"), exported.serverProfiles.map { it.primaryUrl })
                 assertEquals(before, document.value, "Opening must not need to grow a full recovery document")
                 keychain?.let { assertTrue(it.items.values.single().startsWith("test-")) }
@@ -183,7 +183,7 @@ class NaviampStoredApplicationTest {
             assertEquals(42L, settings.loadSyncRuntime().lastAppliedSyncUpdateEpochMillis)
             assertEquals(7, settings.loadPlayback().crossfadeDurationSeconds)
             assertTrue(settings.loadPlayback().gaplessEnabled) // Retain portable preferences even on direct-output TV.
-            val exported = assertNotNull(sync.exportCurrent().documentToWrite)
+            val exported = assertNotNull(sync.planExport().documentToWrite)
             assertEquals(imported.preferences.playback.copy(volumePercent = 100), exported.preferences.playback)
             assertEquals(1, exported.serverProfiles.size)
             val before = document.value

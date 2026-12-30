@@ -16,7 +16,6 @@ sealed class NaviampSettingsSyncStatus : NaviampLabel.Status {
             SettingsSyncOperationKind.NoOp -> naviampLabel(Res.string.settings_sync_status_up_to_date)
             SettingsSyncOperationKind.UnsupportedSyncFile -> naviampLabel(Res.string.settings_sync_status_newer_version)
             SettingsSyncOperationKind.NeedsSetupChoice -> naviampLabel(Res.string.settings_sync_status_choose_setup)
-            SettingsSyncOperationKind.MissingSyncLocation -> MissingLocation.label
         }
     }
     data class AutoExport(val enabled: Boolean) : NaviampSettingsSyncStatus() {
@@ -29,6 +28,9 @@ sealed class NaviampSettingsSyncStatus : NaviampLabel.Status {
     }
     data object MissingLocation : NaviampSettingsSyncStatus() {
         override val label: NaviampLabel get() = naviampLabel(Res.string.settings_sync_status_choose_folder)
+    }
+    data object Failed : NaviampSettingsSyncStatus() {
+        override val label: NaviampLabel get() = naviampLabel(Res.string.settings_sync_status_failed)
     }
     data class Exported(val fileName: String, val automatic: Boolean) : NaviampSettingsSyncStatus() {
         override val label: NaviampLabel get() = naviampLabel(

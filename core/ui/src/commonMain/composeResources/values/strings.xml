@@ -1879,7 +1879,8 @@
     <string name="settings_sync_status_exported_local">Settings sync exported local settings.</string>
     <string name="settings_sync_status_up_to_date">Settings sync is up to date.</string>
     <string name="settings_sync_status_newer_version">Settings sync file was created by a newer Naviamp version.</string>
-    <string name="settings_sync_status_choose_setup">Choose how to set up Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">This device and the sync folder have different settings. Export to keep this device's settings, or import the file from the folder to use those.</string>
+    <string name="settings_sync_status_failed">Naviamp could not use the settings file. Check the file and its folder, then try again. To replace a damaged file in the sync folder, export this device's settings.</string>
     <string name="settings_sync_status_choose_folder">Choose a settings sync folder first.</string>
     <string name="settings_sync_status_auto_enabled">Auto-sync enabled.</string>
     <string name="settings_sync_status_auto_disabled">Auto-sync disabled.</string>

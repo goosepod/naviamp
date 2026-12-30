@@ -182,7 +182,7 @@ class NaviampApplicationServicesTest {
             sourceId = "source",
             provider = RecordingProvider(failReports = false),
         )
-        val exported = composition.services.settingsSync.exportCurrent(markChanged = true)
+        val exported = composition.services.settingsSync.planExport()
         composition.services.cacheMaintenance.clearCache()
         val job = composition.services.downloadJobs.create(
             label = "Fake album",

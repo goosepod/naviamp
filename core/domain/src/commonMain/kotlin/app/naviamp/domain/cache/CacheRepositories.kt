@@ -395,6 +395,14 @@ interface ProviderMediaSourceRepository {
         providerId: String,
         preferredSourceId: String? = null,
     ): MediaSourceIdentity
+
+    /** Saves a connection that was not used, only read from a file, so the current one stays current. */
+    fun importProviderMediaSource(
+        connection: ProviderMediaSourceConnection,
+        cacheNamespace: String,
+        providerId: String,
+        preferredSourceId: String? = null,
+    ): MediaSourceIdentity = upsertProviderMediaSource(connection, cacheNamespace, providerId, preferredSourceId)
 }
 
 /**

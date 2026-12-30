@@ -1243,7 +1243,8 @@
     <string name="settings_sync_status_exported_local">La synchronisation des réglages a exporté les réglages locaux.</string>
     <string name="settings_sync_status_up_to_date">La synchronisation des réglages est à jour.</string>
     <string name="settings_sync_status_newer_version">Le fichier de synchronisation des réglages a été créé par une version plus récente de Naviamp.</string>
-    <string name="settings_sync_status_choose_setup">Choisissez comment configurer Naviamp.</string>
+    <string name="settings_sync_status_choose_setup">Cet appareil et le dossier de synchronisation ont des paramètres différents. Exportez pour conserver ceux de cet appareil, ou importez le fichier du dossier pour utiliser les siens.</string>
+    <string name="settings_sync_status_failed">Naviamp n’a pas pu utiliser le fichier de paramètres. Vérifiez le fichier et son dossier, puis réessayez. Pour remplacer un fichier endommagé dans le dossier de synchronisation, exportez les paramètres de cet appareil.</string>
     <string name="settings_sync_status_choose_folder">Choisissez d’abord un dossier de synchronisation des réglages.</string>
     <string name="settings_sync_status_auto_enabled">Synchronisation automatique activée.</string>
     <string name="settings_sync_status_auto_disabled">Synchronisation automatique désactivée.</string>

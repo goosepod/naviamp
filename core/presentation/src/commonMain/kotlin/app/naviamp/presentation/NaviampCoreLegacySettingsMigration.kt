@@ -160,7 +160,6 @@ fun migrateLegacyNaviampSettings(
     migrateSection(legacy, destination, KeySyncRuntime, LegacySyncRuntimeKeys) {
         settings.saveSyncRuntime(
             SettingsSyncRuntimeState(
-                autoExportEnabled = legacy.boolean("settings_sync_auto_export_enabled", false),
                 lastLocalUpdateEpochMillis = legacy.long("settings_sync_last_local_update_epoch_millis", 0L),
                 lastAppliedSyncUpdateEpochMillis = legacy.long(
                     "settings_sync_last_applied_update_epoch_millis",
@@ -439,7 +438,6 @@ private val LegacyCacheKeys = listOf(
 )
 
 private val LegacySyncRuntimeKeys = listOf(
-    "settings_sync_auto_export_enabled",
     "settings_sync_last_local_update_epoch_millis",
     "settings_sync_last_applied_update_epoch_millis",
 )
