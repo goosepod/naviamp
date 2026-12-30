@@ -2,6 +2,25 @@
 
 Release changes are grouped into user-facing Features, Bug Fixes, and deployment or infrastructure-related System Settings. Internal task-tracking notes are intentionally not included.
 
+## v2.14.3
+
+Naviamp 2.14.3 fixes a crash when opening Library → Albums on Android with a large library.
+
+### Bug fixes
+
+- Opening Library → Albums no longer closes Naviamp on Android when the library is large. Android could not read the saved album list back once it grew past about 2 MB. Marking an album as a favorite read the same list and could fail the same way. (#938)
+- Other saved data over about 2 MB, such as the track list of a very long playlist, a large download job or a large album cover, can now be read back on Android too. (#938)
+
+### Upgrade notes
+
+- On Windows, upgrading or uninstalling with the MSI or EXE installer deletes `device-identity.json` and the `logs` folder from `%LOCALAPPDATA%\Naviamp`. A Jellyfin server then sees this PC as a new device. To keep them, close Naviamp and copy both to another folder before you upgrade, then copy them back before you open Naviamp again. Settings, saved servers and sign-ins are not affected, and neither are the Microsoft Store and ZIP versions. (#898)
+- No upgrade steps are needed on other platforms. You do not need to clear the app's data or reload your library.
+
+### Known issues
+
+- The Albums fix was checked with 15,000 albums on an Android 14 emulator, not on a phone. With a library that large, the app can still pause for about a second while Albums opens.
+- Other known issues from 2.14.2 still apply.
+
 ## v2.14.2
 
 Naviamp 2.14.2 fixes songs that skipped partway through on a slow server or connection, and protects saved sign-ins on Linux when the system keyring is locked or unavailable.

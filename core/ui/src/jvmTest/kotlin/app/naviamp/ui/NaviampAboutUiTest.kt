@@ -44,7 +44,7 @@ class NaviampAboutUiTest {
             }
         }
 
-        onNodeWithTag(NaviampSettingIds.AboutVersion.value).performScrollTo().assertTextContains("v2.14.2", substring = true)
+        onNodeWithTag(NaviampSettingIds.AboutVersion.value).performScrollTo().assertTextContains("v2.14.3", substring = true)
         onNodeWithTag(NaviampSettingIds.AboutChangelog.value).performScrollTo().assertIsDisplayed().performClick()
         onNodeWithText("Latest Changes").assertIsDisplayed()
         onNodeWithText(NaviampAboutUi().changelog.first().entries.first()).assertIsDisplayed()
@@ -82,7 +82,7 @@ private fun writeAboutReleaseImage(image: androidx.compose.ui.graphics.ImageBitm
     val pixels = image.toPixelMap()
     val output = java.awt.image.BufferedImage(pixels.width, pixels.height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
     for (y in 0 until pixels.height) for (x in 0 until pixels.width) output.setRGB(x, y, pixels[x, y].toArgb())
-    val file = java.io.File("build/reports/release-2.14.2/about-changelog.png")
+    val file = java.io.File("build/reports/release-2.14.3/about-changelog.png")
     file.parentFile.mkdirs()
     javax.imageio.ImageIO.write(output, "png", file)
 }
