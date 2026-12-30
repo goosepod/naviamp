@@ -1207,25 +1207,25 @@ private val DefaultNaviampChangelog = listOf(
     NaviampChangelogSectionUi(
         title = "Bug fixes",
         entries = listOf(
-            "Favorite artist now works for every artist. For some artists it did nothing, because an old saved copy made Naviamp remove the favorite instead of adding it. Removing a favorite could fail the same way, and albums are fixed too.",
-            "Favorite artists keep their heart in the Library after Naviamp restarts.",
+            "Opening Library → Albums no longer closes Naviamp on Android when the library is large. Android could not read the saved album list back once it grew past about 2 MB. Marking an album as a favorite read the same list and could fail the same way.",
+            "Other saved data over about 2 MB, such as the track list of a very long playlist, a large download job or a large album cover, can now be read back on Android too.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Upgrade notes",
         entries = listOf(
             "On Windows, upgrading or uninstalling with the MSI or EXE installer deletes device-identity.json and the logs folder from %LOCALAPPDATA%\\Naviamp. A Jellyfin server then sees this PC as a new device. To keep them, close Naviamp and copy both to another folder before you upgrade, then copy them back before you open Naviamp again. Settings, saved servers and sign-ins are not affected, and neither are the Microsoft Store and ZIP versions.",
-            "No upgrade steps are needed on other platforms.",
+            "No upgrade steps are needed on other platforms. You do not need to clear the app's data or reload your library.",
         ),
     ),
     NaviampChangelogSectionUi(
         title = "Known issues",
         entries = listOf(
+            "The Albums fix was checked with 15,000 albums on an Android 14 emulator, not on a phone. With a library that large, the app can still pause for about a second while Albums opens.",
             "Gemini does not pass music requests to other apps. On Android, use Google Assistant to ask Naviamp for music by name.",
             "Naviamp Connect is beta and is not included on iPhone, iPad, or Apple TV. In-app QR scanning is Android only.",
             "When the network is up but the server cannot be reached, startup still waits for the server timeout before going offline.",
             "Apple CarPlay and Apple TV are beta and were not verified on physical CarPlay or Apple TV hardware for this release. Siri requests were not verified on a physical iPhone.",
-            "On some devices, opening Library → Albums can close Naviamp on versions 2.11 and later. If this happens to you, please share the crash report so the cause can be fixed.",
             "On desktop windows of about 1280×800 or smaller, the full player can hide some of its controls.",
             "Direct GitHub Windows and macOS downloads are not publisher-signed; the iOS IPA requires signing for sideloading.",
         ),
