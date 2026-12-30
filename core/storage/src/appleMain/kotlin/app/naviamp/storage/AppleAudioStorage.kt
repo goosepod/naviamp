@@ -206,6 +206,7 @@ fun appleStorageCertificateFolder(path: String): StorageCertificateFolder = Stor
     filePath = { fileName -> "$path/$fileName" },
     deleteRegularFile = AppleAudioFileSystem::deleteRegularFile,
     hasNoRegularFile = AppleAudioFileSystem::hasNoRegularFile,
+    currentPath = { savedPath -> pathInMovedAppContainer(path, savedPath) },
 )
 
 /** Foundation file-URL and filesystem effects consumed by shared storage/playback assembly. */

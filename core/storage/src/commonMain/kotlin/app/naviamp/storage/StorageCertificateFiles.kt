@@ -14,6 +14,25 @@ class StorageCertificateFolder(
     val deleteRegularFile: (filePath: String) -> Boolean,
     /** Whether there certainly is no regular file: nothing at all, or a link. False when that cannot be found out. */
     val hasNoRegularFile: (filePath: String) -> Boolean,
+    /** Where a file saved under this path is today. Only for a system that moves the app's own folder. */
+    val currentPath: (savedPath: String) -> String = { it },
+)
+
+/**
+ * The path today of a file that was saved in the folder now at [directoryPath], if an update of the app moved the
+ * container that both are in: Apple gives it a new random name. Every other path is returned unchanged.
+ */
+internal fun pathInMovedAppContainer(directoryPath: String, savedPath: String): String {
+    val directory = directoryPath.trimEnd('/')
+    val today = AppContainer.matchEntire(directory) ?: return savedPath
+    val saved = AppContainer.matchEntire(savedPath.substringBeforeLast('/')) ?: return savedPath
+    if (today.groupValues.drop(1) != saved.groupValues.drop(1)) return savedPath
+    return "$directory/${savedPath.substringAfterLast('/')}"
+}
+
+/** What is before the container's random name, and what is inside it. `/var` is a link to `/private/var`. */
+private val AppContainer = Regex(
+    "(?:/private(?=/var/))?(/.+/Containers/Data/Application/)[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}(/.+)",
 )
 
 /**
@@ -33,16 +52,17 @@ class StorageCertificateFiles(
     @Volatile
     internal var inOpenForm: () -> Set<String> = { emptySet() }
 
-    /** The imported certificates of a saved source and its Aurral setup. */
+    /** Where the imported certificates of a saved source and its Aurral setup are today. */
     internal fun importedBy(source: Media_source): List<String> =
-        (source.certificatePaths() + source.aurralCertificatePaths().orEmpty()).filter(::isImported)
+        (source.certificatePaths() + source.aurralCertificatePaths().orEmpty()).map(folder.currentPath).filter(::isImported)
 
     /**
      * Deletes the file unless something still uses it. Returns false when that has to be tried again on a later start.
      * Call it in a transaction. From before it looks at the sources until that transaction ends, no other connection
      * can save one that uses the file; a save that waits for it sees the file already gone.
      */
-    internal fun settle(path: String): Boolean {
+    internal fun settle(recordedPath: String): Boolean {
+        val path = folder.currentPath(recordedPath)
         if (!isImported(path)) return true
         queries.takeWriteLock()
         val sources = queries.selectMediaSources().executeAsList()
@@ -67,7 +87,7 @@ class StorageCertificateFiles(
     /** Whether this installation's import could have produced [path]. */
     internal fun isImported(path: String): Boolean {
         val fileName = path.takeLast(FileNameLength)
-        return ImportedFileName.matches(fileName) && path == folder.filePath(fileName)
+        return ImportedFileName.matches(fileName) && folder.currentPath(path) == folder.filePath(fileName)
     }
 
     private fun Media_source.certificatePaths(): List<String> =
