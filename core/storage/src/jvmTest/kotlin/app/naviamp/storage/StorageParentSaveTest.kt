@@ -1,12 +1,15 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.naviamp.domain.AlbumId
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.AudioInfo
 import app.naviamp.domain.Genre
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.cache.ArtistAlbumScope
 import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedCollectionPolicy
 import app.naviamp.domain.cache.OfflinePlaylistRetention
@@ -31,8 +34,9 @@ class StorageParentSaveTest {
         """.trimIndent(), 0)
     }
     private val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-    private val library = StorageLibraryIndexStore(queries, StorageMediaSourceStore(queries, nowMillis = { 1L }), { 2L })
-    private val kept = StorageKeepDownloadedStore(queries, nowEpochMillis = { 3L })
+    private var now = 2L
+    private val library = StorageLibraryIndexStore(queries, StorageMediaSourceStore(queries, nowMillis = { 1L }), { now })
+    private val kept = StorageKeepDownloadedStore(queries, nowEpochMillis = { now })
 
     @AfterTest fun close() = driver.close()
 
@@ -85,42 +89,54 @@ class StorageParentSaveTest {
 
     @Test
     fun savingATrackAgainWritesEveryValue() {
-        val full = track("Full").copy(
-            albumTitle = "Album", durationSeconds = 120, coverArtId = "cover", favoritedAtIso8601 = "2026-01-01",
-            userRating = 5, playCount = 3, lastPlayedAtIso8601 = "2026-01-02", genres = listOf("Rock"),
-            musicFolderId = "folder", albumReleaseYear = 2001, originalReleaseYear = 1999, discNumber = 1,
-            trackNumber = 2, discTitle = "Disc", discCoverArtId = "disc",
+        val first = track("First").copy(
+            albumId = AlbumId("album-1"), albumTitle = "Album", durationSeconds = 120, coverArtId = "cover",
+            favoritedAtIso8601 = "2026-01-01", userRating = 5, playCount = 3, lastPlayedAtIso8601 = "2026-01-02",
+            genres = listOf("Rock"), musicFolderId = "folder", albumReleaseYear = 2001, originalReleaseYear = 1999,
+            discNumber = 1, trackNumber = 2, discTitle = "Disc", discCoverArtId = "disc",
             audioInfo = AudioInfo("flac", 900, "audio/flac", 16, 44100, 1234L),
         )
-        val bare = track("Bare")
-        library.upsertLibraryTracks("source", listOf(bare))
-        val asInserted = queries.selectLibraryTrackById("source", "track").executeAsOne()
-
-        library.upsertLibraryTracks("source", listOf(full))
-        library.upsertLibraryTracks("source", listOf(bare))
-
-        assertEquals(asInserted, queries.selectLibraryTrackById("source", "track").executeAsOne())
+        val second = track("Second").copy(
+            artistId = ArtistId("artist-2"), artistName = "Other artist",
+            albumId = AlbumId("album-2"), albumTitle = "Other album", durationSeconds = 240, coverArtId = "cover-2",
+            favoritedAtIso8601 = "2026-02-01", userRating = 4, playCount = 6, lastPlayedAtIso8601 = "2026-02-02",
+            genres = listOf("Jazz"), musicFolderId = "folder-2", albumReleaseYear = 2011, originalReleaseYear = 2009,
+            discNumber = 3, trackNumber = 7, discTitle = "Disc 2", discCoverArtId = "disc-2",
+            audioInfo = AudioInfo("mp3", 320, "audio/mpeg", 24, 48000, 4321L),
+        )
+        assertSavingAgainWritesEveryValue("library_track", keys = setOf("source_id", "remote_track_id"),
+            { library.upsertLibraryTracks("source", listOf(first)) },
+            { library.upsertLibraryTracks("source", listOf(second)) },
+            // Every column that can be empty is emptied as well.
+            { library.upsertLibraryTracks("source", listOf(track("Third"))) },
+        )
     }
 
     @Test
     fun savingAKeptCollectionAgainKeepsItsTracks() {
-        fun policy(name: String) =
-            KeepDownloadedCollectionPolicy("source", KeepDownloadedCollectionKind.Playlist, "road", name)
-        kept.replaceKeepDownloadedTrackIds(policy("First"), setOf("one", "two"))
+        val first = KeepDownloadedCollectionPolicy("source", KeepDownloadedCollectionKind.Artist, "artist", "First",
+            removeUnneededFiles = false, artistAlbumScope = ArtistAlbumScope.FullCatalog)
+        val second = first.copy(name = "Second", removeUnneededFiles = true, artistAlbumScope = ArtistAlbumScope.FavoriteAlbums)
+        kept.replaceKeepDownloadedTrackIds(first, setOf("one", "two"))
 
-        kept.upsertKeepDownloadedPolicy(policy("Second"))
+        kept.upsertKeepDownloadedPolicy(second)
 
-        assertEquals("Second", kept.keepDownloadedPolicies("source").single().name)
+        assertEquals(second, kept.keepDownloadedPolicies("source").single())
         assertEquals(2L, driver.queryLong("SELECT COUNT(*) FROM keep_downloaded_collection_track"))
+        assertSavingAgainWritesEveryValue("keep_downloaded_collection",
+            keys = setOf("source_id", "collection_kind", "collection_id"),
+            { kept.upsertKeepDownloadedPolicy(first) }, { kept.upsertKeepDownloadedPolicy(second) })
     }
 
     @Test
     fun savingAnOfflinePlaylistAgainKeepsItsEntries() {
-        fun save(name: String, owner: String?) = kept.saveOfflinePlaylist(OfflinePlaylistSnapshot(
-            "source", Playlist("road", name, trackCount = 0, owner = owner), emptyList(),
-            OfflinePlaylistRetention.Manual, 1L,
-        ))
-        save("First", owner = "me")
+        fun save(playlist: Playlist, retention: OfflinePlaylistRetention) =
+            kept.saveOfflinePlaylist(OfflinePlaylistSnapshot("source", playlist, emptyList(), retention, savedAtEpochMillis = now))
+        val first = Playlist("road", "First", trackCount = 0, durationSeconds = 60, coverArtId = "cover",
+            isSmart = false, comment = "Comment", owner = "me")
+        val second = Playlist("road", "Second", trackCount = 0, durationSeconds = 120, coverArtId = "cover-2",
+            isSmart = true, comment = "Other comment", owner = "someone")
+        save(first, OfflinePlaylistRetention.Manual)
         listOf("one", "two").forEachIndexed { position, id ->
             queries.insertOfflinePlaylistEntry("source", "road", position.toLong(), id, "{}")
         }
@@ -133,10 +149,11 @@ class StorageParentSaveTest {
         )
         assertEquals(2L, driver.queryLong("SELECT COUNT(*) FROM offline_playlist_entry"))
 
-        save("Third", owner = null)
-        val saved = queries.selectOfflinePlaylist("source", "road").executeAsOne()
-        assertEquals("Third", saved.name)
-        assertEquals(null, saved.owner)
+        assertSavingAgainWritesEveryValue("offline_playlist", keys = setOf("source_id", "playlist_id"),
+            { save(first, OfflinePlaylistRetention.Manual) },
+            { save(second, OfflinePlaylistRetention.KeepDownloaded) },
+            { save(Playlist("road", "Third", trackCount = 0), OfflinePlaylistRetention.Manual) },
+        )
     }
 
     @Test
@@ -164,6 +181,35 @@ class StorageParentSaveTest {
         assertTrue("library_track" in parents && replaced.isNotEmpty(), "The statements were not read")
         assertEquals(emptySet(), parents intersect replaced)
     }
+
+    /** Saving over a row must leave what saving into an empty table does. The first two saves differ in every value. */
+    private fun assertSavingAgainWritesEveryValue(table: String, keys: Set<String>, vararg saves: () -> Unit) {
+        fun saved(index: Int): Map<String, String?> {
+            now = 100L + index
+            saves[index]()
+            return onlyRow(table)
+        }
+        val inserted = saves.indices.map { index ->
+            driver.execute(null, "DELETE FROM $table", 0)
+            saved(index)
+        }
+        assertEquals(keys, inserted[0].filter { (column, value) -> value == inserted[1][column] }.keys, "The same in both saves")
+
+        saved(0)
+        for (index in 1..saves.lastIndex) assertEquals(inserted[index], saved(index), "$table save $index")
+    }
+
+    private fun onlyRow(table: String): Map<String, String?> {
+        val columns = strings("PRAGMA table_info($table)", 1).map { it!! }
+        assertEquals(1L, driver.queryLong("SELECT COUNT(*) FROM $table"))
+        return columns.associateWith { strings("SELECT CAST($it AS TEXT) FROM $table", 0).single() }
+    }
+
+    private fun strings(sql: String, column: Int): List<String?> = driver.executeQuery(null, sql, { cursor ->
+        val values = mutableListOf<String?>()
+        while (cursor.next().value) values += cursor.getString(column)
+        QueryResult.Value(values)
+    }, 0).value
 
     private fun track(title: String) = Track(
         TrackId("track"), title, artistId = ArtistId("artist"), artistName = "Artist", albumTitle = null,
