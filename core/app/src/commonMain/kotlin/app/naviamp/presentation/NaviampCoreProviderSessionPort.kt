@@ -86,6 +86,18 @@ interface NaviampCoreProviderSessionPort {
 
     suspend fun currentProvisioningConnection(): NaviampCoreEditableConnection? =
         currentSourceId()?.let { id -> editableConnection(id) }
+
+    /** Every saved source of the server [id] belongs to: the server under each music folder selection. */
+    fun sourceIdsOfServer(id: String): Set<String> = setOf(id)
+
+    /** The certificate files that only the server [id] belongs to uses. */
+    fun certificatePathsOnlyOfServer(id: String): Set<String> = emptySet()
+
+    /** What deleting the server [id] belongs to removes; null when it is no longer saved. */
+    suspend fun serverDataSummary(id: String): app.naviamp.domain.cache.ServerDataSummary? =
+        error("Server summaries are unavailable.")
+
+    /** Deletes the server [id] belongs to, with everything saved for it. */
     suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory
     suspend fun smartPlaylistProvider(password: String?): MediaProvider?
     suspend fun refreshActiveSession(): Boolean

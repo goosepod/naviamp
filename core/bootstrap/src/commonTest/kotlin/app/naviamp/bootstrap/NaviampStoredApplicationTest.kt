@@ -246,9 +246,9 @@ class NaviampStoredApplicationTest {
         recovery: StorageRecoveryState? = null, protector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
         identity: NaviampCoreSettingsValueStore = values) =
         NaviampStoredApplication(
-            scope = this, database = NaviampStorageDatabase(driver),
+            scope = this, database = NaviampStorageDatabase(driver), driver = driver,
             credentialProtector = protector, recoveryState = recovery,
-            settingsValueStore = values, settingsSyncPort = NoDocumentEffects, certificateFiles = null,
+            settingsValueStore = values, settingsSyncPort = NoDocumentEffects, certificateFiles = null, certificateFolder = null,
             databaseLabel = "test", audioCacheDirectory = directory("/cache"), downloadDirectory = directory("/downloads"),
             playbackEngine = UnavailableNaviampPlaybackEngine, waveformBass = NoBassEffects,
             localFilePath = { null }, audioFiles = AudioFileByteSourceOpener { null },

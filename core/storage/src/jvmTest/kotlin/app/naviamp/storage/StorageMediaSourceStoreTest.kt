@@ -105,7 +105,7 @@ class StorageMediaSourceStoreTest {
             val saved = reopened.mediaSource(original.id)!!
             assertEquals("aurral", saved.providerId)
             assertEquals(providerConnection().password, saved.password)
-            assertEquals("/known/track-1.flac", database.naviampStorageQueries.selectCachedAudioForSource(original.id).executeAsOne().file_path)
+            assertEquals("/known/track-1.flac", database.naviampStorageQueries.selectAudioFilePathsOfSource(original.id).executeAsOne())
             assertEquals(1, reopened.mediaSources().size)
         }
     }
@@ -169,9 +169,7 @@ class StorageMediaSourceStoreTest {
             assertEquals("subsonic", store.mediaSource(original.id)?.providerId)
             assertEquals(
                 "/known/track-1.opus",
-                database.naviampStorageQueries.selectCachedAudioForSource(original.id)
-                    .executeAsOne()
-                    .file_path,
+                database.naviampStorageQueries.selectAudioFilePathsOfSource(original.id).executeAsOne(),
             )
             assertEquals(1, store.mediaSources().size)
         }
@@ -270,78 +268,17 @@ class StorageMediaSourceStoreTest {
     }
 
     @Test
-    fun cleanupRetainsDormantConfiguredAccountsAndTheirStoredCredentials() {
+    fun aDormantConfiguredAccountIsNoUnusedSourceScope() {
         withDatabase { database ->
             var now = 1L
             val store = StorageMediaSourceStore(database.naviampStorageQueries, nowMillis = { now })
-            val first = store.upsertProviderMediaSource(providerConnection().copy(username = "first"), "first-cache", "navidrome")
-            val second = store.upsertProviderMediaSource(providerConnection().copy(username = "second"), "second-cache", "navidrome")
-            val before = store.mediaSources()
+            listOf("first", "second").forEach {
+                store.upsertProviderMediaSource(providerConnection().copy(username = it), "$it-cache", "navidrome")
+            }
             now = 100L
             val active = store.upsertProviderMediaSource(providerConnection().copy(username = "third"), "third-cache", "navidrome")
 
-            val removed = store.pruneUnusedSourceScopes(setOf(active.id), 50L, 20L,
-                deleteKnownAudioCacheFile = { error("Configured accounts must not be pruned") },
-                deleteKnownDownloadFile = { error("Configured accounts must not be pruned") })
-
-            assertEquals(0, removed)
-            assertEquals(before.first { it.id == first.id }, store.mediaSource(first.id))
-            assertEquals(before.first { it.id == second.id }, store.mediaSource(second.id))
-            assertEquals(3, store.mediaSources().size)
-        }
-    }
-
-    @Test
-    fun pruningDeletesOnlyKnownCacheFilesAndRetainsSourceWhenDeletionCannotBeVerified() {
-        withDatabase { database ->
-            var now = 1L
-            val queries = database.naviampStorageQueries
-            val store = StorageMediaSourceStore(queries, nowMillis = { now })
-            val removable = store.upsertProviderMediaSource(
-                providerConnection().copy(baseUrl = "https://old.example.test"),
-                "old-cache",
-                "navidrome",
-            )
-            val retained = store.upsertProviderMediaSource(
-                providerConnection().copy(baseUrl = "https://blocked.example.test"),
-                "blocked-cache",
-                "navidrome",
-            )
-            now = 100L
-            // Keep the accounts themselves configured while making these old scopes obsolete.
-            store.upsertProviderMediaSource(providerConnection().copy(baseUrl = "https://old.example.test",
-                selectedMusicFolderIds = listOf("current")), "current-old-cache", "navidrome")
-            store.upsertProviderMediaSource(providerConnection().copy(baseUrl = "https://blocked.example.test",
-                selectedMusicFolderIds = listOf("current")), "current-blocked-cache", "navidrome")
-            val active = store.upsertProviderMediaSource(
-                providerConnection().copy(baseUrl = "https://active.example.test"),
-                "active-cache",
-                "navidrome",
-            )
-            queries.insertTestCachedAudio(removable.id, "cached", "/known/old-cache.opus")
-            queries.insertTestCachedAudio(retained.id, "blocked", "/not-a-regular-file")
-            val attemptedPaths = mutableListOf<String>()
-
-            val pruned = store.pruneUnusedSourceScopes(
-                activeSourceIds = setOf(active.id),
-                lastConnectedBeforeEpochMillis = 50L,
-                limit = 20L,
-                deleteKnownAudioCacheFile = { path ->
-                    attemptedPaths += path
-                    path != "/not-a-regular-file"
-                },
-                deleteKnownDownloadFile = { error("Downloaded sources must not be pruning candidates.") },
-            )
-
-            assertEquals(1, pruned)
-            assertEquals(setOf("/known/old-cache.opus", "/not-a-regular-file"), attemptedPaths.toSet())
-            assertEquals(null, queries.selectMediaSourceById(removable.id).executeAsOneOrNull())
-            assertTrue(queries.selectCachedAudioForSource(removable.id).executeAsList().isEmpty())
-            assertTrue(queries.selectMediaSourceById(retained.id).executeAsOneOrNull() != null)
-            assertEquals(
-                "/not-a-regular-file",
-                queries.selectCachedAudioForSource(retained.id).executeAsOne().file_path,
-            )
+            assertEquals(emptyList(), store.unusedSourceScopes(setOf(active.id), 50L, 20L))
         }
     }
 }

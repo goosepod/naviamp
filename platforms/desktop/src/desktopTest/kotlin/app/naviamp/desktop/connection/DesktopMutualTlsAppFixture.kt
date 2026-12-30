@@ -1,6 +1,5 @@
 package app.naviamp.desktop
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.desktop.settings.DesktopCoreSettingsValueStore
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
@@ -15,7 +14,7 @@ import app.naviamp.provider.navidrome.NavidromeConnection
 import app.naviamp.provider.navidrome.NavidromeProvider
 import app.naviamp.provider.navidrome.NavidromeTlsSettings
 import app.naviamp.provider.navidrome.createDefaultNavidromeKtorClient
-import app.naviamp.storage.DefaultStorageDatabaseFileName
+import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.NaviampStorageDatabase
 import app.naviamp.storage.initializeNaviampStorageDatabase
 import app.naviamp.storage.StorageMediaSourceStore
@@ -44,7 +43,7 @@ fun main(args: Array<String>) = runBlocking {
         for (name in listOf("Naviamp", "Naviamp Development")) {
             val directory = profile.resolve("Roaming").resolve(name)
             Files.createDirectories(directory)
-            JdbcSqliteDriver("jdbc:sqlite:${directory.resolve(DefaultStorageDatabaseFileName)}").use { driver ->
+            DesktopStorageDatabaseDriverFactory.create(StorageDatabaseLocation(directory.toString())).use { driver ->
                 val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
                 // Only disposable fixture credentials. The real app reads the legacy plain value
                 // and applies its normal protected-storage migration; no OS secret is extracted.

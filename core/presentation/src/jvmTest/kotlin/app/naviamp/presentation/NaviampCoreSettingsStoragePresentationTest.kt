@@ -50,7 +50,7 @@ class NaviampCoreSettingsStoragePresentationTest {
                         downloadBytes = shell.playback.downloadBytes,
                         categoryRequest = NaviampSettingsRequest(NaviampSettingsCategory.DownloadsCache),
                         onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {},
-                        onConnectSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
+                        onConnectSavedConnection = {}, onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
                         onConnect = {}, onCancelConnectionForm = {}, onInterfaceSettingsChanged = {},
                         onPlaybackSettingsChanged = {}, onPlaybackSettingsChangedAndRedownload = {},
                         onCacheSettingsChanged = {}, onDownloadLocationChanged = {}, onAudioCacheLocationChanged = {},

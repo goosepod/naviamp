@@ -358,8 +358,18 @@ interface MediaSourceRepository {
     fun mediaSources(): List<SavedMediaSource>
 
     fun mediaSource(sourceId: String): SavedMediaSource?
+}
 
-    fun deleteMediaSource(sourceId: String)
+/** What deleting a server would remove for good: its downloads, and changes the server has not received yet. */
+data class ServerDataSummary(val downloadCount: Long, val downloadBytes: Long, val unsentChangeCount: Long)
+
+/** Everything saved for a server, which is every saved source with the same connection key. */
+interface ServerDataRepository {
+    /** Null when the server is no longer saved. */
+    suspend fun serverDataSummary(sourceId: String): ServerDataSummary?
+
+    /** Deletes the server under every music folder selection. Returns the deleted source ids. */
+    suspend fun deleteServer(sourceId: String): Set<String>
 }
 
 data class ProviderMediaSourceConnection(
@@ -549,11 +559,21 @@ interface CacheMaintenanceRepository<Stats> {
 
     fun clearAll()
 
-    fun pruneUnusedSourceScopes(
+    /** Removes music folder selections that were replaced and not used since. Returns how many. */
+    suspend fun pruneUnusedSourceScopes(
         activeSourceIds: Set<String>,
         lastConnectedBeforeEpochMillis: Long,
         limit: Long = 20,
     ): Int = 0
+
+    /** Removes what servers deleted in earlier versions left behind. Once it is all gone, this does nothing. */
+    suspend fun removeLeftovers() {}
+
+    /**
+     * Gives unused space inside the storage file back to the device. Returns false when [isIdle] said the app is
+     * busy, so it should be tried again later, and true when asking again in this session does not help.
+     */
+    suspend fun reclaimSpace(isIdle: () -> Boolean): Boolean = true
 
     fun stats(): Stats
 }

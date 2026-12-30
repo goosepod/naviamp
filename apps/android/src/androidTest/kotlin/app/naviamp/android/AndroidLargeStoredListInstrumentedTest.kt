@@ -8,11 +8,13 @@ import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.library.AlbumCatalogScope
 import app.naviamp.domain.library.AlbumCatalogSnapshot
 import app.naviamp.storage.NaviampStorageDatabase
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.storage.NaviampStorageSchema
 import app.naviamp.storage.StorageLibraryIndexStore
 import app.naviamp.storage.StorageMediaSourceStore
 import app.naviamp.storage.StorageObjectByteStore
 import app.naviamp.storage.StorageProviderResponseStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -49,7 +51,7 @@ class AndroidLargeStoredListInstrumentedTest {
             assertTrue(payload == responses.cachedResponse("key")?.payload)
             assertTrue(payload == responses.responsePayloads("cache", "tracks")["key"])
 
-            val images = StorageObjectByteStore(queries, { 1L }, Long.MAX_VALUE)
+            val images = StorageObjectByteStore(queries, { 1L }, Long.MAX_VALUE, NaviampStorageExecutor(Dispatchers.IO))
             val image = ByteArray(5_000_000) { it.toByte() }
             images.writeObjectBytes("cover", image)
             assertTrue(image.contentEquals(images.objectBytes("cover")))

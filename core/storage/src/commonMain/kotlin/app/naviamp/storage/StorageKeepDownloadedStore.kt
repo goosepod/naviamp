@@ -49,14 +49,20 @@ class StorageKeepDownloadedStore(
         queries.selectKeepDownloadedPolicy(sourceId, kind.name, collectionId).executeAsOneOrNull()?.let(::toPolicy)
 
     override fun upsertKeepDownloadedPolicy(policy: KeepDownloadedCollectionPolicy) {
-        queries.upsertKeepDownloadedPolicy(
-            policy.sourceId,
-            policy.kind.name,
-            policy.collectionId,
-            policy.name,
-            if (policy.removeUnneededFiles) 1L else 0L,
-            policy.artistAlbumScope.name,
-            nowEpochMillis(),
+        queries.transaction { writeKeepDownloadedPolicy(policy) }
+    }
+
+    private fun writeKeepDownloadedPolicy(policy: KeepDownloadedCollectionPolicy) {
+        queries.saveKeepDownloadedPolicy(
+            Keep_downloaded_collection(
+                source_id = policy.sourceId,
+                collection_kind = policy.kind.name,
+                collection_id = policy.collectionId,
+                name = policy.name,
+                remove_unneeded_files = if (policy.removeUnneededFiles) 1L else 0L,
+                artist_album_scope = policy.artistAlbumScope.name,
+                updated_at_epoch_millis = nowEpochMillis(),
+            ),
         )
     }
 
@@ -76,7 +82,7 @@ class StorageKeepDownloadedStore(
 
     override fun replaceKeepDownloadedTrackIds(policy: KeepDownloadedCollectionPolicy, trackIds: Set<String>) {
         queries.transaction {
-            upsertKeepDownloadedPolicy(policy)
+            writeKeepDownloadedPolicy(policy)
             queries.deleteKeepDownloadedCollectionTracks(policy.sourceId, policy.kind.name, policy.collectionId)
             trackIds.forEach {
                 queries.insertKeepDownloadedCollectionTrack(policy.sourceId, policy.kind.name, policy.collectionId, it)
@@ -128,18 +134,31 @@ class StorageKeepDownloadedStore(
         val playlist = snapshot.playlist
         queries.transaction {
             queries.deleteOfflinePlaylistEntries(snapshot.sourceId, playlist.id)
-            queries.upsertOfflinePlaylist(
-                snapshot.sourceId,
-                playlist.id,
-                playlist.name,
-                playlist.coverArtId,
-                playlist.durationSeconds?.toLong(),
-                if (playlist.isSmart) 1L else 0L,
-                playlist.comment,
-                playlist.owner,
-                snapshot.retention.name,
-                snapshot.savedAtEpochMillis.takeIf { it > 0L } ?: nowEpochMillis(),
+            val row = Offline_playlist(
+                source_id = snapshot.sourceId,
+                playlist_id = playlist.id,
+                name = playlist.name,
+                cover_art_id = playlist.coverArtId,
+                duration_seconds = playlist.durationSeconds?.toLong(),
+                is_smart = if (playlist.isSmart) 1L else 0L,
+                comment = playlist.comment,
+                owner = playlist.owner,
+                retention = snapshot.retention.name,
+                saved_at_epoch_millis = snapshot.savedAtEpochMillis.takeIf { it > 0L } ?: nowEpochMillis(),
             )
+            val updated = queries.updateOfflinePlaylist(
+                name = row.name,
+                cover_art_id = row.cover_art_id,
+                duration_seconds = row.duration_seconds,
+                is_smart = row.is_smart,
+                comment = row.comment,
+                owner = row.owner,
+                retention = row.retention,
+                saved_at_epoch_millis = row.saved_at_epoch_millis,
+                source_id = row.source_id,
+                playlist_id = row.playlist_id,
+            ).value
+            if (updated == 0L) queries.insertOfflinePlaylist(row)
             snapshot.tracks.forEachIndexed { position, track ->
                 queries.insertOfflinePlaylistEntry(
                     snapshot.sourceId,
@@ -174,6 +193,7 @@ class StorageKeepDownloadedStore(
 
     override fun pruneOrphanedOfflinePlaylists(sourceId: String, removedTrackId: String?) {
         queries.transaction {
+            queries.takeWriteLock()
             queries.selectOrphanedManualOfflinePlaylistIds(sourceId, removedTrackId).executeAsList().forEach {
                 queries.deleteOfflinePlaylistEntries(sourceId, it)
                 queries.deleteOfflinePlaylist(sourceId, it)
@@ -206,4 +226,18 @@ class StorageKeepDownloadedStore(
         artistAlbumScope = runCatching { ArtistAlbumScope.valueOf(row.artist_album_scope) }
             .getOrDefault(ArtistAlbumScope.FullCatalog),
     )
+}
+
+/** Changes the kept collection in place, or adds it. Call inside a transaction. */
+internal fun NaviampStorageQueries.saveKeepDownloadedPolicy(row: Keep_downloaded_collection) {
+    val updated = updateKeepDownloadedPolicy(
+        name = row.name,
+        remove_unneeded_files = row.remove_unneeded_files,
+        artist_album_scope = row.artist_album_scope,
+        updated_at_epoch_millis = row.updated_at_epoch_millis,
+        source_id = row.source_id,
+        collection_kind = row.collection_kind,
+        collection_id = row.collection_id,
+    ).value
+    if (updated == 0L) insertKeepDownloadedPolicy(row)
 }

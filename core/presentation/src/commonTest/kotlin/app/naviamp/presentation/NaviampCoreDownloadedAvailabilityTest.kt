@@ -12,6 +12,7 @@ class NaviampCoreDownloadedAvailabilityTest {
         val rows = listOf(
             NaviampCoreDownloadedTrack("valid", track, 100),
             NaviampCoreDownloadedTrack("missing", track.copy(id = TrackId("missing")), 200),
+            NaviampCoreDownloadedTrack("unreadable", track.copy(id = TrackId("unreadable")), 100),
             NaviampCoreDownloadedTrack("zero", track.copy(id = TrackId("zero")), 0),
         )
         val sources = mutableListOf<String>()
@@ -47,7 +48,11 @@ class NaviampCoreDownloadedAvailabilityTest {
             override fun releaseTrackRetention(sourceId: String, trackId: String) = error("Released retention")
         }
         val services = repositoryNaviampCoreDownloadServices(repository, replacement, keep,
-            toCoreDownload = { it }, isStoredDownloadAvailable = { it.storageId != "missing" })
+            toCoreDownload = { it }, isStoredDownloadAvailable = {
+                // A host cannot check every path that was once saved.
+                require(it.storageId != "unreadable") { "Not a path" }
+                it.storageId != "missing"
+            })
         assertEquals(listOf(rows[0]), services.storage.availableDownloads("source"))
         assertEquals(emptyList(), services.storage.availableDownloads("other-source"))
         assertEquals(rows, services.storage.snapshot("source").downloads, "Verification must not remove metadata records")

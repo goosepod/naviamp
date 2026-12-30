@@ -1650,7 +1650,16 @@
     <string name="settings_sync_import_provider">Instellingen van aanbieder importeren</string>
     <string name="settings_source_saved_count">%1$d opgeslagen</string>
     <string name="settings_source_delete_title">Verbinding verwijderen</string>
-    <string name="settings_source_delete_message">%1$s verwijderen? Hiermee wordt de opgeslagen serververmelding verwijderd.</string>
+    <string name="settings_source_delete_message">%1$s verwijderen? Hiermee worden de server en alles wat Naviamp ervoor heeft opgeslagen verwijderd, waaronder de bibliotheek, favorieten, afspeelgeschiedenis en wachtrij.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">%1$d gedownload nummer wordt verwijderd (%2$s).</item>
+        <item quantity="other">%1$d gedownloade nummers worden verwijderd (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d wijziging heeft de server nog niet bereikt en gaat verloren.</item>
+        <item quantity="other">%1$d wijzigingen hebben de server nog niet bereikt en gaan verloren.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Op de server zelf wordt niets gewijzigd.</string>
     <string name="settings_source_edit_content_description">Verbinding bewerken</string>
     <string name="settings_source_delete_content_description">Verbinding verwijderen</string>
     <string name="settings_source_libraries_prefix">Bibliotheken: %1$s</string>

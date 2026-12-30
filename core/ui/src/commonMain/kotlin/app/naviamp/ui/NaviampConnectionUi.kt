@@ -140,8 +140,7 @@ fun NaviampConnectionStatus.label(): NaviampLabel = when (this) {
     NaviampConnectionStatus.Offline -> naviampLabel(Res.string.connection_status_offline)
     NaviampConnectionStatus.DatabaseReset -> naviampLabel(Res.string.connection_status_database_reset)
     is NaviampConnectionStatus.Deleted -> naviampLabel(Res.string.status_deleted_name, name)
-    is NaviampConnectionStatus.DeleteFailed ->
-        providerMessageOr(providerMessage) { naviampLabel(Res.string.connection_status_delete_failed, name) }
+    is NaviampConnectionStatus.DeleteFailed -> naviampLabel(Res.string.connection_status_delete_failed, name)
     NaviampConnectionStatus.NoActiveConnection -> naviampLabel(Res.string.connection_status_no_active)
     is NaviampConnectionStatus.NotFound -> providerMessageOr(providerMessage) { naviampLabel(Res.string.connection_status_not_found) }
     is NaviampConnectionStatus.Failed -> when (val cause = failure) {

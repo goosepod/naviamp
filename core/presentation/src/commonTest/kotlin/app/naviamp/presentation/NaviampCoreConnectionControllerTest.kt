@@ -763,6 +763,19 @@ class NaviampCoreConnectionControllerTest {
         assertEquals(next, fixture.store.state.value.shell.connectionSettings.connection.form)
     }
 
+    /** The page also sends CancelDelete when it is laid out again, which may happen under a native picker. */
+    @Test fun closingTheDeleteConfirmationLeavesACertificateChoiceAlone() = kotlinx.coroutines.test.runTest {
+        val selected = CompletableDeferred<String?>()
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { selected.await() })
+        val choosing = launch { fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity)) }
+        runCurrent()
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.CancelDelete)
+        selected.complete("/private/identity.p12")
+        choosing.join()
+        assertEquals("/private/identity.p12",
+            fixture.store.state.value.shell.connectionSettings.connection.form.clientCertificatePath)
+    }
+
     @Test fun certificateImportFailureIsRecoverableAndKeepsTheOldCertificate() = kotlinx.coroutines.test.runTest {
         val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { error("Native picker read failed") })
         val before = ConnectionFormState(clientCertificatePath = "/old.p12")
@@ -1389,6 +1402,642 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun aFailedDeleteReportsAndResumesRecovery() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineWithRetryInFlight()
+        fixture.port.deleteFailure = IllegalStateException("disk full")
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+        runCurrent()
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.DeleteFailed("Home Music"), connection.status)
+        assertEquals(1, connection.savedConnections.size)
+        assertTrue(connection.offline, "Downloads stay available")
+        fixture.port.connectGate?.complete(Unit)
+        advanceTimeBy(30 * 60_000L); runCurrent()
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
+    }
+
+    @Test
+    fun aRetryOfTheServerUnderAnotherFolderSelectionEndsWithItsDeletion() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineWithRetryInFlight()
+        fixture.port.otherFolderSelections = setOf("source-1")
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "folder")))
+        runCurrent()
+        fixture.port.connectGate?.complete(Unit)
+        advanceTimeBy(30 * 60_000L); runCurrent()
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals(null, settings.currentSourceId)
+        assertFalse(settings.connection.offline)
+    }
+
+    /** A failed switch goes offline on the chosen server while the session port still holds the earlier one. */
+    @Test
+    fun theOfflineServerIsTheCurrentOneWhateverTheSessionPortStillHolds() = kotlinx.coroutines.test.runTest {
+        for (deletedId in listOf("source-1", "source-3")) {
+            val fixture = offlineWithRetryInFlight(savedRecords = listOf("source-1", "source-2", "source-3").map { savedRecord(id = it) })
+            fixture.port.inventory = fixture.port.inventory.copy(currentSourceId = "source-2")
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = deletedId)))
+            runCurrent()
+
+            val settings = fixture.store.state.value.shell.connectionSettings
+            val deletedCurrent = deletedId == "source-1"
+            assertEquals("source-1".takeUnless { deletedCurrent }, settings.currentSourceId, deletedId)
+            assertEquals(!deletedCurrent, settings.connection.offline, deletedId)
+            assertEquals(deletedCurrent, fixture.port.activeSessionCleared, deletedId)
+        }
+    }
+
+    @Test
+    fun aSwitchThatCompletesDuringADeletionOfAnotherServerStays() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf("source-1", "source-2", "source-3").map { savedRecord(id = it) })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.onDelete = {
+            fixture.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-3"))
+        }
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")))
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals("source-3", settings.currentSourceId)
+        assertEquals(listOf("source-1", "source-3"), settings.connection.savedConnections.map { it.id })
+        assertTrue(settings.connection.connected)
+    }
+
+    @Test
+    fun aFailedSwitchDoesNotBringBackTheServerDeletedMeanwhile() = kotlinx.coroutines.test.runTest {
+        for (command in listOf(
+            NaviampCoreCommand.Connection.SelectSavedSource("source-2"),
+            NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")),
+        )) {
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            fixture.port.connectGate = CompletableDeferred()
+            val switch = launch { fixture.controller.execute(command) }
+            runCurrent()
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+            fixture.port.connectFailure = IllegalStateException("Failed to connect to server")
+            fixture.port.connectGate?.complete(Unit)
+            switch.join()
+
+            val settings = fixture.store.state.value.shell.connectionSettings
+            assertEquals(null, settings.currentSourceId, "$command")
+            assertFalse(settings.connection.connected, "$command")
+            assertFalse(settings.connection.isConnecting, "$command")
+            assertFalse(settings.accountSwitcher.connecting, "$command")
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Deleted("Home Music"), settings.connection.status, "$command")
+        }
+    }
+
+    @Test
+    fun deletingTheServerBeingSwitchedToKeepsTheCurrentOne() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.port.connectGate = CompletableDeferred()
+        val switch = launch {
+            fixture.controller.execute(NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")))
+        }
+        runCurrent()
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")))
+        fixture.port.connectGate?.complete(Unit)
+        switch.join()
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals("source-1", settings.currentSourceId)
+        assertTrue(settings.connection.connected)
+        assertEquals(listOf("source-1"), settings.connection.savedConnections.map { it.id })
+    }
+
+    /** The page shows the form while it is edited, and also while no server is connected. */
+    @Test
+    fun certificatesCountAsInUseOnlyWhileTheirFormIsOpen() = kotlinx.coroutines.test.runTest {
+        var picked = 0
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { "/certificates/${picked++}" })
+        val controller = fixture.controller
+        fun form() = fixture.store.state.value.shell.connectionSettings.connection.form
+        assertEquals(emptySet(), controller.certificatesInOpenForm())
+
+        controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(ConnectionFormState(
+            serverUrl = "https://music.example", username = "demo", password = "secret",
+            aurralCompanion = app.naviamp.domain.source.AurralCompanion())))
+        for (companion in listOf(false, true)) for (kind in NaviampConnectionCertificateKind.entries) {
+            controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(kind, companion))
+        }
+        assertEquals((0..3).map { "/certificates/$it" }.toSet(), controller.certificatesInOpenForm())
+
+        controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.connected)
+        assertEquals("/certificates/0", form().customCertificatePath)
+        assertEquals(emptySet(), controller.certificatesInOpenForm())
+
+        // The files may be deleted with the server, so the form that then shows again must not name them.
+        fixture.port.certificatePaths = (0..3).map { "/certificates/$it" }.toSet()
+        controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+        assertFalse(fixture.store.state.value.shell.connectionSettings.connection.connected)
+        assertEquals(emptySet(), controller.certificatesInOpenForm())
+        assertEquals("https://music.example", form().serverUrl)
+    }
+
+    @Test
+    fun aFormThatIsOpenWhileAServerIsDeletedKeepsItsCertificate() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(certificateFiles = NaviampCoreCertificateFilePort { "/certificates/new" })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.New)
+        fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ClientIdentity))
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+
+        assertEquals(form, fixture.store.state.value.shell.connectionSettings.connection.form)
+        assertEquals(setOf("/certificates/new"), fixture.controller.certificatesInOpenForm())
+    }
+
+    @Test
+    fun theClosedFormOfAnotherServerKeepsItsCertificates() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")),
+            certificateFiles = NaviampCoreCertificateFilePort { "/certificates/kept" })
+        fixture.port.certificatePaths = setOf("/certificates/deleted")
+        fixture.controller.execute(NaviampCoreCommand.Connection.ChooseCertificate(NaviampConnectionCertificateKind.ServerAuthority))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        val form = fixture.store.state.value.shell.connectionSettings.connection.form
+        assertEquals("/certificates/kept", form.customCertificatePath)
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")))
+
+        assertEquals(form, fixture.store.state.value.shell.connectionSettings.connection.form)
+    }
+
+    @Test
+    fun savingAnEditorOfADeletedServerKeepsTheSession() = kotlinx.coroutines.test.runTest {
+        val changing = mutableListOf<String>()
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")),
+            onSourceChanging = { _, id -> changing += id })
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Edit(savedConnectionUi().copy(id = "source-2")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")))
+        changing.clear()
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals(1, fixture.port.connectRequests.size)
+        assertEquals("source-1", settings.currentSourceId)
+        assertTrue(settings.connection.connected)
+        assertEquals(emptyList(), changing)
+        assertTrue(settings.connection.statusIsError)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Key(ConnectionSaveFailedStatus), settings.connection.status)
+        assertEquals(NaviampConnectionAttemptOutcome.Refused, fixture.controller.attemptLog.records().first().outcome)
+    }
+
+    /** The switch still waits for the background retry to end when the user goes back. */
+    @Test
+    fun aSwitchCancelledBeforeItStartsIsLoggedAndRecoveryGoesOn() = kotlinx.coroutines.test.runTest {
+        val fixture = offlineWithRetryInFlight(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+        val retryEnds = CompletableDeferred<Unit>()
+        fixture.port.cancelledConnectEnds = retryEnds
+        val switch = launch { fixture.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2")) }
+        runCurrent()
+        switch.cancel()
+        runCurrent()
+        fixture.port.connectGate = null
+        retryEnds.complete(Unit)
+        switch.join()
+
+        val switchRecord = fixture.controller.attemptLog.records().last { it.request.contains("source-2") }
+        assertEquals(NaviampConnectionAttemptOutcome.Cancelled, switchRecord.outcome)
+        assertTrue(fixture.store.state.value.shell.connectionSettings.connection.offline)
+        advanceTimeBy(30 * 60_000L); runCurrent()
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals("source-1", settings.currentSourceId)
+        assertFalse(settings.connection.offline, "Recovery goes on")
+        assertTrue(settings.connection.connected)
+    }
+
+    @Test
+    fun aServerDeletedWhileItConnectsDoesNotComeBack() = kotlinx.coroutines.test.runTest {
+        val sameServer = NaviampCoreCommand.Connection.Connect
+        for (target in listOf("source-1", "source-2")) for (command in listOf(
+            NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi().copy(id = target)),
+            NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = target)),
+            NaviampCoreCommand.Connection.SelectSavedSource(target),
+            sameServer,
+        )) for (reportsCancellation in listOf(true, false)) {
+            val case = "$target $command $reportsCancellation"
+            val offline = mutableListOf<String>()
+            val fixture = fixture(
+                savedRecords = listOf(savedRecord(), savedRecord("source-2", serverUrl = "https://other.example")),
+                connectFailure = IllegalStateException("Failed to connect to server"),
+                onOfflineRestored = { offline += it },
+                recoveryScope = backgroundScope,
+            )
+            fixture.port.connectGate = CompletableDeferred()
+            fixture.port.reportsCancellation = reportsCancellation
+            if (command == sameServer) fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(ConnectionFormState(
+                serverUrl = if (target == "source-1") "https://music.example/" else "https://other.example",
+                username = "demo", password = "secret", selectedMusicFolderIds = listOf("other-folder"),
+            )))
+            val attempt = launch { fixture.controller.execute(command) }
+            runCurrent()
+            assertEquals(1, fixture.port.connectRequests.size, case)
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = target)))
+            fixture.port.connectGate?.complete(Unit)
+            attempt.join()
+            advanceTimeBy(30 * 60_000L); runCurrent()
+
+            val settings = fixture.store.state.value.shell.connectionSettings
+            assertEquals("source-1".takeUnless { target == "source-1" }, settings.currentSourceId, case)
+            assertFalse(settings.connection.offline, case)
+            assertFalse(settings.connection.isConnecting, case)
+            assertEquals(app.naviamp.ui.NaviampAccountSwitcherUi(), settings.accountSwitcher, case)
+            assertEquals(emptyList(), offline, case)
+            assertEquals(1, fixture.port.connectRequests.size, case)
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Deleted("Home Music"), settings.connection.status, case)
+        }
+    }
+
+    @Test
+    fun switchingToAServerBeingDeletedDoesNothing() = kotlinx.coroutines.test.runTest {
+        for (target in listOf("source-1", "source-2")) for (command in listOf(
+            NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = target)),
+            NaviampCoreCommand.Connection.SelectSavedSource(target),
+            NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi().copy(id = target)),
+        )) {
+            var userConnections = 0
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")),
+                onUserConnected = { userConnections++ })
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            fixture.port.deleteFailure = IllegalStateException("disk full")
+            var result: NaviampCoreCommandResult? = null
+            fixture.port.onDelete = { result = fixture.controller.execute(command) }
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = target)))
+
+            val settings = fixture.store.state.value.shell.connectionSettings
+            assertEquals(1, fixture.port.connectRequests.size, "$command")
+            assertEquals(1, userConnections, "$command")
+            assertEquals("source-1", settings.currentSourceId, "$command")
+            assertTrue(settings.connection.connected, "$command")
+            assertEquals(app.naviamp.ui.NaviampAccountSwitcherUi(), settings.accountSwitcher, "$command")
+            if (command is NaviampCoreCommand.Connection.SelectSavedSource)
+                assertEquals(NaviampCoreCommandResult.SavedSourceSelected(false), result)
+        }
+    }
+
+    @Test
+    fun aServerThatIsNoLongerSavedIsNotConnected() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")))
+        fixture.port.connectFailure = IllegalStateException("Failed to connect to server")
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi().copy(id = "source-2")))
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals("source-1", settings.currentSourceId)
+        assertTrue(settings.connection.connected)
+        assertFalse(settings.connection.offline)
+    }
+
+    @Test
+    fun aSwitchAwayFromTheDeletedServerGoesOn() = kotlinx.coroutines.test.runTest {
+        for (command in listOf(
+            NaviampCoreCommand.Connection.SwitchAccount(savedConnectionUi().copy(id = "source-2")),
+            NaviampCoreCommand.Connection.SelectSavedSource("source-2"),
+            NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi().copy(id = "source-2")),
+        )) {
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2", serverUrl = "https://other.example")))
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            fixture.port.connectGate = CompletableDeferred()
+            val switch = launch { fixture.controller.execute(command) }
+            runCurrent()
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+            fixture.port.connectGate?.complete(Unit)
+            switch.join()
+
+            val settings = fixture.store.state.value.shell.connectionSettings
+            assertEquals("source-2", settings.currentSourceId, "$command")
+            assertTrue(settings.connection.connected, "$command")
+            assertFalse(settings.connection.isConnecting, "$command")
+            assertEquals(listOf("source-2"), settings.connection.savedConnections.map { it.id }, "$command")
+        }
+    }
+
+    @Test
+    fun anOldAttemptDoesNotChangeTheStateOfANewerOne() = kotlinx.coroutines.test.runTest {
+        for (oldFails in listOf(true, false)) {
+            val fixture = fixture(savedRecords = listOf("source-1", "source-2", "source-3").map {
+                savedRecord(it, serverUrl = "https://$it.example")
+            })
+            fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+            val oldGate = CompletableDeferred<Unit>()
+            fixture.port.connectGate = oldGate
+            val old = launch { fixture.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2")) }
+            runCurrent()
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+            val newGate = CompletableDeferred<Unit>()
+            fixture.port.connectGate = newGate
+            val newer = launch {
+                fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi().copy(id = "source-3")))
+            }
+            runCurrent()
+
+            if (oldFails) fixture.port.connectFailure = IllegalStateException("Failed to connect to server")
+            oldGate.complete(Unit)
+            old.join()
+            fixture.port.connectFailure = null
+            val meanwhile = fixture.store.state.value.shell.connectionSettings
+            assertTrue(meanwhile.connection.isConnecting, "$oldFails")
+            assertEquals(null, meanwhile.currentSourceId, "$oldFails")
+            newGate.complete(Unit)
+            newer.join()
+
+            val settings = fixture.store.state.value.shell.connectionSettings
+            assertEquals("source-3", settings.currentSourceId, "$oldFails")
+            assertTrue(settings.connection.connected, "$oldFails")
+        }
+    }
+
+    @Test
+    fun aFailedSwitchDoesNotResumeRecoveryOfAServerBeingDeleted() = kotlinx.coroutines.test.runTest {
+        for (deletionFails in listOf(true, false)) {
+            val fixture = offlineWithRetryInFlight(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+            fixture.port.connectGate = null
+            fixture.port.connectFailure = IllegalStateException("Failed to connect to server")
+            if (deletionFails) fixture.port.deleteFailure = IllegalStateException("disk full")
+            var retries = 0
+            fixture.port.onDelete = {
+                fixture.controller.execute(NaviampCoreCommand.Connection.SelectSavedSource("source-2"))
+                val before = fixture.port.connectRequests.size
+                kotlinx.coroutines.delay(10 * 60_000L)
+                retries = fixture.port.connectRequests.size - before
+            }
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+            assertEquals(0, retries)
+            val before = fixture.port.connectRequests.size
+            advanceTimeBy(10 * 60_000L); runCurrent()
+
+            assertEquals(deletionFails, fixture.port.connectRequests.size > before, "Retried after the deletion ended")
+            assertEquals(deletionFails, fixture.store.state.value.shell.connectionSettings.connection.offline)
+        }
+    }
+
+    @Test
+    fun aSecondDeleteOfTheSameServerIsIgnored() = kotlinx.coroutines.test.runTest {
+        val finished = mutableListOf<Boolean>()
+        var deletions = 0
+        val gate = CompletableDeferred<Unit>()
+        val fixture = fixture(onServerDeletionFinished = { _, deleted -> finished += deleted })
+        fixture.port.otherFolderSelections = setOf("folder")
+        fixture.port.onDelete = { deletions++; gate.await() }
+        val first = launch { fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi())) }
+        runCurrent()
+
+        val again = launch {
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "folder")))
+        }
+        runCurrent()
+        assertEquals(1, deletions)
+        assertEquals(emptyList(), finished, "The first deletion is still running")
+        gate.complete(Unit)
+        first.join()
+        again.join()
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+
+        assertEquals(1, deletions)
+        assertEquals(listOf(true), finished)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.Deleted("Home Music"),
+            fixture.store.state.value.shell.connectionSettings.connection.status)
+    }
+
+    @Test
+    fun deletingThePlayingServerStopsPlaybackAndItsDownloadsFirst() = kotlinx.coroutines.test.runTest {
+        val order = mutableListOf<String>()
+        val fixture = fixture(
+            stopServerPlayback = { order += "stop playback ${it.sorted()}" },
+            stopServerDownloads = { order += "cancel jobs ${it.sorted()}" },
+            onServerDeletionFinished = { ids, deleted -> order += "deleted=$deleted ${ids.sorted()}" },
+        )
+        fixture.port.otherFolderSelections = setOf("folder")
+        fixture.port.onDelete = { order += "delete" }
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+
+        assertEquals(
+            listOf("stop playback [folder, source-1]", "cancel jobs [folder, source-1]", "delete",
+                "deleted=true [folder, source-1]"),
+            order,
+        )
+    }
+
+    @Test
+    fun nothingIsDeletedWhenPlaybackOrDownloadsCannotBeStopped() = kotlinx.coroutines.test.runTest {
+        for (failing in listOf("playback", "downloads")) {
+            var deletions = 0
+            val finished = mutableListOf<Boolean>()
+            val fixture = fixture(
+                stopServerPlayback = { if (failing == "playback") error("cannot stop") },
+                stopServerDownloads = { if (failing == "downloads") error("cannot stop") },
+                onServerDeletionFinished = { _, deleted -> finished += deleted },
+            )
+            fixture.port.onDelete = { deletions++ }
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+
+            assertEquals(0, deletions)
+            assertEquals(listOf(false), finished)
+            val connection = fixture.store.state.value.shell.connectionSettings.connection
+            assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.DeleteFailed("Home Music"), connection.status)
+            assertEquals(1, connection.savedConnections.size)
+        }
+    }
+
+    @Test
+    fun requestingDeleteShowsCountsAndDeletesNothing() = kotlinx.coroutines.test.runTest {
+        val order = mutableListOf<String>()
+        val fixture = fixture(stopServerPlayback = { order += "stop playback" })
+        fixture.port.onDelete = { order += "delete" }
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals(app.naviamp.ui.NaviampServerDeletionUi(savedConnectionUi(), 12, 5_000, 2), settings.pendingDeletion)
+        assertEquals(1, settings.connection.savedConnections.size)
+        assertEquals(emptyList(), order)
+    }
+
+    @Test
+    fun cancelKeepsTheServer() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        var deletions = 0
+        fixture.port.onDelete = { deletions++ }
+        fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+        assertTrue(fixture.store.state.value.shell.connectionSettings.pendingDeletion != null)
+
+        fixture.controller.dispatch(NaviampCoreCommand.Connection.CancelDelete)
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals(null, settings.pendingDeletion)
+        assertEquals(1, settings.connection.savedConnections.size)
+        assertEquals(0, deletions)
+    }
+
+    @Test
+    fun requestingTwiceShowsTheLatestServer() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+        val slow = CompletableDeferred<Unit>()
+        fixture.port.summaryRead = { if (it == "source-1") slow.await() }
+        val first = launch {
+            fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+        }
+        runCurrent()
+
+        fixture.controller.execute(
+            NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi().copy(id = "source-2")),
+        )
+        slow.complete(Unit)
+        first.join()
+
+        assertEquals("source-2",
+            fixture.store.state.value.shell.connectionSettings.pendingDeletion?.connection?.id)
+    }
+
+    @Test
+    fun requestingARemovedServerShowsNothing() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+
+        fixture.controller.execute(
+            NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi().copy(id = "gone")),
+        )
+        assertEquals(null, fixture.store.state.value.shell.connectionSettings.pendingDeletion)
+
+        // Removed while its summary was being read.
+        fixture.port.summaryRead = { fixture.controller.replaceSavedConnections(emptyList()) }
+        fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+        assertEquals(null, fixture.store.state.value.shell.connectionSettings.pendingDeletion)
+    }
+
+    @Test
+    fun onlyConfirmingDeletes() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        var deletions = 0
+        fixture.port.onDelete = { deletions++ }
+        fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+        assertTrue(fixture.store.state.value.shell.connectionSettings.pendingDeletion != null)
+        assertEquals(0, deletions)
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+
+        assertEquals(1, deletions)
+        assertEquals(null, fixture.store.state.value.shell.connectionSettings.pendingDeletion)
+    }
+
+    @Test
+    fun aDialogCancelledOrOvertakenWhileItsSummaryIsReadDoesNotOpen() = kotlinx.coroutines.test.runTest {
+        for (overtaking in listOf(
+            NaviampCoreCommand.Connection.CancelDelete,
+            NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")),
+        )) {
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+            val read = CompletableDeferred<Unit>()
+            fixture.port.summaryRead = { read.await() }
+            val request = launch {
+                fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+            }
+            runCurrent()
+
+            if (overtaking is NaviampCoreCommand.Connection.Delete) fixture.controller.execute(overtaking)
+            else fixture.controller.dispatch(overtaking)
+            read.complete(Unit)
+            request.join()
+
+            assertEquals(null, fixture.store.state.value.shell.connectionSettings.pendingDeletion, "$overtaking")
+        }
+    }
+
+    @Test
+    fun aSummaryThatCannotBeReadIsReportedWithoutItsCause() = kotlinx.coroutines.test.runTest {
+        app.naviamp.domain.diagnostics.NaviampLog.resetForTest()
+        val fixture = fixture()
+        fixture.port.summaryRead = { throw IllegalStateException("database disk image is malformed") }
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+
+        val settings = fixture.store.state.value.shell.connectionSettings
+        assertEquals(null, settings.pendingDeletion)
+        assertEquals(app.naviamp.domain.source.NaviampConnectionStatus.DeleteFailed("Home Music"),
+            settings.connection.status)
+        val log = app.naviamp.domain.diagnostics.NaviampLog.ringText()
+        // The log redacts messages; the event and the cause's type are what a report shows.
+        assertTrue("connection.delete_failed" in log && "IllegalStateException" in log, log)
+        app.naviamp.domain.diagnostics.NaviampLog.resetForTest()
+    }
+
+    @Test
+    fun aCancelledSummaryReadIsNotReportedAsAFailure() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture()
+        fixture.port.summaryRead = { throw kotlinx.coroutines.CancellationException("closing") }
+
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
+            fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+        }
+
+        val connection = fixture.store.state.value.shell.connectionSettings.connection
+        assertFalse(connection.status is app.naviamp.domain.source.NaviampConnectionStatus.DeleteFailed)
+    }
+
+    @Test
+    fun theDialogClosesWhenItsServerDisappears() = kotlinx.coroutines.test.runTest {
+        for (removal in listOf("replaced", "cleared")) {
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("source-2")))
+            fixture.controller.execute(NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi()))
+
+            fixture.controller.replaceSavedConnections(listOf(savedRecord(), savedRecord("source-3")))
+            assertEquals("source-1",
+                fixture.store.state.value.shell.connectionSettings.pendingDeletion?.connection?.id, removal)
+
+            if (removal == "replaced") fixture.controller.replaceSavedConnections(listOf(savedRecord("source-2")))
+            else fixture.controller.resetAfterDatabaseClear()
+
+            assertEquals(null, fixture.store.state.value.shell.connectionSettings.pendingDeletion, removal)
+        }
+    }
+
+    @Test
+    fun theServerShowsAsBeingDeletedUntilTheDeletionEnds() = kotlinx.coroutines.test.runTest {
+        for (failing in listOf(false, true)) {
+            val fixture = fixture(savedRecords = listOf(savedRecord(), savedRecord("folder")))
+            fixture.port.otherFolderSelections = setOf("source-1", "folder")
+            if (failing) fixture.port.deleteFailure = IllegalStateException("disk full")
+            val gate = CompletableDeferred<Unit>()
+            fixture.port.onDelete = { gate.await() }
+            fun deleting() = fixture.store.state.value.shell.connectionSettings.deletingSourceIds
+            val deletion = launch {
+                fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+            }
+            runCurrent()
+
+            assertEquals(setOf("source-1", "folder"), deleting())
+            // Its numbers are about to be wrong, so it is not asked about again.
+            fixture.controller.execute(
+                NaviampCoreCommand.Connection.RequestDelete(savedConnectionUi().copy(id = "folder")),
+            )
+            assertEquals(null, fixture.store.state.value.shell.connectionSettings.pendingDeletion)
+            gate.complete(Unit)
+            deletion.join()
+
+            assertEquals(emptySet(), deleting(), "failing=$failing")
+        }
+    }
+
+    @Test
     fun aTemporaryServerOutageKeepsRecoveringEvenWhenTheProviderCallsItAnAuthenticationFailure() =
         kotlinx.coroutines.test.runTest {
             val fixture = fixture(
@@ -1965,6 +2614,20 @@ class NaviampCoreConnectionControllerTest {
     }
 
     @Test
+    fun savingLibrarySourcesOfAServerBeingDeletedDoesNotKeepSaving() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(selectedMusicFolderIds = listOf("music"),
+            availableMusicFolders = listOf(ConnectionFormMusicFolder("music", "Music")))
+        fixture.controller.execute(NaviampCoreCommand.Library.OpenSources)
+        fixture.port.deleteFailure = IllegalStateException("disk full")
+        fixture.port.onDelete = { fixture.controller.execute(NaviampCoreCommand.Library.SaveSources) }
+
+        fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi()))
+
+        assertEquals(0, fixture.port.connectRequests.size)
+        assertFalse(fixture.store.state.value.shell.library.sourcePicker.saving)
+    }
+
+    @Test
     fun cancellingLibrarySourcesDoesNotReconnect() = kotlinx.coroutines.test.runTest {
         val fixture = fixture(availableMusicFolders = listOf(ConnectionFormMusicFolder("1", "Music")))
         fixture.controller.execute(NaviampCoreCommand.Library.OpenSources)
@@ -2111,6 +2774,9 @@ class NaviampCoreConnectionControllerTest {
         recoveryScope: kotlinx.coroutines.CoroutineScope? = null,
         onOfflineModeEntered: (String) -> Unit = {},
         turnOffOfflineMode: () -> Unit = {},
+        stopServerPlayback: (Set<String>) -> Unit = {},
+        stopServerDownloads: suspend (Set<String>) -> Unit = {},
+        onServerDeletionFinished: (Set<String>, Boolean) -> Unit = { _, _ -> },
     ): ConnectionFixture {
         val inventory = NaviampCoreConnectionInventory(
             connections = savedRecords.takeIf { hasSavedConnection }.orEmpty(),
@@ -2147,6 +2813,9 @@ class NaviampCoreConnectionControllerTest {
                 onOfflineModeEntered = onOfflineModeEntered,
                 turnOffOfflineMode = turnOffOfflineMode,
                 recoveryScope = recoveryScope,
+                stopServerPlayback = stopServerPlayback,
+                stopServerDownloads = stopServerDownloads,
+                onServerDeletionFinished = onServerDeletionFinished,
             ),
         )
     }
@@ -2203,6 +2872,10 @@ private class FakeProviderSessionPort(
     var refreshCalls = 0
     var activeSessionCleared = false
     var connectGate: CompletableDeferred<Unit>? = null
+    /** False for a provider that turns a cancelled request into an ordinary failure. */
+    var reportsCancellation = true
+    /** Keeps a cancelled request busy until it completes. */
+    var cancelledConnectEnds: CompletableDeferred<Unit>? = null
     val connectRequests = mutableListOf<Pair<NaviampCoreConnectionRequest, NaviampConnectionAttemptPlan>>()
 
     override suspend fun connect(
@@ -2210,7 +2883,12 @@ private class FakeProviderSessionPort(
         plan: NaviampConnectionAttemptPlan,
     ): NaviampCoreConnectedSession {
         connectRequests += request to plan
-        connectGate?.await()
+        try {
+            connectGate?.await()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            cancelledConnectEnds?.let { ends -> kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { ends.await() } }
+            if (reportsCancellation) throw cancelled
+        }
         connectFailure?.let { throw it }
         val sourceId = (request as? NaviampCoreConnectionRequest.Saved)?.id
             ?: (request as? NaviampCoreConnectionRequest.Form)?.savedConnectionId
@@ -2244,8 +2922,32 @@ private class FakeProviderSessionPort(
         musicFoldersLoadFailed = musicFoldersLoadFailed,
     )
 
+    /** The server under its other music folder selections; the list of saved connections shows one of them. */
+    var otherFolderSelections = emptySet<String>()
+    var deleteFailure: Throwable? = null
+    var onDelete: suspend () -> Unit = {}
+    /** Runs while a summary is being read. */
+    var summaryRead: suspend (String) -> Unit = {}
+    override suspend fun serverDataSummary(id: String): app.naviamp.domain.cache.ServerDataSummary? {
+        val summary = app.naviamp.domain.cache.ServerDataSummary(12, 5_000, 2)
+            .takeIf { inventory.connections.any { it.id == id } }
+        summaryRead(id)
+        return summary
+    }
+    var certificatePaths = emptySet<String>()
+    override fun certificatePathsOnlyOfServer(id: String): Set<String> = certificatePaths
+    override fun sourceIdsOfServer(id: String): Set<String> =
+        (otherFolderSelections + id).takeIf { ids -> inventory.connections.any { it.id in ids } }.orEmpty()
+
     override suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory {
-        inventory = NaviampCoreConnectionInventory()
+        val deleted = sourceIdsOfServer(id)
+        check(deleted.isNotEmpty()) { "Saved connection is no longer available." }
+        onDelete()
+        deleteFailure?.let { throw it }
+        inventory = NaviampCoreConnectionInventory(
+            connections = inventory.connections.filterNot { it.id in deleted },
+            currentSourceId = inventory.currentSourceId?.takeUnless { it in deleted },
+        )
         return inventory
     }
 

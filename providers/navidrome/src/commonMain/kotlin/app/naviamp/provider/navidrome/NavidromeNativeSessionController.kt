@@ -59,6 +59,8 @@ class NavidromeNativeSessionController(
     }
 
     private fun persist(active: NavidromeProvider) {
+        // A server switched or deleted meanwhile must not be saved again, least of all as the current one.
+        if (currentProvider() !== active || currentSourceId() != null && savedConnection() == null) return
         repository?.upsertProviderMediaSource(
             connection = active.connectionWithCurrentNativeToken().toProviderMediaSourceConnection(),
             cacheNamespace = active.cacheNamespace,

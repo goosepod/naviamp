@@ -1,7 +1,9 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.Transacter
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -9,37 +11,38 @@ import kotlin.test.assertTrue
 
 class StorageDatabaseInitializerTest {
     @Test
-    fun v280ReleaseDatabasePreservesDownloadsAndOverlappingMemberships() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            val releaseSql = checkNotNull(javaClass.getResource("/v2.8.0-download-upgrade.sql"))
-                .readText()
-            releaseSql.split(';').map(String::trim).filter(String::isNotEmpty).forEach { statement ->
-                driver.execute(null, statement, 0)
-            }
+    fun v280ReleaseDatabasePreservesDownloadsAndOverlappingMemberships() = withTempDatabase { file ->
+        createReleaseDatabase(file, ReleaseSchema.V2_8_0)
+        openRaw(file).use { driver ->
+            // One track in two qualities and in two kept collections.
+            driver.execute(null, """INSERT INTO downloaded_audio(source_id, remote_track_id, quality_key, file_path,
+                size_bytes, title, artist_name, album_id, downloaded_at_epoch_millis)
+                VALUES ('a', 't1', 'transcoded:mp3:192', '/fixture/t1.mp3', 80, 'One', 'Artist', 'al1', 32)""", 0)
+            driver.execute(null, """INSERT INTO keep_downloaded_collection(source_id, collection_kind, collection_id,
+                name, updated_at_epoch_millis) VALUES ('a', 'Favorites', 'favorite-tracks', 'Favorite tracks', 41)""", 0)
+            driver.execute(null, """INSERT INTO keep_downloaded_collection_track(source_id, collection_kind,
+                collection_id, remote_track_id) VALUES ('a', 'Favorites', 'favorite-tracks', 't1')""", 0)
 
             val database = initializeNaviampStorageDatabase(driver)
             val queries = database.naviampStorageQueries
-            val downloads = queries.selectDownloadedAudio("source").executeAsList()
-            assertEquals(setOf("/fixture/one.flac", "/fixture/one.mp3", "/fixture/two.flac"),
+            val downloads = queries.selectDownloadedAudio("a").executeAsList()
+            assertEquals(setOf("/fixture/t1.flac", "/fixture/t1.mp3", "/fixture/t2.flac"),
                 downloads.map { it.file_path }.toSet())
             assertEquals(300L, downloads.sumOf { it.size_bytes })
             assertTrue(downloads.all { it.disc_number == null && it.track_number == null && it.disc_title == null && it.disc_cover_art_id == null })
-            assertEquals(setOf("album"), downloads.mapNotNull { it.album_id }.toSet())
+            assertEquals(setOf("al1"), downloads.mapNotNull { it.album_id }.toSet())
             val store = StorageKeepDownloadedStore(queries, nowEpochMillis = { 7L })
-            assertEquals(emptyList(), store.savedDownloadJobs("source"))
-            assertEquals(setOf("one", "two"), store.manuallyRetainedTrackIds("source"))
-            assertEquals(setOf("one"), store.managedKeepDownloadedTrackIds("source"))
-            assertEquals(setOf("one", "two"), store.keepDownloadedTrackIds(
-                "source", app.naviamp.domain.cache.KeepDownloadedCollectionKind.Playlist, "playlist"))
-            assertEquals(setOf("one"), store.keepDownloadedTrackIds(
-                "source", app.naviamp.domain.cache.KeepDownloadedCollectionKind.Favorites, "favorite-tracks"))
+            assertEquals(emptyList(), store.savedDownloadJobs("a"))
+            assertEquals(setOf("t1", "t2"), store.manuallyRetainedTrackIds("a"))
+            assertEquals(setOf("t2"), store.managedKeepDownloadedTrackIds("a"))
+            assertEquals(setOf("t1", "t2"), store.keepDownloadedTrackIds(
+                "a", app.naviamp.domain.cache.KeepDownloadedCollectionKind.Playlist, "p1"))
+            assertEquals(setOf("t1"), store.keepDownloadedTrackIds(
+                "a", app.naviamp.domain.cache.KeepDownloadedCollectionKind.Favorites, "favorite-tracks"))
 
             initializeNaviampStorageDatabase(driver)
-            assertEquals(setOf("one", "two"), store.manuallyRetainedTrackIds("source"))
-            assertEquals(3, queries.selectDownloadedAudio("source").executeAsList().size)
-        } finally {
-            driver.close()
+            assertEquals(setOf("t1", "t2"), store.manuallyRetainedTrackIds("a"))
+            assertEquals(3, queries.selectDownloadedAudio("a").executeAsList().size)
         }
     }
 
@@ -168,7 +171,7 @@ class StorageDatabaseInitializerTest {
 
             assertEquals(NaviampStorageSchema.version, driver.userVersion())
             assertEquals("/downloads/old.flac", database.naviampStorageQueries.selectAllDownloadedAudio().executeAsOne().file_path)
-            assertEquals(0L, driver.queryLong("SELECT COUNT(*) FROM pending_audio_file"))
+            assertEquals(0L, driver.queryLong("SELECT COUNT(*) FROM pending_file"))
             assertEquals(0L, driver.queryLong("SELECT COUNT(*) FROM offline_playlist"))
         } finally {
             driver.close()
@@ -251,6 +254,30 @@ class StorageDatabaseInitializerTest {
     }
 
     @Test
+    fun aCurrentDatabaseOpensNoTransaction() = withTempDatabase { file ->
+        openRaw(file).use(::upgradeNaviampStorage)
+        openRaw(file).use { driver ->
+            upgradeNaviampStorage(object : SqlDriver by driver {
+                override fun newTransaction() = error("A current database needs no write lock.")
+            })
+        }
+    }
+
+    @Test
+    fun anUpgradeAnotherStartFinishedFirstIsNotRepeated() = withTempDatabase { file ->
+        createReleaseDatabase(file, ReleaseSchema.V2_8_0)
+        openRaw(file).use { driver ->
+            upgradeNaviampStorage(object : SqlDriver by driver {
+                override fun newTransaction(): QueryResult<Transacter.Transaction> {
+                    openRaw(file).use(::upgradeNaviampStorage)
+                    return driver.newTransaction()
+                }
+            })
+            assertEquals(NaviampStorageSchema.version, driver.userVersion())
+        }
+    }
+
+    @Test
     fun rejectsUnversionedExistingAndNewerSchemas() {
         val unversioned = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
@@ -273,21 +300,16 @@ class StorageDatabaseInitializerTest {
     }
 
     @Test
-    fun sharedCompatibilityPolicyConfiguresAndMaintainsAnOpenedDriver() {
+    fun sharedCompatibilityPolicyMaintainsAnOpenedDriver() {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
             NaviampStorageDatabase.Schema.create(driver)
-            var reclaimedVersion: Long? = null
+            driver.execute(null, "DROP TABLE track_lyrics_offset", 0)
 
-            prepareNaviampStorageDriver(
-                driver = driver,
-                existedBeforeOpen = true,
-                lastReclaimedSchemaVersion = 0L,
-                recordReclaimedSchemaVersion = { reclaimedVersion = it },
-            )
+            prepareNaviampStorageDriver(driver)
 
-            assertEquals(NaviampStorageDatabase.Schema.version, reclaimedVersion)
-            assertEquals(1L, driver.foreignKeysEnabled())
+            assertTrue("offset_millis" in driver.tableColumns("track_lyrics_offset"))
+            assertEquals(0L, driver.foreignKeysEnabled(), "the platform decides this for all its connections")
             assertTrue(shouldReplaceNaviampStorageDatabase(NaviampStorageDatabase.Schema.version + 1))
             assertTrue(!shouldReplaceNaviampStorageDatabase(NaviampStorageDatabase.Schema.version))
             assertTrue(!shouldReplaceNaviampStorageDatabase(null))
@@ -425,8 +447,6 @@ class StorageDatabaseInitializerTest {
     }
 }
 
-private fun JdbcSqliteDriver.userVersion(): Long = queryLong("PRAGMA user_version")
-
 private fun JdbcSqliteDriver.createVersionTwentyOneSchema(includeSelectedMusicFolders: Boolean) {
     createSchemaWithoutAcquisitions()
     removeDiscMetadataColumns()
@@ -451,13 +471,6 @@ private fun JdbcSqliteDriver.createVersionTwentyOneSchema(includeSelectedMusicFo
 }
 
 private fun JdbcSqliteDriver.foreignKeysEnabled(): Long = queryLong("PRAGMA foreign_keys")
-
-private fun JdbcSqliteDriver.queryLong(sql: String): Long =
-    executeQuery(null, sql, { cursor ->
-        app.cash.sqldelight.db.QueryResult.Value(
-            if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L,
-        )
-    }, 0).value
 
 private fun JdbcSqliteDriver.tableColumns(tableName: String): Set<String> =
     executeQuery(null, "PRAGMA table_info($tableName)", { cursor ->
@@ -497,6 +510,7 @@ private fun JdbcSqliteDriver.createMainSchema() {
 
 /** The cached-audio and library-track tables as main had them before migration 33. */
 private fun JdbcSqliteDriver.dropServedOriginalFileColumn() {
+    undoMigration34()
     execute(null, "ALTER TABLE cached_audio DROP COLUMN served_original_file", 0)
     execute(null, "ALTER TABLE library_track DROP COLUMN audio_size_bytes", 0)
 }

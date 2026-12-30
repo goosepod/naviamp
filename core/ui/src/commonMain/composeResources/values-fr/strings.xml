@@ -1652,7 +1652,16 @@
     <string name="settings_sync_import_provider">Importer les paramètres du fournisseur</string>
     <string name="settings_source_saved_count">%1$d enregistrées</string>
     <string name="settings_source_delete_title">Supprimer la connexion</string>
-    <string name="settings_source_delete_message">Supprimer %1$s ? Cela retire l'entrée du serveur enregistré.</string>
+    <string name="settings_source_delete_message">Supprimer %1$s ? Cela retire le serveur et tout ce que Naviamp a enregistré pour lui, y compris sa bibliothèque, ses favoris, son historique de lecture et sa file d'attente.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">%1$d titre téléchargé sera supprimé (%2$s).</item>
+        <item quantity="other">%1$d titres téléchargés seront supprimés (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d modification n'a pas encore atteint le serveur et sera perdue.</item>
+        <item quantity="other">%1$d modifications n'ont pas encore atteint le serveur et seront perdues.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Rien n'est modifié sur le serveur lui-même.</string>
     <string name="settings_source_edit_content_description">Modifier la connexion</string>
     <string name="settings_source_delete_content_description">Supprimer la connexion</string>
     <string name="settings_source_libraries_prefix">Bibliothèques : %1$s</string>

@@ -516,9 +516,6 @@ ON downloaded_audio(source_id, downloaded_at_epoch_millis);
 CREATE INDEX keep_downloaded_collection_track_remote
 ON keep_downloaded_collection_track(source_id, remote_track_id);
 
-CREATE INDEX download_retention_track
-ON download_retention(source_id, remote_track_id);
-
 CREATE INDEX offline_playlist_entry_track
 ON offline_playlist_entry(source_id, remote_track_id);
 
@@ -531,14 +528,38 @@ ON cached_lyrics(last_accessed_epoch_millis);
 CREATE INDEX cached_online_lyrics_access
 ON cached_online_lyrics(last_accessed_epoch_millis);
 
-CREATE INDEX cached_sidecar_status_track
-ON cached_sidecar_status(source_id, remote_track_id, quality_key);
-
 CREATE INDEX playback_history_source_played_at
 ON playback_history(source_id, played_at_epoch_millis);
 
 CREATE INDEX pending_provider_action_source_created
 ON pending_provider_action(source_id, created_at_epoch_millis);
+
+CREATE INDEX library_track_source_album
+ON library_track(source_id, remote_album_id, search_title);
+
+CREATE INDEX library_track_source_artist_id
+ON library_track(source_id, remote_artist_id, search_album_title, search_title);
+
+CREATE INDEX library_track_source_album_title
+ON library_track(source_id, search_album_title, search_title);
+
+CREATE INDEX cached_audio_access
+ON cached_audio(last_accessed_epoch_millis);
+
+CREATE INDEX cached_audio_path
+ON cached_audio(file_path);
+
+CREATE INDEX downloaded_audio_path
+ON downloaded_audio(file_path);
+
+CREATE INDEX cached_response_type
+ON cached_response(provider_id, resource_type);
+
+CREATE INDEX pending_provider_action_entity
+ON pending_provider_action(source_id, action_type, entity_id);
+
+CREATE INDEX cached_image_access
+ON cached_image(last_accessed_epoch_millis, size_bytes);
 
 selectImagePart:
 SELECT CAST(substr(bytes, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS BLOB) AS bytes_part
@@ -622,6 +643,10 @@ deleteResponsesByProviderAndType:
 DELETE FROM cached_response
 WHERE provider_id = ?
   AND resource_type = ?;
+
+deleteResponsesOfSource:
+DELETE FROM cached_response
+WHERE provider_id = (SELECT cache_namespace FROM media_source WHERE id = ?);
 
 deleteResponseByProviderTypeAndId:
 DELETE FROM cached_response
@@ -862,40 +887,44 @@ INSERT OR REPLACE INTO library_album(
   updated_at_epoch_millis
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
-upsertLibraryTrack:
-INSERT OR REPLACE INTO library_track(
-  source_id,
-  remote_track_id,
-  remote_album_id,
-  remote_artist_id,
-  title,
-  artist_name,
-  album_title,
-  genre_names,
-  music_folder_id,
-  album_release_year,
-  original_release_year,
-  search_title,
-  search_artist_name,
-  search_album_title,
-  duration_seconds,
-  cover_art_id,
-  audio_codec,
-  audio_bitrate_kbps,
-  audio_content_type,
-  audio_bit_depth,
-  audio_sampling_rate_hz,
-  favorited_at_iso8601,
-  user_rating,
-  play_count,
-  last_played_at_iso8601,
-  updated_at_epoch_millis,
-  disc_number,
-  track_number,
-  disc_title,
-  disc_cover_art_id,
-  audio_size_bytes
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+updateLibraryTrack:
+UPDATE library_track
+SET
+  remote_album_id = ?,
+  remote_artist_id = ?,
+  title = ?,
+  artist_name = ?,
+  album_title = ?,
+  genre_names = ?,
+  music_folder_id = ?,
+  album_release_year = ?,
+  original_release_year = ?,
+  search_title = ?,
+  search_artist_name = ?,
+  search_album_title = ?,
+  duration_seconds = ?,
+  cover_art_id = ?,
+  audio_codec = ?,
+  audio_bitrate_kbps = ?,
+  audio_content_type = ?,
+  audio_bit_depth = ?,
+  audio_sampling_rate_hz = ?,
+  favorited_at_iso8601 = ?,
+  user_rating = ?,
+  play_count = ?,
+  last_played_at_iso8601 = ?,
+  updated_at_epoch_millis = ?,
+  disc_number = ?,
+  track_number = ?,
+  disc_title = ?,
+  disc_cover_art_id = ?,
+  audio_size_bytes = ?
+WHERE source_id = ?
+AND remote_track_id = ?;
+
+insertLibraryTrack:
+INSERT INTO library_track
+VALUES ?;
 
 clearLibraryTrackArtistCredits:
 DELETE FROM library_track_artist_credit
@@ -1235,11 +1264,6 @@ selectAllCachedAudio:
 SELECT *
 FROM cached_audio;
 
-selectCachedAudioForSource:
-SELECT *
-FROM cached_audio
-WHERE source_id = ?;
-
 upsertCachedAudio:
 INSERT OR REPLACE INTO cached_audio(
   source_id,
@@ -1389,16 +1413,20 @@ WHERE source_id = ?
 AND collection_kind = ?
 AND collection_id = ?;
 
-upsertKeepDownloadedPolicy:
-INSERT OR REPLACE INTO keep_downloaded_collection(
-  source_id,
-  collection_kind,
-  collection_id,
-  name,
-  remove_unneeded_files,
-  artist_album_scope,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?);
+updateKeepDownloadedPolicy:
+UPDATE keep_downloaded_collection
+SET
+  name = ?,
+  remove_unneeded_files = ?,
+  artist_album_scope = ?,
+  updated_at_epoch_millis = ?
+WHERE source_id = ?
+AND collection_kind = ?
+AND collection_id = ?;
+
+insertKeepDownloadedPolicy:
+INSERT INTO keep_downloaded_collection
+VALUES ?;
 
 deleteKeepDownloadedPolicy:
 DELETE FROM keep_downloaded_collection
@@ -1472,19 +1500,23 @@ WHERE source_id = ?
 AND playlist_id = ?
 ORDER BY position;
 
-upsertOfflinePlaylist:
-INSERT OR REPLACE INTO offline_playlist(
-  source_id,
-  playlist_id,
-  name,
-  cover_art_id,
-  duration_seconds,
-  is_smart,
-  comment,
-  owner,
-  retention,
-  saved_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+updateOfflinePlaylist:
+UPDATE offline_playlist
+SET
+  name = ?,
+  cover_art_id = ?,
+  duration_seconds = ?,
+  is_smart = ?,
+  comment = ?,
+  owner = ?,
+  retention = ?,
+  saved_at_epoch_millis = ?
+WHERE source_id = ?
+AND playlist_id = ?;
+
+insertOfflinePlaylist:
+INSERT INTO offline_playlist
+VALUES ?;
 
 updateOfflinePlaylistDetails:
 UPDATE offline_playlist
@@ -1672,6 +1704,12 @@ WHERE id = ?;
 
 pendingProviderActionCount:
 SELECT COUNT(*) FROM pending_provider_action;
+
+selectServerDataSummary:
+SELECT
+  (SELECT COUNT(*) FROM downloaded_audio WHERE downloaded_audio.source_id IN :sourceIds) AS download_count,
+  (SELECT COALESCE(SUM(size_bytes), 0) FROM downloaded_audio WHERE downloaded_audio.source_id IN :sourceIds) AS download_bytes,
+  (SELECT COUNT(*) FROM pending_provider_action WHERE pending_provider_action.source_id IN :sourceIds) AS unsent_change_count;
 
 failedPendingProviderActionCount:
 SELECT COUNT(*) FROM pending_provider_action
@@ -2126,8 +2164,8 @@ DELETE FROM genre_ontology_alias;
 clearGenreOntologyGenres:
 DELETE FROM genre_ontology_genre;
 
-upsertGenreOntologyGenre:
-INSERT OR REPLACE INTO genre_ontology_genre(genre_id, canonical_name, disambiguation)
+insertGenreOntologyGenre:
+INSERT INTO genre_ontology_genre(genre_id, canonical_name, disambiguation)
 VALUES (?, ?, ?);
 
 upsertGenreOntologyAlias:
@@ -2167,8 +2205,8 @@ SELECT ontology_payload_sha256, updated_at_epoch_millis
 FROM library_genre_inventory_metadata
 WHERE source_id = ?;
 
-upsertLibraryGenreInventoryItem:
-INSERT OR REPLACE INTO library_genre_inventory(
+insertLibraryGenreInventoryItem:
+INSERT INTO library_genre_inventory(
   source_id,
   source_name,
   normalized_name,
@@ -2245,27 +2283,65 @@ VALUES (?, ?, ?, ?, ?);
 updateAurralCompanion:
 UPDATE media_source SET aurral_companion = :payload WHERE id = :sourceId OR server_connection_key = :serverConnectionKey;
 
--- A path that may hold an unfinished or superseded audio file. It is deleted unless a cache or
--- download row references it, so a crash between file and database steps cannot leak or lose files.
-CREATE TABLE pending_audio_file (
+-- A path that may hold an unfinished or superseded audio file, or a certificate of a deleted server. It is deleted
+-- unless a row references it, so a crash between file and database steps cannot leak or lose files.
+CREATE TABLE pending_file (
   file_path TEXT NOT NULL PRIMARY KEY,
   store_kind TEXT NOT NULL,
   created_at_epoch_millis INTEGER NOT NULL
 );
 
-insertPendingAudioFile:
-INSERT OR REPLACE INTO pending_audio_file(file_path, store_kind, created_at_epoch_millis)
+insertPendingFile:
+INSERT OR REPLACE INTO pending_file(file_path, store_kind, created_at_epoch_millis)
 VALUES (?, ?, ?);
 
-selectPendingAudioFiles:
-SELECT * FROM pending_audio_file ORDER BY created_at_epoch_millis, file_path;
+-- Every file of a source with one statement for each kind, because this happens while its deletion holds the write lock.
+insertPendingCachedAudioOfSource:
+INSERT OR REPLACE INTO pending_file(file_path, store_kind, created_at_epoch_millis)
+SELECT file_path, :storeKind, :nowEpochMillis FROM cached_audio WHERE source_id = :sourceId;
 
-selectPendingAudioFile:
-SELECT * FROM pending_audio_file WHERE file_path = ?;
+insertPendingDownloadedAudioOfSource:
+INSERT OR REPLACE INTO pending_file(file_path, store_kind, created_at_epoch_millis)
+SELECT file_path, :storeKind, :nowEpochMillis FROM downloaded_audio WHERE source_id = :sourceId;
 
-deletePendingAudioFile:
-DELETE FROM pending_audio_file WHERE file_path = ?;
+selectAudioFilePathsOfSource:
+SELECT file_path FROM cached_audio WHERE source_id = :sourceId
+UNION ALL
+SELECT file_path FROM downloaded_audio WHERE source_id = :sourceId;
+
+selectPendingFiles:
+SELECT * FROM pending_file ORDER BY created_at_epoch_millis, file_path;
+
+selectPendingFile:
+SELECT * FROM pending_file WHERE file_path = ?;
+
+deletePendingFile:
+DELETE FROM pending_file WHERE file_path = ?;
+
+-- Changes nothing. As the first step of a transaction it waits for the write lock and then sees the newest data;
+-- a transaction that reads first fails at once when another connection is writing, or has written since that read.
+takeWriteLock:
+DELETE FROM pending_file WHERE 0;
 
 audioFileReferenceCount:
 SELECT (SELECT COUNT(*) FROM cached_audio WHERE cached_audio.file_path = :filePath) +
   (SELECT COUNT(*) FROM downloaded_audio WHERE downloaded_audio.file_path = :filePath);
+
+-- Tracks work that converts or tidies stored content after the database has opened, so that it resumes.
+CREATE TABLE storage_conversion (
+  name TEXT NOT NULL,
+  source_id TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL,
+  cursor TEXT,
+  updated_at_epoch_millis INTEGER NOT NULL,
+  PRIMARY KEY(name, source_id)
+);
+
+selectStorageConversion:
+SELECT state, cursor
+FROM storage_conversion
+WHERE name = ? AND source_id = ?;
+
+upsertStorageConversion:
+INSERT OR REPLACE INTO storage_conversion(name, source_id, state, cursor, updated_at_epoch_millis)
+VALUES (?, ?, ?, ?, ?);

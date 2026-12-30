@@ -39,6 +39,7 @@ class AppleAudioStorageTest {
         assertEquals(store.audioFilePath("track.mp3"), stored.filePath)
         assertEquals(5L, stored.sizeBytes)
         assertTrue(AppleAudioFileSystem.isRegularFile(stored.filePath))
+        assertFalse(AppleAudioFileSystem.hasNoRegularFile(stored.filePath))
         assertFalse(AppleAudioFileSystem.isRegularFile("$directory/track.part"))
     }
 
@@ -56,6 +57,7 @@ class AppleAudioStorageTest {
         }
 
         assertFalse(AppleAudioFileSystem.isRegularFile("$directory/track.flac"))
+        assertTrue(AppleAudioFileSystem.hasNoRegularFile("$directory/track.flac"))
         assertFalse(AppleAudioFileSystem.isRegularFile("$directory/track.part"))
     }
 

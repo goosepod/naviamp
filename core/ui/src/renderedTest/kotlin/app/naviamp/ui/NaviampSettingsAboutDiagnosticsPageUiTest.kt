@@ -171,7 +171,7 @@ class NaviampSettingsAboutDiagnosticsPageUiTest {
                 onClearCache = action("cache"), onClearLibrary = action("library"),
                 onRefreshLibrary = action("refresh"), onResetDatabase = action("database"),
                 onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-                onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+                onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
                 onInterfaceSettingsChanged = { error("Unexpected interface change") },
                 onPlaybackSettingsChanged = { writes += it; playback = it },
                 onPlaybackSettingsChangedAndRedownload = { error("Unexpected download change") },

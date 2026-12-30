@@ -114,6 +114,43 @@ class NaviampCoreCatalogControllerTest {
     }
 
     @Test
+    fun refreshingAnArtistOrAlbumIndexCountsAsALibrarySync() = runTest {
+        lateinit var controller: NaviampCoreCatalogController
+        val syncs = mutableListOf<Int>()
+        val catalog = CatalogTestProvider()
+        val provider = object : MediaProvider by catalog {
+            override suspend fun artistsPage(request: MediaPageRequest): MediaPage<Artist> {
+                syncs += controller.librarySyncs.value
+                return catalog.artistsPage(request)
+            }
+            override suspend fun albumsPage(request: MediaPageRequest): MediaPage<Album> {
+                syncs += controller.librarySyncs.value
+                return MediaPage(emptyList(), request.offset, request.limit, false)
+            }
+        }
+        var saved: app.naviamp.domain.library.AlbumCatalogSnapshot? = null
+        val albums = object : app.naviamp.domain.library.AlbumCatalogRepository {
+            override fun readAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope) = saved
+            override fun replaceAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope, snapshot: app.naviamp.domain.library.AlbumCatalogSnapshot) {
+                saved = snapshot
+            }
+        }
+        val store = NaviampCoreStateStore()
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
+        controller = NaviampCoreCatalogController(store, { provider }, libraryIndex = CatalogIndexRepository(),
+            albumIndex = app.naviamp.domain.library.AlbumLibraryIndex(albums, { "source" }, { 1000L }))
+
+        listOf(NaviampLibraryView.Artists, NaviampLibraryView.Albums).forEach { view ->
+            controller.dispatch(NaviampCoreCommand.Library.ChangeView(view))
+            syncs.clear()
+            controller.execute(NaviampCoreCommand.Library.Refresh)
+
+            assertEquals(setOf(1), syncs.toSet(), view.name)
+            assertEquals(0, controller.librarySyncs.value, view.name)
+        }
+    }
+
+    @Test
     fun serverMatchesAreTaggedWithTheirExactQueryAndPagingKeepsThatProvenance() = runTest {
         val requests = mutableListOf<Pair<String, Int>>()
         val provider = object : MediaProvider by CatalogTestProvider() {
@@ -401,9 +438,11 @@ class NaviampCoreCatalogControllerTest {
         val controller = NaviampCoreCatalogController(store, { provider }, libraryIndex = repository)
         val refresh = launch { controller.refreshLocalLibraryIndex() }
         runCurrent()
+        assertEquals(1, controller.librarySyncs.value, "it waits for the server between two writes")
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "new")) }
         gate.complete(Unit)
         refresh.join()
+        assertEquals(0, controller.librarySyncs.value)
         assertTrue(refresh.isCancelled)
         assertFalse(repository.syncCompleted)
     }

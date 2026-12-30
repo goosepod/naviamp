@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
@@ -72,6 +73,8 @@ private fun NaviampViewportPopup(onDismissRequest: () -> Unit, properties: Popup
         NaviampOwnedWindowFocusScope {
             val initialFocus = remember { FocusRequester() }
             var containsFocus by remember { mutableStateOf(false) }
+            // The surface itself takes the focus only until its content has it, so that Tab does not stop there.
+            var takesFocus by remember { mutableStateOf(true) }
             val windowFocused = LocalWindowInfo.current.isWindowFocused
             LaunchedEffect(windowFocused, properties.focusable) {
                 // A native owned surface does not provide Popup's initial focus. Give Escape a
@@ -80,7 +83,10 @@ private fun NaviampViewportPopup(onDismissRequest: () -> Unit, properties: Popup
                     // Its composition can precede native attachment. Wait for this surface's
                     // first frame before asking its focus owner to accept keyboard input.
                     withFrameNanos { }
-                    if (!containsFocus) initialFocus.requestFocus()
+                    if (!containsFocus) {
+                        takesFocus = true
+                        initialFocus.requestFocus()
+                    }
                 }
             }
             Box(Modifier.fillMaxSize().clipToBounds().onKeyEvent { event ->
@@ -89,7 +95,10 @@ private fun NaviampViewportPopup(onDismissRequest: () -> Unit, properties: Popup
                     onDismissRequest()
                     true
                 } else false
-            }.focusRequester(initialFocus).onFocusChanged { containsFocus = it.hasFocus }
+            }.focusRequester(initialFocus).onFocusChanged {
+                containsFocus = it.hasFocus
+                if (it.hasFocus && !it.isFocused) takesFocus = false
+            }.focusProperties { canFocus = takesFocus }
                 .focusable(enabled = properties.focusable).drawBehind {
                 // Keep the native surface's recorded extent fixed from its first frame,
                 // including before the dialog entrance and floating labels have settled.

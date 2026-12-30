@@ -224,7 +224,7 @@ class NaviampSettingsNowPlayingLyricsPageUiTest {
                 playbackSettings = playback,
                 cacheSettings = cache,
                 onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-                onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+                onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
                 onInterfaceSettingsChanged = { interfaceWrites += it; settings = it },
                 onPlaybackSettingsChanged = { playbackWrites += it; playback = it },
                 onPlaybackSettingsChangedAndRedownload = { error("Unexpected download change") },

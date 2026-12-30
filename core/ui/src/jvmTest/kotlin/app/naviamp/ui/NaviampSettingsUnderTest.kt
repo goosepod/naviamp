@@ -21,7 +21,7 @@ internal fun SettingsUnderTest(
         playbackSettings = playback.value,
         about = about,
         onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-        onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+        onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
         onInterfaceSettingsChanged = { interfaceSettings.value = it },
         onPlaybackSettingsChanged = { playback.value = it },
         onPlaybackSettingsChangedAndRedownload = {},

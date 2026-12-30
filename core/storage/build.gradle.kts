@@ -57,3 +57,18 @@ sqldelight {
         }
     }
 }
+
+// StorageScaleProbe takes minutes, so it runs only on request, with the driver that the desktop app uses.
+if (providers.gradleProperty("naviamp.storage.probe").orNull == "true") {
+    val desktopDriver = tasks.register<Sync>("syncDesktopStorageDriver") {
+        from(rootProject.file("platforms/desktop/src/desktopMain/kotlin/app/naviamp/desktop/cache")) { include("DesktopStorage*Driver*.kt") }
+        into(layout.buildDirectory.dir("storage-probe/desktop-driver"))
+    }
+    kotlin.sourceSets.named("jvmTest") { this.kotlin.srcDir(desktopDriver) }
+    tasks.named<Test>("jvmTest") {
+        testLogging.showStandardStreams = true
+        outputs.upToDateWhen { false }
+    }
+} else {
+    tasks.named<Test>("jvmTest") { filter.excludeTestsMatching("*.StorageScaleProbe") }
+}

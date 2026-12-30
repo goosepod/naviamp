@@ -1542,6 +1542,17 @@ data class NaviampConnectionSettingsUi(
     val currentSourceId: String? = null,
     val accountSwitcher: NaviampAccountSwitcherUi = NaviampAccountSwitcherUi(),
     val accountSelectionGeneration: Long = 0L,
+    /** The deletion the user is asked to confirm, with what it will remove. */
+    val pendingDeletion: NaviampServerDeletionUi? = null,
+    /** The saved sources being deleted right now, under every folder selection of their server. */
+    val deletingSourceIds: Set<String> = emptySet(),
+)
+
+data class NaviampServerDeletionUi(
+    val connection: NaviampSavedConnectionUi,
+    val downloadCount: Long,
+    val downloadBytes: Long,
+    val unsentChangeCount: Long,
 )
 
 enum class NaviampAccountSwitcherError { ConnectionFailed }
@@ -1561,6 +1572,8 @@ data class NaviampConnectionSettingsActions(
     val onEditCurrentConnection: () -> Unit,
     val onNewConnection: () -> Unit,
     val onEditConnection: (NaviampSavedConnectionUi) -> Unit,
+    val onRequestDeleteConnection: (NaviampSavedConnectionUi) -> Unit,
+    val onCancelDeleteConnection: () -> Unit,
     val onDeleteConnection: (NaviampSavedConnectionUi) -> Unit,
     val onConnectSavedConnection: (NaviampSavedConnectionUi) -> Unit,
     val onCancelConnectionForm: () -> Unit,

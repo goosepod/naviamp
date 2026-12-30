@@ -8,6 +8,7 @@ import app.naviamp.domain.settings.PlaybackSessionSettings
 import app.naviamp.domain.settings.SavedTrack
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.playback.*
+import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
 expect fun recoveryTestDriver(): SqlDriver
@@ -77,7 +78,7 @@ class StorageConnectionRecoveryTest {
             assertFailsWith<StorageRecoveryException> { sources.updateAurralCompanion(id, connection().aurralCompanion!!.copy(password = "changed")) }
             assertEquals(before, sources.mediaSource(id))
             assertEquals(encoded, fixture.document.value)
-            assertFailsWith<StorageRecoveryException> { sources.deleteMediaSource(id) }
+            assertFailsWith<StorageRecoveryException> { sources.delete(driver, id) }
             assertEquals(before, sources.mediaSource(id))
         } finally { driver.close() }
     }
@@ -112,7 +113,7 @@ class StorageConnectionRecoveryTest {
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
             val sources = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
             val id = sources.upsertProviderMediaSource(connection(), "scope", "navidrome").id
-            sources.deleteMediaSource(id)
+            sources.delete(driver, id)
             assertEquals(emptyList(), fixture.open().connections())
             sources.upsertProviderMediaSource(connection(), "scope", "navidrome")
             StorageMaintenanceStore(queries, state).clearAllRows()
@@ -146,7 +147,7 @@ class StorageConnectionRecoveryTest {
             assertEquals("p12-password", saved.aurralCompanion!!.tlsSettings.clientCertificateKeyStorePassword)
             // A normal edit recaptures the restored files without duplicating references.
             sources.updateAurralCompanion(id, saved.aurralCompanion!!.copy(password = "updated"))
-            sources.deleteMediaSource(id)
+            sources.delete(replacement, id)
             assertEquals(emptyMap(), relocated.files)
             assertEquals(emptyList(), fixture.open(relocated).connections())
         } finally { replacement.close() }
@@ -209,10 +210,49 @@ class StorageConnectionRecoveryTest {
             }.reason)
             assertEquals(listOf(id), sources.mediaSources().map { it.id })
             assertEquals(profile, profiles.playbackProfile(id, profileTarget))
-            sources.deleteMediaSource(id)
+            sources.delete(driver, id)
             assertEquals(emptyList(), queries.selectRecoveryPlaybackProfiles().executeAsList())
             assertEquals(emptyList(), queries.selectRecoveryLyricsOffsets().executeAsList())
             assertEquals(emptyList(), fixture.open().connections())
+        } finally { driver.close() }
+    }
+
+    /** The app stopped after the document was written without the server, so SQLite went back to still having it. */
+    @Test fun filesOfAServerMissingFromTheDocumentAreDeletedInTheSameStart() {
+        val fixture = RecoveryFixture()
+        val driver = recoveryTestDriver()
+        val own = "/certificates/0f8fad5b-d9cb-469f-a165-70867728950e"
+        val shared = "/certificates/7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        val files = mutableSetOf("/cache/a.flac", "/downloads/a.flac", own, shared)
+        try {
+            val queries = NaviampStorageDatabase(driver).naviampStorageQueries
+            val certificates = StorageCertificateFiles(queries, fixture.protector,
+                StorageCertificateFolder(filePath = { "/certificates/$it" }, deleteRegularFile = files::remove, hasNoRegularFile = { it !in files }),
+                folderAvailable = { true })
+            val state = fixture.open()
+            val saved = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            val id = saved.upsertProviderMediaSource(connection().copy(
+                tlsSettings = ConnectionTlsSettings(customCertificatePath = shared, clientCertificateKeyStorePath = own),
+            ), "one", "navidrome").id
+            val kept = saved.upsertProviderMediaSource(connection().copy(username = "other",
+                tlsSettings = ConnectionTlsSettings(customCertificatePath = shared)), "two", "navidrome").id
+            queries.upsertCachedAudio(id, "a", "original", "/cache/a.flac", 1, null, 1, 1)
+            driver.execute(null, "INSERT INTO downloaded_audio(source_id, remote_track_id, quality_key, file_path, size_bytes, title, " +
+                "artist_name, downloaded_at_epoch_millis) VALUES ('$id', 'a', 'original', '/downloads/a.flac', 1, 'T', 'A', 1)", 0)
+            state.replaceConnections(state.connections().filter { it.id == kept })
+
+            val journal = StorageFileJournal(
+                queries = queries,
+                cachedAudioFileExists = files::contains, downloadedAudioFileExists = files::contains,
+                deleteKnownAudioCacheFile = files::remove, deleteKnownDownloadFile = files::remove,
+                folderAvailable = { true }, nowEpochMillis = { 2L }, certificates = certificates,
+            )
+            val sources = StorageMediaSourceStore(queries, { 2L }, fixture.protector, recovery = fixture.open(), certificates = certificates)
+            assertEquals(listOf(kept), sources.mediaSources().map { it.id })
+            runBlocking { journal.settleAll(NaviampStorageExecutor(kotlinx.coroutines.Dispatchers.Default)) }
+
+            assertEquals(setOf(shared), files)
+            assertEquals(emptyList(), queries.selectPendingFiles().executeAsList())
         } finally { driver.close() }
     }
 
@@ -229,6 +269,16 @@ class StorageConnectionRecoveryTest {
         aurralCompanion = AurralCompanion(true, "https://companion.invalid", "companion", "companion-password",
             customHeaders = listOf(ConnectionHeaderDefinition("X-Secret", "companion-header", true))),
     )
+}
+
+private fun StorageMediaSourceStore.delete(driver: SqlDriver, sourceId: String) {
+    val journal = StorageFileJournal(
+        queries = NaviampStorageDatabase(driver).naviampStorageQueries,
+        cachedAudioFileExists = { false }, downloadedAudioFileExists = { false },
+        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true },
+        folderAvailable = { true }, nowEpochMillis = { 1L },
+    )
+    deleteSources(journal) { listOf(sourceId) }
 }
 
 private class TestCertificateFiles(private val root: String) : StorageRecoveryFiles {

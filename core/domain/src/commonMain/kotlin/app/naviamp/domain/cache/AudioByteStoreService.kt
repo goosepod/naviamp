@@ -37,7 +37,7 @@ class AudioByteStoreService(
         errorMessage: String,
         maxBytes: Long = Long.MAX_VALUE,
         sizeLimitErrorMessage: String = errorMessage,
-        recordPendingFile: (String) -> Unit = {},
+        recordPendingFile: suspend (String) -> Unit = {},
         streamRequest: StreamRequest? = null,
         originalSizeBytes: Long? = null,
     ): StoredAudioBytes {
@@ -89,7 +89,7 @@ class AudioByteStoreService(
         errorMessage: String,
         maxBytes: Long,
         sizeLimitErrorMessage: String,
-        recordPendingFile: (String) -> Unit,
+        recordPendingFile: suspend (String) -> Unit,
         streamRequest: StreamRequest?,
         originalSizeBytes: Long?,
     ): StoredAudioBytes {
@@ -154,7 +154,7 @@ class AudioByteStoreService(
         errorMessage: String,
         expectedLengthBytes: Long?,
         originalSizeBytes: Long?,
-        recordPendingFile: (String) -> Unit = {},
+        recordPendingFile: suspend (String) -> Unit = {},
         feed: suspend (AudioRangeFile) -> Long,
     ): StoredAudioBytes {
         val stem = stableAudioFileName(sourceId, trackId.value, qualityKey) + uniqueSuffix()
@@ -212,6 +212,16 @@ fun stableAudioFileName(sourceId: String, trackId: String, qualityKey: String): 
             append(hex[value and 0x0f])
         }
     }.take(32)
+}
+
+/**
+ * Whether the file of a saved row can be used. One the host cannot even look up is missing, so that it neither stops
+ * the others nor keeps its track from being saved again.
+ */
+inline fun isSavedAudioUsable(fileExists: () -> Boolean): Boolean = try {
+    fileExists()
+} catch (_: Exception) {
+    false
 }
 
 /** Defense-in-depth check used before deleting an audio path recorded in Naviamp storage, including unfinished writes. */

@@ -229,6 +229,10 @@ fun NaviampSharedSettingsContent(
     onNewConnection: () -> Unit,
     onEditSavedConnection: (NaviampSavedConnectionUi) -> Unit,
     onConnectSavedConnection: (NaviampSavedConnectionUi) -> Unit,
+    pendingDeletion: NaviampServerDeletionUi? = null,
+    deletingSourceIds: Set<String> = emptySet(),
+    onRequestDeleteSavedConnection: (NaviampSavedConnectionUi) -> Unit,
+    onCancelDeleteSavedConnection: () -> Unit,
     onDeleteSavedConnection: (NaviampSavedConnectionUi) -> Unit,
     onImportSettingsSyncFile: (() -> Unit)? = null,
     onChooseSettingsSyncFolder: (() -> Unit)? = null,
@@ -451,6 +455,10 @@ fun NaviampSharedSettingsContent(
                     onNewConnection = onNewConnection,
                     onEditConnection = onEditSavedConnection,
                     onConnectConnection = onConnectSavedConnection,
+                    pendingDeletion = pendingDeletion,
+                    deletingSourceIds = deletingSourceIds,
+                    onRequestDelete = onRequestDeleteSavedConnection,
+                    onCancelDelete = onCancelDeleteSavedConnection,
                     onDeleteConnection = onDeleteSavedConnection,
                 )
             }

@@ -4,6 +4,8 @@ import app.naviamp.app.NaviampConnectionAttemptPlan
 import app.naviamp.domain.cache.MediaSourceRepository
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
+import app.naviamp.domain.cache.ServerDataRepository
+import app.naviamp.domain.cache.ServerDataSummary
 import app.naviamp.domain.cache.ProviderIdentityMigrationRepository
 import app.naviamp.domain.cache.ProviderIdentityMigrationResult
 import app.naviamp.domain.cache.ProviderIdentityProbeState
@@ -15,6 +17,7 @@ import app.naviamp.domain.settings.ConnectionFormState
 import app.naviamp.domain.settings.ProviderIdentitySettingsMigrationRepository
 import app.naviamp.domain.source.MediaSourceIdentity
 import app.naviamp.domain.source.SavedMediaSource
+import app.naviamp.domain.source.sourcesOfServer
 import app.naviamp.presentation.NaviampCoreConnectionRequest
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -30,7 +33,7 @@ class NavidromeCoreProviderSessionPortTest {
         val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
         val source = savedSource().copy(aurralCompanion = companion)
         val repository = TestMediaSourceRepository(source)
-        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, initialSource = source,
+        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, serverData = repository, initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("No primary login expected") })
         val router = subsonicFamilyProviderSessionRouter(primary)
         assertEquals(companion, router.currentProvisioningConnection()!!.form.aurralCompanion)
@@ -42,7 +45,7 @@ class NavidromeCoreProviderSessionPortTest {
 
     @Test fun provisioningAfterARestartCarriesTheSavedPasswordButNeverAnApiKeyAsOne() = runTest {
         suspend fun provisioningForm(source: SavedMediaSource) = NavidromeCoreProviderSessionPort(
-            mediaSources = TestMediaSourceRepository(source), initialSource = source,
+            mediaSources = TestMediaSourceRepository(source), serverData = TestMediaSourceRepository(source), initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("No login expected") },
         ).currentProvisioningConnection()!!.form
         assertEquals("saved-secret", provisioningForm(savedSource().copy(password = "saved-secret")).password)
@@ -56,7 +59,7 @@ class NavidromeCoreProviderSessionPortTest {
         val source = savedSource()
         val repository = TestMediaSourceRepository(source)
         val logins = mutableListOf<NavidromeConnectionLoginRequest>()
-        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, initialSource = source,
+        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, serverData = repository, initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { login, clearProviderData ->
                 logins += login
                 assertFalse(clearProviderData, "Saving another account never clears this one's data")
@@ -80,7 +83,7 @@ class NavidromeCoreProviderSessionPortTest {
         val old = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "old-secondary", "secret")
         val source = savedSource().copy(aurralCompanion = old)
         val repository = TestMediaSourceRepository(source)
-        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, initialSource = source,
+        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, serverData = repository, initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("No primary login expected") })
         val router = subsonicFamilyProviderSessionRouter(primary)
         repository.beforeReturningSource = {
@@ -99,7 +102,7 @@ class NavidromeCoreProviderSessionPortTest {
         val source = savedSource().copy(aurralCompanion = app.naviamp.domain.source.AurralCompanion(
             true, "https://aurral.example", "secondary", "secret"))
         val repository = TestMediaSourceRepository(source)
-        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, initialSource = source,
+        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, serverData = repository, initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> session(source.toNavidromeConnection()) },
             canonicalIdMigrationSupport = { NavidromeCanonicalIdMigrationSupport.Unsupported })
         val router = subsonicFamilyProviderSessionRouter(primary)
@@ -113,7 +116,7 @@ class NavidromeCoreProviderSessionPortTest {
         val source = savedSource()
         val repository = TestMediaSourceRepository(source)
         var logins = 0
-        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, initialSource = source,
+        val primary = NavidromeCoreProviderSessionPort(mediaSources = repository, serverData = repository, initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> logins++; error("Unexpected primary login") },
             musicFolders = { emptyList() })
         val router = subsonicFamilyProviderSessionRouter(primary)
@@ -134,7 +137,7 @@ class NavidromeCoreProviderSessionPortTest {
     @Test fun aurralSavedAccountRestoresThroughTheSharedRouterWithoutNavidromeLoginOrIdMigration() = runTest {
         val source = savedSource(providerId = app.naviamp.domain.provider.ProviderIdAurral)
         val repository = TestMediaSourceRepository(source)
-        val port = NavidromeCoreProviderSessionPort(mediaSources = repository, initialSource = source,
+        val port = NavidromeCoreProviderSessionPort(mediaSources = repository, serverData = repository, initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 assertEquals(app.naviamp.domain.provider.ProviderIdAurral, request.providerId)
                 assertFalse(request.nativeAuthEnabled)
@@ -154,6 +157,7 @@ class NavidromeCoreProviderSessionPortTest {
         val repository = TestMediaSourceRepository(source)
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             initialSource = source,
             sessionOpener = NavidromeProviderSessionOpener { _, _ ->
                 session(source.toNavidromeConnection().copy(username = "other"))
@@ -177,6 +181,7 @@ class NavidromeCoreProviderSessionPortTest {
         var migrationChecks = 0
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 assertEquals(ProviderIdSubsonic, request.providerId)
                 session(request.savedConnectionForLogin ?: error("saved credentials missing"))
@@ -206,6 +211,7 @@ class NavidromeCoreProviderSessionPortTest {
         val repository = TestMediaSourceRepository(source)
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 assertEquals(ProviderIdBandcamp, request.providerId)
                 assertFalse(request.nativeAuthEnabled)
@@ -230,6 +236,7 @@ class NavidromeCoreProviderSessionPortTest {
         val source = savedSource()
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = TestMediaSourceRepository(source),
+            serverData = TestMediaSourceRepository(source),
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("not used") },
             initialSource = source,
         )
@@ -260,6 +267,7 @@ class NavidromeCoreProviderSessionPortTest {
         var opened: NavidromeConnectionLoginRequest? = null
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 opened = request
                 session(request.savedConnectionForLogin ?: error("saved credentials missing"))
@@ -304,6 +312,67 @@ class NavidromeCoreProviderSessionPortTest {
     }
 
     @Test
+    fun theSummaryIsReadFromSavedData() = runTest {
+        val repository = TestMediaSourceRepository(savedSource())
+        repository.summaries = mapOf("source-1" to ServerDataSummary(2, 15, 3))
+
+        assertEquals(ServerDataSummary(2, 15, 3), testPort(repository).serverDataSummary("source-1"))
+        assertNull(testPort(repository).serverDataSummary("gone"))
+    }
+
+    @Test
+    fun deletingAServerUnderAnotherFolderSelectionEndsTheSession() = runTest {
+        val repository = TestMediaSourceRepository(savedSource())
+        repository.sources["folder"] = savedSource().copy(id = "folder", selectedMusicFolderIds = listOf("2"),
+            tlsSettings = app.naviamp.domain.source.ConnectionTlsSettings(customCertificatePath = "folder.pem"))
+        repository.sources["other"] = savedSource().copy(id = "other", baseUrl = "https://other.example")
+        val port = testPort(repository)
+        port.connect(
+            NaviampCoreConnectionRequest.Saved("source-1"),
+            NaviampConnectionAttemptPlan(true, false, false, false),
+        )
+        assertEquals(setOf("source-1", "folder"), port.sourceIdsOfServer("folder"))
+        assertEquals(setOf("folder.pem"), port.certificatePathsOnlyOfServer("source-1"))
+
+        val inventory = port.deleteConnection("folder")
+
+        assertEquals(listOf("other"), inventory.connections.map { it.id })
+        assertNull(inventory.currentSourceId)
+        assertNull(port.currentSourceId())
+        assertNull(port.currentProvider())
+    }
+
+    @Test
+    fun deletingAnotherServerKeepsTheSession() = runTest {
+        val repository = TestMediaSourceRepository(savedSource())
+        repository.sources["other"] = savedSource().copy(id = "other", baseUrl = "https://other.example")
+        val port = testPort(repository)
+        port.connect(
+            NaviampCoreConnectionRequest.Saved("source-1"),
+            NaviampConnectionAttemptPlan(true, false, false, false),
+        )
+
+        assertEquals("source-1", port.deleteConnection("other").currentSourceId)
+        assertNotNull(port.currentProvider())
+    }
+
+    @Test
+    fun aSessionSavedWhileItsServerIsBeingDeletedDoesNotBringTheServerBack() = runTest {
+        val repository = TestMediaSourceRepository(savedSource())
+        val port = testPort(repository)
+        port.connect(
+            NaviampCoreConnectionRequest.Saved("source-1"),
+            NaviampConnectionAttemptPlan(true, false, false, false),
+        )
+        repository.lastPersisted = null
+        repository.afterRowsDeleted = { port.persistActiveSession() }
+
+        port.deleteConnection("source-1")
+
+        assertNull(repository.lastPersisted)
+    }
+
+    @Test
     fun databaseResetDropsTheLiveProviderWithoutMutatingTheRepository() = runTest {
         val repository = TestMediaSourceRepository(savedSource())
         val port = testPort(repository)
@@ -322,11 +391,13 @@ class NavidromeCoreProviderSessionPortTest {
     fun editableConnectionMapsProviderFoldersAndReportsEffectFailures() = runTest {
         val success = NavidromeCoreProviderSessionPort(
             mediaSources = TestMediaSourceRepository(savedSource()),
+            serverData = TestMediaSourceRepository(savedSource()),
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("not used") },
             musicFolders = { listOf(NavidromeMusicFolder("1", "Main"), NavidromeMusicFolder("2", "Archive")) },
         ).editableConnection("source-1")
         val failure = NavidromeCoreProviderSessionPort(
             mediaSources = TestMediaSourceRepository(savedSource()),
+            serverData = TestMediaSourceRepository(savedSource()),
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("not used") },
             musicFolders = { error("offline") },
         ).editableConnection("source-1")
@@ -342,6 +413,7 @@ class NavidromeCoreProviderSessionPortTest {
         val repository = TestMediaSourceRepository(savedSource())
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 assertEquals("session-secret", request.password)
                 session(request.savedConnectionForLogin ?: error("saved connection missing"))
@@ -370,6 +442,7 @@ class NavidromeCoreProviderSessionPortTest {
         val repository = TestMediaSourceRepository(savedSource())
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 session(request.savedConnectionForLogin ?: error("saved credentials missing"), "custom-build")
             },
@@ -395,6 +468,7 @@ class NavidromeCoreProviderSessionPortTest {
         var validations = 0
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("not used") },
             initialSource = source,
             validateProvider = {
@@ -419,6 +493,7 @@ class NavidromeCoreProviderSessionPortTest {
         val settings = TestIdentitySettingsMigrationRepository()
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 session(request.savedConnectionForLogin ?: error("saved credentials missing"), "custom-build")
             },
@@ -442,6 +517,7 @@ class NavidromeCoreProviderSessionPortTest {
         var supportChecks = 0
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 session(request.savedConnectionForLogin ?: error("saved credentials missing"), serverVersion)
             },
@@ -467,6 +543,7 @@ class NavidromeCoreProviderSessionPortTest {
         val repository = TestMediaSourceRepository(savedSource())
         val port = NavidromeCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = NavidromeProviderSessionOpener { request, _ ->
                 session(request.savedConnectionForLogin ?: error("saved credentials missing"), "unreachable-build")
             },
@@ -482,6 +559,7 @@ class NavidromeCoreProviderSessionPortTest {
 
 private fun testPort(repository: TestMediaSourceRepository) = NavidromeCoreProviderSessionPort(
     mediaSources = repository,
+    serverData = repository,
     sessionOpener = NavidromeProviderSessionOpener { request, _ ->
         session(request.savedConnectionForLogin ?: error("saved credentials missing"))
     },
@@ -515,8 +593,11 @@ private fun session(connection: NavidromeConnection, serverVersion: String = "0.
 private class TestMediaSourceRepository(source: SavedMediaSource) :
     MediaSourceRepository,
     ProviderMediaSourceRepository,
+    ServerDataRepository,
     ProviderIdentityMigrationRepository {
-    private val sources = linkedMapOf(source.id to source)
+    val sources = linkedMapOf(source.id to source)
+    /** Runs while a deletion is under way, when the rows are gone and the session is still open. */
+    var afterRowsDeleted: suspend () -> Unit = {}
     var lastPersisted: ProviderMediaSourceConnection? = null
     var lastPreferredSourceId: String? = null
     var migratedIdentityVersion: Long? = null
@@ -540,8 +621,13 @@ private class TestMediaSourceRepository(source: SavedMediaSource) :
         beforeReturningSource?.also { beforeReturningSource = null }?.invoke()
         return snapshot
     }
-    override fun deleteMediaSource(sourceId: String) {
-        sources.remove(sourceId)
+    var summaries = emptyMap<String, ServerDataSummary>()
+    override suspend fun serverDataSummary(sourceId: String): ServerDataSummary? = summaries[sourceId]
+    override suspend fun deleteServer(sourceId: String): Set<String> {
+        val deleted = mediaSources().sourcesOfServer(sourceId).mapTo(mutableSetOf()) { it.id }
+        sources -= deleted
+        afterRowsDeleted()
+        return deleted
     }
 
     override fun providerIdentityVersion(sourceId: String): Long = migratedIdentityVersion ?: 0L

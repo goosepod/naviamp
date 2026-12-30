@@ -99,7 +99,7 @@ private fun installTestOntology(
         queries.clearGenreOntologyGenres()
         listOf("music" to "Music", "rock" to "Rock", "dream-pop" to "Dream Pop", "jazz" to "Jazz")
             .plus(if (includeLocalStyle) listOf("local" to "Local Style") else emptyList())
-            .forEach { (id, name) -> queries.upsertGenreOntologyGenre(id, name, "") }
+            .forEach { (id, name) -> queries.insertGenreOntologyGenre(id, name, "") }
         queries.upsertGenreOntologyRelation("subgenre", "rock", "music")
         queries.upsertGenreOntologyRelation("subgenre", "dream-pop", "rock")
         queries.upsertGenreOntologyRelation("subgenre", "jazz", "music")

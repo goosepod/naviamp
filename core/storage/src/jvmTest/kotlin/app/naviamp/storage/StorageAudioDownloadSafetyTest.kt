@@ -25,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
@@ -96,7 +97,7 @@ class StorageAudioDownloadSafetyTest {
 
         assertEquals(old.filePath, store().downloadedAudioFile("source", TrackId("track"))?.filePath)
         assertEquals(setOf(old.filePath), files.files.keys)
-        assertEquals(0, queries.selectPendingAudioFiles().executeAsList().size)
+        assertEquals(0, queries.selectPendingFiles().executeAsList().size)
     }
 
     @Test
@@ -108,7 +109,7 @@ class StorageAudioDownloadSafetyTest {
         assertTrue(replaced.filePath != old.filePath)
         assertEquals(listOf(replaced.filePath), queries.selectAllDownloadedAudio().executeAsList().map { it.file_path })
         assertEquals(setOf(replaced.filePath), files.files.keys)
-        assertEquals(0, queries.selectPendingAudioFiles().executeAsList().size)
+        assertEquals(0, queries.selectPendingFiles().executeAsList().size)
     }
 
     @Test
@@ -126,6 +127,78 @@ class StorageAudioDownloadSafetyTest {
     }
 
     @Test
+    fun aWriteThatNeverHadAFolderLeavesNoRecord() = runBlocking {
+        files.failWritesAfterBytes = 0
+
+        assertFails {
+            store(folderAvailable = { false })
+                .downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE)
+        }
+
+        assertNoTraces()
+    }
+
+    @Test
+    fun aFolderThatDisappearsDuringAWriteKeepsTheRecord() = runBlocking {
+        var available = true
+        val removeDrive: suspend () -> Unit = { available = false; error("drive removed") }
+
+        assertFails {
+            store(folderAvailable = { available })
+                .downloadAudioTrack("source", FakeTransport(flac(), stall = removeDrive), track(), StreamQuality.Original, Long.MAX_VALUE)
+        }
+        assertEquals(1, queries.selectPendingFiles().executeAsList().size)
+
+        store().reconcileInterruptedAudioWrites()
+        assertNoTraces()
+    }
+
+    @Test
+    fun cancellationWhileAPathIsJournaledLeavesNoRecord() = runBlocking {
+        launch {
+            store(nowEpochMillis = { cancel(); 1L })
+                .downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE)
+        }.join()
+
+        assertNoTraces()
+    }
+
+    @Test
+    fun cancellationAfterTheFileIsInPlaceStillRecordsIt() = runBlocking {
+        launch {
+            files.afterRename = { cancel() }
+            store().downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE)
+        }.join()
+
+        assertEquals(files.files.keys.toList(), queries.selectAllDownloadedAudio().executeAsList().map { it.file_path })
+        assertEquals(1, files.files.size)
+        assertEquals(0, queries.selectPendingFiles().executeAsList().size)
+    }
+
+    @Test
+    fun databaseFileAndTransferWorkLeaveTheCallersThread() = runBlocking {
+        val threads = java.util.Collections.synchronizedMap(mutableMapOf<String, MutableSet<Thread>>())
+        fun note(work: String) { threads.getOrPut(work, ::mutableSetOf) += Thread.currentThread() }
+        val store = store(
+            executor = NaviampStorageExecutor(Dispatchers.Default),
+            nowEpochMillis = { note("database"); 1L },
+            fileExists = { note("exists"); files.exists(it) },
+            deleteFile = { note("delete"); files.delete(it) },
+        )
+        files.beforeRename = { note("write") }
+        val transport = FakeTransport(flac(), stall = { note("transfer") })
+
+        store.downloadAudioTrack("source", transport, track(), StreamQuality.Original, Long.MAX_VALUE)
+        store.replaceDownloadedAudioTrack("source", transport, track(), StreamQuality.Original, Long.MAX_VALUE)
+        store.cacheAudioTrack("source", transport, track(), StreamQuality.Original)
+        store.cachedAudioFile("source", TrackId("track"))
+        store.downloadedAudioFile("source", TrackId("track"))
+
+        assertEquals(setOf("database", "exists", "delete", "write", "transfer"), threads.keys)
+        assertEquals(emptyMap(), threads.filterValues { Thread.currentThread() in it })
+    }
+
+    @Test
     fun processDeathAtEachBoundaryRecoversWithoutAFalseCompletedEntry() {
         for (boundary in Boundary.entries) {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also(NaviampStorageDatabase.Schema::create)
@@ -137,10 +210,16 @@ class StorageAudioDownloadSafetyTest {
                 audioCacheByteStoreService = AudioByteStoreService(files, NoHttp),
                 downloadAudioByteStoreService = AudioByteStoreService(files, NoHttp),
                 nowEpochMillis = { 1L },
-                cachedAudioFileExists = files::exists,
-                downloadedAudioFileExists = files::exists,
-                deleteKnownAudioCacheFile = files::delete,
-                deleteKnownDownloadFile = { path -> !deleteFails && files.delete(path) },
+                executor = NaviampStorageExecutor(InlineDispatcher),
+                journal = StorageFileJournal(
+                    queries = queries,
+                    cachedAudioFileExists = files::exists,
+                    downloadedAudioFileExists = files::exists,
+                    deleteKnownAudioCacheFile = files::delete,
+                    deleteKnownDownloadFile = { path -> !deleteFails && files.delete(path) },
+                    folderAvailable = { true },
+                    nowEpochMillis = { 1L },
+                ),
                 maxAudioCacheBytes = Long.MAX_VALUE,
             )
             val old = runBlocking { store().downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE) }
@@ -172,7 +251,7 @@ class StorageAudioDownloadSafetyTest {
             } else old.filePath.also { assertContentEquals(oldBytes, files.files[it], "$boundary") }
             assertEquals(expectedPath, rows.single().file_path, "$boundary")
             assertEquals(setOf(expectedPath), files.files.keys, "$boundary")
-            assertEquals(0, queries.selectPendingAudioFiles().executeAsList().size, "$boundary")
+            assertEquals(0, queries.selectPendingFiles().executeAsList().size, "$boundary")
             driver.close()
         }
     }
@@ -190,22 +269,34 @@ class StorageAudioDownloadSafetyTest {
 
     private enum class Boundary { TemporaryWrite, Validated, FinalPlacement, DatabaseCommit }
 
-    private fun store() = StorageAudioStore(
+    private fun store(
+        executor: NaviampStorageExecutor = NaviampStorageExecutor(InlineDispatcher),
+        nowEpochMillis: () -> Long = { 1L },
+        fileExists: (String) -> Boolean = files::exists,
+        deleteFile: (String) -> Boolean = files::delete,
+        folderAvailable: (String) -> Boolean = { true },
+    ) = StorageAudioStore(
         queries = queries,
         audioCacheByteStoreService = AudioByteStoreService(files, NoHttp),
         downloadAudioByteStoreService = AudioByteStoreService(files, NoHttp),
-        nowEpochMillis = { 1L },
-        cachedAudioFileExists = files::exists,
-        downloadedAudioFileExists = files::exists,
-        deleteKnownAudioCacheFile = files::delete,
-        deleteKnownDownloadFile = files::delete,
+        nowEpochMillis = nowEpochMillis,
+        executor = executor,
+        journal = StorageFileJournal(
+            queries = queries,
+            cachedAudioFileExists = fileExists,
+            downloadedAudioFileExists = fileExists,
+            deleteKnownAudioCacheFile = deleteFile,
+            deleteKnownDownloadFile = deleteFile,
+            folderAvailable = folderAvailable,
+            nowEpochMillis = nowEpochMillis,
+        ),
         maxAudioCacheBytes = Long.MAX_VALUE,
     )
 
     private fun assertNoTraces() {
         assertEquals(0, queries.selectAllDownloadedAudio().executeAsList().size)
         assertEquals(emptySet(), files.files.keys)
-        assertEquals(0, queries.selectPendingAudioFiles().executeAsList().size)
+        assertEquals(0, queries.selectPendingFiles().executeAsList().size)
     }
 }
 

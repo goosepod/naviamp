@@ -351,6 +351,11 @@ class NaviampCorePlaybackEngineAdapter(
         applyQueue(queue, clearPreparedNext)
     }
 
+    override fun applyDownloadedQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) {
+        downloadedOnly = true
+        applyQueue(queue, clearPreparedNext)
+    }
+
     override fun applyQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) {
         this.queue = queue
         cancelAudioPrefetch()

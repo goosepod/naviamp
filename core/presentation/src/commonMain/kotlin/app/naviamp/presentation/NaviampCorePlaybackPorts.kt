@@ -61,6 +61,8 @@ interface NaviampCorePlaybackEffectPort : NaviampPlaybackExecution {
     fun applyQueue(queue: PlaybackQueue, clearPreparedNext: Boolean)
     /** A successful explicit provider-radio intent may preserve current audio while changing upcoming sources. */
     fun applyProviderQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) = applyQueue(queue, clearPreparedNext)
+    /** Like [applyQueue], for a queue that from now on plays only downloaded files. */
+    fun applyDownloadedQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) = applyQueue(queue, clearPreparedNext)
     fun restoreQueue(queue: PlaybackQueue, startPositionSeconds: Double?) {
         applyQueue(queue, clearPreparedNext = true)
     }

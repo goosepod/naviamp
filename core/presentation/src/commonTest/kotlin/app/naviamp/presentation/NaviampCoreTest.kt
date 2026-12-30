@@ -131,6 +131,157 @@ class NaviampCoreTest {
         assertEquals(SharedRoute.Home, shell.shellChrome.selectedRoute)
     }
 
+    /** Alice's and Bob's servers are saved; Alice's is open and playing. */
+    private inner class ServerDeletionFixture(scope: kotlinx.coroutines.CoroutineScope) {
+        val events = mutableListOf<String>()
+        var deleteFailure: Throwable? = null
+        private val records = listOf("alice", "bob").map { id ->
+            NaviampCoreSavedConnectionRecord(id, id, "https://$id.example", id)
+        }
+        var whileDeleting: suspend () -> Unit = {}
+        private val effects = object : NaviampCorePlaybackEffectPort by FakeCorePlaybackEffects() {
+            override fun stop() { events += "stop" }
+            override fun startOrRestore(): Boolean = events.add("start")
+            override fun resume() { events += "start" }
+            override fun applyQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) { engineQueue = queue }
+            override fun applyNavigation(command: PlaybackQueueNavigationCommand) { events += "start" }
+            override fun playQueueSelection(queue: PlaybackQueue, index: Int) { events += "start" }
+            override fun selectExistingQueueItem(queue: PlaybackQueue, index: Int) { events += "start" }
+        }
+        private val tracks = listOf("first", "alice-track", "last").map(::coreTrack)
+        var engineQueue = PlaybackQueue(tracks, 1)
+        private val defaults = fakeCoreServices(playbackEffects = effects)
+        private val port = object : NaviampCoreProviderSessionPort by defaults.connection {
+            override suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory {
+                events += "delete"
+                whileDeleting()
+                deleteFailure?.let { throw it }
+                return NaviampCoreConnectionInventory(records.filterNot { it.id == id }, "alice".takeUnless { it == id })
+            }
+        }
+        var certificatesInUse: () -> Set<String> = { error("Not connected to storage") }
+        val core = createTrackedCore(scope, defaults.copy(connection = port, keepCertificatesOfOpenForm = { certificatesInUse = it }),
+            initialState = NaviampCoreInitialState(
+                connection = NaviampConnectionRuntimeState(phase = NaviampConnectionPhase.Connected, sourceId = "alice"),
+                connectionInventory = NaviampCoreConnectionInventory(records, "alice"),
+                product = NaviampCoreState(shell = NaviampAppShellUiState(
+                    search = NaviampSearchScreenUi(query = "Alice's search"),
+                )),
+                playback = NaviampLivePlaybackState(currentTrack = tracks[1], queue = engineQueue),
+            ))
+
+        suspend fun delete(id: String) {
+            core.execute(NaviampCoreCommand.Connection.Delete(
+                app.naviamp.ui.NaviampSavedConnectionUi(id, id, "https://$id.example", id)))
+        }
+
+        fun livePlayback(): NaviampLivePlaybackState {
+            lateinit var live: NaviampLivePlaybackState
+            core.updateLivePlayback { it.also { current -> live = current } }
+            return live
+        }
+    }
+
+    @Test
+    fun storageIsToldWhichCertificatesAnOpenFormUses() = runTest {
+        val fixture = ServerDeletionFixture(this)
+        advanceUntilIdle()
+        fixture.core.dispatch(NaviampCoreCommand.Connection.New)
+        fixture.core.dispatch(NaviampCoreCommand.Connection.ChangeForm(
+            app.naviamp.domain.settings.ConnectionFormState(clientCertificatePath = "/certificates/new")))
+
+        assertEquals(setOf("/certificates/new"), fixture.certificatesInUse())
+    }
+
+    @Test
+    fun deletingThePlayingServerStopsItAndClearsWhatItShowed() = runTest {
+        for (failing in listOf(false, true)) {
+            val fixture = ServerDeletionFixture(this)
+            advanceUntilIdle()
+            if (failing) fixture.deleteFailure = IllegalStateException("disk full")
+
+            fixture.delete("alice")
+            advanceUntilIdle()
+
+            val shell = fixture.core.state.value.shell
+            assertEquals(listOf("stop", "delete"), fixture.events.take(2))
+            if (failing) {
+                assertEquals("alice", shell.connectionSettings.currentSourceId)
+                assertEquals("alice-track", fixture.livePlayback().currentTrack?.id?.value, "The queue is still there to resume")
+                assertEquals("Alice's search", shell.search.query)
+            } else {
+                assertEquals(null, shell.connectionSettings.currentSourceId)
+                assertEquals(null, fixture.livePlayback().currentTrack)
+                assertEquals("", shell.search.query)
+            }
+        }
+    }
+
+    /** The queue is kept until the deletion succeeds, so Play still has something to start. */
+    @Test
+    fun playDoesNothingWhileThePlayingServerIsBeingDeleted() = runTest {
+        for ((deleted, starts) in listOf("alice" to 0, "bob" to 1)) {
+            val fixture = ServerDeletionFixture(this)
+            advanceUntilIdle()
+            fixture.deleteFailure = IllegalStateException("disk full")
+            fixture.whileDeleting = {
+                fixture.core.handleGlobalShortcut(app.naviamp.domain.settings.GlobalShortcutAction.PlayPause)
+                kotlinx.coroutines.delay(1)
+            }
+
+            fixture.delete(deleted)
+            advanceUntilIdle()
+            assertEquals(starts, fixture.events.count { it == "start" }, deleted)
+
+            fixture.core.handleGlobalShortcut(app.naviamp.domain.settings.GlobalShortcutAction.PlayPause)
+            advanceUntilIdle()
+            assertEquals(starts + 1, fixture.events.count { it == "start" }, "Play works again after a failed deletion")
+        }
+    }
+
+    @Test
+    fun aRefusedSelectionLeavesTheShownAndTheEngineQueueTheSame() = runTest {
+        val commands = listOf<suspend (NaviampCore) -> Unit>(
+            { it.handleGlobalShortcut(app.naviamp.domain.settings.GlobalShortcutAction.NextTrack) },
+            { it.handleGlobalShortcut(app.naviamp.domain.settings.GlobalShortcutAction.Previous) },
+            {
+                it.execute(NaviampCoreCommand.NowPlaying.Selection(app.naviamp.ui.NowPlayingSelectionActionRequest(
+                    app.naviamp.ui.NaviampNowPlayingItemUi("queue:2", "last", ""),
+                    app.naviamp.ui.NowPlayingSelectionAction.SelectQueueItem,
+                )))
+            },
+        )
+        commands.forEachIndexed { index, command ->
+            val fixture = ServerDeletionFixture(this)
+            advanceUntilIdle()
+            fixture.deleteFailure = IllegalStateException("disk full")
+            fixture.whileDeleting = {
+                command(fixture.core)
+                kotlinx.coroutines.delay(1)
+            }
+
+            fixture.delete("alice")
+            advanceUntilIdle()
+
+            assertEquals(fixture.livePlayback().queue, fixture.engineQueue, "command $index")
+            assertEquals(fixture.livePlayback().queue.current, fixture.livePlayback().currentTrack, "command $index")
+            assertEquals(0, fixture.events.count { it == "start" }, "command $index")
+        }
+    }
+
+    @Test
+    fun deletingAnotherServerKeepsPlaying() = runTest {
+        val fixture = ServerDeletionFixture(this)
+        advanceUntilIdle()
+
+        fixture.delete("bob")
+        advanceUntilIdle()
+
+        assertEquals(listOf("delete"), fixture.events)
+        assertEquals("alice", fixture.core.state.value.shell.connectionSettings.currentSourceId)
+        assertEquals("alice-track", fixture.livePlayback().currentTrack?.id?.value)
+    }
+
     @Test
     fun globalShortcutsRouteThroughSharedPlaybackPolicy() = runTest {
         val effects = FakeCorePlaybackEffects()

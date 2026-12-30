@@ -1650,7 +1650,16 @@
     <string name="settings_sync_import_provider">Sağlayıcı ayarlarını içe aktar</string>
     <string name="settings_source_saved_count">%1$d kayıtlı</string>
     <string name="settings_source_delete_title">Bağlantıyı sil</string>
-    <string name="settings_source_delete_message">%1$s silinsin mi? Bu işlem kayıtlı sunucu girdisini kaldırır.</string>
+    <string name="settings_source_delete_message">%1$s silinsin mi? Bu işlem sunucuyu ve Naviamp'ın onun için kaydettiği her şeyi (kitaplık, favoriler, oynatma geçmişi ve sıra dahil) kaldırır.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">İndirilen %1$d şarkı silinecek (%2$s).</item>
+        <item quantity="other">İndirilen %1$d şarkı silinecek (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d değişiklik henüz sunucuya ulaşmadı ve kaybolacak.</item>
+        <item quantity="other">%1$d değişiklik henüz sunucuya ulaşmadı ve kaybolacak.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Sunucunun kendisinde hiçbir şey değiştirilmez.</string>
     <string name="settings_source_edit_content_description">Bağlantıyı düzenle</string>
     <string name="settings_source_delete_content_description">Bağlantıyı sil</string>
     <string name="settings_source_libraries_prefix">Kitaplıklar: %1$s</string>

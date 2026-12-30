@@ -5,49 +5,49 @@ import app.naviamp.domain.cache.ImageCacheRepository
 import app.naviamp.domain.cache.ObjectByteStoreService
 import app.naviamp.domain.cache.StoredObjectBytes
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 
 class StorageObjectByteStore(
     private val queries: NaviampStorageQueries,
     private val nowMillis: () -> Long,
     private val maxImageCacheBytes: Long,
-    private val workContext: CoroutineContext = EmptyCoroutineContext,
+    private val executor: NaviampStorageExecutor,
 ) : ObjectByteStore {
     override suspend fun objectBytes(key: String): ByteArray? =
-        withContext(workContext + NonCancellable) {
-            val now = nowMillis()
-            queries.readStoredParts(ByteArray::size) { start, length ->
-                queries.selectImagePart(start, length, key).executeAsOneOrNull()
-            }?.let { parts ->
-                queries.touchImage(now, key)
-                parts.singleOrNull() ?: parts.join()
-            }
+        finishing {
+            executor.read {
+                queries.readStoredParts(ByteArray::size) { start, length ->
+                    queries.selectImagePart(start, length, key).executeAsOneOrNull()
+                }?.let { parts -> parts.singleOrNull() ?: parts.join() }
+            }?.also { executor.write { queries.touchImage(nowMillis(), key) } }
         }
 
     override suspend fun objectKeys(): List<String> =
-        withContext(workContext + NonCancellable) {
-            queries.selectImageKeys().executeAsList()
+        finishing {
+            executor.read { queries.selectImageKeys().executeAsList() }
         }
 
     override suspend fun writeObjectBytes(key: String, bytes: ByteArray): StoredObjectBytes =
-        withContext(workContext + NonCancellable) {
-            val now = nowMillis()
-            queries.upsertImage(
-                url = key,
-                bytes = bytes,
-                size_bytes = bytes.size.toLong(),
-                created_at_epoch_millis = now,
-                last_accessed_epoch_millis = now,
-            )
-            trim()
+        finishing {
+            executor.write {
+                val now = nowMillis()
+                queries.upsertImage(
+                    url = key,
+                    bytes = bytes,
+                    size_bytes = bytes.size.toLong(),
+                    created_at_epoch_millis = now,
+                    last_accessed_epoch_millis = now,
+                )
+                trim()
+            }
             StoredObjectBytes(key = key, sizeBytes = bytes.size.toLong())
         }
 
-    override fun deleteObjectBytes(key: String) {
-        queries.deleteImage(key)
-    }
+    /** Completes [work] even when the caller has been cancelled, and only then passes the cancellation on. */
+    private suspend fun <T> finishing(work: suspend () -> T): T =
+        withContext(NonCancellable) { work() }.also { currentCoroutineContext().ensureActive() }
 
     private fun trim() {
         var cacheSize = queries.imageCacheSize().executeAsOne()

@@ -17,6 +17,8 @@ import app.naviamp.domain.radio.RadioDjPreset
 import app.naviamp.domain.radio.RadioFamiliarity
 import app.naviamp.domain.radio.RadioTuningSettings
 import app.naviamp.domain.waveform.AudioWaveform
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -110,7 +112,7 @@ class StorageCriticalStoresTest {
     @Test
     fun storedResponsesAndImagesOfAnySizeAreReadBackUnchanged() = withStorage { fixture ->
         val responses = StorageProviderResponseStore(fixture.queries)
-        val images = StorageObjectByteStore(fixture.queries, { 1L }, Long.MAX_VALUE)
+        val images = StorageObjectByteStore(fixture.queries, { 1L }, Long.MAX_VALUE, NaviampStorageExecutor(InlineDispatcher))
         val part = StoredPartLength.toInt()
         listOf(0, 1, part - 1, part, part + 1, part * 2, part * 9 + 5).forEach { length ->
             listOf("a", "é", "🎵").forEach { character ->
@@ -128,6 +130,21 @@ class StorageCriticalStoresTest {
         }
         assertNull(responses.cachedResponse("missing"))
         assertNull(runBlocking { images.objectBytes("missing") })
+    }
+
+    @Test
+    fun aCoverIsSavedEvenWhenItsCallerWasCancelled() = withStorage { fixture ->
+        val images = StorageObjectByteStore(fixture.queries, { 1L }, Long.MAX_VALUE, NaviampStorageExecutor(InlineDispatcher))
+        var callerContinued = false
+        runBlocking {
+            launch {
+                cancel()
+                images.writeObjectBytes("cover", byteArrayOf(1, 2))
+                callerContinued = true
+            }
+        }
+        assertEquals(listOf("cover"), fixture.queries.selectImageKeys().executeAsList())
+        assertFalse(callerContinued)
     }
 
     @Test
@@ -337,6 +354,7 @@ class StorageCriticalStoresTest {
                 Json,
                 nowMillis = { now++ },
                 maxAudioWaveformCacheBytes = 10L,
+                executor = NaviampStorageExecutor(InlineDispatcher),
             )
             val first = AudioWaveform(listOf(0.1f, 0.2f))
             val second = AudioWaveform(listOf(0.3f, 0.4f))
