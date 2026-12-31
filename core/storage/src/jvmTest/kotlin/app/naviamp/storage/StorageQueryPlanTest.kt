@@ -80,7 +80,16 @@ class StorageQueryPlanTest {
         fun letter(index: String) = listOf(
             state, "CORRELATED SCALAR SUBQUERY", "SEARCH earlier USING COVERING INDEX $index (source_id=? AND in_catalog=? AND sort_letter<?)",
         )
+        fun count(table: String, index: String) =
+            listOf("CORRELATED SCALAR SUBQUERY", "SEARCH library_$table USING COVERING INDEX $index (source_id=? AND in_catalog=?)")
         mapOf(
+            "selectAlbumIdsInList" to listOf("SEARCH library_album USING COVERING INDEX library_album_list_added (source_id=? AND in_catalog=?)"),
+            "selectArtistIdsInList" to listOf("SEARCH library_artist USING COVERING INDEX library_artist_list (source_id=? AND in_catalog=?)"),
+            "takeAllAlbumsOutOfList" to listOf("SEARCH library_album USING INDEX library_album_list_added (source_id=? AND in_catalog=?)"),
+            "takeAllArtistsOutOfList" to listOf("SEARCH library_artist USING INDEX library_artist_list (source_id=? AND in_catalog=?)"),
+            "countLibraryCatalogAgain" to
+                listOf("SEARCH library_catalog_state USING INDEX sqlite_autoindex_library_catalog_state_1 (source_id=? AND kind=?)") +
+                count("artist", "library_artist_list") + count("album", "library_album_list_added"),
             "selectAlbumPageByTitle" to page("album", "remote_album_id", "library_album_list_title"),
             "selectAlbumPageByDateAdded" to page("album", "remote_album_id", "library_album_list_added"),
             "selectArtistPage" to page("artist", "remote_artist_id", "library_artist_list"),

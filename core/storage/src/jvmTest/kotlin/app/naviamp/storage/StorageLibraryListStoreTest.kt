@@ -20,7 +20,10 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 class StorageLibraryListStoreTest {
@@ -240,7 +243,7 @@ class StorageLibraryListStoreTest {
         assertEquals(LibraryListState(Albums.size, 5_000, "scan"), lists.state(albumList))
 
         // The total is that of the rows, also when the caller counted wrong.
-        lists.finishRefresh(albumList, kept.map { it.id.value }.toSet(), LibraryListState(1, 6_000, null))
+        assertTrue(lists.finishRefresh(albumList, kept.map { it.id.value }.toSet(), LibraryListState(1, 6_000, null)))
         assertEquals(LibraryListState(kept.size, 6_000, null), lists.state(albumList))
         assertEquals(LibraryListPage(kept.size, 0, orderAlbumCatalog(kept)), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000))
         assertNull(lists.positionOf(albumList, LibraryAlbumSortOrder.Title, gone.first().id.value))
@@ -252,6 +255,43 @@ class StorageLibraryListStoreTest {
         lists.finishRefresh(artistList, setOf("b"), LibraryListState(1, 7_000, "scan"))
         assertEquals(listOf("b"), lists.artists(artistList, 0, 10).items.map { it.id.value })
         assertEquals(LibraryListState(1, 7_000, "scan"), lists.state(artistList))
+    }
+
+    /** The user went to other folders and back while the first refresh was running. */
+    @Test fun aRefreshWhoseListWasBegunAgainDoesNotFinishIt() = runBlocking {
+        lists.beginRefresh(albumList)
+        lists.saveAlbums(albumList, listOf(album("a")))
+        lists.beginRefresh(albumList.copy(catalogKey = "other folders"))
+        lists.beginRefresh(albumList)
+        lists.saveAlbums(albumList, listOf(album("b")))
+        // The first refresh goes on.
+        lists.saveAlbums(albumList, listOf(album("c")))
+
+        val before = changedRows()
+        assertFalse(lists.finishRefresh(albumList, setOf("a", "c"), LibraryListState(2, 5_000, "scan")))
+        assertEquals(0L, changedRows() - before)
+        assertEquals(LibraryListState(2, null, null), lists.state(albumList))
+        assertEquals(listOf("b", "c"), titles())
+
+        // The second one brings everything.
+        lists.saveAlbums(albumList, listOf(album("a"), album("c")))
+        assertTrue(lists.finishRefresh(albumList, setOf("a", "b", "c"), LibraryListState(3, 6_000, "scan")))
+        assertEquals(LibraryListState(3, 6_000, "scan"), lists.state(albumList))
+    }
+
+    /** Otherwise a refresh of other folders could change the list between the statements. */
+    @Test fun theListOrderIsReadInOneTransaction() = runBlocking {
+        saveWholeList(Albums)
+        val transactions = mutableListOf<Any?>()
+        driver.beforeStatement = { transactions += driver.currentTransaction() }
+
+        lists.inListOrder(albumList, LibraryAlbumSortOrder.Title, Albums.map { it.id.value }.toSet())
+
+        // The scope, and seven chunks of IDs.
+        assertEquals(8, transactions.size)
+        assertEquals(1, transactions.toSet().size)
+        assertNotNull(transactions.first())
+        driver.beforeStatement = {}
     }
 
     @Test fun anotherScopeShowsNothingOld() = runBlocking {
@@ -271,7 +311,7 @@ class StorageLibraryListStoreTest {
 
         // The refresh of the old folders is still running.
         assertEquals(emptySet(), lists.saveAlbums(albumList, listOf(album("a"), album("late"))))
-        lists.finishRefresh(albumList, setOf("a"), LibraryListState(1, 9_000, "scan"))
+        assertFalse(lists.finishRefresh(albumList, setOf("a"), LibraryListState(1, 9_000, "scan")))
         assertEquals(LibraryListState(0, null, null), lists.state(other))
 
         assertEquals(setOf("b"), lists.saveAlbums(other, listOf(album("b"))))
@@ -310,7 +350,7 @@ class StorageLibraryListStoreTest {
         assertShowsNothing(albumList)
         // A refresh that is still running does no harm.
         assertEquals(emptySet(), lists.saveAlbums(albumList, listOf(album("b"))))
-        lists.finishRefresh(albumList, setOf("b"), LibraryListState(1, 1, null))
+        assertFalse(lists.finishRefresh(albumList, setOf("b"), LibraryListState(1, 1, null)))
         assertShowsNothing(albumList)
     }
 

@@ -139,8 +139,11 @@ interface LibraryListRepository {
     /** Returns the IDs that were not in the list before. */
     suspend fun saveAlbums(scope: LibraryListScope, albums: List<Album>): Set<String>
     suspend fun saveArtists(scope: LibraryListScope, artists: List<Artist>): Set<String>
-    /** Everything arrived: takes items not in [seen] out of the list and records the refresh. */
-    suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState)
+    /**
+     * Everything arrived: takes items not in [seen] out of the list, records the refresh and returns true. False, with
+     * nothing changed, when another scope or none is saved by now, or when an item of [seen] is not in the list.
+     */
+    suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean
 }
 ```
 

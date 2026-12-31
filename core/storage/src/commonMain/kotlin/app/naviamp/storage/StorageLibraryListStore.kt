@@ -74,16 +74,19 @@ class StorageLibraryListStore(
     override suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>): List<String> =
         withLists {
             read {
-                if (savedState(scope) == null) return@read emptyList()
-                // Sorted here, because more IDs than one statement holds come in several answers.
-                ids.chunked(RowsPerQuery).flatMap { chunk ->
-                    when (scope.kind) {
-                        LibraryListKind.Albums -> queries.selectLibraryAlbumsById(scope.sourceId, chunk).executeAsList()
-                            .filter { it.in_catalog == 1L }.map { it.placeInList(order) }
-                        LibraryListKind.Artists -> queries.selectLibraryArtistsById(scope.sourceId, chunk).executeAsList()
-                            .filter { it.in_catalog == 1L }.map { it.placeInList() }
-                    }
-                }.sorted().map { it.id }
+                // One transaction, so a refresh of other folders cannot change the list between the statements.
+                queries.transactionWithResult {
+                    if (savedState(scope) == null) return@transactionWithResult emptyList()
+                    // Sorted here, because more IDs than one statement holds come in several answers.
+                    ids.chunked(RowsPerQuery).flatMap { chunk ->
+                        when (scope.kind) {
+                            LibraryListKind.Albums -> queries.selectLibraryAlbumsById(scope.sourceId, chunk).executeAsList()
+                                .filter { it.in_catalog == 1L }.map { it.placeInList(order) }
+                            LibraryListKind.Artists -> queries.selectLibraryArtistsById(scope.sourceId, chunk).executeAsList()
+                                .filter { it.in_catalog == 1L }.map { it.placeInList() }
+                        }
+                    }.sorted().map { it.id }
+                }
             }
         }
 
@@ -143,18 +146,24 @@ class StorageLibraryListStore(
             }
         }
 
-    override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState) =
-        change(scope, otherwise = Unit) {
-            when (scope.kind) {
-                LibraryListKind.Albums -> queries.selectAlbumIdsInList(scope.sourceId).executeAsList().filterNot { it in seen }
-                    .chunked(RowsPerQuery).forEach { queries.takeAlbumsOutOfList(scope.sourceId, it) }
-                LibraryListKind.Artists -> queries.selectArtistIdsInList(scope.sourceId).executeAsList().filterNot { it in seen }
-                    .chunked(RowsPerQuery).forEach { queries.takeArtistsOutOfList(scope.sourceId, it) }
+    override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean =
+        change(scope, otherwise = false) {
+            val (kept, gone) = when (scope.kind) {
+                LibraryListKind.Albums -> queries.selectAlbumIdsInList(scope.sourceId)
+                LibraryListKind.Artists -> queries.selectArtistIdsInList(scope.sourceId)
+            }.executeAsList().partition { it in seen }
+            // Each ID is in the list once, so fewer means that the list was emptied after this refresh had filled it.
+            if (kept.size < seen.size) return@change false
+            gone.chunked(RowsPerQuery).forEach { ids ->
+                when (scope.kind) {
+                    LibraryListKind.Albums -> queries.takeAlbumsOutOfList(scope.sourceId, ids)
+                    LibraryListKind.Artists -> queries.takeArtistsOutOfList(scope.sourceId, ids)
+                }
             }
             // The total that pages show must be that of the rows, whatever the caller counted.
             queries.countLibraryCatalogAgain(scope.sourceId, scope.kind.stored)
             queries.finishLibraryCatalogRefresh(state.refreshedAtEpochMillis, state.scanSignature, scope.sourceId, scope.kind.stored)
-            Unit
+            true
         }
 
     /**

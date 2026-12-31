@@ -72,6 +72,11 @@ interface LibraryListRepository {
 
     suspend fun saveArtists(scope: LibraryListScope, artists: List<Artist>): Set<String>
 
-    /** Everything arrived: takes items not in [seen] out of the list and records the refresh. */
-    suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState)
+    /**
+     * Everything arrived: takes items not in [seen] out of the list, records the refresh and returns true.
+     *
+     * Returns false and changes nothing when another scope or none is saved by now, or when an item of [seen] is not in
+     * the list. Then the list was emptied and begun again since this refresh saved its first pages, so it is not whole.
+     */
+    suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean
 }
