@@ -1,5 +1,9 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.library.FavoriteKind
@@ -10,6 +14,7 @@ import app.naviamp.domain.provider.PendingActionTrackFavorite
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -19,27 +24,30 @@ class StorageFavoriteStoreTest {
         NaviampStorageDatabase.Schema.create(driver)
         driver.execute(null, "PRAGMA foreign_keys=ON", 0)
     }
-    private val driver = FailingDriver(memory, failAtStatement = 0, onlyInTransaction = false)
+    private val driver = RecordingDriver(memory)
     private var now = 1_000L
-    private val catalog = StorageCoreRepositoryCatalog(
-        NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(InlineDispatcher), PassthroughStorageCredentialProtector,
-        { now }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
-        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
-    )
+    private val catalog = start()
     private val favorites = catalog.favorites
     private val home = saveServer("home")
     private val work = saveServer("work")
 
+    /** The stores as a start of the app makes them. */
+    private fun start() = StorageCoreRepositoryCatalog(
+        NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(InlineDispatcher), PassthroughStorageCredentialProtector,
+        { now }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
+        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
+    )
+
     @AfterTest fun close() = memory.close()
 
     @Test fun aHeartIsOneRow() = runBlocking {
-        driver.completed.clear()
+        driver.statements.clear()
         val before = changedRows()
 
         favorites.setFavorite(home, FavoriteKind.Album, "one", New)
 
         assertEquals(1L, changedRows() - before)
-        assertEquals(listOf("INSERT INTO favorite_item"), writes())
+        assertEquals(listOf(TakeWriteLock, "INSERT INTO favorite_item"), driver.writes())
         assertEquals(listOf(listOf(home, "album", "one", New, "", null)), rows())
 
         favorites.setFavorite(home, FavoriteKind.Album, "one", Newer)
@@ -74,11 +82,7 @@ class StorageFavoriteStoreTest {
     }
 
     @Test fun anUnsentChangeWinsOverTheServer() = runBlocking {
-        mapOf(
-            FavoriteKind.Artist to PendingActionArtistFavorite,
-            FavoriteKind.Album to PendingActionAlbumFavorite,
-            FavoriteKind.Track to PendingActionTrackFavorite,
-        ).forEach { (kind, action) ->
+        PendingActions.forEach { (kind, action) ->
             favorites.setFavorite(home, kind, "added", New)
             favorites.setFavorite(home, kind, "removed", null)
             catalog.pendingProviderActions.enqueuePendingProviderAction(home, action, "added", boolValue = true)
@@ -111,6 +115,107 @@ class StorageFavoriteStoreTest {
         // Asked later, the server knows the change; if it still says otherwise, it is right.
         assertEquals(setOf("added", "removed"), answer(*old, requestedAt = 2_001))
         assertEquals(mapOf("removed" to New), albums())
+    }
+
+    /** The write may have to wait; an answer that was asked for meanwhile knows nothing of the change. */
+    @Test fun aChangeCountsFromWhenItIsWritten() = runBlocking {
+        driver.beforeStatement = { sql -> if ("INTO favorite_item" in sql || sql.startsWith("DELETE FROM favorite_item")) now = 2_000 }
+        favorites.setFavorite(home, FavoriteKind.Album, "one", New)
+        assertEquals(emptySet(), answer(ServerHeart("one", null), requestedAt = 1_500))
+
+        now = 1_000
+        favorites.setFavorite(home, FavoriteKind.Album, "one", null)
+        assertEquals(emptySet(), answer(ServerHeart("one", New), requestedAt = 1_500))
+    }
+
+    @Test fun aChangeSentWhileAnAnswerIsOnItsWayWins() = runBlocking {
+        // The app that sends the changes is the one that made them, or one started later.
+        listOf("same" to { catalog }, "restarted" to ::start).forEach { (name, sender) ->
+            FavoriteKind.entries.forEach { kind ->
+                val action = PendingActions.getValue(kind)
+                val added = "added-$name"
+                val removed = "removed-$name"
+                now = 50
+                favorites.setFavorite(home, kind, removed, New)
+                now = 100
+                favorites.setFavorite(home, kind, added, New)
+                favorites.setFavorite(home, kind, removed, null)
+                catalog.pendingProviderActions.enqueuePendingProviderAction(home, action, added, boolValue = true)
+                catalog.pendingProviderActions.enqueuePendingProviderAction(home, action, removed, boolValue = false)
+                val app = sender()
+
+                now = 300
+                app.sendPendingActions()
+                val old = listOf(ServerHeart(added, null), ServerHeart(removed, New))
+                val expected = app.favorites.allFavorites(home, kind)
+
+                assertEquals(emptySet(), app.favorites.saveServerHearts(home, kind, Scope, old, 200), "$name $kind")
+                assertEquals(expected, app.favorites.allFavorites(home, kind), "$name $kind")
+                assertEquals(New, expected[added], "$name $kind")
+                assertEquals(null, expected[removed], "$name $kind")
+                // Asked after it was sent, the server is right again.
+                assertEquals(setOf(added, removed), app.favorites.saveServerHearts(home, kind, Scope, old, 301), "$name $kind")
+            }
+        }
+    }
+
+    /** Sending runs beside the writes, so the row can disappear just before the answer looks for it. */
+    @Test fun aChangeSentJustBeforeTheAnswerIsSavedWins() = runBlocking {
+        favorites.setFavorite(home, FavoriteKind.Album, "one", New)
+        catalog.pendingProviderActions.enqueuePendingProviderAction(home, PendingActionAlbumFavorite, "one", boolValue = true)
+        val app = start()
+        now = 3_000
+        driver.beforeStatement = { sql ->
+            if ("SELECT DISTINCT entity_id" in sql) {
+                driver.beforeStatement = {}
+                app.sendPendingActions()
+            }
+        }
+
+        assertEquals(emptySet(), app.favorites.saveServerHearts(home, FavoriteKind.Album, Scope, listOf(ServerHeart("one", null)), 2_000))
+        assertEquals(mapOf("one" to New), albums())
+    }
+
+    /** The clock tells the two apart: it is set back when the row goes. */
+    @Test fun aSentChangeIsNotedBeforeItsRowGoes() = runBlocking {
+        catalog.pendingProviderActions.enqueuePendingProviderAction(home, PendingActionAlbumFavorite, "one", boolValue = false)
+        now = 3_000
+        driver.beforeStatement = { sql -> if (sql.startsWith("DELETE FROM pending_provider_action")) now = 1_000 }
+
+        catalog.sendPendingActions()
+
+        assertEquals(emptySet(), answer(ServerHeart("one", New), requestedAt = 2_000))
+    }
+
+    /** Between the two rows an answer would find none. */
+    @Test fun aReplacedUnsentChangeIsNeverMissing() {
+        val pending = catalog.pendingProviderActions
+        fun enqueue(favorite: Boolean) = pending.enqueuePendingProviderAction(
+            home, PendingActionAlbumFavorite, "one", boolValue = favorite, replaceMatchingEntityAction = true,
+        )
+        enqueue(true)
+        driver.beforeStatement = { sql -> if (sql.startsWith("INSERT INTO pending_provider_action")) error("Stopped") }
+
+        assertFailsWith<IllegalStateException> { enqueue(false) }
+        assertEquals(listOf<Boolean?>(true), pending.pendingProviderActions(home).map { it.boolValue })
+
+        driver.beforeStatement = {}
+        enqueue(false)
+        assertEquals(listOf<Boolean?>(false), pending.pendingProviderActions(home).map { it.boolValue })
+    }
+
+    @Test fun aChangeOfTheUserTakesTheWriteLockFirst() = runBlocking {
+        listOf(New, Newer, null).forEach { date ->
+            driver.statements.clear()
+            favorites.setFavorite(home, FavoriteKind.Album, "one", date)
+            assertEquals(TakeWriteLock, driver.statements.first().take(TakeWriteLock.length), "$date")
+        }
+    }
+
+    @Test fun anAnswerTakesTheWriteLockFirst() = runBlocking {
+        driver.statements.clear()
+        answer(ServerHeart("one", New))
+        assertEquals(TakeWriteLock, driver.statements.first().take(TakeWriteLock.length))
     }
 
     @Test fun aChangeCountsOnlyForItsOwnItem() = runBlocking {
@@ -162,11 +267,16 @@ class StorageFavoriteStoreTest {
     @Test fun moreHeartsThanOneStatementHoldsAreAllCompared() = runBlocking {
         val ids = (1..1_201).map { "album-$it" }
         assertEquals(ids.toSet(), answer(*ids.map { ServerHeart(it, New) }.toTypedArray()))
+        driver.statements.clear()
         assertEquals(emptySet(), answer(*ids.map { ServerHeart(it, New) }.toTypedArray()))
+        assertEquals(3, driver.queriesOf("favorite_item"))
+        assertEquals(3, driver.queriesOf("pending_provider_action"))
 
         assertEquals(ids.toSet(), albums().keys)
+        driver.statements.clear()
         // An ID asked twice, in different statements too, is no problem.
         assertEquals(ids.associateWith { New }, favorites.favorites(home, FavoriteKind.Album, ids + "missing" + ids))
+        assertEquals(3, driver.queriesOf("favorite_item"))
         assertEquals(emptyMap(), favorites.favorites(home, FavoriteKind.Album, emptyList()))
     }
 
@@ -206,9 +316,8 @@ class StorageFavoriteStoreTest {
 
     private fun changedRows(): Long = memory.queryLong("SELECT total_changes()")
 
-    /** The first three words of every statement that writes, without the one that only takes the write lock. */
-    private fun writes() = driver.completed.filterNot { it.startsWith("DELETE FROM pending_file WHERE 0") }
-        .map { sql -> sql.split(Regex("""[\s(]+""")).take(3).joinToString(" ") }
+    private fun StorageCoreRepositoryCatalog.sendPendingActions() =
+        pendingProviderActions.pendingProviderActions(home).forEach { pendingProviderActions.deletePendingProviderAction(it.id) }
 
     private fun saveServer(name: String): String = catalog.mediaSources.upsertProviderMediaSource(
         ProviderMediaSourceConnection(displayName = name, baseUrl = "https://$name.example.test", username = "listener",
@@ -220,3 +329,50 @@ class StorageFavoriteStoreTest {
 private const val New = "2026-01-01T00:00:00Z"
 private const val Newer = "2026-02-02T00:00:00Z"
 private const val Scope = "folders"
+
+/** Changes nothing; only takes the lock. */
+private const val TakeWriteLock = "DELETE FROM pending_file"
+
+private val PendingActions = mapOf(
+    FavoriteKind.Artist to PendingActionArtistFavorite,
+    FavoriteKind.Album to PendingActionAlbumFavorite,
+    FavoriteKind.Track to PendingActionTrackFavorite,
+)
+
+/** Keeps every statement and query in order, and runs [beforeStatement] ahead of each. */
+private class RecordingDriver(private val delegate: SqlDriver) : SqlDriver by delegate {
+    val statements = mutableListOf<String>()
+    var beforeStatement: (String) -> Unit = {}
+
+    /** The first three words of everything that is no query. */
+    fun writes() = statements.filterNot { it.startsWith("SELECT") }
+        .map { sql -> sql.split(Regex("""[\s(]+""")).take(3).joinToString(" ") }
+
+    fun queriesOf(table: String) = statements.count { it.startsWith("SELECT") && Regex("""FROM $table\b""") in it }
+
+    override fun execute(
+        identifier: Int?,
+        sql: String,
+        parameters: Int,
+        binders: (SqlPreparedStatement.() -> Unit)?,
+    ): QueryResult<Long> {
+        note(sql)
+        return delegate.execute(identifier, sql, parameters, binders)
+    }
+
+    override fun <R> executeQuery(
+        identifier: Int?,
+        sql: String,
+        mapper: (SqlCursor) -> QueryResult<R>,
+        parameters: Int,
+        binders: (SqlPreparedStatement.() -> Unit)?,
+    ): QueryResult<R> {
+        note(sql)
+        return delegate.executeQuery(identifier, sql, mapper, parameters, binders)
+    }
+
+    private fun note(sql: String) {
+        statements += sql
+        beforeStatement(sql)
+    }
+}

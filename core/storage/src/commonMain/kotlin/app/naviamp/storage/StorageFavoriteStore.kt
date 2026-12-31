@@ -3,19 +3,14 @@ package app.naviamp.storage
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.ServerHeart
-import app.naviamp.domain.provider.PendingActionAlbumFavorite
-import app.naviamp.domain.provider.PendingActionArtistFavorite
-import app.naviamp.domain.provider.PendingActionTrackFavorite
 import kotlin.time.Instant
 
 class StorageFavoriteStore(
     private val queries: NaviampStorageQueries,
     private val executor: NaviampStorageExecutor,
     private val nowEpochMillis: () -> Long,
+    private val changeTimes: StorageFavoriteChangeTimes,
 ) : FavoriteRepository {
-    /** When the user last changed an item since the app started. Only used on the writing thread. */
-    private val changedAt = mutableMapOf<Item, Long>()
-
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) =
         withHearts {
             write {
@@ -37,7 +32,8 @@ class StorageFavoriteStore(
                         }
                     }
                 }
-                changedAt[Item(sourceId, kind, id)] = nowEpochMillis()
+                // After the write: an answer asked for while it waited does not know the change either.
+                changeTimes.note(sourceId, kind, id)
             }
         }
 
@@ -49,14 +45,11 @@ class StorageFavoriteStore(
         requestedAtEpochMillis: Long,
     ): Set<String> = withHearts {
         write {
-            val unchangedHere = hearts.associateBy { it.id }.values.filter { heart ->
-                changedAt[Item(sourceId, kind, heart.id)].let { it == null || it < requestedAtEpochMillis }
-            }
-            if (unchangedHere.isEmpty()) return@write emptySet()
+            if (hearts.isEmpty()) return@write emptySet()
             retryingInterrupted {
                 queries.transactionWithResult {
                     queries.takeWriteLock()
-                    unchangedHere.chunked(IdsPerQuery).flatMapTo(mutableSetOf()) { chunk ->
+                    hearts.associateBy { it.id }.values.chunked(IdsPerQuery).flatMapTo(mutableSetOf()) { chunk ->
                         saveDifferences(sourceId, kind, catalogKey, chunk, requestedAtEpochMillis)
                     }
                 }
@@ -94,7 +87,11 @@ class StorageFavoriteStore(
         val ids = hearts.map { it.id }
         val unsent = queries.selectEntitiesWithPendingAction(sourceId, kind.pendingAction, ids).executeAsList().toSet()
         val storedById = queries.selectFavoriteItems(sourceId, kind.stored, ids).executeAsList().associateBy { it.remote_id }
-        return hearts.filter { it.id !in unsent }.mapNotNull { (id, favoritedAt) ->
+        // The change times come after the unsent changes: one that is sent meanwhile is noted before its row goes.
+        val answered = hearts.filter {
+            it.id !in unsent && !changeTimes.isChangedSince(sourceId, kind, it.id, requestedAtEpochMillis)
+        }
+        return answered.mapNotNull { (id, favoritedAt) ->
             val stored = storedById[id]
             if (favoritedAt == null) {
                 if (stored == null) return@mapNotNull null
@@ -120,16 +117,7 @@ class StorageFavoriteStore(
         received.takeUnless { it.isBlank() || it in PlaceholderDates }
             ?: stored?.favorited_at_iso8601
             ?: Instant.fromEpochMilliseconds(nowEpochMillis()).toString()
-
-    private data class Item(val sourceId: String, val kind: FavoriteKind, val id: String)
 }
-
-private val FavoriteKind.pendingAction: String
-    get() = when (this) {
-        FavoriteKind.Artist -> PendingActionArtistFavorite
-        FavoriteKind.Album -> PendingActionAlbumFavorite
-        FavoriteKind.Track -> PendingActionTrackFavorite
-    }
 
 /** Sent for "favorite, date unknown": by Jellyfin, and when playback is handed over with Connect. */
 private val PlaceholderDates = setOf("favorite", "1970-01-01T00:00:00Z")

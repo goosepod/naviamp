@@ -84,7 +84,8 @@ class StorageCoreRepositoryCatalog(
         StorageMediaSourceStore(queries, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
     val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
     val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis)
-    val favorites = StorageFavoriteStore(queries, executor, nowEpochMillis)
+    private val favoriteChangeTimes = StorageFavoriteChangeTimes(nowEpochMillis)
+    val favorites = StorageFavoriteStore(queries, executor, nowEpochMillis, favoriteChangeTimes)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,
@@ -95,7 +96,7 @@ class StorageCoreRepositoryCatalog(
     val playbackSessions = StoragePlaybackSessionStore(queries, nowEpochMillis)
     val playbackProfiles = StoragePlaybackProfileStore(queries, nowEpochMillis, recoveryState)
     val playbackHistory = StoragePlaybackHistoryStore(queries)
-    val pendingProviderActions = StoragePendingProviderActionStore(queries, nowEpochMillis)
+    val pendingProviderActions = StoragePendingProviderActionStore(queries, nowEpochMillis, favoriteChangeTimes)
     val discoveryAcquisitions = StorageDiscoveryAcquisitionStore(queries)
     val audioWaveforms = StorageAudioWaveformStore(
         queries = queries,

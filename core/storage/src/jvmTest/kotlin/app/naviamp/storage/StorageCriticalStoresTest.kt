@@ -377,7 +377,7 @@ class StorageCriticalStoresTest {
         val offsets = StorageLyricsOffsetStore(fixture.queries) { 50L }
         val responses = StorageProviderResponseStore(fixture.queries)
         val sidecars = StorageSidecarStatusStore(fixture.queries)
-        val pending = StoragePendingProviderActionStore(fixture.queries) { 60L }
+        val pending = StoragePendingProviderActionStore(fixture.queries, { 60L }, StorageFavoriteChangeTimes { 60L })
 
         lyrics.upsertCachedLyrics(
             fixture.sourceId, "track", "Embedded", true, "[]", "Artist", "Title", "en",
@@ -416,7 +416,7 @@ class StorageCriticalStoresTest {
 
     @Test
     fun storageStatsExposePendingListenCountSeparately() = withStorage { fixture ->
-        val pending = StoragePendingProviderActionStore(fixture.queries) { 60L }
+        val pending = StoragePendingProviderActionStore(fixture.queries, { 60L }, StorageFavoriteChangeTimes { 60L })
         pending.enqueuePendingProviderAction(fixture.sourceId, "submit_listen", "track", longValue = 1_234L)
         pending.enqueuePendingProviderAction(fixture.sourceId, "favorite", "track", boolValue = true)
 

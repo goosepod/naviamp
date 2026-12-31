@@ -1707,6 +1707,11 @@ WHERE source_id = ?
 ORDER BY created_at_epoch_millis ASC, id ASC
 LIMIT ?;
 
+selectPendingProviderAction:
+SELECT *
+FROM pending_provider_action
+WHERE id = ?;
+
 deletePendingProviderAction:
 DELETE FROM pending_provider_action
 WHERE id = ?;

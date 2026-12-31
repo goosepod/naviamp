@@ -685,7 +685,8 @@ private class ServerFixture(val driver: SqlDriver) {
     }
 
     fun unsentChange(sourceId: String) =
-        StoragePendingProviderActionStore(queries, { now }).enqueuePendingProviderAction(sourceId, "favorite", "track")
+        StoragePendingProviderActionStore(queries, { now }, StorageFavoriteChangeTimes { now })
+            .enqueuePendingProviderAction(sourceId, "favorite", "track")
 
     fun count(table: String) = driver.queryLong("SELECT COUNT(*) FROM $table")
 

@@ -1,11 +1,13 @@
 package app.naviamp.storage
 
+import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.provider.PendingProviderAction
 import app.naviamp.domain.provider.PendingProviderActionRepository
 
 class StoragePendingProviderActionStore(
     private val queries: NaviampStorageQueries,
     private val nowMillis: () -> Long,
+    private val favoriteChangeTimes: StorageFavoriteChangeTimes,
 ) : PendingProviderActionRepository {
     override fun enqueuePendingProviderAction(
         sourceId: String,
@@ -15,17 +17,20 @@ class StoragePendingProviderActionStore(
         longValue: Long?,
         replaceMatchingEntityAction: Boolean,
     ) {
-        if (replaceMatchingEntityAction) {
-            queries.deletePendingProviderActionsForEntity(sourceId, actionType, entityId)
+        // Together, so that a server answer never finds a favorite without its unsent change.
+        queries.transaction {
+            if (replaceMatchingEntityAction) {
+                queries.deletePendingProviderActionsForEntity(sourceId, actionType, entityId)
+            }
+            queries.insertPendingProviderAction(
+                source_id = sourceId,
+                action_type = actionType,
+                entity_id = entityId,
+                bool_value = boolValue?.let { if (it) 1L else 0L },
+                long_value = longValue,
+                created_at_epoch_millis = nowMillis(),
+            )
         }
-        queries.insertPendingProviderAction(
-            source_id = sourceId,
-            action_type = actionType,
-            entity_id = entityId,
-            bool_value = boolValue?.let { if (it) 1L else 0L },
-            long_value = longValue,
-            created_at_epoch_millis = nowMillis(),
-        )
     }
 
     override fun pendingProviderActions(sourceId: String, limit: Int): List<PendingProviderAction> =
@@ -33,7 +38,12 @@ class StoragePendingProviderActionStore(
             .executeAsList()
             .map { row -> row.toPendingProviderAction() }
 
+    /** The action was sent. A favorite's time is noted before its row goes, so an answer always finds one of them. */
     override fun deletePendingProviderAction(id: Long) {
+        queries.selectPendingProviderAction(id).executeAsOneOrNull()?.let { action ->
+            FavoriteKind.entries.firstOrNull { it.pendingAction == action.action_type }
+                ?.let { kind -> favoriteChangeTimes.note(action.source_id, kind, action.entity_id) }
+        }
         queries.deletePendingProviderAction(id)
     }
 
