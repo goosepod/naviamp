@@ -4,6 +4,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import app.naviamp.domain.settings.HomeSectionIds
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -80,6 +82,32 @@ class NaviampTelevisionHomeCollectionTest {
         }
         onNodeWithTag(TelevisionHomeCollectionBackTestTag).assertIsFocused().performClick()
         assertEquals(1, backCount)
+    }
+
+    @Test
+    fun dedicatedCollectionKeepsTheColumnGoingDownAndUp() = runComposeUiTest {
+        val item = section().items.single()
+        val columns = televisionHomeCollectionColumnCount(760.dp)
+        val items = List(2 * columns + 1) { item.copy(mediaItem = item.mediaItem.copy(id = "$it")) }
+        setContent {
+            NaviampRemoteFocusHost(760.dp, 270.dp) {
+                TelevisionHomeCollection(SharedHomeCollectionPageUi(section().copy(items = items)), NaviampColors.Dark,
+                    homeActions(), mediaActions(), remember { FocusRequester() })
+            }
+        }
+        fun press(key: Key, expected: Int) {
+            waitForIdle()
+            onNode(isFocused()).performKeyInput { pressKey(key) }
+            waitForIdle()
+            onNode(isFocused()).assert(hasTestTag("$TelevisionHomeCollectionItemTestTagPrefix$expected"))
+        }
+        for (index in 1..2) press(Key.DirectionRight, index)
+        press(Key.DirectionDown, columns + 2)
+        press(Key.DirectionDown, 2 * columns)
+        press(Key.DirectionUp, columns)
+        press(Key.DirectionUp, 0)
+        onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
+        onNodeWithTag(TelevisionHomeCollectionBackTestTag).assertIsFocused()
     }
 
     private fun section() = SharedHomeCollectionSectionUi(

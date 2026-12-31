@@ -31,6 +31,25 @@ class NaviampTelevisionGridPolicyTest {
     }
 
     @Test
+    fun downKeepsTheColumnOrTakesTheLastItemOfAShorterRow() {
+        assertEquals(8, televisionGridDownTarget(currentIndex = 3, itemCount = 12, columnCount = 5))
+        assertEquals(11, televisionGridDownTarget(currentIndex = 6, itemCount = 12, columnCount = 5))
+        assertEquals(11, televisionGridDownTarget(currentIndex = 9, itemCount = 12, columnCount = 5))
+        assertNull(televisionGridDownTarget(currentIndex = 10, itemCount = 12, columnCount = 5))
+        assertNull(televisionGridDownTarget(currentIndex = 3, itemCount = 5, columnCount = 5))
+        assertNull(televisionGridDownTarget(currentIndex = -1, itemCount = 12, columnCount = 5))
+        assertNull(televisionGridDownTarget(currentIndex = 0, itemCount = 12, columnCount = 0))
+    }
+
+    @Test
+    fun upKeepsTheColumnAndStopsAtTheFirstRow() {
+        assertEquals(6, televisionGridUpTarget(currentIndex = 11, columnCount = 5))
+        assertEquals(0, televisionGridUpTarget(currentIndex = 5, columnCount = 5))
+        assertNull(televisionGridUpTarget(currentIndex = 4, columnCount = 5))
+        assertNull(televisionGridUpTarget(currentIndex = 4, columnCount = 0))
+    }
+
+    @Test
     fun columnCountMatchesTheCardsThatFitInTheTelevisionViewport() {
         assertEquals(6, televisionGridColumnCount(888.dp))
         assertEquals(1, televisionGridColumnCount(100.dp))

@@ -104,6 +104,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.waveform.playbackFraction
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -434,9 +435,10 @@ internal fun TelevisionHomeCollection(
     val density = LocalDensity.current
     val focusedRowInsetPx = with(density) { TelevisionGridFocusedRowTopInset.roundToPx() }
     var focusedRowStart by remember { mutableStateOf<Int?>(null) }
+    var focusJob by remember { mutableStateOf<Job?>(null) }
 
     suspend fun focusItem(index: Int) {
-        gridState.scrollToItem(index)
+        gridState.scrollToItem(index, -focusedRowInsetPx)
         repeat(TelevisionFocusRequestAttempts) {
             withFrameNanos { }
             if (focusRequesters[index].requestFocus()) return
@@ -507,6 +509,7 @@ internal fun TelevisionHomeCollection(
                                     .focusRequester(focusRequesters[index])
                                     .testTag("$TelevisionHomeCollectionItemTestTagPrefix$index")
                                     .onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown) focusJob?.cancel()
                                         if (
                                             event.type == KeyEventType.KeyDown &&
                                             event.key == Key.DirectionUp &&
@@ -515,14 +518,10 @@ internal fun TelevisionHomeCollection(
                                             backFocusRequester.requestFocus()
                                             true
                                         } else {
-                                            val nextIndex = televisionGridRightTarget(index, items.size)
-                                            if (
-                                                event.type == KeyEventType.KeyDown &&
-                                                event.key == Key.DirectionRight &&
-                                                nextIndex != null
-                                            ) {
+                                            val nextIndex = televisionGridTarget(event.key, index, items.size, columnCount)
+                                            if (event.type == KeyEventType.KeyDown && nextIndex != null) {
                                                 if (!focusRequesters[nextIndex].requestFocus()) {
-                                                    coroutineScope.launch { focusItem(nextIndex) }
+                                                    focusJob = coroutineScope.launch { focusItem(nextIndex) }
                                                 }
                                                 true
                                             } else {
@@ -1136,9 +1135,10 @@ internal fun TelevisionMediaGrid(
     val density = LocalDensity.current
     val focusedRowInsetPx = with(density) { TelevisionGridFocusedRowTopInset.roundToPx() }
     var focusedRowStart by remember { mutableStateOf<Int?>(null) }
+    var focusJob by remember { mutableStateOf<Job?>(null) }
 
     suspend fun focusItem(index: Int) {
-        gridState.scrollToItem(index)
+        gridState.scrollToItem(index, -focusedRowInsetPx)
         repeat(TelevisionFocusRequestAttempts) {
             withFrameNanos { }
             if (focusRequesters[index].requestFocus()) return
@@ -1156,6 +1156,10 @@ internal fun TelevisionMediaGrid(
                 }
             }
         }
+        // Not inside the first item, where it would run again each time that row is scrolled back.
+        LaunchedEffect(focusFirstItem, itemKeys.firstOrNull()) {
+            if (focusFirstItem && items.isNotEmpty()) focusItem(0)
+        }
         LaunchedEffect(focusedRowStart) {
             focusedRowStart?.let { gridState.scrollToItem(it, -focusedRowInsetPx) }
         }
@@ -1169,11 +1173,6 @@ internal fun TelevisionMediaGrid(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 gridItemsIndexed(items, key = { _, item -> item.key }) { index, item ->
-                if (index == 0) {
-                    LaunchedEffect(focusFirstItem, item.key) {
-                        if (focusFirstItem) focusItem(0)
-                    }
-                }
                     TelevisionMediaGridCard(
                     title = item.title,
                     subtitle = item.subtitle,
@@ -1189,6 +1188,8 @@ internal fun TelevisionMediaGrid(
                         .testTag(itemTagPrefix + item.key)
                         .focusRequester(focusRequesters[index])
                         .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown) focusJob?.cancel()
+                            val nextIndex = televisionGridTarget(event.key, index, items.size, columnCount)
                             if (
                                 event.type == KeyEventType.KeyDown &&
                                 event.key == Key.DirectionUp &&
@@ -1208,18 +1209,13 @@ internal fun TelevisionMediaGrid(
                                 return@onPreviewKeyEvent true
                             }
                             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown &&
-                                index + columnCount >= items.size && onEndReached != null) {
+                                nextIndex == null && onEndReached != null) {
                                 onEndReached()
                                 return@onPreviewKeyEvent true
                             }
-                            val nextIndex = televisionGridRightTarget(index, items.size)
-                            if (
-                                event.type == KeyEventType.KeyDown &&
-                                event.key == Key.DirectionRight &&
-                                nextIndex != null
-                            ) {
+                            if (event.type == KeyEventType.KeyDown && nextIndex != null) {
                                 if (!focusRequesters[nextIndex].requestFocus()) {
-                                    coroutineScope.launch { focusItem(nextIndex) }
+                                    focusJob = coroutineScope.launch { focusItem(nextIndex) }
                                 }
                                 true
                             } else {
@@ -1240,6 +1236,26 @@ private object TelevisionGridBringIntoViewSpec : BringIntoViewSpec {
 
 internal fun televisionGridRightTarget(currentIndex: Int, itemCount: Int): Int? =
     (currentIndex + 1).takeIf { currentIndex >= 0 && it < itemCount }
+
+/**
+ * Where a key moves the focus inside a grid, or null to leave it to the page and the default focus search. That
+ * search cannot keep the column: it takes the first item of a row that is not laid out yet.
+ */
+internal fun televisionGridTarget(key: Key, currentIndex: Int, itemCount: Int, columnCount: Int): Int? = when (key) {
+    Key.DirectionRight -> televisionGridRightTarget(currentIndex, itemCount)
+    Key.DirectionDown -> televisionGridDownTarget(currentIndex, itemCount, columnCount)
+    Key.DirectionUp -> televisionGridUpTarget(currentIndex, columnCount)
+    else -> null
+}
+
+/** The item below, or the last one when the next row is too short; null in the last row. */
+internal fun televisionGridDownTarget(currentIndex: Int, itemCount: Int, columnCount: Int): Int? {
+    val nextRowStart = televisionGridRowStart(currentIndex, columnCount)?.plus(columnCount) ?: return null
+    return if (nextRowStart < itemCount) minOf(currentIndex + columnCount, itemCount - 1) else null
+}
+
+internal fun televisionGridUpTarget(currentIndex: Int, columnCount: Int): Int? =
+    if (columnCount > 0) (currentIndex - columnCount).takeIf { it >= 0 } else null
 
 internal fun televisionGridRowStart(itemIndex: Int, columnCount: Int): Int? =
     if (itemIndex >= 0 && columnCount > 0) itemIndex - (itemIndex % columnCount) else null
