@@ -1,15 +1,5 @@
 package app.naviamp.domain.library
 
-fun nextLibraryLimit(
-    visibleCount: Int,
-    currentLimit: Int,
-    pageSize: Int,
-): Int =
-    if (visibleCount < currentLimit) currentLimit else currentLimit + pageSize
-
-fun libraryLimitForOffset(offset: Int, pageSize: Int): Int =
-    ((offset / pageSize) + 1) * pageSize
-
 /** The quick index has A–Z groups and a separate group for numbers and symbols. */
 fun libraryTitleLetter(title: String): Char =
     title.trimStart().firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' } ?: '#'

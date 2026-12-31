@@ -1,6 +1,6 @@
 package app.naviamp.presentation
 
-import app.naviamp.domain.library.AlbumLibraryIndex
+import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.app.NaviampKeepDownloadedReconciliationApplication
 import app.naviamp.app.NaviampKeepDownloadedToggleResult
 import app.naviamp.app.NaviampProviderActionController
@@ -47,7 +47,9 @@ fun naviampCoreServiceDefaults(
         artistDiscovery = NaviampCoreArtistDiscoveryFactory { NaviampCoreArtistDiscoveryServices() },
         sonicHomeDiscovery = libraryIndex?.let(::naviampCoreSonicHomeDiscoverySource),
         libraryIndex = libraryIndex,
-        albumIndex = libraryIndex?.albumCatalog?.let { AlbumLibraryIndex(it, sourceId, clockEpochMillis) },
+        libraryLists = libraryIndex?.savedLists?.let { lists ->
+            LibraryListRefresher(lists, checkNotNull(libraryIndex.favorites) { "Saved lists need their hearts" }, clockEpochMillis)
+        },
         externalUri = externalUri,
     ),
     connection = connection,

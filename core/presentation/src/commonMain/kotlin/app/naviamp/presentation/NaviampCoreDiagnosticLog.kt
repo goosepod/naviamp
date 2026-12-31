@@ -197,8 +197,8 @@ class NaviampCoreDiagnosticLog(
             route = shell.shellChrome.selectedRoute.name,
             provider = provider,
             serverVersion = connection.serverVersion,
-            artists = shell.library.artists.items.size.toLong(),
-            albums = shell.library.albums.items.size.toLong(),
+            artists = shell.library.artists.itemsTotal.toLong(),
+            albums = shell.library.albums.itemsTotal.toLong(),
             tracks = shell.library.songs.tracks.size.toLong(),
             known = known,
         )

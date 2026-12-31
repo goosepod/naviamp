@@ -1,5 +1,8 @@
 package app.naviamp.domain.library
 
+import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
+import app.naviamp.domain.diagnostics.NaviampLog
+import app.naviamp.domain.diagnostics.NaviampLogField
 import app.naviamp.domain.provider.LibraryScanStatus
 import app.naviamp.domain.provider.MaximumMediaPageSize
 import app.naviamp.domain.provider.MediaPage
@@ -19,7 +22,7 @@ data class LibraryListRefreshResult(
 
 /** Decides when a saved album or artist list is refreshed, and brings it up to date page by page. */
 class LibraryListRefresher(
-    private val lists: LibraryListRepository,
+    val lists: LibraryListRepository,
     private val favorites: FavoriteRepository,
     private val nowEpochMillis: () -> Long,
 ) {
@@ -117,7 +120,10 @@ class LibraryListRefresher(
         provider.libraryScanStatus()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (failure: Exception) {
+        NaviampLog.warn(
+            "library.scanStatus.failed", "code" to NaviampLogField.Code(NaviampDiagnosticCode.LibraryScanStatusFailed), throwable = failure,
+        )
         null
     }
 }

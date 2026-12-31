@@ -1324,7 +1324,6 @@
     <string name="connection_status_unreachable">تعذّر الاتصال بخادم الموسيقى.</string>
     <string name="connection_music_folders_failed">تعذّر تحميل مجلدات الموسيقى. لا يزال بإمكانك تعديل الاتصال.</string>
     <string name="library_status_disconnected">اتصل بـ Navidrome لتصفح مكتبتك.</string>
-    <string name="library_status_scanning">يجري Navidrome عملية فحص. حدّث المكتبة بعد انتهاء الفحص.</string>
     <string name="library_status_load_failed">تعذّر تحميل المكتبة.</string>
     <string name="search_status_disconnected">اتصل بـ Navidrome للبحث.</string>
     <string name="search_status_failed">فشل البحث.</string>

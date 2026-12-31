@@ -282,3 +282,13 @@ internal fun SqlDriver.queryRows(sql: String, columns: Int): List<List<String?>>
         while (cursor.next().value) rows += List(columns, cursor::getString)
         QueryResult.Value(rows)
     }, 0).value
+
+/** The album list as earlier versions saved it. */
+internal fun SqlDriver.saveAlbumCatalog(sourceId: String, catalogKey: String, albumsJson: String, refreshedAt: Long) {
+    execute(null, "INSERT OR REPLACE INTO album_catalog_snapshot VALUES (?, ?, ?, ?)", 4) {
+        bindString(0, sourceId)
+        bindString(1, catalogKey)
+        bindString(2, albumsJson)
+        bindLong(3, refreshedAt)
+    }.value
+}

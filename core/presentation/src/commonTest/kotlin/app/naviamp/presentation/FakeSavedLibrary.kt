@@ -1,0 +1,156 @@
+package app.naviamp.presentation
+
+import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumId
+import app.naviamp.domain.Artist
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.LibraryListKind
+import app.naviamp.domain.library.LibraryListPage
+import app.naviamp.domain.library.LibraryListRefresher
+import app.naviamp.domain.library.LibraryListRepository
+import app.naviamp.domain.library.LibraryListScope
+import app.naviamp.domain.library.LibraryListState
+import app.naviamp.domain.library.LibrarySortKey
+import app.naviamp.domain.library.ServerHeart
+import app.naviamp.domain.library.addedSort
+import app.naviamp.domain.library.albumSortKey
+import app.naviamp.domain.library.artistSortKey
+import app.naviamp.domain.provider.MediaProvider
+import app.naviamp.domain.settings.LibraryAlbumSortOrder
+
+internal fun NaviampCoreStateStore.useSource(id: String?) =
+    updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = id)) }
+
+internal fun testAlbum(title: String, addedAt: String? = null) =
+    Album(AlbumId(title.lowercase()), title, "Artist", null, addedAt)
+
+/** The saved lists and hearts of the storage, in memory. */
+internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
+    private class Row<T>(val item: T, val key: LibrarySortKey, val added: Long, val year: String)
+    private class SavedList(var scope: LibraryListScope, var state: LibraryListState) {
+        val rows = mutableMapOf<String, Row<*>>()
+    }
+
+    private val saved = mutableMapOf<Pair<String, LibraryListKind>, SavedList>()
+    private val hearts = mutableMapOf<Triple<String, FavoriteKind, String>, String>()
+
+    var now = 1_000L
+    val refresher = LibraryListRefresher(this, this) { now }
+
+    /** Offset and limit of every page that was read. */
+    val reads = mutableListOf<Pair<Int, Int>>()
+
+    /** Runs before a page is read, and [afterRead] when it is read but not returned yet. */
+    var beforeRead: suspend () -> Unit = {}
+    var afterRead: suspend () -> Unit = {}
+
+    /** As after a refresh that finished just now. */
+    suspend fun saveAlbums(sourceId: String, provider: MediaProvider, albums: List<Album>) =
+        save(refresher.scope(sourceId, LibraryListKind.Albums, provider), albums.map { it.id.value }) { saveAlbums(it, albums) }
+
+    suspend fun saveArtists(sourceId: String, provider: MediaProvider, artists: List<Artist>) =
+        save(refresher.scope(sourceId, LibraryListKind.Artists, provider), artists.map { it.id.value }) { saveArtists(it, artists) }
+
+    private suspend fun save(scope: LibraryListScope, ids: List<String>, saveRows: suspend (LibraryListScope) -> Unit) {
+        beginRefresh(scope)
+        saveRows(scope)
+        finishRefresh(scope, ids.toSet(), LibraryListState(ids.size, now, null))
+    }
+
+    fun ids(sourceId: String, kind: LibraryListKind): List<String> =
+        saved[sourceId to kind]?.let { list -> list.scope.sorted(LibraryAlbumSortOrder.Title).map { it.key } }.orEmpty()
+
+    private fun LibraryListScope.list() = saved[sourceId to kind]?.takeIf { it.scope == this }
+
+    private fun LibraryListScope.sorted(order: LibraryAlbumSortOrder): List<Map.Entry<String, Row<*>>> = list()?.rows?.entries
+        ?.sortedWith(compareBy<Map.Entry<String, Row<*>>> { if (order == LibraryAlbumSortOrder.Title) 0L else it.value.added }
+            .thenBy { it.value.key.letter }.thenBy { it.value.key.title }.thenBy { it.value.key.artist }.thenBy { it.key })
+        .orEmpty()
+
+    private fun LibraryListScope.album(row: Map.Entry<String, Row<*>>) = (row.value.item as Album)
+        .copy(favoritedAtIso8601 = hearts[Triple(sourceId, FavoriteKind.Album, row.key)])
+
+    private fun LibraryListScope.artist(row: Map.Entry<String, Row<*>>) = (row.value.item as Artist)
+        .copy(favoritedAtIso8601 = hearts[Triple(sourceId, FavoriteKind.Artist, row.key)])
+
+    private suspend fun <T> page(
+        scope: LibraryListScope, order: LibraryAlbumSortOrder, offset: Int, limit: Int, item: (Map.Entry<String, Row<*>>) -> T,
+    ): LibraryListPage<T> {
+        beforeRead()
+        reads += offset to limit
+        val rows = scope.sorted(order)
+        val page = LibraryListPage(rows.size, offset, rows.drop(offset).take(limit).map(item))
+        afterRead()
+        return page
+    }
+
+    override suspend fun selectedScope(sourceId: String, kind: LibraryListKind) = saved[sourceId to kind]?.scope
+    override suspend fun state(scope: LibraryListScope) = scope.list()?.state
+
+    override suspend fun albums(scope: LibraryListScope, order: LibraryAlbumSortOrder, offset: Int, limit: Int) =
+        page(scope, order, offset, limit) { scope.album(it) }
+
+    override suspend fun artists(scope: LibraryListScope, offset: Int, limit: Int) =
+        page(scope, LibraryAlbumSortOrder.Title, offset, limit) { scope.artist(it) }
+
+    override suspend fun albumsWithText(scope: LibraryListScope, order: LibraryAlbumSortOrder, text: String, limit: Int) =
+        scope.sorted(order).filter { text.lowercase() in it.value.key.title || text.lowercase() in it.value.key.artist || text in it.value.year }
+            .take(limit).map { scope.album(it) }
+
+    override suspend fun artistsWithText(scope: LibraryListScope, text: String, limit: Int) =
+        scope.sorted(LibraryAlbumSortOrder.Title).filter { text.lowercase() in it.value.key.title }.take(limit).map { scope.artist(it) }
+
+    override suspend fun positionOfLetter(scope: LibraryListScope, letter: Char): Int =
+        if (letter == '#') 0 else scope.sorted(LibraryAlbumSortOrder.Title).indexOfFirst { it.value.key.letter >= letter }
+
+    override suspend fun positionOf(scope: LibraryListScope, order: LibraryAlbumSortOrder, id: String): Int? =
+        scope.sorted(order).indexOfFirst { it.key == id }.takeIf { it >= 0 }
+
+    override suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>) =
+        scope.sorted(order).map { it.key }.filter { it in ids }
+
+    override suspend fun beginRefresh(scope: LibraryListScope): LibraryListState {
+        val list = scope.list() ?: SavedList(scope, LibraryListState(0, null, null)).also { saved[scope.sourceId to scope.kind] = it }
+        return list.state
+    }
+
+    override suspend fun saveAlbums(scope: LibraryListScope, albums: List<Album>) = saveRows(scope, FavoriteKind.Album, albums.associate {
+        it.id.value to (Row(it, albumSortKey(it), addedSort(it.recentlyAddedAtIso8601), "${it.releaseYear}") to it.favoritedAtIso8601)
+    })
+
+    override suspend fun saveArtists(scope: LibraryListScope, artists: List<Artist>) = saveRows(scope, FavoriteKind.Artist, artists.associate {
+        it.id.value to (Row(it, artistSortKey(it), 0, "") to it.favoritedAtIso8601)
+    })
+
+    /** Hearts of new items only; [saveServerHearts] has the rules for the others in the real storage. */
+    private fun saveRows(scope: LibraryListScope, kind: FavoriteKind, rows: Map<String, Pair<Row<*>, String?>>): Set<String> {
+        val list = scope.list() ?: return emptySet()
+        val added = rows.keys - list.rows.keys
+        added.forEach { id -> rows.getValue(id).second?.let { hearts[Triple(scope.sourceId, kind, id)] = it } }
+        rows.forEach { (id, row) -> list.rows[id] = row.first }
+        return added
+    }
+
+    override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean {
+        val list = scope.list()?.takeIf { it.rows.keys.containsAll(seen) } ?: return false
+        list.rows.keys.retainAll(seen)
+        list.state = state
+        return true
+    }
+
+    override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
+        if (favoritedAtIso8601 == null) hearts -= Triple(sourceId, kind, id)
+        else hearts[Triple(sourceId, kind, id)] = favoritedAtIso8601
+    }
+
+    override suspend fun saveServerHearts(
+        sourceId: String, kind: FavoriteKind, catalogKey: String, hearts: List<ServerHeart>, requestedAtEpochMillis: Long,
+    ): Set<String> = emptySet()
+
+    override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) =
+        allFavorites(sourceId, kind).filterKeys { it in ids }
+
+    override suspend fun allFavorites(sourceId: String, kind: FavoriteKind) =
+        hearts.filterKeys { it.first == sourceId && it.second == kind }.mapKeys { it.key.third }
+}

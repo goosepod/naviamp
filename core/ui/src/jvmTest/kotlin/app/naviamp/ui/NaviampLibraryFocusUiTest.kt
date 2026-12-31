@@ -52,10 +52,9 @@ class NaviampLibraryFocusUiTest {
             waitForIdle()
             runOnIdle {
                 viewport.recordFocusedTarget(NaviampLibraryView.Albums, "item:album-25")
-                screen.value = screen.value.copy(albums = screen.value.albums.copy(
-                    items = listOf(SharedMediaItemUi("new-$refresh", "New Album $refresh", "Artist")) + screen.value.albums.items,
-                    refreshGeneration = refresh + 1L,
-                ))
+                screen.value = screen.value.copy(albums = screen.value.albums.withItems(
+                    listOf(SharedMediaItemUi("new-$refresh", "New Album $refresh", "Artist")) + screen.value.albums.items,
+                ).copy(refreshGeneration = refresh + 1L))
             }
             waitForIdle()
             onNodeWithText("New Album $refresh").assertIsDisplayed()
@@ -66,8 +65,8 @@ class NaviampLibraryFocusUiTest {
         }
         runOnIdle { viewport.listState(NaviampLibraryView.Albums).requestScrollToItem(25) }
         waitForIdle()
-        runOnIdle { screen.value = screen.value.copy(albums = screen.value.albums.copy(
-            items = screen.value.albums.items + SharedMediaItemUi("paged", "Paged Album", "Artist"))) }
+        runOnIdle { screen.value = screen.value.copy(albums = screen.value.albums.withItems(
+            screen.value.albums.items + SharedMediaItemUi("paged", "Paged Album", "Artist"))) }
         waitForIdle()
         runOnIdle { assertEquals(25, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemIndex) }
         runOnIdle { visible.value = false }
@@ -121,7 +120,7 @@ class NaviampLibraryFocusUiTest {
             }
         }
         runOnIdle { screen.value = screen.value.copy(
-            jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Albums, 'G', 1)) }
+            jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Albums, 'G', 1, 3)) }
         waitForIdle()
         onNodeWithText("G Album 0").assertIsDisplayed()
         runOnIdle { assertEquals(3, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemIndex) }
@@ -174,7 +173,7 @@ class NaviampLibraryFocusUiTest {
         setContent {
             screen = remember { mutableStateOf(NaviampLibraryScreenUi(selectedView = NaviampLibraryView.Albums,
                 albums = NaviampLibraryCatalogUi(items = rows(100)),
-                jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Albums, 'M', 1))) }
+                jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Albums, 'M', 1, 0))) }
             visible = remember { mutableStateOf(true) }
             viewport = rememberNaviampLibraryViewportState()
             if (visible.value) Box(Modifier.height(300.dp)) {
@@ -184,7 +183,7 @@ class NaviampLibraryFocusUiTest {
         waitForIdle()
         runOnIdle { viewport.listState(NaviampLibraryView.Albums).requestScrollToItem(25) }
         waitForIdle()
-        runOnIdle { screen.value = screen.value.copy(albums = screen.value.albums.copy(items = rows(150))) }
+        runOnIdle { screen.value = screen.value.copy(albums = screen.value.albums.withItems(rows(150))) }
         waitForIdle()
         runOnIdle { assertEquals(25, viewport.listState(NaviampLibraryView.Albums).firstVisibleItemIndex) }
         runOnIdle { visible.value = false }
@@ -252,7 +251,7 @@ class NaviampLibraryFocusUiTest {
                         SharedMediaItemUi("m-$index", "M Album $index", "Artist")
                     },
                 ),
-                jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Albums, 'M', 1),
+                jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Albums, 'M', 1, 0),
             )
         }
         waitForIdle()

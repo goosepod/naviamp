@@ -10,16 +10,21 @@ import kotlin.test.assertTrue
 
 class NaviampTelevisionLibraryStateTest {
     @Test fun restorationFollowsIdentityAcrossReorderingAndHandlesRemovedOrEmptyItems() {
-        assertEquals(2, televisionLibraryRestoreIndex(listOf("new", "a", "b"), "b"))
-        assertEquals(0, televisionLibraryRestoreIndex(listOf("new", "a"), "removed"))
-        assertNull(televisionLibraryRestoreIndex(emptyList(), "b"))
+        fun catalog(vararg ids: String, start: Int = 0, total: Int = ids.size) =
+            NaviampLibraryCatalogUi().withItems(ids.map { SharedMediaItemUi(it, it, "") }, start, total)
+        assertEquals(2, televisionLibraryRestoreIndex(catalog("new", "a", "b"), "b", 1))
+        assertEquals(0, televisionLibraryRestoreIndex(catalog("new", "a"), "removed", 1))
+        assertNull(televisionLibraryRestoreIndex(catalog(), "b", 1))
+        assertEquals(42, televisionLibraryRestoreIndex(catalog("a", "b", start = 41, total = 100), "b", 7))
+        assertEquals(7, televisionLibraryRestoreIndex(catalog("a", start = 41, total = 100), "not loaded", 7))
+        assertEquals(0, televisionLibraryRestoreIndex(catalog("a", start = 41, total = 100), "not loaded", 100))
     }
 
     @Test fun catalogsRetainIndependentIdentitiesAndANewSourceStartsEmpty() {
         val state = state()
-        state.record(NaviampLibraryView.Artists, "artist")
-        state.record(NaviampLibraryView.Albums, "album")
-        state.record(NaviampLibraryView.Songs, "song")
+        state.record(NaviampLibraryView.Artists, "artist", 0)
+        state.record(NaviampLibraryView.Albums, "album", 0)
+        state.record(NaviampLibraryView.Songs, "song", 0)
         assertEquals("artist", state.focusedId(NaviampLibraryView.Artists))
         assertEquals("album", state.focusedId(NaviampLibraryView.Albums))
         assertEquals("song", state.focusedId(NaviampLibraryView.Songs))
@@ -30,7 +35,7 @@ class NaviampTelevisionLibraryStateTest {
 
     @Test fun aLateJumpCannotMoveAnotherCatalogAndCompletedJumpsAreNotReplayed() {
         val state = state()
-        val jump = NaviampLibraryJumpUi(NaviampLibraryView.Songs, 'Z', 1)
+        val jump = NaviampLibraryJumpUi(NaviampLibraryView.Songs, 'Z', 1, 30)
         assertFalse(state.consumeJump(jump, NaviampLibraryView.Albums))
         assertTrue(state.consumeJump(jump, NaviampLibraryView.Songs))
         assertFalse(state.consumeJump(jump, NaviampLibraryView.Songs))

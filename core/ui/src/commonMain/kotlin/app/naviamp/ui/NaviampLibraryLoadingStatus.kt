@@ -95,21 +95,6 @@ internal fun NaviampLibraryLoadingStatus(
 
 internal const val LibraryNewItemsIndicatorTestTag = "library-new-items"
 
-/** Items a sync added that are currently listed, in display order. */
-internal data class NaviampLibraryAddedItems(val count: Int, val firstIndex: Int, val firstId: String)
-
-internal fun libraryAddedItems(
-    view: NaviampLibraryView,
-    catalog: NaviampLibraryCatalogUi,
-    displayedIds: List<String>,
-): NaviampLibraryAddedItems? {
-    // Songs are paged, so Core never reports added songs.
-    if (view == NaviampLibraryView.Songs || catalog.query.isNotBlank() || catalog.addedItemIds.isEmpty()) return null
-    val added = catalog.addedItemIds.toSet()
-    val firstIndex = displayedIds.indexOfFirst(added::contains).takeIf { it >= 0 } ?: return null
-    return NaviampLibraryAddedItems(displayedIds.count(added::contains), firstIndex, displayedIds[firstIndex])
-}
-
 @Composable
 internal fun libraryAddedItemsLabel(view: NaviampLibraryView, count: Int): String =
     if (view == NaviampLibraryView.Artists) pluralStringResource(Res.plurals.library_new_artists, count, count)

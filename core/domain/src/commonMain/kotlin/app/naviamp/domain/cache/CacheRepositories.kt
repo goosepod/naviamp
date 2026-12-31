@@ -468,7 +468,11 @@ data class PlaybackSessionRepositoryPerformance(
 )
 
 interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteArtistActivityRepository {
-    val albumCatalog: app.naviamp.domain.library.AlbumCatalogRepository? get() = null
+    /** The saved album and artist lists; null in hosts and tests that save none. */
+    val savedLists: app.naviamp.domain.library.LibraryListRepository? get() = null
+
+    /** The hearts shown in [savedLists], and changed together with the actions waiting for a server. */
+    val favorites: app.naviamp.domain.library.FavoriteRepository? get() = null
 
     fun mediaSource(sourceId: String): SavedMediaSource?
 
@@ -479,10 +483,6 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
     fun markLibrarySyncCompleted(sourceId: String)
 
     fun upsertLibraryArtists(sourceId: String, artists: List<Artist>)
-
-    fun replaceLibraryArtists(sourceId: String, artists: List<Artist>) {
-        upsertLibraryArtists(sourceId, artists)
-    }
 
     fun upsertLibraryAlbums(sourceId: String, albums: List<Album>)
 

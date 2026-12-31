@@ -2,11 +2,9 @@ package app.naviamp.storage
 
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListScope
-import app.naviamp.domain.library.libraryCatalogKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 
 /**
  * Moves what versions before `favorite_item` and the list columns saved into them: first the hearts of every server,
@@ -75,12 +73,12 @@ class StorageLibraryConversion(
     /** The list of other folders than the selected ones is not shown any more, so it only goes. */
     private suspend fun convertAlbums(sourceId: String) {
         val saved = executor.read {
-            scopeOf(sourceId, LibraryListKind.Albums)?.let { scope -> queries.readAlbumCatalog(sourceId, scope.catalogKey)?.let { scope to it } }
+            lists.savedScope(sourceId, LibraryListKind.Albums)?.let { scope -> queries.readAlbumCatalog(sourceId, scope.catalogKey)?.let { scope to it } }
         }
         val begun = saved != null && change {
             val (scope, list) = saved
             // It may have been cleared, or the folders changed, since it was read.
-            scopeOf(sourceId, LibraryListKind.Albums) == scope &&
+            lists.savedScope(sourceId, LibraryListKind.Albums) == scope &&
                 queries.selectAlbumCatalogSnapshots(sourceId).executeAsList()
                     .any { it.catalog_key == scope.catalogKey && it.refreshed_at_epoch_millis == list.refreshedAtEpochMillis } &&
                 begin(scope)
@@ -95,7 +93,7 @@ class StorageLibraryConversion(
     /** They were saved without their folders, and shown for whichever were selected. */
     private suspend fun convertArtists(sourceId: String) {
         val saved = change {
-            val scope = scopeOf(sourceId, LibraryListKind.Artists)
+            val scope = lists.savedScope(sourceId, LibraryListKind.Artists)
             val savedAt = queries.oldestLibraryArtistTime(sourceId).executeAsOne().MIN
             if (scope == null || savedAt == null || !begin(scope)) null
             else SavedArtists(scope, savedAt, queries.selectLibraryArtistIds(sourceId).executeAsList())
@@ -117,17 +115,10 @@ class StorageLibraryConversion(
             val begunHere = queries.selectStorageConversion(ListConversionName, scope.sourceId).executeAsOneOrNull()?.cursor == mark
             if (!begunHere || list.refreshed_at_epoch_millis != null) return false
         }
-        lists.begin(scope, startOver = true)
+        lists.beginConversion(scope)
         queries.updateStorageConversion(StartedState, mark, nowEpochMillis(), ListConversionName, scope.sourceId)
         return true
     }
-
-    /** Null when the server is deleted. */
-    private fun scopeOf(sourceId: String, kind: LibraryListKind): LibraryListScope? =
-        queries.selectLibraryScopeOfSource(sourceId).executeAsOneOrNull()?.let { source ->
-            val folders = savedMusicFolderIds(source.selected_music_folder_ids_json, Json)
-            LibraryListScope(sourceId, kind, libraryCatalogKey(source.provider_id, source.cache_namespace, folders))
-        }
 
     private suspend fun <T> change(work: () -> T): T = executor.write {
         retryingInterrupted {

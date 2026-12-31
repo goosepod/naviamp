@@ -443,7 +443,7 @@ class NaviampCore private constructor(
                 providerSource,
                 libraryGenreRefresh = services.content.libraryGenreRefresh,
                 libraryIndex = services.content.libraryIndex,
-                albumIndex = services.content.albumIndex,
+                libraryLists = services.content.libraryLists,
                 mediaRegistry = mediaRegistry,
                 onLibraryAlbumSortOrderChanged = { persistLibraryAlbumSortOrder(it) },
             )
@@ -488,6 +488,7 @@ class NaviampCore private constructor(
                 onLocalSettingsChanged = { notifyLocalSettingsChanged() },
                 onInterfaceSettingsChanged = { interfaceSettings ->
                     catalog.interfaceSettingsChanged(interfaceSettings)
+                    scope.launch { catalog.showAlbumSortOrder() }
                     mediaDetails.interfaceSettingsChanged(interfaceSettings)
                     home.interfaceSettingsChanged(interfaceSettings)
                 },
@@ -669,7 +670,7 @@ class NaviampCore private constructor(
                 navigation::openNowPlaying,
                 favoriteArtistActivity = services.content.homeLibrary,
                 onFavoriteArtistActivityChanged = { scope.launch { home.refreshAfterConnection() } },
-                onAlbumUpdated = { provider, album -> services.content.albumIndex?.updateAlbum(provider, album) },
+                savedFavorites = services.content.libraryIndex?.favorites,
                 providerResponses = services.content.providerResponses,
                 queueUndo = queueUndo,
                 onPlaylistContentsChanged = playlistBrowse::forgetContents,
@@ -773,6 +774,8 @@ class NaviampCore private constructor(
                 settings,
                 issueResolvedCommand = { command -> checkNotNull(resolvedCommandHandler).execute(command) },
                 openSimilarInAurral = home::openSimilarInAurral,
+                savedAlbum = catalog::savedAlbum,
+                savedArtist = catalog::savedArtist,
             )
             val somethingNew = NaviampCoreSomethingNewController(
                 stateStore = stateStore,
@@ -915,6 +918,7 @@ class NaviampCore private constructor(
                 },
                 onOfflineRestored = { sourceId ->
                     restoreLocalSession(sourceId, false)
+                    scope.launch { catalog.refreshAfterConnection() }
                     scope.launch { playlistBrowse.refreshAfterConnection() }
                 },
                 networkMetering = services.playback.networkMetering,

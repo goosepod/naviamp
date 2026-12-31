@@ -427,6 +427,9 @@ private class SavedList : LibraryListRepository {
 
     override suspend fun albums(scope: LibraryListScope, order: LibraryAlbumSortOrder, offset: Int, limit: Int) = error("Unused")
     override suspend fun artists(scope: LibraryListScope, offset: Int, limit: Int) = error("Unused")
+    override suspend fun albumsWithText(scope: LibraryListScope, order: LibraryAlbumSortOrder, text: String, limit: Int) = error("Unused")
+    override suspend fun artistsWithText(scope: LibraryListScope, text: String, limit: Int) = error("Unused")
+    override suspend fun selectedScope(sourceId: String, kind: LibraryListKind) = error("Unused")
     override suspend fun positionOfLetter(scope: LibraryListScope, letter: Char) = error("Unused")
     override suspend fun positionOf(scope: LibraryListScope, order: LibraryAlbumSortOrder, id: String) = error("Unused")
     override suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>) = error("Unused")

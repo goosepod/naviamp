@@ -1885,7 +1885,6 @@
     <string name="connection_status_unreachable">Keine Verbindung zum Musikserver möglich.</string>
     <string name="connection_music_folders_failed">Musikordner konnten nicht geladen werden. Du kannst die Verbindung trotzdem bearbeiten.</string>
     <string name="library_status_disconnected">Verbinde dich mit Navidrome, um deine Bibliothek zu durchsuchen.</string>
-    <string name="library_status_scanning">Navidrome scannt gerade. Aktualisiere die Bibliothek, wenn der Scan abgeschlossen ist.</string>
     <string name="library_status_load_failed">Die Bibliothek konnte nicht geladen werden.</string>
     <string name="search_status_disconnected">Verbinde dich mit Navidrome, um zu suchen.</string>
     <string name="search_status_failed">Suche fehlgeschlagen.</string>

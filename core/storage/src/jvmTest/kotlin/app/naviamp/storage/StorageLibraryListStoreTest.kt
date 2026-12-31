@@ -20,8 +20,8 @@ import app.naviamp.domain.library.LibraryListRefreshResult
 import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListState
+import app.naviamp.domain.library.libraryCatalogKey
 import app.naviamp.domain.library.libraryLetterJumpIndex
-import app.naviamp.domain.library.orderAlbumCatalog
 import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
@@ -69,7 +69,7 @@ class StorageLibraryListStoreTest {
         saveWholeList(Albums.map { it.copy(favoritedAtIso8601 = "ignored") })
 
         LibraryAlbumSortOrder.entries.forEach { order ->
-            val expected = orderAlbumCatalog(Albums, order).map { it.copy(favoritedAtIso8601 = hearts[it.id.value]) }
+            val expected = inOrder(Albums, order).map { it.copy(favoritedAtIso8601 = hearts[it.id.value]) }
             listOf(0, 100, 1_200, 1_205, 5_000).forEach { offset ->
                 assertEquals(
                     LibraryListPage(Albums.size, offset, expected.drop(offset).take(100)),
@@ -109,12 +109,12 @@ class StorageLibraryListStoreTest {
         val albums = Albums.filterNot { it.title.trim().lowercase().take(1) in setOf("c", "q", "y", "z") }
         saveWholeList(albums)
         LibraryAlbumSortOrder.entries.forEach { order ->
-            orderAlbumCatalog(albums, order).forEachIndexed { index, album ->
+            inOrder(albums, order).forEachIndexed { index, album ->
                 assertEquals(index, lists.positionOf(albumList, order, album.id.value), "$order ${album.title}")
             }
             assertNull(lists.positionOf(albumList, order, "missing"))
         }
-        val titles = orderAlbumCatalog(albums).map { it.title }
+        val titles = inOrder(albums).map { it.title }
         val positions = Letters.map { lists.positionOfLetter(albumList, it) }
         assertEquals(letterPositions(titles), positions)
         assertEquals(-1, positions.last())
@@ -141,6 +141,28 @@ class StorageLibraryListStoreTest {
         lists.beginRefresh(artistList)
         lists.saveArtists(artistList, listOf("c", "a", "b").map { Artist(ArtistId(it), it) })
         assertEquals(listOf("a", "c"), lists.inListOrder(artistList, LibraryAlbumSortOrder.Title, setOf("c", "a")))
+    }
+
+    @Test fun textIsFoundInTitleArtistAndYear() = runBlocking {
+        saveWholeList(Albums)
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(album("page only", "Title")))
+        catalog.favorites.setFavorite(home, FavoriteKind.Album, Albums[7].id.value, HeartDate)
+        LibraryAlbumSortOrder.entries.forEach { order ->
+            val all = lists.albums(albumList, order, 0, 2_000).items
+            listOf("TITLE 2", " björk", "кино", "197", "100%", "nothing").forEach { text ->
+                val wanted = text.trim().lowercase()
+                val expected = all.filter { wanted in it.title.lowercase() || wanted in it.artistName.lowercase() || wanted in it.releaseYear.toString() }
+                assertEquals(expected, lists.albumsWithText(albumList, order, text, 2_000), "$order $text")
+            }
+        }
+        assertEquals(3, lists.albumsWithText(albumList, LibraryAlbumSortOrder.Title, "title", 3).size)
+        assertEquals(emptyList(), lists.albumsWithText(albumList.copy(catalogKey = "other folders"), LibraryAlbumSortOrder.Title, "title", 3))
+
+        lists.beginRefresh(artistList)
+        lists.saveArtists(artistList, listOf("Zoë", "Björk", "ABBA").map { Artist(ArtistId(it), it) })
+        catalog.favorites.setFavorite(home, FavoriteKind.Artist, "Björk", HeartDate)
+        assertEquals(listOf(Artist(ArtistId("ABBA"), "ABBA"), Artist(ArtistId("Björk"), "Björk", HeartDate)), lists.artistsWithText(artistList, "B", 10))
+        assertEquals(listOf("ABBA"), lists.artistsWithText(artistList, "b", 1).map { it.name })
     }
 
     @Test fun savingTheSameAlbumsWritesNoRow() = runBlocking {
@@ -182,7 +204,7 @@ class StorageLibraryListStoreTest {
             }
             lists.saveAlbums(albumList, listOf(album))
         }
-        assertEquals(orderAlbumCatalog(Albums), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000).items)
+        assertEquals(inOrder(Albums), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000).items)
     }
 
     @Test fun newItemsAreReportedAndCountedOnce() = runBlocking {
@@ -218,7 +240,7 @@ class StorageLibraryListStoreTest {
             inList.copy(title = "New title", coverArtId = "new", releaseYear = 1950),
             lists.albums(albumList, LibraryAlbumSortOrder.Title, position, 1).items.single(),
         )
-        assertEquals(orderAlbumCatalog(Albums + pageFirst).indexOfFirst { it.id == inList.id }, position)
+        assertEquals(inOrder(Albums + pageFirst).indexOfFirst { it.id == inList.id }, position)
     }
 
     @Test fun anAlbumOutsideTheListIsReplacedAsBefore() = runBlocking {
@@ -237,10 +259,36 @@ class StorageLibraryListStoreTest {
         assertEquals(listOf("Renamed", "b", "c"), lists.artists(artistList, 0, 10).items.map { it.name })
 
         // The server's complete list, so an artist missing from it is gone everywhere.
-        catalog.libraryIndex.replaceLibraryArtists(home, listOf(Artist(ArtistId("b"), "b"), Artist(ArtistId("c"), "c"), Artist(ArtistId("d"), "d")))
+        assertTrue(lists.finishRefresh(artistList, setOf("b", "c"), LibraryListState(2, 5_000, null)))
         assertEquals(LibraryListPage(2, 0, listOf("b", "c").map { Artist(ArtistId(it), it) }), lists.artists(artistList, 0, 10))
-        assertEquals(listOf("b", "c", "d"), catalog.libraryIndex.librarySnapshot(home, 10, 0).artists.map { it.name })
+        assertEquals(listOf("b", "c"), savedArtists())
     }
+
+    /** Search, detail pages, mixes and Home read every saved row, whether it is in the list or not. */
+    @Test fun whatLeavesAListIsFoundNowhereAnyMore() = runBlocking {
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(album("page only")))
+        lists.beginRefresh(albumList)
+        lists.saveAlbums(albumList, listOf(album("a").copy(releaseYear = 1999), album("b"), album("c")))
+        lists.beginRefresh(artistList)
+        lists.saveArtists(artistList, listOf("a", "b").map { Artist(ArtistId(it), it) })
+        lists.beginRefresh(albumList.copy(sourceId = work))
+        lists.saveAlbums(albumList.copy(sourceId = work), listOf(album("a")))
+
+        assertTrue(lists.finishRefresh(albumList, setOf("b", "c"), LibraryListState(2, 5_000, null)))
+        assertEquals(listOf("b", "c", "page only"), savedAlbums())
+        assertEquals(emptyList(), catalog.libraryIndex.libraryAlbumYears(home))
+        assertEquals(3L, catalog.libraryIndex.libraryIndexStats(home).albumCount)
+
+        // Those of other folders neither.
+        lists.beginRefresh(albumList.copy(catalogKey = "other folders"))
+        assertEquals(listOf("page only"), savedAlbums())
+        lists.beginRefresh(artistList.copy(catalogKey = "other folders"))
+        assertEquals(emptyList(), savedArtists())
+        assertEquals(listOf("a"), savedAlbums(work))
+    }
+
+    private fun savedAlbums(server: String = home) = catalog.libraryIndex.searchLibrary(server, "", 100, 0).albums.map { it.id.value }
+    private fun savedArtists() = catalog.libraryIndex.searchLibrary(home, "", 100, 0).artists.map { it.id.value }
 
     @Test fun onlyAFinishedRefreshTakesItemsOut() = runBlocking {
         lists.beginRefresh(albumList)
@@ -256,7 +304,7 @@ class StorageLibraryListStoreTest {
         // The total is that of the rows, also when the caller counted wrong.
         assertTrue(lists.finishRefresh(albumList, kept.map { it.id.value }.toSet(), LibraryListState(1, 6_000, null)))
         assertEquals(LibraryListState(kept.size, 6_000, null), lists.state(albumList))
-        assertEquals(LibraryListPage(kept.size, 0, orderAlbumCatalog(kept)), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000))
+        assertEquals(LibraryListPage(kept.size, 0, inOrder(kept)), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000))
         assertNull(lists.positionOf(albumList, LibraryAlbumSortOrder.Title, gone.first().id.value))
         // It is new when it comes back.
         assertEquals(setOf(gone.first().id.value), lists.saveAlbums(albumList, listOf(gone.first(), kept.first())))
@@ -266,6 +314,14 @@ class StorageLibraryListStoreTest {
         lists.finishRefresh(artistList, setOf("b"), LibraryListState(1, 7_000, "scan"))
         assertEquals(listOf("b"), lists.artists(artistList, 0, 10).items.map { it.id.value })
         assertEquals(LibraryListState(1, 7_000, "scan"), lists.state(artistList))
+    }
+
+    @Test fun theSelectedScopeIsThatOfTheSavedFolders() = runBlocking {
+        assertEquals(LibraryListScope(home, LibraryListKind.Artists, libraryCatalogKey("navidrome", "home", emptyList())),
+            lists.selectedScope(home, LibraryListKind.Artists))
+        driver.execute(null, "UPDATE media_source SET selected_music_folder_ids_json = '[\"2\",\"1\"]' WHERE id = '$home'", 0).value
+        assertEquals(libraryCatalogKey("navidrome", "home", listOf("1", "2")), lists.selectedScope(home, LibraryListKind.Albums)?.catalogKey)
+        assertNull(lists.selectedScope("deleted", LibraryListKind.Albums))
     }
 
     @Test fun aRefreshStartsFromTheStateOfItsOwnFolders() = runBlocking {
@@ -427,7 +483,6 @@ class StorageLibraryListStoreTest {
             { lists.saveAlbums(albumList, listOf(album("b"))) },
             { lists.saveArtists(artistList, listOf(Artist(ArtistId("a"), "a"))) },
             { lists.finishRefresh(artistList, setOf("a"), LibraryListState(1, 1, null)) },
-            { catalog.libraryIndex.replaceLibraryArtists(home, listOf(Artist(ArtistId("a"), "a"))) },
         ).forEachIndexed { index, change ->
             assertEquals(TakeWriteLock, statementsOf(change).first().split(" ").take(3).joinToString(" "), "change $index")
         }

@@ -50,7 +50,8 @@ class SynchronousStorageFunctionsTest {
 
 /** Java cannot tell a property from a function named `get...`, so the properties are named here. */
 private val propertyGetters = setOf(
-    "LocalLibraryIndexRepository.getAlbumCatalog",
+    "LocalLibraryIndexRepository.getFavorites",
+    "LocalLibraryIndexRepository.getSavedLists",
     "LyricsSidecarRepository.getOnlineProviders",
 )
 
@@ -80,7 +81,6 @@ private val synchronousFunctions = listOf(
     "LocalLibraryIndexRepository.recentlyPlayedLibraryTracks",
     "LocalLibraryIndexRepository.recordLibraryTrackPlayed",
     "LocalLibraryIndexRepository.relatedLibraryTracks",
-    "LocalLibraryIndexRepository.replaceLibraryArtists",
     "LocalLibraryIndexRepository.replaceLibraryGenreInventory",
     "LocalLibraryIndexRepository.searchLibrary",
     "LocalLibraryIndexRepository.smartPlaylistGenreCatalog",

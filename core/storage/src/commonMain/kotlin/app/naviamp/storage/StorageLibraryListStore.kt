@@ -5,6 +5,7 @@ import app.naviamp.domain.AlbumExplicitStatus
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListPage
 import app.naviamp.domain.library.LibraryListRepository
@@ -13,12 +14,15 @@ import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.library.addedSort
 import app.naviamp.domain.library.albumSortKey
 import app.naviamp.domain.library.artistSortKey
+import app.naviamp.domain.library.libraryCatalogKey
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import kotlinx.serialization.json.Json
 
 /**
  * The album and artist lists, kept in the same rows that album pages and library syncs save; `in_catalog` marks those
  * that belong to the list. Hearts are read from `favorite_item` and not saved here.
+ *
+ * What leaves a list is deleted, because search, detail pages and mixes read every saved row.
  */
 class StorageLibraryListStore(
     private val queries: NaviampStorageQueries,
@@ -27,6 +31,16 @@ class StorageLibraryListStore(
     /** Returns when the lists saved by earlier versions are rows, or could not be converted. */
     private val awaitConversion: suspend () -> Unit,
 ) : LibraryListRepository {
+    override suspend fun selectedScope(sourceId: String, kind: LibraryListKind): LibraryListScope? =
+        executor.read { savedScope(sourceId, kind) }
+
+    /** Null when the server is not saved. */
+    internal fun savedScope(sourceId: String, kind: LibraryListKind): LibraryListScope? =
+        queries.selectLibraryScopeOfSource(sourceId).executeAsOneOrNull()?.let { source ->
+            val folders = savedMusicFolderIds(source.selected_music_folder_ids_json, Json)
+            LibraryListScope(sourceId, kind, libraryCatalogKey(source.provider_id, source.cache_namespace, folders))
+        }
+
     override suspend fun state(scope: LibraryListScope): LibraryListState? = withLists { read { savedState(scope) } }
 
     override suspend fun albums(
@@ -48,6 +62,30 @@ class StorageLibraryListStore(
             queries.selectArtistPage(scope.sourceId, count, from, scope.catalogKey) { total, id, name, favoritedAt ->
                 RowOnPage(total, id?.let { Artist(ArtistId(it), name.orEmpty(), favoritedAt) })
             }.executeAsList()
+        }
+
+    override suspend fun albumsWithText(
+        scope: LibraryListScope,
+        order: LibraryAlbumSortOrder,
+        text: String,
+        limit: Int,
+    ): List<Album> = withText(scope, LibraryListKind.Albums, text, limit) { wanted, count ->
+        val ids = queries.selectAlbumIdsWithText(scope.sourceId, wanted, count).executeAsList()
+        ids.chunked(RowsPerQuery).flatMap { chunk ->
+            val hearts = hearts(scope.sourceId, FavoriteKind.Album, chunk)
+            queries.selectLibraryAlbumsById(scope.sourceId, chunk).executeAsList()
+                .map { it.placeInList(order) to it.toAlbum(hearts[it.remote_album_id]) }
+        }.sortedBy { (place, _) -> place }.map { (_, album) -> album }
+    }
+
+    override suspend fun artistsWithText(scope: LibraryListScope, text: String, limit: Int): List<Artist> =
+        withText(scope, LibraryListKind.Artists, text, limit) { wanted, count ->
+            val ids = queries.selectArtistIdsWithText(scope.sourceId, wanted, count).executeAsList()
+            ids.chunked(RowsPerQuery).flatMap { chunk ->
+                val hearts = hearts(scope.sourceId, FavoriteKind.Artist, chunk)
+                val names = queries.selectLibraryArtistsById(scope.sourceId, chunk).executeAsList().associate { it.remote_artist_id to it.name }
+                chunk.map { Artist(ArtistId(it), names[it].orEmpty(), hearts[it]) }
+            }
         }
 
     override suspend fun positionOfLetter(scope: LibraryListScope, letter: Char): Int = withLists {
@@ -76,7 +114,8 @@ class StorageLibraryListStore(
     override suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>): List<String> =
         withLists {
             read {
-                // One transaction, so a refresh of other folders cannot change the list between the statements.
+                // One transaction, so a refresh of other folders cannot change the list between the statements. On
+                // Android it waits for a running write, as every transaction does there.
                 queries.transactionWithResult {
                     if (savedState(scope) == null) return@transactionWithResult emptyList()
                     // Sorted here, because more IDs than one statement holds come in several answers.
@@ -105,13 +144,30 @@ class StorageLibraryListStore(
         }
     }
 
-    /** Empties the list when [scope] is not the saved one, or to [startOver]. Call in a transaction that has the write lock. */
-    internal fun begin(scope: LibraryListScope, startOver: Boolean = false) {
-        if (!startOver && savedState(scope) != null) return
+    /** Empties the list when [scope] is not the saved one. Call in a transaction that has the write lock. */
+    internal fun begin(scope: LibraryListScope) {
+        if (savedState(scope) != null) return
         when (scope.kind) {
-            LibraryListKind.Albums -> queries.takeAllAlbumsOutOfList(scope.sourceId)
+            LibraryListKind.Albums -> queries.deleteAlbumsInList(scope.sourceId)
+            LibraryListKind.Artists -> queries.deleteArtistsInList(scope.sourceId)
+        }
+        saveEmptyState(scope)
+    }
+
+    /**
+     * Empties the list to fill it with what earlier versions saved. Their artists are saved nowhere else, so they stay.
+     * Call in a transaction that has the write lock.
+     */
+    internal fun beginConversion(scope: LibraryListScope) {
+        when (scope.kind) {
+            LibraryListKind.Albums ->
+                if (savedState(scope) == null) queries.deleteAlbumsInList(scope.sourceId) else queries.takeAllAlbumsOutOfList(scope.sourceId)
             LibraryListKind.Artists -> queries.takeAllArtistsOutOfList(scope.sourceId)
         }
+        saveEmptyState(scope)
+    }
+
+    private fun saveEmptyState(scope: LibraryListScope) {
         queries.replaceLibraryCatalogState(
             Library_catalog_state(scope.sourceId, scope.kind.stored, scope.catalogKey, null, null, 0),
         )
@@ -164,17 +220,18 @@ class StorageLibraryListStore(
 
     override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean =
         change(scope, otherwise = false) {
-            val (kept, gone) = when (scope.kind) {
+            val inList = when (scope.kind) {
                 LibraryListKind.Albums -> queries.selectAlbumIdsInList(scope.sourceId)
                 LibraryListKind.Artists -> queries.selectArtistIdsInList(scope.sourceId)
-            }.executeAsList().partition { it in seen }
+            }.executeAsList()
             // Each ID is in the list once, so fewer means that the list was emptied after this refresh had filled it.
-            if (kept.size < seen.size) return@change false
-            gone.chunked(RowsPerQuery).forEach { ids ->
-                when (scope.kind) {
-                    LibraryListKind.Albums -> queries.takeAlbumsOutOfList(scope.sourceId, ids)
-                    LibraryListKind.Artists -> queries.takeArtistsOutOfList(scope.sourceId, ids)
-                }
+            if (inList.count { it in seen } < seen.size) return@change false
+            when (scope.kind) {
+                LibraryListKind.Albums -> inList.filterNot { it in seen }.chunked(RowsPerQuery)
+                    .forEach { queries.deleteLibraryAlbums(scope.sourceId, it) }
+                // The server has no others, so also those that only a library sync saved.
+                LibraryListKind.Artists -> queries.selectLibraryArtistIds(scope.sourceId).executeAsList()
+                    .filterNot { it in seen }.chunked(RowsPerQuery).forEach { queries.deleteLibraryArtists(scope.sourceId, it) }
             }
             finish(scope, state.refreshedAtEpochMillis, state.scanSignature)
             true
@@ -196,6 +253,27 @@ class StorageLibraryListStore(
         awaitConversion()
         return executor.work()
     }
+
+    /** [select] gets the text as rows store it. One transaction, so that its statements see the same list. */
+    private suspend fun <T> withText(
+        scope: LibraryListScope,
+        kind: LibraryListKind,
+        text: String,
+        limit: Int,
+        select: (text: String, limit: Long) -> List<T>,
+    ): List<T> {
+        require(scope.kind == kind)
+        return withLists {
+            read {
+                queries.transactionWithResult {
+                    if (savedState(scope) == null) emptyList() else select(text.searchText(), limit.coerceAtLeast(0).toLong())
+                }
+            }
+        }
+    }
+
+    private fun hearts(sourceId: String, kind: FavoriteKind, ids: List<String>): Map<String, String> =
+        queries.selectFavoriteItems(sourceId, kind.stored, ids).executeAsList().associate { it.remote_id to it.favorited_at_iso8601 }
 
     private suspend fun <T : Any> page(
         scope: LibraryListScope,
@@ -343,22 +421,46 @@ private fun albumOnPage(
 ): RowOnPage<Album> = RowOnPage(
     total,
     id?.let {
-        Album(
-            id = AlbumId(it),
-            title = title.orEmpty(),
-            artistName = artistName.orEmpty(),
-            coverArtId = coverArtId,
-            recentlyAddedAtIso8601 = addedAt,
-            releaseYear = releaseYear?.toInt(),
-            originalReleaseYear = originalReleaseYear?.toInt(),
-            favoritedAtIso8601 = favoritedAt,
-            releaseTypes = releaseTypes?.let { json -> ListJson.decodeFromString(json) } ?: emptyList(),
-            explicitStatus = AlbumExplicitStatus.entries.firstOrNull { status -> status.name == explicitStatus } ?: AlbumExplicitStatus.Unknown,
-            artistCredits = artistCredits?.let { json -> ListJson.decodeFromString(json) } ?: emptyList(),
-            playCount = playCount?.toInt(),
-            lastPlayedAtIso8601 = lastPlayedAt,
+        savedAlbum(
+            it, title.orEmpty(), artistName.orEmpty(), coverArtId, addedAt, releaseYear, originalReleaseYear, releaseTypes,
+            explicitStatus, artistCredits, playCount, lastPlayedAt, favoritedAt,
         )
     },
+)
+
+private fun Library_album.toAlbum(favoritedAt: String?): Album = savedAlbum(
+    remote_album_id, title, artist_name, cover_art_id, added_at_iso8601, release_year, original_release_year, release_types_json,
+    explicit_status, artist_credits_json, play_count, last_played_at_iso8601, favoritedAt,
+)
+
+private fun savedAlbum(
+    id: String,
+    title: String,
+    artistName: String,
+    coverArtId: String?,
+    addedAt: String?,
+    releaseYear: Long?,
+    originalReleaseYear: Long?,
+    releaseTypes: String?,
+    explicitStatus: String?,
+    artistCredits: String?,
+    playCount: Long?,
+    lastPlayedAt: String?,
+    favoritedAt: String?,
+): Album = Album(
+    id = AlbumId(id),
+    title = title,
+    artistName = artistName,
+    coverArtId = coverArtId,
+    recentlyAddedAtIso8601 = addedAt,
+    releaseYear = releaseYear?.toInt(),
+    originalReleaseYear = originalReleaseYear?.toInt(),
+    favoritedAtIso8601 = favoritedAt,
+    releaseTypes = releaseTypes?.let { ListJson.decodeFromString(it) } ?: emptyList(),
+    explicitStatus = AlbumExplicitStatus.entries.firstOrNull { it.name == explicitStatus } ?: AlbumExplicitStatus.Unknown,
+    artistCredits = artistCredits?.let { ListJson.decodeFromString(it) } ?: emptyList(),
+    playCount = playCount?.toInt(),
+    lastPlayedAtIso8601 = lastPlayedAt,
 )
 
 /** Where an item stands in its list, compared as the list queries sort. */
@@ -388,5 +490,5 @@ private fun compareAsStored(a: String, b: String): Int {
 
 private val ListJson = Json { ignoreUnknownKeys = true }
 
-/** Rows compared or taken out with one statement; SQLite allows 999 parameters. */
+/** Rows compared or deleted with one statement; SQLite allows 999 parameters. */
 internal const val RowsPerQuery = 200

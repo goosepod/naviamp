@@ -57,59 +57,6 @@ class StorageCriticalStoresTest {
     }
 
     @Test
-    fun albumCatalogSurvivesClosingAndReopeningTheDatabase() {
-        val file = java.nio.file.Files.createTempFile("naviamp-album-index", ".db")
-        val scope = app.naviamp.domain.library.AlbumCatalogScope("source", "catalog")
-        val payload = "[]"
-        try {
-            JdbcSqliteDriver("jdbc:sqlite:$file").use { driver ->
-                val db = initializeNaviampStorageDatabase(driver)
-                val sources = StorageMediaSourceStore(db.naviampStorageQueries, nowMillis = { 1L })
-                val saved = sources.upsertProviderMediaSource(
-                    ProviderMediaSourceConnection("Server", "https://example.test", "user", "token", "salt"),
-                    cacheNamespace = "cache", providerId = "navidrome",
-                )
-                db.naviampStorageQueries.replaceAlbumCatalogSnapshot(saved.id, scope.catalogKey, payload, 123L)
-            }
-            JdbcSqliteDriver("jdbc:sqlite:$file").use { driver ->
-                val db = initializeNaviampStorageDatabase(driver)
-                val sources = StorageMediaSourceStore(db.naviampStorageQueries, nowMillis = { 1L })
-                val saved = sources.latestMediaSource()!!
-                val index = StorageLibraryIndexStore(db.naviampStorageQueries, sources, { 2L }).albumCatalog
-                assertEquals(123L, index.readAlbumCatalog(scope.copy(sourceId = saved.id))?.refreshedAtEpochMillis)
-                assertEquals(emptyList(), index.readAlbumCatalog(scope.copy(sourceId = saved.id))?.albums)
-            }
-        } finally {
-            java.nio.file.Files.deleteIfExists(file)
-        }
-    }
-
-    @Test
-    fun completeAlbumCatalogSurvivesStoreRecreationAndClearsWithItsLibrary() = withStorage { fixture ->
-        val scope = app.naviamp.domain.library.AlbumCatalogScope(fixture.sourceId, "selected-library")
-        val album = Album(AlbumId("one"), "G I R L", "Artist", "cover", "2026-01-01", 2020,
-            favoritedAtIso8601 = "2026-09-05", artistCredits = listOf(ArtistCredit(ArtistId("artist"), "Artist")))
-        val snapshot = app.naviamp.domain.library.AlbumCatalogSnapshot(listOf(album), 1000L)
-        fixture.library.albumCatalog.replaceAlbumCatalog(scope, snapshot)
-        val reopened = StorageLibraryIndexStore(fixture.queries, StorageMediaSourceStore(fixture.queries, nowMillis = { 1L }), { 2L })
-        assertEquals(snapshot, reopened.albumCatalog.readAlbumCatalog(scope))
-        assertNull(reopened.albumCatalog.readAlbumCatalog(scope.copy(catalogKey = "other")))
-        reopened.albumCatalog.replaceAlbumCatalog(scope, snapshot.copy(albums = emptyList()))
-        assertEquals(emptyList(), reopened.albumCatalog.readAlbumCatalog(scope)?.albums)
-        reopened.clearLibraryData(fixture.sourceId)
-        assertNull(reopened.albumCatalog.readAlbumCatalog(scope))
-    }
-
-    @Test
-    fun anAlbumCatalogOfAnySizeIsReadBackUnchanged() = withStorage { fixture ->
-        val scope = app.naviamp.domain.library.AlbumCatalogScope(fixture.sourceId, "large")
-        val albums = (0 until 12_000).map { Album(AlbumId("album-$it"), "Título 🎵 $it", "Artist ${it % 700}", "cover-$it", null) }
-        val snapshot = app.naviamp.domain.library.AlbumCatalogSnapshot(albums, 1000L)
-        fixture.library.albumCatalog.replaceAlbumCatalog(scope, snapshot)
-        assertEquals(snapshot, fixture.library.albumCatalog.readAlbumCatalog(scope))
-    }
-
-    @Test
     fun storedResponsesAndImagesOfAnySizeAreReadBackUnchanged() = withStorage { fixture ->
         val responses = StorageProviderResponseStore(fixture.queries)
         val images = StorageObjectByteStore(fixture.queries, { 1L }, Long.MAX_VALUE, NaviampStorageExecutor(InlineDispatcher))

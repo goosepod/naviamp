@@ -83,7 +83,6 @@ class StorageCoreRepositoryCatalog(
     val mediaSources =
         StorageMediaSourceStore(queries, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
     val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
-    val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis)
     private val favoriteChangeTimes = StorageFavoriteChangeTimes(nowEpochMillis)
     val favorites =
         StorageFavoriteStore(queries, executor, nowEpochMillis, favoriteChangeTimes) { libraryConversion.awaitHearts() }
@@ -91,6 +90,7 @@ class StorageCoreRepositoryCatalog(
         StorageLibraryListStore(queries, executor, nowEpochMillis) { libraryConversion.awaitLists() }
     private val libraryConversion: StorageLibraryConversion =
         StorageLibraryConversion(queries, executor, libraryLists, nowEpochMillis)
+    val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis, libraryLists, favorites)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,

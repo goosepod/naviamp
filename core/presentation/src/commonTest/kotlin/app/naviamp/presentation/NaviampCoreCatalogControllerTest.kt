@@ -33,6 +33,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import app.naviamp.ui.NaviampLibraryView
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import app.naviamp.domain.library.LibraryListKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -68,13 +69,7 @@ class NaviampCoreCatalogControllerTest {
 
     @Test
     fun explicitAlbumRefreshDuringQueryUpdatesTheBrowseCacheWithoutCachingSearchResults() = runTest {
-        val snapshots = mutableMapOf<app.naviamp.domain.library.AlbumCatalogScope, app.naviamp.domain.library.AlbumCatalogSnapshot>()
-        val repository = object : app.naviamp.domain.library.AlbumCatalogRepository {
-            override fun readAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope) = snapshots[scope]
-            override fun replaceAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope, snapshot: app.naviamp.domain.library.AlbumCatalogSnapshot) {
-                snapshots[scope] = snapshot
-            }
-        }
+        val saved = FakeSavedLibrary()
         var version = 1
         var browseRequests = 0
         var searchRequests = 0
@@ -90,21 +85,20 @@ class NaviampCoreCatalogControllerTest {
                     0, request.limit, false)
             }
         }
-        val index = app.naviamp.domain.library.AlbumLibraryIndex(repository, { "source" }, { 1000L })
-        val store = NaviampCoreStateStore()
-        val controller = NaviampCoreCatalogController(store, { provider }, albumIndex = index)
+        val store = NaviampCoreStateStore().apply { useSource("source") }
+        val controller = NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher)
         controller.dispatch(NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Albums))
         controller.execute(NaviampCoreCommand.Library.Refresh)
         val query = NaviampCoreCommand.Library.ChangeQuery("Rufus")
         controller.dispatch(query)
         controller.execute(query)
-        assertEquals(listOf("Browse 1"), index.snapshot(index.scope(provider))?.albums?.map { it.title })
+        assertEquals(listOf("browse-1"), saved.ids("source", LibraryListKind.Albums))
         assertEquals("Rufus", store.state.value.shell.library.albums.resultsQuery)
         version = 2
         controller.execute(NaviampCoreCommand.Library.Refresh)
         assertEquals(2, browseRequests)
         assertEquals(2, searchRequests)
-        assertEquals(listOf("Browse 2"), index.snapshot(index.scope(provider))?.albums?.map { it.title })
+        assertEquals(listOf("browse-2"), saved.ids("source", LibraryListKind.Albums))
         assertEquals("Rufus", store.state.value.shell.library.albums.resultsQuery)
         val clear = NaviampCoreCommand.Library.ChangeQuery("")
         controller.dispatch(clear)
@@ -128,17 +122,9 @@ class NaviampCoreCatalogControllerTest {
                 return MediaPage(emptyList(), request.offset, request.limit, false)
             }
         }
-        var saved: app.naviamp.domain.library.AlbumCatalogSnapshot? = null
-        val albums = object : app.naviamp.domain.library.AlbumCatalogRepository {
-            override fun readAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope) = saved
-            override fun replaceAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope, snapshot: app.naviamp.domain.library.AlbumCatalogSnapshot) {
-                saved = snapshot
-            }
-        }
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
-        controller = NaviampCoreCatalogController(store, { provider }, libraryIndex = CatalogIndexRepository(),
-            albumIndex = app.naviamp.domain.library.AlbumLibraryIndex(albums, { "source" }, { 1000L }))
+        controller = NaviampCoreCatalogController(store, { provider }, libraryLists = FakeSavedLibrary().refresher)
 
         listOf(NaviampLibraryView.Artists, NaviampLibraryView.Albums).forEach { view ->
             controller.dispatch(NaviampCoreCommand.Library.ChangeView(view))
@@ -194,7 +180,7 @@ class NaviampCoreCatalogControllerTest {
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
         val controller = NaviampCoreCatalogController(store, { object : MediaProvider by provider {} },
-            libraryIndex = CatalogIndexRepository())
+            libraryLists = FakeSavedLibrary().refresher)
         controller.execute(NaviampCoreCommand.Library.Refresh)
         val query = NaviampCoreCommand.Library.ChangeQuery("One")
         controller.dispatch(query)
@@ -224,8 +210,7 @@ class NaviampCoreCatalogControllerTest {
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
         val registry = NaviampCoreMediaRegistry()
-        val repository = CatalogIndexRepository()
-        val controller = NaviampCoreCatalogController(store, { provider }, libraryIndex = repository,
+        val controller = NaviampCoreCatalogController(store, { provider }, libraryLists = FakeSavedLibrary().refresher,
             mediaRegistry = registry, libraryGenreRefresh = NaviampCoreLibraryGenreRefreshPort { genreRefreshes++ })
         controller.execute(NaviampCoreCommand.Library.Refresh)
         val original = store.state.value.shell.library.artists.items
@@ -240,7 +225,7 @@ class NaviampCoreCatalogControllerTest {
             assertEquals(initialGenreRefreshes, genreRefreshes)
             if (query.isEmpty()) {
                 assertEquals(original, store.state.value.shell.library.artists.items)
-                assertEquals(listOf("browse"), registry.libraryArtists.map { it.id.value })
+                assertEquals(listOf("browse"), registry.savedArtists.map { it.id.value })
             }
         }
         controller.execute(NaviampCoreCommand.Library.Refresh)
@@ -355,15 +340,16 @@ class NaviampCoreCatalogControllerTest {
     }
 
     @Test
-    fun savedArtistIndexShowsLocallyKnownFavorites() = runTest {
-        val repository = CatalogIndexRepository()
-        repository.artists += listOf(Artist(ArtistId("favorite"), "Favorite"), Artist(ArtistId("other"), "Other"))
-        repository.knownFavoriteArtists = listOf(Artist(ArtistId("favorite"), "Favorite", "2026-01-01T00:00:00Z"))
+    fun savedArtistsShowTheirHearts() = runTest {
+        val saved = FakeSavedLibrary()
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
         val provider = CatalogTestProvider()
 
-        NaviampCoreCatalogController(store, { provider }, libraryIndex = repository).refreshAfterConnection()
+        saved.saveArtists("source", provider, listOf(
+            Artist(ArtistId("favorite"), "Favorite", "2026-01-01T00:00:00Z"), Artist(ArtistId("other"), "Other")))
+
+        NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher).refreshAfterConnection()
 
         assertEquals(listOf("favorite" to true, "other" to false),
             store.state.value.shell.library.artists.items.map { it.id to it.favoriteActive })
@@ -374,7 +360,6 @@ class NaviampCoreCatalogControllerTest {
     fun homeCorrectsTheFavoritesOfASavedArtistIndexThatPublishedFirst() = runTest {
         fun artist(id: String, favoritedAt: String? = null) = Artist(ArtistId(id), id, favoritedAt)
         val repository = CatalogIndexRepository()
-        repository.artists += listOf(artist("removed-elsewhere"), artist("added-elsewhere"), artist("neither"))
         repository.knownFavoriteArtists = listOf(artist("removed-elsewhere", "2026-01-01T00:00:00Z"))
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
@@ -387,6 +372,9 @@ class NaviampCoreCatalogControllerTest {
                 return listOf(artist("added-elsewhere", "2026-02-02T00:00:00Z"))
             }
         }
+        val saved = FakeSavedLibrary()
+        saved.saveArtists("source", provider,
+            listOf(artist("removed-elsewhere", "2026-01-01T00:00:00Z"), artist("added-elsewhere"), artist("neither")))
         val registry = NaviampCoreMediaRegistry()
         val home = NaviampCoreHomeController(store, { provider },
             NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
@@ -397,7 +385,7 @@ class NaviampCoreCatalogControllerTest {
             mediaRegistry = registry)
         fun hearts() = store.state.value.shell.library.artists.items.filter { it.favoriteActive }.map { it.id }
 
-        NaviampCoreCatalogController(store, { provider }, libraryIndex = repository, mediaRegistry = registry)
+        NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher, mediaRegistry = registry)
             .refreshAfterConnection()
         home.refreshAfterConnection()
         assertEquals(listOf("removed-elsewhere"), hearts(), "Without the server's list, the local one stays")
@@ -406,7 +394,7 @@ class NaviampCoreCatalogControllerTest {
         home.refreshAfterConnection()
         assertEquals(listOf("added-elsewhere"), hearts())
         assertEquals(listOf("added-elsewhere"),
-            registry.libraryArtists.filter { it.favoritedAtIso8601 != null }.map { it.id.value })
+            registry.savedArtists.filter { it.favoritedAtIso8601 != null }.map { it.id.value })
     }
 
     @Test
@@ -480,72 +468,65 @@ class NaviampCoreCatalogControllerTest {
 
     @Test
     fun indexSyncsReportAlbumsAddedToTheCompleteCatalogWithoutMovingAutomaticLoads() = runTest {
-        val snapshots = mutableMapOf<app.naviamp.domain.library.AlbumCatalogScope, app.naviamp.domain.library.AlbumCatalogSnapshot>()
-        val repository = object : app.naviamp.domain.library.AlbumCatalogRepository {
-            override fun readAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope) = snapshots[scope]
-            override fun replaceAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope, snapshot: app.naviamp.domain.library.AlbumCatalogSnapshot) {
-                snapshots[scope] = snapshot
-            }
-        }
+        val saved = FakeSavedLibrary()
         var titles = listOf("Alpha", "Charlie")
         val provider = object : MediaProvider by CatalogTestProvider() {
             override suspend fun albumsPage(request: MediaPageRequest) = MediaPage(
                 titles.map { Album(AlbumId(it.lowercase()), it, "Artist", null, null) }, 0, request.limit, false)
         }
-        var now = 1_000L
-        val store = NaviampCoreStateStore()
+        val store = NaviampCoreStateStore().apply { useSource("source") }
         val controller = NaviampCoreCatalogController(store, { object : MediaProvider by provider {} },
-            albumIndex = app.naviamp.domain.library.AlbumLibraryIndex(repository, { "source" }, { now }))
+            libraryLists = saved.refresher)
         val library = { store.state.value.shell.library.albums }
         val albums = NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Albums)
         controller.dispatch(albums)
         controller.execute(albums)
         controller.execute(NaviampCoreCommand.Library.Refresh)
         assertEquals(1L, library().refreshGeneration)
-        assertEquals(emptyList(), library().addedItemIds)
+        assertNull(library().addedItems)
         assertEquals(0L, library().addedItemsGeneration)
 
         titles = listOf("Delta", "Alpha", "Bravo", "Charlie")
         controller.execute(NaviampCoreCommand.Library.Refresh)
         assertEquals(listOf("alpha", "bravo", "charlie", "delta"), library().items.map { it.id })
         assertEquals(2L, library().refreshGeneration)
-        assertEquals(listOf("bravo", "delta"), library().addedItemIds)
+        assertEquals(listOf("bravo", "delta"), library().addedItems?.ids)
         assertEquals(1L, library().addedItemsGeneration)
 
         controller.execute(NaviampCoreCommand.Library.LoadMore)
         controller.execute(NaviampCoreCommand.Library.Refresh)
-        assertEquals(listOf("bravo", "delta"), library().addedItemIds)
+        assertEquals(listOf("bravo", "delta"), library().addedItems?.ids)
         assertEquals(1L, library().addedItemsGeneration)
 
-        // Opening Albums with a stale index syncs in the background; it reports but never scrolls.
+        // Opening Albums when the list is due syncs in the background; it reports but never scrolls.
         // Bravo and Delta were never acknowledged, so the later sync keeps them in the report.
         titles = titles + "Echo"
-        now += 60 * 60 * 1000L
+        saved.now += 24 * 60 * 60 * 1000L
         controller.dispatch(albums)
         controller.execute(albums)
-        assertEquals(listOf("bravo", "delta", "echo"), library().addedItemIds)
+        assertEquals(listOf("bravo", "delta", "echo"), library().addedItems?.ids)
         assertEquals(2L, library().addedItemsGeneration)
         assertEquals(3L, library().refreshGeneration)
 
         // Seen additions leave the report one by one; the rest keep the notice alive.
-        controller.dispatch(NaviampCoreCommand.Library.MarkAddedItemsSeen(NaviampLibraryView.Albums, setOf("delta", "zulu")))
-        assertEquals(listOf("bravo", "echo"), library().addedItemIds)
+        controller.execute(NaviampCoreCommand.Library.MarkAddedItemsSeen(NaviampLibraryView.Albums, setOf("delta", "zulu")))
+        assertEquals(listOf("bravo", "echo"), library().addedItems?.ids)
         assertEquals(2L, library().addedItemsGeneration)
 
         // Acknowledging an older report must not clear additions it never showed.
         controller.dispatch(NaviampCoreCommand.Library.AcknowledgeAddedItems(NaviampLibraryView.Albums, 1L))
-        assertEquals(listOf("bravo", "echo"), library().addedItemIds)
+        assertEquals(listOf("bravo", "echo"), library().addedItems?.ids)
         controller.dispatch(NaviampCoreCommand.Library.AcknowledgeAddedItems(NaviampLibraryView.Albums, 2L))
-        assertEquals(emptyList(), library().addedItemIds)
+        assertNull(library().addedItems)
 
         // Seen additions and ones the server removed drop out of the next report.
         titles = titles.minus("Bravo") + "Foxtrot"
         controller.execute(NaviampCoreCommand.Library.Refresh)
-        assertEquals(listOf("foxtrot"), library().addedItemIds)
+        assertEquals(listOf("foxtrot"), library().addedItems?.ids)
         assertEquals(3L, library().addedItemsGeneration)
         titles = titles.minus("Foxtrot") + "Golf"
         controller.execute(NaviampCoreCommand.Library.Refresh)
-        assertEquals(listOf("golf"), library().addedItemIds)
+        assertEquals(listOf("golf"), library().addedItems?.ids)
     }
 
     @Test
@@ -558,13 +539,13 @@ class NaviampCoreCatalogControllerTest {
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
         val controller = NaviampCoreCatalogController(store, { object : MediaProvider by provider {} },
-            libraryIndex = CatalogIndexRepository())
+            libraryLists = FakeSavedLibrary().refresher)
         controller.execute(NaviampCoreCommand.Library.Refresh)
         assertEquals(listOf("one"), store.state.value.shell.library.artists.items.map { it.id })
-        assertEquals(emptyList(), store.state.value.shell.library.artists.addedItemIds)
+        assertNull(store.state.value.shell.library.artists.addedItems)
         names = listOf("One", "Two")
         controller.execute(NaviampCoreCommand.Library.Refresh)
-        assertEquals(listOf("two"), store.state.value.shell.library.artists.addedItemIds)
+        assertEquals(listOf("two"), store.state.value.shell.library.artists.addedItems?.ids)
     }
 
     @Test
@@ -585,14 +566,14 @@ class NaviampCoreCatalogControllerTest {
         controller.execute(NaviampCoreCommand.Library.Refresh)
         assertEquals(listOf("alpha", "bravo"), store.state.value.shell.library.albums.items.map { it.id })
         assertEquals(1L, store.state.value.shell.library.albums.refreshGeneration)
-        assertEquals(emptyList(), store.state.value.shell.library.albums.addedItemIds)
+        assertNull(store.state.value.shell.library.albums.addedItems)
         val query = NaviampCoreCommand.Library.ChangeQuery("a")
         controller.dispatch(query)
         controller.execute(query)
         titles = listOf("Alpha", "Bravo", "Charlie")
         controller.execute(NaviampCoreCommand.Library.Refresh)
         assertEquals(2L, store.state.value.shell.library.albums.refreshGeneration)
-        assertEquals(emptyList(), store.state.value.shell.library.albums.addedItemIds)
+        assertNull(store.state.value.shell.library.albums.addedItems)
     }
 
     @Test
@@ -623,12 +604,12 @@ class NaviampCoreCatalogControllerTest {
 
     @Test
     fun cachedArtistsAndPagedSongsCoexistAfterConnection() = runTest {
-        val repository = CatalogIndexRepository()
-        repository.artists += Artist(ArtistId("cached"), "Cached Artist")
+        val saved = FakeSavedLibrary()
         val provider = CatalogTestProvider()
+        saved.saveArtists("source", provider, listOf(Artist(ArtistId("cached"), "Cached Artist")))
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
-        val controller = NaviampCoreCatalogController(store, { provider }, libraryIndex = repository)
+        val controller = NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher)
 
         controller.refreshAfterConnection()
         assertEquals(listOf("cached"), store.state.value.shell.library.artists.items.map { it.id })
@@ -649,46 +630,25 @@ class NaviampCoreCatalogControllerTest {
                 return MediaPage(listOf(Artist(ArtistId("stale"), "Stale")), request.offset, request.limit, false)
             }
         }
-        val repository = CatalogIndexRepository()
-        repository.artists += Artist(ArtistId("cached"), "Cached")
+        val saved = FakeSavedLibrary()
+        saved.saveArtists("old", provider, listOf(Artist(ArtistId("cached"), "Cached")))
         val store = NaviampCoreStateStore()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "old")) }
-        val controller = NaviampCoreCatalogController(store, { provider }, libraryIndex = repository)
+        val controller = NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher)
         val refresh = launch { controller.execute(NaviampCoreCommand.Library.Refresh) }
         runCurrent()
         store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "new")) }
         controller.resetForSourceChange()
         gate.complete(Unit)
         refresh.join()
-        assertEquals(listOf("cached"), repository.artists.map { it.id.value })
+        assertEquals(listOf("cached"), saved.ids("old", LibraryListKind.Artists))
         assertTrue(store.state.value.shell.library.artists.items.isEmpty())
-    }
-
-    @Test
-    fun completeArtistLibraryConsumesEveryProviderPage() = runTest {
-        val provider = CatalogTestProvider()
-
-        val artists = provider.loadCompleteArtistLibrary(maximumArtists = 3, pageSize = 2)
-
-        assertEquals(listOf("artist-1", "artist-2", "artist-3"), artists.map { it.id.value })
-        assertEquals(listOf(0, 2), provider.artistPageOffsets)
-    }
-
-    @Test
-    fun completeArtistLibraryRejectsAFalseContinuingPage() = runTest {
-        val provider = CatalogTestProvider(emptyContinuingPage = true)
-
-        val failure = assertFailsWith<IllegalStateException> {
-            provider.loadCompleteArtistLibrary(maximumArtists = 3, pageSize = 2)
-        }
-
-        assertTrue(failure.message.orEmpty().contains("empty continuing page"))
     }
 
     @Test
     fun offsetLookupCannotOvertakeANewerLetterOrCrossSources() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val backing = CatalogTestProvider()
+        val backing = CatalogTestProvider().apply { alphabeticalJumpOffset = 20; alphabeticalJumpTitle = "S Song" }
         val provider = object : MediaProvider by backing {
             override suspend fun alphabeticalLibraryOffset(kind: AlphabeticalLibraryKind, letter: Char): Int? {
                 if (letter == 'M') gate.await()
@@ -870,7 +830,9 @@ class NaviampCoreCatalogControllerTest {
 
         assertEquals(listOf("artist-1", "artist-2", "artist-3"), store.state.value.shell.library.artists.items.map { it.id })
         assertEquals(listOf(0, 0, 1, 2), provider.artistPageOffsets)
-        assertEquals('Z', store.state.value.shell.library.jumpRequest?.letter)
+        assertNull(store.state.value.shell.library.jumpRequest, "No artist has this letter or a later one")
+        controller.execute(NaviampCoreCommand.Library.JumpToLetter('T'))
+        assertEquals(1, store.state.value.shell.library.jumpRequest?.index)
     }
 
     @Test
@@ -927,11 +889,7 @@ class NaviampCoreCatalogControllerTest {
 
     @Test
     fun indexedAlbumsBrowseAndJumpFromCacheButSearchUsesServerMatches() = runTest {
-        val snapshots = mutableMapOf<app.naviamp.domain.library.AlbumCatalogScope, app.naviamp.domain.library.AlbumCatalogSnapshot>()
-        val repository = object : app.naviamp.domain.library.AlbumCatalogRepository {
-            override fun readAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope) = snapshots[scope]
-            override fun replaceAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope, snapshot: app.naviamp.domain.library.AlbumCatalogSnapshot) { snapshots[scope] = snapshot }
-        }
+        val saved = FakeSavedLibrary()
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         var requests = 0
         val searchQueries = mutableListOf<String>()
@@ -949,9 +907,8 @@ class NaviampCoreCatalogControllerTest {
                     request.offset, request.limit, false)
             }
         }
-        val store = NaviampCoreStateStore()
-        val index = app.naviamp.domain.library.AlbumLibraryIndex(repository, { "source" }, { 1000L })
-        val controller = NaviampCoreCatalogController(store, NaviampCoreMediaProviderSource { provider }, albumIndex = index)
+        val store = NaviampCoreStateStore().apply { useSource("source") }
+        val controller = NaviampCoreCatalogController(store, NaviampCoreMediaProviderSource { provider }, libraryLists = saved.refresher)
         val albums = NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Albums)
         controller.dispatch(albums)
         val loading = launch { controller.execute(albums) }
@@ -982,8 +939,8 @@ class NaviampCoreCatalogControllerTest {
         controller.dispatch(clear)
         controller.execute(clear)
         assertEquals(listOf("25", "G I R L", "The Aquabats!"), store.state.value.shell.library.albums.items.map { it.title })
-        val restartedStore = NaviampCoreStateStore()
-        val restarted = NaviampCoreCatalogController(restartedStore, NaviampCoreMediaProviderSource { provider }, albumIndex = index)
+        val restartedStore = NaviampCoreStateStore().apply { useSource("source") }
+        val restarted = NaviampCoreCatalogController(restartedStore, NaviampCoreMediaProviderSource { provider }, libraryLists = saved.refresher)
         restarted.dispatch(albums)
         restarted.execute(albums)
         assertEquals(1, requests)
@@ -995,13 +952,7 @@ class NaviampCoreCatalogControllerTest {
 
     @Test
     fun indexedAlbumsCanSortByDateAddedAndDisableAlphabeticalJumping() = runTest {
-        val snapshots = mutableMapOf<app.naviamp.domain.library.AlbumCatalogScope, app.naviamp.domain.library.AlbumCatalogSnapshot>()
-        val repository = object : app.naviamp.domain.library.AlbumCatalogRepository {
-            override fun readAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope) = snapshots[scope]
-            override fun replaceAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope, snapshot: app.naviamp.domain.library.AlbumCatalogSnapshot) {
-                snapshots[scope] = snapshot
-            }
-        }
+        val saved = FakeSavedLibrary()
         val provider = object : MediaProvider by CatalogTestProvider() {
             override suspend fun albumsPage(request: MediaPageRequest) = MediaPage(
                 listOf(
@@ -1014,19 +965,21 @@ class NaviampCoreCatalogControllerTest {
                 false,
             )
         }
-        val store = NaviampCoreStateStore()
+        val store = NaviampCoreStateStore().apply { useSource("source") }
         val changes = mutableListOf<LibraryAlbumSortOrder>()
         val controller = NaviampCoreCatalogController(
             store,
             NaviampCoreMediaProviderSource { provider },
-            albumIndex = app.naviamp.domain.library.AlbumLibraryIndex(repository, { "source" }, { 1_000L }),
+            libraryLists = saved.refresher,
             onLibraryAlbumSortOrderChanged = changes::add,
         )
         val selectAlbums = NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Albums)
         controller.dispatch(selectAlbums)
         controller.execute(selectAlbums)
 
-        controller.dispatch(NaviampCoreCommand.Library.ChangeAlbumSortOrder(LibraryAlbumSortOrder.RecentlyAdded))
+        val byDate = NaviampCoreCommand.Library.ChangeAlbumSortOrder(LibraryAlbumSortOrder.RecentlyAdded)
+        controller.dispatch(byDate)
+        controller.execute(byDate)
         controller.execute(NaviampCoreCommand.Library.JumpToLetter('Z'))
 
         assertEquals(listOf("Zulu", "Alpha", "Beta"), store.state.value.shell.library.albums.items.map { it.title })
@@ -1332,7 +1285,7 @@ internal class CatalogTestProvider(
     )
 }
 
-    private class CatalogIndexRepository : LocalLibraryIndexRepository {
+internal class CatalogIndexRepository : LocalLibraryIndexRepository {
         var syncStarted = false
             private set
         var syncCompleted = false
@@ -1372,11 +1325,6 @@ internal class CatalogTestProvider(
         }
 
         override fun upsertLibraryArtists(sourceId: String, artists: List<Artist>) {
-            this.artists += artists
-        }
-
-        override fun replaceLibraryArtists(sourceId: String, artists: List<Artist>) {
-            this.artists.clear()
             this.artists += artists
         }
 

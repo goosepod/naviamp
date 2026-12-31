@@ -1270,7 +1270,6 @@
     <string name="connection_status_unreachable">Impossibile connettersi al server musicale.</string>
     <string name="connection_music_folders_failed">Impossibile caricare le cartelle musicali. Puoi comunque modificare la connessione.</string>
     <string name="library_status_disconnected">Connettiti a Navidrome per sfogliare la tua libreria.</string>
-    <string name="library_status_scanning">Navidrome sta eseguendo la scansione. Aggiorna la libreria al termine della scansione.</string>
     <string name="library_status_load_failed">Impossibile caricare la libreria.</string>
     <string name="search_status_disconnected">Connettiti a Navidrome per cercare.</string>
     <string name="search_status_failed">Ricerca non riuscita.</string>

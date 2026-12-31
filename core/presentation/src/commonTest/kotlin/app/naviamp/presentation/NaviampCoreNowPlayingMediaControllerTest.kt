@@ -1154,6 +1154,52 @@ class NaviampCoreNowPlayingMediaControllerTest {
     }
 
     @Test
+    fun anAcceptedAlbumOrArtistHeartIsSavedForItsServerAndARefusedOneIsNot() = runTest {
+        for ((media, saved) in listOf(
+            app.naviamp.ui.SharedMediaItemKind.Album to app.naviamp.domain.library.FavoriteKind.Album,
+            app.naviamp.ui.SharedMediaItemKind.Artist to app.naviamp.domain.library.FavoriteKind.Artist,
+        )) {
+            val hearts = FakeSavedLibrary()
+            val fixture = mediaFixture(this, savedFavorites = hearts)
+            fixture.registry.updateSavedAlbums(listOf(Album(AlbumId("id"), "Item", "Artist", null, null)))
+            fixture.registry.updateSavedArtists(listOf(Artist(ArtistId("id"), "Item")))
+            val item = SharedMediaItemUi("id", "Item", "", canFavorite = true)
+
+            fixture.provider.beforeCollectionFavorite = { error("refused") }
+            fixture.collections.execute(favoriteToggle(item, media))
+            assertEquals(emptyMap(), hearts.allFavorites("source", saved))
+
+            // The user is on another server when the answer comes.
+            fixture.provider.beforeCollectionFavorite = {
+                assertEquals(emptyMap(), hearts.allFavorites("source", saved))
+                fixture.store.useSource("another")
+            }
+            fixture.collections.execute(favoriteToggle(item, media))
+            assertEquals(mapOf("id" to "now"), hearts.allFavorites("source", saved))
+            assertEquals(emptyMap(), hearts.allFavorites("another", saved))
+
+            fixture.store.useSource("source")
+            fixture.provider.beforeCollectionFavorite = {}
+            fixture.collections.execute(favoriteToggle(item, media))
+            assertEquals("now", fixture.registry.savedAlbums.single().favoritedAtIso8601 ?: fixture.registry.savedArtists.single().favoritedAtIso8601)
+            fixture.collections.execute(favoriteToggle(item.copy(favoriteActive = true), media))
+            assertEquals(emptyMap(), hearts.allFavorites("source", saved))
+        }
+    }
+
+    @Test
+    fun aMenuOfARowThatIsNotLoadedAnyMoreStillActsOnIt() = runTest {
+        val fixture = mediaFixture(this)
+        val collections = NaviampCoreCollectionActionController({ fixture.provider }, fixture.registry, fixture.transactions, fixture.details,
+            savedAlbum = { id -> Album(AlbumId(id), "Album", "Artist", null, null) },
+            savedArtist = { id -> Artist(ArtistId(id), "Artist") })
+        val item = SharedMediaItemUi("dropped", "Item", "", canFavorite = true)
+        collections.execute(favoriteToggle(item, app.naviamp.ui.SharedMediaItemKind.Album))
+        collections.execute(favoriteToggle(item, app.naviamp.ui.SharedMediaItemKind.Artist))
+        assertEquals(listOf("dropped" to true, "dropped" to true), fixture.provider.collectionFavorites)
+    }
+
+    @Test
     fun homeRefreshStartedBeforeAnAlbumFavoriteCannotRestoreTheOldHeart() = runTest {
         val responses = savedResponses()
         val fixture = mediaFixture(this, providerResponses = responses)
@@ -1293,12 +1339,14 @@ private data class MediaFixture(
     val artistActivity: RecordingFavoriteArtistActivity,
     val registry: NaviampCoreMediaRegistry,
     val collections: NaviampCoreCollectionActionController,
+    val details: NaviampCoreMediaDetailController,
 )
 
 private fun mediaFixture(
     scope: kotlinx.coroutines.CoroutineScope,
     profiles: app.naviamp.domain.playback.PlaybackProfileRepository = app.naviamp.domain.playback.EmptyPlaybackProfileRepository,
     providerResponses: app.naviamp.domain.cache.ProviderResponseService? = null,
+    savedFavorites: app.naviamp.domain.library.FavoriteRepository? = null,
 ): MediaFixture {
     val provider = NowPlayingTestProvider()
     val store = NaviampCoreStateStore()
@@ -1407,6 +1455,7 @@ private fun mediaFixture(
         publishNowPlaying = { presenter.publish() },
         openNowPlaying = {},
         favoriteArtistActivity = artistActivity,
+        savedFavorites = savedFavorites,
     )
     val controller = NaviampCoreNowPlayingMediaController(
         stateStore = store,
@@ -1443,6 +1492,7 @@ private fun mediaFixture(
         artistActivity,
         registry,
         NaviampCoreCollectionActionController({ provider }, registry, generatedRadio, mediaDetails),
+        mediaDetails,
     )
 }
 
@@ -1517,8 +1567,10 @@ internal class NowPlayingTestProvider : MediaProvider {
         supportsAlbumFavorites = true,
     )
     val collectionFavorites = mutableListOf<Pair<String, Boolean>>()
-    override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) { collectionFavorites += artistId.value to favorite }
-    override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) { collectionFavorites += albumId.value to favorite }
+    /** Stands for the server's answer, or for the queue that keeps a change for later. */
+    var beforeCollectionFavorite: suspend () -> Unit = {}
+    override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) { beforeCollectionFavorite(); collectionFavorites += artistId.value to favorite }
+    override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) { beforeCollectionFavorite(); collectionFavorites += albumId.value to favorite }
     val added = mutableListOf<String>()
     var favoriteGate: CompletableDeferred<Unit>? = null
     val favorites = mutableListOf<String>()

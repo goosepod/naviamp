@@ -4,6 +4,7 @@ import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumDetails
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
@@ -21,6 +22,11 @@ class NaviampCoreMediaRegistry {
     var libraryArtists: List<Artist> = emptyList()
         private set
     var libraryAlbums: List<Album> = emptyList()
+        private set
+    /** The loaded rows of the saved lists, also while the page shows what a query found. */
+    var savedArtists: List<Artist> = emptyList()
+        private set
+    var savedAlbums: List<Album> = emptyList()
         private set
     var libraryTracks: List<Track> = emptyList()
         private set
@@ -60,6 +66,14 @@ class NaviampCoreMediaRegistry {
 
     fun updateLibraryAlbums(albums: List<Album>, replace: Boolean) {
         libraryAlbums = if (replace) albums else (libraryAlbums + albums).distinctBy { it.id }
+    }
+
+    fun updateSavedArtists(artists: List<Artist>) {
+        savedArtists = artists
+    }
+
+    fun updateSavedAlbums(albums: List<Album>) {
+        savedAlbums = albums
     }
 
     fun updateLibraryTracks(tracks: List<Track>, replace: Boolean) {
@@ -104,6 +118,7 @@ class NaviampCoreMediaRegistry {
         homeAlbums().firstOrNull { it.id.value == id },
         search.albums.firstOrNull { it.id.value == id },
         libraryAlbums.firstOrNull { it.id.value == id },
+        savedAlbums.firstOrNull { it.id.value == id },
     ).filterNotNull().firstOrNull { it.id.value == id }
 
     fun artist(id: String): Artist? = sequenceOf(
@@ -112,6 +127,7 @@ class NaviampCoreMediaRegistry {
         home.favoriteArtists.firstOrNull { it.id.value == id },
         search.artists.firstOrNull { it.id.value == id },
         libraryArtists.firstOrNull { it.id.value == id },
+        savedArtists.firstOrNull { it.id.value == id },
     ).filterNotNull().firstOrNull { it.id.value == id }
 
     fun playlist(id: String): Playlist? =
@@ -151,17 +167,22 @@ class NaviampCoreMediaRegistry {
         )
     }
 
-    /** Counts album favorite changes, so a load that began before one can tell. */
-    var albumFavoriteRevision = 0L
+    /** Counts album and artist favorite changes, so a load that began before one can tell. */
+    var favoriteRevision = 0L
         private set
     private val albumFavoriteChanges = mutableMapOf<AlbumId, Pair<Long, String?>>()
+    private val artistFavoriteChanges = mutableMapOf<ArtistId, Pair<Long, String?>>()
 
     /** The favorite dates set after [revision], null meaning no longer a favorite. */
     fun albumFavoritesSince(revision: Long): Map<AlbumId, String?> =
         albumFavoriteChanges.filterValues { it.first > revision }.mapValues { it.value.second }
 
+    fun artistFavoritesSince(revision: Long): Map<ArtistId, String?> =
+        artistFavoriteChanges.filterValues { it.first > revision }.mapValues { it.value.second }
+
     fun updateAlbum(album: Album) {
-        albumFavoriteChanges[album.id] = ++albumFavoriteRevision to album.favoritedAtIso8601
+        albumFavoriteChanges[album.id] = ++favoriteRevision to album.favoritedAtIso8601
+        savedAlbums = savedAlbums.replace(album)
         libraryAlbums = libraryAlbums.replace(album)
         artistAppearanceAlbums = artistAppearanceAlbums.replace(album)
         home = home.copy(
@@ -179,6 +200,8 @@ class NaviampCoreMediaRegistry {
     }
 
     fun updateArtist(artist: Artist) {
+        artistFavoriteChanges[artist.id] = ++favoriteRevision to artist.favoritedAtIso8601
+        savedArtists = savedArtists.replace(artist)
         home = home.copy(artists = home.artists.replace(artist), favoriteArtists = home.favoriteArtists.replace(artist))
         search = search.copy(artists = search.artists.replace(artist))
         libraryArtists = libraryArtists.replace(artist)

@@ -882,21 +882,42 @@ data class NaviampLibraryCatalogUi(
     val pendingJump: Char? = null,
     val jumpFailed: Boolean = false,
     val query: String = "",
+    /** The loaded rows; of a saved list only those around the visible ones. */
     val items: List<SharedMediaItemUi> = emptyList(),
+    /** Where the first of [items] stands in the list. */
+    val itemsStart: Int = 0,
+    /** The length of the list, also of what is not loaded. */
+    val itemsTotal: Int = items.size,
+    /** The saved list is being read, so having no items does not mean that the library is empty. */
+    val opening: Boolean = false,
     val tracks: List<SharedTrackRowUi> = emptyList(),
     val syncStatus: NaviampLibrarySyncStatusUi = NaviampLibrarySyncStatusUi(),
     /** A query lookup is separate from refreshing the browsable library. */
     val searching: Boolean = false,
     /** Provider-selected matches are authoritative only for this exact query. */
     val resultsQuery: String? = null,
+    /** How [items] are sorted. */
     val albumSortOrder: LibraryAlbumSortOrder = LibraryAlbumSortOrder.Title,
-    /** Changes only after an explicit refresh; automatic loads preserve the viewport. */
+    /** Changes after an explicit refresh or another order, which show the first row; automatic loads preserve the viewport. */
     val refreshGeneration: Long = 0L,
-    /** Items index syncs added to a complete catalog that the viewer has not seen yet; never a guess. */
-    val addedItemIds: List<String> = emptyList(),
-    /** Changes whenever additions are reported, so an automatic sync never moves the viewport. */
+    /** What refreshes added to a complete list and the viewer has not seen yet; never a guess. */
+    val addedItems: NaviampLibraryAddedItems? = null,
+    /** Changes whenever additions are reported, so an automatic refresh never moves the viewport. */
     val addedItemsGeneration: Long = 0L,
-)
+) {
+    /** The item at a position of the list, or null when it is not loaded. */
+    fun itemAt(index: Int): SharedMediaItemUi? = items.getOrNull(index - itemsStart)
+
+    /** Replaces the loaded rows; without [total] they are the whole list. */
+    fun withItems(items: List<SharedMediaItemUi>, start: Int = 0, total: Int = items.size): NaviampLibraryCatalogUi =
+        copy(items = items, itemsStart = start, itemsTotal = total)
+}
+
+/** Added items in list order; [firstIndex] is the position of the first one. */
+data class NaviampLibraryAddedItems(val ids: List<String>, val firstIndex: Int) {
+    val count: Int get() = ids.size
+    val firstId: String get() = ids.first()
+}
 
 data class NaviampLibraryScreenUi(
     val selectedView: NaviampLibraryView = NaviampLibraryView.Artists,
@@ -935,6 +956,8 @@ data class NaviampLibraryJumpUi(
     val view: NaviampLibraryView,
     val letter: Char,
     val generation: Long,
+    /** The position in the list to show. */
+    val index: Int,
 )
 
 data class NaviampLibraryActions(
@@ -942,6 +965,8 @@ data class NaviampLibraryActions(
     val onQueryChanged: (String) -> Unit,
     val onRefresh: () -> Unit,
     val onLoadMore: () -> Unit,
+    /** The first and last position on screen, whenever they change, so that those rows get loaded. */
+    val onShowRange: (NaviampLibraryView, Int, Int) -> Unit = { _, _, _ -> },
     val onJumpToLetter: (Char) -> Unit,
     val onAlbumSortOrderChanged: (LibraryAlbumSortOrder) -> Unit = {},
     val onTrackAction: (SharedTrackRowActionRequest) -> Unit,
@@ -952,7 +977,7 @@ data class NaviampLibraryActions(
     val onRetrySources: () -> Unit = {},
     /** Show or dismiss: clears the report with this generation. */
     val onAddedItemsDismissed: (NaviampLibraryView, Long) -> Unit = { _, _ -> },
-    /** Added items that have been on screen. */
+    /** Items that are on screen while additions are reported. */
     val onAddedItemsSeen: (NaviampLibraryView, Set<String>) -> Unit = { _, _ -> },
 )
 
@@ -1844,11 +1869,7 @@ data class NaviampLibrarySyncStatusUi(
     val isSyncing: Boolean = false,
     val albumIndexCount: Int? = null,
     val albumIndexFailed: Boolean = false,
-) {
-    val showRefresh: Boolean
-        get() = message == NaviampLibraryStatus.Scanning ||
-            isSyncing
-}
+)
 
 enum class SharedPlaylistSortMode(val label: String, val labelResource: StringResource) {
     Alphabetical("A-Z", Res.string.playlists_sort_alphabetical),

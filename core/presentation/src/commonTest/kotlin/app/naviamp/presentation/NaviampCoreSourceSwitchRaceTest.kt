@@ -172,21 +172,18 @@ class NaviampCoreSourceSwitchRaceTest {
                     return app.naviamp.domain.provider.MediaPage(listOf(oldAlbum), request.offset, request.limit, false)
                 }
             }
-            val snapshots = mutableMapOf<app.naviamp.domain.library.AlbumCatalogScope, app.naviamp.domain.library.AlbumCatalogSnapshot>()
-            val repository = object : app.naviamp.domain.library.AlbumCatalogRepository {
-                override fun readAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope) = snapshots[scope]
-                override fun replaceAlbumCatalog(scope: app.naviamp.domain.library.AlbumCatalogScope, snapshot: app.naviamp.domain.library.AlbumCatalogSnapshot) { snapshots[scope] = snapshot }
-            }
+            val saved = FakeSavedLibrary()
             val store = NaviampCoreStateStore()
             val registry = NaviampCoreMediaRegistry()
-            val index = app.naviamp.domain.library.AlbumLibraryIndex(repository, { active.cacheNamespace }, { 1_000L })
-            val catalog = NaviampCoreCatalogController(store, { active }, mediaRegistry = registry, albumIndex = index)
+            store.useSource("old-server")
+            val catalog = NaviampCoreCatalogController(store, { active }, mediaRegistry = registry, libraryLists = saved.refresher)
             val command = NaviampCoreCommand.Library.ChangeView(app.naviamp.ui.NaviampLibraryView.Albums)
             catalog.dispatch(command)
             val pending = launch { catalog.execute(command) }
             runCurrent()
             assertTrue(store.state.value.shell.library.albums.syncStatus.isSyncing)
             catalog.resetForSourceChange()
+            store.useSource("new-server")
             active = object : MediaProvider by base {
                 override val cacheNamespace = "new-server"
                 override suspend fun albumsPage(request: app.naviamp.domain.provider.MediaPageRequest) =
@@ -198,9 +195,9 @@ class NaviampCoreSourceSwitchRaceTest {
             gate.complete(Unit)
             pending.join()
             assertEquals(expected, store.state.value.shell.library)
-            assertEquals(listOf(newAlbum), registry.libraryAlbums)
-            assertEquals(setOf("new-server"), snapshots.keys.map { it.sourceId }.toSet())
-            assertEquals(listOf(newAlbum), snapshots.values.single().albums)
+            assertEquals(listOf(newAlbum), registry.savedAlbums)
+            assertEquals(emptyList(), saved.ids("old-server", app.naviamp.domain.library.LibraryListKind.Albums))
+            assertEquals(listOf(newAlbum.id.value), saved.ids("new-server", app.naviamp.domain.library.LibraryListKind.Albums))
             assertFalse(store.state.value.shell.library.albums.syncStatus.isSyncing)
         }
     }

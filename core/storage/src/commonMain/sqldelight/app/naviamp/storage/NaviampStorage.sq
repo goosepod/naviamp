@@ -1256,30 +1256,6 @@ AND (search_title LIKE ? OR search_artist_name LIKE ? OR search_album_title LIKE
 ORDER BY search_title
 LIMIT ? OFFSET ?;
 
-libraryArtistOffsetForLetter:
-SELECT COUNT(*)
-FROM library_artist
-WHERE source_id = ?
-AND search_name < ?;
-
-libraryAlbumOffsetForLetter:
-SELECT COUNT(*)
-FROM library_album
-WHERE source_id = ?
-AND search_title < ?;
-
-libraryArtistCount:
-SELECT COUNT(*)
-FROM library_artist;
-
-libraryAlbumCount:
-SELECT COUNT(*)
-FROM library_album;
-
-libraryTrackCount:
-SELECT COUNT(*)
-FROM library_track;
-
 libraryArtistCountForSource:
 SELECT COUNT(*)
 FROM library_artist
@@ -2300,10 +2276,6 @@ SELECT substr(albums_json, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS
 FROM album_catalog_snapshot
 WHERE source_id = :source_id AND catalog_key = :catalog_key;
 
-replaceAlbumCatalogSnapshot:
-INSERT OR REPLACE INTO album_catalog_snapshot(source_id, catalog_key, albums_json, refreshed_at_epoch_millis)
-VALUES (?, ?, ?, ?);
-
 clearAlbumCatalogSnapshots:
 DELETE FROM album_catalog_snapshot;
 
@@ -2693,6 +2665,21 @@ SELECT *
 FROM library_artist
 WHERE source_id = ? AND remote_artist_id IN ?;
 
+selectAlbumIdsWithText:
+SELECT remote_album_id
+FROM library_album
+WHERE source_id = :sourceId AND in_catalog = 1
+AND (instr(search_title, :text) > 0 OR instr(search_artist_name, :text) > 0 OR instr(release_year, :text) > 0)
+ORDER BY sort_letter, sort_title, sort_artist, remote_album_id
+LIMIT :limit;
+
+selectArtistIdsWithText:
+SELECT remote_artist_id
+FROM library_artist
+WHERE source_id = :sourceId AND in_catalog = 1 AND instr(search_name, :text) > 0
+ORDER BY sort_letter, sort_name, remote_artist_id
+LIMIT :limit;
+
 selectAlbumIdsInList:
 SELECT remote_album_id
 FROM library_album
@@ -2703,15 +2690,21 @@ SELECT remote_artist_id
 FROM library_artist
 WHERE source_id = ? AND in_catalog = 1;
 
-takeAlbumsOutOfList:
-UPDATE library_album
-SET in_catalog = 0
+deleteLibraryAlbums:
+DELETE FROM library_album
 WHERE source_id = ? AND remote_album_id IN ?;
 
-takeArtistsOutOfList:
-UPDATE library_artist
-SET in_catalog = 0
+deleteLibraryArtists:
+DELETE FROM library_artist
 WHERE source_id = ? AND remote_artist_id IN ?;
+
+deleteAlbumsInList:
+DELETE FROM library_album
+WHERE source_id = ? AND in_catalog = 1;
+
+deleteArtistsInList:
+DELETE FROM library_artist
+WHERE source_id = ? AND in_catalog = 1;
 
 takeAllAlbumsOutOfList:
 UPDATE library_album
@@ -2733,10 +2726,6 @@ oldestLibraryArtistTime:
 SELECT MIN(updated_at_epoch_millis)
 FROM library_artist
 WHERE source_id = ?;
-
-deleteLibraryArtist:
-DELETE FROM library_artist
-WHERE source_id = ? AND remote_artist_id = ?;
 
 selectFavoriteItemsForIdentityMigration:
 SELECT *

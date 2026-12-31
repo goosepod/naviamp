@@ -119,7 +119,7 @@ class StorageProviderIdentityMigrationStoreTest {
                 source.id, oldArtist, "Artist", "2026-01-01T00:00:00Z", 1L, "2026-01-02T00:00:00Z", 2L,
             )
             queries.upsertPlaybackProfile(source.id, "Album", oldAlbum, "Gapless", null, "Album", 2L)
-            queries.replaceAlbumCatalogSnapshot(source.id, "all", "[{\"id\":\"$oldAlbum\"}]", 2L)
+            driver.saveAlbumCatalog(source.id, "all", "[{\"id\":\"$oldAlbum\"}]", 2L)
             queries.upsertPlaybackHistory(
                 source.id, oldTrack, "Track", oldArtist, "Artist", oldAlbum, "Album", null, null, 120L, oldCover,
                 "flac", null, "audio/flac", null, null, null, null, 1L, null, null, null, oldDiscCover,

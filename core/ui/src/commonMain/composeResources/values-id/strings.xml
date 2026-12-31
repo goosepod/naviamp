@@ -1254,7 +1254,6 @@
     <string name="connection_status_unreachable">Tidak dapat terhubung ke server musik.</string>
     <string name="connection_music_folders_failed">Tidak dapat memuat folder musik. Anda tetap dapat mengedit koneksi.</string>
     <string name="library_status_disconnected">Hubungkan ke Navidrome untuk menjelajahi pustaka Anda.</string>
-    <string name="library_status_scanning">Navidrome sedang memindai. Segarkan pustaka setelah pemindaian selesai.</string>
     <string name="library_status_load_failed">Tidak dapat memuat pustaka.</string>
     <string name="search_status_disconnected">Hubungkan ke Navidrome untuk mencari.</string>
     <string name="search_status_failed">Pencarian gagal.</string>

@@ -48,12 +48,21 @@ internal fun String?.dateAddedTimestamp(): Long? =
  * nothing and a save changes nothing. Hearts come from [FavoriteRepository]; those of saved items are not kept here.
  */
 interface LibraryListRepository {
+    /** What a list of the folders covers that are selected for a saved server; null when it is not saved. */
+    suspend fun selectedScope(sourceId: String, kind: LibraryListKind): LibraryListScope?
+
     /** Null when another scope or none is saved. */
     suspend fun state(scope: LibraryListScope): LibraryListState?
 
     suspend fun albums(scope: LibraryListScope, order: LibraryAlbumSortOrder, offset: Int, limit: Int): LibraryListPage<Album>
 
     suspend fun artists(scope: LibraryListScope, offset: Int, limit: Int): LibraryListPage<Artist>
+
+    /** The first [limit] albums with [text] in title, artist or release year, in list order: what is known before the server answers. */
+    suspend fun albumsWithText(scope: LibraryListScope, order: LibraryAlbumSortOrder, text: String, limit: Int): List<Album>
+
+    /** The first [limit] artists with [text] in their name, in list order. */
+    suspend fun artistsWithText(scope: LibraryListScope, text: String, limit: Int): List<Artist>
 
     /** First position whose letter is [letter] or later; '#' is 0; -1 when none follows. */
     suspend fun positionOfLetter(scope: LibraryListScope, letter: Char): Int
@@ -76,7 +85,7 @@ interface LibraryListRepository {
     suspend fun saveArtists(scope: LibraryListScope, artists: List<Artist>): Set<String>
 
     /**
-     * Everything arrived: takes items not in [seen] out of the list, records the refresh and returns true.
+     * Everything arrived: deletes the items that are not in [seen], records the refresh and returns true.
      *
      * Returns false and changes nothing when another scope or none is saved by now, or when an item of [seen] is not in
      * the list. Then the list was emptied and begun again since this refresh saved its first pages, so it is not whole.

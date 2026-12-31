@@ -249,7 +249,7 @@ class NaviampCoreHomeController(
     private suspend fun refresh(forceRefreshRecentlyAdded: Boolean = false) = coroutineScope {
         val generation = ++refreshGeneration
         val historyRevision = recentHistoryRevision
-        val albumFavoriteRevision = mediaRegistry.albumFavoriteRevision
+        val favoriteRevision = mediaRegistry.favoriteRevision
         val provider = providerSource.current()
         if (provider == null) {
             stateStore.updateShell { it.copy(home = it.home.copy(providerDiscovery = null)) }
@@ -288,7 +288,7 @@ class NaviampCoreHomeController(
             // Nor may it restore the heart an album had before a favorite made meanwhile.
             val content = (if (recentHistoryRevision == historyRevision) loadedContent else
                 loadedContent.copy(recentlyPlayedTracks = mediaRegistry.home.recentlyPlayedTracks))
-                .withAlbumFavorites(mediaRegistry.albumFavoritesSince(albumFavoriteRevision))
+                .withAlbumFavorites(mediaRegistry.albumFavoritesSince(favoriteRevision))
             mediaRegistry.updateHome(content, sonicRows)
             if (content.favoriteArtistsStatus == FavoriteArtistsStatus.Ready) {
                 content.allFavoriteArtists?.let(::updateLibraryArtistFavorites)
@@ -333,6 +333,7 @@ class NaviampCoreHomeController(
     /** The Library may have opened its saved artists before the server's favorites arrived. */
     private fun updateLibraryArtistFavorites(favorites: List<Artist>) {
         mediaRegistry.updateLibraryArtists(mediaRegistry.libraryArtists.withFavoritesFrom(favorites), replace = true)
+        mediaRegistry.updateSavedArtists(mediaRegistry.savedArtists.withFavoritesFrom(favorites))
         val favoriteIds = favorites.mapTo(mutableSetOf()) { it.id.value }
         stateStore.updateShell { shell ->
             val artists = shell.library.artists

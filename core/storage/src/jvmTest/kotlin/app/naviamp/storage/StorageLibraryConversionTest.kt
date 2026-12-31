@@ -21,7 +21,6 @@ import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.library.libraryCatalogKey
-import app.naviamp.domain.library.orderAlbumCatalog
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.domain.cache.AudioByteStore
 import app.naviamp.domain.cache.AudioByteStoreService
@@ -240,7 +239,7 @@ class StorageLibraryConversionTest {
 
         fixture.convert()
 
-        LibraryAlbumSortOrder.entries.forEach { assertEquals(orderAlbumCatalog(albums, it), fixture.albumsOfB(it), it.name) }
+        LibraryAlbumSortOrder.entries.forEach { assertEquals(inOrder(albums, it), fixture.albumsOfB(it), it.name) }
         assertEquals(LibraryListState(albums.size, 900, null), runBlocking { fixture.catalog.libraryLists.state(AlbumsOfB) })
     }
 
@@ -724,7 +723,7 @@ private class ConversionFixture(val file: Path) : AutoCloseable {
         ("storage_conversion" to driver.queryRows("SELECT name, source_id, state, cursor FROM storage_conversion ORDER BY 1, 2", 4))
 
     fun saveAlbumList(albums: List<Album>, refreshedAt: Long, key: String = AlbumsOfB.catalogKey) {
-        NaviampStorageDatabase(driver).naviampStorageQueries.replaceAlbumCatalogSnapshot("b", key, Json.encodeToString(albums), refreshedAt)
+        driver.saveAlbumCatalog("b", key, Json.encodeToString(albums), refreshedAt)
     }
 
     fun libraryTrack(id: String, favoritedAt: String?, savedAt: Long, source: String = "b") = driver.run(

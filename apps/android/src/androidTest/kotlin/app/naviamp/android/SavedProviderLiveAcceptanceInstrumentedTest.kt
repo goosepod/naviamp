@@ -25,14 +25,22 @@ import kotlinx.coroutines.awaitCancellation
 import org.json.JSONObject
 import app.naviamp.domain.network.SharedHttpClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import app.naviamp.storage.NaviampStorageDatabase
+import app.naviamp.storage.NaviampStorageExecutor
+import app.naviamp.storage.NaviampStorageSchema
+import app.naviamp.storage.StorageFavoriteChangeTimes
+import app.naviamp.storage.StorageFavoriteStore
+import app.naviamp.storage.StorageLibraryListStore
+import app.naviamp.storage.StorageMediaSourceStore
+import kotlinx.coroutines.Dispatchers
 import androidx.test.platform.app.InstrumentationRegistry
 import app.naviamp.android.playback.AndroidBassJni
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.StreamRequest
-import app.naviamp.domain.library.AlbumCatalogRepository
-import app.naviamp.domain.library.AlbumCatalogScope
-import app.naviamp.domain.library.AlbumCatalogSnapshot
-import app.naviamp.domain.library.AlbumLibraryIndex
+import app.naviamp.domain.cache.ProviderMediaSourceConnection
+import app.naviamp.domain.library.LibraryListKind
+import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.domain.network.KtorSharedHttpClient
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.provider.MediaProvider
@@ -198,20 +206,26 @@ class SavedProviderLiveAcceptanceInstrumentedTest {
                     }
                     if (providerId == "navidrome" && InstrumentationRegistry.getArguments().getString("liveCatalogScale") == "true") {
                         stage = "complete album catalog"
-                        var snapshot: AlbumCatalogSnapshot? = null
-                        val repository = object : AlbumCatalogRepository {
-                            override fun readAlbumCatalog(scope: AlbumCatalogScope) = snapshot
-                            override fun replaceAlbumCatalog(scope: AlbumCatalogScope, value: AlbumCatalogSnapshot) { snapshot = value }
+                        // In memory, so that the app's own list stays as it is.
+                        AndroidSqliteDriver(NaviampStorageSchema, instrumentation.targetContext, name = null).use { driver ->
+                            val queries = NaviampStorageDatabase(driver).naviampStorageQueries
+                            val now = System::currentTimeMillis
+                            val executor = NaviampStorageExecutor(Dispatchers.IO)
+                            val server = StorageMediaSourceStore(queries, now).upsertProviderMediaSource(
+                                ProviderMediaSourceConnection("Server", "https://fixture.invalid", "user", "token", "salt"),
+                                provider.cacheNamespace, providerId,
+                            )
+                            val lists = StorageLibraryListStore(queries, executor, now, awaitConversion = {})
+                            val favorites = StorageFavoriteStore(queries, executor, now, StorageFavoriteChangeTimes(now), awaitConversion = {})
+                            val refresher = LibraryListRefresher(lists, favorites, now)
+                            val scope = refresher.scope(server.id, LibraryListKind.Albums, provider)
+                            val started = System.nanoTime()
+                            var pages = 0
+                            val result = assertNotNull(refresher.refresh(scope, provider, isCurrent = { true }, onPageSaved = { pages++ }))
+                            assertTrue(result.itemCount > 0)
+                            assertEquals(result.itemCount, lists.state(scope)?.itemCount)
+                            record("complete album catalog=${result.itemCount} pages=$pages elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
                         }
-                        val index = AlbumLibraryIndex(repository, { source.id }, System::currentTimeMillis)
-                        val scope = index.scope(provider)
-                        val started = System.nanoTime()
-                        var pages = 0
-                        val result = assertNotNull(index.refresh(scope, provider, onProgress = { pages++ }))
-                        assertTrue(result.albums.isNotEmpty())
-                        assertEquals(result.albums.size, result.albums.map { it.id }.distinct().size)
-                        assertEquals(result, index.snapshot(scope))
-                        record("complete album catalog=${result.albums.size} pages=$pages elapsedMs=${(System.nanoTime() - started) / 1_000_000}")
                     }
                 }
             }

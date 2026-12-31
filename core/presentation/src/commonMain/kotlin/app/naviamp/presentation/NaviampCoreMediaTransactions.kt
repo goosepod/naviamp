@@ -11,6 +11,8 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
 import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.home.FavoriteArtistActivityRepository
+import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
 import app.naviamp.domain.playback.PlaybackProfile
 import app.naviamp.domain.playback.PlaybackProfileRepository
@@ -186,7 +188,7 @@ class NaviampCoreMediaTransactions(
     private val selectRadioSeed: (List<Track>) -> Track? = { tracks -> tracks.randomOrNull() },
     private val favoriteArtistActivity: FavoriteArtistActivityRepository? = null,
     private val onFavoriteArtistActivityChanged: () -> Unit = {},
-    private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
+    private val savedFavorites: FavoriteRepository? = null,
     private val providerResponses: ProviderResponseService? = null,
     private val queueUndo: NaviampCoreQueueUndoController? = null,
     private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
@@ -563,12 +565,12 @@ class NaviampCoreMediaTransactions(
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
         mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteAlbumUpdate(provider, album, favoritedAtIso8601(), favorite = !shownAsFavorite) }) {
+            saveFavorite(sourceId, FavoriteKind.Album, it.id.value, it.favoritedAtIso8601)
             if (sourceId != activeSourceId()) return@mutate
             registry.updateAlbum(it)
             updateAlbumFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
             // Home rebuilds from these saved lists, which would bring the old heart back.
             runCatching { providerResponses?.updateAlbumFavorite(provider, it) }
-            onAlbumUpdated(provider, it)
         }
     }
 
@@ -577,6 +579,7 @@ class NaviampCoreMediaTransactions(
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
         mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteArtistUpdate(provider, artist, favoritedAtIso8601(), favorite = !shownAsFavorite) }) {
+            saveFavorite(sourceId, FavoriteKind.Artist, it.id.value, it.favoritedAtIso8601)
             if (sourceId != activeSourceId()) return@mutate
             registry.updateArtist(it)
             activeSourceId()?.let { sourceId ->
@@ -590,6 +593,18 @@ class NaviampCoreMediaTransactions(
                 }
             }
             updateArtistFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
+        }
+    }
+
+    /** Before the page shows the change, or rows that are loaded just then could bring the old heart back. */
+    private suspend fun saveFavorite(sourceId: String?, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
+        if (sourceId == null) return
+        try {
+            savedFavorites?.setFavorite(sourceId, kind, id, favoritedAtIso8601)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The server has the change, and the next refresh brings it.
         }
     }
 
@@ -800,7 +815,7 @@ class NaviampCoreMediaTransactions(
         }
     }
 
-    private suspend fun <T> mutate(unsupported: NaviampStatusMessage, mutation: suspend () -> T?, apply: (T) -> Unit) {
+    private suspend fun <T> mutate(unsupported: NaviampStatusMessage, mutation: suspend () -> T?, apply: suspend (T) -> Unit) {
         runCatching { mutation() }.onSuccess { if (it == null) publish(unsupported) else apply(it) }
             .onFailure { publish(NaviampStatusMessage.FavoriteFailed) }
     }

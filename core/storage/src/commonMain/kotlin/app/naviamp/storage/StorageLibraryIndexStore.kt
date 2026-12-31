@@ -1,8 +1,5 @@
 package app.naviamp.storage
 
-import app.naviamp.domain.library.AlbumCatalogSnapshot
-import app.naviamp.domain.library.AlbumCatalogScope
-import app.naviamp.domain.library.AlbumCatalogRepository
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
@@ -16,12 +13,13 @@ import app.naviamp.domain.cache.LibraryIndexStats
 import app.naviamp.domain.cache.LibrarySnapshot
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.media.ArtistDiscographyAppearances
+import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.GenreOntologyGenre
 import app.naviamp.domain.library.GenreOntologyParentRelation
 import app.naviamp.domain.library.LibraryGenreInventoryItem
 import app.naviamp.domain.library.LibraryGenreMatchKind
 import app.naviamp.domain.library.LibraryGenreOntologyProjection
-import app.naviamp.domain.library.LibraryListKind
+import app.naviamp.domain.library.LibraryListRepository
 import app.naviamp.domain.library.matchLibraryGenres
 import app.naviamp.domain.library.projectLibraryGenreOntology
 import app.naviamp.domain.library.smartPlaylistGenreCatalog
@@ -33,17 +31,10 @@ class StorageLibraryIndexStore(
     private val queries: NaviampStorageQueries,
     private val mediaSources: StorageMediaSourceStore,
     private val nowMillis: () -> Long,
+    override val savedLists: LibraryListRepository? = null,
+    override val favorites: FavoriteRepository? = null,
 ) : LocalLibraryIndexRepository {
     private val recentPlayback = StoragePlaybackHistoryStore(queries)
-    override val albumCatalog = object : AlbumCatalogRepository {
-        override fun readAlbumCatalog(scope: AlbumCatalogScope): AlbumCatalogSnapshot? =
-            queries.readAlbumCatalog(scope.sourceId, scope.catalogKey)
-
-        override fun replaceAlbumCatalog(scope: AlbumCatalogScope, snapshot: AlbumCatalogSnapshot) {
-            val payload = AlbumCatalogJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(Album.serializer()), snapshot.albums)
-            queries.replaceAlbumCatalogSnapshot(scope.sourceId, scope.catalogKey, payload, snapshot.refreshedAtEpochMillis)
-        }
-    }
 
     override fun mediaSource(sourceId: String) =
         mediaSources.mediaSource(sourceId)
@@ -70,18 +61,6 @@ class StorageLibraryIndexStore(
                 ).value
                 if (updated == 0L) queries.insertLibraryArtist(row)
             }
-        }
-    }
-
-    override fun replaceLibraryArtists(sourceId: String, artists: List<Artist>) {
-        val retained = artists.mapTo(hashSetOf()) { it.id.value }
-        queries.transaction {
-            queries.takeWriteLock()
-            queries.selectLibraryArtistIds(sourceId).executeAsList()
-                .filterNot { it in retained }.forEach { queries.deleteLibraryArtist(sourceId, it) }
-            upsertLibraryArtists(sourceId, artists)
-            // Those that are gone may have been in the saved list.
-            queries.countLibraryCatalogAgain(sourceId, LibraryListKind.Artists.stored)
         }
     }
 
@@ -623,16 +602,6 @@ class StorageLibraryIndexStore(
             )
         }
     }
-
-    fun libraryArtistOffsetForLetter(sourceId: String, letter: Char): Long {
-        val boundary = letter.librarySearchBoundary()
-        return queries.libraryArtistOffsetForLetter(sourceId, boundary).executeAsOne()
-    }
-
-    fun libraryAlbumOffsetForLetter(sourceId: String, letter: Char): Long {
-        val boundary = letter.librarySearchBoundary()
-        return queries.libraryAlbumOffsetForLetter(sourceId, boundary).executeAsOne()
-    }
 }
 
 private fun Library_track.toTrack(): Track =
@@ -725,23 +694,22 @@ private fun SelectArtistPopularTracks.toPopularTrackMatch(): ArtistPopularTrackM
 internal fun String.searchText(): String =
     lowercase().trim()
 
-private fun Char.librarySearchBoundary(): String =
-    if (this == '#') "" else lowercaseChar().toString()
-
 private fun String?.toGenreNames(): List<String> =
     this?.split(GenreNameSeparator)?.filter(String::isNotBlank).orEmpty()
 
 private const val GenreNameSeparator = "\u001F"
 
+internal class SavedAlbumCatalog(val albums: List<Album>, val refreshedAtEpochMillis: Long)
+
 /** The album list as earlier versions saved it, or null when there is none for [catalogKey] or it is damaged. */
-internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey: String): AlbumCatalogSnapshot? {
+internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey: String): SavedAlbumCatalog? {
     val parts = albumCatalogParts(sourceId, catalogKey, inTransaction = true) ?: return null
     val albums = try {
         AlbumCatalogJson.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part })
     } catch (_: Exception) {
         return null
     }
-    return AlbumCatalogSnapshot(albums, parts.first().refreshed_at_epoch_millis)
+    return SavedAlbumCatalog(albums, parts.first().refreshed_at_epoch_millis)
 }
 
 /** Read without a transaction; see [readStoredParts]. */

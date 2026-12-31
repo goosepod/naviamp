@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 class LibraryListTest {
     @Test
-    fun albumSortKeyMatchesTodaysOrder() {
+    fun theSortKeysKeepTheOrderThatWholeListsHad() {
         val titles = listOf(
             "!!!", "(What's the Story)", "25", "1989", "  Leading spaces", "\tTab", "Leading spaces", "The Wall", "Wall", "the wall",
             "Élan", "Elan", "Les Années 80", "Ágætis byrjun", "Кино", "кино", "Группа крови", "東京", "아리랑", "🎵 Songs", "", " ", "zebra", "Zebra",
@@ -33,11 +33,11 @@ class LibraryListTest {
             .thenBy(AsStored) { it.id.value }
 
         assertEquals(
-            orderAlbumCatalog(albums, LibraryAlbumSortOrder.Title),
+            inFormerOrder(albums, LibraryAlbumSortOrder.Title),
             albums.sortedWith(compareBy<Album, String>(AsStored) { albumSortKey(it).letter.toString() }.then(byName)),
         )
         assertEquals(
-            orderAlbumCatalog(albums, LibraryAlbumSortOrder.RecentlyAdded),
+            inFormerOrder(albums, LibraryAlbumSortOrder.RecentlyAdded),
             albums.sortedWith(compareBy<Album> { addedSort(it.recentlyAddedAtIso8601) }.then(byName)),
         )
     }
@@ -61,6 +61,18 @@ class LibraryListTest {
         assertEquals(libraryCatalogKey("p", "n", listOf("b", "a")), libraryCatalogKey("p", "n", listOf("a", "b")))
         assertTrue(libraryCatalogKey("p", "n", listOf("ab")) != libraryCatalogKey("p", "n", listOf("a", "b")))
     }
+}
+
+private fun inFormerOrder(albums: List<Album>, order: LibraryAlbumSortOrder): List<Album> {
+    val byTitle = compareBy<Album>({ it.title.trimStart().lowercase() }, { it.artistName.lowercase() }, { it.id.value })
+    return albums.sortedWith(
+        when (order) {
+            LibraryAlbumSortOrder.Title -> compareBy<Album> { libraryTitleLetter(it.title) }.then(byTitle)
+            LibraryAlbumSortOrder.RecentlyAdded -> compareBy<Album> { it.recentlyAddedAtIso8601.dateAddedTimestamp() == null }
+                .thenByDescending { it.recentlyAddedAtIso8601.dateAddedTimestamp() ?: Long.MIN_VALUE }
+                .then(byTitle)
+        },
+    )
 }
 
 /** How SQLite compares text: by its UTF-8 bytes. */
