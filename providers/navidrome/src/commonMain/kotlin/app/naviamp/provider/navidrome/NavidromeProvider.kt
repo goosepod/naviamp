@@ -722,7 +722,10 @@ class NavidromeProvider(
                 }
         }
 
-    /** For scrolling, not for a complete listing: when the native API fails, the next page still comes from the fallback. */
+    /**
+     * For scrolling, not for a complete listing: when the native API fails on a later page, that page comes from the
+     * fallback, but only without chosen folders. With them the listing has to begin again.
+     */
     override suspend fun tracksPage(request: MediaPageRequest): MediaPage<Track> =
         nativeAlphabeticalPage(
             kind = AlphabeticalLibraryKind.Tracks,
