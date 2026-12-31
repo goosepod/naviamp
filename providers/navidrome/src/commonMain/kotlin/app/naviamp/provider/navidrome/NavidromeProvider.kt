@@ -676,7 +676,7 @@ class NavidromeProvider(
         return result
     }
     override suspend fun albumsPage(request: MediaPageRequest): MediaPage<Album> =
-        nativeAlphabeticalPage(
+        nativeCompleteListingPage(
             kind = AlphabeticalLibraryKind.Albums,
             request = request,
             mapper = { it.toNativeAlbum() },
@@ -710,7 +710,7 @@ class NavidromeProvider(
     override suspend fun track(trackId: TrackId): Track? = song(trackId)
 
     override suspend fun libraryTracksPage(request: MediaPageRequest): MediaPage<Track>? =
-        if (!bulkMetadataEnumeration) null else nativeAlphabeticalPage(
+        if (!bulkMetadataEnumeration) null else nativeCompleteListingPage(
             kind = AlphabeticalLibraryKind.Tracks,
             request = request,
             mapper = { it.toNativeTrack() },
@@ -722,6 +722,7 @@ class NavidromeProvider(
                 }
         }
 
+    /** For scrolling, not for a complete listing: when the native API fails, the next page still comes from the fallback. */
     override suspend fun tracksPage(request: MediaPageRequest): MediaPage<Track> =
         nativeAlphabeticalPage(
             kind = AlphabeticalLibraryKind.Tracks,
@@ -762,13 +763,27 @@ class NavidromeProvider(
         return low.takeIf { it < total }
     }
 
+    /**
+     * A listing that began here goes on here or fails. Unlike the fallback, the native lists hold items without files,
+     * so the same offset is another item there, and callers remove what a complete listing did not bring.
+     */
+    private suspend fun <T> nativeCompleteListingPage(
+        kind: AlphabeticalLibraryKind,
+        request: MediaPageRequest,
+        mapper: (JsonObject) -> T,
+    ): MediaPage<T>? {
+        val beganHere = request.continuationToken == NativeListingToken
+        val page = nativeAlphabeticalPage(kind, if (beganHere) request.copy(continuationToken = null) else request, mapper)
+        if (page == null && beganHere) throw NavidromeException("Navidrome did not send the rest of the library.")
+        return page?.copy(nextContinuationToken = NativeListingToken.takeIf { page.hasMore })
+    }
+
+    /** Null when the native API cannot answer, or when the listing began with the fallback, whose tokens these are. */
     private suspend fun <T> nativeAlphabeticalPage(
         kind: AlphabeticalLibraryKind,
         request: MediaPageRequest,
         mapper: (JsonObject) -> T,
     ): MediaPage<T>? {
-        // A continuation token belongs to a listing that began folder by folder. This one lists the
-        // folders together, so going on here would skip items.
         if (nativeToken.isNullOrBlank() || request.continuationToken != null) return null
         return try {
             val endpoint = when (kind) {
@@ -970,19 +985,10 @@ class NavidromeProvider(
         itemKey: (T) -> String,
         load: suspend (musicFolderId: String?, limit: Int, offset: Int) -> List<T>,
     ): MediaPage<T> {
-        if (selectedMusicFolderIds.isEmpty()) {
-            val items = load(null, request.limit, request.offset).distinctBy(itemKey)
-            return MediaPage(
-                items = items,
-                offset = request.offset,
-                limit = request.limit,
-                hasMore = items.size == request.limit,
-            )
-        }
-
+        val folders = selectedMusicFolderIds.ifEmpty { listOf(null) }
         val start = request.continuationToken?.toFolderPagePosition()
-            ?: FolderPagePosition(folderIndex = 0, folderOffset = 0).also {
-                require(request.offset == 0) {
+            ?: FolderPagePosition(folderIndex = 0, folderOffset = request.offset).also {
+                require(request.offset == 0 || selectedMusicFolderIds.isEmpty()) {
                     "Paged multi-library requests after the first page must use the provider continuation token."
                 }
             }
@@ -992,10 +998,11 @@ class NavidromeProvider(
         val items = mutableListOf<T>()
         val seenKeys = mutableSetOf<String>()
 
-        while (remaining > 0 && folderIndex < selectedMusicFolderIds.size) {
-            val page = load(selectedMusicFolderIds[folderIndex], remaining, folderOffset)
+        while (remaining > 0 && folderIndex < folders.size) {
+            val page = load(folders[folderIndex], remaining, folderOffset)
             page.forEach { item -> if (seenKeys.add(itemKey(item))) items += item }
-            if (page.size < remaining) {
+            // Fewer than asked, or more from a server that ignores the size: that was all of the folder.
+            if (page.size != remaining) {
                 remaining -= page.size
                 folderIndex += 1
                 folderOffset = 0
@@ -1005,7 +1012,7 @@ class NavidromeProvider(
             }
         }
 
-        val hasMore = folderIndex < selectedMusicFolderIds.size
+        val hasMore = folderIndex < folders.size
         return MediaPage(
             items = items,
             offset = request.offset,
@@ -2912,6 +2919,9 @@ open class NavidromeException(
 
 class NavidromePasswordRequiredException :
     NavidromeException(ConnectionPasswordRequiredStatus, 41)
+
+/** Marks the next page of a complete listing that began with the native API. */
+private const val NativeListingToken = "native"
 
 private const val NavidromeEmptyArtistIndexMessage = "Library not found or empty"
 

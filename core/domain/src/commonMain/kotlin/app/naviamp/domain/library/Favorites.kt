@@ -17,8 +17,8 @@ interface FavoriteRepository {
 
     /**
      * The server's answer for exactly [hearts]; it says nothing about other items. [catalogKey] is the folder scope
-     * that was asked, [requestedAtEpochMillis] a time before the server was. An item with an unsent change, or that the user changed since
-     * then, stays as it is. When the server is not saved any more, nothing changes.
+     * that was asked, and [requestedAtEpochMillis] is a time before the request. An item with an unsent change, or that
+     * the user changed since then, stays as it is. When the server is not saved any more, nothing changes.
      *
      * Returns the IDs whose heart appeared, disappeared or got another date.
      */

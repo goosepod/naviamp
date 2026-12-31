@@ -35,17 +35,20 @@ class LibrarySyncTest {
         repository.tracks += previewTrack("stale").copy(musicFolderId = null)
         val events = mutableListOf<LibrarySyncProgress>()
         var requests = 0
+        val tokens = mutableListOf<String?>()
         val provider = object : MediaProvider by FakeLibraryProvider() {
             override suspend fun artists(limit: Int): List<Artist> = error("Preview must not load artists")
             override suspend fun albumsPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Album> = error("Preview must not load albums when tracks are available")
             override suspend fun genres(limit: Int): List<Genre> = error("Preview must not load genres")
             override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Track> {
                 requests++
+                tokens += request.continuationToken
                 return app.naviamp.domain.provider.MediaPage(listOf(previewTrack("$requests")), request.offset, request.limit,
                     hasMore = requests == 1, nextContinuationToken = if (requests == 1) "next" else null, totalItemCount = 2)
             }
         }
         assertEquals(2, syncSmartPlaylistPreviewTracks("source", provider, repository, events::add))
+        assertEquals(listOf(null, "next"), tokens)
         assertEquals(0, events.first().trackCount)
         assertEquals(listOf(1, 2), events.filter { it.total == 2 }.map { it.trackCount })
         assertEquals(setOf(TrackId("1"), TrackId("2")), repository.pruned)
@@ -93,9 +96,11 @@ class LibrarySyncTest {
     @Test fun bulkTrackSyncUsesPagesWithoutAlbumDetailRequests() = kotlinx.coroutines.test.runTest {
         val repository = FakeLibraryIndexRepository()
         var pages = 0
+        val tokens = mutableListOf<String?>()
         val provider = object : MediaProvider by FakeLibraryProvider() {
             override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Track> {
                 pages++
+                tokens += request.continuationToken
                 val track = Track(TrackId("t$pages"), "Song", artistName = "Artist", albumTitle = null,
                     durationSeconds = 60, coverArtId = null, audioInfo = null, replayGain = null)
                 return app.naviamp.domain.provider.MediaPage(listOf(track), request.offset, request.limit,
@@ -104,7 +109,7 @@ class LibrarySyncTest {
             override suspend fun album(albumId: AlbumId): AlbumDetails = error("Bulk sync must not fetch album tracks")
         }
         val result = syncLibraryIndex("source", provider, repository, 10, 10, includeAlbumTracks = true)
-        assertEquals(2, pages)
+        assertEquals(listOf(null, "next"), tokens)
         assertEquals(2, result.trackCount)
         assertEquals(2, repository.tracks.size)
     }
