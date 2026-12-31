@@ -90,7 +90,7 @@ class StorageMediaSourceStore(
 ) : MediaSourceRepository,
     ProviderMediaSourceRepository,
     ProviderIdentityMigrationRepository {
-    private val identityMigrations = StorageProviderIdentityMigrationStore(queries, json, nowMillis)
+    private val identityMigrations = StorageProviderIdentityMigrationStore(queries, driver, json, nowMillis)
     init {
         recovery?.restoreConnections(queries, driver, certificates, nowMillis())
         migrateStoredCredentials()

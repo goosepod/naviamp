@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.cache.ProviderIdentityMigrationResult
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.Json
 /** Executes a provider-declared remote-ID format transition as one shared storage transaction. */
 internal class StorageProviderIdentityMigrationStore(
     private val queries: NaviampStorageQueries,
+    private val driver: SqlDriver,
     private val json: Json,
     private val nowEpochMillis: () -> Long,
 ) {
@@ -36,9 +38,7 @@ internal class StorageProviderIdentityMigrationStore(
             // The index is reproducible provider data. Rebuilding it avoids stale duplicates and
             // makes no assumptions about future additions to its denormalized rows.
             queries.clearArtistPopularTracksForSource(sourceId)
-            queries.clearLibraryForSource(sourceId)
-            queries.clearLibraryAlbumsForSource(sourceId)
-            queries.clearLibraryArtistsForSource(sourceId)
+            driver.deleteLibraryRows(queries, listOf(sourceId))
             queries.clearLibraryCatalogStatesForSource(sourceId)
             queries.resetMediaSourceSyncTimes(sourceId)
             queries.clearAlbumCatalogSnapshotsForSource(sourceId)

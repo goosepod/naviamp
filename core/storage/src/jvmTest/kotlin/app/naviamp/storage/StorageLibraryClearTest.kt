@@ -20,7 +20,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
-/** Clearing the saved library of one server or of all, also with the server itself, and what else runs with it. */
+/** Clearing the saved library of one server or of all, also when the server goes or its IDs change, and what else runs with it. */
 class StorageLibraryClearTest {
     @Test fun aLargeLibraryIsNotDeletedRowByRow() = forEachRemoval { driver, remove ->
         val catalog = catalog(driver)
@@ -41,7 +41,7 @@ class StorageLibraryClearTest {
             driver.addServer("a")
             catalog(driver).fill("a", removed)
             catalog(driver).fill("b", kept)
-            val noting = FailingDriver(driver, failAtStatement = 0)
+            val noting = FailingDriver(driver, failAtStatement = 0, onlyInTransaction = false)
 
             remove(catalog(noting))
 
@@ -149,22 +149,23 @@ class StorageLibraryClearTest {
     @Test fun aRemovalThatStopsAnywhereChangesNothingAndCanBeRepeated() = forEachRemoval { driver, remove ->
         catalog(driver).fill("a", 20)
         catalog(driver).fill("b", 5)
-        val servers = driver.queryRows("SELECT id FROM media_source", 1)
+        driver.addFiles()
+        driver.execute(null, "INSERT INTO favorite_item VALUES ('a', 'track', 'track-1', '2026-01-01T00:00:00Z', 'folders', 1)", 0)
         val tables = driver.definitions()
-        val rows = listOf("a", "b").map { driver.rowsOf(it) }
+        val rows = driver.allRows()
+        val others = driver.rowsOf("b")
         var statement = 1
         while (true) {
             val stopped = runCatching { remove(catalog(FailingDriver(driver, statement, onlyInTransaction = false))) }
             if (stopped.isSuccess) break
             assertEquals(StoppedUpgrade::class, stopped.exceptionOrNull()!!::class)
             assertEquals(tables, driver.definitions(), "stopped at $statement")
-            assertEquals(servers, driver.queryRows("SELECT id FROM media_source", 1), "stopped at $statement")
-            assertEquals(rows, listOf("a", "b").map { driver.rowsOf(it) }, "stopped at $statement")
+            assertEquals(rows, driver.allRows(), "stopped at $statement")
             statement++
         }
         assertTrue(statement > 10)
         assertTrue(driver.rowsOf("a").values.all { it.isEmpty() })
-        assertEquals(rows.last(), driver.rowsOf("b"))
+        assertEquals(others, driver.rowsOf("b"))
     }
 
     @Test fun nothingIsClearedOnTheCallersThread() = withDatabases { driver ->
@@ -201,10 +202,15 @@ class StorageLibraryClearTest {
     private fun delete(catalog: StorageCoreRepositoryCatalog, sourceId: String) =
         runBlocking { withTimeout(20_000) { catalog.serverData.deleteServer(sourceId) } }
 
-    /** Clearing the library of server a, and deleting the server. */
+    private fun changeIds(catalog: StorageCoreRepositoryCatalog, sourceId: String) = with(catalog.mediaSources) {
+        assertTrue(migrateProviderIdentities(sourceId, "navidrome", providerIdentityVersion(sourceId)!! + 1) { "new-$it" }.migrated)
+    }
+
+    /** Clearing the library of server a, deleting the server, and changing its IDs, after which the library is fetched again. */
     private fun forEachRemoval(test: (SqlDriver, remove: (StorageCoreRepositoryCatalog) -> Unit) -> Unit) {
         withDatabases { driver -> test(driver) { clear(it, "a") } }
         withDatabases { driver -> test(driver) { delete(it, "a") } }
+        withDatabases { driver -> test(driver) { changeIds(it, "a") } }
     }
 
     private fun FailingDriver.hasRebuiltTracks() = "DROP TABLE library_track" in completed
@@ -263,10 +269,13 @@ class StorageLibraryClearTest {
     private fun SqlDriver.definitions(): Set<List<String?>> =
         queryRows("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name <> 'sqlite_sequence'", 4).toSet()
 
-    private fun SqlDriver.rowsOf(source: String): Map<String, Set<List<String?>>> = LibraryTables.associateWith { table ->
-        val columns = queryRows("PRAGMA table_info($table)", 2).size
-        queryRows("SELECT * FROM $table WHERE source_id = '$source'", columns).toSet()
-    }
+    private fun SqlDriver.rowsOf(source: String) = LibraryTables.associateWith { rowsIn(it, "WHERE source_id = '$source'") }
+
+    private fun SqlDriver.allRows() =
+        queryRows("SELECT name FROM sqlite_master WHERE type = 'table'", 1).associate { (table) -> table to rowsIn(table!!) }
+
+    private fun SqlDriver.rowsIn(table: String, where: String = ""): Set<List<String?>> =
+        queryRows("SELECT * FROM $table $where", queryRows("PRAGMA table_info($table)", 2).size).toSet()
 }
 
 /** Calls [note] on the thread of every statement and query. */

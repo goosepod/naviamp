@@ -119,7 +119,7 @@ class StorageOfflinePlaylistStoreTest {
         driver.execute(null, "UPDATE media_source SET provider_identity_version = 1 WHERE id = 'source'", 0)
         save(tracks = listOf("a", "b", "a"))
 
-        StorageProviderIdentityMigrationStore(queries, Json) { 0L }.migrate("source", "navidrome", 2L) { "v2-$it" }
+        StorageProviderIdentityMigrationStore(queries, driver, Json) { 0L }.migrate("source", "navidrome", 2L) { "v2-$it" }
 
         assertNull(store.offlinePlaylist("source", "road"))
         val migrated = checkNotNull(store.offlinePlaylist("source", "v2-road"))
