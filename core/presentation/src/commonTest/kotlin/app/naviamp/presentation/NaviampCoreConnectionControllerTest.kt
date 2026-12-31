@@ -2077,7 +2077,8 @@ class NaviampCoreConnectionControllerTest {
         runCurrent()
 
         fixture.controller.execute(NaviampCoreCommand.Connection.Delete(savedConnectionUi().copy(id = "source-2")))
-        if (settings().currentSourceId == "source-1") assertEquals(setOf("source-1"), settings().deletingSourceIds)
+        assertEquals("source-1", settings().currentSourceId)
+        assertEquals(setOf("source-1"), settings().deletingSourceIds)
         sessionCleared.complete(Unit)
         first.join()
 

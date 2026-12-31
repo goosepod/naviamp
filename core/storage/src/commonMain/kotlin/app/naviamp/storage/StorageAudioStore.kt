@@ -281,33 +281,32 @@ class StorageAudioStore(
             source_id = sourceId,
             remote_track_id = trackId.value,
             quality_key = quality.cacheKey(),
-        ).executeAsOneOrNull()
+        ).executeAsList()
     }
 
     override suspend fun downloadedAudioFile(
         sourceId: String,
         trackId: TrackId,
     ): StorageDownloadedAudioFile? = usableDownloadedAudio {
-        queries.selectDownloadedAudioFileForTrack(
+        queries.selectDownloadedAudioFilesForTrack(
             source_id = sourceId,
             remote_track_id = trackId.value,
-        ).executeAsOneOrNull()
+        ).executeAsList()
     }
 
-    /** The row [select] finds, or null. The row is removed when its file is gone, not only out of reach. */
-    private suspend fun usableDownloadedAudio(select: () -> Downloaded_audio?): StorageDownloadedAudioFile? {
-        val (row, exists) = executor.read {
-            select()?.let { it to journal.fileExists(it.file_path, DownloadStoreKind) }
-        } ?: return null
-        if (exists) return row.toDownloadedAudioFile()
+    /** The first of the rows [select] finds whose file can be used. Rows whose file is gone, not only out of reach, are removed. */
+    private suspend fun usableDownloadedAudio(select: () -> List<Downloaded_audio>): StorageDownloadedAudioFile? {
+        fun usableAndGone(): Pair<Downloaded_audio?, List<Downloaded_audio>> {
+            val (usable, missing) = select().partition { journal.fileExists(it.file_path, DownloadStoreKind) }
+            return usable.firstOrNull() to missing.filter { journal.fileOfRowIsGone(it.file_path) }
+        }
+        val (found, gone) = executor.read(::usableAndGone)
+        if (gone.isEmpty()) return found?.toDownloadedAudioFile()
         return executor.write {
-            // Another write may have replaced the row since it was read.
-            val current = select() ?: return@write null
-            if (journal.fileExists(current.file_path, DownloadStoreKind)) return@write current.toDownloadedAudioFile()
-            if (journal.fileOfRowIsGone(current.file_path)) {
-                queries.deleteDownloadedAudio(current.source_id, current.remote_track_id, current.quality_key)
-            }
-            null
+            // Another write may have replaced the rows since they were read.
+            val (current, goneNow) = usableAndGone()
+            goneNow.forEach { queries.deleteDownloadedAudio(it.source_id, it.remote_track_id, it.quality_key) }
+            current?.toDownloadedAudioFile()
         }
     }
 

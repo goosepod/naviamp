@@ -144,7 +144,7 @@ class StorageProviderIdentityMigrationStoreTest {
             assertFalse(deletionAttempted, "identity migration must never invoke native file deletion")
             assertTrue(queries.selectLibraryArtists(source.id, 10L, 0L).executeAsList().isEmpty())
             assertEquals("/owned/cache.flac", queries.selectAnyCachedAudio(source.id, "new-track").executeAsOne().file_path)
-            val download = queries.selectDownloadedAudioFileForTrack(source.id, "new-track").executeAsOne()
+            val download = queries.selectDownloadedAudioFilesForTrack(source.id, "new-track").executeAsOne()
             assertEquals("/owned/download.flac", download.file_path)
             assertEquals("new-artist", download.artist_id)
             assertEquals("new-album", download.album_id)

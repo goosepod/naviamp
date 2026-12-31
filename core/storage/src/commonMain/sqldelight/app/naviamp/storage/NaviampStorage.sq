@@ -1305,13 +1305,12 @@ WHERE source_id = ?
 AND remote_track_id = ?
 AND quality_key = ?;
 
-selectDownloadedAudioFileForTrack:
+selectDownloadedAudioFilesForTrack:
 SELECT *
 FROM downloaded_audio
 WHERE source_id = ?
 AND remote_track_id = ?
-ORDER BY downloaded_audio.downloaded_at_epoch_millis DESC
-LIMIT 1;
+ORDER BY downloaded_audio.downloaded_at_epoch_millis DESC;
 
 selectDownloadedAudio:
 SELECT *

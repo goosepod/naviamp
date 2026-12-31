@@ -119,11 +119,12 @@ class StorageCoreRepositoryCatalog(
             override fun clearDownloadData() = rows.clearDownloadData(deleteKnownDownloadFile)
 
             override suspend fun clearAll() {
-                clearCacheData()
-                clearDownloadData()
                 libraryIndex.clearLibraryData(null)
                 playbackHistory.clear()
+                // Before the two below, which forget a file whose drive is away; this records it first.
                 serverData.deleteAllServers()
+                clearCacheData()
+                clearDownloadData()
                 clearAdditionalData()
             }
 

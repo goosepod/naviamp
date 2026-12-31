@@ -507,14 +507,16 @@ class StorageServerDataStoreTest {
         val work = fixture.save("work", tls = ConnectionTlsSettings(customCertificatePath = Client))
         val earlier = "/earlier/0123456789abcdef0123456789abcdef.flac"
         val unplugged = "/drive/fedcba9876543210fedcba9876543210.flac"
+        val currentButUnplugged = "/music/00112233445566778899aabbccddeeff.flac"
         fixture.cache(home, "/cache/1.flac")
         fixture.cache(work, "/cache/locked.flac")
         listOf("/downloads/1.flac", "/downloads/locked.flac", earlier).forEach { fixture.download(home, it) }
         fixture.download(work, unplugged)
+        fixture.download(work, currentButUnplugged)
         fixture.files += listOf(Ca, AurralCa, Client)
         fixture.locked += listOf("/cache/locked.flac", "/downloads/locked.flac", Client)
         fixture.outsideCurrentFolder += listOf("/earlier/", "/drive/")
-        fixture.unplugged += "/drive/"
+        fixture.unplugged += listOf("/drive/", "/music/")
         val catalog = fixture.catalog()
         val preset = app.naviamp.domain.radio.RadioDjPreset("dj", "My DJ")
         catalog.radioDjPresets.replaceRadioDjPresets(listOf(preset))
@@ -523,7 +525,7 @@ class StorageServerDataStoreTest {
 
         assertEquals(emptyList(), fixture.sources.mediaSources())
         assertEquals(listOf(preset), catalog.radioDjPresets.radioDjPresets(), "It belongs to no server")
-        val kept = fixture.locked + unplugged
+        val kept = fixture.locked + unplugged + currentButUnplugged
         assertEquals(kept, fixture.files)
         assertEquals(kept, fixture.recorded().toSet())
 
@@ -646,7 +648,9 @@ private class ServerFixture(val driver: SqlDriver) {
 
     private fun delete(path: String): Boolean = path !in locked && files.remove(path)
 
-    private fun deleteInCurrentFolder(path: String): Boolean = outsideCurrentFolder.none(path::startsWith) && delete(path)
+    /** As the hosts answer: a file that is not seen in the current folder counts as deleted, also when its drive is away. */
+    private fun deleteInCurrentFolder(path: String): Boolean =
+        outsideCurrentFolder.none(path::startsWith) && (!exists(path) || delete(path))
 
     fun save(
         server: String, username: String = "listener", folders: List<String> = emptyList(), at: Long = 1,

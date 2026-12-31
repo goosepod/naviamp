@@ -276,6 +276,24 @@ class StorageAudioDownloadSafetyTest {
         assertEquals(0, queries.selectAllCachedAudio().executeAsList().size)
     }
 
+    /** Downloading again in another quality while a drive is away leaves a track with two copies. */
+    @Test
+    fun everyCopyOfATrackIsLookedAt() = runBlocking {
+        val older = store().downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE)
+        val newer = store(fileExists = { it != older.filePath && files.exists(it) }, folderAvailable = { false }, nowEpochMillis = { 2L })
+            .downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Transcoded(AudioCodec.Mp3, 320), Long.MAX_VALUE)
+        fun rows() = queries.selectAllDownloadedAudio().executeAsList().map { it.file_path }.toSet()
+        assertEquals(setOf(older.filePath, newer.filePath), rows())
+
+        val newerAway = store(fileExists = { it == older.filePath }, folderAvailable = { it != newer.filePath })
+        assertEquals(older.filePath, newerAway.downloadedAudioFile("source", TrackId("track"))?.filePath)
+        assertEquals(setOf(older.filePath, newer.filePath), rows())
+
+        val olderGone = store(fileExists = { it == newer.filePath })
+        assertEquals(newer.filePath, olderGone.downloadedAudioFile("source", TrackId("track"))?.filePath)
+        assertEquals(setOf(newer.filePath), rows())
+    }
+
     /** Nothing can come back at such a path, unlike on a drive that is away. */
     @Test
     fun aRowWithAPathTheHostCannotReadGoes() = runBlocking {

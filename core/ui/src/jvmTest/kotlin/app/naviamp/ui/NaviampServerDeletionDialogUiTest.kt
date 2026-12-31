@@ -29,7 +29,7 @@ class NaviampServerDeletionDialogUiTest {
         onNodeWithText(DELETE).assertIsDisplayed()
     }
 
-    /** The title may need several rows, more in some fonts; the user must still see what will be deleted. */
+    /** The title may need several rows, more in some fonts; it scrolls with the text, so that the text keeps a usable height. */
     @Test fun aLongTitleLeavesRoomForTheText() {
         // The narrower screen needs two rows of buttons. A row of the text is 40 high.
         for ((width, least) in listOf(480 to 100f, 320 to 60f)) for (ownedWindows in listOf(false, true)) screen(width, height = 320, ownedWindows) {
