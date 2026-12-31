@@ -249,7 +249,7 @@ class DesktopStorageRepositoriesTest {
             assertTrue(unrelatedCache.exists())
             assertTrue(unrelatedCacheNested.exists())
 
-            repositories.maintenance.clearAll()
+            runBlocking { repositories.maintenance.clearAll() }
 
             assertFalse(trackedDownload.exists())
             assertFalse(trackedConvertedDownload.exists())
