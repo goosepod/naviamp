@@ -69,6 +69,15 @@ class StorageFavoriteStore(
             }
         }
 
+    override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>): Set<String> =
+        withHearts {
+            read {
+                ids.distinct().chunked(IdsPerQuery).flatMapTo(mutableSetOf()) {
+                    queries.selectEntitiesWithPendingAction(sourceId, kind.pendingAction, it).executeAsList()
+                }
+            }
+        }
+
     override suspend fun allFavorites(sourceId: String, kind: FavoriteKind): Map<String, String> = withHearts {
         read {
             queries.selectAllFavoriteItems(sourceId, kind.stored).executeAsList()

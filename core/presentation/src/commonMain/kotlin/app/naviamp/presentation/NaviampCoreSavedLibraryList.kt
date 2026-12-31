@@ -406,6 +406,7 @@ internal class NaviampCoreSavedLibraryList<T>(
             change { showStart(it).copy(opening = false) }
             try {
                 refresh.isFirst = lists.state(scope)?.refreshedAtEpochMillis == null
+                val forgetAnsweredFavorites = reading { rows.answeredFavorites(scope.sourceId) }
                 val result = refresher.refresh(scope, provider, ::isCurrent) { seen ->
                     change(show(rows.statusWhileRefreshing(seen)))
                     if (refresh.isFirst) reload()
@@ -413,13 +414,21 @@ internal class NaviampCoreSavedLibraryList<T>(
                 if (!isCurrent()) return@countingSync
                 if (result != null) {
                     isUpToDate = true
-                    reading { rows.dropSavedFavorites(scope.sourceId) }
+                    forgetAnsweredFavorites?.invoke()
                     unseen = unseen + result.addedIds
                     if (rows.kind == LibraryListKind.Albums) {
                         NaviampLog.info("library.albumIndex.loaded", "count" to Field.Count(result.itemCount.toLong()))
                     }
                 }
+                val isRefused = result == null && isRefused(scope)
                 finish(show(NaviampLibrarySyncStatusUi()), topGeneration, hasAdded = result?.addedIds?.isNotEmpty() == true)
+                if (isRefused && isCurrent()) {
+                    NaviampLog.warn(
+                        "library.refresh.refused", "view" to Field.EnumName(view),
+                        "code" to Field.Code(NaviampDiagnosticCode.LibraryRefreshRefused),
+                    )
+                    if ((shown?.slice?.total ?: 0) == 0) change(show(NaviampLibrarySyncStatusUi(NaviampLibraryStatus.LoadFailed())))
+                }
                 refresh.isFirst = false
                 stateStore.state.value.shell.library.let { library ->
                     if (library.selectedView == view) library.catalog(view).pendingJump?.let { jump(it) }
@@ -440,6 +449,16 @@ internal class NaviampCoreSavedLibraryList<T>(
             if (isUpToDate && covers(scope)) afterRefresh()
         }
         return isUpToDate
+    }
+
+    /**
+     * Whether the server is saved with other folders than the provider has, and stays so: a connection that is being made
+     * brings a provider for them, which loads the list. A deleted server has no list.
+     */
+    private suspend fun isRefused(scope: LibraryListScope): Boolean {
+        val saved = reading { lists.selectedScope(scope.sourceId, scope.kind) } ?: return false
+        val connection = stateStore.state.value.shell.connectionSettings.connection
+        return saved != scope && !connection.isConnecting && !connection.offline
     }
 
     private suspend fun finish(
@@ -505,8 +524,11 @@ internal class NaviampCoreSavedLibraryRows<T>(
     val favoriteRevision: () -> Long,
     /** With the favorites changed since [favoriteRevision] was that, and those that could not be saved. */
     val withFavoritesSince: (List<T>, sourceId: String, revision: Long) -> List<T>,
-    /** Forgets the latter where a refresh has brought them. */
-    val dropSavedFavorites: suspend (sourceId: String) -> Unit,
+    /**
+     * Call before a refresh, and the result when it has finished: it forgets those that could not be saved, because the
+     * server's answer is newer. One that the server does not know yet, or that changed during the refresh, stays.
+     */
+    val answeredFavorites: suspend (sourceId: String) -> () -> Unit,
     val find: suspend (LibraryListScope, LibraryAlbumSortOrder, text: String, limit: Int) -> List<T>,
     /** The registry has the loaded rows, and keeps their favorites up to date. */
     val kept: () -> List<T>,
@@ -527,7 +549,7 @@ internal fun savedAlbumRows(refresher: LibraryListRefresher, registry: NaviampCo
         val unsaved = registry.unsavedFavorites(sourceId, FavoriteKind.Album).mapKeys { AlbumId(it.key) }
         albums.withFavorites(unsaved + registry.albumFavoritesSince(revision))
     },
-    dropSavedFavorites = { registry.dropSavedFavorites(it, FavoriteKind.Album, refresher.favorites) },
+    answeredFavorites = { registry.answeredFavorites(it, FavoriteKind.Album, refresher.favorites) },
     find = refresher.lists::albumsWithText,
     kept = { registry.savedAlbums },
     keep = registry::updateSavedAlbums,
@@ -555,7 +577,7 @@ internal fun savedArtistRows(refresher: LibraryListRefresher, registry: NaviampC
         val changed = unsaved + registry.artistFavoritesSince(revision)
         artists.map { if (it.id in changed) it.copy(favoritedAtIso8601 = changed[it.id]) else it }
     },
-    dropSavedFavorites = { registry.dropSavedFavorites(it, FavoriteKind.Artist, refresher.favorites) },
+    answeredFavorites = { registry.answeredFavorites(it, FavoriteKind.Artist, refresher.favorites) },
     find = { scope, _, text, limit -> refresher.lists.artistsWithText(scope, text, limit) },
     kept = { registry.savedArtists },
     keep = registry::updateSavedArtists,
@@ -574,10 +596,13 @@ internal fun savedArtistRows(refresher: LibraryListRefresher, registry: NaviampC
     },
 )
 
-private suspend fun NaviampCoreMediaRegistry.dropSavedFavorites(sourceId: String, kind: FavoriteKind, saved: FavoriteRepository) {
-    val unsaved = unsavedFavorites(sourceId, kind).ifEmpty { return }
-    val dates = saved.favorites(sourceId, kind, unsaved.keys)
-    unsaved.forEach { (id, date) -> if ((date != null) == (id in dates)) dropUnsavedFavorite(sourceId, kind, id) }
+private suspend fun NaviampCoreMediaRegistry.answeredFavorites(
+    sourceId: String, kind: FavoriteKind, saved: FavoriteRepository,
+): () -> Unit {
+    val revision = favoriteRevision
+    val unsaved = unsavedFavorites(sourceId, kind).keys.ifEmpty { return {} }
+    val sent = unsaved - saved.unsentChanges(sourceId, kind, unsaved)
+    return { dropUnsavedFavorites(sourceId, kind, sent, revision) }
 }
 
 /** As many as the page keeps loaded of a list. */

@@ -182,23 +182,28 @@ class NaviampCoreMediaRegistry {
         artistFavoriteChanges.filterValues { it.first > revision }.mapValues { it.value.second }
 
     /** Of [unsavedSourceId] only: another server's are dropped as soon as it is asked for its own. */
-    private val unsavedFavorites = mutableMapOf<Pair<FavoriteKind, String>, String?>()
+    private val unsavedFavorites = mutableMapOf<Pair<FavoriteKind, String>, Pair<Long, String?>>()
     private var unsavedSourceId: String? = null
 
     /** The server accepted this favorite, or its removal, but the storage did not save it. The saved lists still show it. */
     fun keepUnsavedFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
-        unsavedFavoritesOf(sourceId)[kind to id] = favoritedAtIso8601
+        unsavedFavoritesOf(sourceId)[kind to id] = ++favoriteRevision to favoritedAtIso8601
     }
 
     fun dropUnsavedFavorite(sourceId: String, kind: FavoriteKind, id: String) {
         unsavedFavoritesOf(sourceId) -= kind to id
     }
 
+    /** Those of [ids] that were kept up to [revision]; the user may have changed one again since. */
+    fun dropUnsavedFavorites(sourceId: String, kind: FavoriteKind, ids: Set<String>, revision: Long) {
+        unsavedFavoritesOf(sourceId).entries.removeAll { (key, change) -> key.first == kind && key.second in ids && change.first <= revision }
+    }
+
     /** By ID, null meaning no longer a favorite. */
     fun unsavedFavorites(sourceId: String, kind: FavoriteKind): Map<String, String?> =
-        unsavedFavoritesOf(sourceId).filterKeys { it.first == kind }.mapKeys { it.key.second }
+        unsavedFavoritesOf(sourceId).filterKeys { it.first == kind }.entries.associate { (key, change) -> key.second to change.second }
 
-    private fun unsavedFavoritesOf(sourceId: String): MutableMap<Pair<FavoriteKind, String>, String?> {
+    private fun unsavedFavoritesOf(sourceId: String): MutableMap<Pair<FavoriteKind, String>, Pair<Long, String?>> {
         if (sourceId != unsavedSourceId) unsavedFavorites.clear()
         unsavedSourceId = sourceId
         return unsavedFavorites

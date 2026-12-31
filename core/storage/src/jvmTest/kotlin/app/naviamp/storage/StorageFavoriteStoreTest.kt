@@ -90,6 +90,7 @@ class StorageFavoriteStoreTest {
             // Neither belongs to the item that is answered.
             catalog.pendingProviderActions.enqueuePendingProviderAction(work, action, "other", boolValue = false)
             catalog.pendingProviderActions.enqueuePendingProviderAction(home, "submit_listen", "other", longValue = 1)
+            assertEquals(setOf("added", "removed"), favorites.unsentChanges(home, kind, listOf("added", "removed", "other")), kind.name)
             val before = rows()
 
             val changed = answer(ServerHeart("added", null), ServerHeart("removed", Newer), ServerHeart("other", Newer), kind = kind)

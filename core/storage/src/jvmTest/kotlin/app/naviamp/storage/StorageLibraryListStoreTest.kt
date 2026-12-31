@@ -292,24 +292,37 @@ class StorageLibraryListStoreTest {
         assertEquals(listOf("a"), savedAlbums(work))
     }
 
+    /** An artist page and a smart playlist preview save tracks whose albums are not saved. */
+    @Test fun aTrackWithoutItsAlbumIsAnAppearanceUntilTheAlbumListIsWhole() = runBlocking {
+        selectFolders()
+        catalog.libraryIndex.upsertLibraryTracks(home, listOf(guestTrack))
+        assertEquals(listOf("track"), guestAppearances().tracks.map { it.id.value }, "No list")
+
+        lists.beginRefresh(artistList)
+        assertTrue(lists.finishRefresh(artistList, emptySet(), LibraryListState(0, 5_000, null)))
+        saveWholeList(listOf(album("b")))
+        assertEquals(listOf("track"), guestAppearances().tracks.map { it.id.value }, "The album may still come")
+
+        assertTrue(lists.finishRefresh(albumList, setOf("b"), LibraryListState(1, 5_000, null)))
+        assertEquals(emptyList(), guestAppearances().tracks, "The server does not have the album")
+
+        selectFolders("2")
+        assertEquals(listOf("track"), guestAppearances().tracks.map { it.id.value }, "No list of these folders")
+    }
+
     /** Whichever list is open: the page of the other one may not be opened for a long time. */
     @Test fun otherFoldersEmptyBothLists() = runBlocking {
-        val guest = ArtistCredit(ArtistId("guest"), "Guest")
-        val track = Track(TrackId("track"), "Track", artistName = "Guest", artistCredits = listOf(guest), albumTitle = "a", albumId = AlbumId("a"),
-            durationSeconds = null, coverArtId = null, audioInfo = null, replayGain = null)
-        fun appearances() = catalog.libraryIndex.artistDiscographyAppearances(home, guest.id!!, emptySet())
         LibraryListKind.entries.forEach { open ->
             selectFolders()
             saveWholeList(listOf(album("a").copy(releaseYear = 1999)))
             lists.beginRefresh(artistList)
             lists.saveArtists(artistList, listOf(Artist(ArtistId("guest"), "Guest")))
             catalog.libraryIndex.upsertLibraryAlbums(home, listOf(album("page only")))
-            catalog.libraryIndex.upsertLibraryTracks(home, listOf(track))
+            catalog.libraryIndex.upsertLibraryTracks(home, listOf(guestTrack))
             catalog.favorites.setFavorite(home, FavoriteKind.Album, "a", HeartDate)
             lists.beginRefresh(albumsOfWork)
             lists.saveAlbums(albumsOfWork, listOf(album("a")))
-            assertEquals(listOf("a"), appearances().albums.map { it.id.value })
-            assertEquals(listOf("track"), appearances().tracks.map { it.id.value })
+            assertEquals(listOf("a"), guestAppearances().albums.map { it.id.value })
 
             selectFolders("2")
             lists.beginRefresh(albumsOfOtherFolders.copy(kind = open))
@@ -317,8 +330,7 @@ class StorageLibraryListStoreTest {
             assertEquals(emptyList(), savedAlbums(), "$open")
             assertEquals(emptyList(), savedArtists(), "$open")
             assertEquals(emptyList(), catalog.libraryIndex.libraryAlbumYears(home), "$open")
-            assertEquals(emptyList(), appearances().albums, "$open")
-            assertEquals(emptyList(), appearances().tracks, "$open")
+            assertEquals(emptyList(), guestAppearances().albums, "$open")
             assertEquals(mapOf("a" to HeartDate), catalog.favorites.allFavorites(home, FavoriteKind.Album), "$open")
             assertEquals(listOf("a"), savedAlbums(work), "$open")
         }
@@ -585,6 +597,11 @@ class StorageLibraryListStoreTest {
         ).id
 
     /** As connecting with them does. */
+    private fun guestAppearances() = catalog.libraryIndex.artistDiscographyAppearances(home, ArtistId("guest"), emptySet())
+
+    private val guestTrack = Track(TrackId("track"), "Track", artistName = "Guest", artistCredits = listOf(ArtistCredit(ArtistId("guest"), "Guest")),
+        albumTitle = "a", albumId = AlbumId("a"), durationSeconds = null, coverArtId = null, audioInfo = null, replayGain = null)
+
     private fun selectFolders(vararg folders: String) {
         saveServer("home", folders.toList(), home)
     }

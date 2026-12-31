@@ -465,6 +465,7 @@ private class SavedHearts : FavoriteRepository {
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) = error("Unused")
     override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")
     override suspend fun allFavorites(sourceId: String, kind: FavoriteKind) = error("Unused")
+    override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")
 }
 
 private class ListServer : MediaProvider {

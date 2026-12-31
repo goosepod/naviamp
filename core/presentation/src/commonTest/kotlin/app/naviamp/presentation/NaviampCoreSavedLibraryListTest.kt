@@ -6,6 +6,7 @@ import app.naviamp.domain.ArtistId
 import app.naviamp.domain.diagnostics.NaviampLog
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
+import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.provider.MediaPage
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.provider.MediaProvider
@@ -14,6 +15,7 @@ import app.naviamp.ui.NaviampLibraryAddedItems
 import app.naviamp.ui.NaviampLibraryStatus
 import app.naviamp.ui.NaviampLibrarySyncStatusUi
 import app.naviamp.ui.NaviampLibraryView
+import app.naviamp.ui.NaviampShellConnectionUi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -521,7 +523,7 @@ class NaviampCoreSavedLibraryListTest {
     }
 
     @Test
-    fun aHeartThatCouldNotBeSavedShowsUntilItIsSavedOrARefreshBringsIt() = runTest {
+    fun aHeartThatCouldNotBeSavedShowsUntilItIsSavedOrALaterRefreshEnds() = runTest {
         for (savedBy in listOf("refresh", "save", "another server")) {
             val server = Server()
             val page = pageWith(titles(3_000), server)
@@ -538,16 +540,22 @@ class NaviampCoreSavedLibraryListTest {
             page.send(NaviampCoreCommand.Library.ChangeQuery("00003"))
             page.send(NaviampCoreCommand.Library.ChangeQuery(""))
             assertTrue(readAgain(), savedBy)
-            // A refresh that does not have it yet.
+            // The server does not know it yet.
+            page.saved.unsentHearts = setOf(album.id.value)
+            page.send(NaviampCoreCommand.Library.Refresh)
+            page.saved.unsentHearts = emptySet()
+            assertTrue(readAgain(), savedBy)
+            // Nor may it have known it when this refresh asked.
+            server.beforePage = {
+                server.beforePage = {}
+                page.registry.keepUnsavedFavorite("source", FavoriteKind.Album, album.id.value, Now)
+            }
             page.send(NaviampCoreCommand.Library.Refresh)
             assertTrue(readAgain(), savedBy)
 
             when (savedBy) {
-                "refresh" -> {
-                    server.beforePage = { page.saved.setFavorite("source", FavoriteKind.Album, album.id.value, Now) }
-                    page.send(NaviampCoreCommand.Library.Refresh)
-                    page.saved.setFavorite("source", FavoriteKind.Album, album.id.value, null)
-                }
+                // Another client removed it meanwhile, so the server and the storage agree that it is none.
+                "refresh" -> page.send(NaviampCoreCommand.Library.Refresh)
                 "save" -> page.registry.dropUnsavedFavorite("source", FavoriteKind.Album, album.id.value)
                 else -> {
                     page.saved.saveAlbums("second", server, listOf(testAlbum("Other")))
@@ -559,6 +567,60 @@ class NaviampCoreSavedLibraryListTest {
             }
             assertFalse(readAgain(), savedBy)
         }
+    }
+
+    @Test
+    fun anEmptyListOfAServerSavedWithOtherFoldersSaysThatItCouldNotLoad() = runTest {
+        for (view in listOf(NaviampLibraryView.Albums, NaviampLibraryView.Artists)) {
+            NaviampLog.resetForTest()
+            val page = Page(Server().apply {
+                albumPages = listOf(listOf(testAlbum("Alpha")))
+                artists = listOf(Artist(ArtistId("a"), "Alpha"))
+            })
+            page.saved.otherSelection = { LibraryListScope("source", it, "other folders") }
+
+            page.open(view)
+
+            val catalog = page.library.catalog(view)
+            assertEquals(NaviampLibrarySyncStatusUi(NaviampLibraryStatus.LoadFailed()), catalog.syncStatus, "$view")
+            assertFalse(catalog.opening, "$view")
+            val ring = NaviampLog.ringText()
+            assertTrue("library.refresh.refused view=$view code=LibraryRefreshRefused" in ring, ring)
+
+            page.saved.otherSelection = null
+            page.open(view)
+            assertEquals(listOf("Alpha"), page.library.catalog(view).items.map { it.title })
+            assertNull(page.library.catalog(view).syncStatus.message, "$view")
+        }
+        NaviampLog.resetForTest()
+    }
+
+    /** The new connection, or what follows a deletion, loads the page again. */
+    @Test
+    fun aRefreshThatAnotherConnectionReplacesEndsSilently() = runTest {
+        val otherFolders = { kind: LibraryListKind -> LibraryListScope("source", kind, "other folders") }
+        fun connection(change: (NaviampShellConnectionUi) -> NaviampShellConnectionUi): (Page) -> Unit = { page ->
+            page.saved.otherSelection = otherFolders
+            page.store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(connection = change(it.connectionSettings.connection))) }
+        }
+        val changes = mapOf(
+            "connecting" to connection { it.copy(isConnecting = true) },
+            "connecting again" to connection { it.copy(offline = true) },
+            "deleted" to { page: Page -> page.saved.otherSelection = { null } },
+        )
+        changes.forEach { (what, change) ->
+            NaviampLog.resetForTest()
+            val server = Server()
+            val page = Page(server)
+            server.beforePage = { change(page) }
+
+            page.open()
+
+            assertEquals(1, server.requests, what)
+            assertEquals(NaviampLibrarySyncStatusUi(), page.albums.syncStatus, what)
+            assertFalse("library.refresh.refused" in NaviampLog.ringText(), what)
+        }
+        NaviampLog.resetForTest()
     }
 
     @Test

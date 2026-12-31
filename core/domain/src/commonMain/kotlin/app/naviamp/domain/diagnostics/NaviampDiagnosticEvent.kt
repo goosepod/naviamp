@@ -14,6 +14,7 @@ enum class NaviampDiagnosticCode {
     LibraryScanStatusFailed,
     LibraryLoadFailed,
     LibraryRowsReadFailed,
+    LibraryRefreshRefused,
     FavoriteSaveFailed,
     ArtworkDecodeFailed,
     PlaybackError,

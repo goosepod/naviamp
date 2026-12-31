@@ -33,6 +33,9 @@ interface FavoriteRepository {
     /** Those of [ids] that are favorites, with their dates. */
     suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>): Map<String, String>
 
+    /** Those of [ids] whose last change waits to be sent to the server. */
+    suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>): Set<String>
+
     /** Every favorite of the server, with its date. */
     suspend fun allFavorites(sourceId: String, kind: FavoriteKind): Map<String, String>
 }

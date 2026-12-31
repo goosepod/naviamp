@@ -60,6 +60,12 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     /** Hearts cannot be saved. */
     var refusesHearts = false
 
+    /** IDs of hearts that wait to be sent to the server. */
+    var unsentHearts = emptySet<String>()
+
+    /** What the server is saved with when that is not what the provider has; null when it was deleted. */
+    var otherSelection: ((LibraryListKind) -> LibraryListScope?)? = null
+
     private fun checkReadable() {
         if (!isBroken) return
         failedReads++
@@ -109,6 +115,7 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
 
     override suspend fun selectedScope(sourceId: String, kind: LibraryListKind): LibraryListScope? {
         checkReadable()
+        otherSelection?.let { return it(kind) }
         return saved[sourceId to kind]?.scope
     }
 
@@ -147,7 +154,8 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
         return scope.sorted(order).map { it.key }.filter { it in ids }
     }
 
-    override suspend fun beginRefresh(scope: LibraryListScope): LibraryListState {
+    override suspend fun beginRefresh(scope: LibraryListScope): LibraryListState? {
+        if (otherSelection != null) return null
         val list = scope.list() ?: SavedList(scope, LibraryListState(0, null, null)).also { saved[scope.sourceId to scope.kind] = it }
         return list.state
     }
@@ -188,6 +196,8 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
 
     override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) =
         allFavorites(sourceId, kind).filterKeys { it in ids }
+
+    override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = ids.filterTo(mutableSetOf()) { it in unsentHearts }
 
     override suspend fun allFavorites(sourceId: String, kind: FavoriteKind) =
         hearts.filterKeys { it.first == sourceId && it.second == kind }.mapKeys { it.key.third }

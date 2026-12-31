@@ -1093,7 +1093,8 @@ WHERE source_id = ?
 AND remote_album_id = ?
 LIMIT 1;
 
--- Without the tracks of albums that the server does not have any more, or that are in folders not selected any more.
+-- Once the list of albums is whole, without the tracks of albums that are not in it: the server does not have them any
+-- more, or they are in folders not selected any more. Until then a track can be saved before its album.
 selectLibraryTracksCreditedToArtist:
 SELECT library_track.*
 FROM library_track
@@ -1102,9 +1103,15 @@ INNER JOIN library_track_artist_credit
   AND library_track_artist_credit.remote_track_id = library_track.remote_track_id
 WHERE library_track.source_id = ?
 AND library_track_artist_credit.remote_artist_id = ?
-AND (library_track.remote_album_id IS NULL OR library_track.remote_album_id NOT IN :primaryAlbumIds AND EXISTS (
-  SELECT 1 FROM library_album
-  WHERE library_album.source_id = library_track.source_id AND library_album.remote_album_id = library_track.remote_album_id
+AND (library_track.remote_album_id IS NULL OR library_track.remote_album_id NOT IN :primaryAlbumIds AND (
+  EXISTS (
+    SELECT 1 FROM library_album
+    WHERE library_album.source_id = library_track.source_id AND library_album.remote_album_id = library_track.remote_album_id
+  ) OR NOT EXISTS (
+    SELECT 1 FROM library_catalog_state
+    WHERE library_catalog_state.source_id = library_track.source_id AND library_catalog_state.kind = 'album'
+    AND library_catalog_state.refreshed_at_epoch_millis IS NOT NULL
+  )
 ))
 ORDER BY library_track.search_album_title, library_track.search_title, library_track.remote_track_id
 LIMIT ?;
