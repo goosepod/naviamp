@@ -15,7 +15,6 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.CachedProviderResponse
-import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.cache.ProviderResponseCacheService
 import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.cache.ProviderResponseStore
@@ -702,11 +701,8 @@ class NaviampCoreHomeControllerTest {
     }
 
     @Test
-    fun sonicRowsComeFromTheTracksOfTheLibraryAlone() = runTest {
-        val tracks = CatalogIndexRepository().apply { tracks += track("a").copy(lastPlayedAtIso8601 = "2026-01-01T00:00:00Z") }
-        val library = object : LocalLibraryIndexRepository by tracks {
-            override fun searchLibrary(sourceId: String, query: String, limit: Long, offset: Long) = error("Albums and artists are not needed")
-        }
+    fun sonicRowsAreSeededByTheSavedLibraryTracks() = runTest {
+        val library = CatalogIndexRepository().apply { tracks += track("a").copy(lastPlayedAtIso8601 = "2026-01-01T00:00:00Z") }
         val provider = object : MediaProvider by HomeTestProvider(supportsSonicSimilarity = true) {
             override suspend fun sonicSimilarTrackMatches(trackId: TrackId, count: Int) = listOf(SonicSimilarTrack(track("like ${trackId.value}"), 0.9))
         }

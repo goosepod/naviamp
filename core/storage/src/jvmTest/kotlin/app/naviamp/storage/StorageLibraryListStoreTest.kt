@@ -28,6 +28,8 @@ import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.ProviderCapabilities
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import app.naviamp.domain.settings.importSettingsSyncServerProfiles
+import app.naviamp.domain.settings.toSettingsSyncServerProfile
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -361,6 +363,43 @@ class StorageLibraryListStoreTest {
         assertEquals(LibraryListState(1, 5_000, "scan"), lists.state(scope), "$again")
         assertEquals(listOf("a"), savedAlbums(), "$again")
     } }
+
+    /** Another device can have them in another order, while the namespace is the one saved here. */
+    @Test fun importingSettingsWithTheSameFoldersEmptiesNothing() = runBlocking {
+        selectFolders("2", "1")
+        val albums = lists.selectedScope(home, LibraryListKind.Albums)!!
+        val artists = albums.copy(kind = LibraryListKind.Artists)
+        lists.beginRefresh(albums)
+        lists.saveAlbums(albums, listOf(album("a")))
+        lists.finishRefresh(albums, setOf("a"), LibraryListState(1, 5_000, "scan"))
+        lists.beginRefresh(artists)
+        lists.saveArtists(artists, listOf(Artist(ArtistId("b"), "b")))
+        lists.finishRefresh(artists, setOf("b"), LibraryListState(1, 6_000, "scan"))
+        fun saved() = catalog.mediaSources.mediaSource(home)!!
+        fun import(vararg folders: String) = importSettingsSyncServerProfiles(
+            listOf(saved().toSettingsSyncServerProfile().copy(displayName = "Renamed", selectedMusicFolderIds = folders.toList())), catalog.mediaSources,
+        )
+        suspend fun assertKept(step: String) {
+            assertEquals(albums, lists.selectedScope(home, LibraryListKind.Albums), step)
+            assertEquals(LibraryListState(1, 5_000, "scan"), lists.state(albums), step)
+            assertEquals(listOf("a"), lists.albums(albums, LibraryAlbumSortOrder.Title, 0, 10).items.map { it.id.value }, step)
+            assertEquals(LibraryListState(1, 6_000, "scan"), lists.state(artists), step)
+            assertEquals(listOf("b"), lists.artists(artists, 0, 10).items.map { it.id.value }, step)
+        }
+
+        import("1", "2")
+        assertKept("other order")
+        assertEquals("Renamed", saved().displayName)
+        assertEquals("home:folders=2,1" to listOf("2", "1"), saved().cacheNamespace to saved().selectedMusicFolderIds)
+
+        selectFolders(*saved().selectedMusicFolderIds.toTypedArray())
+        assertKept("connected again")
+
+        // Other folders are another connection, as before.
+        import("3")
+        assertKept("other folders")
+        assertEquals(setOf(emptyList(), listOf("2", "1"), listOf("3")), catalog.mediaSources.mediaSources().map { it.selectedMusicFolderIds }.toSet())
+    }
 
     /** Before the first page has arrived, or after it. */
     @Test fun aRefreshThatIsRunningWhenTheFoldersChangeWritesNothingMore() = listOf(0, 200).forEach { changedAt ->
