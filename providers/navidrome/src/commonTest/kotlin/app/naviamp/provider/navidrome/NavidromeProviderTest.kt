@@ -140,6 +140,55 @@ class NavidromeProviderTest {
         assertEquals(listOf("2"), page.items.map { it.musicFolderId })
     }
 
+    /** The native API lists the folders together, the fallback one after the other, so a listing cannot change between them. */
+    @Test
+    fun aListingThatBeganWithTheFallbackArrivesWhole() = runTest {
+        val folders = listOf("a", "b")
+        val expected = folders.flatMap { folder -> (0 until 300).map { "$folder-$it" } }
+        val listings = mapOf<String, suspend (NavidromeProvider, MediaPageRequest) -> Pair<List<String>, MediaPageRequest?>>(
+            "albumsPage" to { provider, request -> provider.albumsPage(request).let { page -> page.items.map { it.id.value } to page.nextRequest } },
+            "tracksPage" to { provider, request -> provider.tracksPage(request).let { page -> page.items.map { it.id.value } to page.nextRequest } },
+            "libraryTracksPage" to { provider, request ->
+                provider.libraryTracksPage(request)!!.let { page -> page.items.map { it.id.value } to page.nextRequest }
+            },
+        )
+        listings.forEach { (name, loadPage) ->
+            var nativeCalls = 0
+            val http = object : NavidromeHttpClient {
+                override suspend fun get(url: String): String {
+                    fun number(parameter: String) = Regex("[?&]$parameter=(\\d+)").find(url)!!.groupValues[1].toInt()
+                    fun items(ids: List<String>) = ids.joinToString(",") { """{"id":"$it","name":"$it","title":"$it"}""" }
+                    if ("/api/" in url) {
+                        if (nativeCalls++ == 0) error("Native API unavailable")
+                        val together = (0 until 300).flatMap { index -> folders.map { "$it-$index" } }
+                        return """{"data":[${items(together.drop(number("_start")).take(number("_end") - number("_start")))}],"total":600}"""
+                    }
+                    val folder = folders.single { "musicFolderId=$it" in url }
+                    fun page(size: String, offset: String) =
+                        items((0 until 300).drop(number(offset)).take(number(size)).map { "$folder-$it" })
+                    val result = if ("getAlbumList2" in url) {
+                        """"albumList2":{"album":[${page("size", "offset")}]}"""
+                    } else {
+                        """"searchResult3":{"song":[${page("songCount", "songOffset")}]}"""
+                    }
+                    return """{"subsonic-response":{"status":"ok",$result}}"""
+                }
+            }
+            val provider = NavidromeProvider(
+                connection("https://music.example.test", nativeToken = "native-token").copy(selectedMusicFolderIds = folders), http,
+            )
+            val arrived = mutableListOf<String>()
+            var request: MediaPageRequest? = MediaPageRequest(limit = 200)
+            while (request != null) {
+                val (ids, next) = loadPage(provider, request)
+                arrived += ids
+                request = next
+            }
+            assertEquals(expected, arrived, name)
+            assertEquals(1, nativeCalls, name)
+        }
+    }
+
     @Test
     fun bulkTrackIndexRetainsKnownFolderScopeWithoutInventingUnscopedIds() = runTest {
         val http = object : NavidromeHttpClient {

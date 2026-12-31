@@ -58,7 +58,7 @@ data class ServerHeart(val id: String, val favoritedAtIso8601: String?) // null:
 interface FavoriteRepository {
     /** The user changed one heart. */
     suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?)
-    /** The server's answer for exactly [hearts]. [requestedAtEpochMillis] is when it was asked. Returns the IDs that changed. */
+    /** The server's answer for exactly [hearts]. [requestedAtEpochMillis] is a time before it was asked. Returns the IDs that changed. */
     suspend fun saveServerHearts(sourceId: String, kind: FavoriteKind, catalogKey: String, hearts: List<ServerHeart>, requestedAtEpochMillis: Long): Set<String>
     suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>): Map<String, String>
     suspend fun allFavorites(sourceId: String, kind: FavoriteKind): Map<String, String>
@@ -203,7 +203,7 @@ class LibraryListRefresher(lists: LibraryListRepository, favorites: FavoriteRepo
 data class LibraryListRefreshResult(val itemCount: Int, val addedIds: Set<String>, val changedHearts: Set<String>)
 ```
 
-- [ ] **Step 1: Failing tests.** `isDue`: never finished → true; under 1 hour → false without asking the server; 1 hour with the same signature → false; 1 hour with another signature → true; 1 hour, saved signature null and server sends one → true; no signature from the server → true only after 24 hours; same signature after 24 hours → true (play counts); a scan still running → false; a time in the future → true. `refresh`: pages of 200; stops with nothing removed on failure, cancellation, a repeated page, a page without new items and `isCurrent()` false; removes unseen items only at the end; saves hearts with the time the page was requested; `addedIds` is empty for a list that was never complete; an unchanged list writes no rows.
+- [ ] **Step 1: Failing tests.** `isDue`: never finished → true; under 1 hour → false without asking the server; 1 hour with the same signature → false; 1 hour with another signature → true; 1 hour, saved signature null and server sends one → true; no signature from the server → true only after 24 hours; same signature after 24 hours → true (play counts); a scan still running → false; a time in the future → true. `refresh`: pages of 200; stops with nothing removed on failure, cancellation, a repeated page, a page without new items (unless it is a last page that is not full), an empty page before the reported total and `isCurrent()` false; removes unseen items only at the end; saves the hearts of every page with one time, taken before the first page, because a provider may answer later pages from what it read for the first; `addedIds` is empty for a list that was never complete; an unchanged list writes no rows.
 - [ ] **Step 2: Implement.** The scan signature recorded is the one read before the first page, so a scan during the refresh leads to another one. Expected: PASS.
 - [ ] **Step 3: Commit** `Refresh saved lists by their differences (#951)`.
 

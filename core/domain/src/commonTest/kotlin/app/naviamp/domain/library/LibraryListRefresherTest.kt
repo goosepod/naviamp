@@ -143,6 +143,7 @@ class LibraryListRefresherTest {
         assertEquals(LibraryListRefreshResult(450, emptySet(), emptySet()), result)
         assertEquals(listOf(200, 400, 450), seen)
         assertEquals(listOf(0 to 200, 200 to 200, 400 to 200), server.requests)
+        assertEquals(listOf(null, "after 200", "after 400"), server.tokens)
         assertEquals(server.titles, lists.rows)
         assertEquals(LibraryListState(450, now, "scan"), lists.state(albums))
     }
@@ -165,9 +166,15 @@ class LibraryListRefresherTest {
         server.titles = names(450)
         refresh()
         server.titles = names(450) - "id-0" - "id-449" + ("new" to "New")
-        server.beforePage = { assertTrue(lists.rows.keys.containsAll(names(450).keys)) }
+        var saved = 0
 
-        val result = refresh()
+        val result = refresher.refresh(albums, server, { true }) { seen ->
+            saved = seen
+            assertTrue(lists.rows.keys.containsAll(names(450).keys), "$seen")
+        }
+
+        // Also after the last page.
+        assertEquals(449, saved)
 
         assertEquals(LibraryListRefreshResult(449, setOf("new"), emptySet()), result)
         assertEquals(server.titles, lists.rows)
@@ -208,6 +215,39 @@ class LibraryListRefresherTest {
 
         assertEquals(names(450), lists.rows)
         assertEquals(saved, lists.state(albums))
+    }
+
+    /** An album that is added while the pages arrive moves a known one to the last page. */
+    @Test
+    fun aLastPageWithOnlyKnownItemsEndsTheList() = runTest {
+        server.titles = names(200)
+        server.page = { offset ->
+            if (offset == 0) names(200).entries.toList() to true else listOf(names(200).entries.last()) to false
+        }
+        assertEquals(200, refresh()?.itemCount)
+        assertEquals(LibraryListState(200, now, null), lists.state(albums))
+
+        server.page = { offset ->
+            if (offset == 0) names(200).entries.toList() to true else listOf(names(200).entries.last()) to true
+        }
+        assertFailsWith<IllegalStateException> { refresh() }
+    }
+
+    @Test
+    fun anEmptyPageBeforeTheReportedTotalIsNotTheEnd() = runTest {
+        server.titles = names(450)
+        refresh()
+        val saved = lists.state(albums)
+        server.total = { offset -> 450.takeIf { offset < 400 } }
+        server.page = { offset -> (emptyList<Map.Entry<String, String>>() to false).takeIf { offset == 400 } }
+
+        assertFailsWith<IllegalStateException> { refresh() }
+        assertEquals(names(450), lists.rows)
+        assertEquals(saved, lists.state(albums))
+
+        // Everything that was reported has arrived.
+        server.total = { offset -> 400.takeIf { offset < 400 } }
+        assertEquals(400, refresh()?.itemCount)
     }
 
     @Test
@@ -305,7 +345,7 @@ class LibraryListRefresherTest {
     }
 
     @Test
-    fun heartsAreSavedAfterTheirRowsWithTheTimeOfTheRequest() = runTest {
+    fun heartsAreSavedAfterTheirRowsWithTheTimeBeforeTheFirstPage() = runTest {
         now = 1_000
         server.titles = names(201)
         server.hearts = mapOf("id-1" to "2026-01-01", "id-200" to "favorite")
@@ -317,7 +357,7 @@ class LibraryListRefresherTest {
         assertEquals(
             listOf(
                 Answer("home", FavoriteKind.Album, albums.catalogKey, names(200).keys.map { ServerHeart(it, server.hearts[it]) }, 1_000),
-                Answer("home", FavoriteKind.Album, albums.catalogKey, listOf(ServerHeart("id-200", "favorite")), 1_010),
+                Answer("home", FavoriteKind.Album, albums.catalogKey, listOf(ServerHeart("id-200", "favorite")), 1_000),
             ),
             hearts.answers,
         )
@@ -433,6 +473,8 @@ private class ListServer : MediaProvider {
     var scanStatus: () -> LibraryScanStatus? = { scan }
     var scanRequests = 0
     val requests = mutableListOf<Pair<Int, Int>>()
+    val tokens = mutableListOf<String?>()
+    var total: (offset: Int) -> Int? = { null }
     var beforePage: (offset: Int) -> Unit = {}
     /** A wrong page and whether it says that more follow; null for the right one. */
     var page: (offset: Int) -> Pair<List<Map.Entry<String, String>>, Boolean>? = { null }
@@ -455,11 +497,15 @@ private class ListServer : MediaProvider {
 
     private fun <T> page(request: MediaPageRequest, item: (id: String, name: String) -> T): MediaPage<T> {
         requests += request.offset to request.limit
+        tokens += request.continuationToken
         beforePage(request.offset)
         val end = request.offset + request.limit
         val (rows, hasMore) = page(request.offset)
             ?: (titles.entries.drop(request.offset).take(request.limit) to (end < titles.size))
-        return MediaPage(rows.map { item(it.key, it.value) }, request.offset, request.limit, hasMore)
+        return MediaPage(
+            rows.map { item(it.key, it.value) }, request.offset, request.limit, hasMore,
+            nextContinuationToken = "after $end".takeIf { hasMore }, totalItemCount = total(request.offset),
+        )
     }
 
     override suspend fun validateConnection() = ConnectionValidation(null, null)

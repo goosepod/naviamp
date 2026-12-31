@@ -7,8 +7,8 @@ import kotlinx.coroutines.ensureActive
 data class LibraryListSlice<T>(val total: Int, val start: Int, val items: List<T>)
 
 /**
- * Keeps the rows around the visible ones of a long list. Use it from one coroutine scope; when calls overlap, the
- * newest one wins.
+ * Keeps the rows around the visible ones of a long list. Use it from one thread; when calls overlap, the newest one
+ * wins.
  *
  * Every slice is read with one [load], never put together from two: the list can change in between, and an item that
  * moved would then be in the slice twice.
@@ -45,7 +45,8 @@ class LibraryListPager<T>(
 
     /**
      * Reads the current slice again, moved to [around] when given: the new position of the first visible row. When a
-     * newer call came meanwhile, returns what is loaded by now.
+     * newer call came meanwhile, returns what is loaded by now. That can still be the old slice, when a newer [show]
+     * has not arrived yet.
      */
     suspend fun reload(around: Int? = null): LibraryListSlice<T> {
         val call = ++newestCall

@@ -767,7 +767,9 @@ class NavidromeProvider(
         request: MediaPageRequest,
         mapper: (JsonObject) -> T,
     ): MediaPage<T>? {
-        if (nativeToken.isNullOrBlank()) return null
+        // A continuation token belongs to a listing that began folder by folder. This one lists the
+        // folders together, so going on here would skip items.
+        if (nativeToken.isNullOrBlank() || request.continuationToken != null) return null
         return try {
             val endpoint = when (kind) {
                 AlphabeticalLibraryKind.Albums -> "album"

@@ -107,7 +107,9 @@ class LibraryListPagerTest {
         rows = listOf(1, 2)
         assertEquals(LibraryListSlice(2, 0, rows), pager.reload())
         rows = emptyList()
-        assertEquals(empty, pager.show(5_000, 5_010) ?: pager.reload())
+        // What is loaded still ends the list; only a reload finds out that nothing is left.
+        assertNull(pager.show(5_000, 5_010))
+        assertEquals(empty, pager.reload())
     }
 
     /** The first pages of a refresh arrive while the user looks at the start of the list. */

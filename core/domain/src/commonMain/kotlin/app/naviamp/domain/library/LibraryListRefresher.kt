@@ -77,21 +77,27 @@ class LibraryListRefresher(
         }
         // Read before the first page, so that a scan during the refresh makes the list due again.
         val scanSignature = scanStatus(provider)?.signature
+        // For every page, because a provider may answer later pages from what it read for the first one.
+        val requestedAt = nowEpochMillis()
         val seen = mutableSetOf<String>()
         val addedIds = mutableSetOf<String>()
         val changedHearts = mutableSetOf<String>()
         var before: LibraryListState? = null
+        var reportedTotal = 0
         var request: MediaPageRequest? = MediaPageRequest(limit = MaximumMediaPageSize)
         while (request != null) {
             if (!mayGoOn()) return null
-            val requestedAt = nowEpochMillis()
             val page = loadPage(request)
             if (!mayGoOn()) return null
             request = page.nextRequest
             val hearts = page.items.map(heartOf)
             val hasNewItems = seen.addAll(hearts.map { it.id })
-            // A page that repeats others, also as the last one, would make the rest of the list look deleted.
-            check(hasNewItems || (page.items.isEmpty() && request == null)) { "Library paging did not advance" }
+            // An item added meanwhile can move a known one to the last page. A full page that only repeats others, or an
+            // empty one before the end that the server reported, would make the rest of the list look deleted.
+            val isEnd = request == null && page.items.size < MaximumMediaPageSize &&
+                (page.items.isNotEmpty() || seen.size >= reportedTotal)
+            check(hasNewItems || isEnd) { "Library paging did not advance" }
+            reportedTotal = page.totalItemCount ?: reportedTotal
             // Only now, because it empties the list of other folders.
             if (before == null) before = lists.beginRefresh(scope) ?: return null
             addedIds += savePage(scope, page.items)

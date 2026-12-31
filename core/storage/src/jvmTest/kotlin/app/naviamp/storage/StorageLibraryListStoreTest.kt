@@ -292,6 +292,24 @@ class StorageLibraryListStoreTest {
         assertEquals(LibraryListState(Albums.size, now, null), lists.state(albumList))
     }
 
+    /** A provider may answer later pages from what it read for the first one. */
+    @Test fun aHeartChangedBetweenTwoPagesStays() = runBlocking {
+        val gone = Albums[401].id.value
+        val new = Albums[402].id.value
+        val server = AlbumServer(Albums.take(450).map { if (it.id.value == gone) it.copy(favoritedAtIso8601 = HeartDate) else it })
+
+        LibraryListRefresher(lists, catalog.favorites) { now }.refresh(albumList, server, { true }) { seen ->
+            now += 1_000
+            if (seen == 200) {
+                catalog.favorites.setFavorite(home, FavoriteKind.Album, gone, null)
+                catalog.favorites.setFavorite(home, FavoriteKind.Album, new, HeartDate)
+            }
+            now += 1_000
+        }
+
+        assertEquals(mapOf(new to HeartDate), catalog.favorites.allFavorites(home, FavoriteKind.Album))
+    }
+
     /** The user went to other folders and back while the first refresh was running. */
     @Test fun aRefreshWhoseListWasBegunAgainDoesNotFinishIt() = runBlocking {
         lists.beginRefresh(albumList)
