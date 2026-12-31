@@ -40,6 +40,7 @@ internal fun createReleaseDatabase(file: Path, release: ReleaseSchema) {
 
 /** Leaves a current schema as version 34 had it, for tests that build an older one from it. */
 internal fun SqlDriver.undoMigration34() {
+    undoMigration35()
     listOf(
         "DROP TABLE storage_conversion",
         "ALTER TABLE pending_file RENAME TO pending_audio_file",
@@ -55,6 +56,14 @@ internal fun SqlDriver.undoMigration34() {
         "CREATE INDEX download_retention_track ON download_retention(source_id, remote_track_id)",
         "CREATE INDEX cached_sidecar_status_track ON cached_sidecar_status(source_id, remote_track_id, quality_key)",
     ).forEach { execute(null, it, 0) }
+}
+
+private fun SqlDriver.undoMigration35() {
+    val indexes = listOf("library_album_list_title", "library_album_list_added", "library_artist_list")
+    val tables = listOf("favorite_item", "library_catalog_state")
+    val columns = listOf("library_album" to AlbumListColumns, "library_artist" to ArtistListColumns)
+        .flatMap { (table, added) -> added.keys.map { "ALTER TABLE $table DROP COLUMN $it" } }
+    (indexes.map { "DROP INDEX $it" } + tables.map { "DROP TABLE $it" } + columns).forEach { execute(null, it, 0) }
 }
 
 internal fun SqlDriver.userVersion(): Long = queryLong("PRAGMA user_version")
@@ -102,6 +111,22 @@ private class KeptTable(
     }
 }
 
+/** What 35.sqm adds to the albums and artists, with the value it gives the rows that were already there. */
+private val AlbumListColumns = mapOf(
+    "in_catalog" to "0",
+    "sort_letter" to "''",
+    "sort_title" to "''",
+    "sort_artist" to "''",
+    "added_at_iso8601" to "NULL",
+    "added_sort" to "${Long.MAX_VALUE}",
+    "release_types_json" to "NULL",
+    "explicit_status" to "NULL",
+    "artist_credits_json" to "NULL",
+    "play_count" to "NULL",
+    "last_played_at_iso8601" to "NULL",
+)
+private val ArtistListColumns = mapOf("in_catalog" to "0", "sort_letter" to "''", "sort_name" to "''")
+
 private val KeptTables = listOf(
     KeptTable(
         "media_source", "id",
@@ -117,6 +142,17 @@ private val KeptTables = listOf(
             "updated_at_epoch_millis, queue_groups_payload",
     ),
     KeptTable("playback_session_queue", "source_id, queue_index", "remote_track_id, payload"),
+    KeptTable(
+        "library_artist", "source_id, remote_artist_id",
+        "name, search_name, updated_at_epoch_millis, " + ArtistListColumns.keys.joinToString(),
+        addedColumns = ArtistListColumns,
+    ),
+    KeptTable(
+        "library_album", "source_id, remote_album_id",
+        "remote_artist_id, title, artist_name, search_title, search_artist_name, cover_art_id, release_year, " +
+            "updated_at_epoch_millis, original_release_year, " + AlbumListColumns.keys.joinToString(),
+        addedColumns = AlbumListColumns,
+    ),
     KeptTable(
         "library_track", "source_id, remote_track_id",
         "remote_album_id, remote_artist_id, title, artist_name, album_title, search_title, search_artist_name, " +
@@ -186,6 +222,17 @@ private val KeptTables = listOf(
     KeptTable(
         "favorite_artist_activity", "source_id, remote_artist_id",
         "artist_name, favorited_at_iso8601, favorite_active, last_radio_played_at_iso8601, updated_at_epoch_millis",
+    ),
+    // Migration 35 creates both tables empty.
+    KeptTable(
+        "favorite_item", "source_id, kind, remote_id",
+        "favorited_at_iso8601, catalog_key, last_verified_at_epoch_millis",
+        beforeCreated = { emptyList() },
+    ),
+    KeptTable(
+        "library_catalog_state", "source_id, kind",
+        "catalog_key, refreshed_at_epoch_millis, scan_signature, item_count",
+        beforeCreated = { emptyList() },
     ),
     KeptTable("album_catalog_snapshot", "source_id, catalog_key", "albums_json, refreshed_at_epoch_millis"),
     KeptTable(

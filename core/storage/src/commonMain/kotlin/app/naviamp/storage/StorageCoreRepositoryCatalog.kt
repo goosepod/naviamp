@@ -84,6 +84,7 @@ class StorageCoreRepositoryCatalog(
         StorageMediaSourceStore(queries, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
     val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
     val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis)
+    val favorites = StorageFavoriteStore(queries, executor, nowEpochMillis)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,

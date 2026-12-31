@@ -20,6 +20,13 @@ VALUES
  ('a', 3, 't1', '{"id":"t1","title":"One","artistName":"Artist"}'),
  ('a', 4, 't4', '{"id":"t4","title":"Four","artistName":"Artist"}');
 
+INSERT INTO library_artist(source_id, remote_artist_id, name, search_name, updated_at_epoch_millis)
+VALUES ('a', 'ar1', 'Artist', 'artist', 20), ('a', 'ar2', 'Guest', 'guest', 20), ('b', 'ar1', 'Other', 'other', 21);
+INSERT INTO library_album(source_id, remote_album_id, remote_artist_id, title, artist_name, search_title, search_artist_name,
+  cover_art_id, release_year, updated_at_epoch_millis, original_release_year)
+VALUES
+ ('a', 'al1', 'ar1', 'Album', 'Artist', 'album', 'artist', 'c1', 2001, 20, 1999),
+ ('b', 'al1', NULL, 'Elsewhere', 'Other', 'elsewhere', 'other', NULL, NULL, 21, NULL);
 INSERT INTO library_track(source_id, remote_track_id, remote_album_id, remote_artist_id, title, artist_name, album_title,
   search_title, search_artist_name, favorited_at_iso8601, user_rating, updated_at_epoch_millis)
 VALUES

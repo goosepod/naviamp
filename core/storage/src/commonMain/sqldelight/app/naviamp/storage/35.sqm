@@ -1,0 +1,49 @@
+-- #951, stage 2 of #946; stage 1 ends at migration 34 (database version 35). All unreleased changes of this stage belong in this migration.
+-- Foreign keys are on while Apple upgrades, so no table that another one references may be dropped or rebuilt here.
+
+-- One row per favorite of a server; no row means not a favorite.
+CREATE TABLE favorite_item (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  favorited_at_iso8601 TEXT NOT NULL,
+  catalog_key TEXT NOT NULL DEFAULT '',
+  last_verified_at_epoch_millis INTEGER,
+  PRIMARY KEY(source_id, kind, remote_id)
+);
+
+-- What the saved album and artist lists cover: one folder scope per server and list.
+CREATE TABLE library_catalog_state (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  catalog_key TEXT NOT NULL,
+  refreshed_at_epoch_millis INTEGER,
+  scan_signature TEXT,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(source_id, kind)
+);
+
+ALTER TABLE library_album ADD COLUMN in_catalog INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE library_album ADD COLUMN sort_letter TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_album ADD COLUMN sort_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_album ADD COLUMN sort_artist TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_album ADD COLUMN added_at_iso8601 TEXT;
+ALTER TABLE library_album ADD COLUMN added_sort INTEGER NOT NULL DEFAULT 9223372036854775807;
+ALTER TABLE library_album ADD COLUMN release_types_json TEXT;
+ALTER TABLE library_album ADD COLUMN explicit_status TEXT;
+ALTER TABLE library_album ADD COLUMN artist_credits_json TEXT;
+ALTER TABLE library_album ADD COLUMN play_count INTEGER;
+ALTER TABLE library_album ADD COLUMN last_played_at_iso8601 TEXT;
+
+ALTER TABLE library_artist ADD COLUMN in_catalog INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE library_artist ADD COLUMN sort_letter TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_artist ADD COLUMN sort_name TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX library_album_list_title
+ON library_album(source_id, in_catalog, sort_letter, sort_title, sort_artist, remote_album_id);
+
+CREATE INDEX library_album_list_added
+ON library_album(source_id, in_catalog, added_sort, sort_title, sort_artist, remote_album_id);
+
+CREATE INDEX library_artist_list
+ON library_artist(source_id, in_catalog, sort_letter, sort_name, remote_artist_id);
