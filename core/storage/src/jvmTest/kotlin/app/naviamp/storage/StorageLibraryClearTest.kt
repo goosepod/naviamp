@@ -10,6 +10,7 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,31 +20,112 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
-/** Clearing the saved library of one server or of all, and what else runs with it. */
+/** Clearing the saved library of one server or of all, also with the server itself, and what else runs with it. */
 class StorageLibraryClearTest {
-    @Test fun aLargeLibraryIsNotDeletedRowByRow() = withDatabases { driver ->
+    @Test fun aLargeLibraryIsNotDeletedRowByRow() = forEachRemoval { driver, remove ->
         val catalog = catalog(driver)
         catalog.fill("a", tracks = 600)
         catalog.fill("b", tracks = 5)
         val before = driver.queryLong("SELECT total_changes()")
 
-        clear(catalog, "a")
+        remove(catalog)
 
         val changes = driver.queryLong("SELECT total_changes()") - before
         assertTrue(changes < 100, "$changes rows were changed one by one")
         assertEquals(5L, driver.queryLong("SELECT COUNT(*) FROM library_track"))
     }
 
-    @Test fun theTablesAndOtherServersStayAsTheyWere() = withDatabases { driver ->
+    /** Copying the others' rows takes as long as deleting half as many. */
+    @Test fun rowsAreDeletedOneByOneWhenTheOthersHaveMoreThanTwiceAsMany() = forEachRemoval { driver, remove ->
+        listOf(20 to 40, 20 to 41).forEach { (removed, kept) ->
+            driver.addServer("a")
+            catalog(driver).fill("a", removed)
+            catalog(driver).fill("b", kept)
+            val noting = FailingDriver(driver, failAtStatement = 0)
+
+            remove(catalog(noting))
+
+            assertEquals(kept == 40, noting.hasRebuiltTracks(), "$removed beside $kept")
+        }
+    }
+
+    /** A server has one source for each selection of folders. */
+    @Test fun allSourcesOfAServerGoTogether() = withDatabases { driver ->
+        driver.addServer("a2", url = "a")
+        listOf("a", "a2", "b").forEach { catalog(driver).fill(it, 40) }
+        val others = driver.rowsOf("b")
+        val noting = FailingDriver(driver, failAtStatement = 0)
+
+        delete(catalog(noting), "a")
+
+        assertEquals(1, noting.completed.count { it == "DROP TABLE library_track" })
+        assertEquals(listOf(listOf("b")), driver.queryRows("SELECT id FROM media_source", 1))
+        assertEquals(others, driver.rowsOf("b"))
+        assertEquals(40L, driver.queryLong("SELECT COUNT(*) FROM library_track"))
+    }
+
+    /** The next start deletes a server that the recovery file no longer has, for one because the app closed partway. */
+    @Test fun aServerMissingInTheRecoveryFileIsNotDeletedRowByRow() = withDatabases { driver ->
+        driver.execute(null, "DELETE FROM media_source", 0)
+        val recovery = RecoveryFixture()
+        val state = recovery.open()
+        val (gone, kept) = catalog(driver, recovery = state).let { catalog ->
+            listOf(600, 5).map { tracks ->
+                catalog.mediaSources.upsertProviderMediaSource(
+                    ProviderMediaSourceConnection(displayName = "$tracks", baseUrl = "https://$tracks.invalid", username = "u", token = "t", salt = "s"),
+                    "$tracks", "navidrome",
+                ).id.also { catalog.fill(it, tracks) }
+            }
+        }
+        state.replaceConnections(state.connections().filter { it.id == kept })
+        val others = driver.rowsOf(kept)
+        val before = driver.queryLong("SELECT total_changes()")
+
+        catalog(driver, recovery = recovery.open())
+
+        val changes = driver.queryLong("SELECT total_changes()") - before
+        assertTrue(changes < 100, "$changes rows were changed one by one")
+        assertEquals(others, driver.rowsOf(kept))
+        assertTrue(driver.rowsOf(gone).values.all { it.isEmpty() })
+        assertEquals(listOf(listOf<String?>(kept)), driver.queryRows("SELECT id FROM media_source", 1))
+    }
+
+    /** Written without foreign keys by an earlier version. The clean-up removes them, but may not have run yet. */
+    @Test fun rowsLeftBehindByDeletedServersAndTracksDoNotMatter() = forEachRemoval { driver, remove ->
+        val leftovers = mapOf(
+            "track" to "INSERT INTO library_track(source_id, remote_track_id, title, artist_name, search_title, search_artist_name, " +
+                "updated_at_epoch_millis) VALUES ('gone', 'left', 'T', 'A', 't', 'a', 1)",
+            "credit" to "INSERT INTO library_track_artist_credit(source_id, remote_track_id, remote_artist_id, artist_name) VALUES ('b', 'left', 'x', 'X')",
+        )
+        leftovers.forEach { (what, insert) ->
+            driver.addServer("a")
+            catalog(driver).fill("a", 20)
+            catalog(driver).fill("b", 5)
+            val others = driver.rowsOf("b")
+            driver.execute(null, "PRAGMA foreign_keys=OFF", 0)
+            driver.execute(null, insert, 0)
+            driver.execute(null, "PRAGMA foreign_keys=ON", 0)
+            assertEquals(1, driver.queryRows("PRAGMA foreign_key_check", 1).size, what)
+
+            remove(catalog(driver))
+
+            assertEquals(others, driver.rowsOf("b"), what)
+            assertTrue(driver.rowsOf("a").values.all { it.isEmpty() }, what)
+            assertEquals(emptyList(), driver.queryRows("PRAGMA foreign_key_check", 1), what)
+        }
+    }
+
+    @Test fun theTablesAndOtherServersStayAsTheyWere() = forEachRemoval { driver, remove ->
         val catalog = catalog(driver)
         val tables = driver.definitions()
         // The other server has fewer rows, more, or far more.
         listOf(40 to 5, 40 to 60, 5 to 400).forEach { (cleared, kept) ->
+            driver.addServer("a")
             catalog.fill("a", cleared)
             catalog.fill("b", kept)
             val others = driver.rowsOf("b")
 
-            clear(catalog, "a")
+            remove(catalog)
 
             assertEquals(tables, driver.definitions())
             assertEquals(others, driver.rowsOf("b"))
@@ -59,21 +141,24 @@ class StorageLibraryClearTest {
 
         assertEquals(tables, driver.definitions())
         assertTrue(driver.rowsOf("b").values.all { it.isEmpty() })
+        driver.addServer("a")
         catalog.fill("a", 3)
         assertEquals(3L, driver.queryLong("SELECT COUNT(*) FROM library_track"))
     }
 
-    @Test fun aClearThatStopsAnywhereChangesNothingAndCanBeRepeated() = withDatabases { driver ->
+    @Test fun aRemovalThatStopsAnywhereChangesNothingAndCanBeRepeated() = forEachRemoval { driver, remove ->
         catalog(driver).fill("a", 20)
         catalog(driver).fill("b", 5)
+        val servers = driver.queryRows("SELECT id FROM media_source", 1)
         val tables = driver.definitions()
         val rows = listOf("a", "b").map { driver.rowsOf(it) }
         var statement = 1
         while (true) {
-            val stopped = runCatching { clear(catalog(FailingDriver(driver, statement, onlyInTransaction = false)), "a") }
+            val stopped = runCatching { remove(catalog(FailingDriver(driver, statement, onlyInTransaction = false))) }
             if (stopped.isSuccess) break
             assertEquals(StoppedUpgrade::class, stopped.exceptionOrNull()!!::class)
             assertEquals(tables, driver.definitions(), "stopped at $statement")
+            assertEquals(servers, driver.queryRows("SELECT id FROM media_source", 1), "stopped at $statement")
             assertEquals(rows, listOf("a", "b").map { driver.rowsOf(it) }, "stopped at $statement")
             statement++
         }
@@ -113,6 +198,17 @@ class StorageLibraryClearTest {
     private fun clear(catalog: StorageCoreRepositoryCatalog, sourceId: String?) =
         runBlocking { withTimeout(20_000) { catalog.libraryIndex.clearLibraryData(sourceId) } }
 
+    private fun delete(catalog: StorageCoreRepositoryCatalog, sourceId: String) =
+        runBlocking { withTimeout(20_000) { catalog.serverData.deleteServer(sourceId) } }
+
+    /** Clearing the library of server a, and deleting the server. */
+    private fun forEachRemoval(test: (SqlDriver, remove: (StorageCoreRepositoryCatalog) -> Unit) -> Unit) {
+        withDatabases { driver -> test(driver) { clear(it, "a") } }
+        withDatabases { driver -> test(driver) { delete(it, "a") } }
+    }
+
+    private fun FailingDriver.hasRebuiltTracks() = "DROP TABLE library_track" in completed
+
     /** A new database and an upgraded one, whose columns were added later. */
     private fun withDatabases(test: (SqlDriver) -> Unit) = listOf(null, ReleaseSchema.V2_13_3).forEach { release ->
         withTempDatabase { file ->
@@ -129,11 +225,13 @@ class StorageLibraryClearTest {
     private fun catalog(
         driver: SqlDriver,
         dispatcher: CoroutineDispatcher = InlineDispatcher,
+        recovery: StorageRecoveryState? = null,
         deleteFile: (String) -> Boolean = { true },
     ) = StorageCoreRepositoryCatalog(
         NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(dispatcher), PassthroughStorageCredentialProtector,
         { 1_000L }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
         deleteKnownAudioCacheFile = deleteFile, deleteKnownDownloadFile = deleteFile, audioFolderAvailable = { true },
+        recoveryState = recovery,
     )
 
     private fun StorageCoreRepositoryCatalog.fill(source: String, tracks: Int) {
@@ -147,10 +245,10 @@ class StorageLibraryClearTest {
         })
     }
 
-    private fun SqlDriver.addServer(id: String) = execute(
+    private fun SqlDriver.addServer(id: String, url: String = id) = execute(
         null,
         "INSERT OR IGNORE INTO media_source(id, provider_id, cache_namespace, display_name, base_url, username, token, salt, created_at_epoch_millis) " +
-            "VALUES ('$id', 'navidrome', '$id', '$id', 'https://$id.invalid', 'u', '', '', 1)",
+            "VALUES ('$id', 'navidrome', '$id', '$id', 'https://$url.invalid', 'u', '', '', 1)",
         0,
     )
 

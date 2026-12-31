@@ -432,7 +432,7 @@ class DesktopStorageRepositoriesTest {
             DesktopStorageDatabaseDriverFactory.create(location).use { saving ->
                 val queries = NaviampStorageDatabase(deleting).naviampStorageQueries
                 val otherQueries = NaviampStorageDatabase(saving).naviampStorageQueries
-                val sources = StorageMediaSourceStore(otherQueries, NaviampStorageExecutor(Dispatchers.Default), { 1L })
+                val sources = StorageMediaSourceStore(otherQueries, saving, NaviampStorageExecutor(Dispatchers.Default), { 1L })
                 val saves = mutableMapOf<String, CompletableFuture<*>>()
                 val savedFirst = mutableSetOf<String>()
                 val recordedElsewhere = mutableListOf<Int>()

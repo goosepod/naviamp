@@ -1,13 +1,14 @@
 package app.naviamp.storage
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.provider.*
 import kotlin.test.*
 
 class StorageDiscoveryAcquisitionStoreTest {
     private val account = "aurral:https://music.test:listener"
-    private fun source(db: NaviampStorageDatabase, user: String = "listener") = StorageMediaSourceStore(db.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 42L })
+    private fun source(driver: SqlDriver, db: NaviampStorageDatabase, user: String = "listener") = StorageMediaSourceStore(db.naviampStorageQueries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 42L })
         .upsertProviderMediaSource(ProviderMediaSourceConnection("Music", "https://music.test", user, "", ""), "cache:$user", "aurral").id
     private fun record() = DiscoveryAcquisitionRecord("artist:album:release", "artist", "Artist", "release", true,
         releaseTitle = "Album", operation = ProviderDiscoveryOperation(ProviderDiscoveryOperationStatus.WaitingForRelease,
@@ -23,7 +24,7 @@ class StorageDiscoveryAcquisitionStoreTest {
             val scope = JdbcSqliteDriver(url).use { driver ->
                 NaviampStorageDatabase.Schema.create(driver)
                 val db = NaviampStorageDatabase(driver)
-                DiscoveryAcquisitionScope(source(db), account).also { StorageDiscoveryAcquisitionStore(db.naviampStorageQueries).save(it, record()) }
+                DiscoveryAcquisitionScope(source(driver, db), account).also { StorageDiscoveryAcquisitionStore(db.naviampStorageQueries).save(it, record()) }
             }
             JdbcSqliteDriver(url).use { driver ->
                 val store = StorageDiscoveryAcquisitionStore(NaviampStorageDatabase(driver).naviampStorageQueries)
@@ -35,8 +36,8 @@ class StorageDiscoveryAcquisitionStoreTest {
     }
     @Test fun scopesCacheClearAndSourceDeletionPreserveTheRightRecords() = database { driver, db ->
         driver.execute(null, "PRAGMA foreign_keys = ON", 0)
-        val first = DiscoveryAcquisitionScope(source(db), account)
-        val second = DiscoveryAcquisitionScope(source(db, "second"), account)
+        val first = DiscoveryAcquisitionScope(source(driver, db), account)
+        val second = DiscoveryAcquisitionScope(source(driver, db, "second"), account)
         val store = StorageDiscoveryAcquisitionStore(db.naviampStorageQueries)
         store.save(first, record()); store.save(second, record())
         db.naviampStorageQueries.clearResponses(); db.naviampStorageQueries.clearLibraryForSource(first.sourceId)
@@ -46,15 +47,15 @@ class StorageDiscoveryAcquisitionStoreTest {
         assertTrue(store.records(first).isEmpty())
         assertEquals(listOf(record()), store.records(second))
     }
-    @Test fun corruptIntentIsHiddenFromListButNeverTreatedAsAnAbsentSubmission() = database { _, db ->
-        val scope = DiscoveryAcquisitionScope(source(db), account)
+    @Test fun corruptIntentIsHiddenFromListButNeverTreatedAsAnAbsentSubmission() = database { driver, db ->
+        val scope = DiscoveryAcquisitionScope(source(driver, db), account)
         db.naviampStorageQueries.upsertDiscoveryAcquisition(scope.sourceId, scope.accountKey, record().id, "broken", 42L)
         val store = StorageDiscoveryAcquisitionStore(db.naviampStorageQueries)
         assertTrue(store.records(scope).isEmpty())
         assertFails { store.record(scope, record().id) }
     }
-    @Test fun oldIntentsRemainProtectedAfterTheyLeaveTheRecentList() = database { _, db ->
-        val scope = DiscoveryAcquisitionScope(source(db), account)
+    @Test fun oldIntentsRemainProtectedAfterTheyLeaveTheRecentList() = database { driver, db ->
+        val scope = DiscoveryAcquisitionScope(source(driver, db), account)
         val store = StorageDiscoveryAcquisitionStore(db.naviampStorageQueries)
         val original = record().copy(createdAtMillis = 0L)
         store.save(scope, original)
@@ -64,7 +65,7 @@ class StorageDiscoveryAcquisitionStoreTest {
         assertEquals(original, store.record(scope, original.id))
     }
     @Test fun migrationAfterAcceptedBaselineAddsTheStoreWithoutChangingSources() = database { driver, db ->
-        val source = source(db)
+        val source = source(driver, db)
         driver.undoMigration34()
         driver.execute(null, "DROP INDEX offline_playlist_entry_track", 0)
         driver.execute(null, "DROP TABLE offline_playlist_entry", 0)

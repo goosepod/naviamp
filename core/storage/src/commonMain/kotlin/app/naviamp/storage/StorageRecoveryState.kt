@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.host.StorageRecoveryDocumentPort
 import app.naviamp.host.StorageRecoveryLock
 import app.naviamp.host.StorageRecoveryWriteResult
@@ -78,18 +79,18 @@ class StorageRecoveryState(
 
     /** Runs before this start uses the file journal, so the files of sources removed here are settled in the same start. */
     internal fun restoreConnections(
-        queries: NaviampStorageQueries, certificates: StorageCertificateFiles?, nowEpochMillis: Long,
+        queries: NaviampStorageQueries, driver: SqlDriver, certificates: StorageCertificateFiles?, nowEpochMillis: Long,
     ) = transaction {
         queries.transaction {
+            queries.takeWriteLock()
             val saved = restoreRecoveryCertificates(connections(), current().certificates, files, protector)
             val ids = saved.map { it.id }.toSet()
-            queries.selectMediaSources().executeAsList().filter { row ->
+            val removed = queries.selectMediaSources().executeAsList().filter { row ->
                 val configured = saved.firstOrNull { it.id == row.id }
                 row.id !in ids || configured?.cache_namespace != row.cache_namespace || configured.provider_id != row.provider_id
-            }.forEach { row ->
-                queries.deleteSource(row.id, certificates) { sourceId, certificatePaths ->
-                    queries.recordFilesOfSource(sourceId, certificatePaths, nowEpochMillis)
-                }
+            }
+            driver.deleteSources(queries, removed.map { it.id }, certificates) { sourceId, certificatePaths ->
+                queries.recordFilesOfSource(sourceId, certificatePaths, nowEpochMillis)
             }
             saved.forEach { it.restore(queries, nowEpochMillis) }
             queries.clearRecoveryPlaybackProfiles()

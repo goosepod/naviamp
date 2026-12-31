@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.cache.MediaSourceRepository
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
@@ -39,21 +40,26 @@ object PassthroughStorageCredentialProtector : StorageCredentialProtector {
 internal class DeletedSources(val sourceIds: List<String>, val files: List<String>)
 
 /**
- * Deletes a source with everything saved for it, and returns what [recordFiles] does. Call it in a transaction:
- * [recordFiles] notes the source's audio files and the given certificates before their rows go. The database removes
- * the rows that refer to the source, except saved server responses, which carry only its cache namespace, and conversions.
+ * Deletes sources with everything saved for them, and returns what [recordFiles] does for each. Call it in a
+ * transaction that has the write lock: [recordFiles] notes a source's audio files and the given certificates before
+ * their rows go. The database removes the rows that refer to a source, except saved server responses, which carry only
+ * its cache namespace, and conversions. It would take far too long for a large library, so that goes first.
  */
-internal fun <T> NaviampStorageQueries.deleteSource(
-    id: String,
+internal fun <T> SqlDriver.deleteSources(
+    queries: NaviampStorageQueries,
+    ids: List<String>,
     certificates: StorageCertificateFiles?,
     recordFiles: (sourceId: String, certificatePaths: List<String>) -> T,
-): T {
-    val certificatePaths = certificates?.importedBy(selectMediaSourceById(id).executeAsOne()).orEmpty()
-    val recorded = recordFiles(id, certificatePaths)
-    deleteResponsesOfSource(id)
-    deleteStorageConversionsOfSource(id)
-    deleteMediaSource(id)
-    return recorded
+): List<T> {
+    deleteLibraryRows(queries, ids)
+    return ids.map { id ->
+        val certificatePaths = certificates?.importedBy(queries.selectMediaSourceById(id).executeAsOne()).orEmpty()
+        val recorded = recordFiles(id, certificatePaths)
+        queries.deleteResponsesOfSource(id)
+        queries.deleteStorageConversionsOfSource(id)
+        queries.deleteMediaSource(id)
+        recorded
+    }
 }
 
 /** Records the audio files of a source and its [certificatePaths]. The kind and time of an earlier entry are replaced. */
@@ -74,6 +80,7 @@ internal fun savedMusicFolderIds(text: String?, json: Json): List<String> =
 /** Shared SQLDelight-backed media-source persistence and credential migration policy. */
 class StorageMediaSourceStore(
     private val queries: NaviampStorageQueries,
+    private val driver: SqlDriver,
     private val executor: NaviampStorageExecutor,
     private val nowMillis: () -> Long,
     private val credentialProtector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
@@ -85,7 +92,7 @@ class StorageMediaSourceStore(
     ProviderIdentityMigrationRepository {
     private val identityMigrations = StorageProviderIdentityMigrationStore(queries, json, nowMillis)
     init {
-        recovery?.restoreConnections(queries, certificates, nowMillis())
+        recovery?.restoreConnections(queries, driver, certificates, nowMillis())
         migrateStoredCredentials()
     }
 
@@ -116,7 +123,7 @@ class StorageMediaSourceStore(
     /** Deletes the sources [select] names, recording their files in [journal]. The caller settles the files. */
     internal fun deleteSources(journal: StorageFileJournal, select: () -> List<String>): DeletedSources = mutate {
         val sourceIds = select()
-        DeletedSources(sourceIds, sourceIds.flatMap { queries.deleteSource(it, certificates, journal::recordFilesOfSource) }.distinct())
+        DeletedSources(sourceIds, driver.deleteSources(queries, sourceIds, certificates, journal::recordFilesOfSource).flatten().distinct())
     }
 
     override fun migrateProviderIdentities(

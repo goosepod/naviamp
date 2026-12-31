@@ -94,28 +94,33 @@ class StorageScaleProbe {
         directory.toFile().deleteRecursively()
     }
 
-    @Test fun measuresClearingALargeLibrary() = try {
+    @Test fun measuresRemovingALargeLibrary() = try {
         listOf(released, current).forEach { Files.createDirectories(it.parent) }
         createLargeSavedLibrary(released)
         open(released).use { stores ->
             runBlocking { stores.repositories.maintenance.convertSavedLibrary() }
             stores.driver.giveTracksRandomIds()
         }
-        measureClearing("the only server")
+        measureRemoving("the only server")
         open(released).use { it.driver.addServerWithTracks(DeletedServer, Tracks / 2) }
-        measureClearing("one of two servers, the other with half as much")
+        measureRemoving("one of two servers, the other with half as much")
     } finally {
         directory.toFile().deleteRecursively()
     }
 
-    private fun measureClearing(what: String) {
+    private fun measureRemoving(server: String) {
+        measureRemoving("clear the library of $server") { it.libraryIndex.clearLibraryData(KeptServer) }
+        measureRemoving("delete $server") { it.serverData.deleteServer(KeptServer) }
+    }
+
+    private fun measureRemoving(what: String, remove: suspend (StorageCoreRepositoryCatalog) -> Unit) {
         val locks = mutableListOf<Double>()
-        report("clear the library of $what", List(4) {
+        report(what, List(4) {
             copyDatabase(released, current)
             val held = mutableListOf<Double>()
             open(current, wrapDriver = { LockTimingDriver(it, held) }).use { stores ->
                 held.clear()
-                milliseconds { runBlocking { stores.repositories.libraryIndex.clearLibraryData(KeptServer) } }.also {
+                milliseconds { runBlocking { remove(stores.repositories) } }.also {
                     assertEquals(0L, stores.driver.queryLong("SELECT COUNT(*) FROM library_track WHERE source_id = '$KeptServer'"))
                 }
             }.also { locks += held.max() }

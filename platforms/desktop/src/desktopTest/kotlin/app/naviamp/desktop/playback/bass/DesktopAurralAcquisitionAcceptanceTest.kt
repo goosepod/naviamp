@@ -164,7 +164,7 @@ class DesktopAurralAcquisitionAcceptanceTest {
         val scope = JdbcSqliteDriver(url).use { driver ->
             val db = initializeNaviampStorageDatabase(driver)
             // No credential is persisted in this acceptance database.
-            val sources = StorageMediaSourceStore(db.naviampStorageQueries, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis)
+            val sources = StorageMediaSourceStore(db.naviampStorageQueries, driver, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis)
             val savedSources = sources.mediaSources()
             require(savedSources.size <= 1) { "The isolated acceptance database contains unexpected sources" }
             val source = savedSources.singleOrNull()?.id ?: sources.upsertProviderMediaSource(

@@ -49,7 +49,7 @@ fun main(args: Array<String>) = runBlocking {
                 val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
                 // Only disposable fixture credentials. The real app reads the legacy plain value
                 // and applies its normal protected-storage migration; no OS secret is extracted.
-                val source = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
+                val source = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
                     ProviderMediaSourceConnection(displayName = "Local mTLS acceptance", baseUrl = server.baseUrl,
                         username = "fixture", token = connection.token, salt = connection.salt, tlsSettings = tls),
                     provider.cacheNamespace, "navidrome", null)

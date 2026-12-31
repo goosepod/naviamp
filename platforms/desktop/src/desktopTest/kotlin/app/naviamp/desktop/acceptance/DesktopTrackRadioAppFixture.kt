@@ -43,7 +43,7 @@ fun main(args: Array<String>) {
             val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
             // Disposable fixture values only. The app performs its normal protected-storage
             // migration on first open; no Windows credential or existing profile is read.
-            StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
+            StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
                 ProviderMediaSourceConnection(
                     displayName = "Navidrome Radio acceptance", baseUrl = endpoint.toString(),
                     username = "fixture", password = "fixture", token = connection.token, salt = connection.salt,

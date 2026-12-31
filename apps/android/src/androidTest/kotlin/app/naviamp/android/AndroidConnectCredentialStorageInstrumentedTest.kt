@@ -30,7 +30,7 @@ class AndroidConnectCredentialStorageInstrumentedTest {
         try {
             driver = AndroidSqliteDriver(NaviampStorageSchema, context, name)
             var queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            var store = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), { 42L }, AndroidKeystoreCredentialProtector())
+            var store = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(Dispatchers.Default), { 42L }, AndroidKeystoreCredentialProtector())
             val source = store.upsertProviderMediaSource(
                 ProviderMediaSourceConnection(
                     displayName = "Fixture", baseUrl = "https://fixture.invalid", username = "fixture",
@@ -46,7 +46,7 @@ class AndroidConnectCredentialStorageInstrumentedTest {
             driver.close()
             driver = AndroidSqliteDriver(NaviampStorageSchema, context, name)
             queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            store = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), { 43L }, AndroidKeystoreCredentialProtector())
+            store = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(Dispatchers.Default), { 43L }, AndroidKeystoreCredentialProtector())
             val services = JellyfinSessionServiceFactory {
                 JellyfinSessionService(object : JellyfinHttpClient {
                     override suspend fun get(url: String, headers: Map<String, String>): JellyfinHttpResponse =

@@ -40,7 +40,7 @@ fun main(args: Array<String>) {
     DesktopStorageDatabaseDriverFactory.create(StorageDatabaseLocation(directory.toString())).use { driver ->
         val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
         // The application applies its existing protected-storage migration on first launch.
-        StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
+        StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
             ProviderMediaSourceConnection(displayName = "Aurral acceptance", baseUrl = connection.baseUrl,
                 username = connection.username, token = connection.token, salt = connection.salt,
                 password = connection.password, tlsSettings = connection.tlsSettings),

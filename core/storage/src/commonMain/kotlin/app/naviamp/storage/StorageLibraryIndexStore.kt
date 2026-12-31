@@ -433,7 +433,7 @@ class StorageLibraryIndexStore(
                     queries.clearAlbumCatalogSnapshotsForSource(sourceId)
                     queries.clearLibraryCatalogStatesForSource(sourceId)
                 }
-                driver.deleteLibraryRows(queries, sourceId)
+                driver.deleteLibraryRows(queries, sourceId?.let(::listOf))
             }
         }
     }

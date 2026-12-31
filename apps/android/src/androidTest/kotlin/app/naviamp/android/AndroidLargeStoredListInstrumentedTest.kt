@@ -33,7 +33,7 @@ class AndroidLargeStoredListInstrumentedTest {
         val driver = AndroidSqliteDriver(NaviampStorageSchema, context, name)
         try {
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), { 1L })
+            val sources = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(Dispatchers.Default), { 1L })
             val source = sources.upsertProviderMediaSource(
                 ProviderMediaSourceConnection("Server", "https://fixture.invalid", "user", "token", "salt"),
                 "cache", "navidrome",

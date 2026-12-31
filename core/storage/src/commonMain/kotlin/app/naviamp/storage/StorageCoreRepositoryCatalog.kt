@@ -81,7 +81,7 @@ class StorageCoreRepositoryCatalog(
     }
 
     val mediaSources =
-        StorageMediaSourceStore(queries, executor, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
+        StorageMediaSourceStore(queries, driver, executor, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
     val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
     private val favoriteChangeTimes = StorageFavoriteChangeTimes(nowEpochMillis)
     val favorites =

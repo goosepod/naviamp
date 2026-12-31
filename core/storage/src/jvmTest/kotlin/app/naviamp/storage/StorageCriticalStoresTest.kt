@@ -342,7 +342,7 @@ private inline fun <T> withStorage(block: (CriticalStorageFixture) -> T): T {
     try {
         NaviampStorageDatabase.Schema.create(driver)
         val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-        val mediaSources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
+        val mediaSources = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
         val sourceId = mediaSources.upsertProviderMediaSource(
             ProviderMediaSourceConnection("Server", "https://example.test", "user", "token", "salt"),
             cacheNamespace = "cache",

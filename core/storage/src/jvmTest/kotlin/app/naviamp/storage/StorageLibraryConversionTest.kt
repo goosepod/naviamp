@@ -660,7 +660,7 @@ class StorageLibraryConversionTest {
     @Test fun aServerDeletedBetweenTheReadAndTheLockLeavesNothing() = withUpgraded { fixture ->
         val queries = NaviampStorageDatabase(fixture.driver).naviampStorageQueries
         val deleting = BeforeFirstTransaction(fixture.driver) {
-            queries.transaction { listOf("a", "b").forEach { queries.deleteSource(it, certificates = null) { _, _ -> } } }
+            queries.transaction { fixture.driver.deleteSources(queries, listOf("a", "b"), certificates = null) { _, _ -> } }
         }
 
         fixture.startAgain(deleting).convert()

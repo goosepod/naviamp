@@ -207,7 +207,7 @@ class NaviampStoredApplicationTest {
         val driver = storedApplicationTestDriver()
         try {
             // An active media source, so the mix factory has a source ID and reaches its offline guard.
-            StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, NaviampStorageExecutor(Dispatchers.Default), { 1L }).upsertProviderMediaSource(
+            StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, driver, NaviampStorageExecutor(Dispatchers.Default), { 1L }).upsertProviderMediaSource(
                 ProviderMediaSourceConnection("Jellyfin", "https://fixture.invalid", "user", "token", "salt"),
                 cacheNamespace = "jellyfin-fixture",
                 providerId = "jellyfin",

@@ -35,7 +35,7 @@ class StorageParentSaveTest {
     }
     private val queries = NaviampStorageDatabase(driver).naviampStorageQueries
     private var now = 2L
-    private val library = StorageLibraryIndexStore(queries, driver, StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L }), NaviampStorageExecutor(InlineDispatcher), { now })
+    private val library = StorageLibraryIndexStore(queries, driver, StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L }), NaviampStorageExecutor(InlineDispatcher), { now })
     private val kept = StorageKeepDownloadedStore(queries, nowEpochMillis = { now })
 
     @AfterTest fun close() = driver.close()
