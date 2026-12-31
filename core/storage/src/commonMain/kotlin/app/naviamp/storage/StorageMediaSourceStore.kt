@@ -41,7 +41,7 @@ internal class DeletedSources(val sourceIds: List<String>, val files: List<Strin
 /**
  * Deletes a source with everything saved for it, and returns what [recordFiles] does. Call it in a transaction:
  * [recordFiles] notes the source's audio files and the given certificates before their rows go. The database removes
- * the rows that refer to the source; saved server responses carry only its cache namespace, which no other source has.
+ * the rows that refer to the source, except saved server responses, which carry only its cache namespace, and conversions.
  */
 internal fun <T> NaviampStorageQueries.deleteSource(
     id: String,
@@ -51,6 +51,7 @@ internal fun <T> NaviampStorageQueries.deleteSource(
     val certificatePaths = certificates?.importedBy(selectMediaSourceById(id).executeAsOne()).orEmpty()
     val recorded = recordFiles(id, certificatePaths)
     deleteResponsesOfSource(id)
+    deleteStorageConversionsOfSource(id)
     deleteMediaSource(id)
     return recorded
 }
@@ -61,6 +62,14 @@ internal fun NaviampStorageQueries.recordFilesOfSource(sourceId: String, certifi
     insertPendingDownloadedAudioOfSource(DownloadStoreKind, nowEpochMillis, sourceId)
     certificatePaths.forEach { insertPendingFile(it, CertificateStoreKind, nowEpochMillis) }
 }
+
+/** The folder selection as a source's row holds it. */
+internal fun savedMusicFolderIds(text: String?, json: Json): List<String> =
+    text?.let {
+        runCatching {
+            normalizedMusicFolderIds(json.decodeFromString(ListSerializer(String.serializer()), it))
+        }.getOrDefault(emptyList())
+    }.orEmpty()
 
 /** Shared SQLDelight-backed media-source persistence and credential migration policy. */
 class StorageMediaSourceStore(
@@ -73,7 +82,7 @@ class StorageMediaSourceStore(
 ) : MediaSourceRepository,
     ProviderMediaSourceRepository,
     ProviderIdentityMigrationRepository {
-    private val identityMigrations = StorageProviderIdentityMigrationStore(queries, json)
+    private val identityMigrations = StorageProviderIdentityMigrationStore(queries, json, nowMillis)
     init {
         recovery?.restoreConnections(queries, certificates, nowMillis())
         migrateStoredCredentials()
@@ -333,13 +342,6 @@ class StorageMediaSourceStore(
             normalizedMusicFolderIds(ids),
         ).takeUnless { it == "[]" }
 
-    private fun decodeMusicFolderIds(text: String?): List<String> =
-        text?.let {
-            runCatching {
-                normalizedMusicFolderIds(json.decodeFromString(ListSerializer(String.serializer()), it))
-            }.getOrDefault(emptyList())
-        }.orEmpty()
-
     /** A broken optional account must remain repairable without breaking the primary source. */
     private fun decodeAurralCompanion(payload: String?): app.naviamp.domain.source.AurralCompanion? {
         if (payload == null) return null
@@ -374,7 +376,7 @@ class StorageMediaSourceStore(
             ),
             secondaryUrls = decodeSecondaryUrls(secondary_urls_json),
             customHeaders = decodeCustomHeaders(custom_headers_json),
-            selectedMusicFolderIds = decodeMusicFolderIds(selected_music_folder_ids_json),
+            selectedMusicFolderIds = savedMusicFolderIds(selected_music_folder_ids_json, json),
             serverConnectionKey = server_connection_key.orEmpty(),
             libraryScopeKey = library_scope_key.orEmpty(),
             createdAtEpochMillis = created_at_epoch_millis,

@@ -155,6 +155,8 @@ data class NaviampCoreSettingsServices(
     val interfaceSettings: NaviampCoreInterfaceSettingsStore,
     val cacheSettings: NaviampCoreCacheSettingsPort,
     val maintenance: NaviampCoreMaintenancePort,
+    /** Converts the hearts and lists that earlier versions saved. */
+    val convertSavedLibrary: suspend () -> Unit = {},
     /** Removes what servers deleted in earlier versions left in storage. */
     val removeStorageLeftovers: suspend () -> Unit = {},
     /** Returns false when the given check said the app is busy. */

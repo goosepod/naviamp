@@ -85,8 +85,12 @@ class StorageCoreRepositoryCatalog(
     val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
     val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis)
     private val favoriteChangeTimes = StorageFavoriteChangeTimes(nowEpochMillis)
-    val favorites = StorageFavoriteStore(queries, executor, nowEpochMillis, favoriteChangeTimes)
-    val libraryLists = StorageLibraryListStore(queries, executor, nowEpochMillis)
+    val favorites =
+        StorageFavoriteStore(queries, executor, nowEpochMillis, favoriteChangeTimes) { libraryConversion.awaitHearts() }
+    val libraryLists: StorageLibraryListStore =
+        StorageLibraryListStore(queries, executor, nowEpochMillis) { libraryConversion.awaitLists() }
+    private val libraryConversion: StorageLibraryConversion =
+        StorageLibraryConversion(queries, executor, libraryLists, nowEpochMillis)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,
@@ -136,6 +140,8 @@ class StorageCoreRepositoryCatalog(
                 lastConnectedBeforeEpochMillis: Long,
                 limit: Long,
             ): Int = serverData.pruneUnusedSourceScopes(activeSourceIds, lastConnectedBeforeEpochMillis, limit)
+
+            override suspend fun convertSavedLibrary() = libraryConversion.run()
 
             override suspend fun removeLeftovers() = leftoverCleanup.run()
 

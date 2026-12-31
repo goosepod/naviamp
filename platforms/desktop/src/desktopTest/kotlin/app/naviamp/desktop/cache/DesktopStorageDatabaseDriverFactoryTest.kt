@@ -38,7 +38,8 @@ class DesktopStorageDatabaseDriverFactoryTest {
 
             startTwice(file) { driver ->
                 assertEquals(1L, driver.readLong("SELECT COUNT(*) FROM track_lyrics_offset"))
-                assertEquals(0L, driver.readLong("SELECT COUNT(*) FROM storage_conversion"))
+                // The server's hearts and lists, each noted once.
+                assertEquals(2L, driver.readLong("SELECT COUNT(*) FROM storage_conversion"))
             }
         }
     }

@@ -585,7 +585,7 @@ class NaviampCore private constructor(
             )
             val storageReclaimer = NaviampCoreStorageReclaimer(
                 livePlayback.state, downloads.downloading, catalog.librarySyncs, stateStore.state,
-                services.settings.removeStorageLeftovers, services.settings.reclaimStorageSpace)
+                services.settings.convertSavedLibrary, services.settings.removeStorageLeftovers, services.settings.reclaimStorageSpace)
             val publishPlaylistQueueUpdate: () -> Unit = nowPlayingPresenter::publish
             val playlistTransactions = NaviampCorePlaylistTransactionController(
                 stateStore,

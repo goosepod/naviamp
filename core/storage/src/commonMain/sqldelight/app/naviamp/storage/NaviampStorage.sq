@@ -2404,6 +2404,88 @@ upsertStorageConversion:
 INSERT OR REPLACE INTO storage_conversion(name, source_id, state, cursor, updated_at_epoch_millis)
 VALUES (?, ?, ?, ?, ?);
 
+-- Does nothing once the server is deleted.
+updateStorageConversion:
+UPDATE storage_conversion
+SET state = ?, cursor = ?, updated_at_epoch_millis = ?
+WHERE name = ? AND source_id = ?;
+
+-- The server used last comes first.
+selectServersToConvert:
+SELECT storage_conversion.source_id
+FROM storage_conversion
+JOIN media_source ON media_source.id = storage_conversion.source_id
+WHERE storage_conversion.name = ? AND storage_conversion.state <> 'done'
+ORDER BY COALESCE(media_source.last_connected_at_epoch_millis, media_source.created_at_epoch_millis) DESC, media_source.id;
+
+deleteStorageConversionsOfSource:
+DELETE FROM storage_conversion
+WHERE source_id = ?;
+
+selectLibraryScopeOfSource:
+SELECT provider_id, cache_namespace, selected_music_folder_ids_json
+FROM media_source
+WHERE id = ?;
+
+selectAlbumCatalogSnapshots:
+SELECT catalog_key, refreshed_at_epoch_millis
+FROM album_catalog_snapshot
+WHERE source_id = ?;
+
+-- The copies of hearts from before `favorite_item`. Only what can matter: a track without a heart does so when a download has another answer.
+selectCopiedTrackHearts:
+SELECT remote_track_id, favorited_at_iso8601, updated_at_epoch_millis AS saved_at_epoch_millis
+FROM library_track
+WHERE library_track.source_id = :sourceId AND (
+  favorited_at_iso8601 IS NOT NULL OR remote_track_id IN (
+    SELECT downloaded_audio.remote_track_id FROM downloaded_audio WHERE downloaded_audio.source_id = :sourceId
+  )
+)
+UNION ALL
+SELECT remote_track_id, favorited_at_iso8601, downloaded_at_epoch_millis
+FROM downloaded_audio
+WHERE downloaded_audio.source_id = :sourceId;
+
+selectPlayedTrackHearts:
+SELECT remote_track_id, favorited_at_iso8601, played_at_epoch_millis
+FROM playback_history
+WHERE source_id = ? AND favorited_at_iso8601 IS NOT NULL;
+
+selectQueuedTracksToConvert:
+SELECT playback_session_queue.payload, playback_session_state.updated_at_epoch_millis
+FROM playback_session_queue
+JOIN playback_session_state ON playback_session_state.source_id = playback_session_queue.source_id
+WHERE playback_session_queue.source_id = ?;
+
+-- A session as old versions saved it, which counts only when there is no newer one.
+selectOldPlaybackSessionPart:
+SELECT substr(payload, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS payload_part, updated_at_epoch_millis
+FROM playback_session
+WHERE source_id = :sourceId
+  AND NOT EXISTS (SELECT 1 FROM playback_session_state WHERE playback_session_state.source_id = :sourceId);
+
+selectOfflinePlaylistTracksToConvert:
+SELECT offline_playlist_entry.payload, offline_playlist.saved_at_epoch_millis
+FROM offline_playlist_entry
+JOIN offline_playlist
+  ON offline_playlist.source_id = offline_playlist_entry.source_id AND offline_playlist.playlist_id = offline_playlist_entry.playlist_id
+WHERE offline_playlist_entry.source_id = ?;
+
+-- Those of the tracks that the library or a download has, with or without a heart.
+selectLibraryAndDownloadedTrackIds:
+SELECT remote_track_id FROM library_track
+WHERE library_track.source_id = :sourceId AND library_track.remote_track_id IN :ids
+UNION
+SELECT remote_track_id FROM downloaded_audio
+WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.remote_track_id IN :ids;
+
+-- In the order in which they are sent.
+selectPendingFavorites:
+SELECT entity_id, bool_value, created_at_epoch_millis
+FROM pending_provider_action
+WHERE source_id = ? AND action_type = ? AND bool_value IS NOT NULL
+ORDER BY created_at_epoch_millis, id;
+
 -- One row per favorite of a server; no row means not a favorite.
 CREATE TABLE favorite_item (
   source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
@@ -2642,6 +2724,12 @@ WHERE source_id = ? AND in_catalog = 1;
 
 selectLibraryArtistIds:
 SELECT remote_artist_id
+FROM library_artist
+WHERE source_id = ?;
+
+-- The artists are saved together, so none is older than the last time all of them arrived.
+oldestLibraryArtistTime:
+SELECT MIN(updated_at_epoch_millis)
 FROM library_artist
 WHERE source_id = ?;
 

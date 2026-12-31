@@ -81,6 +81,11 @@ internal data class KeptData(val rows: Map<String, List<List<String?>>>)
 internal fun readKeptData(driver: SqlDriver): KeptData =
     KeptData(KeptTables.associate { table -> table.name to table.read(driver) })
 
+/** Kept by the upgrade, and changed when the hearts and lists in them are converted afterwards. */
+internal val ConvertedTables = setOf(
+    "library_artist", "library_album", "favorite_item", "library_catalog_state", "album_catalog_snapshot",
+)
+
 /** Kept tables and added columns that [driver] does not have. An upgraded database must have none. */
 internal fun missingKeptStorage(driver: SqlDriver): List<String> = KeptTables.flatMap { it.missing(driver) }
 

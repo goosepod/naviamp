@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 internal class StorageProviderIdentityMigrationStore(
     private val queries: NaviampStorageQueries,
     private val json: Json,
+    private val nowEpochMillis: () -> Long,
 ) {
     fun migrate(
         sourceId: String,
@@ -27,6 +28,9 @@ internal class StorageProviderIdentityMigrationStore(
         fun migrateNullable(value: String?): String? = value?.let(::migrate)
 
         queries.transaction {
+            queries.takeWriteLock()
+            // Before the library goes, which can hold hearts that are saved nowhere else.
+            queries.convertHearts(sourceId, nowEpochMillis())
             // The index is reproducible provider data. Rebuilding it avoids stale duplicates and
             // makes no assumptions about future additions to its denormalized rows.
             queries.clearArtistPopularTracksForSource(sourceId)

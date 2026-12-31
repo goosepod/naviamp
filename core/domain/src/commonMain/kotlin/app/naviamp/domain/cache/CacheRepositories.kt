@@ -566,6 +566,9 @@ interface CacheMaintenanceRepository<Stats> {
         limit: Long = 20,
     ): Int = 0
 
+    /** Converts the hearts and lists that earlier versions saved. Once that is done, this does nothing. */
+    suspend fun convertSavedLibrary() {}
+
     /** Removes what servers deleted in earlier versions left behind. Once it is all gone, this does nothing. */
     suspend fun removeLeftovers() {}
 

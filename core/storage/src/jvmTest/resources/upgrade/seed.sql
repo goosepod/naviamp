@@ -18,7 +18,7 @@ VALUES
  ('a', 1, 't2', '{"id":"t2","title":"Two","artistName":"Artist"}'),
  ('a', 2, 't3', '{"id":"t3","title":"Three","artistName":"Guest"}'),
  ('a', 3, 't1', '{"id":"t1","title":"One","artistName":"Artist"}'),
- ('a', 4, 't4', '{"id":"t4","title":"Four","artistName":"Artist"}');
+ ('a', 4, 't4', '{"id":"t4","title":"Four","artistName":"Artist","favoritedAtIso8601":"2026-04-04T00:00:00Z"}');
 
 INSERT INTO library_artist(source_id, remote_artist_id, name, search_name, updated_at_epoch_millis)
 VALUES ('a', 'ar1', 'Artist', 'artist', 20), ('a', 'ar2', 'Guest', 'guest', 20), ('b', 'ar1', 'Other', 'other', 21);
@@ -57,6 +57,8 @@ VALUES
  ('a', 't1', 'One', 'Artist', 'Album', 180, 60),
  ('a', 't2', 'Two', 'Artist', 'Album', 200, 61),
  ('b', 'b1', 'Elsewhere', 'Other', NULL, NULL, 62);
+INSERT INTO playback_history(source_id, remote_track_id, title, artist_name, favorited_at_iso8601, played_at_epoch_millis)
+VALUES ('a', 't5', 'Five', 'Artist', '2026-05-05T00:00:00Z', 63), ('a', 't3', 'Three', 'Guest', '2026-05-05T00:00:00Z', 64);
 INSERT INTO track_lyrics_offset(source_id, remote_track_id, offset_millis, updated_at_epoch_millis)
 VALUES ('a', 't1', -350, 70);
 INSERT INTO playback_profile(source_id, target_type, target_id, transition_mode, crossfade_duration_seconds, replay_gain_mode,
@@ -70,7 +72,10 @@ INSERT INTO favorite_artist_activity(source_id, remote_artist_id, artist_name, f
   last_radio_played_at_iso8601, updated_at_epoch_millis)
 VALUES ('a', 'ar2', 'Guest', '2026-02-02T00:00:00Z', 1, '2026-03-03T00:00:00Z', 100);
 INSERT INTO album_catalog_snapshot(source_id, catalog_key, albums_json, refreshed_at_epoch_millis)
-VALUES ('a', 'all', '[{"id":"al1","title":"Album","artistName":"Artist","coverArtId":"c1","recentlyAddedAtIso8601":null}]', 101);
+VALUES
+ ('a', '9:navidrome11:namespace-a8:folder-1', '[{"id":"al3","title":"99 Ways","artistName":"Guest","coverArtId":null,"recentlyAddedAtIso8601":"2025-05-05T00:00:00Z"},{"id":"al1","title":"Album","artistName":"Artist","coverArtId":"c1","recentlyAddedAtIso8601":"2024-04-04T00:00:00Z","releaseYear":2001,"originalReleaseYear":1999,"favoritedAtIso8601":"2026-01-02T00:00:00Z","releaseTypes":["album","live"],"explicitStatus":"Clean","artistCredits":[{"id":"ar1","name":"Artist"},{"id":null,"name":"Guest"}],"playCount":7,"lastPlayedAtIso8601":"2026-01-03T00:00:00Z"}]', 101),
+ ('a', '9:navidrome11:namespace-a8:folder-9', '[{"id":"al1","title":"Album","artistName":"Artist","coverArtId":"c1","recentlyAddedAtIso8601":null},{"id":"al9","title":"Old folder","artistName":"Artist","coverArtId":null,"recentlyAddedAtIso8601":null,"favoritedAtIso8601":"favorite"}]', 90),
+ ('b', '9:navidrome11:namespace-b', '[{"id":"al1","title":"Elsewhere","artistName":"Other","coverArtId":null,"recentlyAddedAtIso8601":null}]', 102);
 
 INSERT INTO cached_response(cache_key, provider_id, resource_type, resource_id, payload, created_at_epoch_millis,
   last_accessed_epoch_millis)

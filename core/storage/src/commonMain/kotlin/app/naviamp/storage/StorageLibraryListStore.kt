@@ -24,6 +24,8 @@ class StorageLibraryListStore(
     private val queries: NaviampStorageQueries,
     private val executor: NaviampStorageExecutor,
     private val nowEpochMillis: () -> Long,
+    /** Returns when the lists saved by earlier versions are rows, or could not be converted. */
+    private val awaitConversion: suspend () -> Unit,
 ) : LibraryListRepository {
     override suspend fun state(scope: LibraryListScope): LibraryListState? = withLists { read { savedState(scope) } }
 
@@ -95,18 +97,22 @@ class StorageLibraryListStore(
             retryingInterrupted {
                 queries.transaction {
                     queries.takeWriteLock()
-                    if (savedState(scope) == null) {
-                        when (scope.kind) {
-                            LibraryListKind.Albums -> queries.takeAllAlbumsOutOfList(scope.sourceId)
-                            LibraryListKind.Artists -> queries.takeAllArtistsOutOfList(scope.sourceId)
-                        }
-                        queries.replaceLibraryCatalogState(
-                            Library_catalog_state(scope.sourceId, scope.kind.stored, scope.catalogKey, null, null, 0),
-                        )
-                    }
+                    begin(scope)
                 }
             }
         }
+    }
+
+    /** Empties the list when [scope] is not the saved one, or to [startOver]. Call in a transaction that has the write lock. */
+    internal fun begin(scope: LibraryListScope, startOver: Boolean = false) {
+        if (!startOver && savedState(scope) != null) return
+        when (scope.kind) {
+            LibraryListKind.Albums -> queries.takeAllAlbumsOutOfList(scope.sourceId)
+            LibraryListKind.Artists -> queries.takeAllArtistsOutOfList(scope.sourceId)
+        }
+        queries.replaceLibraryCatalogState(
+            Library_catalog_state(scope.sourceId, scope.kind.stored, scope.catalogKey, null, null, 0),
+        )
     }
 
     override suspend fun saveAlbums(scope: LibraryListScope, albums: List<Album>): Set<String> =
@@ -137,14 +143,22 @@ class StorageLibraryListStore(
                 if (stored == null) {
                     queries.insertLibraryArtist(row)
                 } else if (stored != row.copy(updated_at_epoch_millis = stored.updated_at_epoch_millis)) {
-                    queries.updateLibraryArtistInList(
-                        row.name, row.search_name, row.updated_at_epoch_millis, row.in_catalog, row.sort_letter, row.sort_name,
-                        row.source_id, row.remote_artist_id,
-                    )
+                    queries.updateInList(row)
                 }
                 id.takeUnless { stored?.in_catalog == 1L }
             }
         }
+
+    /** Puts artists that are saved already into the list, as they are. */
+    internal suspend fun takeSavedArtistsIntoList(scope: LibraryListScope, ids: List<String>) {
+        change(scope, otherwise = Unit) {
+            queries.selectLibraryArtistsById(scope.sourceId, ids).executeAsList().filter { it.in_catalog != 1L }.forEach { stored ->
+                val row = Artist(ArtistId(stored.remote_artist_id), stored.name)
+                    .toLibraryRow(scope.sourceId, inList = true, stored.updated_at_epoch_millis)
+                queries.updateInList(row)
+            }
+        }
+    }
 
     override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean =
         change(scope, otherwise = false) {
@@ -160,17 +174,26 @@ class StorageLibraryListStore(
                     LibraryListKind.Artists -> queries.takeArtistsOutOfList(scope.sourceId, ids)
                 }
             }
-            // The total that pages show must be that of the rows, whatever the caller counted.
-            queries.countLibraryCatalogAgain(scope.sourceId, scope.kind.stored)
-            queries.finishLibraryCatalogRefresh(state.refreshedAtEpochMillis, state.scanSignature, scope.sourceId, scope.kind.stored)
+            finish(scope, state.refreshedAtEpochMillis, state.scanSignature)
             true
         }
 
+    /** Records that the list is whole, if [scope] is the saved one. Call in a transaction that has the write lock. */
+    internal fun finish(scope: LibraryListScope, refreshedAtEpochMillis: Long?, scanSignature: String?) {
+        if (savedState(scope) == null) return
+        // The total that pages show must be that of the rows, whatever the caller counted.
+        queries.countLibraryCatalogAgain(scope.sourceId, scope.kind.stored)
+        queries.finishLibraryCatalogRefresh(refreshedAtEpochMillis, scanSignature, scope.sourceId, scope.kind.stored)
+    }
+
     /**
-     * Every read and the start of every refresh go through here, so anything that must be done before the lists are used
-     * belongs here. Saving and finishing do not: they do nothing unless the refresh of their scope has begun.
+     * Every read and the start of every refresh go through here and wait for the conversion of older lists. Saving and
+     * finishing do not, because the conversion uses them; they do nothing unless the refresh of their scope has begun.
      */
-    private suspend fun <T> withLists(work: suspend NaviampStorageExecutor.() -> T): T = executor.work()
+    private suspend fun <T> withLists(work: suspend NaviampStorageExecutor.() -> T): T {
+        awaitConversion()
+        return executor.work()
+    }
 
     private suspend fun <T : Any> page(
         scope: LibraryListScope,
@@ -261,6 +284,17 @@ internal fun Artist.toLibraryRow(sourceId: String, inList: Boolean, nowEpochMill
         sort_name = sortKey.title,
     )
 }
+
+private fun NaviampStorageQueries.updateInList(row: Library_artist) = updateLibraryArtistInList(
+    name = row.name,
+    search_name = row.search_name,
+    updated_at_epoch_millis = row.updated_at_epoch_millis,
+    in_catalog = row.in_catalog,
+    sort_letter = row.sort_letter,
+    sort_name = row.sort_name,
+    source_id = row.source_id,
+    remote_artist_id = row.remote_artist_id,
+)
 
 private fun NaviampStorageQueries.updateInList(row: Library_album) = updateLibraryAlbumInList(
     title = row.title,
@@ -353,4 +387,4 @@ private fun compareAsStored(a: String, b: String): Int {
 private val ListJson = Json { ignoreUnknownKeys = true }
 
 /** Rows compared or taken out with one statement; SQLite allows 999 parameters. */
-private const val RowsPerQuery = 200
+internal const val RowsPerQuery = 200

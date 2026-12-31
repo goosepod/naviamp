@@ -27,6 +27,7 @@ import app.naviamp.domain.library.projectLibraryGenreOntology
 import app.naviamp.domain.library.smartPlaylistGenreCatalog
 import app.naviamp.domain.popular.ArtistPopularTrackCandidate
 import app.naviamp.domain.popular.ArtistPopularTrackMatch
+import kotlinx.serialization.json.Json
 
 class StorageLibraryIndexStore(
     private val queries: NaviampStorageQueries,
@@ -35,22 +36,11 @@ class StorageLibraryIndexStore(
 ) : LocalLibraryIndexRepository {
     private val recentPlayback = StoragePlaybackHistoryStore(queries)
     override val albumCatalog = object : AlbumCatalogRepository {
-        private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-
-        override fun readAlbumCatalog(scope: AlbumCatalogScope): AlbumCatalogSnapshot? {
-            val parts = queries.readStoredParts({ it.albums_part.length }) { start, length ->
-                queries.selectAlbumCatalogSnapshotPart(start, length, scope.sourceId, scope.catalogKey).executeAsOneOrNull()
-            } ?: return null
-            return runCatching {
-                AlbumCatalogSnapshot(
-                    json.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part }),
-                    parts.first().refreshed_at_epoch_millis,
-                )
-            }.getOrNull()
-        }
+        override fun readAlbumCatalog(scope: AlbumCatalogScope): AlbumCatalogSnapshot? =
+            queries.readAlbumCatalog(scope.sourceId, scope.catalogKey)
 
         override fun replaceAlbumCatalog(scope: AlbumCatalogScope, snapshot: AlbumCatalogSnapshot) {
-            val payload = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Album.serializer()), snapshot.albums)
+            val payload = AlbumCatalogJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(Album.serializer()), snapshot.albums)
             queries.replaceAlbumCatalogSnapshot(scope.sourceId, scope.catalogKey, payload, snapshot.refreshedAtEpochMillis)
         }
     }
@@ -738,3 +728,24 @@ private fun String?.toGenreNames(): List<String> =
     this?.split(GenreNameSeparator)?.filter(String::isNotBlank).orEmpty()
 
 private const val GenreNameSeparator = "\u001F"
+
+/** The album list as earlier versions saved it, or null when there is none for [catalogKey] or it is damaged. */
+internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey: String): AlbumCatalogSnapshot? {
+    val parts = albumCatalogParts(sourceId, catalogKey) ?: return null
+    val albums = try {
+        AlbumCatalogJson.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part })
+    } catch (_: Exception) {
+        return null
+    }
+    return AlbumCatalogSnapshot(albums, parts.first().refreshed_at_epoch_millis)
+}
+
+internal fun NaviampStorageQueries.albumCatalogText(sourceId: String, catalogKey: String): String? =
+    albumCatalogParts(sourceId, catalogKey)?.joinToString("") { it.albums_part }
+
+private fun NaviampStorageQueries.albumCatalogParts(sourceId: String, catalogKey: String): List<SelectAlbumCatalogSnapshotPart>? =
+    readStoredParts({ it.albums_part.length }) { start, length ->
+        selectAlbumCatalogSnapshotPart(start, length, sourceId, catalogKey).executeAsOneOrNull()
+    }
+
+private val AlbumCatalogJson = Json { ignoreUnknownKeys = true }

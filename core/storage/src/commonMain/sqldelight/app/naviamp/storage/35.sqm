@@ -12,6 +12,12 @@ CREATE TABLE favorite_item (
   PRIMARY KEY(source_id, kind, remote_id)
 );
 
+-- Servers whose saved hearts and lists still have to be converted. A server saved later has nothing to convert.
+INSERT INTO storage_conversion(name, source_id, state, cursor, updated_at_epoch_millis)
+SELECT 'favorites', id, 'waiting', NULL, 0 FROM media_source;
+INSERT INTO storage_conversion(name, source_id, state, cursor, updated_at_epoch_millis)
+SELECT 'library-lists', id, 'waiting', NULL, 0 FROM media_source;
+
 -- What the saved album and artist lists cover: one folder scope per server and list.
 CREATE TABLE library_catalog_state (
   source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,

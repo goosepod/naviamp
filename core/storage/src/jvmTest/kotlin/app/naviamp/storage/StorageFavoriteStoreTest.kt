@@ -205,6 +205,8 @@ class StorageFavoriteStoreTest {
     }
 
     @Test fun aChangeOfTheUserTakesTheWriteLockFirst() = runBlocking {
+        // The first call of a start looks for older hearts to convert.
+        albums()
         listOf(New, Newer, null).forEach { date ->
             driver.statements.clear()
             favorites.setFavorite(home, FavoriteKind.Album, "one", date)
@@ -213,6 +215,7 @@ class StorageFavoriteStoreTest {
     }
 
     @Test fun anAnswerTakesTheWriteLockFirst() = runBlocking {
+        albums()
         driver.statements.clear()
         answer(ServerHeart("one", New))
         assertEquals(TakeWriteLock, driver.statements.first().take(TakeWriteLock.length))

@@ -3,11 +3,15 @@ package app.naviamp.storage
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
+import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
+import app.naviamp.domain.ArtistCredit
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.AudioByteStoreService
+import app.naviamp.domain.library.libraryCatalogKey
+import app.naviamp.domain.settings.SavedTrack
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
@@ -22,6 +26,7 @@ import kotlin.time.DurationUnit
 import kotlin.time.measureTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 
 /**
  * Measures storage with a large library, through the real stores and the desktop driver, on a database file.
@@ -53,6 +58,38 @@ class StorageScaleProbe {
         Files.createDirectories(file.parent)
         open(file).use { measureLibraryListRefreshes(it.repositories) }
         open(file).use { measureLibraryListReads(it.repositories) }
+    } finally {
+        directory.toFile().deleteRecursively()
+    }
+
+    @Test fun measuresTheConversionOfALargeLibrary() = try {
+        listOf(released, current).forEach { Files.createDirectories(it.parent) }
+        createLargeSavedLibrary(released)
+        val heartLocks = mutableListOf<Double>()
+        val listLocks = mutableListOf<Double>()
+        val conversions = List(6) {
+            copyDatabase(released, current)
+            val held = mutableListOf<Double>()
+            open(current, wrapDriver = { LockTimingDriver(it, held) }).use { stores ->
+                held.clear()
+                val duration = milliseconds { runBlocking { stores.repositories.maintenance.convertSavedLibrary() } }
+                // The one server's hearts come first, in one transaction.
+                heartLocks += held.first()
+                listLocks += held.drop(1).max()
+                assertEquals(ConvertedHearts.toLong(), stores.driver.queryLong("SELECT COUNT(*) FROM favorite_item"))
+                assertEquals(
+                    listOf(listOf<String?>("album", "15000"), listOf<String?>("artist", "3000")),
+                    stores.driver.queryRows("SELECT kind, item_count FROM library_catalog_state ORDER BY kind", columns = 2),
+                )
+                duration
+            }
+        }
+        report("convert hearts and lists", conversions.drop(1))
+        report("write lock for all hearts", heartLocks.drop(1))
+        report("longest write lock for the lists", listLocks.drop(1))
+        open(current).use { stores ->
+            report("next start, nothing to convert", samples { runBlocking { stores.repositories.maintenance.convertSavedLibrary() } })
+        }
     } finally {
         directory.toFile().deleteRecursively()
     }
@@ -230,12 +267,7 @@ class StorageScaleProbe {
         createFiles("cache", 0 until CachedAudio)
         DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
             connection.autoCommit = false
-            val tables = connection.createStatement().use { statement ->
-                statement.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table'").use { rows ->
-                    generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
-                }
-            }
-            connection.createStatement().use { statement -> tables.forEach { statement.executeUpdate("DELETE FROM $it") } }
+            connection.deleteEveryRow()
             fun sourceOf(album: Int) = if (album < KeptAlbums) KeptServer else DeletedServer
             connection.insert(
                 "media_source(id, provider_id, cache_namespace, display_name, base_url, username, token, salt, created_at_epoch_millis)",
@@ -297,7 +329,14 @@ class StorageScaleProbe {
         openRaw(file).use { installBundledGenreOntology(NaviampStorageDatabase(it)) }
     }
 
-    private fun Connection.insert(target: String, range: IntRange, values: (Int) -> List<Any>) {
+    private fun Connection.deleteEveryRow() = createStatement().use { statement ->
+        val tables = statement.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table'").use { rows ->
+            generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
+        }
+        tables.forEach { statement.executeUpdate("DELETE FROM $it") }
+    }
+
+    private fun Connection.insert(target: String, range: IntRange, values: (Int) -> List<Any?>) {
         val placeholders = values(range.first).joinToString { "?" }
         prepareStatement("INSERT INTO $target VALUES ($placeholders)").use { statement ->
             range.forEach { index ->
@@ -307,6 +346,51 @@ class StorageScaleProbe {
             }
             statement.executeBatch()
         }
+    }
+
+    /** One server as v2.14.3 saved it: 15,000 albums, 3,000 artists, 100,000 tracks, 5,000 hearts and a queue of 10,000. */
+    private fun createLargeSavedLibrary(file: Path) {
+        createReleaseDatabase(file, ReleaseSchema.V2_13_3)
+        val artists = Albums / AlbumsPerArtist
+        val albumHearts = 1_000
+        val artistHearts = 500
+        val trackHearts = ConvertedHearts - albumHearts - artistHearts
+        fun heart(index: Int, of: Int, hearts: Int) = "2026-01-01T00:00:00Z".takeIf { index % (of / hearts) == 0 && index / (of / hearts) < hearts }
+        DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
+            connection.autoCommit = false
+            connection.deleteEveryRow()
+            connection.insert(
+                "media_source(id, provider_id, cache_namespace, display_name, base_url, username, token, salt, created_at_epoch_millis)", 0..0,
+            ) { listOf(KeptServer, "navidrome", "large", "Large", "https://large.example", "listener", "token", "salt", 1L) }
+            connection.insert("library_artist(source_id, remote_artist_id, name, search_name, updated_at_epoch_millis)", 0 until artists) {
+                listOf(KeptServer, "artist-$it", "Artist $it", "artist $it", 1L)
+            }
+            connection.insert("favorite_artist_activity(source_id, remote_artist_id, artist_name, favorited_at_iso8601, favorite_active, updated_at_epoch_millis)", 0 until artistHearts) {
+                listOf(KeptServer, "artist-$it", "Artist $it", "2026-01-01T00:00:00Z", 1, 1L)
+            }
+            connection.insert("library_track(source_id, remote_track_id, remote_album_id, title, artist_name, search_title, search_artist_name, album_title, favorited_at_iso8601, updated_at_epoch_millis)", 0 until Tracks) {
+                listOf(KeptServer, "track-$it", "album-${it % Albums}", "Track $it", "Artist ${it % artists}", "track $it", "artist ${it % artists}", "Album ${it % Albums}", heart(it, Tracks, trackHearts), 1L)
+            }
+            connection.insert("playback_session_state(source_id, current_index, play_next_count, now_playing_open, updated_at_epoch_millis)", 0..0) {
+                listOf(KeptServer, 0, 0, 0, 1L)
+            }
+            connection.insert("playback_session_queue(source_id, queue_index, remote_track_id, payload)", 0 until 10_000) {
+                val track = SavedTrack(id = "track-$it", title = "Track $it", artistName = "Artist", albumTitle = "Album", favoritedAtIso8601 = heart(it, Tracks, trackHearts))
+                listOf(KeptServer, it, "track-$it", Json.encodeToString(track))
+            }
+            val albums = List(Albums) {
+                Album(
+                    AlbumId("album-$it"), "${'A' + it % 26} album title $it", "Artist ${it % artists}", "cover-$it", "20${10 + it % 16}-0${1 + it % 9}-1${it % 10}T12:00:00Z",
+                    releaseYear = 1960 + it % 60, favoritedAtIso8601 = heart(it, Albums, albumHearts), playCount = it % 50,
+                    artistCredits = listOf(ArtistCredit(ArtistId("artist-${it % artists}"), "Artist ${it % artists}")),
+                )
+            }
+            connection.insert("album_catalog_snapshot(source_id, catalog_key, albums_json, refreshed_at_epoch_millis)", 0..0) {
+                listOf(KeptServer, libraryCatalogKey("navidrome", "large", emptyList()), Json.encodeToString(albums), 1L)
+            }
+            connection.commit()
+        }
+        openRaw(file).use { installBundledGenreOntology(NaviampStorageDatabase(it)) }
     }
 
     private fun audioFile(kind: String, index: Int): Path = directory.resolve(kind).resolve("$index.flac")
@@ -363,6 +447,7 @@ private const val Albums = 15_000
 private const val KeptAlbums = 10_000
 private const val AlbumsPerArtist = 5
 private const val Tracks = 100_000
+private const val ConvertedHearts = 5_000
 
 /** Of the server that is kept. The other one has six. */
 private const val TracksPerAlbum = 7

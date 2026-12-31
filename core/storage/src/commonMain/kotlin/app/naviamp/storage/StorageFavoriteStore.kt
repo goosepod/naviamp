@@ -10,6 +10,8 @@ class StorageFavoriteStore(
     private val executor: NaviampStorageExecutor,
     private val nowEpochMillis: () -> Long,
     private val changeTimes: StorageFavoriteChangeTimes,
+    /** Returns when the hearts saved by earlier versions are in `favorite_item`, or could not be converted. */
+    private val awaitConversion: suspend () -> Unit,
 ) : FavoriteRepository {
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) =
         withHearts {
@@ -18,7 +20,7 @@ class StorageFavoriteStore(
                     queries.transaction {
                         queries.takeWriteLock()
                         if (favoritedAtIso8601 == null) {
-                            queries.deleteFavoriteItem(sourceId, kind.stored, id)
+                            removeHeart(sourceId, kind, id)
                         } else {
                             val stored = queries.selectFavoriteItems(sourceId, kind.stored, listOf(id)).executeAsOneOrNull()
                             val date = favoriteDate(favoritedAtIso8601, stored)
@@ -73,8 +75,17 @@ class StorageFavoriteStore(
         }
     }
 
-    /** Every function goes through here, so anything that must be done before hearts are used belongs here. */
-    private suspend fun <T> withHearts(work: suspend NaviampStorageExecutor.() -> T): T = executor.work()
+    /** Every function goes through here, so that a change comes after the conversion of older hearts and wins. */
+    private suspend fun <T> withHearts(work: suspend NaviampStorageExecutor.() -> T): T {
+        awaitConversion()
+        return executor.work()
+    }
+
+    /** A removed heart leaves no row. If the conversion failed, it is noted, so that the next try does not bring it back. */
+    private fun removeHeart(sourceId: String, kind: FavoriteKind, id: String) {
+        queries.deleteFavoriteItem(sourceId, kind.stored, id)
+        queries.keepHeartRemoved(sourceId, kind, id, nowEpochMillis())
+    }
 
     /** Returns the IDs whose heart changed. Call inside the transaction that took the write lock. */
     private fun saveDifferences(
@@ -95,7 +106,7 @@ class StorageFavoriteStore(
             val stored = storedById[id]
             if (favoritedAt == null) {
                 if (stored == null) return@mapNotNull null
-                queries.deleteFavoriteItem(sourceId, kind.stored, id)
+                removeHeart(sourceId, kind, id)
                 return@mapNotNull id
             }
             val date = favoriteDate(favoritedAt, stored)
@@ -114,16 +125,19 @@ class StorageFavoriteStore(
 
     /** [received], or if that is no date the one stored, or else now, when the favorite is first seen. */
     private fun favoriteDate(received: String, stored: Favorite_item?): String =
-        received.takeUnless { it.isBlank() || it in PlaceholderDates }
+        received.realFavoriteDate()
             ?: stored?.favorited_at_iso8601
             ?: Instant.fromEpochMilliseconds(nowEpochMillis()).toString()
 }
+
+/** Null when this only says "favorite", without a date. */
+internal fun String.realFavoriteDate(): String? = takeUnless { it.isBlank() || it in PlaceholderDates }
 
 /** Sent for "favorite, date unknown": by Jellyfin, and when playback is handed over with Connect. */
 private val PlaceholderDates = setOf("favorite", "1970-01-01T00:00:00Z")
 
 /** The folder scope of a heart that no server answer has confirmed. */
-private const val NeverChecked = ""
+internal const val NeverChecked = ""
 
 /** Below the 999 parameters that SQLite allows in one statement. */
 private const val IdsPerQuery = 500

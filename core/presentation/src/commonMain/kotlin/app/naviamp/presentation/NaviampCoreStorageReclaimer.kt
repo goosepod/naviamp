@@ -16,16 +16,18 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 
 /**
- * Removes what deleted servers left in storage once per session, when [start]'s `after` has ended. Then it reclaims
- * the space, after nothing has played, here or on a controlled device, and nothing was
- * downloaded or synced for [QuietMillis] without a break. When work starts first, it waits for the next such break.
- * It follows the state and does not poll. A failure of either step is logged and left for the next start.
+ * Once per session: converts the hearts and lists of earlier versions at once, because pages wait for them. When
+ * [start]'s `after` has ended too, it removes what deleted servers left in storage. Then it reclaims the space, after
+ * nothing has played, here or on a controlled device, and nothing was downloaded or synced for [QuietMillis] without a
+ * break. When work starts first, it waits for the next such break.
+ * It follows the state and does not poll. A failure of any step is logged and left for the next start.
  */
 internal class NaviampCoreStorageReclaimer(
     private val playback: StateFlow<NaviampLivePlaybackState>,
     private val downloading: StateFlow<Boolean>,
     private val librarySyncs: StateFlow<Int>,
     private val state: StateFlow<NaviampCoreState>,
+    private val convertSavedLibrary: suspend () -> Unit,
     private val removeLeftovers: suspend () -> Unit,
     /** Returns false when the given check said the app is busy. */
     private val reclaim: suspend (isIdle: () -> Boolean) -> Boolean,
@@ -36,6 +38,7 @@ internal class NaviampCoreStorageReclaimer(
         if (started) return
         started = true
         scope.launch {
+            orLog("storage.conversion.failed") { convertSavedLibrary() }
             after.join()
             orLog("storage.leftovers.failed") { removeLeftovers() }
             orLog("storage.reclaim.failed") {
