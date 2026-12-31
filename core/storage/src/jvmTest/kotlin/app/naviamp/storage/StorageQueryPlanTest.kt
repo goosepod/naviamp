@@ -43,6 +43,63 @@ class StorageQueryPlanTest {
         }
     }
 
+    /**
+     * A page reads its keys from the list's index alone, then only those rows, and sorts nothing but those. The other
+     * queries of the lists read no row at all or only the rows that are asked for.
+     */
+    @Test fun listQueriesReadOnlyTheRowsTheyNeed() = withTempDatabase { file ->
+        openRaw(file).use { driver ->
+            NaviampStorageDatabase.Schema.create(driver)
+
+            // SQLite numbers its subqueries.
+            fun plan(query: String) = "$query: " + driver.explain(query).split("; ").map { it.replace(Regex("""SUBQUERY \d+"""), "SUBQUERY") }.sorted()
+            assertEquals(
+                listQueries.map { (query, expected) -> "$query: ${expected.sorted()}" }.joinToString("\n"),
+                listQueries.keys.joinToString("\n", transform = ::plan),
+            )
+        }
+    }
+
+    private val listQueries: Map<String, List<String>> = run {
+        val state = "SEARCH list USING INDEX sqlite_autoindex_library_catalog_state_1 (source_id=? AND kind=?)"
+        val heart = "SEARCH heart USING INDEX sqlite_autoindex_favorite_item_1 (source_id=? AND kind=? AND remote_id=?) LEFT-JOIN"
+        fun page(rows: String, key: String, index: String) = listOf(
+            state,
+            "SEARCH $rows USING INDEX sqlite_autoindex_library_${rows}_1 (source_id=? AND $key=?) LEFT-JOIN",
+            "LIST SUBQUERY",
+            "SEARCH page USING COVERING INDEX $index (source_id=? AND in_catalog=?)",
+            heart,
+            "USE TEMP B-TREE FOR ORDER BY",
+        )
+        fun position(table: String, key: String, index: String, sort: String) = listOf(
+            state,
+            "SEARCH item USING INDEX sqlite_autoindex_${table}_1 (source_id=? AND $key=?)",
+            "CORRELATED SCALAR SUBQUERY",
+            "SEARCH earlier USING COVERING INDEX $index (source_id=? AND in_catalog=? AND $sort<?)",
+        )
+        fun letter(index: String) = listOf(
+            state, "CORRELATED SCALAR SUBQUERY", "SEARCH earlier USING COVERING INDEX $index (source_id=? AND in_catalog=? AND sort_letter<?)",
+        )
+        mapOf(
+            "selectAlbumPageByTitle" to page("album", "remote_album_id", "library_album_list_title"),
+            "selectAlbumPageByDateAdded" to page("album", "remote_album_id", "library_album_list_added"),
+            "selectArtistPage" to page("artist", "remote_artist_id", "library_artist_list"),
+            "selectAlbumPositionByTitle" to position("library_album", "remote_album_id", "library_album_list_title", "sort_letter"),
+            "selectAlbumPositionByDateAdded" to position("library_album", "remote_album_id", "library_album_list_added", "added_sort"),
+            "selectArtistPosition" to position("library_artist", "remote_artist_id", "library_artist_list", "sort_letter"),
+            "selectAlbumLetterPosition" to letter("library_album_list_title"),
+            "selectArtistLetterPosition" to letter("library_artist_list"),
+            "selectLibraryAlbumsById" to
+                listOf("SEARCH library_album USING INDEX sqlite_autoindex_library_album_1 (source_id=? AND remote_album_id=?)"),
+            "selectLibraryArtistsById" to
+                listOf("SEARCH library_artist USING INDEX sqlite_autoindex_library_artist_1 (source_id=? AND remote_artist_id=?)"),
+            "takeAlbumsOutOfList" to
+                listOf("SEARCH library_album USING INDEX sqlite_autoindex_library_album_1 (source_id=? AND remote_album_id=?)"),
+            "takeArtistsOutOfList" to
+                listOf("SEARCH library_artist USING INDEX sqlite_autoindex_library_artist_1 (source_id=? AND remote_artist_id=?)"),
+        )
+    }
+
     private fun SqlDriver.explain(query: String): String =
         queryRows("EXPLAIN QUERY PLAN ${namedQuery(query)}", columns = 4).joinToString("; ") { it[3].orEmpty() }
 
@@ -50,7 +107,9 @@ class StorageQueryPlanTest {
     private fun namedQuery(name: String): String {
         val schema = File("src/commonMain/sqldelight/app/naviamp/storage/NaviampStorage.sq").readText().replace("\r\n", "\n")
         check("\n$name:\n" in schema) { "No query named $name" }
-        return schema.substringAfter("\n$name:\n").substringBefore(';').replace(Regex("""\?|:\w+"""), "1")
+        return schema.substringAfter("\n$name:\n").substringBefore(';')
+            .replace("IN ?", List(200) { it }.joinToString(prefix = "IN (", postfix = ")"))
+            .replace(Regex("""\?|:\w+"""), "1")
     }
 
     private fun SqlDriver.addTracks(count: Int) = execute(

@@ -886,29 +886,63 @@ SET last_library_scan_signature = ?,
     last_library_scan_checked_at_epoch_millis = ?
 WHERE id = ?;
 
-upsertLibraryArtist:
-INSERT OR REPLACE INTO library_artist(
-  source_id,
-  remote_artist_id,
-  name,
-  search_name,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?);
+-- What an artist page or a library sync knows. The list columns belong to the saved list.
+updateLibraryArtist:
+UPDATE library_artist
+SET name = ?, search_name = ?, updated_at_epoch_millis = ?
+WHERE source_id = ? AND remote_artist_id = ?;
 
-upsertLibraryAlbum:
-INSERT OR REPLACE INTO library_album(
-  source_id,
-  remote_album_id,
-  remote_artist_id,
-  title,
-  artist_name,
-  search_title,
-  search_artist_name,
-  cover_art_id,
-  release_year,
-  original_release_year,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+updateLibraryArtistInList:
+UPDATE library_artist
+SET name = ?, search_name = ?, updated_at_epoch_millis = ?, in_catalog = ?, sort_letter = ?, sort_name = ?
+WHERE source_id = ? AND remote_artist_id = ?;
+
+insertLibraryArtist:
+INSERT INTO library_artist
+VALUES ?;
+
+-- What an album page or a library sync knows. The list columns belong to the saved list, and what is missing here does
+-- not erase what the list shows.
+updateLibraryAlbum:
+UPDATE library_album
+SET
+  title = :title,
+  artist_name = :artistName,
+  search_title = :searchTitle,
+  search_artist_name = :searchArtistName,
+  cover_art_id = coalesce(:coverArtId, CASE in_catalog WHEN 1 THEN cover_art_id END),
+  release_year = coalesce(:releaseYear, CASE in_catalog WHEN 1 THEN release_year END),
+  original_release_year = coalesce(:originalReleaseYear, CASE in_catalog WHEN 1 THEN original_release_year END),
+  updated_at_epoch_millis = :updatedAtEpochMillis
+WHERE source_id = :sourceId AND remote_album_id = :id;
+
+updateLibraryAlbumInList:
+UPDATE library_album
+SET
+  title = ?,
+  artist_name = ?,
+  search_title = ?,
+  search_artist_name = ?,
+  cover_art_id = ?,
+  release_year = ?,
+  updated_at_epoch_millis = ?,
+  original_release_year = ?,
+  in_catalog = ?,
+  sort_letter = ?,
+  sort_title = ?,
+  sort_artist = ?,
+  added_at_iso8601 = ?,
+  added_sort = ?,
+  release_types_json = ?,
+  explicit_status = ?,
+  artist_credits_json = ?,
+  play_count = ?,
+  last_played_at_iso8601 = ?
+WHERE source_id = ? AND remote_album_id = ?;
+
+insertLibraryAlbum:
+INSERT INTO library_album
+VALUES ?;
 
 updateLibraryTrack:
 UPDATE library_track
@@ -2419,3 +2453,207 @@ selectEntitiesWithPendingAction:
 SELECT DISTINCT entity_id
 FROM pending_provider_action
 WHERE source_id = ? AND action_type = ? AND entity_id IN ?;
+
+selectLibraryCatalogState:
+SELECT *
+FROM library_catalog_state
+WHERE source_id = ? AND kind = ?;
+
+replaceLibraryCatalogState:
+INSERT OR REPLACE INTO library_catalog_state
+VALUES ?;
+
+addToLibraryCatalogCount:
+UPDATE library_catalog_state
+SET item_count = item_count + ?
+WHERE source_id = ? AND kind = ?;
+
+countLibraryCatalogAgain:
+UPDATE library_catalog_state
+SET item_count = CASE kind
+  WHEN 'artist' THEN (
+    SELECT COUNT(*) FROM library_artist
+    WHERE library_artist.source_id = library_catalog_state.source_id AND library_artist.in_catalog = 1
+  )
+  ELSE (
+    SELECT COUNT(*) FROM library_album
+    WHERE library_album.source_id = library_catalog_state.source_id AND library_album.in_catalog = 1
+  )
+END
+WHERE source_id = ? AND kind = ?;
+
+finishLibraryCatalogRefresh:
+UPDATE library_catalog_state
+SET refreshed_at_epoch_millis = ?, scan_signature = ?
+WHERE source_id = ? AND kind = ?;
+
+clearLibraryCatalogStatesForSource:
+DELETE FROM library_catalog_state
+WHERE source_id = ?;
+
+clearLibraryCatalogStates:
+DELETE FROM library_catalog_state;
+
+-- A page of a saved list: its keys come from the index alone, then only those rows are read. One statement, so the total
+-- and the rows belong together. No row at all: another folder scope is saved, or none. One row without an album: the page
+-- is empty.
+selectAlbumPageByTitle:
+SELECT list.item_count, album.remote_album_id, album.title, album.artist_name, album.cover_art_id, album.added_at_iso8601,
+  album.release_year, album.original_release_year, album.release_types_json, album.explicit_status,
+  album.artist_credits_json, album.play_count, album.last_played_at_iso8601, heart.favorited_at_iso8601
+FROM library_catalog_state AS list
+LEFT JOIN library_album AS album ON album.source_id = list.source_id AND album.remote_album_id IN (
+  SELECT page.remote_album_id
+  FROM library_album AS page
+  WHERE page.source_id = :sourceId AND page.in_catalog = 1
+  ORDER BY page.sort_letter, page.sort_title, page.sort_artist, page.remote_album_id
+  LIMIT :limit OFFSET :offset
+)
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = album.source_id AND heart.kind = 'album' AND heart.remote_id = album.remote_album_id
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey
+ORDER BY album.sort_letter, album.sort_title, album.sort_artist, album.remote_album_id;
+
+selectAlbumPageByDateAdded:
+SELECT list.item_count, album.remote_album_id, album.title, album.artist_name, album.cover_art_id, album.added_at_iso8601,
+  album.release_year, album.original_release_year, album.release_types_json, album.explicit_status,
+  album.artist_credits_json, album.play_count, album.last_played_at_iso8601, heart.favorited_at_iso8601
+FROM library_catalog_state AS list
+LEFT JOIN library_album AS album ON album.source_id = list.source_id AND album.remote_album_id IN (
+  SELECT page.remote_album_id
+  FROM library_album AS page
+  WHERE page.source_id = :sourceId AND page.in_catalog = 1
+  ORDER BY page.added_sort, page.sort_title, page.sort_artist, page.remote_album_id
+  LIMIT :limit OFFSET :offset
+)
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = album.source_id AND heart.kind = 'album' AND heart.remote_id = album.remote_album_id
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey
+ORDER BY album.added_sort, album.sort_title, album.sort_artist, album.remote_album_id;
+
+selectArtistPage:
+SELECT list.item_count, artist.remote_artist_id, artist.name, heart.favorited_at_iso8601
+FROM library_catalog_state AS list
+LEFT JOIN library_artist AS artist ON artist.source_id = list.source_id AND artist.remote_artist_id IN (
+  SELECT page.remote_artist_id
+  FROM library_artist AS page
+  WHERE page.source_id = :sourceId AND page.in_catalog = 1
+  ORDER BY page.sort_letter, page.sort_name, page.remote_artist_id
+  LIMIT :limit OFFSET :offset
+)
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = artist.source_id AND heart.kind = 'artist' AND heart.remote_id = artist.remote_artist_id
+WHERE list.source_id = :sourceId AND list.kind = 'artist' AND list.catalog_key = :catalogKey
+ORDER BY artist.sort_letter, artist.sort_name, artist.remote_artist_id;
+
+selectAlbumPositionByTitle:
+SELECT (
+  SELECT COUNT(*)
+  FROM library_album AS earlier
+  WHERE earlier.source_id = item.source_id AND earlier.in_catalog = 1
+    AND earlier.sort_letter <= item.sort_letter
+    AND (earlier.sort_letter < item.sort_letter OR (earlier.sort_letter = item.sort_letter AND (earlier.sort_title < item.sort_title OR (earlier.sort_title = item.sort_title AND (earlier.sort_artist < item.sort_artist OR (earlier.sort_artist = item.sort_artist AND (earlier.remote_album_id < item.remote_album_id)))))))
+) AS position
+FROM library_catalog_state AS list
+JOIN library_album AS item ON item.source_id = list.source_id AND item.remote_album_id = :id AND item.in_catalog = 1
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey;
+
+selectAlbumPositionByDateAdded:
+SELECT (
+  SELECT COUNT(*)
+  FROM library_album AS earlier
+  WHERE earlier.source_id = item.source_id AND earlier.in_catalog = 1
+    AND earlier.added_sort <= item.added_sort
+    AND (earlier.added_sort < item.added_sort OR (earlier.added_sort = item.added_sort AND (earlier.sort_title < item.sort_title OR (earlier.sort_title = item.sort_title AND (earlier.sort_artist < item.sort_artist OR (earlier.sort_artist = item.sort_artist AND (earlier.remote_album_id < item.remote_album_id)))))))
+) AS position
+FROM library_catalog_state AS list
+JOIN library_album AS item ON item.source_id = list.source_id AND item.remote_album_id = :id AND item.in_catalog = 1
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey;
+
+selectArtistPosition:
+SELECT (
+  SELECT COUNT(*)
+  FROM library_artist AS earlier
+  WHERE earlier.source_id = item.source_id AND earlier.in_catalog = 1
+    AND earlier.sort_letter <= item.sort_letter
+    AND (earlier.sort_letter < item.sort_letter OR (earlier.sort_letter = item.sort_letter AND (earlier.sort_name < item.sort_name OR (earlier.sort_name = item.sort_name AND (earlier.remote_artist_id < item.remote_artist_id)))))
+) AS position
+FROM library_catalog_state AS list
+JOIN library_artist AS item ON item.source_id = list.source_id AND item.remote_artist_id = :id AND item.in_catalog = 1
+WHERE list.source_id = :sourceId AND list.kind = 'artist' AND list.catalog_key = :catalogKey;
+
+selectAlbumLetterPosition:
+SELECT list.item_count, (
+  SELECT COUNT(*)
+  FROM library_album AS earlier
+  WHERE earlier.source_id = list.source_id AND earlier.in_catalog = 1 AND earlier.sort_letter < :letter
+) AS position
+FROM library_catalog_state AS list
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey;
+
+selectArtistLetterPosition:
+SELECT list.item_count, (
+  SELECT COUNT(*)
+  FROM library_artist AS earlier
+  WHERE earlier.source_id = list.source_id AND earlier.in_catalog = 1 AND earlier.sort_letter < :letter
+) AS position
+FROM library_catalog_state AS list
+WHERE list.source_id = :sourceId AND list.kind = 'artist' AND list.catalog_key = :catalogKey;
+
+selectLibraryAlbumsById:
+SELECT *
+FROM library_album
+WHERE source_id = ? AND remote_album_id IN ?;
+
+selectLibraryArtistsById:
+SELECT *
+FROM library_artist
+WHERE source_id = ? AND remote_artist_id IN ?;
+
+selectAlbumIdsInList:
+SELECT remote_album_id
+FROM library_album
+WHERE source_id = ? AND in_catalog = 1;
+
+selectArtistIdsInList:
+SELECT remote_artist_id
+FROM library_artist
+WHERE source_id = ? AND in_catalog = 1;
+
+takeAlbumsOutOfList:
+UPDATE library_album
+SET in_catalog = 0
+WHERE source_id = ? AND remote_album_id IN ?;
+
+takeArtistsOutOfList:
+UPDATE library_artist
+SET in_catalog = 0
+WHERE source_id = ? AND remote_artist_id IN ?;
+
+takeAllAlbumsOutOfList:
+UPDATE library_album
+SET in_catalog = 0
+WHERE source_id = ? AND in_catalog = 1;
+
+takeAllArtistsOutOfList:
+UPDATE library_artist
+SET in_catalog = 0
+WHERE source_id = ? AND in_catalog = 1;
+
+selectLibraryArtistIds:
+SELECT remote_artist_id
+FROM library_artist
+WHERE source_id = ?;
+
+deleteLibraryArtist:
+DELETE FROM library_artist
+WHERE source_id = ? AND remote_artist_id = ?;
+
+selectFavoriteItemsForIdentityMigration:
+SELECT *
+FROM favorite_item
+WHERE source_id = ?;
+
+deleteFavoriteItemsForIdentityMigration:
+DELETE FROM favorite_item
+WHERE source_id = ?;

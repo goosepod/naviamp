@@ -6,7 +6,6 @@ import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
-import kotlin.time.Instant
 
 /** A complete, atomically published catalog, separate from opportunistic detail-cache rows. */
 data class AlbumCatalogSnapshot(val albums: List<Album>, val refreshedAtEpochMillis: Long)
@@ -27,9 +26,7 @@ class AlbumLibraryIndex(
 
     fun scope(provider: MediaProvider): AlbumCatalogScope = AlbumCatalogScope(
         requireNotNull(sourceId()) { "No active library source" },
-        // Length-prefix each component so library IDs cannot collide with separators.
-        (listOf(provider.id.value, provider.cacheNamespace) + provider.selectedMusicFolderIds.sorted())
-            .joinToString("") { "${it.length}:$it" },
+        libraryCatalogKey(provider.id.value, provider.cacheNamespace, provider.selectedMusicFolderIds),
     )
 
     fun snapshot(scope: AlbumCatalogScope): AlbumCatalogSnapshot? = repository.readAlbumCatalog(scope)
@@ -108,6 +105,3 @@ fun orderAlbumCatalog(
             .thenBy { it.id.value },
     )
 }
-
-private fun String?.dateAddedTimestamp(): Long? =
-    this?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }

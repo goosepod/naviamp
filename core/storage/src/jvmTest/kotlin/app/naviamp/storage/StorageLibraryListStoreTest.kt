@@ -1,0 +1,395 @@
+package app.naviamp.storage
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumExplicitStatus
+import app.naviamp.domain.AlbumId
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistCredit
+import app.naviamp.domain.ArtistId
+import app.naviamp.domain.cache.ProviderMediaSourceConnection
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.LibraryListKind
+import app.naviamp.domain.library.LibraryListPage
+import app.naviamp.domain.library.LibraryListScope
+import app.naviamp.domain.library.LibraryListState
+import app.naviamp.domain.library.libraryLetterJumpIndex
+import app.naviamp.domain.library.orderAlbumCatalog
+import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import kotlin.random.Random
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.coroutines.runBlocking
+
+class StorageLibraryListStoreTest {
+    // In memory, so every statement shares the one connection that has foreign keys on.
+    private val driver = RecordingDriver(
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { driver ->
+            NaviampStorageDatabase.Schema.create(driver)
+            driver.execute(null, "PRAGMA foreign_keys=ON", 0)
+        },
+    )
+    private var now = 1_000L
+    private val catalog = StorageCoreRepositoryCatalog(
+        NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(InlineDispatcher), PassthroughStorageCredentialProtector,
+        { now }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
+        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
+    )
+    private val lists = catalog.libraryLists
+    private val home = saveServer("home")
+    private val work = saveServer("work")
+    private val albumList = LibraryListScope(home, LibraryListKind.Albums, "folders")
+    private val artistList = LibraryListScope(home, LibraryListKind.Artists, "folders")
+
+    @AfterTest fun close() = driver.close()
+
+    @Test fun albumPagesMatchTodaysOrderWithEveryField() = runBlocking {
+        val hearts = Albums.filterIndexed { index, _ -> index % 7 == 0 }.associate { it.id.value to HeartDate }
+        hearts.forEach { (id, date) -> catalog.favorites.setFavorite(home, FavoriteKind.Album, id, date) }
+        // Neither belongs to an album of this server.
+        catalog.favorites.setFavorite(home, FavoriteKind.Artist, Albums[1].id.value, HeartDate)
+        catalog.favorites.setFavorite(work, FavoriteKind.Album, Albums[1].id.value, HeartDate)
+        // The heart that an answer carries is saved elsewhere.
+        saveWholeList(Albums.map { it.copy(favoritedAtIso8601 = "ignored") })
+
+        LibraryAlbumSortOrder.entries.forEach { order ->
+            val expected = orderAlbumCatalog(Albums, order).map { it.copy(favoritedAtIso8601 = hearts[it.id.value]) }
+            listOf(0, 100, 1_200, 1_205, 5_000).forEach { offset ->
+                assertEquals(
+                    LibraryListPage(Albums.size, offset, expected.drop(offset).take(100)),
+                    lists.albums(albumList, order, offset, 100),
+                    "$order at $offset",
+                )
+            }
+            assertEquals(expected, lists.albums(albumList, order, 0, 2_000).items, "$order")
+        }
+    }
+
+    @Test fun artistPagesAreSortedByLetterThenName() = runBlocking {
+        val names = listOf("Zoë", "abba", " ABC", "Élan", "42", "Кино", "東京", "The Who", "the band", "abba")
+        val artists = (0 until 300).map { Artist(ArtistId("artist-$it"), names.getOrElse(it) { index -> "Name ${index % 90}" }) }
+        catalog.favorites.setFavorite(home, FavoriteKind.Artist, "artist-1", HeartDate)
+        lists.beginRefresh(artistList)
+        assertEquals(300, lists.saveArtists(artistList, artists.shuffled(Random(1))).size)
+
+        val all = lists.artists(artistList, 0, 1_000)
+
+        assertEquals(300, all.total)
+        assertEquals(artists.toSet(), all.items.map { it.copy(favoritedAtIso8601 = null) }.toSet())
+        assertEquals(listOf("42", "Élan", "Кино", "東京", "abba", "abba", " ABC"), all.items.take(7).map { it.name })
+        assertEquals(listOf("artist-1", "artist-9"), all.items.filter { it.name == "abba" }.map { it.id.value })
+        assertEquals(listOf("the band", "The Who", "Zoë"), all.items.takeLast(3).map { it.name })
+        assertEquals(mapOf("artist-1" to HeartDate), all.items.filter { it.favoritedAtIso8601 != null }.associate { it.id.value to it.favoritedAtIso8601 })
+        assertEquals(LibraryListPage(300, 200, all.items.drop(200)), lists.artists(artistList, 200, 100))
+        assertEquals(LibraryListPage(300, 300, emptyList()), lists.artists(artistList, 300, 100))
+        all.items.forEachIndexed { index, artist ->
+            assertEquals(index, lists.positionOf(artistList, LibraryAlbumSortOrder.Title, artist.id.value))
+        }
+        assertEquals(letterPositions(all.items.map { it.name }), Letters.map { lists.positionOfLetter(artistList, it) })
+    }
+
+    @Test fun positionsAgreeWithThePages() = runBlocking {
+        // Without C, Q, Y and Z, so some letters stand for a later one and the last ones for none.
+        val albums = Albums.filterNot { it.title.trim().lowercase().take(1) in setOf("c", "q", "y", "z") }
+        saveWholeList(albums)
+        LibraryAlbumSortOrder.entries.forEach { order ->
+            orderAlbumCatalog(albums, order).forEachIndexed { index, album ->
+                assertEquals(index, lists.positionOf(albumList, order, album.id.value), "$order ${album.title}")
+            }
+            assertNull(lists.positionOf(albumList, order, "missing"))
+        }
+        val titles = orderAlbumCatalog(albums).map { it.title }
+        val positions = Letters.map { lists.positionOfLetter(albumList, it) }
+        assertEquals(letterPositions(titles), positions)
+        assertEquals(-1, positions.last())
+        assertEquals(positions[1], lists.positionOfLetter(albumList, 'a'))
+    }
+
+    @Test fun anEmptyListHasNoLetters() = runBlocking {
+        lists.beginRefresh(albumList)
+        assertEquals(listOf(-1, -1), listOf('#', 'A').map { lists.positionOfLetter(albumList, it) })
+        assertEquals(LibraryListPage(0, 0, emptyList()), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 100))
+    }
+
+    @Test fun idsComeInListOrder() = runBlocking {
+        // Kotlin and SQLite order the last two differently.
+        val albums = Albums + listOf("\uFF21 wide", "🎵 song").mapIndexed { index, title -> Album(AlbumId("rare-$index"), title, "Artist", null, null) }
+        saveWholeList(albums)
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(Album(AlbumId("page only"), "A", "A", null, null)))
+        LibraryAlbumSortOrder.entries.forEach { order ->
+            val all = lists.albums(albumList, order, 0, 2_000).items.map { it.id.value }
+            assertEquals(all, lists.inListOrder(albumList, order, albums.map { it.id.value }.toSet() + "missing" + "page only"), "$order")
+            val some = all.filterIndexed { index, _ -> index % 400 == 3 }
+            assertEquals(some, lists.inListOrder(albumList, order, some.reversed().toSet()), "$order")
+        }
+        lists.beginRefresh(artistList)
+        lists.saveArtists(artistList, listOf("c", "a", "b").map { Artist(ArtistId(it), it) })
+        assertEquals(listOf("a", "c"), lists.inListOrder(artistList, LibraryAlbumSortOrder.Title, setOf("c", "a")))
+    }
+
+    @Test fun savingTheSameAlbumsWritesNoRow() = runBlocking {
+        saveWholeList(Albums)
+        lists.beginRefresh(artistList)
+        val artists = (0 until 300).map { Artist(ArtistId("$it"), "Artist $it") }
+        lists.saveArtists(artistList, artists)
+        now += 1_000
+
+        val before = changedRows()
+        assertEquals(emptySet(), lists.saveAlbums(albumList, Albums))
+        assertEquals(emptySet(), lists.saveArtists(artistList, artists))
+        lists.beginRefresh(albumList)
+        assertEquals(0L, changedRows() - before)
+    }
+
+    @Test fun oneChangedAlbumWritesOneRow() = runBlocking {
+        saveWholeList(Albums)
+        // It has every field that a change takes away.
+        val album = Albums.first {
+            it.coverArtId != null && it.recentlyAddedAtIso8601 != null && it.artistCredits.isNotEmpty() && it.explicitStatus != AlbumExplicitStatus.Clean
+        }
+        val changes = listOf<Album.() -> Album>(
+            { copy(title = "Zzz") }, { copy(artistName = "Someone") }, { copy(coverArtId = null) }, { copy(recentlyAddedAtIso8601 = null) },
+            { copy(releaseYear = 1901) }, { copy(originalReleaseYear = 1900) }, { copy(releaseTypes = listOf("Live")) },
+            { copy(explicitStatus = AlbumExplicitStatus.Clean) }, { copy(artistCredits = emptyList()) }, { copy(playCount = 77) },
+            { copy(lastPlayedAtIso8601 = "2026-12-01T00:00:00Z") },
+        )
+        changes.forEachIndexed { index, change ->
+            val changed = album.change()
+            val before = changedRows()
+
+            assertEquals(emptySet(), lists.saveAlbums(albumList, Albums.map { if (it.id == album.id) changed else it }), "change $index")
+
+            assertEquals(1L, changedRows() - before, "change $index")
+            LibraryAlbumSortOrder.entries.forEach { order ->
+                val position = lists.positionOf(albumList, order, album.id.value)!!
+                assertEquals(changed, lists.albums(albumList, order, position, 1).items.single(), "change $index, $order")
+            }
+            lists.saveAlbums(albumList, listOf(album))
+        }
+        assertEquals(orderAlbumCatalog(Albums), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000).items)
+    }
+
+    @Test fun newItemsAreReportedAndCountedOnce() = runBlocking {
+        lists.beginRefresh(albumList)
+        assertEquals(setOf("a", "b"), lists.saveAlbums(albumList, listOf(album("a"), album("a", "Later"), album("b"))))
+        assertEquals(setOf("c"), lists.saveAlbums(albumList, listOf(album("b"), album("c"))))
+        assertEquals(LibraryListState(3, null, null), lists.state(albumList))
+        assertEquals(listOf("Later", "b", "c"), titles().sortedBy { it != "Later" })
+        assertEquals(emptySet(), lists.saveAlbums(albumList, emptyList()))
+    }
+
+    @Test fun anAlbumPageKeepsTheListAsItIs() = runBlocking {
+        val inList = Albums.first { it.coverArtId != null && it.releaseYear != null && it.originalReleaseYear != null }
+        // One is saved by its page before the list, one after.
+        val pageFirst = album("page first", "Page first")
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(pageFirst, album("page only")))
+        assertEquals(Albums.map { it.id.value }.toSet() + "page first", saveWholeList(Albums + pageFirst.copy(playCount = 3)))
+        val expected = lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000)
+
+        // An album page can know less than the list.
+        catalog.libraryIndex.upsertLibraryAlbums(
+            home, listOf(Album(inList.id, inList.title, inList.artistName, null, null), pageFirst, album("also page only")),
+        )
+
+        assertEquals(expected, lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000))
+        assertEquals(Albums.size + 1, expected.total)
+        assertEquals(Albums.size + 3L, catalog.libraryIndex.libraryIndexStats(home).albumCount)
+
+        // What the page does know is used, and its place in the list is left to the next refresh.
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(inList.copy(title = "New title", coverArtId = "new", releaseYear = 1950)))
+        val position = lists.positionOf(albumList, LibraryAlbumSortOrder.Title, inList.id.value)!!
+        assertEquals(
+            inList.copy(title = "New title", coverArtId = "new", releaseYear = 1950),
+            lists.albums(albumList, LibraryAlbumSortOrder.Title, position, 1).items.single(),
+        )
+        assertEquals(orderAlbumCatalog(Albums + pageFirst).indexOfFirst { it.id == inList.id }, position)
+    }
+
+    @Test fun anAlbumOutsideTheListIsReplacedAsBefore() = runBlocking {
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(Album(AlbumId("one"), "One", "Artist", "cover", null, 2001, 2000)))
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(Album(AlbumId("one"), "Uno", "Artista", null, null)))
+
+        assertEquals(listOf(Album(AlbumId("one"), "Uno", "Artista", null, null)), catalog.libraryIndex.librarySnapshot(home, 10, 0).albums)
+        assertEquals("Uno", catalog.libraryIndex.searchLibrary(home, "uno", 10, 0).albums.single().title)
+    }
+
+    @Test fun anArtistSyncKeepsTheListAsItIs() = runBlocking {
+        lists.beginRefresh(artistList)
+        lists.saveArtists(artistList, listOf("a", "b", "c").map { Artist(ArtistId(it), it) })
+
+        catalog.libraryIndex.upsertLibraryArtists(home, listOf(Artist(ArtistId("a"), "Renamed"), Artist(ArtistId("sync only"), "x")))
+        assertEquals(listOf("Renamed", "b", "c"), lists.artists(artistList, 0, 10).items.map { it.name })
+
+        // The server's complete list, so an artist missing from it is gone everywhere.
+        catalog.libraryIndex.replaceLibraryArtists(home, listOf(Artist(ArtistId("b"), "b"), Artist(ArtistId("c"), "c"), Artist(ArtistId("d"), "d")))
+        assertEquals(LibraryListPage(2, 0, listOf("b", "c").map { Artist(ArtistId(it), it) }), lists.artists(artistList, 0, 10))
+        assertEquals(listOf("b", "c", "d"), catalog.libraryIndex.librarySnapshot(home, 10, 0).artists.map { it.name })
+    }
+
+    @Test fun onlyAFinishedRefreshTakesItemsOut() = runBlocking {
+        lists.beginRefresh(albumList)
+        lists.saveAlbums(albumList, Albums)
+        lists.finishRefresh(albumList, Albums.map { it.id.value }.toSet(), LibraryListState(Albums.size, 5_000, "scan"))
+        assertEquals(LibraryListState(Albums.size, 5_000, "scan"), lists.state(albumList))
+        val (kept, gone) = Albums.partition { it.id.value.hashCode() % 3 != 0 }
+
+        lists.beginRefresh(albumList)
+        lists.saveAlbums(albumList, kept)
+        assertEquals(LibraryListState(Albums.size, 5_000, "scan"), lists.state(albumList))
+
+        // The total is that of the rows, also when the caller counted wrong.
+        lists.finishRefresh(albumList, kept.map { it.id.value }.toSet(), LibraryListState(1, 6_000, null))
+        assertEquals(LibraryListState(kept.size, 6_000, null), lists.state(albumList))
+        assertEquals(LibraryListPage(kept.size, 0, orderAlbumCatalog(kept)), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 2_000))
+        assertNull(lists.positionOf(albumList, LibraryAlbumSortOrder.Title, gone.first().id.value))
+        // It is new when it comes back.
+        assertEquals(setOf(gone.first().id.value), lists.saveAlbums(albumList, listOf(gone.first(), kept.first())))
+
+        lists.beginRefresh(artistList)
+        lists.saveArtists(artistList, listOf("a", "b").map { Artist(ArtistId(it), it) })
+        lists.finishRefresh(artistList, setOf("b"), LibraryListState(1, 7_000, "scan"))
+        assertEquals(listOf("b"), lists.artists(artistList, 0, 10).items.map { it.id.value })
+        assertEquals(LibraryListState(1, 7_000, "scan"), lists.state(artistList))
+    }
+
+    @Test fun anotherScopeShowsNothingOld() = runBlocking {
+        val other = albumList.copy(catalogKey = "other folders")
+        lists.beginRefresh(artistList)
+        lists.saveArtists(artistList, listOf(Artist(ArtistId("a"), "a")))
+        lists.beginRefresh(albumList.copy(sourceId = work))
+        lists.saveAlbums(albumList.copy(sourceId = work), listOf(album("a")))
+        assertNull(lists.state(albumList))
+        saveWholeList(listOf(album("a"), album("b")))
+
+        assertShowsNothing(other)
+        lists.beginRefresh(other)
+        assertEquals(LibraryListState(0, null, null), lists.state(other))
+        assertEquals(LibraryListPage(0, 0, emptyList()), lists.albums(other, LibraryAlbumSortOrder.Title, 0, 10))
+        assertShowsNothing(albumList)
+
+        // The refresh of the old folders is still running.
+        assertEquals(emptySet(), lists.saveAlbums(albumList, listOf(album("a"), album("late"))))
+        lists.finishRefresh(albumList, setOf("a"), LibraryListState(1, 9_000, "scan"))
+        assertEquals(LibraryListState(0, null, null), lists.state(other))
+
+        assertEquals(setOf("b"), lists.saveAlbums(other, listOf(album("b"))))
+        assertEquals(listOf("b"), lists.albums(other, LibraryAlbumSortOrder.Title, 0, 10).items.map { it.id.value })
+        // The other list and the other server have their own.
+        assertEquals(1, lists.artists(artistList, 0, 10).total)
+        assertEquals(1, lists.albums(albumList.copy(sourceId = work), LibraryAlbumSortOrder.Title, 0, 10).total)
+    }
+
+    @Test fun clearingTheLibraryClearsTheListsButNotTheHearts() = runBlocking {
+        fun states() = driver.queryRows("SELECT source_id, kind FROM library_catalog_state ORDER BY kind, source_id", columns = 2)
+        suspend fun fill() = listOf(home, work).forEach { server ->
+            lists.beginRefresh(artistList.copy(sourceId = server))
+            lists.beginRefresh(albumList.copy(sourceId = server))
+            lists.saveAlbums(albumList.copy(sourceId = server), listOf(album("a")))
+        }
+        catalog.favorites.setFavorite(home, FavoriteKind.Album, "a", HeartDate)
+        fill()
+
+        catalog.libraryIndex.clearLibraryData(home)
+        assertEquals(listOf<List<String?>>(listOf(work, "album"), listOf(work, "artist")), states())
+        assertShowsNothing(albumList)
+        assertEquals(1, lists.albums(albumList.copy(sourceId = work), LibraryAlbumSortOrder.Title, 0, 10).total)
+
+        fill()
+        catalog.libraryIndex.clearLibraryData(null)
+        assertEquals(emptyList(), states())
+        assertEquals(mapOf("a" to HeartDate), catalog.favorites.allFavorites(home, FavoriteKind.Album))
+    }
+
+    @Test fun deletingAServerDeletesItsLists() = runBlocking {
+        saveWholeList(listOf(album("a")))
+
+        catalog.serverData.deleteServer(home)
+
+        assertShowsNothing(albumList)
+        // A refresh that is still running does no harm.
+        assertEquals(emptySet(), lists.saveAlbums(albumList, listOf(album("b"))))
+        lists.finishRefresh(albumList, setOf("b"), LibraryListState(1, 1, null))
+        assertShowsNothing(albumList)
+    }
+
+    @Test fun aPageIsOneStatementAndAChangeTakesTheWriteLockFirst() = runBlocking {
+        suspend fun statementsOf(work: suspend () -> Unit): List<String> {
+            driver.statements.clear()
+            work()
+            return driver.statements.toList()
+        }
+        saveWholeList(listOf(album("a")))
+        lists.beginRefresh(artistList)
+
+        // So the total and the rows belong together, also while a refresh is writing.
+        LibraryAlbumSortOrder.entries.forEach { order ->
+            assertEquals(1, statementsOf { lists.albums(albumList, order, 0, 100) }.size)
+        }
+        assertEquals(1, statementsOf { lists.artists(artistList, 0, 100) }.size)
+        listOf<suspend () -> Unit>(
+            { lists.beginRefresh(albumList.copy(catalogKey = "other")) },
+            { lists.saveAlbums(albumList, listOf(album("b"))) },
+            { lists.saveArtists(artistList, listOf(Artist(ArtistId("a"), "a"))) },
+            { lists.finishRefresh(artistList, setOf("a"), LibraryListState(1, 1, null)) },
+            { catalog.libraryIndex.replaceLibraryArtists(home, listOf(Artist(ArtistId("a"), "a"))) },
+        ).forEachIndexed { index, change ->
+            assertEquals(TakeWriteLock, statementsOf(change).first().split(" ").take(3).joinToString(" "), "change $index")
+        }
+    }
+
+    private suspend fun assertShowsNothing(scope: LibraryListScope) {
+        assertNull(lists.state(scope))
+        LibraryAlbumSortOrder.entries.forEach { order ->
+            assertEquals(LibraryListPage(0, 0, emptyList()), lists.albums(scope, order, 0, 10))
+            assertNull(lists.positionOf(scope, order, "a"))
+            assertEquals(emptyList(), lists.inListOrder(scope, order, setOf("a", "b")))
+        }
+        assertEquals(-1, lists.positionOfLetter(scope, '#'))
+    }
+
+    /** As the pages of a server bring it. */
+    private suspend fun saveWholeList(albums: List<Album>): Set<String> {
+        lists.beginRefresh(albumList)
+        return albums.shuffled(Random(7)).chunked(200).flatMapTo(mutableSetOf()) { lists.saveAlbums(albumList, it) }
+    }
+
+    private suspend fun titles() = lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 100).items.map { it.title }
+
+    private fun changedRows(): Long = driver.queryLong("SELECT total_changes()")
+
+    private fun saveServer(name: String): String = catalog.mediaSources.upsertProviderMediaSource(
+        ProviderMediaSourceConnection(displayName = name, baseUrl = "https://$name.example.test", username = "listener",
+            token = "token", salt = "salt"),
+        cacheNamespace = name, providerId = "navidrome",
+    ).id
+}
+
+private const val HeartDate = "2026-01-01T00:00:00Z"
+private val Letters = listOf('#') + ('A'..'Z')
+
+private fun letterPositions(titles: List<String>) = Letters.map { libraryLetterJumpIndex(titles, it) }
+
+private fun album(id: String, title: String = id) = Album(AlbumId(id), title, "Artist", null, null)
+
+private val Albums = List(1_205) { index ->
+    val random = Random(index)
+    val starts = listOf("The ", "", " ", "É", "¡", "7 ", "Кино ", "東京 ", "🎵 ") + (('a'..'z') + ('A'..'Z')).map { it.toString() }
+    fun <T> some(value: T): T? = value.takeIf { random.nextInt(4) > 0 }
+    Album(
+        id = AlbumId("album-$index"),
+        // Few enough that titles, artists and dates repeat.
+        title = starts[random.nextInt(starts.size)] + "title " + random.nextInt(4),
+        artistName = listOf("Björk", "bjork", "Кино", "The Who", "").random(random),
+        coverArtId = some("cover-$index"),
+        recentlyAddedAtIso8601 = some("2026-0${random.nextInt(1, 10)}-01T00:00:00Z") ?: "no date".takeIf { random.nextBoolean() },
+        releaseYear = some(1950 + random.nextInt(70)),
+        originalReleaseYear = some(1950 + random.nextInt(70)),
+        releaseTypes = some(listOf("Album", "Live \"quoted\"")).orEmpty(),
+        explicitStatus = AlbumExplicitStatus.entries.random(random),
+        artistCredits = some(listOf(ArtistCredit(ArtistId("a$index"), "One"), ArtistCredit(null, "Две"))).orEmpty(),
+        playCount = some(random.nextInt(100)),
+        lastPlayedAtIso8601 = some("2026-11-02T10:00:00Z"),
+    )
+}

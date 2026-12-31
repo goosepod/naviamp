@@ -1,0 +1,74 @@
+package app.naviamp.domain.library
+
+import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumId
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
+import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LibraryListTest {
+    @Test
+    fun albumSortKeyMatchesTodaysOrder() {
+        val titles = listOf(
+            "!!!", "(What's the Story)", "25", "1989", "  Leading spaces", "\tTab", "Leading spaces", "The Wall", "Wall", "the wall",
+            "Élan", "Elan", "Les Années 80", "Ágætis byrjun", "Кино", "кино", "Группа крови", "東京", "아리랑", "🎵 Songs", "", " ", "zebra", "Zebra",
+        )
+        val artists = listOf("Björk", "bjork", "Кино", "東京事変", "The Who", "", "ABBA")
+        val dates = listOf(
+            null, "", "not-a-date", "2026-09-15T12:00:00Z", "2026-09-15T12:00:00Z", "2026-09-15T14:00:00+02:00", "2026-09-15T12:00:00.001Z",
+            "1969-12-31T23:59:59Z", "1970-01-01T00:00:00Z", "-999999999-01-01T00:00:00Z", "+999999999-01-01T00:00:00Z",
+        )
+        val albums = titles.flatMapIndexed { row, title ->
+            artists.flatMapIndexed { column, artist ->
+                listOf("b", "a", "Ä").mapIndexed { copy, suffix ->
+                    Album(AlbumId("$column-$suffix"), title, artist, null, dates[(row * 5 + column * 3 + copy) % dates.size])
+                }
+            }
+        }.shuffled(kotlin.random.Random(951))
+        val byName = compareBy<Album, String>(AsStored) { albumSortKey(it).title }
+            .thenBy(AsStored) { albumSortKey(it).artist }
+            .thenBy(AsStored) { it.id.value }
+
+        assertEquals(
+            orderAlbumCatalog(albums, LibraryAlbumSortOrder.Title),
+            albums.sortedWith(compareBy<Album, String>(AsStored) { albumSortKey(it).letter.toString() }.then(byName)),
+        )
+        assertEquals(
+            orderAlbumCatalog(albums, LibraryAlbumSortOrder.RecentlyAdded),
+            albums.sortedWith(compareBy<Album> { addedSort(it.recentlyAddedAtIso8601) }.then(byName)),
+        )
+    }
+
+    @Test
+    fun anUnknownDateComesAfterEveryKnownOne() {
+        assertEquals(-1_000L, addedSort("1970-01-01T00:00:01Z"))
+        listOf(null, "", "yesterday").forEach { assertEquals(Long.MAX_VALUE, addedSort(it), "$it") }
+        assertTrue(addedSort("-999999999-01-01T00:00:00Z") < Long.MAX_VALUE)
+    }
+
+    @Test
+    fun artistsAreSortedByLetterThenLowerCaseName() {
+        assertEquals(LibrarySortKey('T', "the who", ""), artistSortKey(Artist(ArtistId("1"), " The Who")))
+        assertEquals(LibrarySortKey('#', "ólafur arnalds", ""), artistSortKey(Artist(ArtistId("2"), "Ólafur Arnalds")))
+    }
+
+    @Test
+    fun theCatalogKeyCannotConfuseItsPartsOrTheOrderOfTheFolders() {
+        assertEquals("9:navidrome4:home1:12:10", libraryCatalogKey("navidrome", "home", listOf("10", "1")))
+        assertEquals(libraryCatalogKey("p", "n", listOf("b", "a")), libraryCatalogKey("p", "n", listOf("a", "b")))
+        assertTrue(libraryCatalogKey("p", "n", listOf("ab")) != libraryCatalogKey("p", "n", listOf("a", "b")))
+    }
+}
+
+/** How SQLite compares text: by its UTF-8 bytes. */
+private object AsStored : Comparator<String> {
+    override fun compare(a: String, b: String): Int {
+        val left = a.encodeToByteArray()
+        val right = b.encodeToByteArray()
+        val different = left.indices.firstOrNull { it >= right.size || left[it] != right[it] } ?: return left.size - right.size
+        return if (different >= right.size) 1 else left[different].toUByte().compareTo(right[different].toUByte())
+    }
+}

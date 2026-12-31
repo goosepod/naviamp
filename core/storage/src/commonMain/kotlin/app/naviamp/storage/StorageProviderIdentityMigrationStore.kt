@@ -33,9 +33,11 @@ internal class StorageProviderIdentityMigrationStore(
             queries.clearLibraryForSource(sourceId)
             queries.clearLibraryAlbumsForSource(sourceId)
             queries.clearLibraryArtistsForSource(sourceId)
+            queries.clearLibraryCatalogStatesForSource(sourceId)
             queries.resetMediaSourceLibraryScan(sourceId)
             queries.clearAlbumCatalogSnapshotsForSource(sourceId)
 
+            migrateFavoriteItems(sourceId, ::migrate)
             migrateFavoriteArtistActivities(sourceId, ::migrate)
             migratePlaybackProfiles(sourceId, ::migrate)
 
@@ -228,6 +230,16 @@ internal class StorageProviderIdentityMigrationStore(
             json.encodeToString(session.migratedProviderIdentities(migrate)),
             sourceId,
         )
+    }
+
+    private fun migrateFavoriteItems(sourceId: String, migrate: (String) -> String) {
+        val hearts = queries.selectFavoriteItemsForIdentityMigration(sourceId).executeAsList()
+        queries.deleteFavoriteItemsForIdentityMigration(sourceId)
+        // Two old IDs can become the same one; the heart that a server confirmed last is kept.
+        hearts.sortedWith(compareBy({ it.last_verified_at_epoch_millis }, { it.favorited_at_iso8601 }))
+            .map { it.copy(remote_id = migrate(it.remote_id)) }
+            .associateBy { it.kind to it.remote_id }
+            .values.forEach(queries::insertFavoriteItem)
     }
 
     private fun migrateFavoriteArtistActivities(sourceId: String, migrate: (String) -> String) {

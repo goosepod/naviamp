@@ -1,12 +1,19 @@
 package app.naviamp.storage
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumId
+import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistCredit
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderIdentityProbeState
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.LibraryListKind
+import app.naviamp.domain.library.LibraryListScope
+import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.playback.PlaybackProfile
 import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
@@ -18,6 +25,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class StorageProviderIdentityMigrationStoreTest {
     @Test
@@ -62,8 +70,8 @@ class StorageProviderIdentityMigrationStoreTest {
             )
             val transform: (String) -> String = { migrated[it] ?: it }
 
-            queries.upsertLibraryArtist(source.id, oldArtist, "Artist", "artist", 1L)
-            queries.upsertLibraryAlbum(source.id, oldAlbum, oldArtist, "Album", "Artist", "album", "artist", oldCover, null, null, 1L)
+            catalog.libraryIndex.upsertLibraryArtists(source.id, listOf(Artist(ArtistId(oldArtist), "Artist")))
+            catalog.libraryIndex.upsertLibraryAlbums(source.id, listOf(Album(AlbumId(oldAlbum), "Album", "Artist", oldCover, null)))
             queries.upsertCachedAudio(source.id, oldTrack, "original", "/owned/cache.flac", 10L, "audio/flac", 1L, 1L)
             queries.upsertDownloadedAudio(
                 source.id, oldTrack, "original", "/owned/download.flac", 20L, "audio/flac", "Track",
@@ -82,7 +90,7 @@ class StorageProviderIdentityMigrationStoreTest {
             queries.upsertCachedSidecarStatus(source.id, oldTrack, "original", "lyrics", "ready", 1L, null, 1L)
             val track = Track(
                 id = TrackId(oldTrack), title = "Track", artistId = ArtistId(oldArtist), artistName = "Artist",
-                albumId = app.naviamp.domain.AlbumId(oldAlbum), albumTitle = "Album", durationSeconds = 120,
+                albumId = AlbumId(oldAlbum), albumTitle = "Album", durationSeconds = 120,
                 coverArtId = oldCover, audioInfo = null, replayGain = null,
                 discCoverArtId = oldDiscCover,
                 artistCredits = listOf(ArtistCredit(ArtistId(oldArtist), "Artist")),
@@ -239,5 +247,69 @@ class StorageProviderIdentityMigrationStoreTest {
         } finally {
             driver.close()
         }
+    }
+
+    @Test
+    fun heartsGetTheNewIdsAndTheSavedListsAreFetchedAgain() = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+        NaviampStorageDatabase.Schema.create(driver)
+        val database = NaviampStorageDatabase(driver)
+        val queries = database.naviampStorageQueries
+        val catalog = StorageCoreRepositoryCatalog(
+            database, driver, NaviampStorageExecutor(InlineDispatcher), PassthroughStorageCredentialProtector,
+            { 50L }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
+            deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
+        )
+        val (server, other) = listOf("one", "two").map { name ->
+            catalog.mediaSources.upsertProviderMediaSource(
+                ProviderMediaSourceConnection("Server", "https://$name.example.test", "user", "token", "salt", null),
+                cacheNamespace = name,
+                providerId = "navidrome",
+            ).id
+        }
+        fun heart(sourceId: String, kind: FavoriteKind, id: String, day: Int, verifiedAt: Long?) =
+            Favorite_item(sourceId, kind.stored, id, "2026-01-0${day}T00:00:00Z", "folders", verifiedAt)
+        val unchanged = listOf(heart(other, FavoriteKind.Album, "old", 1, 1), heart(server, FavoriteKind.Album, "same", 2, null))
+        val before = unchanged + FavoriteKind.entries.map { heart(server, it, "old", 3, 7) } + listOf(
+            // Both become "merged"; the one that the server confirmed last stays.
+            heart(server, FavoriteKind.Album, "old-a", 4, 9),
+            heart(server, FavoriteKind.Album, "old-b", 5, null),
+            // The new ID has a heart already, confirmed later.
+            heart(server, FavoriteKind.Track, "old-c", 6, 8),
+            heart(server, FavoriteKind.Track, "merged", 7, 10),
+        )
+        before.forEach(queries::insertFavoriteItem)
+        val scopes = listOf(server, other).flatMap { id -> LibraryListKind.entries.map { LibraryListScope(id, it, "folders") } }
+
+        runBlocking {
+            scopes.forEach { scope ->
+                catalog.libraryLists.beginRefresh(scope)
+                when (scope.kind) {
+                    LibraryListKind.Albums -> catalog.libraryLists.saveAlbums(scope, listOf(Album(AlbumId("old"), "Album", "Artist", null, null)))
+                    LibraryListKind.Artists -> catalog.libraryLists.saveArtists(scope, listOf(Artist(ArtistId("old"), "Artist")))
+                }
+                catalog.libraryLists.finishRefresh(scope, setOf("old"), LibraryListState(1, 40, "scan"))
+            }
+
+            catalog.mediaSources.migrateProviderIdentities(server, "navidrome", 1L) {
+                when (it) {
+                    "old" -> "new"
+                    "old-a", "old-b", "old-c" -> "merged"
+                    else -> it
+                }
+            }
+
+            assertEquals(
+                scopes.map { scope -> LibraryListState(1, 40, "scan").takeIf { scope.sourceId == other } },
+                scopes.map { catalog.libraryLists.state(it) },
+            )
+            assertEquals(0L, catalog.libraryIndex.libraryIndexStats(server).albumCount)
+        }
+
+        val expected = unchanged + FavoriteKind.entries.map { heart(server, it, "new", 3, 7) } +
+            heart(server, FavoriteKind.Album, "merged", 4, 9) + heart(server, FavoriteKind.Track, "merged", 7, 10)
+        assertEquals(
+            expected.toSet(),
+            listOf(server, other).flatMap { queries.selectFavoriteItemsForIdentityMigration(it).executeAsList() }.toSet(),
+        )
     }
 }

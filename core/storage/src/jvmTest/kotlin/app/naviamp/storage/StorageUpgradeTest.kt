@@ -1,5 +1,9 @@
 package app.naviamp.storage
 
+import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumId
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -37,22 +41,21 @@ class StorageUpgradeTest {
         listOf("download_retention_track", "cached_sidecar_status_track").forEach { assertEquals(expected, upgradedWithout(it), it) }
     }
 
-    /** These statements name their columns, so the list columns get their defaults. */
-    @Test fun albumsAndArtistsAreSavedAsBeforeAfterTheUpgrade() = ReleaseSchema.entries.forEach { release ->
+    /** A row that was there keeps the list columns as the upgrade made them; a new one is not in the list either. */
+    @Test fun albumsAndArtistsAreSavedOutsideTheListAfterTheUpgrade() = ReleaseSchema.entries.forEach { release ->
         withTempDatabase { file ->
             createReleaseDatabase(file, release)
             openRaw(file).use { driver ->
                 val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
+                val library = StorageLibraryIndexStore(queries, StorageMediaSourceStore(queries, nowMillis = { 30 }), { 30 })
 
-                listOf("al1", "new").forEach { id ->
-                    queries.upsertLibraryAlbum("a", id, "ar2", "Title", "Guest", "title", "guest", "c2", 2011, 2009, 30)
-                }
-                listOf("ar1", "new").forEach { id -> queries.upsertLibraryArtist("a", id, "Name", "name", 30) }
+                library.upsertLibraryAlbums("a", listOf("al1", "new").map { Album(AlbumId(it), "Title", "Guest", "c2", null, 2011, 2009) })
+                library.upsertLibraryArtists("a", listOf("ar1", "new").map { Artist(ArtistId(it), "Name") })
 
                 assertEquals(
-                    listOf("al1", "new").map { id ->
-                        listOf(id, "ar2", "Title", "Guest", "title", "guest", "c2", "2011", "30", "2009",
-                            "0", "", "", "", null, "${Long.MAX_VALUE}", null, null, null, null, null)
+                    listOf(listOf("al1", "ar1", "", "", ""), listOf("new", null, "T", "title", "guest")).map { (id, artistId, letter, title, artist) ->
+                        listOf(id, artistId, "Title", "Guest", "title", "guest", "c2", "2011", "30", "2009",
+                            "0", letter, title, artist, null, "${Long.MAX_VALUE}", null, null, null, null, null)
                     },
                     driver.queryRows(
                         "SELECT remote_album_id, remote_artist_id, title, artist_name, search_title, search_artist_name, cover_art_id, " +
@@ -65,7 +68,8 @@ class StorageUpgradeTest {
                 )
                 assertEquals(
                     listOf("ar1" to "Name", "ar2" to "Guest", "new" to "Name").map { (id, name) ->
-                        listOf<String?>(id, name, name.lowercase(), if (id == "ar2") "20" else "30", "0", "", "")
+                        listOf<String?>(id, name, name.lowercase(), if (id == "ar2") "20" else "30", "0") +
+                            if (id == "new") listOf("N", "name") else listOf("", "")
                     },
                     driver.queryRows(
                         "SELECT remote_artist_id, name, search_name, updated_at_epoch_millis, in_catalog, sort_letter, sort_name " +

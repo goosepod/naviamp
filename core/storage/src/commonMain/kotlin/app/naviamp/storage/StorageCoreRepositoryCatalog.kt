@@ -86,6 +86,7 @@ class StorageCoreRepositoryCatalog(
     val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis)
     private val favoriteChangeTimes = StorageFavoriteChangeTimes(nowEpochMillis)
     val favorites = StorageFavoriteStore(queries, executor, nowEpochMillis, favoriteChangeTimes)
+    val libraryLists = StorageLibraryListStore(queries, executor, nowEpochMillis)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,

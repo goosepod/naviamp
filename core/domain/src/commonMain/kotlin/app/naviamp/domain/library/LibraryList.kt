@@ -1,0 +1,77 @@
+package app.naviamp.domain.library
+
+import app.naviamp.domain.Album
+import app.naviamp.domain.Artist
+import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import kotlin.time.Instant
+
+/** A list that is saved whole and shown in parts. [stored] is its name in the database. */
+enum class LibraryListKind(val stored: String) { Artists("artist"), Albums("album") }
+
+/** What a saved list covers: [catalogKey] comes from [libraryCatalogKey]. A server has one scope at a time per list. */
+data class LibraryListScope(val sourceId: String, val kind: LibraryListKind, val catalogKey: String)
+
+/** Each part has its length in front, so library IDs cannot collide with separators. */
+fun libraryCatalogKey(providerId: String, cacheNamespace: String, musicFolderIds: List<String>): String =
+    (listOf(providerId, cacheNamespace) + musicFolderIds.sorted()).joinToString("") { "${it.length}:$it" }
+
+data class LibraryListState(
+    val itemCount: Int,
+    /** Null until a refresh of this scope has finished; the list may still hold what arrived. */
+    val refreshedAtEpochMillis: Long?,
+    val scanSignature: String?,
+)
+
+/** [items] stand at [offset] in a list of [total]. */
+data class LibraryListPage<T>(val total: Int, val offset: Int, val items: List<T>)
+
+/** What the title order compares, in this order; the ID comes last. Stored with the item. */
+data class LibrarySortKey(val letter: Char, val title: String, val artist: String)
+
+fun albumSortKey(album: Album): LibrarySortKey = librarySortKey(album.title, album.artistName)
+
+/** By letter group, then lower-case name. */
+fun artistSortKey(artist: Artist): LibrarySortKey = librarySortKey(artist.name, artist = "")
+
+private fun librarySortKey(title: String, artist: String) =
+    LibrarySortKey(libraryTitleLetter(title), title.trimStart().lowercase(), artist.lowercase())
+
+/** Ascending order gives the newest first and unknown dates last: the negated time, or the largest number. */
+fun addedSort(recentlyAddedAtIso8601: String?): Long =
+    recentlyAddedAtIso8601.dateAddedTimestamp()?.let { -it.coerceAtLeast(1 - Long.MAX_VALUE) } ?: Long.MAX_VALUE
+
+internal fun String?.dateAddedTimestamp(): Long? =
+    this?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+
+/**
+ * The saved album and artist lists. Each server has one folder scope per list; for any other scope a read finds
+ * nothing and a save changes nothing. Hearts come from [FavoriteRepository]; those of saved items are not kept here.
+ */
+interface LibraryListRepository {
+    /** Null when another scope or none is saved. */
+    suspend fun state(scope: LibraryListScope): LibraryListState?
+
+    suspend fun albums(scope: LibraryListScope, order: LibraryAlbumSortOrder, offset: Int, limit: Int): LibraryListPage<Album>
+
+    suspend fun artists(scope: LibraryListScope, offset: Int, limit: Int): LibraryListPage<Artist>
+
+    /** First position whose letter is [letter] or later; '#' is 0; -1 when none follows. */
+    suspend fun positionOfLetter(scope: LibraryListScope, letter: Char): Int
+
+    /** Null when [id] is not in the list. Artists have one order, whatever [order] says. */
+    suspend fun positionOf(scope: LibraryListScope, order: LibraryAlbumSortOrder, id: String): Int?
+
+    /** [ids] that are in the list, in list order. */
+    suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>): List<String>
+
+    /** Empties the list when [scope] is not the saved one. */
+    suspend fun beginRefresh(scope: LibraryListScope)
+
+    /** Returns the IDs that were not in the list before. */
+    suspend fun saveAlbums(scope: LibraryListScope, albums: List<Album>): Set<String>
+
+    suspend fun saveArtists(scope: LibraryListScope, artists: List<Artist>): Set<String>
+
+    /** Everything arrived: takes items not in [seen] out of the list and records the refresh. */
+    suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState)
+}

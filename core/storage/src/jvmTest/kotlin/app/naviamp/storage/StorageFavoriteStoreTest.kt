@@ -331,7 +331,7 @@ private const val Newer = "2026-02-02T00:00:00Z"
 private const val Scope = "folders"
 
 /** Changes nothing; only takes the lock. */
-private const val TakeWriteLock = "DELETE FROM pending_file"
+internal const val TakeWriteLock = "DELETE FROM pending_file"
 
 private val PendingActions = mapOf(
     FavoriteKind.Artist to PendingActionArtistFavorite,
@@ -340,7 +340,7 @@ private val PendingActions = mapOf(
 )
 
 /** Keeps every statement and query in order, and runs [beforeStatement] ahead of each. */
-private class RecordingDriver(private val delegate: SqlDriver) : SqlDriver by delegate {
+internal class RecordingDriver(private val delegate: SqlDriver) : SqlDriver by delegate {
     val statements = mutableListOf<String>()
     var beforeStatement: (String) -> Unit = {}
 

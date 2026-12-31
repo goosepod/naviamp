@@ -48,6 +48,15 @@ class StorageScaleProbe {
         directory.toFile().deleteRecursively()
     }
 
+    @Test fun measuresLargeLibraryLists() = try {
+        val file = directory.resolve("lists/naviamp.db")
+        Files.createDirectories(file.parent)
+        open(file).use { measureLibraryListRefreshes(it.repositories) }
+        open(file).use { measureLibraryListReads(it.repositories) }
+    } finally {
+        directory.toFile().deleteRecursively()
+    }
+
     private fun measureUpgradeAndOpening() {
         report("open a v2.14.3 database", List(5) {
             copyDatabase(released, current)
@@ -338,11 +347,11 @@ private val desktopDriverFactory: StorageDatabaseDriverFactory
     get() = Class.forName("app.naviamp.desktop.DesktopStorageDatabaseDriverFactory").getField("INSTANCE").get(null) as StorageDatabaseDriverFactory
 
 /** Thirty different items, after ten that only warm up the code. */
-private fun samples(operation: (Int) -> Unit): List<Double> = List(40) { milliseconds { operation(it) } }.drop(10)
+internal fun samples(operation: (Int) -> Unit): List<Double> = List(40) { milliseconds { operation(it) } }.drop(10)
 
-private fun milliseconds(block: () -> Unit): Double = measureTime(block).toDouble(DurationUnit.MILLISECONDS)
+internal fun milliseconds(block: () -> Unit): Double = measureTime(block).toDouble(DurationUnit.MILLISECONDS)
 
-private fun report(name: String, samples: List<Double>) {
+internal fun report(name: String, samples: List<Double>) {
     val sorted = samples.sorted()
     val median = (sorted[(sorted.size - 1) / 2] + sorted[sorted.size / 2]) / 2
     println("PROBE %-46s median %9.2f ms, %9.2f to %9.2f, n=%d".format(java.util.Locale.ROOT, name, median, sorted.first(), sorted.last(), sorted.size))

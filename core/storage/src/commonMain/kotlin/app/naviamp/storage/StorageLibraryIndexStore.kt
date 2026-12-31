@@ -21,6 +21,7 @@ import app.naviamp.domain.library.GenreOntologyParentRelation
 import app.naviamp.domain.library.LibraryGenreInventoryItem
 import app.naviamp.domain.library.LibraryGenreMatchKind
 import app.naviamp.domain.library.LibraryGenreOntologyProjection
+import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.matchLibraryGenres
 import app.naviamp.domain.library.projectLibraryGenreOntology
 import app.naviamp.domain.library.smartPlaylistGenreCatalog
@@ -73,21 +74,24 @@ class StorageLibraryIndexStore(
         val now = nowMillis()
         queries.transaction {
             artists.forEach { artist ->
-                queries.upsertLibraryArtist(
-                    source_id = sourceId,
-                    remote_artist_id = artist.id.value,
-                    name = artist.name,
-                    search_name = artist.name.searchText(),
-                    updated_at_epoch_millis = now,
-                )
+                val row = artist.toLibraryRow(sourceId, inList = false, now)
+                val updated = queries.updateLibraryArtist(
+                    row.name, row.search_name, row.updated_at_epoch_millis, row.source_id, row.remote_artist_id,
+                ).value
+                if (updated == 0L) queries.insertLibraryArtist(row)
             }
         }
     }
 
     override fun replaceLibraryArtists(sourceId: String, artists: List<Artist>) {
+        val retained = artists.mapTo(hashSetOf()) { it.id.value }
         queries.transaction {
-            queries.clearLibraryArtistsForSource(sourceId)
+            queries.takeWriteLock()
+            queries.selectLibraryArtistIds(sourceId).executeAsList()
+                .filterNot { it in retained }.forEach { queries.deleteLibraryArtist(sourceId, it) }
             upsertLibraryArtists(sourceId, artists)
+            // Those that are gone may have been in the saved list.
+            queries.countLibraryCatalogAgain(sourceId, LibraryListKind.Artists.stored)
         }
     }
 
@@ -95,19 +99,20 @@ class StorageLibraryIndexStore(
         val now = nowMillis()
         queries.transaction {
             albums.forEach { album ->
-                queries.upsertLibraryAlbum(
-                    source_id = sourceId,
-                    remote_album_id = album.id.value,
-                    remote_artist_id = null,
-                    title = album.title,
-                    artist_name = album.artistName,
-                    search_title = album.title.searchText(),
-                    search_artist_name = album.artistName.searchText(),
-                    cover_art_id = album.coverArtId,
-                    release_year = album.releaseYear?.toLong(),
-                    original_release_year = album.originalReleaseYear?.toLong(),
-                    updated_at_epoch_millis = now,
-                )
+                val row = album.toLibraryRow(sourceId, inList = false, now)
+                val updated = queries.updateLibraryAlbum(
+                    title = row.title,
+                    artistName = row.artist_name,
+                    searchTitle = row.search_title,
+                    searchArtistName = row.search_artist_name,
+                    coverArtId = row.cover_art_id,
+                    releaseYear = row.release_year,
+                    originalReleaseYear = row.original_release_year,
+                    updatedAtEpochMillis = row.updated_at_epoch_millis,
+                    sourceId = row.source_id,
+                    id = row.remote_album_id,
+                ).value
+                if (updated == 0L) queries.insertLibraryAlbum(row)
             }
         }
     }
@@ -571,6 +576,7 @@ class StorageLibraryIndexStore(
                 queries.clearAlbumCatalogSnapshots()
                 queries.clearLibraryAlbums()
                 queries.clearLibraryArtists()
+                queries.clearLibraryCatalogStates()
             } else {
                 queries.clearLibraryGenreInventoryForSource(sourceId)
                 queries.clearLibraryGenreInventoryMetadataForSource(sourceId)
@@ -579,6 +585,7 @@ class StorageLibraryIndexStore(
                 queries.clearAlbumCatalogSnapshotsForSource(sourceId)
                 queries.clearLibraryAlbumsForSource(sourceId)
                 queries.clearLibraryArtistsForSource(sourceId)
+                queries.clearLibraryCatalogStatesForSource(sourceId)
             }
         }
     }
@@ -721,7 +728,7 @@ private fun SelectArtistPopularTracks.toPopularTrackMatch(): ArtistPopularTrackM
         fetchedAtEpochMillis = fetched_at_epoch_millis,
     )
 
-private fun String.searchText(): String =
+internal fun String.searchText(): String =
     lowercase().trim()
 
 private fun Char.librarySearchBoundary(): String =
