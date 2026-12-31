@@ -408,7 +408,17 @@ Random IDs, database upgraded from v2.14.3 (SQLite 3.50.6). 100,000 tracks and 1
 - Starting playback during a clear or a deletion blocks the main thread until it is done: 4.3 and 3.8 seconds.
   Music that already plays goes on.
 
+### onn 4K Pro, Android 14, 32-bit (commit 5a210a6a8)
+
+- First start after updating from v2.14.3 with 15,000 albums: "Loading albums" after 6.0 and 6.4 seconds, rows after
+  19.6 and 20.0 seconds. The longest main-thread block was 3.8 and 4.0 seconds, while the tables are upgraded. The data
+  was the same afterwards.
+- 60 fast presses of Down in Albums: median frame 75 and 74 ms, against 138 and 140 ms in v2.14.3. That is still slow:
+  72 to 84% of these frames were late.
+- With 100,000 and 50,000 tracks, clearing took 15.9 seconds and deleting 14.2 seconds, with main-thread blocks of 243
+  and 230 ms. The TV app does not offer these actions; they were run in the phone layout of a test build.
+
 ### Limits
 
-- One phone and one emulator. The tables show one or two runs, not medians of many.
+- One phone, one TV device and one emulator. The tables show one or two runs, not medians of many.
 - The server answered at once. A real one makes refreshes and folder changes longer.
