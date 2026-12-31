@@ -42,7 +42,7 @@ class AndroidLargeStoredListInstrumentedTest {
             // As version 2.14 saved the album list, in one value.
             val scope = LibraryListScope(source.id, LibraryListKind.Albums, libraryCatalogKey("navidrome", "cache", emptyList()))
             val saved = (0 until 20_000).joinToString(",", "[", "]") {
-                """{"id":"album-$it","title":"Título 🎵 ${it.toString().padStart(5, '0')}","artistName":"Artist ${it % 700}","coverArtId":"cover-$it"}"""
+                """{"id":"album-$it","title":"Título 🎵 ${it.toString().padStart(5, '0')}","artistName":"Artist ${it % 700}","coverArtId":"cover-$it","recentlyAddedAtIso8601":null}"""
             }
             driver.execute(null, "INSERT INTO album_catalog_snapshot VALUES (?, ?, ?, 2)", 3) {
                 bindString(0, source.id)
