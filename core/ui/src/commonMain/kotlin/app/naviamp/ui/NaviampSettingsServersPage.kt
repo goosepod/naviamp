@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +45,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -128,27 +132,28 @@ internal fun NaviampSettingsServersPage(
         NaviampPopupPresence()
         NaviampAlertDialog(
             onDismissRequest = onCancelDelete,
-            title = { Text(stringResource(Res.string.settings_source_delete_title)) },
             text = { NaviampServerDeletionText(pending, scroll, textFocus, onLeaveDown = cancelFocus::requestFocus) },
             confirmButton = {
                 TextButton(onClick = { onDeleteConnection(pending.connection) }, modifier = upToText) {
                     Text(stringResource(Res.string.common_delete))
                 }
             },
+            // The safe choice.
             dismissButton = {
-                TextButton(onClick = onCancelDelete, modifier = upToText.focusRequester(cancelFocus)) {
+                TextButton(onClick = onCancelDelete, modifier = upToText.naviampInitialDialogFocus(cancelFocus)) {
                     Text(stringResource(Res.string.common_cancel))
                 }
             },
         )
-        // Start keyboard and remote users on the safe choice.
-        LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
     }
 }
 
 internal const val NaviampServerDeletionTextTestTag = "server-deletion-text"
 
-/** What deleting the server removes here, and that the server keeps everything. */
+/**
+ * What deleting the server removes here, and that the server keeps everything. The title scrolls with it: on a small
+ * screen with large text it would otherwise leave no room.
+ */
 @Composable
 private fun NaviampServerDeletionText(
     pending: NaviampServerDeletionUi,
@@ -185,6 +190,12 @@ private fun NaviampServerDeletionText(
             .focusable(enabled = scroll.scrolls)
             .verticalScroll(scroll),
     ) {
+        Text(
+            stringResource(Res.string.settings_source_delete_title),
+            color = AlertDialogDefaults.titleContentColor,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+        )
         Text(stringResource(Res.string.settings_source_delete_message, pending.connection.displayName))
         if (pending.downloadCount > 0) {
             val count = pending.downloadCount.toInt()

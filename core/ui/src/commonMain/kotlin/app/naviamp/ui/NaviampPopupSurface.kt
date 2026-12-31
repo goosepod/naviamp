@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
@@ -189,6 +190,16 @@ internal fun NaviampWindowDropdownMenu(expanded: Boolean, onDismissRequest: () -
             }
         }
     }
+}
+
+/**
+ * Starts keyboard and remote users on this control of a dialog. It asks for the focus from inside the dialog, whose
+ * window may open after the page that shows it is drawn.
+ */
+internal fun Modifier.naviampInitialDialogFocus(requester: FocusRequester? = null): Modifier = composed {
+    val focus = requester ?: remember { FocusRequester() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    focusRequester(focus)
 }
 
 @Composable

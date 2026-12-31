@@ -1,10 +1,14 @@
 package app.naviamp.ui
 
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.PopupProperties
 import app.naviamp.domain.settings.PlaybackSettings
 import java.util.Locale
 import kotlin.test.Test
@@ -25,12 +29,35 @@ class NaviampServerDeletionDialogUiTest {
         onNodeWithText(DELETE).assertIsDisplayed()
     }
 
-    @Test fun aKeyboardOrRemoteCanScrollTheText() = smallScreen {
-        onNodeWithText(CANCEL).assertIsFocused().performKeyInput {
-            withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) }
+    /** The title may need several rows, more in some fonts; the user must still see what will be deleted. */
+    @Test fun aLongTitleLeavesRoomForTheText() {
+        // The narrower screen needs two rows of buttons. A row of the text is 40 high.
+        for ((width, least) in listOf(480 to 100f, 320 to 60f)) for (ownedWindows in listOf(false, true)) screen(width, height = 320, ownedWindows) {
+            val text = onNodeWithTag(NaviampServerDeletionTextTestTag).fetchSemanticsNode().boundsInRoot
+            assertTrue(text.height >= least, "$width $ownedWindows: $text")
+            assertFalse(endShown(LINES.last()), "The text must not fit, or this proves nothing")
+            onNodeWithText(TITLE).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            onNodeWithText(CANCEL).assertIsDisplayed()
+            onNodeWithText(DELETE).assertIsDisplayed()
         }
+    }
+
+    /** A native window may show its content after the page that opens the dialog is drawn. */
+    @Test fun theDialogStartsOnCancelAlsoWhenItsWindowOpensLater() {
+        val laterWindow = object : NaviampOwnedDialogSurface {
+            @Composable override fun Render(size: DpSize, properties: PopupProperties, onCloseRequest: () -> Unit, content: @Composable () -> Unit) {
+                var open by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { repeat(3) { withFrameNanos { } }; open = true }
+                if (open) content()
+            }
+        }
+        screen(width = 480, height = 900, ownedWindows = true, surface = laterWindow) { onNodeWithText(CANCEL).assertIsFocused() }
+    }
+
+    @Test fun aKeyboardOrRemoteCanScrollTheText() = smallScreen {
+        onNodeWithText(CANCEL).assertIsFocused()
         val text = onNodeWithTag(NaviampServerDeletionTextTestTag)
-        text.assertIsFocused()
+        tabTo(text)
 
         pressUntil(Key.DirectionDown) { endShown(LINES.last()) }
         pressUntil(Key.DirectionUp) { onNodeWithText(LINES.first()).fetchSemanticsNode().positionInRoot.y >=
@@ -46,15 +73,15 @@ class NaviampServerDeletionDialogUiTest {
 
         pressUntil(Key.DirectionDown) { endShown(LINES.last()) }
         pressDownAtTheEnd()
-        onNodeWithText(CANCEL).assertIsFocused().performKeyInput { pressKey(Key.Tab) }
+        onNodeWithText(CANCEL).assertIsFocused()
 
-        onNodeWithText(DELETE).assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        tabTo(onNodeWithText(DELETE)).performKeyInput { pressKey(Key.DirectionUp) }
         text.assertIsFocused()
         pressDownAtTheEnd()
         onNodeWithText(CANCEL).assertIsFocused()
     }
 
-    @Test fun upStaysOnTheButtonWhenTheTextFits() = screen(width = 480, height = 900) {
+    @Test fun upStaysOnTheButtonWhenTheTextFits() = screen(width = 480, height = 2000) {
         assertTrue(endShown(LINES.last()))
         onNodeWithText(CANCEL).assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
         onNodeWithText(CANCEL).assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
@@ -81,6 +108,16 @@ class NaviampServerDeletionDialogUiTest {
         onNodeWithText(DELETE).assertIsNotFocused()
     }
 
+    /** The order depends on the font: buttons that need two rows have Delete above Cancel. */
+    private fun ComposeUiTest.tabTo(target: SemanticsNodeInteraction): SemanticsNodeInteraction {
+        repeat(2) {
+            if (target.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true) return target
+            focused().performKeyInput { pressKey(Key.Tab) }
+            waitForIdle()
+        }
+        return target.assertIsFocused()
+    }
+
     private fun ComposeUiTest.focused() = onNode(isFocused() and (hasTestTag(NaviampServerDeletionTextTestTag) or hasClickAction()))
 
     private fun ComposeUiTest.pressUntil(key: Key, done: () -> Boolean) {
@@ -100,15 +137,19 @@ class NaviampServerDeletionDialogUiTest {
         return paragraph.size.height > 0 && end > text.top && end <= text.bottom + 0.5f
     }
 
-    private fun smallScreen(test: ComposeUiTest.() -> Unit) = screen(width = 480, height = 320, test = test)
+    /** With the buttons in one row in most fonts, and in two rows in all. */
+    private fun smallScreen(test: ComposeUiTest.() -> Unit) = listOf(480, 320).forEach { screen(width = it, height = 320, test = test) }
 
-    private fun screen(width: Int, height: Int, ownedWindows: Boolean = false, test: ComposeUiTest.() -> Unit) {
+    private fun screen(
+        width: Int, height: Int, ownedWindows: Boolean = false, surface: NaviampOwnedDialogSurface? = null, test: ComposeUiTest.() -> Unit,
+    ) {
         val language = Locale.getDefault()
         Locale.setDefault(Locale.forLanguageTag("ru"))
         try {
             runDesktopComposeUiTest(width, height) {
                 setContent {
-                    CompositionLocalProvider(LocalDensity provides Density(1f, 2f), LocalNaviampOwnedPopupWindows provides ownedWindows) {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, 2f), LocalNaviampOwnedPopupWindows provides ownedWindows,
+                        LocalNaviampOwnedDialogSurface provides surface) {
                         val work = NaviampSavedConnectionUi("work", "Work", "https://work.example", "me")
                         NaviampSharedSettingsContent(
                             colors = NaviampColors.Dark,
@@ -134,6 +175,7 @@ class NaviampServerDeletionDialogUiTest {
     }
 
     private companion object {
+        const val TITLE = "Удалить подключение"
         const val CANCEL = "Отмена"
         const val DELETE = "Удалить"
         val LINES = listOf(
