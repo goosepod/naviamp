@@ -142,7 +142,7 @@ class StorageCriticalStoresTest {
         assertEquals(listOf(1993), store.libraryAlbumYears(fixture.sourceId).map { it.year })
         assertEquals(1L, store.libraryIndexStats(fixture.sourceId).trackCount)
 
-        store.clearLibraryData(fixture.sourceId)
+        runBlocking { store.clearLibraryData(fixture.sourceId) }
         assertEquals(0L, store.libraryIndexStats(fixture.sourceId).trackCount)
     }
 
@@ -303,7 +303,7 @@ class StorageCriticalStoresTest {
         pending.enqueuePendingProviderAction(fixture.sourceId, "submit_listen", "track", longValue = 1_234L)
         pending.enqueuePendingProviderAction(fixture.sourceId, "favorite", "track", boolValue = true)
 
-        val stats = StorageMaintenanceStore(fixture.queries) { 60L }.stats(databaseLabel = "test")
+        val stats = StorageMaintenanceStore(fixture.queries, NaviampStorageExecutor(InlineDispatcher)) { 60L }.stats(databaseLabel = "test")
 
         assertEquals(2L, stats.pendingProviderActionCount)
         assertEquals(1L, stats.pendingListenCount)
@@ -352,7 +352,7 @@ private inline fun <T> withStorage(block: (CriticalStorageFixture) -> T): T {
             CriticalStorageFixture(
                 queries = queries,
                 sourceId = sourceId,
-                library = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L }),
+                library = StorageLibraryIndexStore(queries, driver, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L }),
             ),
         )
     } finally {

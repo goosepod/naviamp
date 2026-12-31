@@ -105,7 +105,7 @@ private data class Reference(
 
 private fun String.quoted() = "\"$this\""
 
-private fun <T> SqlDriver.queryRows(sql: String, limit: Int = Int.MAX_VALUE, map: (SqlCursor) -> T): List<T> =
+internal fun <T> SqlDriver.queryRows(sql: String, limit: Int = Int.MAX_VALUE, map: (SqlCursor) -> T): List<T> =
     executeQuery(null, sql, { cursor ->
         val rows = mutableListOf<T>()
         while (rows.size < limit && cursor.next().value) rows += map(cursor)

@@ -1458,7 +1458,7 @@ internal class CatalogIndexRepository : LocalLibraryIndexRepository {
         override fun libraryAlbumYears(sourceId: String): List<LibraryAlbumYear> =
             emptyList()
 
-        override fun clearLibraryData(sourceId: String?) = Unit
+        override suspend fun clearLibraryData(sourceId: String?) = Unit
 
         override fun artistPopularTracks(
             sourceId: String,

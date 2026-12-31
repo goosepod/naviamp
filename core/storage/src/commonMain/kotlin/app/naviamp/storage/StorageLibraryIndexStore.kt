@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.Json
 
 class StorageLibraryIndexStore(
     private val queries: NaviampStorageQueries,
+    private val driver: SqlDriver,
     private val mediaSources: StorageMediaSourceStore,
     private val executor: NaviampStorageExecutor,
     private val nowMillis: () -> Long,
@@ -411,29 +413,27 @@ class StorageLibraryIndexStore(
                 )
             }
 
-    override fun clearLibraryData(sourceId: String?) {
-        queries.transaction {
-            queries.takeWriteLock()
-            val sourceIds = sourceId?.let(::listOf) ?: queries.selectServersToConvert(HeartConversionName).executeAsList()
-            sourceIds.forEach { queries.convertHearts(it, nowMillis()) }
-            if (sourceId == null) {
-                queries.clearLibraryGenreInventory()
-                queries.clearLibraryGenreInventoryMetadata()
-                queries.clearArtistPopularTracks()
-                queries.clearLibraryTracks()
-                queries.clearAlbumCatalogSnapshots()
-                queries.clearLibraryAlbums()
-                queries.clearLibraryArtists()
-                queries.clearLibraryCatalogStates()
-            } else {
-                queries.clearLibraryGenreInventoryForSource(sourceId)
-                queries.clearLibraryGenreInventoryMetadataForSource(sourceId)
-                queries.clearArtistPopularTracksForSource(sourceId)
-                queries.clearLibraryForSource(sourceId)
-                queries.clearAlbumCatalogSnapshotsForSource(sourceId)
-                queries.clearLibraryAlbumsForSource(sourceId)
-                queries.clearLibraryArtistsForSource(sourceId)
-                queries.clearLibraryCatalogStatesForSource(sourceId)
+    /** One transaction, so a refresh or a stop in between finds either the whole library or none of it. */
+    override suspend fun clearLibraryData(sourceId: String?) = executor.write {
+        retryingInterrupted {
+            queries.transaction {
+                queries.takeWriteLock()
+                val sourceIds = sourceId?.let(::listOf) ?: queries.selectServersToConvert(HeartConversionName).executeAsList()
+                sourceIds.forEach { queries.convertHearts(it, nowMillis()) }
+                if (sourceId == null) {
+                    queries.clearLibraryGenreInventory()
+                    queries.clearLibraryGenreInventoryMetadata()
+                    queries.clearArtistPopularTracks()
+                    queries.clearAlbumCatalogSnapshots()
+                    queries.clearLibraryCatalogStates()
+                } else {
+                    queries.clearLibraryGenreInventoryForSource(sourceId)
+                    queries.clearLibraryGenreInventoryMetadataForSource(sourceId)
+                    queries.clearArtistPopularTracksForSource(sourceId)
+                    queries.clearAlbumCatalogSnapshotsForSource(sourceId)
+                    queries.clearLibraryCatalogStatesForSource(sourceId)
+                }
+                driver.deleteLibraryRows(queries, sourceId)
             }
         }
     }

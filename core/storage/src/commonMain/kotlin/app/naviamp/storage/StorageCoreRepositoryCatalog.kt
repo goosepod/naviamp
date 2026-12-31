@@ -42,7 +42,7 @@ class StorageCoreRepositoryCatalog(
     certificateFolder: StorageCertificateFolder? = null,
 ) {
     private val queries = database.naviampStorageQueries
-    private val rows = StorageMaintenanceStore(queries, nowEpochMillis)
+    private val rows = StorageMaintenanceStore(queries, executor, nowEpochMillis)
     private val certificates = certificateFolder?.let { StorageCertificateFiles(queries, credentialProtector, it, audioFolderAvailable) }
     private var currentMaxAudioBytes = maxAudioBytes.coerceAtLeast(0L)
 
@@ -90,7 +90,7 @@ class StorageCoreRepositoryCatalog(
         StorageLibraryListStore(queries, executor, nowEpochMillis) { libraryConversion.awaitLists() }
     private val libraryConversion: StorageLibraryConversion =
         StorageLibraryConversion(queries, executor, libraryLists, nowEpochMillis)
-    val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, executor, nowEpochMillis, libraryLists, favorites)
+    val libraryIndex = StorageLibraryIndexStore(queries, driver, mediaSources, executor, nowEpochMillis, libraryLists, favorites)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,
@@ -116,18 +116,18 @@ class StorageCoreRepositoryCatalog(
 
     val maintenance: CacheMaintenanceRepository<StorageCacheStats> =
         object : CacheMaintenanceRepository<StorageCacheStats> {
-            override suspend fun clearProviderData() = executor.write { rows.clearProviderData() }
+            override suspend fun clearProviderData() = rows.clearProviderData()
 
-            override fun clearCacheData() {
+            override suspend fun clearCacheData() {
                 clearHotImages()
                 rows.clearCacheData(deleteKnownAudioCacheFile)
             }
 
-            override fun clearDownloadData() = rows.clearDownloadData(deleteKnownDownloadFile)
+            override suspend fun clearDownloadData() = rows.clearDownloadData(deleteKnownDownloadFile)
 
             override suspend fun clearAll() {
                 libraryIndex.clearLibraryData(null)
-                playbackHistory.clear()
+                executor.write { playbackHistory.clear() }
                 // Before the two below, which forget a file whose drive is away; this records it first.
                 serverData.deleteAllServers()
                 clearCacheData()

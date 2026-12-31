@@ -490,7 +490,7 @@ class StorageLibraryConversionTest {
             val expected = fixture.copy().use { it.convert(); it.heartsOfAll() }
             fixture.failToConvert()
 
-            fixture.catalog.libraryIndex.clearLibraryData(cleared)
+            runBlocking { fixture.catalog.libraryIndex.clearLibraryData(cleared) }
             fixture.startAgain().convert()
 
             assertEquals(expected, fixture.heartsOfAll(), "cleared $cleared")
@@ -502,7 +502,7 @@ class StorageLibraryConversionTest {
     @Test fun whatIsDeletedAfterAFailureKeepsItsHeart() = mapOf<String, ConversionFixture.(StorageCoreRepositoryCatalog) -> Unit>(
         "a download" to { audioStore(it).removeDownloadedAudio("b", TrackId("track")) },
         "a download in one quality" to { audioStore(it).removeDownloadedAudio("b", TrackId("track"), StreamQuality.Original) },
-        "all downloads" to { it.maintenance.clearDownloadData() },
+        "all downloads" to { runBlocking { it.maintenance.clearDownloadData() } },
         "an offline playlist" to { it.keepDownloaded.deleteOfflinePlaylist("b", "p") },
         "an offline playlist without downloads" to { it.keepDownloaded.pruneOrphanedOfflinePlaylists("b") },
     ).forEach { (deleted, delete) ->
@@ -644,16 +644,14 @@ class StorageLibraryConversionTest {
     @Test fun aClearBetweenTheReadAndTheLockLosesNothingAndIsNotUndone() = withUpgraded { fixture ->
         fixture.libraryTrack("track", Date, 10)
         val expected = fixture.copy().use { it.convert(); it.heartsOfAll() }
-        lateinit var app: StorageCoreRepositoryCatalog
         val clearing = BeforeFirstTransaction(fixture.driver) {
-            listOf("a", "b").forEach { app.libraryIndex.clearLibraryData(it) }
+            runBlocking { listOf("a", "b").forEach { fixture.catalog.libraryIndex.clearLibraryData(it) } }
             assertEquals(expected, fixture.heartsOfAll())
             // What changes from here on is newer than what was read.
             fixture.driver.run("DELETE FROM favorite_item WHERE remote_id IN ('al9', 'track')")
         }
-        app = fixture.startAgain(clearing)
 
-        app.convert()
+        fixture.startAgain(clearing).convert()
 
         assertTrue(clearing.hasRun)
         assertEquals(expected.map { it - listOf("al9", "track") }, fixture.heartsOfAll())
@@ -705,13 +703,11 @@ class StorageLibraryConversionTest {
 
     @Test fun aLibraryClearedDuringTheConversionStaysEmpty() = withUpgraded { fixture ->
         fixture.saveAlbumList((0 until 450).map { album("album-$it") }, refreshedAt = 900)
-        lateinit var app: StorageCoreRepositoryCatalog
         val clearing = AfterFirstBatch(fixture.driver) {
-            app.libraryIndex.clearLibraryData("b")
+            runBlocking { fixture.catalog.libraryIndex.clearLibraryData("b") }
         }
-        app = fixture.startAgain(clearing)
 
-        runBlocking { app.maintenance.convertSavedLibrary() }
+        fixture.startAgain(clearing).convert()
 
         assertTrue(clearing.hasRun)
         assertEquals(0L, fixture.driver.queryLong("SELECT COUNT(*) FROM library_album WHERE source_id = 'b'"))

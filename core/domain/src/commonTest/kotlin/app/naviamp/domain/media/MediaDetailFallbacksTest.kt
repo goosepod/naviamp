@@ -448,7 +448,7 @@ class MediaDetailFallbacksTest {
         override fun relatedLibraryTracks(sourceId: String, track: Track, limit: Long): List<Track> = emptyList()
         override fun libraryIndexStats(sourceId: String): LibraryIndexStats = error("unused")
         override fun libraryAlbumYears(sourceId: String): List<LibraryAlbumYear> = emptyList()
-        override fun clearLibraryData(sourceId: String?) = Unit
+        override suspend fun clearLibraryData(sourceId: String?) = Unit
         override fun artistPopularTracks(sourceId: String, artistId: ArtistId, source: String): List<ArtistPopularTrackMatch> =
             emptyList()
 

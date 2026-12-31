@@ -2128,9 +2128,6 @@ WHERE provider_id = :providerId
        WHERE id = :sourceId AND provider_id = :providerId
    );
 
-clearLibraryTracks:
-DELETE FROM library_track;
-
 clearLibraryGenreInventory:
 DELETE FROM library_genre_inventory;
 
@@ -2139,12 +2136,6 @@ DELETE FROM library_genre_inventory_metadata;
 
 clearArtistPopularTracks:
 DELETE FROM artist_popular_track;
-
-clearLibraryAlbums:
-DELETE FROM library_album;
-
-clearLibraryArtists:
-DELETE FROM library_artist;
 
 selectGenreOntologyMetadata:
 SELECT source_name, source_url, snapshot_version, payload_sha256

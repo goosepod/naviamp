@@ -1255,6 +1255,7 @@ fun NaviampSettingsContent(
         onClearLibrary = maintenanceActions.onClearLibrary,
         onRefreshLibrary = maintenanceActions.onRefreshLibrary,
         onResetDatabase = maintenanceActions.onResetDatabase,
+        runningMaintenance = general.runningMaintenance,
         onOpenStatsForNerds = maintenanceActions.onOpenStatsForNerds,
         debugLog = debugLog,
         onOpenDebugReport = maintenanceActions.onOpenDebugReport,

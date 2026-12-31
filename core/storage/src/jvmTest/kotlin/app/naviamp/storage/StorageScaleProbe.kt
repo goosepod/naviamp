@@ -94,6 +94,54 @@ class StorageScaleProbe {
         directory.toFile().deleteRecursively()
     }
 
+    @Test fun measuresClearingALargeLibrary() = try {
+        listOf(released, current).forEach { Files.createDirectories(it.parent) }
+        createLargeSavedLibrary(released)
+        open(released).use { stores ->
+            runBlocking { stores.repositories.maintenance.convertSavedLibrary() }
+            stores.driver.giveTracksRandomIds()
+        }
+        measureClearing("the only server")
+        open(released).use { it.driver.addServerWithTracks(DeletedServer, Tracks / 2) }
+        measureClearing("one of two servers, the other with half as much")
+    } finally {
+        directory.toFile().deleteRecursively()
+    }
+
+    private fun measureClearing(what: String) {
+        val locks = mutableListOf<Double>()
+        report("clear the library of $what", List(4) {
+            copyDatabase(released, current)
+            val held = mutableListOf<Double>()
+            open(current, wrapDriver = { LockTimingDriver(it, held) }).use { stores ->
+                held.clear()
+                milliseconds { runBlocking { stores.repositories.libraryIndex.clearLibraryData(KeptServer) } }.also {
+                    assertEquals(0L, stores.driver.queryLong("SELECT COUNT(*) FROM library_track WHERE source_id = '$KeptServer'"))
+                }
+            }.also { locks += held.max() }
+        }.drop(1))
+        report("of which the longest write lock", locks.drop(1))
+    }
+
+    /** As servers give them. In the order of the rows, IDs make a deletion look many times faster than it is. */
+    private fun SqlDriver.giveTracksRandomIds() {
+        execute(null, "UPDATE library_track SET remote_track_id = hex(randomblob(11)), remote_artist_id = hex(randomblob(11)), " +
+            "search_title = hex(randomblob(8))", 0)
+        execute(null, "INSERT INTO library_track_artist_credit(source_id, remote_track_id, remote_artist_id, artist_name) " +
+            "SELECT source_id, remote_track_id, remote_artist_id, artist_name FROM library_track", 0)
+    }
+
+    private fun SqlDriver.addServerWithTracks(id: String, tracks: Int) {
+        execute(null, "INSERT INTO media_source(id, provider_id, cache_namespace, display_name, base_url, username, token, salt, " +
+            "created_at_epoch_millis) VALUES ('$id', 'navidrome', '$id', '$id', 'https://$id.example', 'listener', 'token', 'salt', 1)", 0)
+        execute(null, "INSERT INTO library_track(source_id, remote_track_id, remote_album_id, remote_artist_id, title, artist_name, album_title, " +
+            "search_title, search_artist_name, search_album_title, updated_at_epoch_millis) SELECT '$id', hex(randomblob(11)), remote_album_id, " +
+            "hex(randomblob(11)), title, artist_name, album_title, hex(randomblob(8)), search_artist_name, search_album_title, 1 " +
+            "FROM library_track LIMIT $tracks", 0)
+        execute(null, "INSERT INTO library_track_artist_credit(source_id, remote_track_id, remote_artist_id, artist_name) " +
+            "SELECT source_id, remote_track_id, remote_artist_id, artist_name FROM library_track WHERE source_id = '$id'", 0)
+    }
+
     private fun measureUpgradeAndOpening() {
         report("open a v2.14.3 database", List(5) {
             copyDatabase(released, current)

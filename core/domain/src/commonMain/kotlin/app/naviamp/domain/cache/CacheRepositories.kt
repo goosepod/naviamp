@@ -554,15 +554,15 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
 
     fun libraryAlbumYears(sourceId: String): List<LibraryAlbumYear>
 
-    fun clearLibraryData(sourceId: String? = null)
+    suspend fun clearLibraryData(sourceId: String? = null)
 }
 
 interface CacheMaintenanceRepository<Stats> {
     suspend fun clearProviderData()
 
-    fun clearCacheData()
+    suspend fun clearCacheData()
 
-    fun clearDownloadData()
+    suspend fun clearDownloadData()
 
     suspend fun clearAll()
 

@@ -238,7 +238,7 @@ class DesktopStorageRepositoriesTest {
                 repositories.playbackSessions.loadPlaybackSession(sourceId)?.currentTrack()?.id?.value,
             )
 
-            repositories.maintenance.clearCacheData()
+            runBlocking { repositories.maintenance.clearCacheData() }
 
             assertEquals(0L, repositories.maintenance.stats().responseCount)
             assertFalse(trackedCache.exists())

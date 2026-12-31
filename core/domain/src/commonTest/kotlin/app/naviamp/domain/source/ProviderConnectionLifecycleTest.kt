@@ -234,8 +234,8 @@ class ProviderConnectionLifecycleTest {
             calls += "clear-provider-data"
         }
 
-        override fun clearCacheData() = Unit
-        override fun clearDownloadData() = Unit
+        override suspend fun clearCacheData() = Unit
+        override suspend fun clearDownloadData() = Unit
         override suspend fun clearAll() = Unit
         override fun stats() = Unit
     }

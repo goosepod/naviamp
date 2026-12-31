@@ -1673,6 +1673,8 @@ data class NaviampGeneralSettingsUi(
     val globalShortcutStatuses: Map<GlobalShortcutAction, GlobalShortcutRegistrationUi> = emptyMap(),
     /** A Settings page another screen asked to open; Settings reports it shown so it opens once. */
     val categoryRequest: NaviampSettingsRequest? = null,
+    /** The action on local data that is running, by its setting; no other can start until it ends. */
+    val runningMaintenance: NaviampSettingId? = null,
 )
 
 /** Asks Settings to open [category], pointing out [setting] when there is one. */
