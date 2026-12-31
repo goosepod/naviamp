@@ -648,6 +648,12 @@ deleteResponsesOfSource:
 DELETE FROM cached_response
 WHERE provider_id = (SELECT cache_namespace FROM media_source WHERE id = ?);
 
+-- Server namespaces include their base URL. Legacy provider-wide entries only name the provider.
+deleteResponsesWithoutSource:
+DELETE FROM cached_response
+WHERE (provider_id LIKE '%:http://%' OR provider_id LIKE '%:https://%')
+  AND NOT EXISTS (SELECT 1 FROM media_source WHERE cache_namespace = cached_response.provider_id);
+
 deleteResponseByProviderTypeAndId:
 DELETE FROM cached_response
 WHERE provider_id = ?

@@ -35,7 +35,15 @@ class StorageLeftoverCleanup(
             found.forEach { (reference, rowIds) -> rowIds.chunked(RowsPerTransaction).forEach { remove(reference, it) } }
         }
         // Files that could not be deleted yet are recorded in the journal, so they are no reason to look again.
-        executor.write { queries.upsertStorageConversion(LeftoversName, NoSource, DoneState, null, nowEpochMillis()) }
+        executor.write {
+            retryingInterrupted {
+                queries.transaction {
+                    // Provider response namespaces have no foreign key for the check above to find.
+                    queries.deleteResponsesWithoutSource()
+                    queries.upsertStorageConversion(LeftoversName, NoSource, DoneState, null, nowEpochMillis())
+                }
+            }
+        }
     }
 
     private suspend fun remove(reference: Reference, rowIds: List<Long>) {
