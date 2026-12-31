@@ -44,11 +44,10 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
                 .filter { it.sizeBytes > 0L }
 
         override suspend fun pruneMissing(sourceId: String): Int {
-            val missing = downloadRepository.downloadedTracks(sourceId).filterNot(::isAvailable)
-            missing.forEach { stored ->
-                downloadRepository.removeDownloadedAudio(sourceId, toCoreDownload(stored).track.id)
-            }
-            return missing.size
+            val missing = downloadRepository.downloadedTracks(sourceId).filterNot(::isAvailable).toSet()
+            // The lookup removes a row only when its file is gone. A drive that is away keeps its downloads.
+            missing.forEach { stored -> downloadRepository.downloadedAudioFile(sourceId, toCoreDownload(stored).track.id) }
+            return if (missing.isEmpty()) 0 else missing.size - downloadRepository.downloadedTracks(sourceId).count(missing::contains)
         }
 
         override suspend fun remove(sourceId: String, track: Track) {
