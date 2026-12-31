@@ -265,12 +265,14 @@ class NaviampCoreCatalogController(
             queryOverride = if (forceRefresh) "" else null)
     }
 
-    fun resetForSourceChange() = reset { false }
+    fun resetForSourceChange() {
+        reset { false }
+        clearSearch()
+    }
 
     private fun reset(keepsRows: (NaviampCoreSavedLibraryList<*>) -> Boolean) {
         savedLists.forEach { it.reset(keepsRows(it)) }
         explicitRefreshes.clear()
-        clearSearch()
         jumpGeneration++
         libraryLoads.values.forEach {
             it.generation++
@@ -351,11 +353,18 @@ class NaviampCoreCatalogController(
         openAgain(wantsRefresh = true)
     }
 
+    /** Call when the saved library was cleared: nothing of it may stay on the page, and the open view loads as at the start. */
+    suspend fun openAfterClear() {
+        reset { false }
+        openLibrary(stateStore.state.value.shell.library.selectedView)
+    }
+
     /** Lists of the same server and folders stay as they are; those of others go at once. */
     suspend fun refreshAfterConnection() = openAgain(wantsRefresh = false)
 
     private suspend fun openAgain(wantsRefresh: Boolean) {
         reset { it.isCurrent() }
+        clearSearch()
         if (wantsRefresh) savedLists.forEach { it.isRefreshWanted = true }
         openLibrary(stateStore.state.value.shell.library.selectedView)
     }

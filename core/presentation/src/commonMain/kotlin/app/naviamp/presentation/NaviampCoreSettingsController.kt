@@ -88,6 +88,7 @@ class NaviampCoreSettingsController(
     private val maintenancePort: NaviampCoreMaintenancePort,
     private val refreshLibrary: suspend () -> Unit = {},
     private val onDatabaseReset: suspend () -> Unit = {},
+    private val onLibraryCleared: () -> Unit = {},
     private val onLocalSettingsChanged: () -> Unit = {},
     private val onInterfaceSettingsChanged: (InterfaceSettings) -> Unit = {},
     private val onPlaybackSettingsChanged: (previous: PlaybackSettings, current: PlaybackSettings) -> Unit = { _, _ -> },
@@ -196,6 +197,7 @@ class NaviampCoreSettingsController(
         }
         if (operation == NaviampCoreMaintenanceOperation.ResetDatabase) onDatabaseReset()
         val result = maintenancePort.run(operation)
+        if (operation == NaviampCoreMaintenanceOperation.ClearLibrary) onLibraryCleared()
         stateStore.update { state ->
             val shell = result.storageStats?.let { stats ->
                 val previousCache = state.shell.cache

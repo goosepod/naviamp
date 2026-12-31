@@ -14,7 +14,7 @@ class StorageLibraryGenreOntologyTest {
         withGenreStorage { database, sourceOne, sourceTwo ->
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-one")
-            val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
+            val mediaSources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
             val store = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
 
             store.replaceLibraryGenreInventory(
@@ -40,7 +40,7 @@ class StorageLibraryGenreOntologyTest {
         withGenreStorage { database, sourceOne, _ ->
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-one", includeLocalStyle = false)
-            val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
+            val mediaSources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
             val store = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
             store.replaceLibraryGenreInventory(sourceOne, listOf(Genre("Local Style")))
             assertEquals(LibraryGenreMatchKind.Unmatched, store.libraryGenreInventory(sourceOne).single().matchKind)
@@ -59,7 +59,7 @@ class StorageLibraryGenreOntologyTest {
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-alias")
             queries.upsertGenreOntologyAlias("rock", "Rock Music", "musicbrainz")
-            val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
+            val mediaSources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
             val store = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
 
             store.replaceLibraryGenreInventory(sourceOne, listOf(Genre("Rock Music")))
@@ -76,7 +76,7 @@ private fun withGenreStorage(block: (NaviampStorageDatabase, String, String) -> 
     try {
         NaviampStorageDatabase.Schema.create(driver)
         val database = NaviampStorageDatabase(driver)
-        val mediaSources = StorageMediaSourceStore(database.naviampStorageQueries, nowMillis = { 1L })
+        val mediaSources = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
         fun source(name: String) = mediaSources.upsertProviderMediaSource(
             ProviderMediaSourceConnection(name, "https://$name.example", "user", "token", "salt"),
             cacheNamespace = name,

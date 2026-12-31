@@ -11,12 +11,14 @@ import app.naviamp.provider.navidrome.NavidromeConnection
 import app.naviamp.provider.navidrome.NavidromeProvider
 import app.naviamp.provider.navidrome.NavidromeTlsSettings
 import app.naviamp.provider.navidrome.createDefaultNavidromeKtorClient
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.StorageMediaSourceStore
 import app.naviamp.storage.initializeNaviampStorageDatabase
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.coroutines.Dispatchers
 
 /** Opt-in visible-app setup: a new profile and disposable loopback credentials only. */
 fun main(args: Array<String>) {
@@ -41,7 +43,7 @@ fun main(args: Array<String>) {
             val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
             // Disposable fixture values only. The app performs its normal protected-storage
             // migration on first open; no Windows credential or existing profile is read.
-            StorageMediaSourceStore(queries, System::currentTimeMillis).upsertProviderMediaSource(
+            StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
                 ProviderMediaSourceConnection(
                     displayName = "Navidrome Radio acceptance", baseUrl = endpoint.toString(),
                     username = "fixture", password = "fixture", token = connection.token, salt = connection.salt,

@@ -23,7 +23,7 @@ class StorageConnectionRecoveryTest {
             val state = fixture.open()
             val queries = NaviampStorageDatabase(first).naviampStorageQueries
             var clock = 20L
-            val sources = StorageMediaSourceStore(queries, { clock++ }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { clock++ }, fixture.protector, recovery = state)
             savedId = sources.upsertProviderMediaSource(connection(), "scope-a", "navidrome").id
             activeId = sources.upsertProviderMediaSource(connection().copy(displayName = "Other", username = "other", aurralCompanion = null), "scope-b", "jellyfin").id
             sources.markLibrarySyncCompleted(savedId)
@@ -44,7 +44,7 @@ class StorageConnectionRecoveryTest {
             val state = fixture.open()
             val queries = NaviampStorageDatabase(replacement).naviampStorageQueries
             assertEquals(emptyList(), queries.selectMediaSources().executeAsList(), "The purge fixture must actually start empty")
-            val sources = StorageMediaSourceStore(queries, { 99L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 99L }, fixture.protector, recovery = state)
             val saved = assertNotNull(sources.mediaSource(savedId))
             assertEquals("main-password", saved.password)
             assertEquals("main-token", saved.token)
@@ -71,18 +71,18 @@ class StorageConnectionRecoveryTest {
         try {
             val state = fixture.open()
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            val id = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            val id = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
                 .upsertProviderMediaSource(connection(), "scope", "navidrome").id
             fun rows() = queries.libraryAlbumCountForSource(id).executeAsOne() + queries.libraryArtistCountForSource(id).executeAsOne()
             val album = app.naviamp.domain.Album(app.naviamp.domain.AlbumId("a"), "a", "Artist", null, null)
             queries.insertLibraryAlbum(album.toLibraryRow(id, inList = true, 1L))
             queries.insertLibraryArtist(app.naviamp.domain.Artist(app.naviamp.domain.ArtistId("a"), "a").toLibraryRow(id, inList = true, 1L))
 
-            StorageMediaSourceStore(queries, { 2L }, fixture.protector, recovery = fixture.open())
+            StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 2L }, fixture.protector, recovery = fixture.open())
             assertEquals(2L, rows(), "The same folders")
 
             state.replaceConnections(state.connections().map { it.copy(selected_music_folder_ids_json = "[\"two\"]") })
-            StorageMediaSourceStore(queries, { 3L }, fixture.protector, recovery = fixture.open())
+            StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 3L }, fixture.protector, recovery = fixture.open())
             assertEquals(0L, rows())
         } finally { driver.close() }
     }
@@ -93,7 +93,7 @@ class StorageConnectionRecoveryTest {
         try {
             val state = fixture.open()
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            val sources = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
             val id = sources.upsertProviderMediaSource(connection(), "scope", "navidrome").id
             val before = sources.mediaSource(id)
             val encoded = fixture.document.value
@@ -112,7 +112,7 @@ class StorageConnectionRecoveryTest {
         try {
             val state = fixture.open()
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            val sources = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
             val presets = StorageRadioDjPresetStore(queries, { 1L }, state)
             assertEquals(StorageRecoveryFailure.Capacity, assertFailsWith<StorageRecoveryException> {
                 state.transaction(queries) {
@@ -134,7 +134,7 @@ class StorageConnectionRecoveryTest {
         try {
             val state = fixture.open()
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            val sources = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
             val id = sources.upsertProviderMediaSource(connection(), "scope", "navidrome").id
             sources.delete(driver, id)
             assertEquals(emptyList(), fixture.open().connections())
@@ -159,14 +159,14 @@ class StorageConnectionRecoveryTest {
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
             val source = connection().copy(tlsSettings = ConnectionTlsSettings(customCertificatePath = "/picked/ca.pem"),
                 aurralCompanion = connection().aurralCompanion!!.copy(tlsSettings = ConnectionTlsSettings(clientCertificateKeyStorePath = "/picked/client.p12", clientCertificateKeyStorePassword = "p12-password")))
-            id = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            id = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
                 .upsertProviderMediaSource(source, "scope", "navidrome").id
         } finally { driver.close() }
         val relocated = TestCertificateFiles("/new-container/cache")
         val replacement = recoveryTestDriver()
         try {
             val state = fixture.open(relocated)
-            val sources = StorageMediaSourceStore(NaviampStorageDatabase(replacement).naviampStorageQueries, { 2L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(NaviampStorageDatabase(replacement).naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 2L }, fixture.protector, recovery = state)
             val saved = assertNotNull(sources.mediaSource(id))
             assertContentEquals(byteArrayOf(1, 2, 3), relocated.files[saved.tlsSettings.customCertificatePath])
             assertContentEquals(byteArrayOf(4, 5, 6), relocated.files[saved.aurralCompanion!!.tlsSettings.clientCertificateKeyStorePath])
@@ -186,7 +186,7 @@ class StorageConnectionRecoveryTest {
         val driver = recoveryTestDriver()
         try {
             val state = fixture.open(files)
-            val sources = StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, { 1L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
             for (path in listOf("/picked/large", "/picked/missing")) {
                 assertFailsWith<StorageRecoveryException> {
                     sources.upsertProviderMediaSource(connection().copy(tlsSettings = ConnectionTlsSettings(customCertificatePath = path)), "scope", "navidrome")
@@ -207,14 +207,14 @@ class StorageConnectionRecoveryTest {
         var second = ""
         try {
             val state = fixture.open(files)
-            val sources = StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, { 1L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
             first = sources.upsertProviderMediaSource(connection().copy(tlsSettings = ConnectionTlsSettings(customCertificatePath = "/picked/ca")), "one", "navidrome").id
             second = sources.upsertProviderMediaSource(connection().copy(tlsSettings = ConnectionTlsSettings(customCertificatePath = "/external/naviamp-recovery-certificate-0.bin")), "two", "navidrome").id
         } finally { driver.close() }
         val replacement = recoveryTestDriver()
         try {
             val relocated = TestCertificateFiles("/relocated")
-            val sources = StorageMediaSourceStore(NaviampStorageDatabase(replacement).naviampStorageQueries, { 1L }, fixture.protector, recovery = fixture.open(relocated))
+            val sources = StorageMediaSourceStore(NaviampStorageDatabase(replacement).naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = fixture.open(relocated))
             assertContentEquals(byteArrayOf(1), relocated.files[sources.mediaSource(first)!!.tlsSettings.customCertificatePath])
             assertContentEquals(byteArrayOf(9), relocated.files[sources.mediaSource(second)!!.tlsSettings.customCertificatePath])
         } finally { replacement.close() }
@@ -226,7 +226,7 @@ class StorageConnectionRecoveryTest {
         try {
             val state = fixture.open()
             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            val sources = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
             val id = sources.upsertProviderMediaSource(connection(), "one", "navidrome").id
             val profiles = StoragePlaybackProfileStore(queries, { 1L }, state)
             profiles.savePlaybackProfile(id, profileTarget, profile)
@@ -256,7 +256,7 @@ class StorageConnectionRecoveryTest {
                 StorageCertificateFolder(filePath = { "/certificates/$it" }, deleteRegularFile = files::remove, hasNoRegularFile = { it !in files }),
                 folderAvailable = { true })
             val state = fixture.open()
-            val saved = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+            val saved = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, fixture.protector, recovery = state)
             val id = saved.upsertProviderMediaSource(connection().copy(
                 tlsSettings = ConnectionTlsSettings(customCertificatePath = shared, clientCertificateKeyStorePath = own),
             ), "one", "navidrome").id
@@ -273,7 +273,7 @@ class StorageConnectionRecoveryTest {
                 deleteKnownAudioCacheFile = files::remove, deleteKnownDownloadFile = files::remove,
                 folderAvailable = { true }, nowEpochMillis = { 2L }, certificates = certificates,
             )
-            val sources = StorageMediaSourceStore(queries, { 2L }, fixture.protector, recovery = fixture.open(), certificates = certificates)
+            val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 2L }, fixture.protector, recovery = fixture.open(), certificates = certificates)
             assertEquals(listOf(kept), sources.mediaSources().map { it.id })
             runBlocking { journal.settleAll(NaviampStorageExecutor(kotlinx.coroutines.Dispatchers.Default)) }
 

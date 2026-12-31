@@ -16,6 +16,7 @@ import app.naviamp.ui.NaviampLibraryStatus
 import app.naviamp.ui.NaviampLibrarySyncStatusUi
 import app.naviamp.ui.NaviampLibraryView
 import app.naviamp.ui.NaviampShellConnectionUi
+import app.naviamp.ui.SharedRoute
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -67,6 +68,9 @@ class NaviampCoreSavedLibraryListTest {
         val albums get() = library.albums
         val titles get() = albums.items.map { it.title }
 
+        fun showRoute(route: SharedRoute) =
+            store.updateShell { it.copy(shellChrome = it.shellChrome.copy(selectedRoute = route)) }
+
         suspend fun send(command: NaviampCoreCommand) {
             if (controller.dispatch(command) == NaviampCoreImmediateCommandResult.Deferred) controller.execute(command)
         }
@@ -75,6 +79,8 @@ class NaviampCoreSavedLibraryListTest {
         suspend fun show(first: Int, last: Int = first + 9) =
             send(NaviampCoreCommand.Library.ShowRange(NaviampLibraryView.Albums, first, last))
     }
+
+    private fun testArtist(name: String) = Artist(ArtistId(name.lowercase()), name)
 
     private fun titles(count: Int) = List(count) { "Album " + it.toString().padStart(5, '0') }
 
@@ -447,15 +453,133 @@ class NaviampCoreSavedLibraryListTest {
         assertFalse("someone" in ring, ring)
         NaviampLog.resetForTest()
 
-        // Without a newer range the rows stay, and the next one loads.
+        // Without a newer range the rows stay until the same one is read again.
         page.saved.beforeRead = {
             page.saved.beforeRead = {}
             error(StorageProblem)
         }
-        page.show(2_000)
+        val retrying = launch { page.show(2_000) }
+        runCurrent()
         assertEquals("Album 09000", page.albums.itemAt(9_000)?.title)
-        page.show(2_001)
-        assertEquals("Album 02001", page.albums.itemAt(2_001)?.title)
+        assertNull(page.albums.itemAt(2_000))
+        retrying.join()
+        assertEquals("Album 02000", page.albums.itemAt(2_000)?.title)
+    }
+
+    @Test
+    fun aFailedReadIsTriedAgainOnceForAllThatWait() = runTest {
+        val page = pageWith(titles(15_000))
+        page.open()
+        var tries = 0
+        page.saved.beforeRead = { tries++; error(StorageProblem) }
+
+        val scrolling = launch { for (first in listOf(2_000, 4_000, 6_000)) launch { page.show(first) } }
+        runCurrent()
+        assertEquals(3, tries)
+        scrolling.join()
+        testScheduler.advanceTimeBy(60_000)
+        runCurrent()
+
+        assertEquals(4, tries, "It is left alone after that")
+        assertNull(page.albums.itemAt(6_000))
+    }
+
+    @Test
+    fun rowsThatCameMeanwhileAreNotReadAgain() = runTest {
+        val page = pageWith(titles(15_000))
+        page.open()
+        page.saved.beforeRead = {
+            page.saved.beforeRead = {}
+            error(StorageProblem)
+        }
+        val failing = launch { page.show(2_000) }
+        runCurrent()
+        page.show(9_000)
+        // With their neighbours.
+        page.show(9_001)
+        val reads = page.saved.reads.size
+        failing.join()
+
+        assertEquals(reads, page.saved.reads.size)
+        assertEquals("Album 09000", page.albums.itemAt(9_000)?.title)
+    }
+
+    @Test
+    fun nothingIsReadAgainForAPageOrServerThatIsNotShownAnyMore() = runTest {
+        val leaving = mapOf<String, suspend (Page) -> Unit>(
+            "route" to { page -> page.showRoute(SharedRoute.Home) },
+            "view" to { page -> page.controller.dispatch(NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Songs)) },
+            "query" to { page -> page.controller.dispatch(NaviampCoreCommand.Library.ChangeQuery("x")) },
+            "server" to { page -> page.store.useSource("second") },
+            "reset" to { page -> page.controller.resetForSourceChange() },
+        )
+        for ((what, leave) in leaving) {
+            val page = pageWith(titles(3_000))
+            page.showRoute(SharedRoute.Library)
+            page.open()
+            var tries = 0
+            page.saved.beforeRead = { tries++; error(StorageProblem) }
+            val failing = launch { page.show(2_000) }
+            runCurrent()
+            leave(page)
+            failing.join()
+            assertEquals(1, tries, what)
+        }
+    }
+
+    /** What it saved would otherwise look like an empty library. */
+    @Test
+    fun rowsThatCannotBeReadAtTheEndOfTheFirstRefreshFollow() = runTest {
+        val server = Server().apply { albumPages = listOf(listOf(testAlbum("Alpha"))) }
+        val page = Page(server)
+        var tries = 0
+        // The empty list, the first page of the refresh and its end.
+        page.saved.beforeRead = { if (++tries in 2..3) error(StorageProblem) }
+
+        page.open()
+
+        assertEquals(listOf("Alpha"), page.titles)
+        assertEquals(4, tries)
+        assertEquals(NaviampLibrarySyncStatusUi(), page.albums.syncStatus)
+    }
+
+    @Test
+    fun nothingOfAClearedLibraryStaysOnThePage() = runTest {
+        for (isOnline in listOf(true, false)) for (query in listOf("", "00001")) {
+            val server = Server().apply { artists = listOf(testArtist("Old")) }
+            val page = pageWith(titles(3_000), server)
+            page.saved.saveArtists("source", server, server.artists)
+            page.open(NaviampLibraryView.Artists)
+            assertEquals(1, page.library.artists.itemsTotal)
+            page.open()
+            page.show(2_000)
+            if (query.isNotEmpty()) page.send(NaviampCoreCommand.Library.ChangeQuery(query))
+            if (!isOnline) page.provider = null
+            server.albumPages = listOf(listOf(testAlbum("New")))
+            val gate = CompletableDeferred<Unit>()
+            server.beforePage = { gate.await() }
+            val case = "online: $isOnline, query: $query"
+
+            page.saved.clear()
+            val clearing = launch { page.controller.openAfterClear() }
+            runCurrent()
+            assertEquals(0, page.albums.itemsTotal, case)
+            assertEquals(0, page.library.artists.itemsTotal, case)
+            assertEquals("", page.albums.query, case)
+            assertEquals(0, page.registry.savedAlbums.size + page.registry.savedArtists.size, case)
+            assertEquals(isOnline, page.albums.syncStatus.isSyncing, case)
+            assertFalse(page.albums.opening, case)
+            if (!isOnline) assertEquals(NaviampLibraryStatus.Disconnected, page.albums.syncStatus.message)
+            gate.complete(Unit)
+            clearing.join()
+            if (!isOnline) {
+                page.provider = server
+                page.controller.refreshAfterConnection()
+            }
+            assertEquals(listOf("New"), page.titles, case)
+            page.open(NaviampLibraryView.Artists)
+            assertEquals(listOf("Old"), page.library.artists.items.map { it.title }, "$case: the server still has it")
+        }
     }
 
     @Test

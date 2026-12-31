@@ -22,10 +22,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -62,7 +64,7 @@ class NaviampLibraryRowsUiTest {
         val actions = NaviampLibraryActions(
             onViewChanged = {}, onQueryChanged = {}, onRefresh = {}, onLoadMore = {}, onJumpToLetter = {}, onTrackAction = {},
             onShowRange = { view, first, last ->
-                assertEquals(NaviampLibraryView.Albums, view)
+                assertEquals(screen.selectedView, view)
                 ranges += first..last
                 if (!holds && !(screen.albums.itemsStart <= (first - 10).coerceAtLeast(0) &&
                         screen.albums.itemAt((last + 10).coerceAtMost(titles.lastIndex)) != null)) show(first)
@@ -161,6 +163,57 @@ class NaviampLibraryRowsUiTest {
             page.row(target).assertIsDisplayed()
             assertEquals(heights, page.heights())
             assertEquals(target / page.rowsDown, page.firstVisible() / page.rowsDown)
+        }
+    }
+
+    /** The first start after an update reads nothing until the saved library is converted. */
+    @Test
+    fun aListThatOpensSlowlyShowsThatItLoadsUntilSomethingArrives() {
+        val texts = mapOf(
+            NaviampLibraryView.Albums to ("Loading albums…" to "No library albums found."),
+            NaviampLibraryView.Artists to ("Loading artists…" to "No library artists found."),
+        )
+        val ends = mapOf(
+            "rows" to NaviampLibraryCatalogUi().withItems(listOf(SharedMediaItemUi("a", "Arrived", ""))),
+            "empty" to NaviampLibraryCatalogUi(),
+            "failure" to NaviampLibraryCatalogUi(syncStatus = NaviampLibrarySyncStatusUi(NaviampLibraryStatus.LoadFailed())),
+        )
+        for ((view, expected) in texts) for ((end, catalog) in ends) onBoth { rows, _ ->
+            rows.holds = true
+            val (loading, empty) = expected
+            val failed = "Could not load library."
+            fun show(catalog: NaviampLibraryCatalogUi) = runOnIdle {
+                rows.screen = NaviampLibraryScreenUi(selectedView = view).let {
+                    if (view == NaviampLibraryView.Albums) it.copy(albums = catalog) else it.copy(artists = catalog)
+                }
+            }
+            // An earlier try had failed.
+            val opening = NaviampLibraryCatalogUi(opening = true,
+                syncStatus = NaviampLibrarySyncStatusUi(NaviampLibraryStatus.LoadFailed()))
+            mainClock.autoAdvance = false
+            fun assertShows(vararg shown: String) = listOf(loading, empty, failed).forEach { text ->
+                onAllNodesWithText(text).assertCountEquals(if (text in shown) 1 else 0)
+            }
+
+            show(opening)
+            mainClock.advanceTimeBy(100)
+            assertShows()
+            show(catalog)
+            mainClock.advanceTimeBy(1_000)
+            onAllNodesWithText(loading).assertCountEquals(0)
+
+            show(opening)
+            mainClock.advanceTimeBy(1_000)
+            assertShows(loading)
+            mainClock.advanceTimeBy(30_000)
+            assertShows(loading)
+            show(catalog)
+            mainClock.advanceTimeBy(100)
+            when (end) {
+                "rows" -> assertShows()
+                "empty" -> assertShows(empty)
+                else -> assertShows(empty, failed)
+            }
         }
     }
 

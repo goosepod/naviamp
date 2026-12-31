@@ -28,6 +28,7 @@ import app.naviamp.domain.smartplaylist.SmartPlaylistOperator
 import app.naviamp.domain.smartplaylist.SmartPlaylistSort
 import app.naviamp.domain.smartplaylist.SmartPlaylistValue
 import app.naviamp.domain.source.MediaSourceIdentity
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -2732,7 +2733,9 @@ class NavidromeProviderTest {
         )
         var persisted: ProviderMediaSourceConnection? = null
         val repository = object : ProviderMediaSourceRepository {
-            override fun upsertProviderMediaSource(
+            override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+            override suspend fun saveProviderMediaSource(
                 connection: ProviderMediaSourceConnection,
                 cacheNamespace: String,
                 providerId: String,
@@ -2754,6 +2757,43 @@ class NavidromeProviderTest {
         assertNull(persisted?.nativeToken)
     }
 
+    /** The server has already replaced the old token. */
+    @Test
+    fun aRotatedTokenIsSavedAlsoWhenItsRefreshIsCancelled() = runTest {
+        lateinit var refreshing: kotlinx.coroutines.Job
+        val http = RecordingNativeHttpClient("""{"data":[]}""", mapOf("X-ND-Authorization" to "rotated-native-token"))
+        val active = NavidromeProvider(
+            connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = object : NavidromeHttpClient by http {
+                override suspend fun getResponse(url: String, headers: Map<String, String>) =
+                    http.getResponse(url, headers).also { refreshing.cancel() }
+            },
+        )
+        var persisted: ProviderMediaSourceConnection? = null
+        val controller = NavidromeNativeSessionController(
+            currentProvider = { active },
+            savedConnection = { null },
+            replaceProvider = {},
+            repository = object : ProviderMediaSourceRepository {
+                override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                    providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+                override suspend fun saveProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                    providerId: String, preferredSourceId: String?): MediaSourceIdentity {
+                    // As waiting for the storage does.
+                    kotlinx.coroutines.yield()
+                    persisted = connection
+                    return MediaSourceIdentity("source", cacheNamespace, connection.displayName)
+                }
+            },
+        )
+
+        refreshing = launch { controller.refresh() }
+        refreshing.join()
+
+        assertTrue(refreshing.isCancelled)
+        assertEquals("rotated-native-token", persisted?.nativeToken)
+    }
+
     @Test
     fun commonNativeSessionControllerRefreshesReauthenticatesAndPersistsRotatedTokens() = runTest {
         val httpClient = RecordingNativeHttpClient(
@@ -2766,7 +2806,9 @@ class NavidromeProviderTest {
         )
         var persisted: ProviderMediaSourceConnection? = null
         val repository = object : ProviderMediaSourceRepository {
-            override fun upsertProviderMediaSource(
+            override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+            override suspend fun saveProviderMediaSource(
                 connection: ProviderMediaSourceConnection,
                 cacheNamespace: String,
                 providerId: String,

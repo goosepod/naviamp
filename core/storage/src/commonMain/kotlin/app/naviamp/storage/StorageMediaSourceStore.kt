@@ -74,6 +74,7 @@ internal fun savedMusicFolderIds(text: String?, json: Json): List<String> =
 /** Shared SQLDelight-backed media-source persistence and credential migration policy. */
 class StorageMediaSourceStore(
     private val queries: NaviampStorageQueries,
+    private val executor: NaviampStorageExecutor,
     private val nowMillis: () -> Long,
     private val credentialProtector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
     private val json: Json = Json { ignoreUnknownKeys = true },
@@ -147,6 +148,13 @@ class StorageMediaSourceStore(
             sourceId,
         )
     }
+
+    override suspend fun saveProviderMediaSource(
+        connection: ProviderMediaSourceConnection,
+        cacheNamespace: String,
+        providerId: String,
+        preferredSourceId: String?,
+    ): MediaSourceIdentity = executor.write { upsertProviderMediaSource(connection, cacheNamespace, providerId, preferredSourceId) }
 
     override fun upsertProviderMediaSource(
         connection: ProviderMediaSourceConnection,

@@ -44,7 +44,7 @@ suspend fun <InputConnection, Connection, PreparedConnection, Provider : MediaPr
     if (request.clearProviderData) {
         cacheMaintenanceRepository?.clearProviderData()
     }
-    val source = providerMediaSourceRepository.upsertProviderMediaSource(
+    val source = providerMediaSourceRepository.saveProviderMediaSource(
         connection = request.mediaSourceConnection(connection).copy(
             password = request.sourcePassword(request.connection)?.takeIf(String::isNotBlank),
         ),

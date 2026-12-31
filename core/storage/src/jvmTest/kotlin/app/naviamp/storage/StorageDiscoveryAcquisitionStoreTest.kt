@@ -7,7 +7,7 @@ import kotlin.test.*
 
 class StorageDiscoveryAcquisitionStoreTest {
     private val account = "aurral:https://music.test:listener"
-    private fun source(db: NaviampStorageDatabase, user: String = "listener") = StorageMediaSourceStore(db.naviampStorageQueries, nowMillis = { 42L })
+    private fun source(db: NaviampStorageDatabase, user: String = "listener") = StorageMediaSourceStore(db.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 42L })
         .upsertProviderMediaSource(ProviderMediaSourceConnection("Music", "https://music.test", user, "", ""), "cache:$user", "aurral").id
     private fun record() = DiscoveryAcquisitionRecord("artist:album:release", "artist", "Artist", "release", true,
         releaseTitle = "Album", operation = ProviderDiscoveryOperation(ProviderDiscoveryOperationStatus.WaitingForRelease,

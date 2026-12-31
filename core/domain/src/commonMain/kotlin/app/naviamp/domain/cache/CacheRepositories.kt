@@ -399,6 +399,18 @@ data class ProviderMediaSourceConnection(
 }
 
 interface ProviderMediaSourceRepository {
+    /**
+     * Saves the server off the caller's thread, because other folders also empty its saved lists. When it returns, all of
+     * that is saved. Cancelled while it waits, it saves nothing; once it has begun, it finishes first.
+     */
+    suspend fun saveProviderMediaSource(
+        connection: ProviderMediaSourceConnection,
+        cacheNamespace: String,
+        providerId: String,
+        preferredSourceId: String? = null,
+    ): MediaSourceIdentity
+
+    /** As [saveProviderMediaSource], on the caller's thread: for an import, whose one transaction also holds the settings. */
     fun upsertProviderMediaSource(
         connection: ProviderMediaSourceConnection,
         cacheNamespace: String,
@@ -546,7 +558,7 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
 }
 
 interface CacheMaintenanceRepository<Stats> {
-    fun clearProviderData()
+    suspend fun clearProviderData()
 
     fun clearCacheData()
 

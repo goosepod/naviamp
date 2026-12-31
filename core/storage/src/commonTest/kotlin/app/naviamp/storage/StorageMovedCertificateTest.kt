@@ -11,7 +11,7 @@ class StorageMovedCertificateTest {
     @Test fun aCertificateSavedBeforeTheContainerMovedGoesWithItsServer() = withCertificates { queries, files, journal, certificates ->
         val today = "$Today/$Name"
         files += today
-        val sources = StorageMediaSourceStore(queries, { 1L }, certificates = certificates)
+        val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, certificates = certificates)
         val id = sources.save("$Earlier/$Name")
 
         val deleted = StorageServerDataStore(queries, sources, executor, journal).deleteServer(id)
@@ -33,7 +33,7 @@ class StorageMovedCertificateTest {
 
     @Test fun aServerThatStillUsesTheMovedFileKeepsIt() = withCertificates { queries, files, journal, certificates ->
         files += "$Today/$Name"
-        StorageMediaSourceStore(queries, { 1L }, certificates = certificates).save("$Earlier/$Name")
+        StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, certificates = certificates).save("$Earlier/$Name")
         queries.insertPendingFile("$Today/$Name", CertificateStoreKind, 1L)
 
         journal.settleAll(executor)
@@ -45,7 +45,7 @@ class StorageMovedCertificateTest {
     @Test fun aFileNaviampDidNotImportStays() = withCertificates { queries, files, journal, certificates ->
         val today = "$Today/$Name"
         files += today
-        val sources = StorageMediaSourceStore(queries, { 1L }, certificates = certificates)
+        val sources = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 1L }, certificates = certificates)
         val foreign = listOf(
             "/private/var/mobile/Containers/Shared/AppGroup/$EarlierId/$Inside/$Name",
             "/var/mobile/Containers/Data/Application/$EarlierId/Documents/$Name",

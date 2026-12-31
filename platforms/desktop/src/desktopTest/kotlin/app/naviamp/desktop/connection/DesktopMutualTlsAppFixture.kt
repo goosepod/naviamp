@@ -16,12 +16,14 @@ import app.naviamp.provider.navidrome.NavidromeTlsSettings
 import app.naviamp.provider.navidrome.createDefaultNavidromeKtorClient
 import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.NaviampStorageDatabase
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.storage.initializeNaviampStorageDatabase
 import app.naviamp.storage.StorageMediaSourceStore
 import app.naviamp.storage.StoragePlaybackSessionStore
 import app.naviamp.testkit.NaviampMutualTlsFixture
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 
@@ -47,7 +49,7 @@ fun main(args: Array<String>) = runBlocking {
                 val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
                 // Only disposable fixture credentials. The real app reads the legacy plain value
                 // and applies its normal protected-storage migration; no OS secret is extracted.
-                val source = StorageMediaSourceStore(queries, System::currentTimeMillis).upsertProviderMediaSource(
+                val source = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
                     ProviderMediaSourceConnection(displayName = "Local mTLS acceptance", baseUrl = server.baseUrl,
                         username = "fixture", token = connection.token, salt = connection.salt, tlsSettings = tls),
                     provider.cacheNamespace, "navidrome", null)

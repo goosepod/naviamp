@@ -547,6 +547,8 @@ class SettingsSyncMappingTest {
         val connections = mutableListOf<ProviderMediaSourceConnection>()
         val cacheNamespaces = mutableListOf<String>()
 
+        override suspend fun saveProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+            providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
         override fun upsertProviderMediaSource(
             connection: ProviderMediaSourceConnection,
             cacheNamespace: String,

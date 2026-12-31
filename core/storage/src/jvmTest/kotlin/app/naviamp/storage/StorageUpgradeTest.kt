@@ -47,7 +47,7 @@ class StorageUpgradeTest {
             createReleaseDatabase(file, release)
             openRaw(file).use { driver ->
                 val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
-                val library = StorageLibraryIndexStore(queries, StorageMediaSourceStore(queries, nowMillis = { 30 }), NaviampStorageExecutor(InlineDispatcher), { 30 })
+                val library = StorageLibraryIndexStore(queries, StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 30 }), NaviampStorageExecutor(InlineDispatcher), { 30 })
 
                 library.upsertLibraryAlbums("a", listOf("al1", "new").map { Album(AlbumId(it), "Title", "Guest", "c2", null, 2011, 2009) })
                 library.upsertLibraryArtists("a", listOf("ar1", "new").map { Artist(ArtistId(it), "Name") })

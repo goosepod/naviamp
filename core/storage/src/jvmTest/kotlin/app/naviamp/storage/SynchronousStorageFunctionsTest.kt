@@ -103,7 +103,6 @@ private val synchronousFunctions = listOf(
     "AudioCacheRepository.updateAudioCacheLimit",
     "CacheMaintenanceRepository.clearCacheData",
     "CacheMaintenanceRepository.clearDownloadData",
-    "CacheMaintenanceRepository.clearProviderData",
     "CacheMaintenanceRepository.stats",
     "LyricsOffsetRepository.lyricsOffsetMillis",
     "LyricsOffsetRepository.saveLyricsOffsetMillis",

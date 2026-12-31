@@ -10,12 +10,14 @@ import app.naviamp.presentation.NaviampCoreProviderSessionRoute
 import app.naviamp.presentation.NaviampCoreProviderSessionRouter
 import app.naviamp.provider.jellyfin.*
 import app.naviamp.storage.NaviampStorageDatabase
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.storage.NaviampStorageSchema
 import app.naviamp.storage.StorageMediaSourceStore
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.*
+import kotlinx.coroutines.Dispatchers
 
 /** Exercises Android SQLite and Keystore with a disposable database and synthetic credentials. */
 class AndroidConnectCredentialStorageInstrumentedTest {
@@ -28,7 +30,7 @@ class AndroidConnectCredentialStorageInstrumentedTest {
         try {
             driver = AndroidSqliteDriver(NaviampStorageSchema, context, name)
             var queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            var store = StorageMediaSourceStore(queries, { 42L }, AndroidKeystoreCredentialProtector())
+            var store = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), { 42L }, AndroidKeystoreCredentialProtector())
             val source = store.upsertProviderMediaSource(
                 ProviderMediaSourceConnection(
                     displayName = "Fixture", baseUrl = "https://fixture.invalid", username = "fixture",
@@ -44,7 +46,7 @@ class AndroidConnectCredentialStorageInstrumentedTest {
             driver.close()
             driver = AndroidSqliteDriver(NaviampStorageSchema, context, name)
             queries = NaviampStorageDatabase(driver).naviampStorageQueries
-            store = StorageMediaSourceStore(queries, { 43L }, AndroidKeystoreCredentialProtector())
+            store = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), { 43L }, AndroidKeystoreCredentialProtector())
             val services = JellyfinSessionServiceFactory {
                 JellyfinSessionService(object : JellyfinHttpClient {
                     override suspend fun get(url: String, headers: Map<String, String>): JellyfinHttpResponse =

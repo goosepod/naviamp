@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class StorageMediaSourceStoreTest {
     @Test fun importingAnotherLibraryScopeRetainsTheCompanionSecretForTheSamePrimaryConnection() {
         withDatabase { database ->
-            val store = StorageMediaSourceStore(database.naviampStorageQueries, { 42L }, ReversingCredentialProtector)
+            val store = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 42L }, ReversingCredentialProtector)
             val first = store.upsertProviderMediaSource(providerConnection().copy(selectedMusicFolderIds = listOf("one")), "scope-one", "navidrome")
             val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "companion-secret")
             store.updateAurralCompanion(first.id, companion)
@@ -30,7 +30,7 @@ class StorageMediaSourceStoreTest {
     @Test fun brokenOptionalCompanionPayloadsDoNotHideOrRewriteThePrimaryAccount() {
         for (payload in listOf("broken-json", "unreadable")) withDatabase { database ->
             val queries = database.naviampStorageQueries
-            val original = StorageMediaSourceStore(queries, { 42L })
+            val original = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 42L })
             val source = original.upsertProviderMediaSource(providerConnection(), "primary", "navidrome")
             queries.updateAurralCompanion(payload, source.id, "__none__")
             val protector = object : StorageCredentialProtector {
@@ -38,7 +38,7 @@ class StorageMediaSourceStoreTest {
                 override fun reveal(value: String?) = value.takeUnless { it == "unreadable" }
                 override fun isProtected(value: String?) = true
             }
-            val store = StorageMediaSourceStore(queries, { 43L }, protector)
+            val store = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), { 43L }, protector)
             val saved = store.mediaSources().single()
             assertEquals(source.id, saved.id)
             assertEquals(providerConnection().token, saved.token)
@@ -53,13 +53,13 @@ class StorageMediaSourceStoreTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             NaviampStorageDatabase.Schema.create(driver)
             val database = NaviampStorageDatabase(driver)
-            val old = StorageMediaSourceStore(database.naviampStorageQueries, { 42L })
+            val old = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 42L })
             val first = old.upsertProviderMediaSource(providerConnection(), "first", "navidrome")
             val second = old.upsertProviderMediaSource(providerConnection().copy(username = "other-user"), "second", "navidrome")
             driver.execute(null, "UPDATE media_source SET server_connection_key = ''", 0)
             val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
             old.updateAurralCompanion(first.id, companion)
-            val secured = StorageMediaSourceStore(database.naviampStorageQueries, { 43L }, ReversingCredentialProtector)
+            val secured = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 43L }, ReversingCredentialProtector)
             assertEquals(companion, secured.mediaSource(first.id)!!.aurralCompanion)
             assertEquals(null, secured.mediaSource(second.id)!!.aurralCompanion)
             assertEquals("other-user", secured.mediaSource(second.id)!!.username)
@@ -68,14 +68,14 @@ class StorageMediaSourceStoreTest {
 
     @Test fun companionSecretsSurviveReconnectAndPortableImportWithoutChangingThePrimaryIdentity() {
         withDatabase { database ->
-            val store = StorageMediaSourceStore(database.naviampStorageQueries, { 42L }, ReversingCredentialProtector)
+            val store = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 42L }, ReversingCredentialProtector)
             val primary = store.upsertProviderMediaSource(providerConnection(), "primary:cache", "navidrome")
             val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "companion-user", "companion-secret")
             store.updateAurralCompanion(primary.id, companion)
             val raw = database.naviampStorageQueries.selectMediaSourceById(primary.id).executeAsOne()
             assertTrue(raw.aurral_companion!!.startsWith("protected:"))
             assertFalse(raw.aurral_companion.contains("companion-secret"))
-            val reopened = StorageMediaSourceStore(database.naviampStorageQueries, { 43L }, ReversingCredentialProtector)
+            val reopened = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), { 43L }, ReversingCredentialProtector)
             assertEquals(companion, reopened.mediaSource(primary.id)!!.aurralCompanion)
             reopened.upsertProviderMediaSource(providerConnection().copy(aurralCompanion = companion.withoutSecrets()),
                 "primary:cache", "navidrome", primary.id)
@@ -94,13 +94,13 @@ class StorageMediaSourceStoreTest {
 
     @Test fun aurralReclassificationRetainsProtectedCredentialsAndCachedMediaAcrossStoreRecreation() {
         withDatabase { database ->
-            val store = StorageMediaSourceStore(database.naviampStorageQueries, nowMillis = { 42L },
+            val store = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 42L },
                 credentialProtector = ReversingCredentialProtector)
             val original = store.upsertProviderMediaSource(providerConnection(), "subsonic:music", "subsonic")
             database.naviampStorageQueries.insertTestCachedAudio(original.id, "track-1", "/known/track-1.flac")
             store.upsertProviderMediaSource(providerConnection().copy(nativeToken = null, password = null),
                 "aurral:music", "aurral", preferredSourceId = original.id)
-            val reopened = StorageMediaSourceStore(database.naviampStorageQueries, nowMillis = { 43L },
+            val reopened = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 43L },
                 credentialProtector = ReversingCredentialProtector)
             val saved = reopened.mediaSource(original.id)!!
             assertEquals("aurral", saved.providerId)
@@ -114,6 +114,7 @@ class StorageMediaSourceStoreTest {
         withDatabase { database ->
             val store = StorageMediaSourceStore(
                 queries = database.naviampStorageQueries,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 nowMillis = { 42L },
                 credentialProtector = ReversingCredentialProtector,
             )
@@ -146,7 +147,7 @@ class StorageMediaSourceStoreTest {
     @Test
     fun providerReclassificationPreservesTheSourceAndItsRelatedHistory() {
         withDatabase { database ->
-            val store = StorageMediaSourceStore(database.naviampStorageQueries, nowMillis = { 42L })
+            val store = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 42L })
             val original = store.upsertProviderMediaSource(
                 providerConnection(),
                 "navidrome:https://demo.example:demo",
@@ -180,6 +181,7 @@ class StorageMediaSourceStoreTest {
         withDatabase { database ->
             val store = StorageMediaSourceStore(
                 queries = database.naviampStorageQueries,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 nowMillis = { 42L },
                 credentialProtector = ReversingCredentialProtector,
             )
@@ -210,11 +212,12 @@ class StorageMediaSourceStoreTest {
     fun protectedStoreMigratesCredentialsWrittenByPassthroughHost() {
         withDatabase { database ->
             val queries = database.naviampStorageQueries
-            val plainStore = StorageMediaSourceStore(queries, nowMillis = { 1L })
+            val plainStore = StorageMediaSourceStore(queries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
             val identity = plainStore.upsertProviderMediaSource(providerConnection(), "cache", "navidrome")
 
             StorageMediaSourceStore(
                 queries = queries,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 nowMillis = { 2L },
                 credentialProtector = ReversingCredentialProtector,
             )
@@ -233,6 +236,7 @@ class StorageMediaSourceStoreTest {
         withDatabase { database ->
             val store = StorageMediaSourceStore(
                 queries = database.naviampStorageQueries,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 nowMillis = { 42L },
                 credentialProtector = ReversingCredentialProtector,
             )
@@ -254,6 +258,7 @@ class StorageMediaSourceStoreTest {
         withDatabase { database ->
             val store = StorageMediaSourceStore(
                 queries = database.naviampStorageQueries,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 nowMillis = { 42L },
                 credentialProtector = FailingCredentialProtector,
             )
@@ -271,7 +276,7 @@ class StorageMediaSourceStoreTest {
     fun aDormantConfiguredAccountIsNoUnusedSourceScope() {
         withDatabase { database ->
             var now = 1L
-            val store = StorageMediaSourceStore(database.naviampStorageQueries, nowMillis = { now })
+            val store = StorageMediaSourceStore(database.naviampStorageQueries, NaviampStorageExecutor(InlineDispatcher), nowMillis = { now })
             listOf("first", "second").forEach {
                 store.upsertProviderMediaSource(providerConnection().copy(username = it), "$it-cache", "navidrome")
             }

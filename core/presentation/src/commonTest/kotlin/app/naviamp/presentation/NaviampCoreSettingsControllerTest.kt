@@ -165,6 +165,20 @@ class NaviampCoreSettingsControllerTest {
     }
 
     @Test
+    fun onlyAClearedLibraryIsReportedAndOnlyOnceItIsCleared() = runTest {
+        val events = mutableListOf<String>()
+        val fixture = fixture(
+            maintenance = { events += "$it"; NaviampCoreMaintenanceResult("Completed") },
+            onLibraryCleared = { events += "reported" },
+        )
+
+        fixture.controller.execute(NaviampCoreCommand.Settings.ClearCache)
+        fixture.controller.execute(NaviampCoreCommand.Settings.ClearLibrary)
+
+        assertEquals(listOf("ClearCache", "ClearLibrary", "reported"), events)
+    }
+
+    @Test
     fun maintenanceRepublishesStorageDiagnosticsAndClearsResetDownloads() = runTest {
         var resetCompleted = false
         val fixture = fixture(
@@ -230,6 +244,7 @@ class NaviampCoreSettingsControllerTest {
         },
         refreshLibrary: suspend () -> Unit = {},
         onDatabaseReset: suspend () -> Unit = {},
+        onLibraryCleared: () -> Unit = {},
     ): SettingsFixture {
         val store = NaviampCoreStateStore()
         val savedInterface = mutableListOf<InterfaceSettings>()
@@ -256,6 +271,7 @@ class NaviampCoreSettingsControllerTest {
                 maintenancePort = NaviampCoreMaintenancePort(maintenance),
                 refreshLibrary = refreshLibrary,
                 onDatabaseReset = onDatabaseReset,
+                onLibraryCleared = onLibraryCleared,
                 onLocalSettingsChanged = { localChanges += Unit },
                 onPlaybackSettingsChanged = { previous, current ->
                     playbackChanges += previous to current

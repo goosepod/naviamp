@@ -207,7 +207,9 @@ class ProviderConnectionLifecycleTest {
         var upsertedCacheNamespace: String? = null
         var preferredSourceId: String? = null
 
-        override fun upsertProviderMediaSource(
+        override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+            providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+        override suspend fun saveProviderMediaSource(
             connection: ProviderMediaSourceConnection,
             cacheNamespace: String,
             providerId: String,
@@ -228,7 +230,7 @@ class ProviderConnectionLifecycleTest {
     private class FakeCacheMaintenanceRepository(
         private val calls: MutableList<String>,
     ) : CacheMaintenanceRepository<Unit> {
-        override fun clearProviderData() {
+        override suspend fun clearProviderData() {
             calls += "clear-provider-data"
         }
 

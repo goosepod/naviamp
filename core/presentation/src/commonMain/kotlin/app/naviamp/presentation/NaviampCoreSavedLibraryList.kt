@@ -27,8 +27,10 @@ import app.naviamp.ui.NaviampLibraryStatus
 import app.naviamp.ui.NaviampLibrarySyncStatusUi
 import app.naviamp.ui.NaviampLibraryView
 import app.naviamp.ui.SharedMediaItemUi
+import app.naviamp.ui.SharedRoute
 import app.naviamp.ui.toSharedMediaItemUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import app.naviamp.domain.diagnostics.NaviampLogField as Field
 
 /**
@@ -57,6 +59,7 @@ internal class NaviampCoreSavedLibraryList<T>(
         /** The first visible row, which stays on screen when rows above it come or go. */
         var topId: String? = null
         var isLoading = false
+        var isRetryWaiting = false
 
         /** Until it is known whether a refresh follows, an empty list does not say yet that there is nothing. */
         var isOpening = true
@@ -282,10 +285,10 @@ internal class NaviampCoreSavedLibraryList<T>(
     }
 
     /**
-     * Every read of the saved rows goes through here. Null when it failed: the page then keeps what it shows, and the next
-     * reason to read, such as a scrolled row, tries again.
+     * Every read of the saved rows goes through here. Null when it failed: the page then keeps what it shows. The visible
+     * rows are [tried again][tryingTwice], anything else at the next reason to read it.
      */
-    private suspend fun <R : Any> reading(read: suspend () -> R?): R? = try {
+    private suspend fun <R : Any> reading(onFailure: () -> Unit = {}, read: suspend () -> R?): R? = try {
         read()
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -294,16 +297,40 @@ internal class NaviampCoreSavedLibraryList<T>(
             "library.rows.failed", "view" to Field.EnumName(view),
             "code" to Field.Code(NaviampDiagnosticCode.LibraryRowsReadFailed), throwable = failure,
         )
+        onFailure()
         null
     }
 
+    /**
+     * Runs [again] some time after [load] has failed, once for all that fail meanwhile, unless the list was left. A list
+     * can also load before its page is open.
+     */
+    private suspend fun tryingTwice(list: Shown<T>, load: suspend () -> Boolean, again: suspend () -> Unit) {
+        if (load() || list.isRetryWaiting) return
+        val wasOpen = isPageOpen()
+        list.isRetryWaiting = true
+        try {
+            delay(RetryDelayMillis)
+        } finally {
+            list.isRetryWaiting = false
+        }
+        if (shown === list && isCurrent() && (!wasOpen || isPageOpen())) again()
+    }
+
+    private fun isPageOpen(): Boolean = stateStore.state.value.shell.let {
+        it.shellChrome.selectedRoute == SharedRoute.Library && it.library.selectedView == view &&
+            it.library.catalog(view).query.isBlank()
+    }
+
     /** Moves the visible range to [position] for [read], and back when that failed, because the page has not moved. */
-    private suspend fun <R : Any> readingAt(list: Shown<T>, position: Int, topId: String?, read: suspend () -> R?): R? {
+    private suspend fun <R : Any> readingAt(
+        list: Shown<T>, position: Int, topId: String?, onFailure: () -> Unit = {}, read: suspend () -> R?,
+    ): R? {
         val first = list.first
         val previousTopId = list.topId
         list.moveTo(position)
         list.topId = topId
-        return reading(read).also {
+        return reading(onFailure, read).also {
             if (it == null && list.first == position && list.topId == topId) {
                 list.moveTo(first)
                 list.topId = previousTopId
@@ -335,18 +362,27 @@ internal class NaviampCoreSavedLibraryList<T>(
         return list
     }
 
-    /** One load at a time; when it ends, only the newest range is still of interest. */
-    private suspend fun loadVisible(list: Shown<T>, change: (NaviampLibraryCatalogUi) -> NaviampLibraryCatalogUi = { it }) {
-        if (list.isLoading) return
+    private suspend fun loadVisible(list: Shown<T>, change: (NaviampLibraryCatalogUi) -> NaviampLibraryCatalogUi = { it }) =
+        tryingTwice(list, load = { loadNewestRange(list, change) }, again = { loadNewestRange(list, change) })
+
+    /**
+     * One load at a time; when it ends, only the newest range is still of interest. Returns false when that could not be
+     * read.
+     */
+    private suspend fun loadNewestRange(list: Shown<T>, change: (NaviampLibraryCatalogUi) -> NaviampLibraryCatalogUi): Boolean {
+        if (list.isLoading) return true
         list.isLoading = true
+        var hasFailed: Boolean
         try {
             do {
                 val first = list.first
                 val last = list.last
-                val slice = reading { list.pager.show(first, last) }?.let { following(list, it) }
-                if (shown !== list) return
+                hasFailed = false
+                val slice = reading({ hasFailed = true }) { list.pager.show(first, last) }?.let { following(list, it) }
+                if (shown !== list) return true
                 if (slice != null) publish(list, slice, change)
             } while (list.first != first || list.last != last)
+            return !hasFailed
         } finally {
             list.isLoading = false
         }
@@ -368,13 +404,23 @@ internal class NaviampCoreSavedLibraryList<T>(
         return position.takeIf { it != first && list.first == first && list.topId == top }
     }
 
-    /** Reads the loaded part again after the saved rows changed, and publishes it together with [change]. */
-    private suspend fun reload(toTop: Boolean = false, change: (NaviampLibraryCatalogUi) -> NaviampLibraryCatalogUi = { it }) {
-        val list = shown ?: return change(change)
-        val position = if (toTop) 0 else newPositionOfTop(list)
-        val slice = if (position == null) reading { list.pager.reload() }
-        else readingAt(list, position, list.topId.takeUnless { toTop }) { list.pager.reload(position) }
-        if (slice != null && shown === list) publish(list, slice, change) else change(change)
+    /**
+     * Reads the loaded part again after the saved rows changed, and publishes it together with [change]. Returns false
+     * when it could not be read.
+     */
+    private suspend fun reload(
+        toTop: Boolean = false, change: (NaviampLibraryCatalogUi) -> NaviampLibraryCatalogUi = { it },
+    ): Boolean {
+        var hasFailed = false
+        val list = shown
+        val position = if (toTop) 0 else list?.let { newPositionOfTop(it) }
+        val slice = when {
+            list == null -> null
+            position == null -> reading({ hasFailed = true }) { list.pager.reload() }
+            else -> readingAt(list, position, list.topId.takeUnless { toTop }, { hasFailed = true }) { list.pager.reload(position) }
+        }
+        if (list != null && slice != null && shown === list) publish(list, slice, change) else change(change)
+        return !hasFailed
     }
 
     private fun publish(
@@ -474,13 +520,17 @@ internal class NaviampCoreSavedLibraryList<T>(
     ) {
         val added = shown?.let { addedItems(it) }
         val addedGeneration = if (hasAdded && added != null) nextAddedItemsGeneration() else null
-        reload(toTop = topGeneration != null) {
-            showStatus(it).copy(
-                addedItems = added,
-                addedItemsGeneration = addedGeneration ?: it.addedItemsGeneration,
-                refreshGeneration = topGeneration ?: it.refreshGeneration,
-            )
+        val load = suspend {
+            reload(toTop = topGeneration != null) {
+                showStatus(it).copy(
+                    addedItems = added,
+                    addedItemsGeneration = addedGeneration ?: it.addedItemsGeneration,
+                    refreshGeneration = topGeneration ?: it.refreshGeneration,
+                )
+            }
         }
+        val list = shown
+        if (list == null) load() else tryingTwice(list, load, again = { reload() })
     }
 
     private suspend fun updateAddedItems(list: Shown<T>) {
@@ -610,6 +660,8 @@ private suspend fun NaviampCoreMediaRegistry.answeredFavorites(
     val sent = unsaved - saved.unsentChanges(sourceId, kind, unsaved)
     return { dropUnsavedFavorites(sourceId, kind, sent, revision) }
 }
+
+private const val RetryDelayMillis = 1_000L
 
 /** As many as the page keeps loaded of a list. */
 private const val MaximumMatches = 500

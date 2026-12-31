@@ -81,7 +81,7 @@ class StorageCoreRepositoryCatalog(
     }
 
     val mediaSources =
-        StorageMediaSourceStore(queries, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
+        StorageMediaSourceStore(queries, executor, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
     val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
     private val favoriteChangeTimes = StorageFavoriteChangeTimes(nowEpochMillis)
     val favorites =
@@ -116,7 +116,7 @@ class StorageCoreRepositoryCatalog(
 
     val maintenance: CacheMaintenanceRepository<StorageCacheStats> =
         object : CacheMaintenanceRepository<StorageCacheStats> {
-            override fun clearProviderData() = rows.clearProviderData()
+            override suspend fun clearProviderData() = executor.write { rows.clearProviderData() }
 
             override fun clearCacheData() {
                 clearHotImages()

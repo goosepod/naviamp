@@ -73,6 +73,12 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     /** What the server is saved with when that is not what the provider has; null when it was deleted. */
     var otherSelection: ((LibraryListKind) -> LibraryListScope?)? = null
 
+    /** As Clear library data does, which keeps the servers and the hearts. */
+    fun clear() = saved.values.forEach {
+        it.rows.clear()
+        it.state = LibraryListState(0, null, null)
+    }
+
     private fun checkReadable() {
         if (!isBroken) return
         failedReads++

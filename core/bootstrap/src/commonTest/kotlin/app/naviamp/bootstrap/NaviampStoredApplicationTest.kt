@@ -37,9 +37,11 @@ import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.host.*
 import app.naviamp.presentation.*
 import app.naviamp.storage.*
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.ui.NaviampShellCapabilitiesUi
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
+import kotlinx.coroutines.Dispatchers
 
 expect fun storedApplicationTestDriver(): SqlDriver
 
@@ -205,7 +207,7 @@ class NaviampStoredApplicationTest {
         val driver = storedApplicationTestDriver()
         try {
             // An active media source, so the mix factory has a source ID and reaches its offline guard.
-            StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, { 1L }).upsertProviderMediaSource(
+            StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, NaviampStorageExecutor(Dispatchers.Default), { 1L }).upsertProviderMediaSource(
                 ProviderMediaSourceConnection("Jellyfin", "https://fixture.invalid", "user", "token", "salt"),
                 cacheNamespace = "jellyfin-fixture",
                 providerId = "jellyfin",

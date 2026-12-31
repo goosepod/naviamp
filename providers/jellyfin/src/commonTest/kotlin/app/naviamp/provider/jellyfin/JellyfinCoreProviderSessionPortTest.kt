@@ -263,6 +263,8 @@ class JellyfinCoreProviderSessionPortTest {
             return deleted
         }
         override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+            providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+        override suspend fun saveProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
             providerId: String, preferredSourceId: String?): MediaSourceIdentity {
             lastWrite = connection
             val id = preferredSourceId ?: "source"
@@ -276,7 +278,7 @@ class JellyfinCoreProviderSessionPortTest {
     }
 
     private object Maintenance : CacheMaintenanceRepository<Unit> {
-        override fun clearProviderData() = Unit
+        override suspend fun clearProviderData() = Unit
         override fun clearCacheData() = Unit
         override fun clearDownloadData() = Unit
         override suspend fun clearAll() = Unit

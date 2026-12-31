@@ -487,6 +487,7 @@ class NaviampCore private constructor(
                 refreshLibrary = catalog::refreshLocalLibraryIndex,
                 testSimilarity = similarity::test,
                 onDatabaseReset = { completeDatabaseReset() },
+                onLibraryCleared = { scope.launch { catalog.openAfterClear() } },
                 onLocalSettingsChanged = { notifyLocalSettingsChanged() },
                 onInterfaceSettingsChanged = { interfaceSettings ->
                     catalog.interfaceSettingsChanged(interfaceSettings)

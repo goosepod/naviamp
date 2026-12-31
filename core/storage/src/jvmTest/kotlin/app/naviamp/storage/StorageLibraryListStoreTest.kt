@@ -30,6 +30,9 @@ import app.naviamp.domain.provider.ProviderCapabilities
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.domain.settings.importSettingsSyncServerProfiles
 import app.naviamp.domain.settings.toSettingsSyncServerProfile
+import app.naviamp.domain.source.ProviderConnectionLifecycleRequest
+import app.naviamp.domain.source.openProviderConnectionSession
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -38,7 +41,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 
 class StorageLibraryListStoreTest {
     // In memory, so every statement shares the one connection that has foreign keys on.
@@ -49,11 +61,7 @@ class StorageLibraryListStoreTest {
         },
     )
     private var now = 1_000L
-    private val catalog = StorageCoreRepositoryCatalog(
-        NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(InlineDispatcher), PassthroughStorageCredentialProtector,
-        { now }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
-        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
-    )
+    private val catalog = catalogOn(InlineDispatcher)
     private val lists = catalog.libraryLists
     private val home = saveServer("home")
     private val work = saveServer("work")
@@ -401,6 +409,66 @@ class StorageLibraryListStoreTest {
         assertEquals(setOf(emptyList(), listOf("2", "1"), listOf("3")), catalog.mediaSources.mediaSources().map { it.selectedMusicFolderIds }.toSet())
     }
 
+    @Test fun aConnectionIsSavedOnTheStorageThreadAndEmptiesTheListsOfOtherFolders() = holdingStorage { storage ->
+        val app = catalogOn(storage)
+        // Clearing the answers comes first, so it would hide where the server is saved.
+        for (clearsAnswers in listOf(false, true)) {
+            selectFolders()
+            saveBothLists()
+            driver.statements.clear()
+
+            val connecting = async(start = CoroutineStart.UNDISPATCHED) { app.connect("2", clearsAnswers) }
+            assertEquals(emptyList(), driver.statements, "The caller's thread")
+            assertFalse(connecting.isCompleted)
+
+            storage.runUntilEnd(connecting)
+            assertEquals(home, connecting.await().sourceId)
+            assertTrue(driver.writes().isNotEmpty())
+            assertEquals(albumsOfOtherFolders, lists.selectedScope(home, LibraryListKind.Albums))
+            assertEquals(emptyList<String>() to emptyList(), savedAlbums() to savedArtists())
+            assertShowsNothing(albumsOfOtherFolders)
+        }
+    }
+
+    @Test fun aCancelledConnectionIsSavedWithItsEmptyListsOrNotAtAll() = holdingStorage { storage ->
+        saveBothLists()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { catalogOn(storage).connect("2") }
+        waiting.cancel()
+        storage.runUntilEnd(waiting)
+        assertEquals(albumList, lists.selectedScope(home, LibraryListKind.Albums))
+        assertEquals(listOf("a") to listOf("b"), savedAlbums() to savedArtists())
+
+        lateinit var saving: Deferred<*>
+        // The store asks for the time inside the transaction.
+        val app = catalogOn(storage) { saving.cancel(); now }
+        saving = async(start = CoroutineStart.UNDISPATCHED) { app.connect("2") }
+        storage.runUntilEnd(saving)
+        assertTrue(saving.isCancelled)
+        assertEquals(albumsOfOtherFolders, lists.selectedScope(home, LibraryListKind.Albums))
+        assertEquals(emptyList<String>() to emptyList(), savedAlbums() to savedArtists())
+    }
+
+    @Test fun savingAndDeletingAServerHappenInTheOrderTheyWereAskedFor() = holdingStorage { storage ->
+        for (deletesFirst in listOf(false, true)) {
+            val id = saveServer("other")
+            val app = catalogOn(storage)
+            val saves = mutableListOf<Boolean>()
+            suspend fun save() {
+                saves += runCatching {
+                    app.mediaSources.saveProviderMediaSource(connectionTo("other"), "other", "navidrome", id)
+                }.isSuccess
+            }
+            val steps = listOf<suspend () -> Any>({ save() }, { save() }, { app.serverData.deleteServer(id) })
+                .let { if (deletesFirst) it.reversed() else it }
+                .map { step -> async(start = CoroutineStart.UNDISPATCHED) { step() } }
+            assertEquals(emptyList(), saves, "They wait for the storage")
+            steps.forEach { storage.runUntilEnd(it) }
+
+            assertEquals(List(2) { !deletesFirst }, saves)
+            assertNull(catalog.mediaSources.mediaSource(id), "deletes first: $deletesFirst")
+        }
+    }
+
     /** Before the first page has arrived, or after it. */
     @Test fun aRefreshThatIsRunningWhenTheFoldersChangeWritesNothingMore() = listOf(0, 200).forEach { changedAt ->
         runBlocking {
@@ -639,10 +707,45 @@ class StorageLibraryListStoreTest {
 
     private fun changedRows(): Long = driver.queryLong("SELECT total_changes()")
 
+    private fun catalogOn(dispatcher: CoroutineDispatcher, time: () -> Long = { now }) = StorageCoreRepositoryCatalog(
+        NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(dispatcher), PassthroughStorageCredentialProtector,
+        time, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
+        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
+    )
+
+    /** One album and one artist, each in a whole list. */
+    private suspend fun saveBothLists() {
+        lists.finishRefresh(albumList, saveWholeList(listOf(album("a"))), LibraryListState(1, 1, null))
+        lists.beginRefresh(artistList)
+        lists.finishRefresh(artistList, lists.saveArtists(artistList, listOf(Artist(ArtistId("b"), "b"))), LibraryListState(1, 1, null))
+    }
+
+    private fun connectionTo(name: String, folders: List<String> = emptyList()) = ProviderMediaSourceConnection(
+        displayName = name, baseUrl = "https://$name.example.test", username = "listener",
+        token = "token", salt = "salt", selectedMusicFolderIds = folders,
+    )
+
+    /** Connects to the server home, as a password in its form does. */
+    private suspend fun StorageCoreRepositoryCatalog.connect(folder: String, clearsAnswers: Boolean = false) = openProviderConnectionSession(
+        ProviderConnectionLifecycleRequest(
+            connection = connectionTo("home", listOf(folder)),
+            prepareConnection = { it },
+            preparedConnection = { it },
+            provider = { object : MediaProvider by AlbumServer(emptyList()) {
+                override val id = ProviderId("navidrome")
+                override val cacheNamespace = "home:folders=$folder"
+            } },
+            mediaSourceConnection = { it },
+            preferredSourceId = home,
+            clearProviderData = clearsAnswers,
+            pruneUnusedSourceScopesBeforeEpochMillis = 0,
+        ),
+        maintenance, mediaSources,
+    )
+
     private fun saveServer(name: String, folders: List<String> = emptyList(), savedId: String? = null): String =
         catalog.mediaSources.upsertProviderMediaSource(
-            ProviderMediaSourceConnection(displayName = name, baseUrl = "https://$name.example.test", username = "listener",
-                token = "token", salt = "salt", selectedMusicFolderIds = folders),
+            connectionTo(name, folders),
             cacheNamespace = if (folders.isEmpty()) name else "$name:folders=${folders.joinToString(",")}",
             providerId = "navidrome", preferredSourceId = savedId,
         ).id
@@ -655,6 +758,40 @@ class StorageLibraryListStoreTest {
 
     private fun selectFolders(vararg folders: String) {
         saveServer("home", folders.toList(), home)
+    }
+}
+
+/** A failed test releases the held work, as its scope would wait for that without end. */
+private fun holdingStorage(test: suspend CoroutineScope.(HeldDispatcher) -> Unit) = runBlocking {
+    val storage = HeldDispatcher()
+    withTimeout(30_000) {
+        try {
+            test(storage)
+        } finally {
+            storage.release()
+        }
+    }
+}
+
+/** Runs nothing until it is told to, so a test sees what the caller's own thread has done. */
+private class HeldDispatcher : CoroutineDispatcher() {
+    private val held = ArrayDeque<Runnable>()
+    private var isReleased = false
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (isReleased) block.run() else held += block
+    }
+
+    fun release() {
+        isReleased = true
+        while (held.isNotEmpty()) held.removeFirst().run()
+    }
+
+    suspend fun runUntilEnd(job: Job) {
+        while (!job.isCompleted) {
+            held.removeFirstOrNull()?.run()
+            yield()
+        }
     }
 }
 

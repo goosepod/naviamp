@@ -211,7 +211,7 @@ class SavedProviderLiveAcceptanceInstrumentedTest {
                             val queries = NaviampStorageDatabase(driver).naviampStorageQueries
                             val now = System::currentTimeMillis
                             val executor = NaviampStorageExecutor(Dispatchers.IO)
-                            val server = StorageMediaSourceStore(queries, now).upsertProviderMediaSource(
+                            val server = StorageMediaSourceStore(queries, NaviampStorageExecutor(Dispatchers.Default), now).upsertProviderMediaSource(
                                 ProviderMediaSourceConnection("Server", "https://fixture.invalid", "user", "token", "salt",
                                     selectedMusicFolderIds = provider.selectedMusicFolderIds),
                                 provider.cacheNamespace, providerId,
