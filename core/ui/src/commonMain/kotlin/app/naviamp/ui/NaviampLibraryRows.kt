@@ -146,7 +146,7 @@ internal suspend fun awaitLibraryRow(isLoaded: () -> Boolean, isOnScreen: () -> 
 /**
  * The focus stays on a row while the next one in the direction of the key is not loaded; a placeholder cannot take it.
  * From a row that is off screen the focus goes to the first one shown. By itself it would go to the row's menu, and the
- * list would scroll all the way back to it.
+ * list would scroll all the way back to it. The keys that click do nothing there, as nobody sees what they would open.
  */
 internal fun Modifier.moveFocusFromLibraryRow(
     index: Int,
@@ -154,17 +154,23 @@ internal fun Modifier.moveFocusFromLibraryRow(
     layout: LibraryRowsLayout,
     requesters: Map<Int, FocusRequester>,
 ): Modifier = onPreviewKeyEvent { event ->
+    val visible = layout.visible()
+    val isOffScreen = visible.isNotEmpty() && visible.none { it.first == index }
+    // Releasing such a key is what clicks.
+    if (isOffScreen && event.key in ClickKeys) return@onPreviewKeyEvent true
+    if (event.key !in MoveKeys || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+    if (isOffScreen) {
+        requesters[visible.first().first]?.requestFocus()
+        return@onPreviewKeyEvent true
+    }
     val next = when (event.key) {
         Key.DirectionDown -> index + 1
         Key.DirectionUp -> index - 1
         Key.Tab -> if (event.isShiftPressed) index - 1 else index + 1
         else -> return@onPreviewKeyEvent false
     }
-    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-    val visible = layout.visible()
-    if (visible.isNotEmpty() && visible.none { it.first == index }) {
-        requesters[visible.first().first]?.requestFocus()
-        return@onPreviewKeyEvent true
-    }
     next in 0 until catalog.itemsTotal && catalog.itemAt(next) == null
 }
+
+private val MoveKeys = setOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight, Key.Tab)
+private val ClickKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)

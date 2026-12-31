@@ -1769,7 +1769,10 @@ fun NaviampLibraryContent(
                     val rowFocusRequester = remember { FocusRequester() }
                     androidx.compose.runtime.DisposableEffect(focusedRow, index) {
                         focusedRow.requesters[index] = rowFocusRequester
-                        onDispose { focusedRow.requesters.remove(index) }
+                        onDispose {
+                            // When rows move, the next one may have taken over this position already.
+                            if (focusedRow.requesters[index] === rowFocusRequester) focusedRow.requesters.remove(index)
+                        }
                     }
                     val focusTarget = libraryItemFocusTarget(item.id)
                     val specs = if (kind == SharedMediaItemKind.Artist) {

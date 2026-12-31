@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -54,6 +55,7 @@ class NaviampLibraryRowsUiTest {
         var isOpen by mutableStateOf(true)
         var holds = false
         val ranges = mutableListOf<IntRange>()
+        val opened = mutableListOf<String>()
 
         fun at(first: Int, generation: Long = 0): NaviampLibraryCatalogUi {
             val start = (first - 45).coerceIn(0, (titles.size - 100).coerceAtLeast(0))
@@ -112,7 +114,7 @@ class NaviampLibraryRowsUiTest {
         val viewport = rememberNaviampLibraryViewportState()
         val list = viewport.listState(rows.screen.selectedView)
         if (rows.isOpen) MovesFocus {
-            NaviampLibraryContent(NaviampColors(), rows.screen, rows.actions, NaviampMediaActions({}, {}), viewport)
+            NaviampLibraryContent(NaviampColors(), rows.screen, rows.actions, NaviampMediaActions({}, { rows.opened += it.item.title }), viewport)
         } else Text("Details")
         return object : Page {
             override fun firstVisible() = list.firstVisibleItemIndex
@@ -149,6 +151,8 @@ class NaviampLibraryRowsUiTest {
         Box(Modifier.fillMaxSize().onKeyEvent {
             val direction = when (it.key) {
                 Key.DirectionDown -> FocusDirection.Down
+                Key.DirectionLeft -> FocusDirection.Left
+                Key.DirectionRight -> FocusDirection.Right
                 Key.Tab -> FocusDirection.Next
                 else -> null
             }
@@ -370,6 +374,47 @@ class NaviampLibraryRowsUiTest {
             onNode(isFocused()).assertExists()
             page.press(Key.Tab)
 
+            page.row(12_000).assertIsFocused()
+        }
+    }
+
+    /** An album above moves every row down by one, so that each takes over the position of the next. */
+    @Test
+    fun afterAJumpTabStillFindsTheFirstRowShownWhenOneCameAbove() = lists().forEach { newRows ->
+        on(isTelevision = false, newRows()) { rows, page ->
+            page.row(5).focus()
+            waitForIdle()
+            runOnIdle { rows.jump(12_000) }
+            waitForIdle()
+            runOnIdle {
+                rows.titles = listOf("Aardvark") + rows.titles
+                rows.show(12_000)
+            }
+            waitForIdle()
+
+            page.press(Key.Tab)
+
+            page.row(rows.titles[page.firstVisible()]).assertIsFocused().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun afterAJumpNoKeyActsOnTheRowOffScreen() = lists().forEach { newRows ->
+        val moving = listOf(Key.DirectionLeft, Key.DirectionRight)
+        val opening = listOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
+        for (startsOnMenu in listOf(false, true)) for (key in moving + opening) on(isTelevision = false, newRows()) { rows, page ->
+            page.row(5).focus()
+            waitForIdle()
+            if (startsOnMenu) page.press(Key.Tab)
+            runOnIdle { rows.jump(12_000) }
+            waitForIdle()
+
+            page.press(key)
+
+            assertEquals(emptyList(), rows.opened, "$key")
+            onNode(isPopup()).assertDoesNotExist()
+            assertEquals(12_000, page.firstVisible(), "$key")
+            if (key in opening) page.press(Key.Tab)
             page.row(12_000).assertIsFocused()
         }
     }
