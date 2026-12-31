@@ -19,6 +19,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -416,6 +417,44 @@ class NaviampLibraryRowsUiTest {
             assertEquals(12_000, page.firstVisible(), "$key")
             if (key in opening) page.press(Key.Tab)
             page.row(12_000).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun theKeysWorkAsBeforeOnceTheRowIsBackOnScreen() = lists().forEach { newRows ->
+        on(isTelevision = false, newRows()) { rows, page ->
+            fun focused() = onNode(isFocused()).fetchSemanticsNode().let { it.boundsInRoot to it.config.getOrNull(SemanticsProperties.ContentDescription) }
+            fun focusRow() {
+                page.row(5).focus()
+                waitForIdle()
+            }
+            fun jumpAndComeBack() {
+                focusRow()
+                runOnIdle { rows.jump(12_000) }
+                waitForIdle()
+                runOnIdle {
+                    rows.show(0)
+                    page.scrollTo(0)
+                }
+                waitForIdle()
+                page.row(5).assertIsFocused().assertIsDisplayed()
+            }
+            for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+                focusRow()
+                page.press(key)
+                val expected = focused()
+
+                jumpAndComeBack()
+                page.press(key)
+
+                assertEquals(expected, focused(), "$key")
+                assertEquals(0, page.firstVisible(), "$key")
+            }
+
+            jumpAndComeBack()
+            assertEquals(emptyList(), rows.opened)
+            page.press(Key.Enter)
+            assertEquals(listOf(title(5)), rows.opened)
         }
     }
 
