@@ -2,19 +2,30 @@ package app.naviamp.storage
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumDetails
 import app.naviamp.domain.AlbumExplicitStatus
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistCredit
+import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.ProviderId
+import app.naviamp.domain.StreamRequest
+import app.naviamp.domain.Track
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListPage
+import app.naviamp.domain.library.LibraryListRefreshResult
+import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.library.libraryLetterJumpIndex
 import app.naviamp.domain.library.orderAlbumCatalog
+import app.naviamp.domain.provider.ConnectionValidation
+import app.naviamp.domain.provider.MediaProvider
+import app.naviamp.domain.provider.MediaSearchResults
+import app.naviamp.domain.provider.ProviderCapabilities
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -257,6 +268,30 @@ class StorageLibraryListStoreTest {
         assertEquals(LibraryListState(1, 7_000, "scan"), lists.state(artistList))
     }
 
+    @Test fun aRefreshStartsFromTheStateOfItsOwnFolders() = runBlocking {
+        assertEquals(LibraryListState(0, null, null), lists.beginRefresh(albumList))
+        lists.saveAlbums(albumList, listOf(album("a")))
+        lists.finishRefresh(albumList, setOf("a"), LibraryListState(1, 5_000, "scan"))
+        assertEquals(LibraryListState(1, 5_000, "scan"), lists.beginRefresh(albumList))
+        assertEquals(LibraryListState(0, null, null), lists.beginRefresh(albumList.copy(catalogKey = "other folders")))
+    }
+
+    @Test fun aRefreshOfAnUnchangedListWritesNoItem() = runBlocking {
+        val albums = Albums.mapIndexed { index, album -> if (index % 7 == 0) album.copy(favoritedAtIso8601 = HeartDate) else album }
+        val hearts = albums.filter { it.favoritedAtIso8601 != null }.map { it.id.value }.toSet()
+        val server = AlbumServer(albums)
+        val refresher = LibraryListRefresher(lists, catalog.favorites) { now }
+        val first = refresher.refresh(albumList, server, { true }) {}
+        assertEquals(LibraryListRefreshResult(Albums.size, emptySet(), hearts), first)
+        now += 1_000
+
+        driver.statements.clear()
+        assertEquals(LibraryListRefreshResult(Albums.size, emptySet(), emptySet()), refresher.refresh(albumList, server, { true }) {})
+
+        assertEquals(setOf(TakeWriteLock, "UPDATE library_catalog_state SET"), driver.writes().toSet())
+        assertEquals(LibraryListState(Albums.size, now, null), lists.state(albumList))
+    }
+
     /** The user went to other folders and back while the first refresh was running. */
     @Test fun aRefreshWhoseListWasBegunAgainDoesNotFinishIt() = runBlocking {
         lists.beginRefresh(albumList)
@@ -348,7 +383,8 @@ class StorageLibraryListStoreTest {
         catalog.serverData.deleteServer(home)
 
         assertShowsNothing(albumList)
-        // A refresh that is still running does no harm.
+        // A refresh that is still running does no harm, and none begins.
+        assertNull(lists.beginRefresh(albumList))
         assertEquals(emptySet(), lists.saveAlbums(albumList, listOf(album("b"))))
         assertFalse(lists.finishRefresh(albumList, setOf("b"), LibraryListState(1, 1, null)))
         assertShowsNothing(albumList)
@@ -404,6 +440,22 @@ class StorageLibraryListStoreTest {
             token = "token", salt = "salt"),
         cacheNamespace = name, providerId = "navidrome",
     ).id
+}
+
+private class AlbumServer(private val albums: List<Album>) : MediaProvider {
+    override val id = ProviderId("test")
+    override val displayName = "Test"
+    override val capabilities = ProviderCapabilities(false, false, false, false, false)
+    override suspend fun albums(limit: Int, offset: Int) = albums.drop(offset).take(limit)
+    override suspend fun validateConnection() = ConnectionValidation(null, null)
+    override suspend fun recentlyAddedAlbums(limit: Int) = emptyList<Album>()
+    override suspend fun album(albumId: AlbumId): AlbumDetails = error("Unused")
+    override suspend fun artist(artistId: ArtistId): ArtistDetails = error("Unused")
+    override suspend fun artists(limit: Int) = emptyList<Artist>()
+    override suspend fun tracks(limit: Int) = emptyList<Track>()
+    override suspend fun search(query: String, limit: Int) = MediaSearchResults()
+    override suspend fun streamUrl(request: StreamRequest) = ""
+    override fun coverArtUrl(coverArtId: String) = ""
 }
 
 private const val HeartDate = "2026-01-01T00:00:00Z"

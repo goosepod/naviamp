@@ -92,12 +92,14 @@ class StorageLibraryListStore(
             }
         }
 
-    override suspend fun beginRefresh(scope: LibraryListScope) = withLists {
+    override suspend fun beginRefresh(scope: LibraryListScope): LibraryListState? = withLists {
         write {
             retryingInterrupted {
-                queries.transaction {
+                queries.transactionWithResult {
                     queries.takeWriteLock()
+                    if (!queries.isServerSaved(scope.sourceId)) return@transactionWithResult null
                     begin(scope)
+                    savedState(scope)
                 }
             }
         }

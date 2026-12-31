@@ -51,6 +51,7 @@ class StorageFavoriteStore(
             retryingInterrupted {
                 queries.transactionWithResult {
                     queries.takeWriteLock()
+                    if (!queries.isServerSaved(sourceId)) return@transactionWithResult emptySet()
                     hearts.associateBy { it.id }.values.chunked(IdsPerQuery).flatMapTo(mutableSetOf()) { chunk ->
                         saveDifferences(sourceId, kind, catalogKey, chunk, requestedAtEpochMillis)
                     }
@@ -129,6 +130,10 @@ class StorageFavoriteStore(
             ?: stored?.favorited_at_iso8601
             ?: Instant.fromEpochMilliseconds(nowEpochMillis()).toString()
 }
+
+/** Ask this under the write lock before writing what a request brought: the server may have been deleted meanwhile. */
+internal fun NaviampStorageQueries.isServerSaved(sourceId: String): Boolean =
+    selectMediaSourceById(sourceId).executeAsOneOrNull() != null
 
 /** Null when this only says "favorite", without a date. */
 internal fun String.realFavoriteDate(): String? = takeUnless { it.isBlank() || it in PlaceholderDates }

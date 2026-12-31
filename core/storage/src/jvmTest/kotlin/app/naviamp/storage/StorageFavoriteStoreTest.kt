@@ -302,6 +302,9 @@ class StorageFavoriteStoreTest {
         catalog.serverData.deleteServer(home)
 
         assertEquals(listOf(listOf(work, "album", "one", New, "", null)), rows())
+        // An answer that was on its way does no harm.
+        assertEquals(emptySet(), answer(ServerHeart("one", New)))
+        assertEquals(listOf(listOf(work, "album", "one", New, "", null)), rows())
     }
 
     private suspend fun answer(

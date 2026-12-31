@@ -64,8 +64,11 @@ interface LibraryListRepository {
     /** [ids] that are in the list, in list order. */
     suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>): List<String>
 
-    /** Empties the list when [scope] is not the saved one. */
-    suspend fun beginRefresh(scope: LibraryListScope)
+    /**
+     * Empties the list when [scope] is not the saved one. Returns the state that the refresh starts from, or null when
+     * the server is not saved any more.
+     */
+    suspend fun beginRefresh(scope: LibraryListScope): LibraryListState?
 
     /** Returns the IDs that were not in the list before. */
     suspend fun saveAlbums(scope: LibraryListScope, albums: List<Album>): Set<String>
