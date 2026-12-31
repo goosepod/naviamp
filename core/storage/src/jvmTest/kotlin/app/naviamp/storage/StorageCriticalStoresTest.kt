@@ -420,7 +420,7 @@ class StorageCriticalStoresTest {
         pending.enqueuePendingProviderAction(fixture.sourceId, "submit_listen", "track", longValue = 1_234L)
         pending.enqueuePendingProviderAction(fixture.sourceId, "favorite", "track", boolValue = true)
 
-        val stats = StorageMaintenanceStore(fixture.queries).stats(databaseLabel = "test")
+        val stats = StorageMaintenanceStore(fixture.queries) { 60L }.stats(databaseLabel = "test")
 
         assertEquals(2L, stats.pendingProviderActionCount)
         assertEquals(1L, stats.pendingListenCount)

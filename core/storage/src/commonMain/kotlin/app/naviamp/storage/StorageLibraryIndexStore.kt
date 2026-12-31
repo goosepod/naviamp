@@ -111,6 +111,7 @@ class StorageLibraryIndexStore(
         val retained = retainedIds.mapTo(hashSetOf()) { it.value }
         queries.transaction {
             queries.takeWriteLock()
+            queries.convertHearts(sourceId, nowMillis())
             queries.selectLibraryTrackIdsForSync(sourceId).executeAsList()
                 .filterNot { it in retained }.forEach { queries.deleteLibraryTrackForSync(sourceId, it) }
         }
@@ -558,6 +559,9 @@ class StorageLibraryIndexStore(
 
     override fun clearLibraryData(sourceId: String?) {
         queries.transaction {
+            queries.takeWriteLock()
+            val sourceIds = sourceId?.let(::listOf) ?: queries.selectServersToConvert(HeartConversionName).executeAsList()
+            sourceIds.forEach { queries.convertHearts(it, nowMillis()) }
             if (sourceId == null) {
                 queries.clearLibraryGenreInventory()
                 queries.clearLibraryGenreInventoryMetadata()
@@ -731,7 +735,7 @@ private const val GenreNameSeparator = "\u001F"
 
 /** The album list as earlier versions saved it, or null when there is none for [catalogKey] or it is damaged. */
 internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey: String): AlbumCatalogSnapshot? {
-    val parts = albumCatalogParts(sourceId, catalogKey) ?: return null
+    val parts = albumCatalogParts(sourceId, catalogKey, inTransaction = true) ?: return null
     val albums = try {
         AlbumCatalogJson.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part })
     } catch (_: Exception) {
@@ -740,11 +744,16 @@ internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey
     return AlbumCatalogSnapshot(albums, parts.first().refreshed_at_epoch_millis)
 }
 
-internal fun NaviampStorageQueries.albumCatalogText(sourceId: String, catalogKey: String): String? =
-    albumCatalogParts(sourceId, catalogKey)?.joinToString("") { it.albums_part }
+/** Read without a transaction; see [readStoredParts]. */
+internal fun NaviampStorageQueries.albumCatalogTextInParts(sourceId: String, catalogKey: String): String? =
+    albumCatalogParts(sourceId, catalogKey, inTransaction = false)?.joinToString("") { it.albums_part }
 
-private fun NaviampStorageQueries.albumCatalogParts(sourceId: String, catalogKey: String): List<SelectAlbumCatalogSnapshotPart>? =
-    readStoredParts({ it.albums_part.length }) { start, length ->
+private fun NaviampStorageQueries.albumCatalogParts(
+    sourceId: String,
+    catalogKey: String,
+    inTransaction: Boolean,
+): List<SelectAlbumCatalogSnapshotPart>? =
+    readStoredParts({ it.albums_part.length }, inTransaction) { start, length ->
         selectAlbumCatalogSnapshotPart(start, length, sourceId, catalogKey).executeAsOneOrNull()
     }
 

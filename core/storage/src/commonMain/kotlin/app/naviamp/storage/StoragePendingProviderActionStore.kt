@@ -40,11 +40,16 @@ class StoragePendingProviderActionStore(
 
     /** The action was sent. A favorite's time is noted before its row goes, so an answer always finds one of them. */
     override fun deletePendingProviderAction(id: Long) {
-        queries.selectPendingProviderAction(id).executeAsOneOrNull()?.let { action ->
-            FavoriteKind.entries.firstOrNull { it.pendingAction == action.action_type }
-                ?.let { kind -> favoriteChangeTimes.note(action.source_id, kind, action.entity_id) }
+        queries.transaction {
+            queries.takeWriteLock()
+            queries.selectPendingProviderAction(id).executeAsOneOrNull()?.let { action ->
+                FavoriteKind.entries.firstOrNull { it.pendingAction == action.action_type }?.let { kind ->
+                    favoriteChangeTimes.note(action.source_id, kind, action.entity_id)
+                    queries.keepSentHeart(kind, action, nowMillis())
+                }
+            }
+            queries.deletePendingProviderAction(id)
         }
-        queries.deletePendingProviderAction(id)
     }
 
     override fun markPendingProviderActionFailed(id: Long, errorMessage: String?) {

@@ -109,7 +109,7 @@ class StorageOfflinePlaylistStoreTest {
         save(id = "manual", tracks = listOf("a"))
         save(id = "kept", tracks = listOf("a"), retention = OfflinePlaylistRetention.KeepDownloaded)
 
-        StorageMaintenanceStore(queries).clearDownloadData { true }
+        StorageMaintenanceStore(queries) { 0L }.clearDownloadData { true }
 
         assertEquals(listOf("kept"), ids())
     }

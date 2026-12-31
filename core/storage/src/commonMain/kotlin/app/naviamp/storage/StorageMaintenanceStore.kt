@@ -4,6 +4,7 @@ import app.naviamp.domain.cache.StorageCacheStats
 
 class StorageMaintenanceStore(
     private val queries: NaviampStorageQueries,
+    private val nowEpochMillis: () -> Long,
 ) {
     /** Exact native paths owned by cache rows; maintenance must never infer files from a directory scan. */
     fun clearCacheData(deleteKnownAudioFile: (String) -> Boolean) {
@@ -18,10 +19,11 @@ class StorageMaintenanceStore(
     fun clearDownloadData(deleteKnownDownloadFile: (String) -> Boolean) {
         queries.selectAllDownloadedAudio().executeAsList().forEach { row ->
             if (deleteKnownDownloadFile(row.file_path)) {
+                queries.convertHearts(row.source_id, nowEpochMillis())
                 queries.deleteDownloadedAudio(row.source_id, row.remote_track_id, row.quality_key)
             }
         }
-        val snapshots = StorageKeepDownloadedStore(queries) { 0L }
+        val snapshots = StorageKeepDownloadedStore(queries, nowEpochMillis)
         queries.selectAllOfflinePlaylistSourceIds().executeAsList().forEach { snapshots.pruneOrphanedOfflinePlaylists(it) }
     }
 

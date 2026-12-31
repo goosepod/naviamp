@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.Transacter
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
@@ -10,6 +11,9 @@ import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistCredit
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.TrackId
+import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListPage
@@ -19,6 +23,9 @@ import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.library.libraryCatalogKey
 import app.naviamp.domain.library.orderAlbumCatalog
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import app.naviamp.domain.cache.AudioByteStore
+import app.naviamp.domain.cache.AudioByteStoreService
+import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -104,7 +111,8 @@ class StorageLibraryConversionTest {
         assertEquals(before, fixture.everything())
     }
 
-    @Test fun theTrackCopyWrittenLastDecides() = withUpgraded { fixture ->
+    /** A download has the heart of the time it was asked for, but the time at which its file was complete. */
+    @Test fun theLibraryDecidesAndADownloadCanOnlyAddAHeart() = withUpgraded { fixture ->
         fixture.libraryTrack("library last", Date, 20)
         fixture.download("library last", null, 10)
         fixture.libraryTrack("library last without", null, 20)
@@ -117,12 +125,15 @@ class StorageLibraryConversionTest {
         fixture.download("together", Date, 10)
         fixture.download("two qualities", Date, 10)
         fixture.download("two qualities", Later, 30, quality = "mp3")
-        fixture.download("two qualities", null, 20, quality = "opus")
+        fixture.download("two qualities", null, 40, quality = "opus")
         fixture.libraryTrack("only library", Date, 10)
         fixture.libraryTrack("only library without", null, 10)
 
         assertEquals(
-            mapOf("library last" to Date, "download last" to Date, "together" to Date, "two qualities" to Later, "only library" to Date),
+            mapOf(
+                "library last" to Date, "download last" to Date, "download last without" to Date, "together" to Date,
+                "two qualities" to Later, "only library" to Date,
+            ),
             fixture.convertedHearts(FavoriteKind.Track),
         )
     }
@@ -457,6 +468,138 @@ class StorageLibraryConversionTest {
         }
     }
 
+    /** After a failure, or at the first start before the conversion has had its turn. */
+    @Test fun aClearedLibraryKeepsItsHearts() = listOf("a", "b", null).forEach { cleared ->
+        withUpgraded { fixture ->
+            fixture.libraryTrack("only in the library", Date, 10)
+            fixture.saveAlbumList(listOf(album("only in the list", Date)), refreshedAt = 900)
+            val expected = fixture.copy().use { it.convert(); it.heartsOfAll() }
+            fixture.failToConvert()
+
+            fixture.catalog.libraryIndex.clearLibraryData(cleared)
+            fixture.startAgain().convert()
+
+            assertEquals(expected, fixture.heartsOfAll(), "cleared $cleared")
+            assertTrue("only in the library" in fixture.hearts(FavoriteKind.Track) && "only in the list" in fixture.hearts(FavoriteKind.Album))
+        }
+    }
+
+    /** Each holds the only copy of a heart. */
+    @Test fun whatIsDeletedAfterAFailureKeepsItsHeart() = mapOf<String, ConversionFixture.(StorageCoreRepositoryCatalog) -> Unit>(
+        "a library track that the server does not list any more" to { it.libraryIndex.pruneLibraryTracks("b", emptySet()) },
+        "a download" to { audioStore(it).removeDownloadedAudio("b", TrackId("track")) },
+        "a download in one quality" to { audioStore(it).removeDownloadedAudio("b", TrackId("track"), StreamQuality.Original) },
+        "all downloads" to { it.maintenance.clearDownloadData() },
+        "an offline playlist" to { it.keepDownloaded.deleteOfflinePlaylist("b", "p") },
+        "an offline playlist without downloads" to { it.keepDownloaded.pruneOrphanedOfflinePlaylists("b") },
+    ).forEach { (deleted, delete) ->
+        withUpgraded { fixture ->
+            when {
+                "library" in deleted -> fixture.libraryTrack("track", Date, 10)
+                "playlist" in deleted -> fixture.offlinePlaylist(listOf("track" to Date), savedAt = 10)
+                else -> fixture.download("track", Date, 10)
+            }
+            fixture.failToConvert()
+
+            fixture.delete(fixture.catalog)
+
+            val left = listOf("library_track", "downloaded_audio", "offline_playlist_entry")
+                .sumOf { fixture.driver.queryLong("SELECT COUNT(*) FROM $it WHERE source_id = 'b' AND remote_track_id = 'track'") }
+            assertEquals(0L, left, deleted)
+            fixture.startAgain().convert()
+            assertEquals(mapOf("track" to Date), fixture.hearts(FavoriteKind.Track), deleted)
+        }
+    }
+
+    /** Playback asks for the file, so it must not have to convert first. */
+    @Test fun theRowOfALostDownloadStaysUntilItsHeartIsConverted() = withUpgraded { fixture ->
+        fixture.download("track", Date, 10)
+        fixture.failToConvert()
+        val app = fixture.startAgain(downloadedFileExists = { false })
+        fun rows() = fixture.driver.queryLong("SELECT COUNT(*) FROM downloaded_audio WHERE source_id = 'b'")
+
+        assertNull(runBlocking { fixture.audioStore(app).downloadedAudioFile("b", TrackId("track")) })
+        assertEquals(1L, rows())
+
+        app.convert()
+        assertNull(runBlocking { fixture.audioStore(app).downloadedAudioFile("b", TrackId("track")) })
+        assertEquals(0L, rows())
+        assertEquals(mapOf("track" to Date), fixture.hearts(FavoriteKind.Track))
+    }
+
+    /** The first connection sends what was not sent, and its rows go. */
+    @Test fun aChangeThatIsSentBeforeTheConversionStillDecides() = withUpgraded { fixture ->
+        listOf("removed", "removed and added", "kept").forEach { fixture.libraryTrack(it, Date, 10) }
+        fixture.unsent("track_favorite", "removed", 0, 50)
+        fixture.unsent("track_favorite", "added", 1, 60)
+        fixture.unsent("track_favorite", "removed and added", 0, 70)
+        fixture.unsent("track_favorite", "removed and added", 1, 80)
+        fixture.unsent("track_favorite", "added and removed", 1, 81)
+        fixture.unsent("track_favorite", "added and removed", 0, 82)
+        fixture.unsent("track_rating", "kept", 0, 90)
+
+        fixture.catalog.pendingProviderActions.run { pendingProviderActions("b").forEach { deletePendingProviderAction(it.id) } }
+        fixture.convert()
+
+        assertEquals(mapOf("added" to at(60), "removed and added" to at(80), "kept" to Date), fixture.hearts(FavoriteKind.Track))
+    }
+
+    /** On Android the app connects at the same moment, and writes on the main thread. */
+    @Test fun othersCanWriteWhileTheHeartsAreRead() = withUpgraded { fixture ->
+        // Large enough to be read in parts, which otherwise takes a transaction, and on Android with it the write lock.
+        fixture.saveAlbumList((0 until 4_000).map { album("album-$it title title title title title", Date) }, refreshedAt = 900)
+        val copies = listOf(
+            "album_catalog_snapshot", "favorite_artist_activity", "library_track", "playback_history", "playback_session_queue",
+            "playback_session", "offline_playlist_entry",
+        )
+        val read = mutableSetOf<String>()
+        val watched = BeforeQueries(fixture.driver) { sql ->
+            // Until the first hearts are saved. The lists come after them.
+            if (fixture.driver.queryLong("SELECT COUNT(*) FROM favorite_item") == 0L) {
+                copies.filter { Regex("FROM $it\\b") in sql }.forEach { table ->
+                    assertNull(fixture.driver.currentTransaction(), "a transaction reads $table")
+                    read += table
+                    OneConnectionDriver(fixture.file).use { it.run("UPDATE media_source SET display_name = '$table' WHERE id = 'a'") }
+                }
+            }
+        }
+
+        fixture.startAgain(watched).convert()
+
+        assertEquals(copies.toSet(), read)
+        assertEquals(4_000, fixture.hearts(FavoriteKind.Album).size)
+    }
+
+    @Test fun aClearBetweenTheReadAndTheLockLosesNothingAndIsNotUndone() = withUpgraded { fixture ->
+        fixture.libraryTrack("track", Date, 10)
+        val expected = fixture.copy().use { it.convert(); it.heartsOfAll() }
+        lateinit var app: StorageCoreRepositoryCatalog
+        val clearing = BeforeFirstTransaction(fixture.driver) {
+            listOf("a", "b").forEach { app.libraryIndex.clearLibraryData(it) }
+            assertEquals(expected, fixture.heartsOfAll())
+            // What changes from here on is newer than what was read.
+            fixture.driver.run("DELETE FROM favorite_item WHERE remote_id IN ('al9', 'track')")
+        }
+        app = fixture.startAgain(clearing)
+
+        app.convert()
+
+        assertTrue(clearing.hasRun)
+        assertEquals(expected.map { it - listOf("al9", "track") }, fixture.heartsOfAll())
+    }
+
+    @Test fun aServerDeletedBetweenTheReadAndTheLockLeavesNothing() = withUpgraded { fixture ->
+        val queries = NaviampStorageDatabase(fixture.driver).naviampStorageQueries
+        val deleting = BeforeFirstTransaction(fixture.driver) {
+            queries.transaction { listOf("a", "b").forEach { queries.deleteSource(it, certificates = null) { _, _ -> } } }
+        }
+
+        fixture.startAgain(deleting).convert()
+
+        assertTrue(deleting.hasRun)
+        assertEquals(0L, fixture.driver.queryLong("SELECT (SELECT COUNT(*) FROM favorite_item) + (SELECT COUNT(*) FROM storage_conversion WHERE source_id <> '')"))
+    }
+
     @Test fun aListThatIsBegunOverHasNothingOfTheStoppedTry() = withUpgraded { fixture ->
         fixture.saveAlbumList((0 until 450).map { album("album-$it") }, refreshedAt = 900)
         val failing = FailingWrites(fixture.driver, "INSERT INTO library_album").apply { isFailing = false }
@@ -544,13 +687,22 @@ private class ConversionFixture(val file: Path) : AutoCloseable {
     fun startAgain(
         driver: SqlDriver = this.driver,
         dispatcher: CoroutineDispatcher = InlineDispatcher,
+        downloadedFileExists: (String) -> Boolean = { true },
     ) = StorageCoreRepositoryCatalog(
         NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(dispatcher), PassthroughStorageCredentialProtector,
-        { 1_000L }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
+        { 1_000L }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = downloadedFileExists,
         deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
     )
 
     fun convert() = catalog.convert()
+
+    /** Leaves everything as it was, as a full disk does. */
+    fun failToConvert() {
+        assertFailsWith<StoppedUpgrade> { startAgain(FailingWrites(driver, "INSERT INTO favorite_item")).convert() }
+        assertTrue(heartsOfAll().all { it.isEmpty() })
+    }
+
+    fun heartsOfAll(): List<Map<String, String>> = listOf("a", "b").flatMap { source -> FavoriteKind.entries.map { hearts(it, source) } }
 
     fun copy() = ConversionFixture(Files.copy(file, file.resolveSibling("copy.db"), StandardCopyOption.REPLACE_EXISTING))
 
@@ -614,6 +766,16 @@ private class ConversionFixture(val file: Path) : AutoCloseable {
 
     override fun close() = driver.close()
 }
+
+private fun ConversionFixture.audioStore(app: StorageCoreRepositoryCatalog): StorageAudioStore {
+    val bytes = AudioByteStoreService(notUsed<AudioByteStore>(), notUsed<SharedHttpClient>())
+    return StorageAudioStore(
+        NaviampStorageDatabase(driver).naviampStorageQueries, bytes, bytes, { 1_000L }, NaviampStorageExecutor(InlineDispatcher), app.fileJournal, 1L,
+    )
+}
+
+private inline fun <reified T : Any> notUsed(): T =
+    Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} is not used here") } as T
 
 private fun StorageCoreRepositoryCatalog.convert() = runBlocking { maintenance.convertSavedLibrary() }
 
@@ -695,6 +857,33 @@ private class AfterFirstBatch(private val delegate: SqlDriver, private val chang
             delegate.currentTransaction()!!.afterCommit(change)
         }
         return delegate.execute(identifier, sql, parameters, binders)
+    }
+}
+
+/** Runs [look] before every query. */
+private class BeforeQueries(private val delegate: SqlDriver, private val look: (sql: String) -> Unit) : SqlDriver by delegate {
+    override fun <R> executeQuery(
+        identifier: Int?,
+        sql: String,
+        mapper: (SqlCursor) -> QueryResult<R>,
+        parameters: Int,
+        binders: (SqlPreparedStatement.() -> Unit)?,
+    ): QueryResult<R> {
+        look(sql)
+        return delegate.executeQuery(identifier, sql, mapper, parameters, binders)
+    }
+}
+
+/** Runs [change] once, before the first transaction begins: a server's hearts are read by then, but not saved. */
+private class BeforeFirstTransaction(private val delegate: SqlDriver, private val change: () -> Unit) : SqlDriver by delegate {
+    var hasRun = false
+
+    override fun newTransaction(): QueryResult<Transacter.Transaction> {
+        if (!hasRun) {
+            hasRun = true
+            change()
+        }
+        return delegate.newTransaction()
     }
 }
 

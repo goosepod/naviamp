@@ -23,7 +23,11 @@ class StorageLibraryConversion(
     private val nowEpochMillis: () -> Long,
 ) {
     private val hearts = OncePerStart {
-        forEachServer(HeartConversionName) { sourceId -> change { queries.convertHearts(sourceId, nowEpochMillis()) } }
+        forEachServer(HeartConversionName) { sourceId ->
+            // Reading them takes long, so nobody has to wait for that.
+            val copies = executor.read { queries.readCopiedHearts(sourceId) }
+            change { queries.saveCopiedHearts(sourceId, copies, nowEpochMillis()) }
+        }
     }
     private val libraryLists = OncePerStart {
         // They are read from the album list too, which goes once it is converted.

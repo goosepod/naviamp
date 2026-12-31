@@ -305,7 +305,9 @@ class StorageAudioStore(
         return executor.write {
             // Another write may have replaced the rows since they were read.
             val (current, goneNow) = usableAndGone()
-            goneNow.forEach { queries.deleteDownloadedAudio(it.source_id, it.remote_track_id, it.quality_key) }
+            // Playback waits for this, so a row that can hold the only copy of a heart stays until that is converted.
+            goneNow.filter { queries.heartsAreConverted(it.source_id) }
+                .forEach { queries.deleteDownloadedAudio(it.source_id, it.remote_track_id, it.quality_key) }
             current?.toDownloadedAudioFile()
         }
     }
@@ -348,6 +350,7 @@ class StorageAudioStore(
                 if (othersSize() + stored.sizeBytes > limit) throw IllegalStateException(DownloadStorageLimitExceededMessage)
                 val obsolete = existingRows().map { it.file_path }.filter { it != stored.filePath }.distinct()
                 obsolete.forEach { path -> journal.record(path, DownloadStoreKind) }
+                queries.convertHearts(sourceId, nowEpochMillis())
                 queries.deleteDownloadedAudioForTrack(sourceId, track.id.value)
                 upsertDownloadedAudio(sourceId, track, quality.cacheKey(), stored, nowEpochMillis())
                 afterCommit { obsolete.forEach(journal::settle) }
@@ -455,6 +458,7 @@ class StorageAudioStore(
         val qualityKey = quality.cacheKey()
         queries.selectDownloadedAudioFile(sourceId, trackId.value, qualityKey).executeAsOneOrNull()?.let { row ->
             if (!journal.fileExists(row.file_path, DownloadStoreKind) || journal.deleteFile(row.file_path, DownloadStoreKind)) {
+                queries.convertHearts(sourceId, nowEpochMillis())
                 queries.deleteDownloadedAudio(sourceId, trackId.value, qualityKey)
             }
         }
@@ -465,6 +469,7 @@ class StorageAudioStore(
             .filter { it.remote_track_id == trackId.value }
             .forEach { row ->
                 if (!journal.fileExists(row.file_path, DownloadStoreKind) || journal.deleteFile(row.file_path, DownloadStoreKind)) {
+                    queries.convertHearts(sourceId, nowEpochMillis())
                     queries.deleteDownloadedAudio(row.source_id, row.remote_track_id, row.quality_key)
                 }
             }

@@ -174,7 +174,7 @@ interface LibraryListRepository {
 - [ ] **Step 1: Failing tests** over every release database:
   - each server's newest saved album list becomes rows in the same order with every field, `refreshed_at_epoch_millis` kept and `scan_signature` null; the old value is deleted in the transaction that finishes it;
   - saved artists become the artist list; the key comes from `libraryCatalogKey` with the server's saved provider, namespace and folders;
-  - hearts: for each item the newest copy among album list, `library_track`, `favorite_artist_activity` and `downloaded_audio` decides, also when it says "not a favorite"; history, queue and offline playlists add a heart only when none of those four knows the item; unsent changes come last. One test per rule;
+  - hearts: for each item the newest copy among album list, `library_track` and `favorite_artist_activity` decides, also when it says "not a favorite"; `downloaded_audio` can only add a heart, by its time against `library_track`, because `downloaded_at_epoch_millis` is when the file was complete and not when its heart was known; history, queue and offline playlists add a heart only when none of those four knows the item; unsent changes come last. One test per rule;
   - dates of `"favorite"`, blank and `1970-01-01T00:00:00Z` become the copy's own time;
   - `itFinishesAfterAStopAtAnyBatch`: stop at every transaction, start again, same result as an undisturbed run;
   - a list over 2 MB; a damaged list is deleted and leaves no state, so the next refresh fetches it; a second run does nothing;

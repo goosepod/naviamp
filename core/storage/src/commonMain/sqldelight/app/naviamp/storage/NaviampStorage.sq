@@ -2432,19 +2432,20 @@ SELECT catalog_key, refreshed_at_epoch_millis
 FROM album_catalog_snapshot
 WHERE source_id = ?;
 
--- The copies of hearts from before `favorite_item`. Only what can matter: a track without a heart does so when a download has another answer.
+-- The copies of hearts from before `favorite_item`. Only what can matter: a track without a heart does so when a download has one.
 selectCopiedTrackHearts:
 SELECT remote_track_id, favorited_at_iso8601, updated_at_epoch_millis AS saved_at_epoch_millis
 FROM library_track
 WHERE library_track.source_id = :sourceId AND (
   favorited_at_iso8601 IS NOT NULL OR remote_track_id IN (
-    SELECT downloaded_audio.remote_track_id FROM downloaded_audio WHERE downloaded_audio.source_id = :sourceId
+    SELECT downloaded_audio.remote_track_id FROM downloaded_audio
+    WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.favorited_at_iso8601 IS NOT NULL
   )
 )
 UNION ALL
 SELECT remote_track_id, favorited_at_iso8601, downloaded_at_epoch_millis
 FROM downloaded_audio
-WHERE downloaded_audio.source_id = :sourceId;
+WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.favorited_at_iso8601 IS NOT NULL;
 
 selectPlayedTrackHearts:
 SELECT remote_track_id, favorited_at_iso8601, played_at_epoch_millis

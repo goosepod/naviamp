@@ -42,7 +42,7 @@ class StorageCoreRepositoryCatalog(
     certificateFolder: StorageCertificateFolder? = null,
 ) {
     private val queries = database.naviampStorageQueries
-    private val rows = StorageMaintenanceStore(queries)
+    private val rows = StorageMaintenanceStore(queries, nowEpochMillis)
     private val certificates = certificateFolder?.let { StorageCertificateFiles(queries, credentialProtector, it, audioFolderAvailable) }
     private var currentMaxAudioBytes = maxAudioBytes.coerceAtLeast(0L)
 
