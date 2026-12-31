@@ -6,9 +6,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -19,8 +22,40 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
-/** The key of a list position: its item, or the position itself while that is not loaded. */
-internal fun NaviampLibraryCatalogUi.rowKey(index: Int): String = itemAt(index)?.id ?: "slot:$index"
+/** The key of a list position: its item, or the position itself while that is neither loaded nor [kept]. */
+internal fun NaviampLibraryCatalogUi.rowKey(index: Int, kept: KeptLibraryRow? = null): String =
+    (itemAt(index) ?: kept?.itemAt(index))?.id ?: "slot:$index"
+
+/** An item that stays on the page although it is not loaded. */
+internal class KeptLibraryRow(val index: Int, private val item: SharedMediaItemUi) {
+    fun itemAt(index: Int): SharedMediaItemUi? = item.takeIf { index == this.index }
+}
+
+/**
+ * The row with the focus, which stays on the page when the loaded rows move away from it, as after a jump to a letter.
+ * As a placeholder it would have another key, and the focus would be lost with its content.
+ */
+internal class FocusedLibraryRow {
+    private var focusedId by mutableStateOf<String?>(null)
+    private var last: KeptLibraryRow? = null
+
+    /** Of the rows on the page by position, without the placeholders. */
+    val requesters = mutableMapOf<Int, FocusRequester>()
+
+    fun onFocusChanged(index: Int, item: SharedMediaItemUi, hasFocus: Boolean) {
+        if (hasFocus) {
+            last = KeptLibraryRow(index, item)
+            focusedId = item.id
+        } else if (focusedId == item.id) focusedId = null
+    }
+
+    /** The row in its last place, or null while [catalog] has it or another item in that place. */
+    fun keptIn(catalog: NaviampLibraryCatalogUi): KeptLibraryRow? {
+        val index = catalog.loadedIndexOf(focusedId ?: return null)
+        if (index >= 0) last = KeptLibraryRow(index, catalog.items[index - catalog.itemsStart])
+        return last?.takeIf { index < 0 && it.index < catalog.itemsTotal && catalog.itemAt(it.index) == null }
+    }
+}
 
 /** The position of a loaded item, or -1. */
 internal fun NaviampLibraryCatalogUi.loadedIndexOf(id: String?): Int =
@@ -59,9 +94,11 @@ internal fun ReportVisibleLibraryRows(
     catalog: NaviampLibraryCatalogUi,
     layout: LibraryRowsLayout,
     onShowRange: (NaviampLibraryView, Int, Int) -> Unit,
+    kept: KeptLibraryRow? = null,
 ) {
     if (view == NaviampLibraryView.Songs || catalog.query.isNotBlank()) return
     val shown by rememberUpdatedState(catalog)
+    val currentKept by rememberUpdatedState(kept)
     val currentLayout by rememberUpdatedState(layout)
     val currentOnShowRange by rememberUpdatedState(onShowRange)
     LaunchedEffect(view) {
@@ -70,7 +107,7 @@ internal fun ReportVisibleLibraryRows(
             when {
                 rows.isEmpty() -> null
                 // Laid out before the rows changed; the new layout follows.
-                rows.any { (index, key) -> shown.rowKey(index) != key } -> null
+                rows.any { (index, key) -> shown.rowKey(index, currentKept) != key } -> null
                 // Again when rows are missing at the same place, as after a change of the server.
                 else -> Triple(rows.first().first, rows.last().first, rows.all { shown.itemAt(it.first) != null })
             }
@@ -106,13 +143,28 @@ internal fun KeepFirstVisibleLibraryRow(
 internal suspend fun awaitLibraryRow(isLoaded: () -> Boolean, isOnScreen: () -> Boolean): Boolean =
     snapshotFlow { isLoaded() to isOnScreen() }.first { (loaded, onScreen) -> loaded || !onScreen }.first
 
-/** The focus stays on a row while the next one in the direction of the key is not loaded; a placeholder cannot take it. */
-internal fun Modifier.awaitLibraryRowNextTo(index: Int, catalog: NaviampLibraryCatalogUi): Modifier = onPreviewKeyEvent { event ->
+/**
+ * The focus stays on a row while the next one in the direction of the key is not loaded; a placeholder cannot take it.
+ * From a row that is off screen the focus goes to the first one shown. By itself it would go to the row's menu, and the
+ * list would scroll all the way back to it.
+ */
+internal fun Modifier.moveFocusFromLibraryRow(
+    index: Int,
+    catalog: NaviampLibraryCatalogUi,
+    layout: LibraryRowsLayout,
+    requesters: Map<Int, FocusRequester>,
+): Modifier = onPreviewKeyEvent { event ->
     val next = when (event.key) {
         Key.DirectionDown -> index + 1
         Key.DirectionUp -> index - 1
         Key.Tab -> if (event.isShiftPressed) index - 1 else index + 1
         else -> return@onPreviewKeyEvent false
     }
-    event.type == KeyEventType.KeyDown && next in 0 until catalog.itemsTotal && catalog.itemAt(next) == null
+    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+    val visible = layout.visible()
+    if (visible.isNotEmpty() && visible.none { it.first == index }) {
+        requesters[visible.first().first]?.requestFocus()
+        return@onPreviewKeyEvent true
+    }
+    next in 0 until catalog.itemsTotal && catalog.itemAt(next) == null
 }

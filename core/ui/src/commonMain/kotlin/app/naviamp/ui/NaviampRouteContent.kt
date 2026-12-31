@@ -1452,8 +1452,10 @@ fun NaviampLibraryContent(
     val rows = if (query.isBlank() || serverMatches) catalog else catalog.withItems(filteredItems)
     val currentRows by rememberUpdatedState(rows)
     val rowLayout = remember(activeListState) { activeListState.libraryRows() }
+    val focusedRow = remember(screen.selectedView) { FocusedLibraryRow() }
+    val keptRow = focusedRow.keptIn(rows)
     KeepFirstVisibleLibraryRow(screen.selectedView, catalog, rowLayout, viewportState)
-    ReportVisibleLibraryRows(screen.selectedView, catalog, rowLayout, actions.onShowRange)
+    ReportVisibleLibraryRows(screen.selectedView, catalog, rowLayout, actions.onShowRange, keptRow)
     val loadedTargetIndex = if (songs) filteredTracks.indexOfFirst { libraryItemFocusTarget(it.id) == restoredTarget }
         else rows.items.indexOfFirst { libraryItemFocusTarget(it.id) == restoredTarget }.let { if (it < 0) it else rows.itemsStart + it }
     val restoredIndex = when {
@@ -1478,7 +1480,7 @@ fun NaviampLibraryContent(
         if (viewportState.hasPendingRefresh(screen.selectedView, catalog.refreshGeneration)) return@LaunchedEffect
         if (restoredTarget == null && (activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0)) return@LaunchedEffect
         if (restoredIndex >= 0) {
-            val key = if (songs) filteredTracks[restoredIndex].id else rows.rowKey(restoredIndex)
+            val key = if (songs) filteredTracks[restoredIndex].id else rows.rowKey(restoredIndex, keptRow)
             if (activeListState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
                 activeListState.scrollToItem(restoredIndex)
             }
@@ -1750,16 +1752,24 @@ fun NaviampLibraryContent(
                     )
                 }
             } else {
-                items(count = rows.itemsTotal, key = rows::rowKey) { index ->
+                items(count = rows.itemsTotal, key = { rows.rowKey(it, keptRow) }) { index ->
                     val kind = if (screen.selectedView == NaviampLibraryView.Artists) {
                         SharedMediaItemKind.Artist
                     } else {
                         SharedMediaItemKind.Album
                     }
-                    val item = rows.itemAt(index)
+                    val item = rows.itemAt(index) ?: keptRow?.itemAt(index)
                     if (item == null) {
                         SharedMediaRowPlaceholder(colors, kind)
                         return@items
+                    }
+                    androidx.compose.runtime.DisposableEffect(focusedRow) {
+                        onDispose { focusedRow.onFocusChanged(index, item, hasFocus = false) }
+                    }
+                    val rowFocusRequester = remember { FocusRequester() }
+                    androidx.compose.runtime.DisposableEffect(focusedRow, index) {
+                        focusedRow.requesters[index] = rowFocusRequester
+                        onDispose { focusedRow.requesters.remove(index) }
                     }
                     val focusTarget = libraryItemFocusTarget(item.id)
                     val specs = if (kind == SharedMediaItemKind.Artist) {
@@ -1811,7 +1821,8 @@ fun NaviampLibraryContent(
                             mediaActions.onMediaItemAction(NaviampMediaItemActionRequest(item, command))
                         },
                         modifier = Modifier
-                            .awaitLibraryRowNextTo(index, rows)
+                            .moveFocusFromLibraryRow(index, rows, rowLayout, focusedRow.requesters)
+                            .focusRequester(rowFocusRequester)
                             .then(
                                 if (index == restoredIndex) {
                                     Modifier.focusRequester(restoredItemFocusRequester)
@@ -1827,6 +1838,7 @@ fun NaviampLibraryContent(
                                 },
                             )
                             .onFocusChanged { focus ->
+                                focusedRow.onFocusChanged(index, item, focus.hasFocus)
                                 if (focus.isFocused) {
                                     viewportState.recordFocusedTarget(screen.selectedView, focusTarget, index)
                                 }

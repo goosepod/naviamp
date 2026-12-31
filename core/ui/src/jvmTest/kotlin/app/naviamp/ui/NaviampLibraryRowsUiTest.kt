@@ -35,28 +35,40 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 /** Long lists of which only the rows around the visible ones are loaded, on the phone's page and on the TV's. */
 @OptIn(ExperimentalTestApi::class)
 class NaviampLibraryRowsUiTest {
     /** Loads 100 rows around the visible ones, as Core does; while [holds] they arrive later. */
-    private class Rows(var titles: List<String> = List(15_000) { title(it) }) {
-        var screen by mutableStateOf(NaviampLibraryScreenUi(selectedView = NaviampLibraryView.Albums, albums = at(0)))
+    private class Rows(
+        var titles: List<String> = List(15_000) { title(it) },
+        private val view: NaviampLibraryView = NaviampLibraryView.Albums,
+        private val order: LibraryAlbumSortOrder = LibraryAlbumSortOrder.Title,
+    ) {
+        var screen by mutableStateOf(NaviampLibraryScreenUi(selectedView = view, albums = at(0), artists = at(0)))
         var isOpen by mutableStateOf(true)
         var holds = false
         val ranges = mutableListOf<IntRange>()
 
         fun at(first: Int, generation: Long = 0): NaviampLibraryCatalogUi {
             val start = (first - 45).coerceIn(0, (titles.size - 100).coerceAtLeast(0))
-            return NaviampLibraryCatalogUi(refreshGeneration = generation).withItems(
+            return NaviampLibraryCatalogUi(refreshGeneration = generation, albumSortOrder = order).withItems(
                 titles.drop(start).take(100).map { SharedMediaItemUi(it, it, "Artist") }, start, titles.size)
         }
 
         fun show(first: Int) {
-            screen = screen.copy(albums = at(first))
+            screen = if (view == NaviampLibraryView.Albums) screen.copy(albums = at(first)) else screen.copy(artists = at(first))
+        }
+
+        /** Shows the position, whose rows come later while [holds]. */
+        fun jump(index: Int) {
+            if (!holds) show(index)
+            screen = screen.copy(jumpRequest = NaviampLibraryJumpUi(view, 'M', screen.jumpRequest?.generation?.plus(1) ?: 1, index))
         }
 
         fun arrive() = show(ranges.last().first)
@@ -66,8 +78,9 @@ class NaviampLibraryRowsUiTest {
             onShowRange = { view, first, last ->
                 assertEquals(screen.selectedView, view)
                 ranges += first..last
-                if (!holds && !(screen.albums.itemsStart <= (first - 10).coerceAtLeast(0) &&
-                        screen.albums.itemAt((last + 10).coerceAtMost(titles.lastIndex)) != null)) show(first)
+                val shown = screen.selectedCatalog
+                if (!holds && !(shown.itemsStart <= (first - 10).coerceAtLeast(0) &&
+                        shown.itemAt((last + 10).coerceAtMost(titles.lastIndex)) != null)) show(first)
             },
         )
     }
@@ -77,14 +90,16 @@ class NaviampLibraryRowsUiTest {
         fun firstVisible(): Int
         fun heights(): Set<Int>
         fun scrollTo(index: Int)
-        fun pressDown(times: Int)
+        fun press(key: Key, times: Int = 1)
         fun row(title: String): SemanticsNodeInteraction
         val rowsDown: Int
     }
 
-    private fun onBoth(test: ComposeUiTest.(Rows, Page) -> Unit) {
-        for (isTelevision in listOf(false, true)) runDesktopComposeUiTest(1280, 720) {
-            val fixture = Rows()
+    private fun onBoth(newRows: () -> Rows = { Rows() }, test: ComposeUiTest.(Rows, Page) -> Unit) =
+        listOf(false, true).forEach { on(it, newRows(), test) }
+
+    private fun on(isTelevision: Boolean, fixture: Rows, test: ComposeUiTest.(Rows, Page) -> Unit) {
+        runDesktopComposeUiTest(1280, 720, testTimeout = 60.seconds) {
             lateinit var page: Page
             setContent { page = if (isTelevision) televisionPage(fixture) else phonePage(fixture) }
             waitForIdle()
@@ -95,15 +110,15 @@ class NaviampLibraryRowsUiTest {
     @Composable
     private fun ComposeUiTest.phonePage(rows: Rows): Page {
         val viewport = rememberNaviampLibraryViewportState()
-        val list = viewport.listState(NaviampLibraryView.Albums)
-        if (rows.isOpen) MovesFocusDown {
+        val list = viewport.listState(rows.screen.selectedView)
+        if (rows.isOpen) MovesFocus {
             NaviampLibraryContent(NaviampColors(), rows.screen, rows.actions, NaviampMediaActions({}, {}), viewport)
         } else Text("Details")
         return object : Page {
             override fun firstVisible() = list.firstVisibleItemIndex
             override fun heights() = list.layoutInfo.visibleItemsInfo.map { it.size }.toSet()
             override fun scrollTo(index: Int) = list.requestScrollToItem(index)
-            override fun pressDown(times: Int) = press(times)
+            override fun press(key: Key, times: Int) = pressTimes(key, times)
             override fun row(title: String) = onNodeWithText(title, substring = true)
             override val rowsDown = 1
         }
@@ -112,32 +127,37 @@ class NaviampLibraryRowsUiTest {
     @Composable
     private fun ComposeUiTest.televisionPage(rows: Rows): Page {
         val viewport = rememberNaviampTelevisionLibraryState()
-        val grid = viewport.grid(NaviampLibraryView.Albums)
+        val grid = viewport.grid(rows.screen.selectedView)
         val firstItem = remember { FocusRequester() }
-        if (rows.isOpen) MovesFocusDown {
+        if (rows.isOpen) MovesFocus {
             TelevisionLibrary(rows.screen, NaviampColors.Dark, rows.actions, NaviampMediaActions({}, {}), viewport, firstItem)
         } else Text("Details")
         return object : Page {
             override fun firstVisible() = grid.firstVisibleItemIndex
             override fun heights() = grid.layoutInfo.visibleItemsInfo.map { it.size.height }.toSet()
             override fun scrollTo(index: Int) = grid.requestScrollToItem(index)
-            override fun pressDown(times: Int) = press(times)
+            override fun press(key: Key, times: Int) = pressTimes(key, times)
             override fun row(title: String) = onNodeWithTag(TelevisionLibraryItemTagPrefix + title)
             override val rowsDown get() = grid.layoutInfo.visibleItemsInfo.count { it.offset.y == grid.layoutInfo.visibleItemsInfo.first().offset.y }
         }
     }
 
-    /** As Android does with a key that nothing in the page takes. */
+    /** As the app's window does with a key that nothing in the page takes. */
     @Composable
-    private fun MovesFocusDown(content: @Composable () -> Unit) {
+    private fun MovesFocus(content: @Composable () -> Unit) {
         val focus = LocalFocusManager.current
         Box(Modifier.fillMaxSize().onKeyEvent {
-            it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && focus.moveFocus(FocusDirection.Down)
+            val direction = when (it.key) {
+                Key.DirectionDown -> FocusDirection.Down
+                Key.Tab -> FocusDirection.Next
+                else -> null
+            }
+            it.type == KeyEventType.KeyDown && direction != null && focus.moveFocus(direction)
         }) { content() }
     }
 
-    private fun ComposeUiTest.press(times: Int) = repeat(times) {
-        onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+    private fun ComposeUiTest.pressTimes(key: Key, times: Int) = repeat(times) {
+        onRoot().performKeyInput { pressKey(key) }
         waitForIdle()
     }
 
@@ -221,7 +241,7 @@ class NaviampLibraryRowsUiTest {
     fun keysPassTheBorderOfWhatIsLoadedAndKeepTheFocus() = onBoth { _, page ->
         page.row(0).focus()
         waitForIdle()
-        page.pressDown(130)
+        page.press(Key.DirectionDown, 130)
         onNode(isFocused()).assertIsDisplayed()
         page.row(130 * page.rowsDown).assertIsFocused()
     }
@@ -231,11 +251,11 @@ class NaviampLibraryRowsUiTest {
         page.row(0).focus()
         waitForIdle()
         rows.holds = true
-        page.pressDown(130)
+        page.press(Key.DirectionDown, 130)
         val last = 99 / page.rowsDown * page.rowsDown
         page.row(last).assertIsFocused()
         runOnIdle { rows.holds = false; rows.arrive() }
-        page.pressDown(1)
+        page.press(Key.DirectionDown)
         page.row(last + page.rowsDown).assertIsFocused()
     }
 
@@ -329,6 +349,104 @@ class NaviampLibraryRowsUiTest {
         page.row(12_000).assertIsDisplayed()
         // The TV keeps a little of the row above in view.
         assertTrue(12_000 / page.rowsDown - page.firstVisible() / page.rowsDown in 0..1)
+    }
+
+    private fun lists() = listOf(
+        { Rows() },
+        { Rows(order = LibraryAlbumSortOrder.RecentlyAdded) },
+        { Rows(view = NaviampLibraryView.Artists) },
+    )
+
+    /** With the mouse, a jump leaves the focus on its row, which then is far from the rows that are loaded. */
+    @Test
+    fun afterAJumpTabGoesFromTheRowWithTheFocusToTheFirstOneShown() = lists().forEach { newRows ->
+        for (startsOnMenu in listOf(false, true)) on(isTelevision = false, newRows()) { rows, page ->
+            page.row(0).focus()
+            waitForIdle()
+            if (startsOnMenu) page.press(Key.Tab)
+
+            runOnIdle { rows.jump(12_000) }
+            waitForIdle()
+            onNode(isFocused()).assertExists()
+            page.press(Key.Tab)
+
+            page.row(12_000).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun tabWaitsUntilTheRowsOfAJumpAreThere() = lists().forEach { newRows ->
+        on(isTelevision = false, newRows()) { rows, page ->
+            page.row(0).focus()
+            waitForIdle()
+            page.press(Key.Tab)
+            runOnIdle { rows.holds = true; rows.jump(12_000) }
+            waitForIdle()
+            page.press(Key.Tab)
+            runOnIdle { rows.holds = false; rows.arrive() }
+            waitForIdle()
+
+            page.press(Key.Tab)
+
+            page.row(12_000).assertIsFocused()
+        }
+    }
+
+    /** On TV the focus follows the jump. */
+    @Test
+    fun aJumpOnTvTakesTheFocusAlongAndTheRemoteGoesOnFromThere() = lists().forEach { newRows ->
+        for (isHeld in listOf(false, true)) on(isTelevision = true, newRows()) { rows, page ->
+            page.row(0).focus()
+            waitForIdle()
+            runOnIdle { rows.holds = isHeld; rows.jump(12_000) }
+            waitForIdle()
+            runOnIdle { rows.holds = false; if (isHeld) rows.arrive() }
+            waitForIdle()
+            page.row(12_000).assertIsFocused()
+
+            page.press(Key.DirectionDown)
+            page.row(12_000 + page.rowsDown).assertIsFocused()
+            page.press(Key.DirectionRight)
+            page.row(12_001 + page.rowsDown).assertIsFocused()
+        }
+    }
+
+    /** The row that kept the focus must be the only one of its album, wherever that is loaded next. */
+    @Test
+    fun aRowThatKeptTheFocusIsLoadedAgainWhereItIsNow() = on(isTelevision = false, Rows()) { rows, page ->
+        page.row(5).focus()
+        waitForIdle()
+        runOnIdle { rows.jump(12_000) }
+        waitForIdle()
+        // Scrolled back before its rows arrive, the others are still loaded.
+        runOnIdle { rows.holds = true; page.scrollTo(3) }
+        waitForIdle()
+        page.row(5).assertIsFocused()
+        assertTrue(3 in rows.ranges.last())
+
+        runOnIdle {
+            rows.titles = listOf("Aardvark", "Abacus") + rows.titles
+            rows.holds = false
+            rows.arrive()
+        }
+        waitForIdle()
+
+        page.row(5).assertIsFocused().assertIsDisplayed()
+        page.press(Key.DirectionDown)
+        page.row(6).assertIsFocused()
+
+        // Another album stands there now, and its own is gone.
+        page.row(6).focus()
+        runOnIdle { rows.jump(12_000) }
+        waitForIdle()
+        runOnIdle {
+            rows.titles = rows.titles - title(6)
+            rows.show(0)
+            page.scrollTo(0)
+        }
+        waitForIdle()
+        page.row(6).assertDoesNotExist()
+        page.row(7).assertIsDisplayed()
     }
 
     @Test
