@@ -60,6 +60,41 @@ class StorageQueryPlanTest {
         }
     }
 
+    /** Each saved track and download gets its heart by the key of that one heart. */
+    @Test fun heartsAreFoundByTheirKey() = withTempDatabase { file ->
+        openRaw(file).use { driver ->
+            NaviampStorageDatabase.Schema.create(driver)
+            val heart = "SEARCH heart USING INDEX sqlite_autoindex_favorite_item_1 (source_id=? AND kind=? AND remote_id=?) LEFT-JOIN"
+            val wrong = heartQueries.map { it to driver.explain(it) }.filterNot { (_, plan) ->
+                heart in plan && listOf("SCAN", "CO-ROUTINE", "MATERIALIZE").none { it in plan }
+            }
+            assertEquals("", wrong.joinToString("\n"))
+        }
+    }
+
+    /** An artist appears on a few of the tracks, and the tracks of a large library take long to go through. */
+    @Test fun anArtistsAppearancesAreFoundByTheirCredits() = withTempDatabase { file ->
+        createReleaseDatabase(file, ReleaseSchema.V2_13_3)
+        openRaw(file).use { driver ->
+            upgradeNaviampStorage(driver)
+            driver.addTracks(2_000)
+            assertEquals(
+                listOf(
+                    "SEARCH credit USING INDEX library_track_artist_credit_source_artist (source_id=? AND remote_artist_id=?)",
+                    "SEARCH track USING INDEX sqlite_autoindex_library_track_1 (source_id=? AND remote_track_id=?)",
+                ),
+                driver.explain("selectLibraryTracksCreditedToArtist").split("; ").take(2),
+            )
+        }
+    }
+
+    private val heartQueries = listOf(
+        "selectLibraryTracks", "selectLibraryTrackById", "selectLibraryTracksCreditedToArtist", "selectRandomLibraryTrackForAlbum",
+        "selectLibraryTracksForAlbum", "selectRandomLibraryTrackForArtist", "selectLibraryTracksForArtist",
+        "selectLibraryTracksForArtistName", "selectLibraryTracksForAlbumTitle", "selectLibraryTracksForAlbumTitleAndArtist",
+        "searchLibraryTracks", "selectArtistPopularTracks", "selectDownloadedAudio",
+    )
+
     private val listQueries: Map<String, List<String>> = run {
         val state = "SEARCH list USING INDEX sqlite_autoindex_library_catalog_state_1 (source_id=? AND kind=?)"
         val heart = "SEARCH heart USING INDEX sqlite_autoindex_favorite_item_1 (source_id=? AND kind=? AND remote_id=?) LEFT-JOIN"
@@ -120,7 +155,7 @@ class StorageQueryPlanTest {
         val schema = File("src/commonMain/sqldelight/app/naviamp/storage/NaviampStorage.sq").readText().replace("\r\n", "\n")
         check("\n$name:\n" in schema) { "No query named $name" }
         return schema.substringAfter("\n$name:\n").substringBefore(';')
-            .replace("IN ?", List(200) { it }.joinToString(prefix = "IN (", postfix = ")"))
+            .replace(Regex("""\bIN (\?|:\w+)"""), List(200) { it }.joinToString(prefix = "IN (", postfix = ")"))
             .replace(Regex("""\?|:\w+"""), "1")
     }
 

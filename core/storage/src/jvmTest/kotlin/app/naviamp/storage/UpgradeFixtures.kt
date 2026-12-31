@@ -63,7 +63,8 @@ private fun SqlDriver.undoMigration35() {
     val tables = listOf("favorite_item", "library_catalog_state")
     val columns = listOf("library_album" to AlbumListColumns, "library_artist" to ArtistListColumns)
         .flatMap { (table, added) -> added.keys.map { "ALTER TABLE $table DROP COLUMN $it" } }
-    (indexes.map { "DROP INDEX $it" } + tables.map { "DROP TABLE $it" } + columns).forEach { execute(null, it, 0) }
+    val views = listOf("library_track_with_heart", "downloaded_audio_with_heart")
+    (views.map { "DROP VIEW $it" } + indexes.map { "DROP INDEX $it" } + tables.map { "DROP TABLE $it" } + columns).forEach { execute(null, it, 0) }
 }
 
 internal fun SqlDriver.userVersion(): Long = queryLong("PRAGMA user_version")

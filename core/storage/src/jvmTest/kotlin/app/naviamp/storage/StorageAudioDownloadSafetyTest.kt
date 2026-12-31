@@ -372,7 +372,7 @@ private fun track(contentType: String? = "audio/flac") = Track(
     coverArtId = null, audioInfo = AudioInfo(codec = null, bitrateKbps = null, contentType = contentType), replayGain = null,
 )
 
-private fun flac(extra: Int = 0) = "fLaC".encodeToByteArray() + ByteArray(200 + extra) { 1 }
+internal fun flac(extra: Int = 0) = "fLaC".encodeToByteArray() + ByteArray(200 + extra) { 1 }
 
 private fun mp4(): ByteArray {
     fun box(type: String, size: Int) = byteArrayOf(0, 0, (size shr 8).toByte(), size.toByte()) +
@@ -380,7 +380,7 @@ private fun mp4(): ByteArray {
     return box("ftyp", 16) + box("moov", 40) + box("mdat", 200)
 }
 
-private class FakeTransport(
+internal class FakeTransport(
     private val body: ByteArray,
     private val complete: Boolean = true,
     private val stall: suspend () -> Unit = {},
@@ -407,7 +407,7 @@ private class FakeTransport(
     override fun coverArtUrl(coverArtId: String) = ""
 }
 
-private object NoHttp : SharedHttpClient {
+internal object NoHttp : SharedHttpClient {
     override suspend fun get(url: String, headers: Map<String, String>): String? = null
     override suspend fun getBytes(url: String, headers: Map<String, String>): ByteArray? = null
     override suspend fun getResponse(url: String, headers: Map<String, String>): SharedHttpResponse? = null

@@ -463,6 +463,10 @@ private class SavedHearts : FavoriteRepository {
     }
 
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) = error("Unused")
+    override suspend fun addHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String>) = error("Unused")
+    override suspend fun favoriteArtists(sourceId: String) = error("Unused")
+    override suspend fun saveArtistNames(sourceId: String, artists: List<Artist>) = error("Unused")
+    override suspend fun awaitSavedHearts() = error("Unused")
     override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")
     override suspend fun allFavorites(sourceId: String, kind: FavoriteKind) = error("Unused")
     override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")

@@ -25,6 +25,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private const val StartedAt = 1_000L
+
 class LibrarySyncTest {
     private fun previewTrack(id: String) = Track(TrackId(id), "Song", artistName = "Artist", albumTitle = null, durationSeconds = 60,
         coverArtId = null, audioInfo = null, replayGain = null,
@@ -47,7 +49,7 @@ class LibrarySyncTest {
                     hasMore = requests == 1, nextContinuationToken = if (requests == 1) "next" else null, totalItemCount = 2)
             }
         }
-        assertEquals(2, syncSmartPlaylistPreviewTracks("source", provider, repository, events::add))
+        assertEquals(2, syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, events::add))
         assertEquals(listOf(null, "next"), tokens)
         assertEquals(0, events.first().trackCount)
         assertEquals(listOf(1, 2), events.filter { it.total == 2 }.map { it.trackCount })
@@ -73,7 +75,7 @@ class LibrarySyncTest {
                         hasMore = mode != "truncated", totalItemCount = 2)
                 }
             }
-            kotlin.test.assertFails { syncSmartPlaylistPreviewTracks("source", provider, repository) }
+            kotlin.test.assertFails { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt) }
             assertEquals(null, repository.pruned)
             assertTrue(repository.tracks.any { it.id.value == "previous" })
         }
@@ -87,7 +89,7 @@ class LibrarySyncTest {
             override suspend fun genres(limit: Int): List<Genre> = error("Unnecessary genre lookup")
         }
         val events = mutableListOf<LibrarySyncProgress>()
-        syncSmartPlaylistPreviewTracks("source", provider, repository, events::add)
+        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, events::add)
         assertTrue(events.any { it.phase == LibrarySyncProgressPhase.LoadingAlbums })
         assertTrue(repository.tracks.isNotEmpty())
         assertEquals(repository.tracks.map { it.id }.toSet(), repository.pruned)
@@ -108,7 +110,7 @@ class LibrarySyncTest {
             }
             override suspend fun album(albumId: AlbumId): AlbumDetails = error("Bulk sync must not fetch album tracks")
         }
-        val result = syncLibraryIndex("source", provider, repository, 10, 10, includeAlbumTracks = true)
+        val result = syncLibraryIndex("source", provider, repository, 10, 10, StartedAt, includeAlbumTracks = true)
         assertEquals(listOf(null, "next"), tokens)
         assertEquals(2, result.trackCount)
         assertEquals(2, repository.tracks.size)
@@ -126,6 +128,7 @@ class LibrarySyncTest {
             libraryIndexRepository = repository,
             artistLimit = 10,
             albumPageSize = 2,
+            startedAtEpochMillis = StartedAt,
             onProgress = progress::add,
         )
 
@@ -166,12 +169,71 @@ class LibrarySyncTest {
             libraryIndexRepository = repository,
             artistLimit = 10,
             albumPageSize = 10,
+            startedAtEpochMillis = StartedAt,
             includeAlbumTracks = true,
         )
 
         assertEquals(LibrarySyncResult(artistCount = 0, albumCount = 2, trackCount = 3), result)
         assertEquals(tracks.values.flatten(), repository.tracks)
         assertEquals(2, repository.trackDetailAlbumWrites)
+    }
+
+    @Test
+    fun everyHeartThatArrivesIsSavedAsOfTheStartOfTheSync() = kotlinx.coroutines.test.runTest {
+        val repository = FakeLibraryIndexRepository()
+        val favorites = repository.favorites
+        favorites.hearts[FavoriteKind.Track to "one-b"] = "2025-01-01T00:00:00Z"
+        favorites.hearts[FavoriteKind.Track to "elsewhere"] = "2025-01-01T00:00:00Z"
+        val date = "2026-01-01T00:00:00Z"
+
+        syncLibraryIndex(
+            sourceId = "source",
+            provider = FakeLibraryProvider(
+                artists = listOf(artist("one").copy(favoritedAtIso8601 = date), artist("two")),
+                albums = listOf(album("one").copy(favoritedAtIso8601 = date)),
+                tracksByAlbum = mapOf(AlbumId("one") to listOf(track("one-a").copy(favoritedAtIso8601 = date), track("one-b"))),
+            ),
+            libraryIndexRepository = repository,
+            artistLimit = 10,
+            albumPageSize = 10,
+            startedAtEpochMillis = StartedAt,
+            includeAlbumTracks = true,
+        )
+
+        assertEquals(mapOf("one" to date), favorites.dates(FavoriteKind.Artist))
+        assertEquals(mapOf("one" to date), favorites.dates(FavoriteKind.Album))
+        assertEquals(mapOf("one-a" to date, "elsewhere" to "2025-01-01T00:00:00Z"), favorites.dates(FavoriteKind.Track))
+        assertEquals(setOf(StartedAt), favorites.answers.map { it.requestedAt }.toSet())
+        assertEquals(setOf(libraryCatalogKey("provider", "provider", emptyList())), favorites.answers.map { it.catalogKey }.toSet())
+    }
+
+    /** What a provider remembers of an earlier answer would bring back hearts that were changed since. */
+    @Test fun theArtistsAreAskedForAnew() = kotlinx.coroutines.test.runTest {
+        val repository = FakeLibraryIndexRepository()
+        val server = listOf(artist("one"), artist("two"), artist("three"))
+        val provider = object : MediaProvider by FakeLibraryProvider() {
+            override suspend fun artists(limit: Int) = listOf(artist("one").copy(favoritedAtIso8601 = "2026-01-01T00:00:00Z"))
+            override suspend fun artistsPage(request: app.naviamp.domain.provider.MediaPageRequest) =
+                app.naviamp.domain.provider.MediaPage(server.drop(request.offset).take(2), request.offset, request.limit, hasMore = request.offset == 0)
+        }
+        syncLibraryIndex("source", provider, repository, Int.MAX_VALUE, 10, StartedAt)
+        assertEquals(server, repository.artists)
+        assertEquals(emptyMap(), repository.favorites.dates(FavoriteKind.Artist))
+    }
+
+    @Test fun previewSyncSavesTheHeartsOfEveryPage() = kotlinx.coroutines.test.runTest {
+        val repository = FakeLibraryIndexRepository()
+        var requests = 0
+        val provider = object : MediaProvider by FakeLibraryProvider() {
+            override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Track> {
+                requests++
+                return app.naviamp.domain.provider.MediaPage(listOf(previewTrack("$requests").copy(favoritedAtIso8601 = "2026-01-0${requests}T00:00:00Z")),
+                    request.offset, request.limit, hasMore = requests == 1, nextContinuationToken = "next".takeIf { requests == 1 })
+            }
+        }
+        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt)
+        assertEquals(mapOf("1" to "2026-01-01T00:00:00Z", "2" to "2026-01-02T00:00:00Z"), repository.favorites.dates(FavoriteKind.Track))
+        assertEquals(listOf(StartedAt, StartedAt), repository.favorites.answers.map { it.requestedAt })
     }
 
     @Test
@@ -184,6 +246,7 @@ class LibrarySyncTest {
             libraryIndexRepository = repository,
             artistLimit = 10,
             albumPageSize = 10,
+            startedAtEpochMillis = StartedAt,
         )
 
         assertEquals("scan-1", repository.checkedScanSignature)
@@ -251,6 +314,7 @@ class LibrarySyncTest {
     }
 
     private class FakeLibraryIndexRepository : LocalLibraryIndexRepository {
+        override val favorites = FakeFavorites()
         var syncStarted = false
             private set
         var syncCompleted = false

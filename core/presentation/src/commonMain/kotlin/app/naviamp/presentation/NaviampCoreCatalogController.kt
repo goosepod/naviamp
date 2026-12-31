@@ -47,6 +47,7 @@ class NaviampCoreCatalogController(
     /** Null in tests that page Albums and Artists from the server. */
     libraryLists: LibraryListRefresher? = null,
     private val onLibraryAlbumSortOrderChanged: (LibraryAlbumSortOrder) -> Unit = {},
+    private val nowEpochMillis: () -> Long = { 0L },
 ) : NaviampCoreCommandController {
     init {
         val order = stateStore.state.value.shell.general.interfaceSettings.libraryAlbumSortOrder
@@ -309,7 +310,7 @@ class NaviampCoreCatalogController(
                 val provider = providerSource.current() ?: throw IllegalStateException(NoLibraryConnection)
                 val sourceId = activeLibrarySourceId() ?: throw IllegalStateException(NoLibraryConnection)
                 val repository = checkNotNull(libraryIndex)
-                app.naviamp.domain.library.syncSmartPlaylistPreviewTracks(sourceId, provider, repository) { progress ->
+                app.naviamp.domain.library.syncSmartPlaylistPreviewTracks(sourceId, provider, repository, nowEpochMillis()) { progress ->
                     if (!providerSource.isCurrent(provider) || activeLibrarySourceId() != sourceId) {
                         throw CancellationException("Library source changed during preview sync")
                     }
@@ -341,6 +342,7 @@ class NaviampCoreCatalogController(
             libraryIndexRepository = repository,
             artistLimit = Int.MAX_VALUE,
             albumPageSize = MaximumMediaPageSize,
+            startedAtEpochMillis = nowEpochMillis(),
             includeAlbumTracks = true,
             onProgress = { requireCurrentSource() },
         )
@@ -639,6 +641,11 @@ class NaviampCoreCatalogController(
     suspend fun savedAlbum(id: String): Album? = savedAlbums?.find(id)
 
     suspend fun savedArtist(id: String): Artist? = savedArtists?.find(id)
+
+    /** Their saved hearts changed. */
+    suspend fun reloadSavedArtists() {
+        savedArtists?.reloadRows()
+    }
 
     /** Call [showAlbumSortOrder] afterwards. */
     fun interfaceSettingsChanged(settings: InterfaceSettings) {

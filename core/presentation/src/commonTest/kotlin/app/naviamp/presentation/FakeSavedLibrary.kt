@@ -3,6 +3,7 @@ package app.naviamp.presentation
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.LibraryListKind
@@ -56,6 +57,9 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     /** Every read fails, as with a damaged database. */
     var isBroken = false
     var failedReads = 0
+
+    val artistNames = mutableMapOf<String, String>()
+    var beforeFavoriteArtists: suspend () -> Unit = {}
 
     /** Hearts cannot be saved. */
     var refusesHearts = false
@@ -192,7 +196,33 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
 
     override suspend fun saveServerHearts(
         sourceId: String, kind: FavoriteKind, catalogKey: String, hearts: List<ServerHeart>, requestedAtEpochMillis: Long,
-    ): Set<String> = emptySet()
+    ): Set<String> {
+        if (refusesHearts) error(StorageProblem)
+        return hearts.filter { it.id !in unsentHearts }.mapNotNullTo(mutableSetOf()) { (id, date) ->
+            val key = Triple(sourceId, kind, id)
+            val before = this.hearts[key]
+            if (date == null) this.hearts -= key else this.hearts[key] = date
+            id.takeIf { before != date }
+        }
+    }
+
+    override suspend fun addHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String>) {
+        if (refusesHearts) error(StorageProblem)
+        hearts.forEach { (id, date) -> this.hearts.getOrPut(Triple(sourceId, kind, id)) { date } }
+    }
+
+    override suspend fun favoriteArtists(sourceId: String): List<Artist> {
+        beforeFavoriteArtists()
+        checkReadable()
+        return allFavorites(sourceId, FavoriteKind.Artist)
+            .mapNotNull { (id, date) -> artistNames[id]?.let { Artist(ArtistId(id), it, date) } }
+    }
+
+    override suspend fun saveArtistNames(sourceId: String, artists: List<Artist>) {
+        artists.forEach { artistNames[it.id.value] = it.name }
+    }
+
+    override suspend fun awaitSavedHearts() = Unit
 
     override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) =
         allFavorites(sourceId, kind).filterKeys { it in ids }

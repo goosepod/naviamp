@@ -624,7 +624,6 @@ private class StorageAudioStoreFixture(
             audio_content_type = "audio/flac",
             audio_bit_depth = 16L,
             audio_sampling_rate_hz = 44_100L,
-            favorited_at_iso8601 = null,
             user_rating = null,
             downloaded_at_epoch_millis = 2L,
             disc_number = null, track_number = null, disc_title = null, disc_cover_art_id = null,

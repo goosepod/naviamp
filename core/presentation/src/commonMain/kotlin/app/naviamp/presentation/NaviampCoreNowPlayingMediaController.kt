@@ -2,12 +2,8 @@ package app.naviamp.presentation
 
 import app.naviamp.app.NaviampLivePlaybackController
 import app.naviamp.app.NaviampPlaybackQueueCoordinator
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import app.naviamp.domain.Track
 import app.naviamp.domain.media.resolveTrackArtistNavigation
-import app.naviamp.domain.media.favoriteTrackUpdate
 import app.naviamp.domain.media.ratedTrackUpdate
 import app.naviamp.domain.settings.LyricsDisplayPreference
 import app.naviamp.ui.NaviampStatusMessage
@@ -45,8 +41,7 @@ class NaviampCoreNowPlayingMediaController(
     private val navigation: NaviampCoreNavigationController,
     private val radio: NaviampCoreInternetRadioController,
     private val generatedRadio: NaviampCoreTrackRadioTransactions,
-    private val favoritedAtIso8601: () -> String,
-    private val mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
+    private val favorites: NaviampCoreTrackFavoriteTransactions,
     onPlaylistCreated: (app.naviamp.domain.Playlist) -> Unit = {},
     onPlaylistContentsReconciled: (String, List<Track>) -> Unit = { _, _ -> },
     membershipCoordinator: NaviampCorePlaylistMembershipCoordinator? = null,
@@ -118,13 +113,7 @@ class NaviampCoreNowPlayingMediaController(
             ?: currentTrack()?.takeIf { it.id.value == mediaId }
             ?: return false
         if ((track.favoritedAtIso8601 != null) == favorite) return true
-        val provider = providerSource.current() ?: return false
-        val updated = runCatching {
-            favoriteTrackUpdate(provider, track, favoritedAtIso8601())
-        }.getOrNull() ?: return false
-        mediaRegistry.updateTrack(updated)
-        replaceTrack(updated)
-        return (updated.favoritedAtIso8601 != null) == favorite
+        return favorites.setTrackFavorite(track, favorite, showsFailure = false)
     }
 
     private suspend fun display(request: NowPlayingDisplayActionRequest) {
@@ -332,31 +321,8 @@ class NaviampCoreNowPlayingMediaController(
             .onFailure { publishPlaylistStatus(NaviampStatusMessage.PlaylistFailed, it.message) }
     }
 
-    private suspend fun toggleFavorite(track: Track): Boolean {
-        val provider = providerOrPublish() ?: return false
-        val source = stateStore.state.value.vehicleSourceKey()
-        try {
-            val updated = favoriteTrackUpdate(provider, track, favoritedAtIso8601())
-            currentCoroutineContext().ensureActive()
-            if (source != stateStore.state.value.vehicleSourceKey() || !providerSource.isCurrent(provider)) return false
-            if (updated == null) {
-                publishStatus(NaviampStatusMessage.FavoritesUnsupported)
-                return false
-            }
-            mediaRegistry.updateTrack(updated)
-            // A delayed favorite must never replace a newly selected song.
-            if (currentTrack()?.id == updated.id) playback.updateCurrentTrack(updated)
-            val mutation = queue.updateTrack(updated)
-            if (mutation.changed) effects.applyQueue(mutation.queue, mutation.clearPreparedNext)
-            presenter.publish(playbackController.currentDisplay())
-            return true
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (source == stateStore.state.value.vehicleSourceKey()) publishStatus(NaviampStatusMessage.FavoriteFailed)
-            return false
-        }
-    }
+    private suspend fun toggleFavorite(track: Track): Boolean =
+        favorites.setTrackFavorite(track, favorite = track.favoritedAtIso8601 == null)
 
     private suspend fun setRating(track: Track, rating: Int?) {
         val provider = providerOrPublish() ?: return

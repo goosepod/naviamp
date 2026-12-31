@@ -25,7 +25,10 @@ class StorageCoreRepositoryCatalogTest {
             val other = catalog.mediaSources.upsertProviderMediaSource(connection.copy(username = "other"), "second", "navidrome")
             fun track(id: String, folder: String?) = Track(TrackId(id), "Song", artistName = "Artist", albumTitle = null, durationSeconds = 60,
         coverArtId = null, audioInfo = null, replayGain = null,
-                musicFolderId = folder, favoritedAtIso8601 = "2026-10-19T12:00:00Z")
+                musicFolderId = folder)
+            kotlinx.coroutines.runBlocking {
+                catalog.favorites.setFavorite(source.id, app.naviamp.domain.library.FavoriteKind.Track, "current", "2026-10-19T12:00:00Z")
+            }
             catalog.libraryIndex.upsertLibraryTracks(source.id, listOf(track("current", "1"), track("stale", null)))
             catalog.libraryIndex.upsertLibraryTracks(other.id, listOf(track("other", null)))
             database.naviampStorageQueries.insertTestDownload(source.id, "/known/download.opus")
@@ -196,7 +199,6 @@ private fun NaviampStorageQueries.insertTestDownload(sourceId: String, filePath:
         audio_content_type = "audio/ogg",
         audio_bit_depth = null,
         audio_sampling_rate_hz = null,
-        favorited_at_iso8601 = null,
         user_rating = null,
         downloaded_at_epoch_millis = 42L,
         disc_number = null, track_number = null, disc_title = null, disc_cover_art_id = null,

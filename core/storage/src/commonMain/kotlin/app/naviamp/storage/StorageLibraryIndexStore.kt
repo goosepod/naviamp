@@ -13,6 +13,7 @@ import app.naviamp.domain.cache.LibraryIndexStats
 import app.naviamp.domain.cache.LibrarySnapshot
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.media.ArtistDiscographyAppearances
+import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.GenreOntologyGenre
 import app.naviamp.domain.library.GenreOntologyParentRelation
@@ -99,6 +100,8 @@ class StorageLibraryIndexStore(
     override fun upsertLibraryTracks(sourceId: String, tracks: List<Track>) {
         val now = nowMillis()
         queries.transaction {
+            queries.takeWriteLock()
+            queries.convertHearts(sourceId, now)
             tracks.forEach { track ->
                 queries.clearLibraryTrackArtistCredits(sourceId, track.id.value)
                 val row = Library_track(
@@ -127,7 +130,7 @@ class StorageLibraryIndexStore(
                     audio_content_type = track.audioInfo?.contentType,
                     audio_bit_depth = track.audioInfo?.bitDepth?.toLong(),
                     audio_sampling_rate_hz = track.audioInfo?.samplingRateHz?.toLong(),
-                    favorited_at_iso8601 = track.favoritedAtIso8601,
+                    favorited_at_iso8601 = null,
                     user_rating = track.userRating?.toLong(),
                     play_count = track.playCount?.toLong(),
                     last_played_at_iso8601 = track.lastPlayedAtIso8601,
@@ -158,7 +161,6 @@ class StorageLibraryIndexStore(
                     audio_content_type = row.audio_content_type,
                     audio_bit_depth = row.audio_bit_depth,
                     audio_sampling_rate_hz = row.audio_sampling_rate_hz,
-                    favorited_at_iso8601 = row.favorited_at_iso8601,
                     user_rating = row.user_rating,
                     play_count = row.play_count,
                     last_played_at_iso8601 = row.last_played_at_iso8601,
@@ -328,121 +330,20 @@ class StorageLibraryIndexStore(
     override fun recordLibraryTrackPlayed(sourceId: String, track: Track, playedAtEpochMillis: Long) =
         recentPlayback.recordPlaybackHistory(sourceId, track, playedAtEpochMillis)
 
-    override fun reconcileFavoriteArtists(
-        sourceId: String,
-        artists: List<Artist>,
-        observedAtIso8601: String,
-        complete: Boolean,
-    ): List<Artist> {
-        val existing = queries.selectFavoriteArtistActivities(sourceId).executeAsList()
-            .associateBy { it.remote_artist_id }
-        val now = nowMillis()
-        queries.transaction {
-            if (complete) queries.deactivateFavoriteArtistActivities(now, sourceId)
-            artists.forEach { artist ->
-                val previous = existing[artist.id.value]
-                val favoritedAt = artist.favoritedAtIso8601
-                    ?.takeUnless { it == "favorite" }
-                    ?: previous?.favorited_at_iso8601
-                    ?: observedAtIso8601
-                queries.upsertFavoriteArtistActivity(
-                    source_id = sourceId,
-                    remote_artist_id = artist.id.value,
-                    artist_name = artist.name,
-                    favorited_at_iso8601 = favoritedAt,
-                    favorite_active = 1,
-                    last_radio_played_at_iso8601 = previous?.last_radio_played_at_iso8601,
-                    updated_at_epoch_millis = now,
-                )
-            }
-        }
-        return artists.map { artist ->
-            val stored = existing[artist.id.value]
-            artist.copy(
-                favoritedAtIso8601 = artist.favoritedAtIso8601
-                    ?.takeUnless { it == "favorite" }
-                    ?: stored?.favorited_at_iso8601
-                    ?: observedAtIso8601,
-            )
-        }
-    }
-
-    override fun locallyKnownFavoriteArtists(sourceId: String, limit: Long): List<Artist> =
-        queries.selectActiveFavoriteArtistActivities(sourceId, limit)
-            .executeAsList()
-            .map { row ->
-                Artist(
-                    id = ArtistId(row.remote_artist_id),
-                    name = row.artist_name,
-                    favoritedAtIso8601 = row.favorited_at_iso8601,
-                )
-            }
-
     override fun favoriteArtistRadioLastPlayed(sourceId: String): Map<ArtistId, String> =
-        queries.selectFavoriteArtistActivities(sourceId)
-            .executeAsList()
-            .mapNotNull { row ->
-                row.last_radio_played_at_iso8601?.let { ArtistId(row.remote_artist_id) to it }
-            }
-            .toMap()
+        queries.selectArtistRadioTimes(sourceId) { id, playedAt -> ArtistId(id) to playedAt!! }.executeAsList().toMap()
 
-    override fun setArtistFavoriteActivity(
-        sourceId: String,
-        artist: Artist,
-        favorite: Boolean,
-        changedAtIso8601: String,
-    ) {
-        val previous = queries.selectFavoriteArtistActivity(sourceId, artist.id.value).executeAsOneOrNull()
-        queries.upsertFavoriteArtistActivity(
-            source_id = sourceId,
-            remote_artist_id = artist.id.value,
-            artist_name = artist.name,
-            favorited_at_iso8601 = if (favorite) {
-                artist.favoritedAtIso8601?.takeUnless { it == "favorite" }
-                    ?: previous?.favorited_at_iso8601
-                    ?: changedAtIso8601
-            } else {
-                null
-            },
-            favorite_active = if (favorite) 1 else 0,
-            last_radio_played_at_iso8601 = previous?.last_radio_played_at_iso8601,
-            updated_at_epoch_millis = nowMillis(),
-        )
-    }
+    override fun recordArtistRadioPlayed(sourceId: String, artist: Artist, playedAtIso8601: String) =
+        queries.saveArtistActivity(sourceId, artist, playedAtIso8601, nowMillis())
 
-    override fun recordArtistRadioPlayed(
-        sourceId: String,
-        artist: Artist,
-        playedAtIso8601: String,
-    ) {
-        val previous = queries.selectFavoriteArtistActivity(sourceId, artist.id.value).executeAsOneOrNull()
-        queries.upsertFavoriteArtistActivity(
-            source_id = sourceId,
-            remote_artist_id = artist.id.value,
-            artist_name = artist.name,
-            favorited_at_iso8601 = previous?.favorited_at_iso8601,
-            favorite_active = previous?.favorite_active ?: 0,
-            last_radio_played_at_iso8601 = playedAtIso8601,
-            updated_at_epoch_millis = nowMillis(),
-        )
-    }
-
-    override fun recordTrackArtistRadioPlayedIfFavorite(
+    override suspend fun recordTrackArtistRadioPlayedIfFavorite(
         sourceId: String,
         artistId: ArtistId,
         artistName: String,
         playedAtIso8601: String,
     ): Boolean {
-        val activity = queries.selectFavoriteArtistActivity(sourceId, artistId.value).executeAsOneOrNull()
-            ?.takeIf { it.favorite_active == 1L }
-            ?: return false
-        queries.setFavoriteArtistRadioPlayed(
-            artist_name = artistName.ifBlank { activity.artist_name },
-            last_radio_played_at_iso8601 = playedAtIso8601,
-            updated_at_epoch_millis = nowMillis(),
-            source_id = sourceId,
-            remote_artist_id = artistId.value,
-        )
+        if (favorites?.favorites(sourceId, FavoriteKind.Artist, listOf(artistId.value)).isNullOrEmpty()) return false
+        recordArtistRadioPlayed(sourceId, Artist(artistId, artistName), playedAtIso8601)
         return true
     }
 
@@ -604,7 +505,7 @@ class StorageLibraryIndexStore(
     }
 }
 
-private fun Library_track.toTrack(): Track =
+private fun Library_track_with_heart.toTrack(): Track =
     Track(
         id = TrackId(remote_track_id),
         title = title,
@@ -703,7 +604,7 @@ internal class SavedAlbumCatalog(val albums: List<Album>, val refreshedAtEpochMi
 
 /** The album list as earlier versions saved it, or null when there is none for [catalogKey] or it is damaged. */
 internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey: String): SavedAlbumCatalog? {
-    val parts = albumCatalogParts(sourceId, catalogKey, inTransaction = true) ?: return null
+    val parts = albumCatalogParts(sourceId, catalogKey) ?: return null
     val albums = try {
         AlbumCatalogJson.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part })
     } catch (_: Exception) {
@@ -712,16 +613,12 @@ internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey
     return SavedAlbumCatalog(albums, parts.first().refreshed_at_epoch_millis)
 }
 
-/** Read without a transaction; see [readStoredParts]. */
 internal fun NaviampStorageQueries.albumCatalogTextInParts(sourceId: String, catalogKey: String): String? =
-    albumCatalogParts(sourceId, catalogKey, inTransaction = false)?.joinToString("") { it.albums_part }
+    albumCatalogParts(sourceId, catalogKey)?.joinToString("") { it.albums_part }
 
-private fun NaviampStorageQueries.albumCatalogParts(
-    sourceId: String,
-    catalogKey: String,
-    inTransaction: Boolean,
-): List<SelectAlbumCatalogSnapshotPart>? =
-    readStoredParts({ it.albums_part.length }, inTransaction) { start, length ->
+/** Read without a transaction, because nothing saves such a list any more; see [readStoredParts]. */
+private fun NaviampStorageQueries.albumCatalogParts(sourceId: String, catalogKey: String): List<SelectAlbumCatalogSnapshotPart>? =
+    readStoredParts({ it.albums_part.length }, inTransaction = false) { start, length ->
         selectAlbumCatalogSnapshotPart(start, length, sourceId, catalogKey).executeAsOneOrNull()
     }
 

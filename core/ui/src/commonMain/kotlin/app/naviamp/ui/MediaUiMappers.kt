@@ -445,12 +445,29 @@ fun SharedHomeUi.withRecentlyPlayedTracks(
 ): SharedHomeUi {
     val recent = HomeContent(recentlyPlayedTracks = tracks).toSharedHomeUi(
         coverArtUrl = coverArtUrl, interfaceSettings = interfaceSettings)
-    val sections = collectionSections.filterNot { it.id == HomeSectionIds.RecentlyPlayed } +
-        recent.collectionSections.filter { it.id == HomeSectionIds.RecentlyPlayed }
+    return withSection(HomeSectionIds.RecentlyPlayed, recent, interfaceSettings)
+        .copy(recentlyPlayedTracks = recent.recentlyPlayedTracks)
+}
+
+/** The favorite artists of [home], without rebuilding unrelated Home sections or their transient state. */
+fun SharedHomeUi.withFavoriteArtists(
+    home: HomeContent,
+    coverArtUrl: (String?) -> String?,
+    interfaceSettings: InterfaceSettings,
+): SharedHomeUi {
+    val artists = HomeContent(
+        favoriteArtists = home.favoriteArtists,
+        favoriteArtistsStatus = home.favoriteArtistsStatus,
+        favoriteArtistLastPlayed = home.favoriteArtistLastPlayed,
+    ).toSharedHomeUi(coverArtUrl = coverArtUrl, interfaceSettings = interfaceSettings)
+    return withSection(HomeSectionIds.FavoriteArtists, artists, interfaceSettings)
+}
+
+private fun SharedHomeUi.withSection(id: String, source: SharedHomeUi, interfaceSettings: InterfaceSettings): SharedHomeUi {
+    val sections = collectionSections.filterNot { it.id == id } + source.collectionSections.filter { it.id == id }
     val order = interfaceSettings.resolvedHomeSectionOrder(sections.map { it.id })
         .withIndex().associate { it.value to it.index }
-    return copy(recentlyPlayedTracks = recent.recentlyPlayedTracks,
-        collectionSections = sections.sortedBy { order[it.id] ?: Int.MAX_VALUE })
+    return copy(collectionSections = sections.sortedBy { order[it.id] ?: Int.MAX_VALUE })
 }
 
 fun SharedHomeUi.withRecentRadioStreams(

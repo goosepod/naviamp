@@ -966,7 +966,6 @@ SET
   audio_content_type = ?,
   audio_bit_depth = ?,
   audio_sampling_rate_hz = ?,
-  favorited_at_iso8601 = ?,
   user_rating = ?,
   play_count = ?,
   last_played_at_iso8601 = ?,
@@ -980,8 +979,13 @@ WHERE source_id = ?
 AND remote_track_id = ?;
 
 insertLibraryTrack:
-INSERT INTO library_track
-VALUES ?;
+INSERT INTO library_track(
+  source_id, remote_track_id, remote_album_id, remote_artist_id, title, artist_name, album_title, search_title,
+  search_artist_name, search_album_title, duration_seconds, cover_art_id, audio_codec, audio_bitrate_kbps,
+  audio_content_type, audio_bit_depth, audio_sampling_rate_hz, user_rating, updated_at_epoch_millis, play_count,
+  last_played_at_iso8601, genre_names, music_folder_id, album_release_year, original_release_year, disc_number,
+  track_number, disc_title, disc_cover_art_id, audio_size_bytes
+) VALUES ?;
 
 clearLibraryTrackArtistCredits:
 DELETE FROM library_track_artist_credit
@@ -1003,55 +1007,46 @@ WHERE source_id = ?
 ORDER BY search_name
 LIMIT ? OFFSET ?;
 
-selectFavoriteArtistActivities:
-SELECT *
+selectFavoriteArtistActivitiesForIdentityMigration:
+SELECT remote_artist_id, artist_name, last_radio_played_at_iso8601, updated_at_epoch_millis
 FROM favorite_artist_activity
 WHERE source_id = ?
-ORDER BY artist_name COLLATE NOCASE, remote_artist_id;
+ORDER BY updated_at_epoch_millis;
 
 deleteFavoriteArtistActivitiesForIdentityMigration:
 DELETE FROM favorite_artist_activity
 WHERE source_id = ?;
 
-selectFavoriteArtistActivity:
-SELECT *
+selectArtistRadioTimes:
+SELECT remote_artist_id, last_radio_played_at_iso8601
 FROM favorite_artist_activity
-WHERE source_id = ?
-AND remote_artist_id = ?
-LIMIT 1;
+WHERE source_id = ? AND last_radio_played_at_iso8601 IS NOT NULL;
 
-selectActiveFavoriteArtistActivities:
-SELECT *
-FROM favorite_artist_activity
-WHERE source_id = ?
-AND favorite_active = 1
-ORDER BY artist_name COLLATE NOCASE, remote_artist_id
-LIMIT ?;
-
-deactivateFavoriteArtistActivities:
+updateFavoriteArtistActivity:
 UPDATE favorite_artist_activity
-SET favorite_active = 0,
-    updated_at_epoch_millis = ?
+SET artist_name = COALESCE(NULLIF(:name, ''), artist_name), last_radio_played_at_iso8601 = COALESCE(:lastRadioPlayedAtIso8601, last_radio_played_at_iso8601),
+  updated_at_epoch_millis = :now
+WHERE source_id = :sourceId AND remote_artist_id = :id;
+
+insertFavoriteArtistActivity:
+INSERT INTO favorite_artist_activity(
+  source_id, remote_artist_id, artist_name, last_radio_played_at_iso8601, updated_at_epoch_millis
+) VALUES (?, ?, ?, ?, ?);
+
+selectFavoriteArtistNames:
+SELECT remote_artist_id, artist_name
+FROM favorite_artist_activity
 WHERE source_id = ?;
 
-upsertFavoriteArtistActivity:
-INSERT OR REPLACE INTO favorite_artist_activity(
-  source_id,
-  remote_artist_id,
-  artist_name,
-  favorited_at_iso8601,
-  favorite_active,
-  last_radio_played_at_iso8601,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?);
-
-setFavoriteArtistRadioPlayed:
-UPDATE favorite_artist_activity
-SET artist_name = ?,
-    last_radio_played_at_iso8601 = ?,
-    updated_at_epoch_millis = ?
-WHERE source_id = ?
-AND remote_artist_id = ?;
+-- The names of favorites are saved apart from the list of artists, which can miss one.
+selectFavoriteArtists:
+SELECT heart.remote_id, COALESCE(NULLIF(activity.artist_name, ''), artist.name) AS name, heart.favorited_at_iso8601
+FROM favorite_item AS heart
+LEFT JOIN favorite_artist_activity AS activity
+  ON activity.source_id = heart.source_id AND activity.remote_artist_id = heart.remote_id
+LEFT JOIN library_artist AS artist
+  ON artist.source_id = heart.source_id AND artist.remote_artist_id = heart.remote_id
+WHERE heart.source_id = ? AND heart.kind = 'artist';
 
 selectLibraryAlbums:
 SELECT *
@@ -1074,14 +1069,14 @@ ORDER BY album_count DESC, era_release_year DESC;
 
 selectLibraryTracks:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 ORDER BY search_title
 LIMIT ? OFFSET ?;
 
 selectLibraryTrackById:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_track_id = ?
 LIMIT 1;
@@ -1096,29 +1091,31 @@ LIMIT 1;
 -- Once the list of albums is whole, without the tracks of albums that are not in it: the server does not have them any
 -- more, or they are in folders not selected any more. Until then a track can be saved before its album.
 selectLibraryTracksCreditedToArtist:
-SELECT library_track.*
-FROM library_track
-INNER JOIN library_track_artist_credit
-  ON library_track_artist_credit.source_id = library_track.source_id
-  AND library_track_artist_credit.remote_track_id = library_track.remote_track_id
-WHERE library_track.source_id = ?
-AND library_track_artist_credit.remote_artist_id = ?
-AND (library_track.remote_album_id IS NULL OR library_track.remote_album_id NOT IN :primaryAlbumIds AND (
+SELECT track.*
+-- Begins with the artist's credits, which are few: SQLite never reorders a CROSS JOIN. Without the name of the index it
+-- goes through the credits of every track, because the key has all columns this needs.
+FROM library_track_artist_credit AS credit INDEXED BY library_track_artist_credit_source_artist
+CROSS JOIN library_track_with_heart AS track
+WHERE credit.source_id = :sourceId
+AND credit.remote_artist_id = :artistId
+AND track.source_id = credit.source_id
+AND track.remote_track_id = credit.remote_track_id
+AND (track.remote_album_id IS NULL OR track.remote_album_id NOT IN :primaryAlbumIds AND (
   EXISTS (
     SELECT 1 FROM library_album
-    WHERE library_album.source_id = library_track.source_id AND library_album.remote_album_id = library_track.remote_album_id
+    WHERE library_album.source_id = track.source_id AND library_album.remote_album_id = track.remote_album_id
   ) OR NOT EXISTS (
     SELECT 1 FROM library_catalog_state
-    WHERE library_catalog_state.source_id = library_track.source_id AND library_catalog_state.kind = 'album'
+    WHERE library_catalog_state.source_id = track.source_id AND library_catalog_state.kind = 'album'
     AND library_catalog_state.refreshed_at_epoch_millis IS NOT NULL
   )
 ))
-ORDER BY library_track.search_album_title, library_track.search_title, library_track.remote_track_id
-LIMIT ?;
+ORDER BY track.search_album_title, track.search_title, track.remote_track_id
+LIMIT :limit;
 
 selectRandomLibraryTrackForAlbum:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_album_id = ?
 ORDER BY RANDOM()
@@ -1126,7 +1123,7 @@ LIMIT 1;
 
 selectLibraryTracksForAlbum:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_album_id = ?
 ORDER BY search_title
@@ -1134,7 +1131,7 @@ LIMIT ?;
 
 selectRandomLibraryTrackForArtist:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_artist_id = ?
 ORDER BY RANDOM()
@@ -1142,7 +1139,7 @@ LIMIT 1;
 
 selectLibraryTracksForArtist:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_artist_id = ?
 ORDER BY search_album_title, search_title
@@ -1150,7 +1147,7 @@ LIMIT ?;
 
 selectLibraryTracksForArtistName:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND search_artist_name = ?
 ORDER BY search_album_title, search_title
@@ -1158,7 +1155,7 @@ LIMIT ?;
 
 selectLibraryTracksForAlbumTitle:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND search_album_title = ?
 ORDER BY search_title
@@ -1166,7 +1163,7 @@ LIMIT ?;
 
 selectLibraryTracksForAlbumTitleAndArtist:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND search_album_title = ?
 AND search_artist_name = ?
@@ -1229,7 +1226,7 @@ SELECT
   library_track.audio_content_type,
   library_track.audio_bit_depth,
   library_track.audio_sampling_rate_hz,
-  library_track.favorited_at_iso8601,
+  heart.favorited_at_iso8601,
   library_track.user_rating,
   library_track.play_count,
   library_track.last_played_at_iso8601,
@@ -1238,6 +1235,8 @@ FROM artist_popular_track
 JOIN library_track
   ON library_track.source_id = artist_popular_track.source_id
   AND library_track.remote_track_id = artist_popular_track.matched_remote_track_id
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = library_track.source_id AND heart.kind = 'track' AND heart.remote_id = library_track.remote_track_id
 WHERE artist_popular_track.source_id = ?
 AND artist_popular_track.remote_artist_id = ?
 AND artist_popular_track.popular_source = ?
@@ -1261,7 +1260,7 @@ LIMIT ? OFFSET ?;
 
 searchLibraryTracks:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND (search_title LIKE ? OR search_artist_name LIKE ? OR search_album_title LIKE ?)
 ORDER BY search_title
@@ -1344,27 +1343,27 @@ FROM cached_audio;
 
 selectDownloadedAudioFile:
 SELECT *
-FROM downloaded_audio
+FROM downloaded_audio_with_heart
 WHERE source_id = ?
 AND remote_track_id = ?
 AND quality_key = ?;
 
 selectDownloadedAudioFilesForTrack:
 SELECT *
-FROM downloaded_audio
+FROM downloaded_audio_with_heart
 WHERE source_id = ?
 AND remote_track_id = ?
-ORDER BY downloaded_audio.downloaded_at_epoch_millis DESC;
+ORDER BY downloaded_at_epoch_millis DESC;
 
 selectDownloadedAudio:
 SELECT *
-FROM downloaded_audio
+FROM downloaded_audio_with_heart
 WHERE source_id = ?
-ORDER BY downloaded_audio.downloaded_at_epoch_millis DESC;
+ORDER BY downloaded_at_epoch_millis DESC;
 
 selectAllDownloadedAudio:
 SELECT *
-FROM downloaded_audio;
+FROM downloaded_audio_with_heart;
 
 upsertDownloadedAudio:
 INSERT OR REPLACE INTO downloaded_audio(
@@ -1388,14 +1387,13 @@ INSERT OR REPLACE INTO downloaded_audio(
   audio_content_type,
   audio_bit_depth,
   audio_sampling_rate_hz,
-  favorited_at_iso8601,
   user_rating,
   downloaded_at_epoch_millis,
   disc_number,
   track_number,
   disc_title,
   disc_cover_art_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteDownloadedAudio:
 DELETE FROM downloaded_audio
@@ -2430,6 +2428,11 @@ SELECT remote_track_id, favorited_at_iso8601, downloaded_at_epoch_millis
 FROM downloaded_audio
 WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.favorited_at_iso8601 IS NOT NULL;
 
+selectCopiedArtistHearts:
+SELECT remote_artist_id, favorited_at_iso8601, updated_at_epoch_millis
+FROM favorite_artist_activity
+WHERE source_id = ? AND favorite_active = 1;
+
 selectPlayedTrackHearts:
 SELECT remote_track_id, favorited_at_iso8601, played_at_epoch_millis
 FROM playback_history
@@ -2491,6 +2494,34 @@ CREATE TABLE library_catalog_state (
   item_count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(source_id, kind)
 );
+
+-- What reads a saved track or download reads it here, with its heart. The columns that held hearts before `favorite_item`
+-- stay in the tables, because SQLite before 3.35 cannot drop one, and only the conversion reads them.
+CREATE VIEW library_track_with_heart AS
+SELECT
+  track.source_id, track.remote_track_id, track.remote_album_id, track.remote_artist_id, track.title,
+  track.artist_name, track.album_title, track.search_title, track.search_artist_name, track.search_album_title,
+  track.duration_seconds, track.cover_art_id, track.audio_codec, track.audio_bitrate_kbps, track.audio_content_type,
+  track.audio_bit_depth, track.audio_sampling_rate_hz, heart.favorited_at_iso8601, track.user_rating,
+  track.updated_at_epoch_millis, track.play_count, track.last_played_at_iso8601, track.genre_names,
+  track.music_folder_id, track.album_release_year, track.original_release_year, track.disc_number, track.track_number,
+  track.disc_title, track.disc_cover_art_id, track.audio_size_bytes
+FROM library_track AS track
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = track.source_id AND heart.kind = 'track' AND heart.remote_id = track.remote_track_id;
+
+CREATE VIEW downloaded_audio_with_heart AS
+SELECT
+  download.source_id, download.remote_track_id, download.quality_key, download.file_path, download.size_bytes,
+  download.content_type, download.title, download.artist_id, download.artist_name, download.album_id,
+  download.album_title, download.album_release_year, download.duration_seconds, download.cover_art_id,
+  download.audio_codec, download.audio_bitrate_kbps, download.audio_content_type, download.audio_bit_depth,
+  download.audio_sampling_rate_hz, heart.favorited_at_iso8601, download.user_rating,
+  download.downloaded_at_epoch_millis, download.original_release_year, download.disc_number, download.track_number,
+  download.disc_title, download.disc_cover_art_id
+FROM downloaded_audio AS download
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = download.source_id AND heart.kind = 'track' AND heart.remote_id = download.remote_track_id;
 
 selectFavoriteItems:
 SELECT *

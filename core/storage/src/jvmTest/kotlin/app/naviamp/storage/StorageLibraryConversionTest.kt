@@ -12,6 +12,7 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistCredit
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.StreamQuality
+import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
@@ -510,6 +511,36 @@ class StorageLibraryConversionTest {
         }
     }
 
+    /**
+     * What the app saves before the conversion has run says nothing about hearts, so it must not count as a newer copy.
+     * An earlier version would have saved them there.
+     */
+    @Test fun whatIsSavedBeforeTheConversionIsNoOldHeart() = listOf(false, true).forEach { hasFailed ->
+        withUpgraded { fixture ->
+            fixture.libraryTrack("in library", Date, 10)
+            fixture.download("downloaded", Date, 10)
+            fixture.download("replaced", Date, 10)
+            fixture.libraryTrack("no favorite", null, 10)
+            fixture.artistActivity("artist", Date, active = 1)
+            if (hasFailed) fixture.failToConvert()
+            val library = fixture.catalog.libraryIndex
+
+            library.upsertLibraryTracks("b", listOf("in library", "downloaded", "replaced", "no favorite", "new").map { testTrack(it, Later) })
+            library.recordArtistRadioPlayed("b", Artist(ArtistId("artist"), "Artist"), Later)
+            library.recordArtistRadioPlayed("b", Artist(ArtistId("no favorite"), "Artist"), Later)
+            runBlocking {
+                fixture.downloadStore(fixture.catalog).replaceDownloadedAudioTrack(
+                    "b", FakeTransport(flac()), testTrack("replaced", null), StreamQuality.Original, Long.MAX_VALUE,
+                )
+            }
+            fixture.startAgain().convert()
+
+            assertEquals(mapOf("in library" to Date, "downloaded" to Date, "replaced" to Date), fixture.hearts(FavoriteKind.Track))
+            assertEquals(mapOf("artist" to Date), fixture.hearts(FavoriteKind.Artist))
+            assertEquals(mapOf(ArtistId("artist") to Later, ArtistId("no favorite") to Later), library.favoriteArtistRadioLastPlayed("b"))
+        }
+    }
+
     /** Playback asks for the file, so it must not have to convert first. */
     @Test fun theRowOfALostDownloadStaysUntilItsHeartIsConverted() = withUpgraded { fixture ->
         fixture.download("track", Date, 10)
@@ -792,6 +823,18 @@ private fun ConversionFixture.audioStore(app: StorageCoreRepositoryCatalog): Sto
         NaviampStorageDatabase(driver).naviampStorageQueries, bytes, bytes, { 1_000L }, NaviampStorageExecutor(InlineDispatcher), app.fileJournal, 1L,
     )
 }
+
+private fun ConversionFixture.downloadStore(app: StorageCoreRepositoryCatalog): StorageAudioStore {
+    val bytes = AudioByteStoreService(MemoryAudioByteStore("/b"), NoHttp)
+    return StorageAudioStore(
+        NaviampStorageDatabase(driver).naviampStorageQueries, bytes, bytes, { 1_000L }, NaviampStorageExecutor(InlineDispatcher), app.fileJournal, 1L,
+    )
+}
+
+private fun testTrack(id: String, favoritedAt: String?) = Track(
+    id = TrackId(id), title = "T", artistName = "A", albumTitle = null, durationSeconds = 60, coverArtId = null, audioInfo = null,
+    replayGain = null, favoritedAtIso8601 = favoritedAt,
+)
 
 private inline fun <reified T : Any> notUsed(): T =
     Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("${method.name} is not used here") } as T

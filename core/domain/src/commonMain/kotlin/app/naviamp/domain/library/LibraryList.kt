@@ -2,6 +2,7 @@ package app.naviamp.domain.library
 
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
+import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import kotlin.time.Instant
 
@@ -14,6 +15,8 @@ data class LibraryListScope(val sourceId: String, val kind: LibraryListKind, val
 /** Each part has its length in front, so library IDs cannot collide with separators. */
 fun libraryCatalogKey(providerId: String, cacheNamespace: String, musicFolderIds: List<String>): String =
     (listOf(providerId, cacheNamespace) + musicFolderIds.sorted()).joinToString("") { "${it.length}:$it" }
+
+val MediaProvider.libraryCatalogKey: String get() = libraryCatalogKey(id.value, cacheNamespace, selectedMusicFolderIds)
 
 data class LibraryListState(
     val itemCount: Int,

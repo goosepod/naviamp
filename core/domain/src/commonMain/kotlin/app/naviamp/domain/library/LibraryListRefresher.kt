@@ -26,9 +26,8 @@ class LibraryListRefresher(
     val favorites: FavoriteRepository,
     private val nowEpochMillis: () -> Long,
 ) {
-    fun scope(sourceId: String, kind: LibraryListKind, provider: MediaProvider): LibraryListScope = LibraryListScope(
-        sourceId, kind, libraryCatalogKey(provider.id.value, provider.cacheNamespace, provider.selectedMusicFolderIds),
-    )
+    fun scope(sourceId: String, kind: LibraryListKind, provider: MediaProvider): LibraryListScope =
+        LibraryListScope(sourceId, kind, provider.libraryCatalogKey)
 
     /** After an hour if the server has scanned its library since, and after a day anyway, for play counts. */
     suspend fun isDue(scope: LibraryListScope, provider: MediaProvider): Boolean {
@@ -58,10 +57,10 @@ class LibraryListRefresher(
     ): LibraryListRefreshResult? = when (scope.kind) {
         LibraryListKind.Albums -> refresh(
             scope, provider, isCurrent, onPageSaved, FavoriteKind.Album, provider::albumsPage, lists::saveAlbums,
-        ) { ServerHeart(it.id.value, it.favoritedAtIso8601) }
+        ) { it.serverHeart() }
         LibraryListKind.Artists -> refresh(
             scope, provider, isCurrent, onPageSaved, FavoriteKind.Artist, provider::artistsPage, lists::saveArtists,
-        ) { ServerHeart(it.id.value, it.favoritedAtIso8601) }
+        ) { it.serverHeart() }
     }
 
     private suspend fun <T> refresh(

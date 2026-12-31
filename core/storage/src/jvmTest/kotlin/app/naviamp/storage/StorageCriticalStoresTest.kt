@@ -95,15 +95,6 @@ class StorageCriticalStoresTest {
     }
 
     @Test
-    fun partialFavoriteSnapshotsDoNotDeactivateUnreturnedArtists() = withStorage { fixture ->
-        val first = Artist(ArtistId("first"), "First")
-        val second = Artist(ArtistId("second"), "Second")
-        fixture.library.reconcileFavoriteArtists(fixture.sourceId, listOf(first, second), "2026-01-01T00:00:00Z")
-        fixture.library.reconcileFavoriteArtists(fixture.sourceId, listOf(first), "2026-02-01T00:00:00Z", complete = false)
-        assertEquals(2, fixture.library.locallyKnownFavoriteArtists(fixture.sourceId).size)
-    }
-
-    @Test
     fun appearanceLimitDoesNotCountPrimaryTracks() = withStorage { fixture ->
         val primary = AlbumId("primary")
         val artist = ArtistId("guest")
@@ -114,61 +105,6 @@ class StorageCriticalStoresTest {
         assertEquals(listOf("guest"), fixture.library.artistDiscographyAppearances(
             fixture.sourceId, artist, setOf(primary), limit = 1,
         ).tracks.map { it.id.value })
-    }
-
-    @Test
-    fun favoriteArtistActivityIsSourceScopedStableAndRadioAware() = withStorage { fixture ->
-        val favorite = Artist(ArtistId("favorite"), "Favorite")
-        val timestamped = Artist(ArtistId("timestamped"), "Timestamped", "2026-01-01T00:00:00Z")
-
-        val first = fixture.library.reconcileFavoriteArtists(
-            fixture.sourceId,
-            listOf(favorite, timestamped),
-            observedAtIso8601 = "2026-02-01T00:00:00Z",
-        )
-        assertEquals("2026-02-01T00:00:00Z", first.first().favoritedAtIso8601)
-        assertEquals("2026-01-01T00:00:00Z", first.last().favoritedAtIso8601)
-
-        fixture.library.recordArtistRadioPlayed(
-            fixture.sourceId,
-            favorite,
-            "2026-03-01T00:00:00Z",
-        )
-        fixture.library.reconcileFavoriteArtists(
-            fixture.sourceId,
-            listOf(favorite),
-            observedAtIso8601 = "2026-04-01T00:00:00Z",
-        )
-
-        assertEquals(
-            "2026-02-01T00:00:00Z",
-            fixture.library.locallyKnownFavoriteArtists(fixture.sourceId).single().favoritedAtIso8601,
-        )
-        assertEquals(
-            "2026-03-01T00:00:00Z",
-            fixture.library.favoriteArtistRadioLastPlayed(fixture.sourceId)[favorite.id],
-        )
-        assertTrue(
-            fixture.library.recordTrackArtistRadioPlayedIfFavorite(
-                fixture.sourceId,
-                favorite.id,
-                favorite.name,
-                "2026-05-01T00:00:00Z",
-            ),
-        )
-        assertEquals(
-            "2026-05-01T00:00:00Z",
-            fixture.library.favoriteArtistRadioLastPlayed(fixture.sourceId)[favorite.id],
-        )
-        assertEquals(
-            false,
-            fixture.library.recordTrackArtistRadioPlayedIfFavorite(
-                fixture.sourceId,
-                timestamped.id,
-                timestamped.name,
-                "2026-06-01T00:00:00Z",
-            ),
-        )
     }
 
     @Test

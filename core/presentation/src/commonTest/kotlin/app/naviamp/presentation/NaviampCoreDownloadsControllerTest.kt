@@ -396,6 +396,36 @@ class NaviampCoreDownloadsControllerTest {
         assertTrue(fixture.store.state.value.shell.downloads.jobs.isEmpty())
     }
 
+    /** Removing one, or keeping a collection up to date, would otherwise have to save the hearts first, on this thread. */
+    @Test
+    fun downloadsShowAtOnceButChangeOnlyAfterTheOldHeartsAreSaved() = runTest {
+        val hearts = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val fixture = fixture(this, initialPlaylistPolicy = true, initialFavoritesPolicy = false, awaitSavedHearts = { hearts.await() })
+        fixture.provider.playlistTracks = listOf(downloadTrack("new"))
+        val refresh = launch { fixture.controller.refresh() }
+        runCurrent()
+        assertEquals(listOf("one", "two"), fixture.store.state.value.shell.downloads.downloads.map { it.track.id })
+        assertEquals(0, fixture.storage.prunes)
+        assertEquals(1, fixture.storage.snapshots)
+        assertTrue(fixture.keep.reconciledTracks.isEmpty())
+
+        hearts.complete(Unit)
+        refresh.join()
+        advanceUntilIdle()
+        assertEquals(1, fixture.storage.prunes)
+        assertTrue(fixture.storage.snapshots > 1, "The hearts are there now")
+        assertEquals(listOf("new"), fixture.keep.reconciledTracks.map { it.id.value })
+    }
+
+    @Test
+    fun aHeartThatChangesShowsOnTheDownload() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.controller.refresh()
+        fixture.controller.trackChanged(downloadTrack("two").copy(favoritedAtIso8601 = "2026-01-01T00:00:00Z"))
+        assertEquals(listOf("one" to false, "two" to true),
+            fixture.store.state.value.shell.downloads.downloads.map { it.track.id to it.track.favoriteActive })
+    }
+
     @Test
     fun aRefreshStillRunningWhenItsServerIsDeletedStartsNothingAndReportsNothing() = runTest {
         for (failing in listOf(false, true)) {
@@ -882,6 +912,7 @@ private fun fixture(
     connected: Boolean = true,
     initialFavoritesPolicy: Boolean = true,
     initialPlaylistPolicy: Boolean = false,
+    awaitSavedHearts: suspend () -> Unit = {},
 ): DownloadsFixture {
     val provider = DownloadsTestProvider()
     val store = NaviampCoreStateStore()
@@ -910,6 +941,7 @@ private fun fixture(
             playback = NaviampCoreDownloadedPlaybackPort { tracks, index ->
                 played += "${tracks.joinToString(",") { it.id.value }}:$index"
             },
+            awaitSavedHearts = awaitSavedHearts,
         ),
         played = played,
     )
@@ -935,12 +967,16 @@ private class DownloadsTestStorage : NaviampCoreDownloadStoragePort {
     var otherSourceBytes = 0L
     var beforeSnapshot: suspend () -> Unit = {}
 
+    var snapshots = 0
+    var prunes = 0
+
     override suspend fun snapshot(sourceId: String): NaviampCoreDownloadStorageSnapshot {
+        snapshots++
         beforeSnapshot()
         return NaviampCoreDownloadStorageSnapshot(downloads, 4, 8_000, 3)
     }
     override suspend fun totalDownloadBytes() = downloads.sumOf(NaviampCoreDownloadedTrack::sizeBytes) + otherSourceBytes
-    override suspend fun pruneMissing(sourceId: String) = 0
+    override suspend fun pruneMissing(sourceId: String) = 0.also { prunes++ }
     override suspend fun remove(sourceId: String, track: Track) {
         removed += track.id.value
         downloads.removeAll { it.track.id == track.id }

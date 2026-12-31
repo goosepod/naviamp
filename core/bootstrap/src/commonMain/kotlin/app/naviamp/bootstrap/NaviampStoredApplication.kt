@@ -240,6 +240,7 @@ class NaviampStoredApplication(
         downloadRepository = audioStore,
         replacementRepository = audioStore,
         keepDownloadedRepository = repositories.keepDownloaded,
+        favorites = repositories.libraryIndex.favorites,
         artworkCacheRepository = artworkCache,
         toCoreDownload = { stored ->
             NaviampCoreDownloadedTrack(

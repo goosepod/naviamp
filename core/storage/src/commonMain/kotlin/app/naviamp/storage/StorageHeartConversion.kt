@@ -1,6 +1,7 @@
 package app.naviamp.storage
 
 import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.realFavoriteDate
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -52,7 +53,7 @@ internal fun NaviampStorageQueries.saveCopiedHearts(sourceId: String, copies: Co
 
 /**
  * Converts a server's hearts now, if that is still to be done. Everything that deletes what can hold the only copy of
- * one calls this first. It may be called in a transaction that has the write lock.
+ * one, or saves a track or download that would count as a newer copy, calls this first. It may be called in a transaction that has the write lock.
  */
 internal fun NaviampStorageQueries.convertHearts(sourceId: String, nowEpochMillis: Long) {
     if (heartsAreConverted(sourceId)) return
@@ -84,7 +85,7 @@ internal fun NaviampStorageQueries.keepSentHeart(kind: FavoriteKind, sent: Pendi
     }
 }
 
-/** Remembers a removal while the server's hearts are not converted, which happens only after a failure. */
+/** Remembers a removal while the server's hearts are not converted: after a failure, or when it is sent before they are. */
 internal fun NaviampStorageQueries.keepHeartRemoved(sourceId: String, kind: FavoriteKind, id: String, nowEpochMillis: Long) {
     val conversion = heartConversion(sourceId) ?: return
     val removed = conversion.removedHearts() + RemovedHeart(kind, id)
@@ -130,12 +131,8 @@ private fun NaviampStorageQueries.copiedAlbumHearts(sourceId: String): List<Hear
             .map { HeartCopy(it.id, it.favoritedAtIso8601, saved.refreshed_at_epoch_millis) }
     }
 
-/** An artist who is no favorite any more can still have the date. */
 private fun NaviampStorageQueries.copiedArtistHearts(sourceId: String): List<HeartCopy> =
-    selectFavoriteArtistActivities(sourceId).executeAsList().map {
-        val favoritedAt = if (it.favorite_active == 1L) it.favorited_at_iso8601.orEmpty() else null
-        HeartCopy(it.remote_artist_id, favoritedAt, it.updated_at_epoch_millis)
-    }
+    selectCopiedArtistHearts(sourceId) { id, favoritedAt, savedAt -> HeartCopy(id, favoritedAt.orEmpty(), savedAt) }.executeAsList()
 
 private fun NaviampStorageQueries.trackHearts(sourceId: String): Map<String, String> {
     val elsewhere = hearts(

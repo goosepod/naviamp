@@ -22,6 +22,7 @@ import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaPage
 import app.naviamp.domain.provider.MediaPageRequest
+import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.ProviderCapabilities
@@ -357,44 +358,95 @@ class NaviampCoreCatalogControllerTest {
     }
 
     @Test
-    fun homeCorrectsTheFavoritesOfASavedArtistIndexThatPublishedFirst() = runTest {
-        fun artist(id: String, favoritedAt: String? = null) = Artist(ArtistId(id), id, favoritedAt)
-        val repository = CatalogIndexRepository()
-        repository.knownFavoriteArtists = listOf(artist("removed-elsewhere", "2026-01-01T00:00:00Z"))
-        val store = NaviampCoreStateStore()
-        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = "source")) }
+    fun theArtistsPageShowsWhatHomeLearnedAlsoInRowsThatLoadLater() = runTest {
+        fun artist(name: String, favoritedAt: String? = null) = Artist(ArtistId(name), name, favoritedAt)
+        val store = NaviampCoreStateStore().apply { useSource("source") }
         val base = CatalogTestProvider()
         var favoritesFail = true
         val provider = object : MediaProvider by base {
             override val capabilities = base.capabilities.copy(supportsArtistFavorites = true)
             override suspend fun favoriteArtists(limit: Int): List<Artist> {
                 if (favoritesFail) error("offline")
-                return listOf(artist("added-elsewhere", "2026-02-02T00:00:00Z"))
+                return listOf(artist("Zed", "2026-02-02T00:00:00Z"))
             }
         }
         val saved = FakeSavedLibrary()
         saved.saveArtists("source", provider,
-            listOf(artist("removed-elsewhere", "2026-01-01T00:00:00Z"), artist("added-elsewhere"), artist("neither")))
+            listOf(artist("Abba", "2026-01-01T00:00:00Z")) + List(1_000) { artist("M${1_000 + it}") } + artist("Zed"))
         val registry = NaviampCoreMediaRegistry()
+        val catalog = NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher, mediaRegistry = registry)
         val home = NaviampCoreHomeController(store, { provider },
             NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
                 NaviampCoreArtistNavigator { error("unused") }),
             NaviampCoreHomeDateSource { app.naviamp.domain.home.HomeDate(2026, 100) },
             supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
-            libraryRepository = localLibraryHomeRepository(repository),
-            mediaRegistry = registry)
+            favorites = saved, onSavedArtistHeartsChanged = catalog::reloadSavedArtists, mediaRegistry = registry)
         fun hearts() = store.state.value.shell.library.artists.items.filter { it.favoriteActive }.map { it.id }
 
-        NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher, mediaRegistry = registry)
-            .refreshAfterConnection()
+        catalog.refreshAfterConnection()
         home.refreshAfterConnection()
-        assertEquals(listOf("removed-elsewhere"), hearts(), "Without the server's list, the local one stays")
+        assertEquals(listOf("Abba"), hearts(), "Without the server's answer, the saved one stays")
 
         favoritesFail = false
         home.refreshAfterConnection()
-        assertEquals(listOf("added-elsewhere"), hearts())
-        assertEquals(listOf("added-elsewhere"),
-            registry.savedArtists.filter { it.favoritedAtIso8601 != null }.map { it.id.value })
+        assertEquals(emptyList(), hearts())
+        catalog.execute(NaviampCoreCommand.Library.ShowRange(NaviampLibraryView.Artists, 990, 1_001))
+        assertEquals(listOf("Zed"), hearts())
+        assertEquals("Zed", registry.savedArtists.single { it.favoritedAtIso8601 != null }.name)
+
+        val reads = saved.reads.size
+        home.refreshAfterConnection()
+        assertEquals(reads, saved.reads.size, "Nothing changed, so there is nothing to read again")
+    }
+
+    /** Each page as of the time before the first one: a heart that was changed meanwhile is newer than all of them. */
+    @Test
+    fun aFullIndexRefreshSavesHeartsAsOfItsStart() = runTest {
+        val times = mutableListOf<Long>()
+        val saved = FakeSavedLibrary()
+        val hearts = object : FavoriteRepository by saved {
+            override suspend fun saveServerHearts(
+                sourceId: String, kind: app.naviamp.domain.library.FavoriteKind, catalogKey: String,
+                hearts: List<app.naviamp.domain.library.ServerHeart>, requestedAtEpochMillis: Long,
+            ): Set<String> {
+                times += requestedAtEpochMillis
+                return saved.saveServerHearts(sourceId, kind, catalogKey, hearts, requestedAtEpochMillis)
+            }
+        }
+        val repository = CatalogIndexRepository().apply { favorites = hearts }
+        var now = 1_000L
+        val provider = object : MediaProvider by CatalogTestProvider() {
+            override suspend fun libraryTracksPage(request: MediaPageRequest) = tracksPage(request)
+        }
+        val controller = NaviampCoreCatalogController(NaviampCoreStateStore().apply { useSource("source") }, { provider },
+            libraryIndex = repository, nowEpochMillis = { now++ })
+        controller.refreshLocalLibraryIndex()
+        assertTrue(times.size > 2)
+        assertEquals(setOf(1_000L), times.toSet())
+    }
+
+    @Test
+    fun anArtistsPopularTracksBringTheirHeartsUnlessTheServerWasSwitched() = runTest {
+        val song = CatalogTestProvider().tracksPage(MediaPageRequest(0, 1)).items.first().copy(favoritedAtIso8601 = "2026-01-01T00:00:00Z")
+        for (switches in listOf(false, true)) {
+            val saved = FakeSavedLibrary()
+            var source = "source"
+            val provider = object : MediaProvider by CatalogTestProvider() {
+                override val artistPopularTracksClient = object : app.naviamp.domain.popular.ArtistPopularTracksClient {
+                    override val source = "test"
+                    override suspend fun popularTracks(artist: Artist, limit: Int): app.naviamp.domain.popular.ArtistPopularTracksResult {
+                        if (switches) source = "another"
+                        return app.naviamp.domain.popular.ArtistPopularTracksResult(this.source,
+                            listOf(ArtistPopularTrackCandidate("test", "1", 1, song.title)), mapOf("1" to song))
+                    }
+                }
+            }
+            providerArtistDiscoveryServices({ provider }, { source }, CatalogIndexRepository().apply { favorites = saved }, { 1L })
+                .popularTracks("source", Artist(ArtistId("artist"), "Artist"), 10)
+            assertEquals(if (switches) emptyMap() else mapOf(song.id.value to "2026-01-01T00:00:00Z"),
+                saved.allFavorites("source", app.naviamp.domain.library.FavoriteKind.Track))
+            assertEquals(emptyMap(), saved.allFavorites("another", app.naviamp.domain.library.FavoriteKind.Track))
+        }
     }
 
     @Test
@@ -1299,15 +1351,7 @@ internal class CatalogIndexRepository : LocalLibraryIndexRepository {
             private set
         var genres = emptyList<Genre>()
             private set
-        var knownFavoriteArtists = emptyList<Artist>()
-
-        override fun locallyKnownFavoriteArtists(sourceId: String, limit: Long): List<Artist> = knownFavoriteArtists
-        override fun reconcileFavoriteArtists(
-            sourceId: String,
-            artists: List<Artist>,
-            observedAtIso8601: String,
-            complete: Boolean,
-        ): List<Artist> = artists.also { knownFavoriteArtists = it }
+        override var favorites: FavoriteRepository? = null
 
         override fun mediaSource(sourceId: String) =
             null

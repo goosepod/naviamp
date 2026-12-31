@@ -1,5 +1,7 @@
 package app.naviamp.storage
 
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import app.naviamp.domain.cache.ProviderIdentityMigrationResult
 import app.naviamp.domain.queue.PlaybackQueueGroup
 import app.naviamp.domain.settings.PlaybackSessionSettings
@@ -247,18 +249,14 @@ internal class StorageProviderIdentityMigrationStore(
     }
 
     private fun migrateFavoriteArtistActivities(sourceId: String, migrate: (String) -> String) {
-        val activities = queries.selectFavoriteArtistActivities(sourceId).executeAsList()
-            .sortedBy { it.updated_at_epoch_millis }
+        val activities = queries.selectFavoriteArtistActivitiesForIdentityMigration(sourceId).executeAsList()
         queries.deleteFavoriteArtistActivitiesForIdentityMigration(sourceId)
         activities.forEach { row ->
-            queries.upsertFavoriteArtistActivity(
-                source_id = sourceId,
-                remote_artist_id = migrate(row.remote_artist_id),
-                artist_name = row.artist_name,
-                favorited_at_iso8601 = row.favorited_at_iso8601,
-                favorite_active = row.favorite_active,
-                last_radio_played_at_iso8601 = row.last_radio_played_at_iso8601,
-                updated_at_epoch_millis = row.updated_at_epoch_millis,
+            queries.saveArtistActivity(
+                sourceId,
+                Artist(ArtistId(migrate(row.remote_artist_id)), row.artist_name),
+                row.last_radio_played_at_iso8601,
+                row.updated_at_epoch_millis,
             )
         }
     }

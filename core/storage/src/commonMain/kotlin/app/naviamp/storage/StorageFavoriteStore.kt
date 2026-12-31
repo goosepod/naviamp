@@ -1,8 +1,11 @@
 package app.naviamp.storage
 
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.ServerHeart
+import app.naviamp.domain.library.realFavoriteDate
 import kotlin.time.Instant
 
 class StorageFavoriteStore(
@@ -23,7 +26,7 @@ class StorageFavoriteStore(
                             removeHeart(sourceId, kind, id)
                         } else {
                             val stored = queries.selectFavoriteItems(sourceId, kind.stored, listOf(id)).executeAsOneOrNull()
-                            val date = favoriteDate(favoritedAtIso8601, stored)
+                            val date = favoriteDate(favoritedAtIso8601, stored, nowEpochMillis())
                             if (stored == null) {
                                 queries.insertFavoriteItem(Favorite_item(sourceId, kind.stored, id, date, NeverChecked, null))
                             } else {
@@ -52,8 +55,27 @@ class StorageFavoriteStore(
                 queries.transactionWithResult {
                     queries.takeWriteLock()
                     if (!queries.isServerSaved(sourceId)) return@transactionWithResult emptySet()
+                    val now = nowEpochMillis()
                     hearts.associateBy { it.id }.values.chunked(IdsPerQuery).flatMapTo(mutableSetOf()) { chunk ->
-                        saveDifferences(sourceId, kind, catalogKey, chunk, requestedAtEpochMillis)
+                        saveDifferences(sourceId, kind, catalogKey, chunk, requestedAtEpochMillis, now)
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun addHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String>) = withHearts {
+        write {
+            if (hearts.isEmpty()) return@write
+            retryingInterrupted {
+                queries.transaction {
+                    queries.takeWriteLock()
+                    if (!queries.isServerSaved(sourceId)) return@transaction
+                    val now = nowEpochMillis()
+                    hearts.keys.chunked(IdsPerQuery).forEach { ids ->
+                        val stored = queries.selectFavoriteItems(sourceId, kind.stored, ids).executeAsList().mapTo(mutableSetOf()) { it.remote_id }
+                        val missing = ids.filterNot { it in stored }.map { ServerHeart(it, hearts.getValue(it)) }
+                        saveDifferences(sourceId, kind, NeverChecked, missing, requestedAtEpochMillis = 0, now)
                     }
                 }
             }
@@ -85,7 +107,32 @@ class StorageFavoriteStore(
         }
     }
 
-    /** Every function goes through here, so that a change comes after the conversion of older hearts and wins. */
+    override suspend fun favoriteArtists(sourceId: String): List<Artist> = withHearts {
+        read {
+            queries.selectFavoriteArtists(sourceId).executeAsList().mapNotNull { row ->
+                row.name?.let { Artist(ArtistId(row.remote_id), it, row.favorited_at_iso8601) }
+            }
+        }
+    }
+
+    override suspend fun saveArtistNames(sourceId: String, artists: List<Artist>) = withHearts {
+        write {
+            retryingInterrupted {
+                queries.transaction {
+                    queries.takeWriteLock()
+                    if (!queries.isServerSaved(sourceId)) return@transaction
+                    val stored = queries.selectFavoriteArtistNames(sourceId).executeAsList().associate { it.remote_artist_id to it.artist_name }
+                    artists.filter { it.name.isNotBlank() && it.name != stored[it.id.value] }.forEach {
+                        queries.saveArtistActivity(sourceId, it, lastRadioPlayedAtIso8601 = null, nowEpochMillis())
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun awaitSavedHearts() = awaitConversion()
+
+    /** Every other function goes through here, so that a change comes after the conversion of older hearts and wins. */
     private suspend fun <T> withHearts(work: suspend NaviampStorageExecutor.() -> T): T {
         awaitConversion()
         return executor.work()
@@ -104,6 +151,7 @@ class StorageFavoriteStore(
         catalogKey: String,
         hearts: List<ServerHeart>,
         requestedAtEpochMillis: Long,
+        nowEpochMillis: Long,
     ): List<String> {
         val ids = hearts.map { it.id }
         val unsent = queries.selectEntitiesWithPendingAction(sourceId, kind.pendingAction, ids).executeAsList().toSet()
@@ -119,9 +167,10 @@ class StorageFavoriteStore(
                 removeHeart(sourceId, kind, id)
                 return@mapNotNull id
             }
-            val date = favoriteDate(favoritedAt, stored)
+            val date = favoriteDate(favoritedAt, stored, nowEpochMillis)
             if (stored == null) {
-                queries.insertFavoriteItem(Favorite_item(sourceId, kind.stored, id, date, catalogKey, requestedAtEpochMillis))
+                val checkedAt = requestedAtEpochMillis.takeUnless { catalogKey == NeverChecked }
+                queries.insertFavoriteItem(Favorite_item(sourceId, kind.stored, id, date, catalogKey, checkedAt))
                 return@mapNotNull id
             }
             // The time alone is no reason to write, or every refresh would rewrite every heart.
@@ -134,21 +183,29 @@ class StorageFavoriteStore(
     }
 
     /** [received], or if that is no date the one stored, or else now, when the favorite is first seen. */
-    private fun favoriteDate(received: String, stored: Favorite_item?): String =
+    private fun favoriteDate(received: String, stored: Favorite_item?, nowEpochMillis: Long): String =
         received.realFavoriteDate()
             ?: stored?.favorited_at_iso8601
-            ?: Instant.fromEpochMilliseconds(nowEpochMillis()).toString()
+            ?: Instant.fromEpochMilliseconds(nowEpochMillis).toString()
+}
+
+/**
+ * Saves the artist's name, and when their radio was played unless that is null. It leaves the row's old heart alone, which
+ * may not be converted yet; a new row has none.
+ */
+internal fun NaviampStorageQueries.saveArtistActivity(
+    sourceId: String,
+    artist: Artist,
+    lastRadioPlayedAtIso8601: String?,
+    nowEpochMillis: Long,
+) = transaction {
+    val updated = updateFavoriteArtistActivity(artist.name, lastRadioPlayedAtIso8601, nowEpochMillis, sourceId, artist.id.value).value
+    if (updated == 0L) insertFavoriteArtistActivity(sourceId, artist.id.value, artist.name, lastRadioPlayedAtIso8601, nowEpochMillis)
 }
 
 /** Ask this under the write lock before writing what a request brought: the server may have been deleted meanwhile. */
 internal fun NaviampStorageQueries.isServerSaved(sourceId: String): Boolean =
     selectMediaSourceById(sourceId).executeAsOneOrNull() != null
-
-/** Null when this only says "favorite", without a date. */
-internal fun String.realFavoriteDate(): String? = takeUnless { it.isBlank() || it in PlaceholderDates }
-
-/** Sent for "favorite, date unknown": by Jellyfin, and when playback is handed over with Connect. */
-private val PlaceholderDates = setOf("favorite", "1970-01-01T00:00:00Z")
 
 /** The folder scope of a heart that no server answer has confirmed. */
 internal const val NeverChecked = ""

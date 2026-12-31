@@ -6,6 +6,7 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
 import app.naviamp.domain.diagnostics.NaviampLog
+import app.naviamp.domain.home.withArtistFavorites
 import app.naviamp.domain.home.withFavorites
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
@@ -169,6 +170,11 @@ internal class NaviampCoreSavedLibraryList<T>(
         val found = rows.withFavoritesSince(saved, list.scope.sourceId, revision)
         rows.keepFound(found)
         change { it.withItems(found.toUi()).copy(resultsQuery = null) }
+    }
+
+    /** Reads the loaded rows again, if there are any. */
+    suspend fun reloadRows() {
+        if (hasRows) reload()
     }
 
     /** Whether there are rows to show without reading them first. */
@@ -575,7 +581,7 @@ internal fun savedArtistRows(refresher: LibraryListRefresher, registry: NaviampC
     withFavoritesSince = { artists, sourceId, revision ->
         val unsaved = registry.unsavedFavorites(sourceId, FavoriteKind.Artist).mapKeys { ArtistId(it.key) }
         val changed = unsaved + registry.artistFavoritesSince(revision)
-        artists.map { if (it.id in changed) it.copy(favoritedAtIso8601 = changed[it.id]) else it }
+        artists.withArtistFavorites(changed)
     },
     answeredFavorites = { registry.answeredFavorites(it, FavoriteKind.Artist, refresher.favorites) },
     find = { scope, _, text, limit -> refresher.lists.artistsWithText(scope, text, limit) },

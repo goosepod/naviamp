@@ -1126,12 +1126,166 @@ class NaviampCoreNowPlayingMediaControllerTest {
         }
     }
 
-    private fun MediaFixture.home(responses: app.naviamp.domain.cache.ProviderResponseService) = NaviampCoreHomeController(
+    private fun MediaFixture.home(
+        responses: app.naviamp.domain.cache.ProviderResponseService, hearts: FakeSavedLibrary? = null,
+    ) = NaviampCoreHomeController(
         store, { provider },
         NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
             NaviampCoreArtistNavigator { error("unused") }),
         NaviampCoreHomeDateSource { app.naviamp.domain.home.HomeDate(2026, 100) },
-        providerResponseService = responses, mediaRegistry = registry)
+        supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
+        providerResponseService = responses, favorites = hearts, mediaRegistry = registry)
+
+    /** Every way to change the heart of the queue's next track. */
+    private val trackHearts: Map<String, suspend MediaFixture.(favorite: Boolean) -> Unit> = mapOf(
+        "a row of a page" to { transactions.toggleFavorite(queued("next")) },
+        "Now Playing" to { live.updateCurrentTrack(queued("next")); controller.execute(currentCommand(NowPlayingCurrentTrackAction.ToggleFavorite)) },
+        "the queue" to {
+            val item = store.state.value.shell.nowPlaying!!.upNext.first { it.title == queued("next").title }
+            controller.execute(NaviampCoreCommand.NowPlaying.QueueItem(
+                NowPlayingItemActionRequest(item, NowPlayingItemTarget.QueueIndex(2), NowPlayingItemAction.ToggleFavorite)))
+        },
+        "Connect" to { favorite -> controller.setConnectFavorite("next", favorite) },
+    )
+
+    private fun MediaFixture.queued(id: String) = live.state.value.queue.tracks.first { it.id.value == id }
+
+    private suspend fun FakeSavedLibrary.tracks(sourceId: String = "source") =
+        allFavorites(sourceId, app.naviamp.domain.library.FavoriteKind.Track)
+
+    @Test
+    fun aTrackHeartIsSavedWhereverItIsChanged() = runTest {
+        for ((place, change) in trackHearts) {
+            val hearts = FakeSavedLibrary()
+            val fixture = mediaFixture(this, savedFavorites = hearts)
+            fixture.registry.updateLibraryTracks(listOf(fixture.queued("next")), replace = true)
+            fixture.store.updateShell { shell -> shell.copy(library = shell.library.copy(songs = shell.library.songs.copy(
+                tracks = listOf(app.naviamp.ui.SharedTrackRowUi("next", "Next", "Artist")),
+            ))) }
+            fun row() = fixture.store.state.value.shell.library.songs.tracks.single().favoriteActive
+
+            fixture.provider.beforeCollectionFavorite = { error("refused") }
+            fixture.change(true)
+            assertEquals(emptyMap(), hearts.tracks(), place)
+            assertFalse(row(), place)
+
+            fixture.provider.beforeCollectionFavorite = { assertEquals(emptyMap(), hearts.tracks(), place) }
+            fixture.change(true)
+            assertEquals(mapOf("next" to "now"), hearts.tracks(), place)
+            assertEquals("now", fixture.queued("next").favoritedAtIso8601, place)
+            assertEquals("now", fixture.registry.libraryTracks.single().favoritedAtIso8601, place)
+            assertTrue(row(), place)
+
+            fixture.provider.beforeCollectionFavorite = {}
+            fixture.change(false)
+            assertEquals(emptyMap(), hearts.tracks(), place)
+            assertFalse(row(), place)
+            assertEquals(listOf("next:true", "next:false"), fixture.provider.favorites, place)
+        }
+    }
+
+    @Test
+    fun aTrackHeartBelongsToTheServerItWasChangedOn() = runTest {
+        for ((place, change) in trackHearts) {
+            val hearts = FakeSavedLibrary()
+            val fixture = mediaFixture(this, savedFavorites = hearts)
+            fixture.provider.beforeCollectionFavorite = { fixture.store.useSource("another") }
+
+            fixture.change(true)
+
+            assertEquals(mapOf("next" to "now"), hearts.tracks(), place)
+            assertEquals(emptyMap(), hearts.tracks("another"), place)
+            assertNull(fixture.queued("next").favoritedAtIso8601, place)
+        }
+    }
+
+    @Test
+    fun aTrackHeartThatCannotBeSavedStillShows() = runTest {
+        for ((place, change) in trackHearts) {
+            NaviampLog.resetForTest()
+            val fixture = mediaFixture(this, savedFavorites = FakeSavedLibrary().apply { refusesHearts = true })
+
+            fixture.change(true)
+
+            assertEquals("now", fixture.queued("next").favoritedAtIso8601, place)
+            assertNull(fixture.store.state.value.overlays.status, place)
+            val ring = NaviampLog.ringText()
+            assertTrue("favorite.save.failed kind=Track code=FavoriteSaveFailed" in ring, "$place: $ring")
+            NaviampLog.resetForTest()
+        }
+    }
+
+    @Test
+    fun connectChangesTheHeartOfATrackThatIsNotPlayingWithoutPlayingIt() = runTest {
+        val fixture = mediaFixture(this)
+        assertTrue(fixture.controller.setConnectFavorite("next", true))
+        assertEquals("current", fixture.live.state.value.currentTrack?.id?.value)
+
+        // The controller shows what went wrong, and this device is not the one the user looks at.
+        fixture.provider.beforeCollectionFavorite = { error("refused") }
+        assertFalse(fixture.controller.setConnectFavorite("past", true))
+        assertNull(fixture.store.state.value.overlays.status)
+    }
+
+    private fun MediaFixture.favoriteArtists() = store.state.value.shell.home.content.collectionSections
+        .firstOrNull { it.id == app.naviamp.domain.settings.HomeSectionIds.FavoriteArtists }?.items.orEmpty().map { it.mediaItem.title }
+
+    @Test
+    fun aFavoriteArtistJoinsAndLeavesHomeWithoutAskingTheServer() = runTest {
+        for (canSave in listOf(true, false)) {
+            val hearts = FakeSavedLibrary().apply { artistNames["old"] = "Old" }
+            hearts.setFavorite("source", app.naviamp.domain.library.FavoriteKind.Artist, "old", "2026-01-01T00:00:00Z")
+            val fixture = mediaFixture(this, savedFavorites = hearts)
+            fixture.provider.favoriteArtists = listOf(Artist(ArtistId("old"), "Old", "2026-01-01T00:00:00Z"))
+            val home = fixture.home(savedResponses(), hearts)
+            // Reading them leaves the test's own thread, so it is not enough to wait until that one is idle.
+            var shown = launch {}
+            fixture.artistActivity.onFavoriteArtistsChanged = { shown = launch { home.refreshFavoriteArtists() } }
+            home.refreshAfterConnection()
+            assertEquals(listOf("Old"), fixture.favoriteArtists())
+            val section = fixture.store.state.value.shell.home.content.collectionSections
+                .first { it.id == app.naviamp.domain.settings.HomeSectionIds.FavoriteArtists }
+            fixture.store.updateShell { it.copy(home = it.home.copy(collectionPage = app.naviamp.ui.SharedHomeCollectionPageUi(section))) }
+            val requests = fixture.provider.homeRequests
+            hearts.refusesHearts = !canSave
+            fixture.registry.updateSearch(MediaSearchResults(artists = listOf(Artist(ArtistId("new"), "New"))))
+
+            val item = SharedMediaItemUi("new", "New", "", canFavorite = true)
+            fixture.collections.execute(favoriteToggle(item, app.naviamp.ui.SharedMediaItemKind.Artist))
+            shown.join()
+            assertEquals(listOf("New", "Old"), fixture.favoriteArtists())
+            assertEquals(listOf("New", "Old"), fixture.store.state.value.shell.home.collectionPage!!.section.items.map { it.mediaItem.title })
+            assertEquals(listOf("New", "Old"), fixture.registry.home.favoriteArtists.map { it.name }.sorted())
+
+            fixture.collections.execute(favoriteToggle(item.copy(favoriteActive = true), app.naviamp.ui.SharedMediaItemKind.Artist))
+            shown.join()
+            assertEquals(listOf("Old"), fixture.favoriteArtists())
+            assertEquals(requests, fixture.provider.homeRequests)
+        }
+    }
+
+    @Test
+    fun homeRefreshStartedBeforeAnArtistFavoriteCannotRestoreTheOldOnes() = runTest {
+        val hearts = FakeSavedLibrary()
+        val fixture = mediaFixture(this, savedFavorites = hearts)
+        val home = fixture.home(savedResponses(), hearts)
+        var shown = launch {}
+        fixture.artistActivity.onFavoriteArtistsChanged = { shown = launch { home.refreshFavoriteArtists() } }
+        fixture.provider.homeArtists = listOf(Artist(ArtistId("new"), "New"))
+        fixture.registry.updateSearch(MediaSearchResults(artists = fixture.provider.homeArtists))
+        fixture.provider.artistsGate = CompletableDeferred()
+        val refresh = launch { home.refreshAfterConnection() }
+        runCurrent()
+
+        fixture.collections.execute(favoriteToggle(
+            SharedMediaItemUi("new", "New", "", canFavorite = true), app.naviamp.ui.SharedMediaItemKind.Artist))
+        fixture.provider.artistsGate!!.complete(Unit)
+        refresh.join()
+        shown.join()
+
+        assertEquals(listOf("New"), fixture.favoriteArtists())
+        assertEquals("now", fixture.registry.home.artists.single().favoritedAtIso8601)
+    }
 
     private fun MediaFixture.frequentCard() = store.state.value.shell.home.content.frequentAlbums.single()
 
@@ -1484,6 +1638,7 @@ private fun mediaFixture(
         publishNowPlaying = { presenter.publish() },
         openNowPlaying = {},
         favoriteArtistActivity = artistActivity,
+        onFavoriteArtistsChanged = { artistActivity.onFavoriteArtistsChanged() },
         savedFavorites = savedFavorites,
     )
     val controller = NaviampCoreNowPlayingMediaController(
@@ -1504,7 +1659,7 @@ private fun mediaFixture(
         navigation = navigation,
         radio = radio,
         generatedRadio = generatedRadio,
-        favoritedAtIso8601 = { "now" },
+        favorites = generatedRadio,
     )
     presenter.publish()
     return MediaFixture(
@@ -1530,6 +1685,7 @@ private class RecordingFavoriteArtistActivity : HomeLibraryRepository {
     val artistRadioRecords = mutableListOf<String>()
     val trackRadioRecords = mutableListOf<String>()
     var failure: Throwable? = null
+    var onFavoriteArtistsChanged: () -> Unit = {}
 
     override fun albumYears(sourceId: String): List<HomeAlbumYear> = emptyList()
 
@@ -1538,7 +1694,7 @@ private class RecordingFavoriteArtistActivity : HomeLibraryRepository {
         artistRadioRecords += "$sourceId:${artist.id.value}:${artist.name}:$playedAtIso8601"
     }
 
-    override fun recordTrackArtistRadioPlayedIfFavorite(
+    override suspend fun recordTrackArtistRadioPlayedIfFavorite(
         sourceId: String,
         artistId: ArtistId,
         artistName: String,
@@ -1636,10 +1792,15 @@ internal class NowPlayingTestProvider : MediaProvider {
         listOf(album(AlbumId("artist-album")).album),
     )
     var artistsGate: CompletableDeferred<Unit>? = null
-    override suspend fun artists(limit: Int): List<Artist> { artistsGate?.await(); return emptyList() }
+    var homeArtists = emptyList<Artist>()
+    var favoriteArtists = emptyList<Artist>()
+    var homeRequests = 0
+    override suspend fun artists(limit: Int): List<Artist> { homeRequests++; artistsGate?.await(); return homeArtists }
+    override suspend fun favoriteArtists(limit: Int): List<Artist> { homeRequests++; return favoriteArtists }
     var frequentAlbums = emptyList<Album>()
-    override suspend fun albumList(type: app.naviamp.domain.provider.AlbumListType, limit: Int) =
+    override suspend fun albumList(type: app.naviamp.domain.provider.AlbumListType, limit: Int) = also { homeRequests++ }.run {
         if (type == app.naviamp.domain.provider.AlbumListType.Frequent) frequentAlbums else emptyList()
+    }
     override suspend fun tracks(limit: Int) = emptyList<Track>()
     override suspend fun search(query: String, limit: Int) = when {
         query.equals("David Guetta", ignoreCase = true) -> MediaSearchResults(
@@ -1698,7 +1859,7 @@ internal class NowPlayingTestProvider : MediaProvider {
         created += name
         return Playlist("created", name, trackIds.size)
     }
-    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) { favoriteGate?.await(); favorites += "${trackId.value}:$favorite" }
+    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) { beforeCollectionFavorite(); favoriteGate?.await(); favorites += "${trackId.value}:$favorite" }
     override suspend fun setTrackRating(trackId: TrackId, rating: Int?) { ratings += "${trackId.value}:$rating" }
     override suspend fun streamUrl(request: StreamRequest) = "https://stream.example"
     val heroArtworkRequests = mutableListOf<String>()

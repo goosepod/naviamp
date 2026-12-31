@@ -75,7 +75,7 @@ class StorageProviderIdentityMigrationStoreTest {
             queries.upsertDownloadedAudio(
                 source.id, oldTrack, "original", "/owned/download.flac", 20L, "audio/flac", "Track",
                 oldArtist, "Artist", oldAlbum, "Album", null, null, 120L, oldCover, "flac", null, "audio/flac",
-                null, null, null, null, 1L, null, null, null, oldDiscCover,
+                null, null, null, 1L, null, null, null, oldDiscCover,
             )
             queries.insertKeepDownloadedPolicy(Keep_downloaded_collection(source.id, "playlist", oldPlaylist, "Playlist", 0L, 1L, "FullCatalog"))
             queries.insertKeepDownloadedCollectionTrack(source.id, "playlist", oldPlaylist, oldTrack)
@@ -114,9 +114,7 @@ class StorageProviderIdentityMigrationStoreTest {
                 ),
                 source.id,
             )
-            queries.upsertFavoriteArtistActivity(
-                source.id, oldArtist, "Artist", "2026-01-01T00:00:00Z", 1L, "2026-01-02T00:00:00Z", 2L,
-            )
+            catalog.libraryIndex.recordArtistRadioPlayed(source.id, Artist(ArtistId(oldArtist), "Artist"), "2026-01-02T00:00:00Z")
             queries.upsertPlaybackProfile(source.id, "Album", oldAlbum, "Gapless", null, "Album", 2L)
             driver.saveAlbumCatalog(source.id, "all", "[{\"id\":\"$oldAlbum\"}]", 2L)
             queries.upsertPlaybackHistory(
@@ -166,7 +164,7 @@ class StorageProviderIdentityMigrationStoreTest {
             assertEquals("new-album", playbackSession?.queueGroups?.single()?.target?.id)
             assertEquals("Album:new-album:after:0", playbackSession?.queueGroups?.single()?.id)
             assertEquals("new-playlist", playbackSession?.internetRadioStation?.id)
-            assertEquals("new-artist", queries.selectFavoriteArtistActivities(source.id).executeAsOne().remote_artist_id)
+            assertEquals(mapOf(ArtistId("new-artist") to "2026-01-02T00:00:00Z"), catalog.libraryIndex.favoriteArtistRadioLastPlayed(source.id))
             assertEquals("Gapless", queries.selectPlaybackProfile(source.id, "Album", "new-album").executeAsOne().transition_mode)
             assertNull(queries.selectAlbumCatalogSnapshotPart("1", "10", source.id, "all").executeAsOneOrNull())
             assertEquals("new-track", queries.selectPlaybackHistory(source.id, 1L).executeAsOne().remote_track_id)
@@ -222,7 +220,7 @@ class StorageProviderIdentityMigrationStoreTest {
                 queries.upsertDownloadedAudio(
                     source.id, id, "transcoded:opus:128", path, 20L, "audio/ogg", "Track",
                     null, "Artist", null, "Album", null, null, 120L, cover, "opus", 128L, "audio/ogg",
-                    null, null, null, null, downloadedAt, null, null, null, null,
+                    null, null, null, downloadedAt, null, null, null, null,
                 )
             }
             download("old-track", "/owned/old.ogg", "old-cover", 1L)

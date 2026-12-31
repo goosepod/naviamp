@@ -42,6 +42,7 @@ fun naviampCoreStandardMixServices(
             clientProvider = { providerSource.current()?.artistPopularTracksClient },
         ),
         nowMillis = nowEpochMillis,
+        saveServerHearts = saveTrackHearts(providerSource, sourceId, libraryIndex),
     )
     val similarArtists = SimilarArtistsService(
         libraryArtistsSearch = { query, limit ->

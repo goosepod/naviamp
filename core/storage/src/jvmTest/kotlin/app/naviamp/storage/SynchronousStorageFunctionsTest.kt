@@ -90,11 +90,7 @@ private val synchronousFunctions = listOf(
     "TrackMetadataRepository.updateTrack",
     // Stage 3: favorite artist activity
     "FavoriteArtistActivityRepository.favoriteArtistRadioLastPlayed",
-    "FavoriteArtistActivityRepository.locallyKnownFavoriteArtists",
-    "FavoriteArtistActivityRepository.reconcileFavoriteArtists",
     "FavoriteArtistActivityRepository.recordArtistRadioPlayed",
-    "FavoriteArtistActivityRepository.recordTrackArtistRadioPlayedIfFavorite",
-    "FavoriteArtistActivityRepository.setArtistFavoriteActivity",
     // Stage 4: downloads
     "DownloadRepository.downloadedAudioBytes",
     "DownloadRepository.downloadedTracks",
