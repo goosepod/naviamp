@@ -64,6 +64,29 @@ class StorageConnectionRecoveryTest {
         } finally { replacement.close() }
     }
 
+    /** The document can be newer than the database, which a stop between the two leaves behind. */
+    @Test fun recoveredFoldersEmptyTheSavedListsOfOthers() {
+        val fixture = RecoveryFixture()
+        val driver = recoveryTestDriver()
+        try {
+            val state = fixture.open()
+            val queries = NaviampStorageDatabase(driver).naviampStorageQueries
+            val id = StorageMediaSourceStore(queries, { 1L }, fixture.protector, recovery = state)
+                .upsertProviderMediaSource(connection(), "scope", "navidrome").id
+            fun rows() = queries.libraryAlbumCountForSource(id).executeAsOne() + queries.libraryArtistCountForSource(id).executeAsOne()
+            val album = app.naviamp.domain.Album(app.naviamp.domain.AlbumId("a"), "a", "Artist", null, null)
+            queries.insertLibraryAlbum(album.toLibraryRow(id, inList = true, 1L))
+            queries.insertLibraryArtist(app.naviamp.domain.Artist(app.naviamp.domain.ArtistId("a"), "a").toLibraryRow(id, inList = true, 1L))
+
+            StorageMediaSourceStore(queries, { 2L }, fixture.protector, recovery = fixture.open())
+            assertEquals(2L, rows(), "The same folders")
+
+            state.replaceConnections(state.connections().map { it.copy(selected_music_folder_ids_json = "[\"two\"]") })
+            StorageMediaSourceStore(queries, { 3L }, fixture.protector, recovery = fixture.open())
+            assertEquals(0L, rows())
+        } finally { driver.close() }
+    }
+
     @Test fun failedDocumentCommitRollsBackConnectionAndCompanionChanges() {
         val fixture = RecoveryFixture()
         val driver = recoveryTestDriver()

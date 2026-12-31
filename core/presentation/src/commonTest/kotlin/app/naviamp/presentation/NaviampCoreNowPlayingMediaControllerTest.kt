@@ -66,6 +66,7 @@ import app.naviamp.ui.toSharedHomeUi
 import app.naviamp.ui.SharedRoute
 import app.naviamp.ui.SharedMediaItemUi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import app.naviamp.domain.diagnostics.NaviampLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -1184,6 +1185,34 @@ class NaviampCoreNowPlayingMediaControllerTest {
             assertEquals("now", fixture.registry.savedAlbums.single().favoritedAtIso8601 ?: fixture.registry.savedArtists.single().favoritedAtIso8601)
             fixture.collections.execute(favoriteToggle(item.copy(favoriteActive = true), media))
             assertEquals(emptyMap(), hearts.allFavorites("source", saved))
+        }
+    }
+
+    @Test
+    fun anAcceptedHeartThatCannotBeSavedIsKeptUntilALaterSave() = runTest {
+        for ((media, kind) in listOf(
+            app.naviamp.ui.SharedMediaItemKind.Album to app.naviamp.domain.library.FavoriteKind.Album,
+            app.naviamp.ui.SharedMediaItemKind.Artist to app.naviamp.domain.library.FavoriteKind.Artist,
+        )) {
+            NaviampLog.resetForTest()
+            val hearts = FakeSavedLibrary().apply { refusesHearts = true }
+            val fixture = mediaFixture(this, savedFavorites = hearts)
+            fixture.registry.updateSavedAlbums(listOf(Album(AlbumId("id"), "Item", "Artist", null, null)))
+            fixture.registry.updateSavedArtists(listOf(Artist(ArtistId("id"), "Item")))
+            val item = SharedMediaItemUi("id", "Item", "", canFavorite = true)
+
+            fixture.collections.execute(favoriteToggle(item, media))
+
+            assertEquals(mapOf("id" to "now"), fixture.registry.unsavedFavorites("source", kind))
+            assertNull(fixture.store.state.value.overlays.status)
+            val ring = NaviampLog.ringText()
+            assertTrue("favorite.save.failed kind=$kind code=FavoriteSaveFailed" in ring, ring)
+            assertFalse("someone" in ring, ring)
+            NaviampLog.resetForTest()
+
+            hearts.refusesHearts = false
+            fixture.collections.execute(favoriteToggle(item.copy(favoriteActive = true), media))
+            assertEquals(emptyMap(), fixture.registry.unsavedFavorites("source", kind))
         }
     }
 

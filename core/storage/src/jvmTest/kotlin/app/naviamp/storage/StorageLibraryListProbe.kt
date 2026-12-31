@@ -7,7 +7,6 @@ import app.naviamp.domain.ArtistId
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
-import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
@@ -24,8 +23,8 @@ internal fun measureLibraryListRefreshes(repositories: StorageCoreRepositoryCata
         ProviderMediaSourceConnection("Large", "https://large.example.test", "listener", "token", "salt"),
         cacheNamespace = "large", providerId = "navidrome",
     ).id
-    val albumList = LibraryListScope(sourceId, LibraryListKind.Albums, "folders")
-    val artistList = LibraryListScope(sourceId, LibraryListKind.Artists, "folders")
+    val albumList = runBlocking { lists.selectedScope(sourceId, LibraryListKind.Albums)!! }
+    val artistList = albumList.copy(kind = LibraryListKind.Artists)
     val albums = List(ListedAlbums) {
         Album(
             // Spread over the alphabet and the dates, as neither is the order in which a server sends them.
@@ -55,7 +54,7 @@ internal fun measureLibraryListRefreshes(repositories: StorageCoreRepositoryCata
     report("refresh them, nothing changed", List(4) { refreshArtists() }.drop(1))
     runBlocking {
         val hearts = albums.filterIndexed { index, _ -> index % 10 == 0 }.map { ServerHeart(it.id.value, "2026-01-01T00:00:00Z") }
-        repositories.favorites.saveServerHearts(sourceId, FavoriteKind.Album, "folders", hearts, 1)
+        repositories.favorites.saveServerHearts(sourceId, FavoriteKind.Album, albumList.catalogKey, hearts, 1)
     }
 }
 
@@ -63,8 +62,8 @@ internal fun measureLibraryListRefreshes(repositories: StorageCoreRepositoryCata
 internal fun measureLibraryListReads(repositories: StorageCoreRepositoryCatalog) {
     val lists = repositories.libraryLists
     val sourceId = repositories.mediaSources.latestMediaSource()!!.id
-    val albumList = LibraryListScope(sourceId, LibraryListKind.Albums, "folders")
-    val artistList = LibraryListScope(sourceId, LibraryListKind.Artists, "folders")
+    val albumList = runBlocking { lists.selectedScope(sourceId, LibraryListKind.Albums)!! }
+    val artistList = albumList.copy(kind = LibraryListKind.Artists)
 
     // The offsets differ, so no page is measured twice.
     LibraryAlbumSortOrder.entries.forEach { order ->

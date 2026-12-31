@@ -23,7 +23,7 @@ data class LibraryListRefreshResult(
 /** Decides when a saved album or artist list is refreshed, and brings it up to date page by page. */
 class LibraryListRefresher(
     val lists: LibraryListRepository,
-    private val favorites: FavoriteRepository,
+    val favorites: FavoriteRepository,
     private val nowEpochMillis: () -> Long,
 ) {
     fun scope(sourceId: String, kind: LibraryListKind, provider: MediaProvider): LibraryListScope = LibraryListScope(
@@ -101,7 +101,7 @@ class LibraryListRefresher(
                 (page.items.isNotEmpty() || seen.size >= reportedTotal)
             check(hasNewItems || isEnd) { "Library paging did not advance" }
             reportedTotal = page.totalItemCount ?: reportedTotal
-            // Only now, because it empties the list of other folders.
+            // Only now, so that a server that does not answer leaves no list that has begun.
             if (before == null) before = lists.beginRefresh(scope) ?: return null
             addedIds += savePage(scope, page.items)
             changedHearts += favorites.saveServerHearts(scope.sourceId, favoriteKind, scope.catalogKey, hearts, requestedAt)

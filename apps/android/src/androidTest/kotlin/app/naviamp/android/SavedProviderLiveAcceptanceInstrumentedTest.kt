@@ -212,7 +212,8 @@ class SavedProviderLiveAcceptanceInstrumentedTest {
                             val now = System::currentTimeMillis
                             val executor = NaviampStorageExecutor(Dispatchers.IO)
                             val server = StorageMediaSourceStore(queries, now).upsertProviderMediaSource(
-                                ProviderMediaSourceConnection("Server", "https://fixture.invalid", "user", "token", "salt"),
+                                ProviderMediaSourceConnection("Server", "https://fixture.invalid", "user", "token", "salt",
+                                    selectedMusicFolderIds = provider.selectedMusicFolderIds),
                                 provider.cacheNamespace, providerId,
                             )
                             val lists = StorageLibraryListStore(queries, executor, now, awaitConversion = {})

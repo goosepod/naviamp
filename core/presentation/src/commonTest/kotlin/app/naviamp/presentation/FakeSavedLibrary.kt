@@ -18,12 +18,20 @@ import app.naviamp.domain.library.albumSortKey
 import app.naviamp.domain.library.artistSortKey
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import app.naviamp.domain.source.ProviderCredentialFailure
 
 internal fun NaviampCoreStateStore.useSource(id: String?) =
     updateShell { it.copy(connectionSettings = it.connectionSettings.copy(currentSourceId = id)) }
 
 internal fun testAlbum(title: String, addedAt: String? = null) =
     Album(AlbumId(title.lowercase()), title, "Artist", null, addedAt)
+
+internal class TestProviderFailure(message: String) : IllegalStateException(message), ProviderCredentialFailure {
+    override val credentialRejected = false
+}
+
+/** What a failing storage says; it must not get into the log. */
+internal const val StorageProblem = "disk I/O error in /home/someone/naviamp.db"
 
 /** The saved lists and hearts of the storage, in memory. */
 internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
@@ -44,6 +52,19 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     /** Runs before a page is read, and [afterRead] when it is read but not returned yet. */
     var beforeRead: suspend () -> Unit = {}
     var afterRead: suspend () -> Unit = {}
+
+    /** Every read fails, as with a damaged database. */
+    var isBroken = false
+    var failedReads = 0
+
+    /** Hearts cannot be saved. */
+    var refusesHearts = false
+
+    private fun checkReadable() {
+        if (!isBroken) return
+        failedReads++
+        error(StorageProblem)
+    }
 
     /** As after a refresh that finished just now. */
     suspend fun saveAlbums(sourceId: String, provider: MediaProvider, albums: List<Album>) =
@@ -78,6 +99,7 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
         scope: LibraryListScope, order: LibraryAlbumSortOrder, offset: Int, limit: Int, item: (Map.Entry<String, Row<*>>) -> T,
     ): LibraryListPage<T> {
         beforeRead()
+        checkReadable()
         reads += offset to limit
         val rows = scope.sorted(order)
         val page = LibraryListPage(rows.size, offset, rows.drop(offset).take(limit).map(item))
@@ -85,8 +107,15 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
         return page
     }
 
-    override suspend fun selectedScope(sourceId: String, kind: LibraryListKind) = saved[sourceId to kind]?.scope
-    override suspend fun state(scope: LibraryListScope) = scope.list()?.state
+    override suspend fun selectedScope(sourceId: String, kind: LibraryListKind): LibraryListScope? {
+        checkReadable()
+        return saved[sourceId to kind]?.scope
+    }
+
+    override suspend fun state(scope: LibraryListScope): LibraryListState? {
+        checkReadable()
+        return scope.list()?.state
+    }
 
     override suspend fun albums(scope: LibraryListScope, order: LibraryAlbumSortOrder, offset: Int, limit: Int) =
         page(scope, order, offset, limit) { scope.album(it) }
@@ -94,21 +123,29 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     override suspend fun artists(scope: LibraryListScope, offset: Int, limit: Int) =
         page(scope, LibraryAlbumSortOrder.Title, offset, limit) { scope.artist(it) }
 
-    override suspend fun albumsWithText(scope: LibraryListScope, order: LibraryAlbumSortOrder, text: String, limit: Int) =
-        scope.sorted(order).filter { text.lowercase() in it.value.key.title || text.lowercase() in it.value.key.artist || text in it.value.year }
+    override suspend fun albumsWithText(scope: LibraryListScope, order: LibraryAlbumSortOrder, text: String, limit: Int): List<Album> {
+        checkReadable()
+        return scope.sorted(order).filter { text.lowercase() in it.value.key.title || text.lowercase() in it.value.key.artist || text in it.value.year }
             .take(limit).map { scope.album(it) }
+    }
 
     override suspend fun artistsWithText(scope: LibraryListScope, text: String, limit: Int) =
         scope.sorted(LibraryAlbumSortOrder.Title).filter { text.lowercase() in it.value.key.title }.take(limit).map { scope.artist(it) }
 
-    override suspend fun positionOfLetter(scope: LibraryListScope, letter: Char): Int =
-        if (letter == '#') 0 else scope.sorted(LibraryAlbumSortOrder.Title).indexOfFirst { it.value.key.letter >= letter }
+    override suspend fun positionOfLetter(scope: LibraryListScope, letter: Char): Int {
+        checkReadable()
+        return if (letter == '#') 0 else scope.sorted(LibraryAlbumSortOrder.Title).indexOfFirst { it.value.key.letter >= letter }
+    }
 
-    override suspend fun positionOf(scope: LibraryListScope, order: LibraryAlbumSortOrder, id: String): Int? =
-        scope.sorted(order).indexOfFirst { it.key == id }.takeIf { it >= 0 }
+    override suspend fun positionOf(scope: LibraryListScope, order: LibraryAlbumSortOrder, id: String): Int? {
+        checkReadable()
+        return scope.sorted(order).indexOfFirst { it.key == id }.takeIf { it >= 0 }
+    }
 
-    override suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>) =
-        scope.sorted(order).map { it.key }.filter { it in ids }
+    override suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>): List<String> {
+        checkReadable()
+        return scope.sorted(order).map { it.key }.filter { it in ids }
+    }
 
     override suspend fun beginRefresh(scope: LibraryListScope): LibraryListState {
         val list = scope.list() ?: SavedList(scope, LibraryListState(0, null, null)).also { saved[scope.sourceId to scope.kind] = it }
@@ -140,6 +177,7 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     }
 
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
+        if (refusesHearts) error(StorageProblem)
         if (favoritedAtIso8601 == null) hearts -= Triple(sourceId, kind, id)
         else hearts[Triple(sourceId, kind, id)] = favoritedAtIso8601
     }

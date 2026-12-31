@@ -12,7 +12,6 @@ import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderIdentityProbeState
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
-import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.playback.PlaybackProfile
 import app.naviamp.domain.playback.PlaybackProfileTarget
@@ -278,7 +277,9 @@ class StorageProviderIdentityMigrationStoreTest {
             heart(server, FavoriteKind.Track, "merged", 7, 10),
         )
         before.forEach(queries::insertFavoriteItem)
-        val scopes = listOf(server, other).flatMap { id -> LibraryListKind.entries.map { LibraryListScope(id, it, "folders") } }
+        val scopes = runBlocking {
+            listOf(server, other).flatMap { id -> LibraryListKind.entries.map { catalog.libraryLists.selectedScope(id, it)!! } }
+        }
 
         runBlocking {
             scopes.forEach { scope ->

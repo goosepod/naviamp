@@ -85,10 +85,9 @@ class StorageQueryPlanTest {
         mapOf(
             "selectAlbumIdsInList" to listOf("SEARCH library_album USING COVERING INDEX library_album_list_added (source_id=? AND in_catalog=?)"),
             "selectArtistIdsInList" to listOf("SEARCH library_artist USING COVERING INDEX library_artist_list (source_id=? AND in_catalog=?)"),
-            "deleteAlbumsInList" to listOf("SEARCH library_album USING INDEX library_album_list_added (source_id=? AND in_catalog=?)"),
-            "deleteArtistsInList" to listOf("SEARCH library_artist USING INDEX library_artist_list (source_id=? AND in_catalog=?)"),
             "takeAllAlbumsOutOfList" to listOf("SEARCH library_album USING INDEX library_album_list_added (source_id=? AND in_catalog=?)"),
-            "selectAlbumIdsWithText" to listOf("SEARCH library_album USING INDEX library_album_list_title (source_id=? AND in_catalog=?)"),
+            "selectAlbumIdsWithTextByTitle" to listOf("SEARCH library_album USING INDEX library_album_list_title (source_id=? AND in_catalog=?)"),
+            "selectAlbumIdsWithTextByDateAdded" to listOf("SEARCH library_album USING INDEX library_album_list_added (source_id=? AND in_catalog=?)"),
             "selectArtistIdsWithText" to listOf("SEARCH library_artist USING INDEX library_artist_list (source_id=? AND in_catalog=?)"),
             "takeAllArtistsOutOfList" to listOf("SEARCH library_artist USING INDEX library_artist_list (source_id=? AND in_catalog=?)"),
             "countLibraryCatalogAgain" to

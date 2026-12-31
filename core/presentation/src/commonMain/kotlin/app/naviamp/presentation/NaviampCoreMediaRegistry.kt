@@ -9,6 +9,7 @@ import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
 import app.naviamp.domain.home.HomeContent
+import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.popular.SimilarArtistMatch
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.sonichome.SonicHomeDiscoveryRows
@@ -179,6 +180,29 @@ class NaviampCoreMediaRegistry {
 
     fun artistFavoritesSince(revision: Long): Map<ArtistId, String?> =
         artistFavoriteChanges.filterValues { it.first > revision }.mapValues { it.value.second }
+
+    /** Of [unsavedSourceId] only: another server's are dropped as soon as it is asked for its own. */
+    private val unsavedFavorites = mutableMapOf<Pair<FavoriteKind, String>, String?>()
+    private var unsavedSourceId: String? = null
+
+    /** The server accepted this favorite, or its removal, but the storage did not save it. The saved lists still show it. */
+    fun keepUnsavedFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
+        unsavedFavoritesOf(sourceId)[kind to id] = favoritedAtIso8601
+    }
+
+    fun dropUnsavedFavorite(sourceId: String, kind: FavoriteKind, id: String) {
+        unsavedFavoritesOf(sourceId) -= kind to id
+    }
+
+    /** By ID, null meaning no longer a favorite. */
+    fun unsavedFavorites(sourceId: String, kind: FavoriteKind): Map<String, String?> =
+        unsavedFavoritesOf(sourceId).filterKeys { it.first == kind }.mapKeys { it.key.second }
+
+    private fun unsavedFavoritesOf(sourceId: String): MutableMap<Pair<FavoriteKind, String>, String?> {
+        if (sourceId != unsavedSourceId) unsavedFavorites.clear()
+        unsavedSourceId = sourceId
+        return unsavedFavorites
+    }
 
     fun updateAlbum(album: Album) {
         albumFavoriteChanges[album.id] = ++favoriteRevision to album.favoritedAtIso8601

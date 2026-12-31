@@ -1218,7 +1218,7 @@ internal fun TelevisionMediaGrid(
                             val next = when (event.key) {
                                 Key.DirectionDown -> index + columnCount
                                 Key.DirectionUp -> index - columnCount
-                                Key.DirectionLeft -> index - 1
+                                Key.DirectionLeft -> (index - 1).takeIf { index % columnCount != 0 }
                                 else -> null
                             }
                             if (event.type == KeyEventType.KeyDown && next != null && next in 0 until total && itemAt(next) == null) {

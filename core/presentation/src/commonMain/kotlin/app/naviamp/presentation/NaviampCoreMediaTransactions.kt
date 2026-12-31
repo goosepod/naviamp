@@ -21,6 +21,9 @@ import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackState
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.PlaybackQueueGroup
+import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
+import app.naviamp.domain.diagnostics.NaviampLog
+import app.naviamp.domain.diagnostics.NaviampLogField
 import app.naviamp.domain.media.favoriteAlbumUpdate
 import app.naviamp.domain.media.favoriteArtistUpdate
 import app.naviamp.domain.media.favoriteTrackUpdate
@@ -598,14 +601,23 @@ class NaviampCoreMediaTransactions(
 
     /** Before the page shows the change, or rows that are loaded just then could bring the old heart back. */
     private suspend fun saveFavorite(sourceId: String?, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
-        if (sourceId == null) return
-        try {
-            savedFavorites?.setFavorite(sourceId, kind, id, favoritedAtIso8601)
+        if (sourceId == null || savedFavorites == null) return
+        val failure = try {
+            savedFavorites.setFavorite(sourceId, kind, id, favoritedAtIso8601)
+            null
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            // The server has the change, and the next refresh brings it.
+        } catch (failure: Exception) {
+            NaviampLog.warn(
+                "favorite.save.failed", "kind" to NaviampLogField.EnumName(kind),
+                "code" to NaviampLogField.Code(NaviampDiagnosticCode.FavoriteSaveFailed), throwable = failure,
+            )
+            failure
         }
+        if (sourceId != activeSourceId()) return
+        // The server has the change, so the lists show it although their saved rows do not.
+        if (failure == null) registry.dropUnsavedFavorite(sourceId, kind, id)
+        else registry.keepUnsavedFavorite(sourceId, kind, id, favoritedAtIso8601)
     }
 
     suspend fun openAlbum(track: Track) {

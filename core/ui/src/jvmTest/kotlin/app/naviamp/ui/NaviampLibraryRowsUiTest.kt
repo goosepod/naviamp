@@ -187,6 +187,30 @@ class NaviampLibraryRowsUiTest {
     }
 
     @Test
+    fun leftInTheFirstColumnGoesToTheLettersAlsoWhenTheRowAboveIsNotLoaded() = runDesktopComposeUiTest(1280, 720) {
+        val rows = Rows()
+        lateinit var page: Page
+        setContent { page = televisionPage(rows) }
+        waitForIdle()
+        val first = 100 * page.rowsDown
+        runOnIdle { page.scrollTo(first) }
+        waitForIdle()
+        page.row(first).focus()
+        runOnIdle {
+            rows.holds = true
+            rows.screen = rows.screen.copy(albums = NaviampLibraryCatalogUi().withItems(
+                rows.titles.drop(first).take(100).map { SharedMediaItemUi(it, it, "Artist") }, first, rows.titles.size))
+        }
+        waitForIdle()
+        page.row(first).assertIsFocused()
+
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        waitForIdle()
+
+        onNodeWithTag(TelevisionLibraryLetterTagPrefix + 'A').assertIsFocused()
+    }
+
+    @Test
     fun returningFromAnAlbumFindsItsRowAlsoWhenItMovedOrIsNotLoadedAnyMore() = onBoth { rows, page ->
         val album = title(7_000)
         fun open() {

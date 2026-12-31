@@ -155,6 +155,9 @@ interface ProviderCredentialFailure {
     val credentialRejected: Boolean
 }
 
+/** What the provider says about its failure. Null for other failures, whose texts are not translated and say little to users. */
+fun providerFailureMessage(error: Throwable): String? = error.message.takeIf { error is ProviderCredentialFailure }
+
 /** Whether the server confirmed that it refused the username and password. */
 fun connectionFailureRejectsCredential(error: Throwable): Boolean =
     generateSequence(error) { it.cause }.any { (it as? ProviderCredentialFailure)?.credentialRejected == true }

@@ -22,7 +22,8 @@ import kotlinx.serialization.json.Json
  * The album and artist lists, kept in the same rows that album pages and library syncs save; `in_catalog` marks those
  * that belong to the list. Hearts are read from `favorite_item` and not saved here.
  *
- * What leaves a list is deleted, because search, detail pages and mixes read every saved row.
+ * What leaves a list is deleted, because search, detail pages and mixes read every saved row. For the same reason
+ * [clearListsOfOtherFolders] empties both lists when the server's folders change.
  */
 class StorageLibraryListStore(
     private val queries: NaviampStorageQueries,
@@ -36,10 +37,7 @@ class StorageLibraryListStore(
 
     /** Null when the server is not saved. */
     internal fun savedScope(sourceId: String, kind: LibraryListKind): LibraryListScope? =
-        queries.selectLibraryScopeOfSource(sourceId).executeAsOneOrNull()?.let { source ->
-            val folders = savedMusicFolderIds(source.selected_music_folder_ids_json, Json)
-            LibraryListScope(sourceId, kind, libraryCatalogKey(source.provider_id, source.cache_namespace, folders))
-        }
+        queries.savedCatalogKey(sourceId)?.let { LibraryListScope(sourceId, kind, it) }
 
     override suspend fun state(scope: LibraryListScope): LibraryListState? = withLists { read { savedState(scope) } }
 
@@ -70,12 +68,15 @@ class StorageLibraryListStore(
         text: String,
         limit: Int,
     ): List<Album> = withText(scope, LibraryListKind.Albums, text, limit) { wanted, count ->
-        val ids = queries.selectAlbumIdsWithText(scope.sourceId, wanted, count).executeAsList()
+        val ids = when (order) {
+            LibraryAlbumSortOrder.Title -> queries.selectAlbumIdsWithTextByTitle(scope.sourceId, wanted, count)
+            LibraryAlbumSortOrder.RecentlyAdded -> queries.selectAlbumIdsWithTextByDateAdded(scope.sourceId, wanted, count)
+        }.executeAsList()
         ids.chunked(RowsPerQuery).flatMap { chunk ->
             val hearts = hearts(scope.sourceId, FavoriteKind.Album, chunk)
-            queries.selectLibraryAlbumsById(scope.sourceId, chunk).executeAsList()
-                .map { it.placeInList(order) to it.toAlbum(hearts[it.remote_album_id]) }
-        }.sortedBy { (place, _) -> place }.map { (_, album) -> album }
+            val rows = queries.selectLibraryAlbumsById(scope.sourceId, chunk).executeAsList().associateBy { it.remote_album_id }
+            chunk.map { rows.getValue(it).toAlbum(hearts[it]) }
+        }
     }
 
     override suspend fun artistsWithText(scope: LibraryListScope, text: String, limit: Int): List<Artist> =
@@ -136,32 +137,22 @@ class StorageLibraryListStore(
             retryingInterrupted {
                 queries.transactionWithResult {
                     queries.takeWriteLock()
-                    if (!queries.isServerSaved(scope.sourceId)) return@transactionWithResult null
-                    begin(scope)
+                    // The server was deleted, or its folders changed, since this refresh asked for its first page.
+                    if (savedScope(scope.sourceId, scope.kind) != scope) return@transactionWithResult null
+                    if (savedState(scope) == null) saveEmptyState(scope)
                     savedState(scope)
                 }
             }
         }
     }
 
-    /** Empties the list when [scope] is not the saved one. Call in a transaction that has the write lock. */
-    internal fun begin(scope: LibraryListScope) {
-        if (savedState(scope) != null) return
-        when (scope.kind) {
-            LibraryListKind.Albums -> queries.deleteAlbumsInList(scope.sourceId)
-            LibraryListKind.Artists -> queries.deleteArtistsInList(scope.sourceId)
-        }
-        saveEmptyState(scope)
-    }
-
     /**
-     * Empties the list to fill it with what earlier versions saved. Their artists are saved nowhere else, so they stay.
+     * Empties the list to fill it with what earlier versions saved. The rows stay: their artists are saved nowhere else.
      * Call in a transaction that has the write lock.
      */
     internal fun beginConversion(scope: LibraryListScope) {
         when (scope.kind) {
-            LibraryListKind.Albums ->
-                if (savedState(scope) == null) queries.deleteAlbumsInList(scope.sourceId) else queries.takeAllAlbumsOutOfList(scope.sourceId)
+            LibraryListKind.Albums -> queries.takeAllAlbumsOutOfList(scope.sourceId)
             LibraryListKind.Artists -> queries.takeAllArtistsOutOfList(scope.sourceId)
         }
         saveEmptyState(scope)
@@ -226,12 +217,15 @@ class StorageLibraryListStore(
             }.executeAsList()
             // Each ID is in the list once, so fewer means that the list was emptied after this refresh had filled it.
             if (inList.count { it in seen } < seen.size) return@change false
+            // The server has no others, so also those go that only a library sync or a detail page saved.
             when (scope.kind) {
-                LibraryListKind.Albums -> inList.filterNot { it in seen }.chunked(RowsPerQuery)
-                    .forEach { queries.deleteLibraryAlbums(scope.sourceId, it) }
-                // The server has no others, so also those that only a library sync saved.
-                LibraryListKind.Artists -> queries.selectLibraryArtistIds(scope.sourceId).executeAsList()
-                    .filterNot { it in seen }.chunked(RowsPerQuery).forEach { queries.deleteLibraryArtists(scope.sourceId, it) }
+                LibraryListKind.Albums -> queries.selectLibraryAlbumIds(scope.sourceId)
+                LibraryListKind.Artists -> queries.selectLibraryArtistIds(scope.sourceId)
+            }.executeAsList().filterNot { it in seen }.chunked(RowsPerQuery).forEach { gone ->
+                when (scope.kind) {
+                    LibraryListKind.Albums -> queries.deleteLibraryAlbums(scope.sourceId, gone)
+                    LibraryListKind.Artists -> queries.deleteLibraryArtists(scope.sourceId, gone)
+                }
             }
             finish(scope, state.refreshedAtEpochMillis, state.scanSignature)
             true
@@ -320,6 +314,26 @@ class StorageLibraryListStore(
         queries.selectLibraryCatalogState(scope.sourceId, scope.kind.stored).executeAsOneOrNull()
             ?.takeIf { it.catalog_key == scope.catalogKey }
             ?.let { LibraryListState(it.item_count.toInt(), it.refreshed_at_epoch_millis, it.scan_signature) }
+}
+
+/** The folders that are saved for the server, as [LibraryListScope.catalogKey] names them. Null when it is not saved. */
+internal fun NaviampStorageQueries.savedCatalogKey(sourceId: String): String? =
+    selectLibraryScopeOfSource(sourceId).executeAsOneOrNull()?.let {
+        libraryCatalogKey(it.provider_id, it.cache_namespace, savedMusicFolderIds(it.selected_music_folder_ids_json, Json))
+    }
+
+/**
+ * Everything that saves a server's folders calls this afterwards, in the same transaction, with the [savedCatalogKey] from
+ * before. When they changed, both lists are emptied, whichever page is open. A refresh of the old folders that is still
+ * running writes nothing more, because its scope is not the saved one.
+ */
+internal fun NaviampStorageQueries.clearListsOfOtherFolders(sourceId: String, before: String?, nowEpochMillis: Long) {
+    if (before == null || before == savedCatalogKey(sourceId)) return
+    // The rows can hold hearts that are saved nowhere else.
+    convertHearts(sourceId, nowEpochMillis)
+    clearLibraryAlbumsForSource(sourceId)
+    clearLibraryArtistsForSource(sourceId)
+    clearLibraryCatalogStatesForSource(sourceId)
 }
 
 /** The album as a row, with everything that is known of it. */

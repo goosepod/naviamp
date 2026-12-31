@@ -91,7 +91,7 @@ class StorageRecoveryState(
                     queries.recordFilesOfSource(sourceId, certificatePaths, nowEpochMillis)
                 }
             }
-            saved.forEach { it.restore(queries) }
+            saved.forEach { it.restore(queries, nowEpochMillis) }
             queries.clearRecoveryPlaybackProfiles()
             current().playbackProfiles.forEach { it.restore(queries) }
             queries.clearRecoveryLyricsOffsets()

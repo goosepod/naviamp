@@ -169,6 +169,7 @@ class StorageMediaSourceStore(
         val serverConnectionKey = connection.serverConnectionKey(providerId)
         val libraryScopeKey = connection.libraryScopeKey()
         val values = connection.toStoredValues(existing?.password, existing?.token, existing?.authentication_mode)
+        val savedFolders = queries.savedCatalogKey(id)
         queries.upsertMediaSource(
             id = id,
             provider_id = providerId,
@@ -224,6 +225,7 @@ class StorageMediaSourceStore(
             last_library_scan_signature = existing?.last_library_scan_signature,
             last_library_scan_checked_at_epoch_millis = existing?.last_library_scan_checked_at_epoch_millis,
         )
+        queries.clearListsOfOtherFolders(id, savedFolders, now)
         connection.aurralCompanion?.let { updateAurralCompanion(id, it) }
         MediaSourceIdentity(
             id = id,

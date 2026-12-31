@@ -1,10 +1,14 @@
 package app.naviamp.presentation
 
 import app.naviamp.domain.Album
+import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
 import app.naviamp.domain.diagnostics.NaviampLog
 import app.naviamp.domain.home.withFavorites
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListPage
 import app.naviamp.domain.library.LibraryListPager
@@ -13,6 +17,7 @@ import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListSlice
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
+import app.naviamp.domain.source.providerFailureMessage
 import app.naviamp.ui.NaviampLibraryAddedItems
 import app.naviamp.ui.NaviampLibraryCatalogUi
 import app.naviamp.ui.NaviampLibraryJumpUi
@@ -52,6 +57,9 @@ internal class NaviampCoreSavedLibraryList<T>(
         var topId: String? = null
         var isLoading = false
 
+        /** Until it is known whether a refresh follows, an empty list does not say yet that there is nothing. */
+        var isOpening = true
+
         /** [NaviampCoreSavedLibraryRows.favoriteRevision] before the last load. */
         var favoriteRevision = 0L
 
@@ -79,14 +87,23 @@ internal class NaviampCoreSavedLibraryList<T>(
     /** Shows the saved rows, then refreshes them if that is due. */
     suspend fun open() {
         val list = showSaved() ?: return
-        val provider = providerSource.current()
-        if (provider == null) {
-            if (list.slice?.total == 0) change { it.copy(syncStatus = NaviampLibrarySyncStatusUi(NaviampLibraryStatus.Disconnected)) }
-            return
+        try {
+            val provider = providerSource.current()
+            if (provider == null) {
+                if (list.slice?.total == 0) change { it.copy(syncStatus = NaviampLibrarySyncStatusUi(NaviampLibraryStatus.Disconnected)) }
+                return
+            }
+            if (running != null) return
+            val isDue = isRefreshWanted || reading { refresher.isDue(list.scope, provider) } == true
+            if (isDue && running == null && shown?.scope == list.scope && covers(list.scope)) load(list.scope, provider)
+        } finally {
+            if (shown === list && list.isOpening) endOpening(list)
         }
-        if (running != null) return
-        val isDue = isRefreshWanted || refresher.isDue(list.scope, provider)
-        if (isDue && running == null && shown?.scope == list.scope && covers(list.scope)) load(list.scope, provider)
+    }
+
+    private fun endOpening(list: Shown<T>) {
+        list.isOpening = false
+        change { it.copy(opening = list.isLoading) }
     }
 
     /**
@@ -97,6 +114,7 @@ internal class NaviampCoreSavedLibraryList<T>(
         val list = showSaved()
         val provider = providerSource.current()
         if (list != null && provider != null && covers(list.scope)) return load(list.scope, provider, topGeneration)
+        list?.let(::endOpening)
         change {
             it.copy(
                 syncStatus = if (provider == null) NaviampLibrarySyncStatusUi(NaviampLibraryStatus.Disconnected) else it.syncStatus,
@@ -128,11 +146,9 @@ internal class NaviampCoreSavedLibraryList<T>(
         val list = shown?.takeIf { it.order == LibraryAlbumSortOrder.Title } ?: return
         if (running?.isFirst == true) return change { it.copy(pendingJump = letter) }
         val jump = ++newestJump
-        val position = lists.positionOfLetter(list.scope, letter)
+        val position = reading { lists.positionOfLetter(list.scope, letter) } ?: return
         if (position < 0 || shown !== list || jump != newestJump) return
-        list.moveTo(position)
-        list.topId = null
-        val slice = list.pager.show(list.first, list.last) ?: list.slice
+        val slice = readingAt(list, position, topId = null) { list.pager.show(list.first, list.last) ?: list.slice }
         if (shown !== list || jump != newestJump || slice == null) return
         val library = stateStore.state.value.shell.library
         if (library.selectedView != view || library.catalog(view).query.isNotBlank()) return
@@ -146,10 +162,11 @@ internal class NaviampCoreSavedLibraryList<T>(
     /** Until the server answers [query], and when it cannot, the page shows the saved items that contain it. */
     suspend fun showMatches(query: String) {
         val list = showSaved() ?: return
+        endOpening(list)
         val revision = rows.favoriteRevision()
-        val saved = rows.find(list.scope, list.order, query.trim(), MaximumMatches)
+        val saved = reading { rows.find(list.scope, list.order, query.trim(), MaximumMatches) } ?: return
         if (shown !== list || !isWaitingFor(query)) return
-        val found = rows.withFavoritesSince(saved, revision)
+        val found = rows.withFavoritesSince(saved, list.scope.sourceId, revision)
         rows.keepFound(found)
         change { it.withItems(found.toUi()).copy(resultsQuery = null) }
     }
@@ -182,10 +199,10 @@ internal class NaviampCoreSavedLibraryList<T>(
     }
 
     /** One saved item, also when its row is not loaded any more. */
-    suspend fun find(id: String): T? {
-        val scope = shown?.scope ?: scope() ?: return null
-        val position = lists.positionOf(scope, LibraryAlbumSortOrder.Title, id) ?: return null
-        return rows.load(scope, LibraryAlbumSortOrder.Title, position, 1).items.firstOrNull { rows.id(it) == id }
+    suspend fun find(id: String): T? = reading {
+        val scope = shown?.scope ?: scope() ?: return@reading null
+        val position = lists.positionOf(scope, LibraryAlbumSortOrder.Title, id) ?: return@reading null
+        rows.load(scope, LibraryAlbumSortOrder.Title, position, 1).items.firstOrNull { rows.id(it) == id }
     }
 
     /** Whether the list is still that of the current server and folders. */
@@ -237,13 +254,54 @@ internal class NaviampCoreSavedLibraryList<T>(
     private suspend fun showSaved(): Shown<T>? {
         if (shown == null) change { it.copy(opening = true) }
         try {
-            val scope = scope()
+            val scope = reading { scope() }
             if (scope == null || !covers(scope)) return null
             val list = shown?.takeIf { it.scope == scope && it.order == order() } ?: begin(scope)
-            if (list.slice == null) loadVisible(list)
-            return list.takeIf { shown === it }
+            if (list.slice != null) return list
+            loadVisible(list)
+            if (shown !== list) return null
+            if (!list.isLoading) {
+                val hasFailed = list.slice == null
+                if (hasFailed) list.isOpening = false
+                change {
+                    if (it.query.isNotBlank()) it
+                    else it.copy(syncStatus = if (hasFailed) NaviampLibrarySyncStatusUi(NaviampLibraryStatus.LoadFailed()) else status)
+                }
+            }
+            return list
         } finally {
-            if (shown?.isLoading != true) change { it.copy(opening = false) }
+            val list = shown
+            if (list == null || !list.isLoading && !list.isOpening) change { it.copy(opening = false) }
+        }
+    }
+
+    /**
+     * Every read of the saved rows goes through here. Null when it failed: the page then keeps what it shows, and the next
+     * reason to read, such as a scrolled row, tries again.
+     */
+    private suspend fun <R : Any> reading(read: suspend () -> R?): R? = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        NaviampLog.warn(
+            "library.rows.failed", "view" to Field.EnumName(view),
+            "code" to Field.Code(NaviampDiagnosticCode.LibraryRowsReadFailed), throwable = failure,
+        )
+        null
+    }
+
+    /** Moves the visible range to [position] for [read], and back when that failed, because the page has not moved. */
+    private suspend fun <R : Any> readingAt(list: Shown<T>, position: Int, topId: String?, read: suspend () -> R?): R? {
+        val first = list.first
+        val previousTopId = list.topId
+        list.moveTo(position)
+        list.topId = topId
+        return reading(read).also {
+            if (it == null && list.first == position && list.topId == topId) {
+                list.moveTo(first)
+                list.topId = previousTopId
+            }
         }
     }
 
@@ -260,11 +318,13 @@ internal class NaviampCoreSavedLibraryList<T>(
                 empty.copy(opening = true, albumSortOrder = order, addedItems = null, syncStatus = status)
             }
         }
+        val isOpening = shown?.takeIf { it.scope == scope }?.isOpening ?: true
         lateinit var list: Shown<T>
         list = Shown(scope, order, LibraryListPager(load = { offset, limit ->
             val revision = rows.favoriteRevision()
             rows.load(scope, order, offset, limit).also { list.favoriteRevision = revision }
         }))
+        list.isOpening = isOpening
         shown = list
         return list
     }
@@ -277,7 +337,7 @@ internal class NaviampCoreSavedLibraryList<T>(
             do {
                 val first = list.first
                 val last = list.last
-                val slice = list.pager.show(first, last)?.let { following(list, it) }
+                val slice = reading { list.pager.show(first, last) }?.let { following(list, it) }
                 if (shown !== list) return
                 if (slice != null) publish(list, slice, change)
             } while (list.first != first || list.last != last)
@@ -287,31 +347,28 @@ internal class NaviampCoreSavedLibraryList<T>(
     }
 
     /** When rows above the first visible one came or went since the last slice, loads around its new position. */
-    private suspend fun following(list: Shown<T>, slice: LibraryListSlice<T>): LibraryListSlice<T> =
-        if (list.topId == null || slice.idAt(list.first) == list.topId || !followTop(list)) slice
-        else list.pager.reload(list.first)
+    private suspend fun following(list: Shown<T>, slice: LibraryListSlice<T>): LibraryListSlice<T> {
+        if (list.topId == null || slice.idAt(list.first) == list.topId) return slice
+        val position = newPositionOfTop(list) ?: return slice
+        return readingAt(list, position, list.topId) { list.pager.reload(position) } ?: slice
+    }
 
-    /** Returns whether the first visible row has another position now. */
-    private suspend fun followTop(list: Shown<T>): Boolean {
-        val top = list.topId ?: return false
+    /** Where the first visible row is now, or null when it has not moved or is gone. */
+    private suspend fun newPositionOfTop(list: Shown<T>): Int? {
+        val top = list.topId ?: return null
         val first = list.first
-        val position = lists.positionOf(list.scope, list.order, top)
+        val position = reading { lists.positionOf(list.scope, list.order, top) }
         // Scrolled meanwhile.
-        if (position == null || position == first || list.first != first || list.topId != top) return false
-        list.moveTo(position)
-        return true
+        return position.takeIf { it != first && list.first == first && list.topId == top }
     }
 
     /** Reads the loaded part again after the saved rows changed, and publishes it together with [change]. */
     private suspend fun reload(toTop: Boolean = false, change: (NaviampLibraryCatalogUi) -> NaviampLibraryCatalogUi = { it }) {
         val list = shown ?: return change(change)
-        if (toTop) {
-            list.moveTo(0)
-            list.topId = null
-        }
-        val hasMoved = toTop || followTop(list)
-        val slice = list.pager.reload(list.first.takeIf { hasMoved })
-        if (shown === list) publish(list, slice, change) else change(change)
+        val position = if (toTop) 0 else newPositionOfTop(list)
+        val slice = if (position == null) reading { list.pager.reload() }
+        else readingAt(list, position, list.topId.takeUnless { toTop }) { list.pager.reload(position) }
+        if (slice != null && shown === list) publish(list, slice, change) else change(change)
     }
 
     private fun publish(
@@ -327,7 +384,7 @@ internal class NaviampCoreSavedLibraryList<T>(
 
     private fun keep(list: Shown<T>, slice: LibraryListSlice<T>) {
         // The registry has newer favorites of a slice that it knows already.
-        if (list.slice !== slice) rows.keep(rows.withFavoritesSince(slice.items, list.favoriteRevision))
+        if (list.slice !== slice) rows.keep(rows.withFavoritesSince(slice.items, list.scope.sourceId, list.favoriteRevision))
         list.slice = slice
         list.topId = slice.idAt(list.first)
     }
@@ -344,7 +401,9 @@ internal class NaviampCoreSavedLibraryList<T>(
         }
         var isUpToDate = false
         countingSync {
-            change(show(rows.statusWhileRefreshing(0)))
+            shown?.isOpening = false
+            val showStart = show(rows.statusWhileRefreshing(0))
+            change { showStart(it).copy(opening = false) }
             try {
                 refresh.isFirst = lists.state(scope)?.refreshedAtEpochMillis == null
                 val result = refresher.refresh(scope, provider, ::isCurrent) { seen ->
@@ -354,6 +413,7 @@ internal class NaviampCoreSavedLibraryList<T>(
                 if (!isCurrent()) return@countingSync
                 if (result != null) {
                     isUpToDate = true
+                    reading { rows.dropSavedFavorites(scope.sourceId) }
                     unseen = unseen + result.addedIds
                     if (rows.kind == LibraryListKind.Albums) {
                         NaviampLog.info("library.albumIndex.loaded", "count" to Field.Count(result.itemCount.toLong()))
@@ -374,9 +434,10 @@ internal class NaviampCoreSavedLibraryList<T>(
                     running = null
                     change { it.copy(pendingJump = null, syncStatus = it.syncStatus.copy(isSyncing = false, albumIndexCount = null)) }
                 }
+                // Also when it was cancelled.
+                if (!isUpToDate && wasWanted && shown?.scope == scope) isRefreshWanted = true
             }
             if (isUpToDate && covers(scope)) afterRefresh()
-            if (!isUpToDate && wasWanted && shown?.scope == scope) isRefreshWanted = true
         }
         return isUpToDate
     }
@@ -403,11 +464,10 @@ internal class NaviampCoreSavedLibraryList<T>(
         if (shown === list && unseen == wanted) change { it.copy(addedItems = added) }
     }
 
-    private suspend fun addedItems(list: Shown<T>): NaviampLibraryAddedItems? {
-        if (unseen.isEmpty()) return null
-        val ids = lists.inListOrder(list.scope, list.order, unseen)
-        val firstIndex = ids.firstOrNull()?.let { lists.positionOf(list.scope, list.order, it) } ?: return null
-        return NaviampLibraryAddedItems(ids, firstIndex)
+    private suspend fun addedItems(list: Shown<T>): NaviampLibraryAddedItems? = reading {
+        val ids = if (unseen.isEmpty()) emptyList() else lists.inListOrder(list.scope, list.order, unseen)
+        val firstIndex = ids.firstOrNull()?.let { lists.positionOf(list.scope, list.order, it) }
+        firstIndex?.let { NaviampLibraryAddedItems(ids, it) }
     }
 
     private fun isWaitingFor(query: String): Boolean =
@@ -422,7 +482,8 @@ internal class NaviampCoreSavedLibraryList<T>(
 
     /** The rows as they are now: a favorite may have changed since [slice] was read. */
     private fun NaviampLibraryCatalogUi.withRows(slice: LibraryListSlice<T>): NaviampLibraryCatalogUi =
-        withItems(rows.kept().toUi(), slice.start, slice.total).copy(resultsQuery = null, searching = false, opening = false)
+        withItems(rows.kept().toUi(), slice.start, slice.total)
+            .copy(resultsQuery = null, searching = false, opening = slice.total == 0 && shown?.isOpening == true)
 
     private fun change(transform: (NaviampLibraryCatalogUi) -> NaviampLibraryCatalogUi) = stateStore.updateShell { shell ->
         shell.copy(library = shell.library.with(view, transform(shell.library.catalog(view))))
@@ -442,7 +503,10 @@ internal class NaviampCoreSavedLibraryRows<T>(
     val id: (T) -> String,
     val load: suspend (LibraryListScope, LibraryAlbumSortOrder, offset: Int, limit: Int) -> LibraryListPage<T>,
     val favoriteRevision: () -> Long,
-    val withFavoritesSince: (List<T>, revision: Long) -> List<T>,
+    /** With the favorites changed since [favoriteRevision] was that, and those that could not be saved. */
+    val withFavoritesSince: (List<T>, sourceId: String, revision: Long) -> List<T>,
+    /** Forgets the latter where a refresh has brought them. */
+    val dropSavedFavorites: suspend (sourceId: String) -> Unit,
     val find: suspend (LibraryListScope, LibraryAlbumSortOrder, text: String, limit: Int) -> List<T>,
     /** The registry has the loaded rows, and keeps their favorites up to date. */
     val kept: () -> List<T>,
@@ -459,7 +523,11 @@ internal fun savedAlbumRows(refresher: LibraryListRefresher, registry: NaviampCo
     id = { it.id.value },
     load = refresher.lists::albums,
     favoriteRevision = { registry.favoriteRevision },
-    withFavoritesSince = { albums, revision -> albums.withFavorites(registry.albumFavoritesSince(revision)) },
+    withFavoritesSince = { albums, sourceId, revision ->
+        val unsaved = registry.unsavedFavorites(sourceId, FavoriteKind.Album).mapKeys { AlbumId(it.key) }
+        albums.withFavorites(unsaved + registry.albumFavoritesSince(revision))
+    },
+    dropSavedFavorites = { registry.dropSavedFavorites(it, FavoriteKind.Album, refresher.favorites) },
     find = refresher.lists::albumsWithText,
     kept = { registry.savedAlbums },
     keep = registry::updateSavedAlbums,
@@ -482,10 +550,12 @@ internal fun savedArtistRows(refresher: LibraryListRefresher, registry: NaviampC
     id = { it.id.value },
     load = { scope, _, offset, limit -> refresher.lists.artists(scope, offset, limit) },
     favoriteRevision = { registry.favoriteRevision },
-    withFavoritesSince = { artists, revision ->
-        val changed = registry.artistFavoritesSince(revision)
+    withFavoritesSince = { artists, sourceId, revision ->
+        val unsaved = registry.unsavedFavorites(sourceId, FavoriteKind.Artist).mapKeys { ArtistId(it.key) }
+        val changed = unsaved + registry.artistFavoritesSince(revision)
         artists.map { if (it.id in changed) it.copy(favoritedAtIso8601 = changed[it.id]) else it }
     },
+    dropSavedFavorites = { registry.dropSavedFavorites(it, FavoriteKind.Artist, refresher.favorites) },
     find = { scope, _, text, limit -> refresher.lists.artistsWithText(scope, text, limit) },
     kept = { registry.savedArtists },
     keep = registry::updateSavedArtists,
@@ -495,7 +565,7 @@ internal fun savedArtistRows(refresher: LibraryListRefresher, registry: NaviampC
         canFavorite = provider?.capabilities?.supportsArtistFavorites == true,
     ) },
     statusWhileRefreshing = { NaviampLibrarySyncStatusUi(NaviampLibraryStatus.Refreshing, isSyncing = true) },
-    statusAfterFailure = { NaviampLibrarySyncStatusUi(NaviampLibraryStatus.LoadFailed(it.message)) },
+    statusAfterFailure = { NaviampLibrarySyncStatusUi(NaviampLibraryStatus.LoadFailed(providerFailureMessage(it))) },
     logFailedRefresh = {
         NaviampLog.warn(
             "library.load.failed", "view" to Field.EnumName(NaviampLibraryView.Artists),
@@ -503,6 +573,12 @@ internal fun savedArtistRows(refresher: LibraryListRefresher, registry: NaviampC
         )
     },
 )
+
+private suspend fun NaviampCoreMediaRegistry.dropSavedFavorites(sourceId: String, kind: FavoriteKind, saved: FavoriteRepository) {
+    val unsaved = unsavedFavorites(sourceId, kind).ifEmpty { return }
+    val dates = saved.favorites(sourceId, kind, unsaved.keys)
+    unsaved.forEach { (id, date) -> if ((date != null) == (id in dates)) dropUnsavedFavorite(sourceId, kind, id) }
+}
 
 /** As many as the page keeps loaded of a list. */
 private const val MaximumMatches = 500

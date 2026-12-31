@@ -3,6 +3,7 @@ package app.naviamp.presentation
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.diagnostics.NaviampLog
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.provider.MediaPage
@@ -11,9 +12,11 @@ import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.ui.NaviampLibraryAddedItems
 import app.naviamp.ui.NaviampLibraryStatus
+import app.naviamp.ui.NaviampLibrarySyncStatusUi
 import app.naviamp.ui.NaviampLibraryView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -416,6 +419,205 @@ class NaviampCoreSavedLibraryListTest {
         page.open()
         page.open(NaviampLibraryView.Artists)
         assertEquals(0, server.requests)
+    }
+
+    @Test
+    fun aFailedReadKeepsTheRowsAndTheNewestRangeStillLoads() = runTest {
+        NaviampLog.resetForTest()
+        val page = pageWith(titles(15_000))
+        page.open()
+        val gate = CompletableDeferred<Unit>()
+        page.saved.beforeRead = {
+            page.saved.beforeRead = {}
+            gate.await()
+            error(StorageProblem)
+        }
+
+        val failing = launch { page.show(5_000) }
+        runCurrent()
+        page.show(9_000)
+        gate.complete(Unit)
+        failing.join()
+
+        assertEquals("Album 09000", page.albums.itemAt(9_000)?.title)
+        val ring = NaviampLog.ringText()
+        assertTrue("library.rows.failed view=Albums code=LibraryRowsReadFailed" in ring, ring)
+        assertFalse("someone" in ring, ring)
+        NaviampLog.resetForTest()
+
+        // Without a newer range the rows stay, and the next one loads.
+        page.saved.beforeRead = {
+            page.saved.beforeRead = {}
+            error(StorageProblem)
+        }
+        page.show(2_000)
+        assertEquals("Album 09000", page.albums.itemAt(9_000)?.title)
+        page.show(2_001)
+        assertEquals("Album 02001", page.albums.itemAt(2_001)?.title)
+    }
+
+    @Test
+    fun aListThatCannotBeReadAnyMoreStaysAsItIsAndNothingRepeatsOrFails() = runTest {
+        val page = pageWith(titles(3_000))
+        page.open()
+        page.show(100)
+        val shown = page.albums.items
+        page.saved.isBroken = true
+
+        suspend fun assertStays(what: String, action: suspend () -> Unit) {
+            page.saved.failedReads = 0
+            action()
+            assertEquals(shown, page.albums.items, what)
+            assertTrue(page.saved.failedReads in 1..6, "$what: ${page.saved.failedReads} tries")
+            assertFalse(page.albums.syncStatus.isSyncing, what)
+        }
+        assertStays("scroll") { page.show(2_000) }
+        assertStays("jump") { page.send(NaviampCoreCommand.Library.JumpToLetter('A')) }
+        assertStays("open") { page.open() }
+        assertStays("refresh") { page.send(NaviampCoreCommand.Library.Refresh) }
+        assertStays("connect") { page.controller.refreshAfterConnection() }
+        assertStays("find") { assertNull(page.controller.savedAlbum("elsewhere")) }
+        assertStays("query") {
+            page.send(NaviampCoreCommand.Library.ChangeQuery("x"))
+            page.send(NaviampCoreCommand.Library.ChangeQuery(""))
+        }
+        assertStays("order") { page.send(NaviampCoreCommand.Library.ChangeAlbumSortOrder(LibraryAlbumSortOrder.RecentlyAdded)) }
+
+        page.saved.isBroken = false
+        page.show(2_000)
+        assertEquals("Album 02000", page.albums.itemAt(2_000)?.title)
+    }
+
+    @Test
+    fun aListThatWasNeverReadSaysSoUntilItIs() = runTest {
+        val page = pageWith(titles(10))
+        page.saved.isBroken = true
+        page.open()
+        assertEquals(NaviampLibraryStatus.LoadFailed(), page.albums.syncStatus.message)
+        assertFalse(page.albums.opening)
+
+        page.saved.isBroken = false
+        page.open()
+        assertEquals(10, page.albums.itemsTotal)
+        assertNull(page.albums.syncStatus.message)
+    }
+
+    /** What the refresh saves is there, although the page cannot show it yet. */
+    @Test
+    fun aFailedReadAtTheEndOfARefreshDoesNotFailIt() = runTest {
+        val server = Server()
+        val page = pageWith(listOf("Alpha"), server)
+        page.open()
+        server.albumPages = listOf(listOf(testAlbum("Bravo")))
+        page.saved.beforeRead = { error(StorageProblem) }
+
+        page.send(NaviampCoreCommand.Library.Refresh)
+
+        assertEquals(NaviampLibrarySyncStatusUi(), page.albums.syncStatus)
+        assertEquals(listOf("Alpha"), page.titles)
+        page.saved.beforeRead = {}
+        page.show(0)
+        assertEquals(listOf("Bravo"), page.titles)
+    }
+
+    @Test
+    fun aHeartThatCouldNotBeSavedShowsUntilItIsSavedOrARefreshBringsIt() = runTest {
+        for (savedBy in listOf("refresh", "save", "another server")) {
+            val server = Server()
+            val page = pageWith(titles(3_000), server)
+            page.open()
+            val album = testAlbum("Album 00003").copy(favoritedAtIso8601 = Now)
+            suspend fun readAgain(): Boolean {
+                page.show(2_500)
+                page.show(0)
+                return page.albums.itemAt(3)!!.favoriteActive
+            }
+            page.registry.keepUnsavedFavorite("source", FavoriteKind.Album, album.id.value, Now)
+            page.registry.updateAlbum(album)
+            assertTrue(readAgain(), savedBy)
+            page.send(NaviampCoreCommand.Library.ChangeQuery("00003"))
+            page.send(NaviampCoreCommand.Library.ChangeQuery(""))
+            assertTrue(readAgain(), savedBy)
+            // A refresh that does not have it yet.
+            page.send(NaviampCoreCommand.Library.Refresh)
+            assertTrue(readAgain(), savedBy)
+
+            when (savedBy) {
+                "refresh" -> {
+                    server.beforePage = { page.saved.setFavorite("source", FavoriteKind.Album, album.id.value, Now) }
+                    page.send(NaviampCoreCommand.Library.Refresh)
+                    page.saved.setFavorite("source", FavoriteKind.Album, album.id.value, null)
+                }
+                "save" -> page.registry.dropUnsavedFavorite("source", FavoriteKind.Album, album.id.value)
+                else -> {
+                    page.saved.saveAlbums("second", server, listOf(testAlbum("Other")))
+                    page.store.useSource("second")
+                    page.controller.refreshAfterConnection()
+                    page.store.useSource("source")
+                    page.controller.refreshAfterConnection()
+                }
+            }
+            assertFalse(readAgain(), savedBy)
+        }
+    }
+
+    @Test
+    fun onlyWhatTheProviderSaysIsShownForAFailedLoad() = runTest {
+        for (view in listOf(NaviampLibraryView.Artists, NaviampLibraryView.Songs)) {
+            var failure: Exception = IllegalStateException("Library paging did not advance")
+            val page = Page(Server(object : MediaProvider by CatalogTestProvider() {
+                override suspend fun tracksPage(request: MediaPageRequest) = throw failure
+            }).apply { beforePage = { throw failure } })
+
+            page.open(view)
+            assertEquals(NaviampLibraryStatus.LoadFailed(), page.library.catalog(view).syncStatus.message, "$view")
+
+            failure = TestProviderFailure("The server is being updated")
+            page.send(NaviampCoreCommand.Library.Refresh)
+            assertEquals(NaviampLibraryStatus.LoadFailed("The server is being updated"), page.library.catalog(view).syncStatus.message, "$view")
+        }
+    }
+
+    @Test
+    fun aPageDoesNotLookEmptyBeforeItIsKnownToBe() = runTest {
+        for (isKnown in listOf(false, true)) {
+            val server = Server().apply { albumPages = listOf(if (isKnown) emptyList() else listOf(testAlbum("Alpha"))) }
+            val page = if (isKnown) pageWith(emptyList(), server) else Page(server)
+            val looksEmpty = mutableListOf<Boolean>()
+            val watch = launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+                page.store.state.collect { state ->
+                    val albums = state.shell.library.albums
+                    looksEmpty += albums.itemsTotal == 0 && !albums.opening && !albums.syncStatus.isSyncing
+                }
+            }
+            looksEmpty.clear()
+            page.open()
+            watch.cancel()
+
+            assertEquals(isKnown, looksEmpty.last())
+            // The first one comes from the command itself, before the list has been asked.
+            if (!isKnown) assertFalse(looksEmpty.drop(1).any { it }, "$looksEmpty")
+        }
+    }
+
+    @Test
+    fun aStoppedRefreshThatWasAskedForStaysDue() = runTest {
+        val server = Server()
+        val page = pageWith(listOf("Alpha"), server)
+        page.saved.saveArtists("source", server, listOf(Artist(ArtistId("one"), "One")))
+        server.artists = listOf(Artist(ArtistId("two"), "Two"))
+        page.open()
+        page.controller.refreshLocalLibraryIndex()
+        server.beforePage = { awaitCancellation() }
+
+        val stopped = launch { page.open(NaviampLibraryView.Artists) }
+        runCurrent()
+        stopped.cancel()
+        stopped.join()
+        server.beforePage = {}
+        page.open(NaviampLibraryView.Artists)
+
+        assertEquals(listOf("two"), page.saved.ids("source", LibraryListKind.Artists))
     }
 
     private companion object {

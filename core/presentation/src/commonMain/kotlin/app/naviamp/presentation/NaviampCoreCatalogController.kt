@@ -6,6 +6,7 @@ import app.naviamp.domain.Album
 import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.domain.library.libraryLetterJumpIndex
 import app.naviamp.domain.library.syncLibraryIndexAndMarkScanChecked
+import app.naviamp.domain.source.providerFailureMessage
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.domain.provider.MediaPageRequest
@@ -498,7 +499,7 @@ class NaviampCoreCatalogController(
                 throw cause
             }
             if (isCurrentLibraryLoad(load, generation, sourceKey)) {
-                publishLibraryStatus(view, NaviampLibraryStatus.LoadFailed(cause.message), loading = false)
+                publishLibraryStatus(view, NaviampLibraryStatus.LoadFailed(providerFailureMessage(cause)), loading = false)
             }
         }
         if (generation == load.generation) {

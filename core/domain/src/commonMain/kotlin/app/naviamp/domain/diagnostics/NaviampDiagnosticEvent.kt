@@ -13,6 +13,8 @@ enum class NaviampDiagnosticCode {
     AlbumIndexRefreshFailed,
     LibraryScanStatusFailed,
     LibraryLoadFailed,
+    LibraryRowsReadFailed,
+    FavoriteSaveFailed,
     ArtworkDecodeFailed,
     PlaybackError,
     ProviderCallFailed,

@@ -304,7 +304,7 @@ class NaviampCoreCatalogControllerTest {
             val provider = object : MediaProvider by CatalogTestProvider() {
                 override suspend fun searchArtistsPage(query: String, request: MediaPageRequest): MediaPage<Artist> {
                     if (cancel) throw kotlinx.coroutines.CancellationException("Cancelled")
-                    error("Search unavailable")
+                    throw TestProviderFailure("Search unavailable")
                 }
             }
             val store = NaviampCoreStateStore()

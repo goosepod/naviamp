@@ -14,6 +14,7 @@ import app.naviamp.domain.ArtistId
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.network.SharedHttpClient
+import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListPage
@@ -368,14 +369,13 @@ class StorageLibraryConversionTest {
                 val conversion = launch { app.maintenance.convertSavedLibrary() }
                 paused.awaitPause()
                 val state = async { app.libraryLists.state(AlbumsOfA) }
-                val refresh = async { app.libraryLists.beginRefresh(AlbumsOfB.copy(catalogKey = "other folders")) }
+                val refresh = async { app.libraryLists.beginRefresh(AlbumsOfB) }
                 delay(100)
                 assertFalse(state.isCompleted || refresh.isCompleted)
                 paused.goOn()
                 assertEquals(LibraryListState(2, 101, null), state.await())
-                refresh.await()
+                assertEquals(LibraryListState(1, 102, null), refresh.await())
                 conversion.join()
-                assertNull(app.libraryLists.state(AlbumsOfB))
             }
         }
     }
@@ -662,6 +662,26 @@ class StorageLibraryConversionTest {
         assertEquals(0L, fixture.driver.queryLong("SELECT COUNT(*) FROM storage_conversion WHERE source_id = 'b'"))
         assertEquals(2L, fixture.driver.queryLong("SELECT COUNT(*) FROM storage_conversion WHERE source_id = 'a'"))
         fixture.convert()
+    }
+
+    /** Or a failed one is tried again. */
+    @Test fun otherFoldersBeforeTheConversionKeepTheHeartsAndShowNothingOld() = listOf(false, true).forEach { hasFailed ->
+        withUpgraded { fixture ->
+            fixture.saveAlbumList(listOf(album("only in the list", Date)), refreshedAt = 900)
+            val expected = fixture.copy().use { it.convert(); it.heartsOfAll() }
+            if (hasFailed) fixture.failToConvert()
+
+            fixture.catalog.mediaSources.upsertProviderMediaSource(
+                ProviderMediaSourceConnection("B", "https://b.example.test", "listener", "token", "salt", selectedMusicFolderIds = listOf("2")),
+                cacheNamespace = "namespace-b", providerId = "navidrome", preferredSourceId = "b",
+            )
+            fixture.startAgain().convert()
+
+            assertEquals(expected, fixture.heartsOfAll())
+            val shown = fixture.catalog.libraryIndex.searchLibrary("b", "", 100, 0)
+            assertEquals(emptyList(), shown.albums.map { it.title } + shown.artists.map { it.name })
+            assertEquals(LibraryListState(2, 101, null), runBlocking { fixture.catalog.libraryLists.state(AlbumsOfA) })
+        }
     }
 
     /** Connecting can change every ID and clear the library before the conversion has had its turn. */

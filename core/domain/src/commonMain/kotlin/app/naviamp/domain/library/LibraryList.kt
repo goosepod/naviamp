@@ -74,8 +74,8 @@ interface LibraryListRepository {
     suspend fun inListOrder(scope: LibraryListScope, order: LibraryAlbumSortOrder, ids: Set<String>): List<String>
 
     /**
-     * Empties the list when [scope] is not the saved one. Returns the state that the refresh starts from, or null when
-     * the server is not saved any more.
+     * Returns the state that the refresh starts from, or null when the server is not saved any more or has other folders
+     * now. Its lists were emptied when they changed.
      */
     suspend fun beginRefresh(scope: LibraryListScope): LibraryListState?
 
