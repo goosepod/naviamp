@@ -11,6 +11,7 @@ import app.naviamp.domain.Playlist
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
+import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.DownloadJobUpdate
 import app.naviamp.domain.cache.DownloadJobStatus
 import app.naviamp.domain.cache.DownloadJobItemStatus
@@ -81,6 +82,8 @@ class NaviampCoreDownloadsController(
     private val onPlaylistContentsChanged: (app.naviamp.domain.provider.MediaProvider, String) -> Unit = { _, _ -> },
 ) : NaviampCoreCommandController {
     private var downloadedTracks = emptyList<NaviampCoreDownloadedTrack>()
+    /** Hearts changed since the last snapshot was begun, which can be from before them. */
+    private val favoritesSinceSnapshot = mutableMapOf<TrackId, String?>()
     private var policies = emptyList<KeepDownloadedCollectionPolicy>()
     private var pendingCollection: PendingCollectionDownload? = null
     private var pendingRemoval: KeepDownloadedCollectionPolicy? = null
@@ -117,15 +120,23 @@ class NaviampCoreDownloadsController(
         },
     )
 
-    /** The user changed something about [track], such as its heart. */
-    fun trackChanged(track: Track) {
+    /** The user changed the heart of [track], and it is saved. */
+    fun trackFavoriteChanged(track: Track) {
+        favoritesSinceSnapshot[track.id] = track.favoritedAtIso8601
         if (downloadedTracks.none { it.track.id == track.id }) return
-        downloadedTracks = downloadedTracks.map { if (it.track.id == track.id) it.copy(track = track) else it }
+        downloadedTracks = downloadedTracks.withNewerFavorites()
         publishDownloadedTracks()
+    }
+
+    private fun List<NaviampCoreDownloadedTrack>.withNewerFavorites() = map { download ->
+        val id = download.track.id
+        if (id !in favoritesSinceSnapshot) download
+        else download.copy(track = download.track.copy(favoritedAtIso8601 = favoritesSinceSnapshot[id]))
     }
 
     fun resetForSourceChange() {
         snapshotGeneration++
+        favoritesSinceSnapshot.clear()
         downloadedTracks = emptyList()
         policies = emptyList()
         pendingCollection = null
@@ -903,9 +914,10 @@ class NaviampCoreDownloadsController(
 
     private suspend fun loadSnapshot(sourceId: String): Boolean {
         val generation = ++snapshotGeneration
+        favoritesSinceSnapshot.clear()
         val snapshot = storage.snapshot(sourceId)
         if (generation != snapshotGeneration || currentSourceId() != sourceId) return false
-        downloadedTracks = snapshot.downloads
+        downloadedTracks = snapshot.downloads.withNewerFavorites()
         publishJobs()
         reloadPolicies(sourceId)
         publishDownloadedTracks()

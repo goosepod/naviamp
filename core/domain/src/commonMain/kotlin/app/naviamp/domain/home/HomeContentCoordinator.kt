@@ -18,6 +18,7 @@ data class HomeContentLoadRequest(
     val forceRefreshRecentlyAdded: Boolean = false,
     val favorites: FavoriteRepository? = null,
     val nowEpochMillis: () -> Long = { 0L },
+    val onArtistHeartsChanged: () -> Unit = {},
 )
 
 class HomeContentCoordinator(
@@ -49,6 +50,7 @@ suspend fun loadHomeContent(request: HomeContentLoadRequest): HomeContent =
         date = request.date,
         favorites = request.favorites,
         nowEpochMillis = request.nowEpochMillis,
+        onArtistHeartsChanged = request.onArtistHeartsChanged,
     ).load(
         recentRadioStreams = request.recentRadioStreams,
         recentInternetRadioStations = request.recentInternetRadioStations,

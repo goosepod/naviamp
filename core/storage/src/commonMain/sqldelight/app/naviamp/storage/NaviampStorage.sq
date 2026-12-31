@@ -969,7 +969,7 @@ SET
   user_rating = ?,
   play_count = ?,
   last_played_at_iso8601 = ?,
-  updated_at_epoch_millis = ?,
+  updated_at_epoch_millis = COALESCE(:updated_at_epoch_millis, updated_at_epoch_millis),
   disc_number = ?,
   track_number = ?,
   disc_title = ?,
@@ -1046,7 +1046,7 @@ LEFT JOIN favorite_artist_activity AS activity
   ON activity.source_id = heart.source_id AND activity.remote_artist_id = heart.remote_id
 LEFT JOIN library_artist AS artist
   ON artist.source_id = heart.source_id AND artist.remote_artist_id = heart.remote_id
-WHERE heart.source_id = ? AND heart.kind = 'artist';
+WHERE heart.source_id = ? AND heart.kind = 'artist' AND heart.catalog_key IN ?;
 
 selectLibraryAlbums:
 SELECT *
@@ -2458,10 +2458,11 @@ JOIN offline_playlist
   ON offline_playlist.source_id = offline_playlist_entry.source_id AND offline_playlist.playlist_id = offline_playlist_entry.playlist_id
 WHERE offline_playlist_entry.source_id = ?;
 
--- Those of the tracks that the library or a download has, with or without a heart.
+-- Those of the tracks that the library or a download has, with or without a heart. A track that came into the library while
+-- the hearts were not converted has the time 0, and says nothing.
 selectLibraryAndDownloadedTrackIds:
 SELECT remote_track_id FROM library_track
-WHERE library_track.source_id = :sourceId AND library_track.remote_track_id IN :ids
+WHERE library_track.source_id = :sourceId AND library_track.remote_track_id IN :ids AND library_track.updated_at_epoch_millis > 0
 UNION
 SELECT remote_track_id FROM downloaded_audio
 WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.remote_track_id IN :ids;

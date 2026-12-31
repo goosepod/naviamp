@@ -91,7 +91,8 @@ class StorageLibraryIndexStore(
         val retained = retainedIds.mapTo(hashSetOf()) { it.value }
         queries.transaction {
             queries.takeWriteLock()
-            queries.convertHearts(sourceId, nowMillis())
+            // A track can hold the only copy of a heart. The next sync removes it, when the hearts are converted.
+            if (!queries.heartsAreConverted(sourceId)) return@transaction
             queries.selectLibraryTrackIdsForSync(sourceId).executeAsList()
                 .filterNot { it in retained }.forEach { queries.deleteLibraryTrackForSync(sourceId, it) }
         }
@@ -101,7 +102,9 @@ class StorageLibraryIndexStore(
         val now = nowMillis()
         queries.transaction {
             queries.takeWriteLock()
-            queries.convertHearts(sourceId, now)
+            // Until then the time tells the age of the track's old heart, or of its having none, so it stays; and a new
+            // track, which never had one, gets the time 0. The conversion may have failed, so this does not wait for it.
+            val heartsAreConverted = queries.heartsAreConverted(sourceId)
             tracks.forEach { track ->
                 queries.clearLibraryTrackArtistCredits(sourceId, track.id.value)
                 val row = Library_track(
@@ -134,7 +137,7 @@ class StorageLibraryIndexStore(
                     user_rating = track.userRating?.toLong(),
                     play_count = track.playCount?.toLong(),
                     last_played_at_iso8601 = track.lastPlayedAtIso8601,
-                    updated_at_epoch_millis = now,
+                    updated_at_epoch_millis = if (heartsAreConverted) now else 0L,
                     audio_size_bytes = track.audioInfo?.sizeBytes,
                 )
                 val updated = queries.updateLibraryTrack(
@@ -164,7 +167,7 @@ class StorageLibraryIndexStore(
                     user_rating = row.user_rating,
                     play_count = row.play_count,
                     last_played_at_iso8601 = row.last_played_at_iso8601,
-                    updated_at_epoch_millis = row.updated_at_epoch_millis,
+                    updated_at_epoch_millis = now.takeIf { heartsAreConverted },
                     audio_size_bytes = row.audio_size_bytes,
                     source_id = row.source_id,
                     remote_track_id = row.remote_track_id,

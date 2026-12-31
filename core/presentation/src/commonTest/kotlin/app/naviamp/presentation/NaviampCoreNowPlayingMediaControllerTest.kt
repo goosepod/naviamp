@@ -1199,6 +1199,81 @@ class NaviampCoreNowPlayingMediaControllerTest {
         }
     }
 
+    private val itemHearts = trackHearts.mapValues { app.naviamp.domain.library.FavoriteKind.Track to it.value } + listOf(
+        app.naviamp.ui.SharedMediaItemKind.Album to app.naviamp.domain.library.FavoriteKind.Album,
+        app.naviamp.ui.SharedMediaItemKind.Artist to app.naviamp.domain.library.FavoriteKind.Artist,
+    ).associate { (media, kind) ->
+        val change: suspend MediaFixture.(Boolean) -> Unit = { favorite ->
+            registry.updateSavedAlbums(listOf(Album(AlbumId("next"), "Item", "Artist", null, null)))
+            registry.updateSavedArtists(listOf(Artist(ArtistId("next"), "Item")))
+            collections.execute(favoriteToggle(SharedMediaItemUi("next", "Item", "", canFavorite = true, favoriteActive = !favorite), media))
+        }
+        kind.name to (kind to change)
+    }
+
+    private fun MediaFixture.sentHearts() = provider.favorites + provider.collectionFavorites.map { (id, favorite) -> "$id:$favorite" }
+
+    /** The car's button gives up after a while, and when the track changes. */
+    @Test
+    fun aHeartThatWasAskedForIsSavedAlsoWhenItsCallerStops() = runTest {
+        for ((place, item) in itemHearts) for (stopsDuring in listOf("the server's call", "the save")) {
+            val (kind, change) = item
+            val at = "$place, $stopsDuring"
+            val gate = CompletableDeferred<Unit>()
+            val hearts = FakeSavedLibrary()
+            val fixture = mediaFixture(this, savedFavorites = hearts)
+            if (stopsDuring == "the save") hearts.beforeSetFavorite = { gate.await() }
+            else fixture.provider.beforeCollectionFavorite = { gate.await() }
+
+            val caller = launch { fixture.change(true) }
+            runCurrent()
+            caller.cancel()
+            runCurrent()
+            assertTrue(caller.isCompleted, "$at: it does not wait")
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf("next:true"), fixture.sentHearts(), at)
+            assertEquals(mapOf("next" to "now"), hearts.allFavorites("source", kind), at)
+            assertNull(fixture.queued("next").favoritedAtIso8601, at)
+            assertNull(fixture.store.state.value.overlays.status, at)
+        }
+    }
+
+    @Test
+    fun theLastChangeOfAHeartWinsAlsoWhenTheOneBeforeWasAbandoned() = runTest {
+        for ((place, item) in itemHearts) {
+            val (kind, change) = item
+            val gate = CompletableDeferred<Unit>()
+            val hearts = FakeSavedLibrary()
+            val fixture = mediaFixture(this, savedFavorites = hearts)
+            if (kind == app.naviamp.domain.library.FavoriteKind.Track) {
+                fixture.live.updateQueue(fixture.live.state.value.queue.let { queue ->
+                    queue.copy(tracks = queue.tracks.map { it.copy(favoritedAtIso8601 = "before") }) })
+                fixture.presenter.publish()
+            }
+            hearts.setFavorite("source", kind, "next", "before")
+            var slow = true
+            fixture.provider.beforeCollectionFavorite = { if (slow) { slow = false; gate.await() } }
+            val abandoned = launch { fixture.change(false) }
+            runCurrent()
+            abandoned.cancel()
+            runCurrent()
+            // It reaches the server and the storage at once, if it does not wait for the one before.
+            val last = launch {
+                if (kind == app.naviamp.domain.library.FavoriteKind.Track) fixture.transactions.setTrackFavorite(fixture.queued("next"), true)
+                else fixture.change(true)
+            }
+            runCurrent()
+            gate.complete(Unit)
+            last.join()
+            advanceUntilIdle()
+
+            assertEquals(listOf("next:false", "next:true"), fixture.sentHearts(), place)
+            assertEquals(mapOf("next" to "now"), hearts.allFavorites("source", kind), place)
+        }
+    }
+
     @Test
     fun aTrackHeartThatCannotBeSavedStillShows() = runTest {
         for ((place, change) in trackHearts) {
@@ -1262,6 +1337,26 @@ class NaviampCoreNowPlayingMediaControllerTest {
             assertEquals(listOf("Old"), fixture.favoriteArtists())
             assertEquals(requests, fixture.provider.homeRequests)
         }
+    }
+
+    @Test
+    fun aFavoriteArtistOfOtherFoldersStaysAwayFromHomeAlsoAfterAToggle() = runTest {
+        val artist = app.naviamp.domain.library.FavoriteKind.Artist
+        val hearts = FakeSavedLibrary().apply { artistNames["other"] = "Other folder" }
+        hearts.saveServerHearts("source", artist, "other folders", listOf(app.naviamp.domain.library.ServerHeart("other", "2026-01-01T00:00:00Z")), 1L)
+        val fixture = mediaFixture(this, savedFavorites = hearts)
+        fixture.provider.favoriteArtists = listOf(Artist(ArtistId("old"), "Old", "2026-01-01T00:00:00Z"))
+        val home = fixture.home(savedResponses(), hearts)
+        var shown = launch {}
+        fixture.artistActivity.onFavoriteArtistsChanged = { shown = launch { home.refreshFavoriteArtists() } }
+        home.refreshAfterConnection()
+        assertEquals(listOf("Old"), fixture.favoriteArtists())
+
+        fixture.registry.updateSearch(MediaSearchResults(artists = listOf(Artist(ArtistId("new"), "New"))))
+        fixture.collections.execute(favoriteToggle(SharedMediaItemUi("new", "New", "", canFavorite = true), app.naviamp.ui.SharedMediaItemKind.Artist))
+        shown.join()
+        assertEquals(setOf("New", "Old"), fixture.favoriteArtists().toSet())
+        assertEquals(setOf("other", "old", "new"), hearts.allFavorites("source", artist).keys)
     }
 
     @Test
@@ -1616,6 +1711,7 @@ private fun mediaFixture(
     val artistActivity = RecordingFavoriteArtistActivity()
     val registry = NaviampCoreMediaRegistry()
     val generatedRadio = NaviampCoreMediaTransactions(
+        scope = scope,
         stateStore = store,
         busyIndicator = NaviampCoreBusyIndicator(store),
         providerSource = { provider },

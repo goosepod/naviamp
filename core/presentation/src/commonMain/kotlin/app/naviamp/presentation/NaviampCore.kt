@@ -462,7 +462,7 @@ class NaviampCore private constructor(
                 services.content.sonicHomeDiscovery,
                 mediaRegistry = mediaRegistry,
                 favorites = services.content.libraryIndex?.favorites,
-                onSavedArtistHeartsChanged = catalog::reloadSavedArtists,
+                onSavedArtistHeartsChanged = { scope.launch { catalog.reloadSavedArtists() } },
                 externalUri = services.content.externalUri,
                 openLibraryArtist = { mediaDetails.selectArtist(it.toSharedMediaItemUi()) },
                 openLibraryAlbum = { album -> mediaDetails.selectAlbum(album.toSharedMediaItemUi(coverArtUrl = { id ->
@@ -656,6 +656,7 @@ class NaviampCore private constructor(
                 nowEpochMillis = services.clockEpochMillis,
             )
             val mediaTransactions = NaviampCoreMediaTransactions(
+                scope,
                 stateStore,
                 busyIndicator,
                 providerSource,

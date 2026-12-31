@@ -10,7 +10,7 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
-import app.naviamp.domain.library.ServerHeart
+import app.naviamp.domain.library.libraryCatalogKey
 import app.naviamp.domain.library.saveServerHearts
 import app.naviamp.domain.library.savingHearts
 import app.naviamp.domain.library.serverHeart
@@ -32,8 +32,6 @@ data class HomeContent(
     val artists: List<Artist> = emptyList(),
     val favoriteArtists: List<Artist> = emptyList(),
     val favoriteArtistsStatus: FavoriteArtistsStatus = FavoriteArtistsStatus.Unsupported,
-    /** Those whose saved heart the server's answer changed; what shows them must read them again. */
-    val changedFavoriteArtists: Set<ArtistId> = emptySet(),
     val favoriteArtistLastPlayed: Map<ArtistId, String> = emptyMap(),
     val playlists: List<Playlist> = emptyList(),
     val navibeatMixes: List<NavibeatMix> = emptyList(),
@@ -137,6 +135,8 @@ class HomeService(
     private val date: HomeDate,
     private val favorites: FavoriteRepository? = null,
     private val nowEpochMillis: () -> Long = { 0L },
+    /** Called as soon as the server's answer has changed saved hearts of artists; what shows them must read them again. */
+    private val onArtistHeartsChanged: () -> Unit = {},
 ) {
     suspend fun load(
         recentRadioStreams: List<RecentRadioStream> = emptyList(),
@@ -171,7 +171,6 @@ class HomeService(
             randomAlbums = randomPool.drop(8).ifEmpty { randomPool }.take(6),
             artists = withSavedFavorites(runCatching { artists(limit = artistLimit) }.getOrDefault(emptyList())),
             favoriteArtists = favoriteArtists,
-            changedFavoriteArtists = changedFavoriteArtists,
             favoriteArtistsStatus = favoriteStatus,
             favoriteArtistLastPlayed = sourceId?.let { id ->
                 runCatching { libraryRepository?.favoriteArtistRadioLastPlayed(id) }.getOrNull()
@@ -197,7 +196,6 @@ class HomeService(
     }
 
     private var favoriteStatus = FavoriteArtistsStatus.Unsupported
-    private var changedFavoriteArtists = emptySet<ArtistId>()
 
     /** The saved favorites, brought up to date with the server's, or only the server's when none can be saved. */
     private suspend fun loadFavoriteArtists(): List<Artist> {
@@ -212,20 +210,19 @@ class HomeService(
         var artists = answer.orEmpty()
         savingHearts(FavoriteKind.Artist) {
             if (answer != null) save(answer, id, saved, requestedAt)
-            artists = saved.favoriteArtists(id)
+            artists = saved.favoriteArtists(id, provider.libraryCatalogKey)
         }
         if (answer == null && artists.isNotEmpty()) favoriteStatus = FavoriteArtistsStatus.Cached
         return artists
     }
 
     private suspend fun save(answer: List<Artist>, sourceId: String, favorites: FavoriteRepository, requestedAt: Long) {
-        val hearts = answer.map { it.serverHeart() }
-        // A full answer may leave favorites out. A shorter one has all there are, so the others are none any more.
-        val removed = if (answer.size >= FavoriteArtistRequestLimit) emptyList() else {
-            (favorites.allFavorites(sourceId, FavoriteKind.Artist).keys - hearts.map { it.id }.toSet()).map { ServerHeart(it, null) }
-        }
-        changedFavoriteArtists = favorites.saveServerHearts(sourceId, provider, FavoriteKind.Artist, hearts + removed, requestedAt)
-            .mapTo(mutableSetOf(), ::ArtistId)
+        val changed = favorites.saveServerHearts(
+            sourceId, provider, FavoriteKind.Artist, answer.map { it.serverHeart() }, requestedAt,
+            // A full answer may leave some out.
+            hasAllFavorites = answer.size < FavoriteArtistRequestLimit,
+        )
+        if (changed.isNotEmpty()) onArtistHeartsChanged()
         favorites.saveArtistNames(sourceId, answer)
     }
 

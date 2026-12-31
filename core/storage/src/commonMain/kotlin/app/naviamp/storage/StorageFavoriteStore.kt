@@ -48,15 +48,17 @@ class StorageFavoriteStore(
         catalogKey: String,
         hearts: List<ServerHeart>,
         requestedAtEpochMillis: Long,
+        hasAllFavorites: Boolean,
     ): Set<String> = withHearts {
         write {
-            if (hearts.isEmpty()) return@write emptySet()
+            if (hearts.isEmpty() && !hasAllFavorites) return@write emptySet()
             retryingInterrupted {
                 queries.transactionWithResult {
                     queries.takeWriteLock()
                     if (!queries.isServerSaved(sourceId)) return@transactionWithResult emptySet()
                     val now = nowEpochMillis()
-                    hearts.associateBy { it.id }.values.chunked(IdsPerQuery).flatMapTo(mutableSetOf()) { chunk ->
+                    val missing = if (hasAllFavorites) missingFavorites(sourceId, kind, catalogKey, hearts) else emptyList()
+                    (hearts + missing).associateBy { it.id }.values.chunked(IdsPerQuery).flatMapTo(mutableSetOf()) { chunk ->
                         saveDifferences(sourceId, kind, catalogKey, chunk, requestedAtEpochMillis, now)
                     }
                 }
@@ -107,9 +109,9 @@ class StorageFavoriteStore(
         }
     }
 
-    override suspend fun favoriteArtists(sourceId: String): List<Artist> = withHearts {
+    override suspend fun favoriteArtists(sourceId: String, catalogKey: String): List<Artist> = withHearts {
         read {
-            queries.selectFavoriteArtists(sourceId).executeAsList().mapNotNull { row ->
+            queries.selectFavoriteArtists(sourceId, listOf(catalogKey, NeverChecked)).executeAsList().mapNotNull { row ->
                 row.name?.let { Artist(ArtistId(row.remote_id), it, row.favorited_at_iso8601) }
             }
         }
@@ -142,6 +144,14 @@ class StorageFavoriteStore(
     private fun removeHeart(sourceId: String, kind: FavoriteKind, id: String) {
         queries.deleteFavoriteItem(sourceId, kind.stored, id)
         queries.keepHeartRemoved(sourceId, kind, id, nowEpochMillis())
+    }
+
+    /** The favorites last seen in the scope that are not among [hearts], as not being favorites any more. */
+    private fun missingFavorites(sourceId: String, kind: FavoriteKind, catalogKey: String, hearts: List<ServerHeart>): List<ServerHeart> {
+        val answered = hearts.mapTo(hashSetOf()) { it.id }
+        return queries.selectAllFavoriteItems(sourceId, kind.stored).executeAsList()
+            .filter { it.catalog_key == catalogKey && it.remote_id !in answered }
+            .map { ServerHeart(it.remote_id, null) }
     }
 
     /** Returns the IDs whose heart changed. Call inside the transaction that took the write lock. */

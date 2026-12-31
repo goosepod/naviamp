@@ -486,7 +486,6 @@ class StorageLibraryConversionTest {
 
     /** Each holds the only copy of a heart. */
     @Test fun whatIsDeletedAfterAFailureKeepsItsHeart() = mapOf<String, ConversionFixture.(StorageCoreRepositoryCatalog) -> Unit>(
-        "a library track that the server does not list any more" to { it.libraryIndex.pruneLibraryTracks("b", emptySet()) },
         "a download" to { audioStore(it).removeDownloadedAudio("b", TrackId("track")) },
         "a download in one quality" to { audioStore(it).removeDownloadedAudio("b", TrackId("track"), StreamQuality.Original) },
         "all downloads" to { it.maintenance.clearDownloadData() },
@@ -495,7 +494,6 @@ class StorageLibraryConversionTest {
     ).forEach { (deleted, delete) ->
         withUpgraded { fixture ->
             when {
-                "library" in deleted -> fixture.libraryTrack("track", Date, 10)
                 "playlist" in deleted -> fixture.offlinePlaylist(listOf("track" to Date), savedAt = 10)
                 else -> fixture.download("track", Date, 10)
             }
@@ -503,7 +501,7 @@ class StorageLibraryConversionTest {
 
             fixture.delete(fixture.catalog)
 
-            val left = listOf("library_track", "downloaded_audio", "offline_playlist_entry")
+            val left = listOf("downloaded_audio", "offline_playlist_entry")
                 .sumOf { fixture.driver.queryLong("SELECT COUNT(*) FROM $it WHERE source_id = 'b' AND remote_track_id = 'track'") }
             assertEquals(0L, left, deleted)
             fixture.startAgain().convert()
@@ -539,6 +537,35 @@ class StorageLibraryConversionTest {
             assertEquals(mapOf("artist" to Date), fixture.hearts(FavoriteKind.Artist))
             assertEquals(mapOf(ArtistId("artist") to Later, ArtistId("no favorite") to Later), library.favoriteArtistRadioLastPlayed("b"))
         }
+    }
+
+    /**
+     * A refresh of the library goes on although no heart can be converted. What it saves and would remove decides nothing
+     * about the hearts, which the next start still finds as they were.
+     */
+    @Test fun aRefreshOfTheLibraryAfterAFailureGoesOnAndChangesNoOldHeart() = withUpgraded { fixture ->
+        fixture.libraryTrack("older heart", Date, 10)
+        fixture.download("older heart", Later, 20)
+        fixture.libraryTrack("removed later", null, 20)
+        fixture.download("removed later", Date, 10)
+        fixture.libraryTrack("not listed any more", Date, 10)
+        fixture.download("only downloaded", Date, 10)
+        fixture.played("only played", Date, 10)
+        val expected = fixture.copy().use { it.convertedHearts(FavoriteKind.Track) }
+        assertEquals(mapOf("older heart" to Later, "not listed any more" to Date, "only downloaded" to Date, "only played" to Date), expected)
+        val app = fixture.startAgain(FailingWrites(fixture.driver, "INSERT INTO favorite_item"))
+        assertFailsWith<StoppedUpgrade> { app.convert() }
+
+        val listed = listOf("older heart", "removed later", "only downloaded", "only played")
+        repeat(2) { app.libraryIndex.upsertLibraryTracks("b", listed.map { testTrack(it, null) }) }
+        app.libraryIndex.replaceArtistPopularTracks("b", ArtistId("artist"), "charts", emptyList(), mapOf("1" to testTrack("only played", null)), 1)
+        app.libraryIndex.pruneLibraryTracks("b", listed.map(::TrackId).toSet())
+        assertEquals("T", app.libraryIndex.libraryTracksForArtistName("b", "A", 10).first { it.id.value == "older heart" }.title)
+
+        fixture.startAgain().convert()
+        assertEquals(expected, fixture.hearts(FavoriteKind.Track))
+        fixture.startAgain().libraryIndex.pruneLibraryTracks("b", listed.map(::TrackId).toSet())
+        assertEquals(0L, fixture.driver.queryLong("SELECT COUNT(*) FROM library_track WHERE remote_track_id = 'not listed any more'"))
     }
 
     /** Playback asks for the file, so it must not have to convert first. */

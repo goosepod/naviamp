@@ -30,8 +30,8 @@ private const val Old = "2026-01-01T00:00:00Z"
 class HomeServiceTest {
     private val favorites = FakeFavorites()
 
-    private suspend fun FakeHomeProvider.home(artistLimit: Int = 5, now: () -> Long = { 1_000L }) = HomeService(
-        provider = this, sourceId = "source", date = HomeDate(2026, 1), favorites = favorites, nowEpochMillis = now,
+    private suspend fun FakeHomeProvider.home(artistLimit: Int = 5, now: () -> Long = { 1_000L }, onHeartsChanged: () -> Unit = {}) = HomeService(
+        provider = this, sourceId = "source", date = HomeDate(2026, 1), favorites = favorites, nowEpochMillis = now, onArtistHeartsChanged = onHeartsChanged,
     ).load(artistLimit = artistLimit)
 
     private fun favorite(id: String, date: String? = Old) = Artist(ArtistId(id), "Name of $id", date)
@@ -60,17 +60,34 @@ class HomeServiceTest {
 
     @Test
     fun aCompleteAnswerRemovesTheFavoritesItDoesNotHave() = runTest {
-        favorites.hearts[FavoriteKind.Artist to "removed elsewhere"] = Old
-        favorites.hearts[FavoriteKind.Artist to "not sent yet"] = Old
+        server(listOf(favorite("removed elsewhere"), favorite("not sent yet"))).home()
         favorites.hearts[FavoriteKind.Album to "album"] = Old
         favorites.unsent = setOf("not sent yet")
 
-        val home = server(listOf(favorite("kept"))).home()
+        var changes = 0
+        server(listOf(favorite("kept"))).home { changes++ }
 
         assertEquals(mapOf("kept" to Old, "not sent yet" to Old), favorites.dates(FavoriteKind.Artist))
         assertEquals(mapOf("album" to Old), favorites.dates(FavoriteKind.Album))
-        assertEquals(setOf(ArtistId("kept"), ArtistId("removed elsewhere")), home.changedFavoriteArtists)
-        assertEquals(emptySet(), server(listOf(favorite("kept"))).home().changedFavoriteArtists)
+        assertEquals(1, changes)
+        server(listOf(favorite("kept"))).home { changes++ }
+        assertEquals(1, changes, "Nothing is new")
+    }
+
+    @Test
+    fun anAnswerSaysNothingAboutTheFavoritesOfOtherFolders() = runTest {
+        favorites.hearts[FavoriteKind.Artist to "never checked"] = Old
+        favorites.names["never checked"] = "Never checked"
+        val a = server(listOf(favorite("of a"))).apply { selectedMusicFolderIds = listOf("a") }
+        fun b(vararg ids: String) = server(ids.map { favorite(it) }).apply { selectedMusicFolderIds = listOf("b") }
+        a.home()
+
+        assertEquals(setOf("of b", "gone", "never checked"), b("of b", "gone").home().favoriteDates().keys)
+        assertEquals(setOf("of b", "never checked"), b("of b").home().favoriteDates().keys)
+
+        // Without a server only what is saved tells, and it has the date.
+        a.favoriteFailure = true
+        assertEquals(mapOf("of a" to Old, "never checked" to Old), a.home().favoriteDates())
     }
 
     @Test
@@ -293,6 +310,7 @@ class HomeServiceTest {
 
         var artistLimit: Int? = null
         var favoriteFailure: Boolean = false
+        override var selectedMusicFolderIds = emptyList<String>()
 
         override suspend fun validateConnection(): ConnectionValidation =
             ConnectionValidation(serverVersion = null, apiVersion = null)

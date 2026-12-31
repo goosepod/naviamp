@@ -53,7 +53,8 @@ internal fun NaviampStorageQueries.saveCopiedHearts(sourceId: String, copies: Co
 
 /**
  * Converts a server's hearts now, if that is still to be done. Everything that deletes what can hold the only copy of
- * one, or saves a track or download that would count as a newer copy, calls this first. It may be called in a transaction that has the write lock.
+ * one, or saves a download that would count as a newer copy, calls this first. It may be called in a transaction that
+ * has the write lock.
  */
 internal fun NaviampStorageQueries.convertHearts(sourceId: String, nowEpochMillis: Long) {
     if (heartsAreConverted(sourceId)) return

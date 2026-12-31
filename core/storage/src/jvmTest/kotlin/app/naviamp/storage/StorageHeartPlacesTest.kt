@@ -133,10 +133,25 @@ class StorageHeartPlacesTest {
 
         assertEquals(
             setOf("listed" to "Listed listed", "named" to "Named named", "both" to "Named both").map { (id, name) -> Artist(ArtistId(id), name, New) }.toSet(),
-            favorites.favoriteArtists("home").toSet(),
+            favorites.favoriteArtists("home", "folders").toSet(),
         )
-        assertEquals(emptyList(), favorites.favoriteArtists("work"))
+        assertEquals(emptyList(), favorites.favoriteArtists("work", "folders"))
+        // A new name leaves the radio's time alone.
+        favorites.saveArtistNames("home", listOf(Artist(ArtistId("named"), "Named again")))
+        assertEquals("Named again", favorites.favoriteArtists("home", "folders").single { it.id.value == "named" }.name)
         assertEquals(mapOf(ArtistId("named") to Newer, ArtistId("listed") to Newer), library.favoriteArtistRadioLastPlayed("home"))
+    }
+
+    @Test fun favoriteArtistsAreThoseOfTheFoldersAndThoseNeverChecked() = runBlocking {
+        favorites.saveArtistNames("home", listOf("a", "b", "never checked").map { Artist(ArtistId(it), it) })
+        favorites.saveServerHearts("home", FavoriteKind.Artist, "folder a", listOf(ServerHeart("a", New)), 1)
+        favorites.saveServerHearts("home", FavoriteKind.Artist, "folder b", listOf(ServerHeart("b", New)), 1)
+        favorites.setFavorite("home", FavoriteKind.Artist, "never checked", New)
+
+        suspend fun shown(scope: String) = favorites.favoriteArtists("home", scope).map { it.id.value }.toSet()
+        assertEquals(setOf("a", "never checked"), shown("folder a"))
+        assertEquals(setOf("b", "never checked"), shown("folder b"))
+        assertEquals(setOf("never checked"), shown("folders a and b"))
     }
 
     @Test fun savingTheSameArtistNamesAgainWritesNothing() = runBlocking {

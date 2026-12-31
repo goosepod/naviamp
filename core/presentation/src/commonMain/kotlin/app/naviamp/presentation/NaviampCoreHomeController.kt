@@ -20,6 +20,7 @@ import app.naviamp.ui.NaviampStatusMessage
 import app.naviamp.domain.home.loadHomeContent
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.libraryCatalogKey
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.radio.sessionSubtitle
 import app.naviamp.ui.sessionSubtitleLabel
@@ -141,7 +142,7 @@ class NaviampCoreHomeController(
     private val mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
     private val favorites: FavoriteRepository? = null,
     /** The server's answer changed saved hearts of artists that other pages may show. */
-    private val onSavedArtistHeartsChanged: suspend () -> Unit = {},
+    private val onSavedArtistHeartsChanged: () -> Unit = {},
     private val externalUri: NaviampCoreExternalUriPort = NaviampCoreExternalUriPort {},
     private val playDiscoverySample: suspend (Track) -> Unit = {},
     private val stopDiscoverySample: () -> Unit = {},
@@ -265,6 +266,8 @@ class NaviampCoreHomeController(
                     forceRefreshRecentlyAdded = forceRefreshRecentlyAdded,
                     favorites = favorites,
                     nowEpochMillis = nowMillis,
+                    // At once, because this load may still fail or be overtaken, and the next one finds nothing new.
+                    onArtistHeartsChanged = onSavedArtistHeartsChanged,
                 ),
             )
             val sonicEnabled = stateStore.state.value.shell.playback.settings.effectiveSonicSimilarityEnabled() &&
@@ -279,7 +282,7 @@ class NaviampCoreHomeController(
             favoriteArtistsMutex.withLock {
                 val newerArtists = supplement.sourceId?.takeIf {
                     favoriteArtistsRevision != artistsRevision || mediaRegistry.favoriteRevision != favoriteRevision
-                }?.let { savedFavoriteArtists(it) }
+                }?.let { savedFavoriteArtists(it, provider) }
                 if (generation != refreshGeneration || !providerSource.isCurrent(provider)) return@onSuccess
                 // A network/sidecar refresh started before a play must not restore older history.
                 // Nor may it restore the heart an album had before a favorite made meanwhile.
@@ -319,7 +322,6 @@ class NaviampCoreHomeController(
                     )
                 }
             }
-            if (loadedContent.changedFavoriteArtists.isNotEmpty()) onSavedArtistHeartsChanged()
         }.onFailure { cause ->
             if (cause is CancellationException) throw cause
             if (generation == refreshGeneration && providerSource.isCurrent(provider)) {
@@ -340,7 +342,7 @@ class NaviampCoreHomeController(
             favoriteArtistsRevision++
             val provider = providerSource.current()?.takeIf { it.capabilities.supportsArtistFavorites } ?: return
             val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId ?: return
-            val home = savedFavoriteArtists(sourceId)
+            val home = savedFavoriteArtists(sourceId, provider)
             if (!providerSource.isCurrent(provider) || stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return
             // Until Home is loaded, it reads them itself.
             if (mediaRegistry.home.favoriteArtistsStatus == FavoriteArtistsStatus.Unsupported) return
@@ -361,11 +363,11 @@ class NaviampCoreHomeController(
     private class FavoriteArtists(val artists: List<Artist>, val lastPlayed: Map<ArtistId, String>)
 
     /** Null when they cannot be read. */
-    private suspend fun savedFavoriteArtists(sourceId: String): FavoriteArtists? {
+    private suspend fun savedFavoriteArtists(sourceId: String, provider: MediaProvider): FavoriteArtists? {
         val saved = favorites ?: return null
         return runCatching {
             FavoriteArtists(
-                saved.favoriteArtists(sourceId),
+                saved.favoriteArtists(sourceId, provider.libraryCatalogKey),
                 withContext(Dispatchers.Default) { libraryRepository?.favoriteArtistRadioLastPlayed(sourceId) }.orEmpty(),
             )
         }.onFailure { if (it is CancellationException) throw it }.getOrNull()

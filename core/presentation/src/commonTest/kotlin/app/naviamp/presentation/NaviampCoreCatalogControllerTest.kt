@@ -23,6 +23,8 @@ import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaPage
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.libraryCatalogKey
+import app.naviamp.domain.provider.AlbumListType
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.ProviderCapabilities
@@ -372,15 +374,18 @@ class NaviampCoreCatalogControllerTest {
         }
         val saved = FakeSavedLibrary()
         saved.saveArtists("source", provider,
-            listOf(artist("Abba", "2026-01-01T00:00:00Z")) + List(1_000) { artist("M${1_000 + it}") } + artist("Zed"))
+            listOf(artist("Abba")) + List(1_000) { artist("M${1_000 + it}") } + artist("Zed"))
         val registry = NaviampCoreMediaRegistry()
+        var reload = launch {}
         val catalog = NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher, mediaRegistry = registry)
         val home = NaviampCoreHomeController(store, { provider },
             NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
                 NaviampCoreArtistNavigator { error("unused") }),
             NaviampCoreHomeDateSource { app.naviamp.domain.home.HomeDate(2026, 100) },
             supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
-            favorites = saved, onSavedArtistHeartsChanged = catalog::reloadSavedArtists, mediaRegistry = registry)
+            favorites = saved, onSavedArtistHeartsChanged = { reload = launch { catalog.reloadSavedArtists() } }, mediaRegistry = registry)
+        saved.saveServerHearts("source", app.naviamp.domain.library.FavoriteKind.Artist, provider.libraryCatalogKey,
+            listOf(app.naviamp.domain.library.ServerHeart("Abba", "2026-01-01T00:00:00Z")), 0L)
         fun hearts() = store.state.value.shell.library.artists.items.filter { it.favoriteActive }.map { it.id }
 
         catalog.refreshAfterConnection()
@@ -389,6 +394,7 @@ class NaviampCoreCatalogControllerTest {
 
         favoritesFail = false
         home.refreshAfterConnection()
+        reload.join()
         assertEquals(emptyList(), hearts())
         catalog.execute(NaviampCoreCommand.Library.ShowRange(NaviampLibraryView.Artists, 990, 1_001))
         assertEquals(listOf("Zed"), hearts())
@@ -396,7 +402,52 @@ class NaviampCoreCatalogControllerTest {
 
         val reads = saved.reads.size
         home.refreshAfterConnection()
+        reload.join()
         assertEquals(reads, saved.reads.size, "Nothing changed, so there is nothing to read again")
+    }
+
+    /** The hearts are saved by then, so the next load of Home would find nothing new to report. */
+    @Test
+    fun theArtistsPageShowsWhatHomeSavedAlsoWhenThatLoadIsOvertakenOrFails() = runTest {
+        for (ends in listOf("overtaken", "failed")) {
+            val artist = Artist(ArtistId("Zed"), "Zed")
+            val store = NaviampCoreStateStore().apply { useSource("source") }
+            store.updateShell { it.copy(playback = it.playback.copy(settings = it.playback.settings.copy(sonicSimilarityEnabled = true))) }
+            val base = CatalogTestProvider()
+            val gate = CompletableDeferred<Unit>()
+            var loads = 0
+            val provider = object : MediaProvider by base {
+                override val capabilities = base.capabilities.copy(supportsArtistFavorites = true, supportsSonicSimilarity = true)
+                override suspend fun favoriteArtists(limit: Int) = listOf(artist.copy(favoritedAtIso8601 = "2026-02-02T00:00:00Z"))
+                /** Comes after the favorites, so the hearts of this load are saved. */
+                override suspend fun albumList(type: AlbumListType, limit: Int): List<Album> {
+                    if (type == AlbumListType.Random && ++loads == 1 && ends == "overtaken") gate.await()
+                    return emptyList()
+                }
+            }
+            val saved = FakeSavedLibrary()
+            saved.saveArtists("source", provider, listOf(artist))
+            val registry = NaviampCoreMediaRegistry()
+            var reload = launch {}
+            val catalog = NaviampCoreCatalogController(store, { provider }, libraryLists = saved.refresher, mediaRegistry = registry)
+            val home = NaviampCoreHomeController(store, { provider },
+                NaviampCoreNavigationController(app.naviamp.app.NaviampNavigationController(), store,
+                    NaviampCoreArtistNavigator { error("unused") }),
+                NaviampCoreHomeDateSource { app.naviamp.domain.home.HomeDate(2026, 100) },
+                supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
+                sonicDiscoverySource = NaviampCoreSonicHomeDiscoverySource { _, _ -> error("The sonic rows failed") }.takeIf { ends == "failed" },
+                favorites = saved, onSavedArtistHeartsChanged = { reload = launch { catalog.reloadSavedArtists() } }, mediaRegistry = registry)
+            catalog.refreshAfterConnection()
+
+            val first = launch { home.refreshAfterConnection() }
+            runCurrent()
+            if (ends == "overtaken") home.refreshAfterConnection()
+            gate.complete(Unit)
+            first.join()
+            reload.join()
+            assertEquals(listOf(true), store.state.value.shell.library.artists.items.map { it.favoriteActive }, ends)
+            assertEquals(ends == "failed", store.state.value.overlays.status?.message == app.naviamp.ui.NaviampStatusMessage.HomeFailed)
+        }
     }
 
     /** Each page as of the time before the first one: a heart that was changed meanwhile is newer than all of them. */
@@ -407,10 +458,10 @@ class NaviampCoreCatalogControllerTest {
         val hearts = object : FavoriteRepository by saved {
             override suspend fun saveServerHearts(
                 sourceId: String, kind: app.naviamp.domain.library.FavoriteKind, catalogKey: String,
-                hearts: List<app.naviamp.domain.library.ServerHeart>, requestedAtEpochMillis: Long,
+                hearts: List<app.naviamp.domain.library.ServerHeart>, requestedAtEpochMillis: Long, hasAllFavorites: Boolean,
             ): Set<String> {
                 times += requestedAtEpochMillis
-                return saved.saveServerHearts(sourceId, kind, catalogKey, hearts, requestedAtEpochMillis)
+                return saved.saveServerHearts(sourceId, kind, catalogKey, hearts, requestedAtEpochMillis, hasAllFavorites)
             }
         }
         val repository = CatalogIndexRepository().apply { favorites = hearts }

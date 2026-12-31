@@ -35,9 +35,13 @@ interface FavoriteRepository {
     suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?)
 
     /**
-     * The server's answer for exactly [hearts]; it says nothing about other items. [catalogKey] is the folder scope
-     * that was asked, and [requestedAtEpochMillis] is a time before the request. An item with an unsent change, or that
-     * the user changed since then, stays as it is. When the server is not saved any more, nothing changes.
+     * The server's answer for exactly [hearts]. [catalogKey] is the folder scope that was asked, and
+     * [requestedAtEpochMillis] is a time before the request. An item with an unsent change, or that the user changed
+     * since then, stays as it is. When the server is not saved any more, nothing changes.
+     *
+     * The answer says nothing about other items, unless it [hasAllFavorites] of the scope. Then a favorite that was last
+     * seen in the same scope and is missing is none any more. One of another scope, or that no answer has confirmed yet,
+     * stays, because nothing shows that it would have been in the answer.
      *
      * Favorites without a date that are new in one answer all get the same one, the time of now.
      *
@@ -49,6 +53,7 @@ interface FavoriteRepository {
         catalogKey: String,
         hearts: List<ServerHeart>,
         requestedAtEpochMillis: Long,
+        hasAllFavorites: Boolean = false,
     ): Set<String>
 
     /**
@@ -66,8 +71,11 @@ interface FavoriteRepository {
     /** Every favorite of the server, with its date. */
     suspend fun allFavorites(sourceId: String, kind: FavoriteKind): Map<String, String>
 
-    /** The favorite artists with their dates, in no order. Those whose name was never saved are left out. */
-    suspend fun favoriteArtists(sourceId: String): List<Artist>
+    /**
+     * The favorite artists with their dates, in no order: those last seen in the folder scope [catalogKey], and those that
+     * no answer has confirmed yet. Those whose name was never saved are left out.
+     */
+    suspend fun favoriteArtists(sourceId: String, catalogKey: String): List<Artist>
 
     /** Saves the names for [favoriteArtists], because the saved list of artists can miss a favorite. */
     suspend fun saveArtistNames(sourceId: String, artists: List<Artist>)
@@ -83,7 +91,8 @@ suspend fun FavoriteRepository.saveServerHearts(
     kind: FavoriteKind,
     hearts: List<ServerHeart>,
     requestedAtEpochMillis: Long,
-): Set<String> = saveServerHearts(sourceId, kind, provider.libraryCatalogKey, hearts, requestedAtEpochMillis)
+    hasAllFavorites: Boolean = false,
+): Set<String> = saveServerHearts(sourceId, kind, provider.libraryCatalogKey, hearts, requestedAtEpochMillis, hasAllFavorites)
 
 /** Saves hearts for something that goes on without them. A failure is logged and returned; null when they are saved. */
 suspend fun savingHearts(kind: FavoriteKind, save: suspend () -> Unit): Exception? = try {

@@ -268,6 +268,31 @@ class StorageFavoriteStoreTest {
         assertEquals(listOf(listOf(home, "album", "one", Newer, "other", "4000")), rows())
     }
 
+    @Test fun anAnswerWithAllFavoritesRemovesOnlyWhatWasSeenInItsScope() = runBlocking {
+        suspend fun seen(scope: String, vararg ids: String) =
+            favorites.saveServerHearts(home, FavoriteKind.Album, scope, ids.map { ServerHeart(it, New) }, 1_001)
+        seen("a", "of a", "of both")
+        seen("b", "kept", "gone", "unsent", "changed since", "of both")
+        favorites.setFavorite(home, FavoriteKind.Album, "never checked", New)
+        favorites.setFavorite(work, FavoriteKind.Album, "of another server", New)
+        catalog.pendingProviderActions.enqueuePendingProviderAction(home, PendingActionAlbumFavorite, "unsent", boolValue = true)
+        now = 5_000
+        favorites.setFavorite(home, FavoriteKind.Album, "changed since", Newer)
+
+        val changed = favorites.saveServerHearts(
+            home, FavoriteKind.Album, "b", listOf(ServerHeart("kept", New)), requestedAtEpochMillis = 4_000, hasAllFavorites = true,
+        )
+
+        assertEquals(setOf("gone", "of both"), changed)
+        assertEquals(setOf("of a", "kept", "unsent", "changed since", "never checked"), albums().keys)
+        assertEquals(mapOf("of another server" to New), favorites.allFavorites(work, FavoriteKind.Album))
+
+        // A scope without favorites is an answer too.
+        assertEquals(setOf("of a"), favorites.saveServerHearts(home, FavoriteKind.Album, "a", emptyList(), 6_000, hasAllFavorites = true))
+        // But an answer about no item in particular says nothing.
+        assertEquals(emptySet(), favorites.saveServerHearts(home, FavoriteKind.Album, "b", emptyList(), 6_000))
+    }
+
     @Test fun moreHeartsThanOneStatementHoldsAreAllCompared() = runBlocking {
         val ids = (1..1_201).map { "album-$it" }
         assertEquals(ids.toSet(), answer(*ids.map { ServerHeart(it, New) }.toTypedArray()))

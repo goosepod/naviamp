@@ -5,6 +5,7 @@ import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -62,6 +63,25 @@ class ArtistPopularTracksTest {
         fromServer = emptyMap()
         service.popularTracks("source", artist)
         assertEquals(emptyList(), saved)
+    }
+
+    /** Saving tracks of the library, and showing their hearts, comes after the hearts of earlier versions are moved. */
+    @Test fun tracksFoundInTheLibraryWaitForItsHearts() = runTest {
+        val hearts = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var reads = 0
+        val client = object : ArtistPopularTracksClient {
+            override val source = "test"
+            override suspend fun popularTracks(artist: Artist, limit: Int) =
+                ArtistPopularTracksResult(source, listOf(ArtistPopularTrackCandidate("test", "1", 1, "Song")))
+        }
+        val service = ArtistPopularTracksService(SessionArtistPopularTracksRepository(),
+            { _, _ -> reads++; listOf(track("song", "Song", "Album", 180)) }, client, { 1L }, awaitSavedHearts = { hearts.await() })
+        val lookup = launch { service.popularTracks("source", Artist(ArtistId("artist"), "Artist")) }
+        testScheduler.runCurrent()
+        assertEquals(0, reads)
+        hearts.complete(Unit)
+        lookup.join()
+        assertEquals(1, reads)
     }
 
     @Test

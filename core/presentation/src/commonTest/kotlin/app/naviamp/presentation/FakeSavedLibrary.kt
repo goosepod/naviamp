@@ -58,7 +58,10 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     var isBroken = false
     var failedReads = 0
 
+    /** Where a heart was seen last; one that is missing was in no answer yet. */
+    val heartScopes = mutableMapOf<Triple<String, FavoriteKind, String>, String>()
     val artistNames = mutableMapOf<String, String>()
+    var beforeSetFavorite: suspend () -> Unit = {}
     var beforeFavoriteArtists: suspend () -> Unit = {}
 
     /** Hearts cannot be saved. */
@@ -189,6 +192,7 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     }
 
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
+        beforeSetFavorite()
         if (refusesHearts) error(StorageProblem)
         if (favoritedAtIso8601 == null) hearts -= Triple(sourceId, kind, id)
         else hearts[Triple(sourceId, kind, id)] = favoritedAtIso8601
@@ -196,12 +200,16 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
 
     override suspend fun saveServerHearts(
         sourceId: String, kind: FavoriteKind, catalogKey: String, hearts: List<ServerHeart>, requestedAtEpochMillis: Long,
+        hasAllFavorites: Boolean,
     ): Set<String> {
         if (refusesHearts) error(StorageProblem)
-        return hearts.filter { it.id !in unsentHearts }.mapNotNullTo(mutableSetOf()) { (id, date) ->
+        val missing = if (!hasAllFavorites) emptyList() else allFavorites(sourceId, kind).keys
+            .filter { id -> heartScopes[Triple(sourceId, kind, id)] == catalogKey && hearts.none { it.id == id } }.map { ServerHeart(it, null) }
+        return (hearts + missing).filter { it.id !in unsentHearts }.mapNotNullTo(mutableSetOf()) { (id, date) ->
             val key = Triple(sourceId, kind, id)
             val before = this.hearts[key]
             if (date == null) this.hearts -= key else this.hearts[key] = date
+            heartScopes[key] = catalogKey
             id.takeIf { before != date }
         }
     }
@@ -211,10 +219,11 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
         hearts.forEach { (id, date) -> this.hearts.getOrPut(Triple(sourceId, kind, id)) { date } }
     }
 
-    override suspend fun favoriteArtists(sourceId: String): List<Artist> {
+    override suspend fun favoriteArtists(sourceId: String, catalogKey: String): List<Artist> {
         beforeFavoriteArtists()
         checkReadable()
         return allFavorites(sourceId, FavoriteKind.Artist)
+            .filterKeys { (heartScopes[Triple(sourceId, FavoriteKind.Artist, it)] ?: catalogKey) == catalogKey }
             .mapNotNull { (id, date) -> artistNames[id]?.let { Artist(ArtistId(id), it, date) } }
     }
 

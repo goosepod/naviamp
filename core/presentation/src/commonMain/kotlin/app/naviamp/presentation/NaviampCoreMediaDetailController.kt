@@ -97,6 +97,7 @@ fun providerArtistDiscoveryServices(
         ),
         nowMillis = nowEpochMillis,
         saveServerHearts = saveTrackHearts(providerSource, sourceId, libraryIndex),
+        awaitSavedHearts = { libraryIndex.favorites?.awaitSavedHearts() },
     )
     val similar = SimilarArtistsService(
         libraryArtistsSearch = { query, limit ->
