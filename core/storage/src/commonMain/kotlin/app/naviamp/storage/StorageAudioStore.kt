@@ -144,7 +144,7 @@ class StorageAudioStore(
             // Another write may have replaced or evicted the row since it was read.
             val row = select() ?: return@write null
             if (!journal.fileExists(row.file_path, CacheStoreKind)) {
-                if (journal.folderAvailable(row.file_path)) queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
+                if (journal.fileOfRowIsGone(row.file_path)) queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
                 return@write null
             }
             queries.touchCachedAudio(nowEpochMillis(), row.source_id, row.remote_track_id, row.quality_key)
@@ -304,7 +304,7 @@ class StorageAudioStore(
             // Another write may have replaced the row since it was read.
             val current = select() ?: return@write null
             if (journal.fileExists(current.file_path, DownloadStoreKind)) return@write current.toDownloadedAudioFile()
-            if (journal.folderAvailable(current.file_path)) {
+            if (journal.fileOfRowIsGone(current.file_path)) {
                 queries.deleteDownloadedAudio(current.source_id, current.remote_track_id, current.quality_key)
             }
             null

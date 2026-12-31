@@ -276,6 +276,20 @@ class StorageAudioDownloadSafetyTest {
         assertEquals(0, queries.selectAllCachedAudio().executeAsList().size)
     }
 
+    /** Nothing can come back at such a path, unlike on a drive that is away. */
+    @Test
+    fun aRowWithAPathTheHostCannotReadGoes() = runBlocking {
+        store().downloadAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original, Long.MAX_VALUE)
+        store().cacheAudioTrack("source", FakeTransport(flac()), track(), StreamQuality.Original)
+        val unreadable = store(fileExists = { false }, folderAvailable = { error("not a path here") })
+
+        assertNull(unreadable.downloadedAudioFile("source", TrackId("track")))
+        assertNull(unreadable.cachedAudioFile("source", TrackId("track")))
+
+        assertEquals(0, queries.selectAllDownloadedAudio().executeAsList().size)
+        assertEquals(0, queries.selectAllCachedAudio().executeAsList().size)
+    }
+
     /** A long list from an earlier start must not hold up the first song; the clean-up after the start has it. */
     @Test
     fun aWriteLeavesTheFilesOfEarlierStartsToTheCleanUp() = runBlocking {

@@ -34,6 +34,14 @@ class StorageFileJournal(
     internal fun fileExists(path: String, storeKind: String): Boolean =
         isSavedAudioUsable { hostFileExists(path, storeKind) }
 
+    /** For a row whose file does not exist: whether it is gone, not only out of reach. No file can come back at a path the host cannot read. */
+    internal fun fileOfRowIsGone(path: String): Boolean = try {
+        folderAvailable(path)
+    } catch (failure: Exception) {
+        NaviampLog.warn("storage.audio_file.path_unreadable", throwable = failure)
+        true
+    }
+
     private fun hostFileExists(path: String, storeKind: String): Boolean =
         if (storeKind == DownloadStoreKind) downloadedAudioFileExists(path) else cachedAudioFileExists(path)
 
