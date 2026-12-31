@@ -80,10 +80,10 @@ fun naviampCoreSonicHomeDiscoverySource(
 ): NaviampCoreSonicHomeDiscoverySource = NaviampCoreSonicHomeDiscoverySource { provider, sourceId ->
     runCatching {
         SonicHomeDiscoveryService(provider).loadRows(
-            libraryTracks = libraryIndex.librarySnapshot(
+            libraryTracks = libraryIndex.libraryTracks(
                 sourceId = sourceId,
                 limit = SonicHomeDiscoveryLibrarySampleLimit,
-            ).tracks,
+            ),
             recentTracks = libraryIndex.recentlyPlayedLibraryTracks(
                 sourceId = sourceId,
                 limit = SonicHomeDiscoveryRecentTrackLimit,

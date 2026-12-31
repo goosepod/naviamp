@@ -40,7 +40,7 @@ internal class StorageProviderIdentityMigrationStore(
             queries.clearLibraryAlbumsForSource(sourceId)
             queries.clearLibraryArtistsForSource(sourceId)
             queries.clearLibraryCatalogStatesForSource(sourceId)
-            queries.resetMediaSourceLibraryScan(sourceId)
+            queries.resetMediaSourceSyncTimes(sourceId)
             queries.clearAlbumCatalogSnapshotsForSource(sourceId)
 
             migrateFavoriteItems(sourceId, ::migrate)

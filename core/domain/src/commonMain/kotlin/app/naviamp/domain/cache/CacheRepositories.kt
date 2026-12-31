@@ -474,10 +474,6 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
     /** The hearts shown in [savedLists], and changed together with the actions waiting for a server. */
     val favorites: app.naviamp.domain.library.FavoriteRepository? get() = null
 
-    fun mediaSource(sourceId: String): SavedMediaSource?
-
-    fun markLibraryScanChecked(sourceId: String, signature: String)
-
     fun markLibrarySyncStarted(sourceId: String)
 
     fun markLibrarySyncCompleted(sourceId: String)
@@ -513,9 +509,8 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
     fun smartPlaylistGenreCatalog(sourceId: String): List<app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption> =
         genreOntologyNames().map { app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption(it) }
 
-    fun libraryTracksForSmartPlaylistPreview(sourceId: String): List<Track> = emptyList()
-
-    fun librarySnapshot(sourceId: String, limit: Long = 50, offset: Long = 0): LibrarySnapshot
+    /** The saved tracks by title, all of them without a [limit]. */
+    suspend fun libraryTracks(sourceId: String, limit: Long = Long.MAX_VALUE): List<Track>
 
     fun searchLibrary(sourceId: String, query: String, limit: Long = 50, offset: Long = 0): LibrarySnapshot
 

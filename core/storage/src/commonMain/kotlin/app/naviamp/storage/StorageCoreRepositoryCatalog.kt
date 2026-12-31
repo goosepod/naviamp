@@ -90,7 +90,7 @@ class StorageCoreRepositoryCatalog(
         StorageLibraryListStore(queries, executor, nowEpochMillis) { libraryConversion.awaitLists() }
     private val libraryConversion: StorageLibraryConversion =
         StorageLibraryConversion(queries, executor, libraryLists, nowEpochMillis)
-    val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis, libraryLists, favorites)
+    val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, executor, nowEpochMillis, libraryLists, favorites)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,

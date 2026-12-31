@@ -142,12 +142,14 @@ class StorageProviderIdentityMigrationStoreTest {
             assertEquals(probeState, catalog.mediaSources.providerIdentityProbeState(source.id))
             queries.markProviderIdentityVersion(2L, source.id)
 
+            catalog.mediaSources.markLibrarySyncCompleted(source.id)
+
             val result = catalog.mediaSources.migrateProviderIdentities(source.id, "navidrome", 3L, transform)
 
             assertTrue(result.migrated)
             assertTrue(result.transformedReferences > 0)
             assertFalse(deletionAttempted, "identity migration must never invoke native file deletion")
-            assertTrue(queries.selectLibraryArtists(source.id, 10L, 0L).executeAsList().isEmpty())
+            assertTrue(queries.selectLibraryArtistIds(source.id).executeAsList().isEmpty())
             assertEquals("/owned/cache.flac", queries.selectAnyCachedAudio(source.id, "new-track").executeAsOne().file_path)
             val download = queries.selectDownloadedAudioFilesForTrack(source.id, "new-track").executeAsOne()
             assertEquals("/owned/download.flac", download.file_path)
@@ -179,7 +181,7 @@ class StorageProviderIdentityMigrationStoreTest {
             assertEquals(otherNamespaces.size.toLong(), queries.responseCacheCount().executeAsOne())
             assertEquals(3L, catalog.mediaSources.providerIdentityVersion(source.id))
             assertEquals(0L, queries.imageCacheCount().executeAsOne())
-            assertNull(catalog.mediaSources.mediaSource(source.id)?.lastLibraryScanSignature)
+            assertNull(catalog.mediaSources.mediaSource(source.id)?.lastSyncCompletedAtEpochMillis)
             assertNull(catalog.mediaSources.providerIdentityProbeState(source.id))
 
             queries.upsertResponse("$namespace:playlists-v2:50", namespace, "playlists-v2", "50", "[]", 2L, 2L)

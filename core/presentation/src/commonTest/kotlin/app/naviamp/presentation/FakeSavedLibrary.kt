@@ -238,6 +238,6 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
 
     override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = ids.filterTo(mutableSetOf()) { it in unsentHearts }
 
-    override suspend fun allFavorites(sourceId: String, kind: FavoriteKind) =
+    fun allFavorites(sourceId: String, kind: FavoriteKind) =
         hearts.filterKeys { it.first == sourceId && it.second == kind }.mapKeys { it.key.third }
 }

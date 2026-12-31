@@ -132,8 +132,8 @@ class StorageCriticalStoresTest {
         store.upsertLibraryAlbums(fixture.sourceId, listOf(album))
         store.upsertLibraryTracks(fixture.sourceId, listOf(track))
 
-        assertEquals(track, store.librarySnapshot(fixture.sourceId, 10, 0).tracks.single())
-        assertEquals(album, store.librarySnapshot(fixture.sourceId, 10, 0).albums.single())
+        assertEquals(track, runBlocking { store.libraryTracks(fixture.sourceId) }.single())
+        assertEquals(album, store.searchLibrary(fixture.sourceId, "", 10, 0).albums.single())
         assertEquals("track", store.searchLibrary(fixture.sourceId, "behav", 10, 0).tracks.single().id.value)
         assertTrue(store.recentlyPlayedLibraryTracks(fixture.sourceId, 10).isEmpty(),
             "Catalog last-played metadata is not an actual local listening event")
@@ -352,7 +352,7 @@ private inline fun <T> withStorage(block: (CriticalStorageFixture) -> T): T {
             CriticalStorageFixture(
                 queries = queries,
                 sourceId = sourceId,
-                library = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L }),
+                library = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L }),
             ),
         )
     } finally {

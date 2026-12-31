@@ -70,7 +70,7 @@ fun naviampCoreSmartPlaylistPreviewPort(
         )
     previewSmartPlaylist(
         definition = definition,
-        tracks = libraryIndex.libraryTracksForSmartPlaylistPreview(activeSourceId),
+        tracks = libraryIndex.libraryTracks(activeSourceId),
         nowEpochMillis = nowEpochMillis(),
     )
 }

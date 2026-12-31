@@ -16,6 +16,8 @@ CREATE TABLE cached_response (
   last_accessed_epoch_millis INTEGER NOT NULL
 );
 
+-- last_library_scan_signature and last_library_scan_checked_at_epoch_millis are not used any more. SQLite can only drop
+-- a column since 3.35, and Android's can be older.
 CREATE TABLE media_source (
   id TEXT NOT NULL PRIMARY KEY,
   provider_id TEXT NOT NULL,
@@ -816,10 +818,8 @@ INSERT OR IGNORE INTO media_source(
   created_at_epoch_millis,
   last_connected_at_epoch_millis,
   last_sync_started_at_epoch_millis,
-  last_sync_completed_at_epoch_millis,
-  last_library_scan_signature,
-  last_library_scan_checked_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  last_sync_completed_at_epoch_millis
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateMediaSource:
 UPDATE media_source
@@ -844,9 +844,7 @@ SET provider_id = ?,
     selected_music_folder_ids_json = ?,
     last_connected_at_epoch_millis = ?,
     last_sync_started_at_epoch_millis = ?,
-    last_sync_completed_at_epoch_millis = ?,
-    last_library_scan_signature = ?,
-    last_library_scan_checked_at_epoch_millis = ?
+    last_sync_completed_at_epoch_millis = ?
 WHERE id = ?;
 
 touchMediaSourceConnected:
@@ -878,12 +876,6 @@ WHERE id = ?;
 markMediaSourceSyncCompleted:
 UPDATE media_source
 SET last_sync_completed_at_epoch_millis = ?
-WHERE id = ?;
-
-markMediaSourceLibraryScanChecked:
-UPDATE media_source
-SET last_library_scan_signature = ?,
-    last_library_scan_checked_at_epoch_millis = ?
 WHERE id = ?;
 
 -- What an artist page or a library sync knows. The list columns belong to the saved list.
@@ -1000,13 +992,6 @@ INSERT OR REPLACE INTO library_track_artist_credit(
   artist_name
 ) VALUES (?, ?, ?, ?);
 
-selectLibraryArtists:
-SELECT *
-FROM library_artist
-WHERE source_id = ?
-ORDER BY search_name
-LIMIT ? OFFSET ?;
-
 selectFavoriteArtistActivitiesForIdentityMigration:
 SELECT remote_artist_id, artist_name, last_radio_played_at_iso8601, updated_at_epoch_millis
 FROM favorite_artist_activity
@@ -1048,13 +1033,6 @@ LEFT JOIN library_artist AS artist
   ON artist.source_id = heart.source_id AND artist.remote_artist_id = heart.remote_id
 WHERE heart.source_id = ? AND heart.kind = 'artist' AND heart.catalog_key IN ?;
 
-selectLibraryAlbums:
-SELECT *
-FROM library_album
-WHERE source_id = ?
-ORDER BY search_title
-LIMIT ? OFFSET ?;
-
 selectLibraryAlbumYears:
 SELECT CASE
   WHEN original_release_year IS NULL THEN release_year
@@ -1072,7 +1050,7 @@ SELECT *
 FROM library_track_with_heart
 WHERE source_id = ?
 ORDER BY search_title
-LIMIT ? OFFSET ?;
+LIMIT ?;
 
 selectLibraryTrackById:
 SELECT *
@@ -1961,9 +1939,6 @@ DELETE FROM cached_sidecar_status;
 clearPlaybackHistory:
 DELETE FROM playback_history;
 
-clearPendingProviderActions:
-DELETE FROM pending_provider_action;
-
 radioDjPresets:
 SELECT *
 FROM radio_dj_preset
@@ -2014,12 +1989,10 @@ SET provider_identity_version = ?,
     provider_identity_probe_server_version = NULL
 WHERE id = ?;
 
-resetMediaSourceLibraryScan:
+resetMediaSourceSyncTimes:
 UPDATE media_source
 SET last_sync_started_at_epoch_millis = NULL,
-    last_sync_completed_at_epoch_millis = NULL,
-    last_library_scan_signature = NULL,
-    last_library_scan_checked_at_epoch_millis = NULL
+    last_sync_completed_at_epoch_millis = NULL
 WHERE id = ?;
 
 selectCachedAudioTrackIdsForIdentityMigration:

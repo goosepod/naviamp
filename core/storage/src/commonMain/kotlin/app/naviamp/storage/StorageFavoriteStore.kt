@@ -102,13 +102,6 @@ class StorageFavoriteStore(
             }
         }
 
-    override suspend fun allFavorites(sourceId: String, kind: FavoriteKind): Map<String, String> = withHearts {
-        read {
-            queries.selectAllFavoriteItems(sourceId, kind.stored).executeAsList()
-                .associate { it.remote_id to it.favorited_at_iso8601 }
-        }
-    }
-
     override suspend fun favoriteArtists(sourceId: String, catalogKey: String): List<Artist> = withHearts {
         read {
             queries.selectFavoriteArtists(sourceId, listOf(catalogKey, NeverChecked)).executeAsList().mapNotNull { row ->

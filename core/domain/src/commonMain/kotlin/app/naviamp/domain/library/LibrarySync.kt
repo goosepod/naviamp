@@ -166,32 +166,6 @@ suspend fun refreshLibraryGenreInventory(
     )
 }
 
-suspend fun syncLibraryIndexAndMarkScanChecked(
-    sourceId: String,
-    provider: MediaProvider,
-    libraryIndexRepository: LocalLibraryIndexRepository,
-    artistLimit: Int,
-    albumPageSize: Int,
-    startedAtEpochMillis: Long,
-    includeAlbumTracks: Boolean = false,
-    onProgress: suspend (LibrarySyncProgress) -> Unit = {},
-): LibrarySyncResult {
-    val result = syncLibraryIndex(
-        sourceId = sourceId,
-        provider = provider,
-        libraryIndexRepository = libraryIndexRepository,
-        artistLimit = artistLimit,
-        albumPageSize = albumPageSize,
-        startedAtEpochMillis = startedAtEpochMillis,
-        includeAlbumTracks = includeAlbumTracks,
-        onProgress = onProgress,
-    )
-    provider.libraryScanStatus()?.signature?.let { signature ->
-        libraryIndexRepository.markLibraryScanChecked(sourceId, signature)
-    }
-    return result
-}
-
 /**
  * Preview needs track metadata, not a refresh of artists, genres or scan state. Hearts count as of [startedAtEpochMillis],
  * a time before the call.

@@ -61,6 +61,17 @@ class LibraryListTest {
         assertEquals(libraryCatalogKey("p", "n", listOf("b", "a")), libraryCatalogKey("p", "n", listOf("a", "b")))
         assertTrue(libraryCatalogKey("p", "n", listOf("ab")) != libraryCatalogKey("p", "n", listOf("a", "b")))
     }
+
+    /** The namespace of a provider ends with the folders as they were selected. */
+    @Test
+    fun theOrderOfTheFoldersInTheNamespaceDoesNotCount() {
+        fun key(vararg folders: String) = libraryCatalogKey("p", "p:server:me:folders=" + folders.joinToString(","), folders.toList())
+
+        assertEquals(key("1", "2", "10"), key("10", "2", "1"))
+        assertEquals(4, setOf(key(), key("1"), key("2", "1"), key("2", "12")).size)
+        // Only the folders at its end are put in order.
+        assertTrue(libraryCatalogKey("p", "2,1:folders=2,1", listOf("2", "1")) != libraryCatalogKey("p", "1,2:folders=1,2", listOf("1", "2")))
+    }
 }
 
 private fun inFormerOrder(albums: List<Album>, order: LibraryAlbumSortOrder): List<Album> {

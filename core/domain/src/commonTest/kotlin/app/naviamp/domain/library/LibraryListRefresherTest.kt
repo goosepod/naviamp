@@ -469,7 +469,6 @@ private class SavedHearts : FavoriteRepository {
     override suspend fun saveArtistNames(sourceId: String, artists: List<Artist>) = error("Unused")
     override suspend fun awaitSavedHearts() = error("Unused")
     override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")
-    override suspend fun allFavorites(sourceId: String, kind: FavoriteKind) = error("Unused")
     override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")
 }
 

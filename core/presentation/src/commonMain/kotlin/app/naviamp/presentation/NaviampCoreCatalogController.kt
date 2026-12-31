@@ -5,7 +5,7 @@ import app.naviamp.domain.diagnostics.NaviampLogField as Field
 import app.naviamp.domain.Album
 import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.domain.library.libraryLetterJumpIndex
-import app.naviamp.domain.library.syncLibraryIndexAndMarkScanChecked
+import app.naviamp.domain.library.syncLibraryIndex
 import app.naviamp.domain.source.providerFailureMessage
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
@@ -336,7 +336,7 @@ class NaviampCoreCatalogController(
                 throw CancellationException("Library source changed during index refresh")
             }
         }
-        syncLibraryIndexAndMarkScanChecked(
+        syncLibraryIndex(
             sourceId = sourceId,
             provider = provider,
             libraryIndexRepository = repository,

@@ -96,7 +96,7 @@ class StorageFavoriteStoreTest {
             val changed = answer(ServerHeart("added", null), ServerHeart("removed", Newer), ServerHeart("other", Newer), kind = kind)
 
             assertEquals(setOf("other"), changed, kind.name)
-            assertEquals(mapOf("added" to New, "other" to Newer), favorites.allFavorites(home, kind), kind.name)
+            assertEquals(mapOf("added" to New, "other" to Newer), memory.savedHearts(home, kind), kind.name)
             assertTrue(rows().containsAll(before), kind.name)
         }
     }
@@ -148,10 +148,10 @@ class StorageFavoriteStoreTest {
                 now = 300
                 app.sendPendingActions()
                 val old = listOf(ServerHeart(added, null), ServerHeart(removed, New))
-                val expected = app.favorites.allFavorites(home, kind)
+                val expected = memory.savedHearts(home, kind)
 
                 assertEquals(emptySet(), app.favorites.saveServerHearts(home, kind, Scope, old, 200), "$name $kind")
-                assertEquals(expected, app.favorites.allFavorites(home, kind), "$name $kind")
+                assertEquals(expected, memory.savedHearts(home, kind), "$name $kind")
                 assertEquals(New, expected[added], "$name $kind")
                 assertEquals(null, expected[removed], "$name $kind")
                 // Asked after it was sent, the server is right again.
@@ -207,7 +207,7 @@ class StorageFavoriteStoreTest {
 
     @Test fun aChangeOfTheUserTakesTheWriteLockFirst() = runBlocking {
         // The first call of a start looks for older hearts to convert.
-        albums()
+        favorites.awaitSavedHearts()
         listOf(New, Newer, null).forEach { date ->
             driver.statements.clear()
             favorites.setFavorite(home, FavoriteKind.Album, "one", date)
@@ -216,7 +216,7 @@ class StorageFavoriteStoreTest {
     }
 
     @Test fun anAnswerTakesTheWriteLockFirst() = runBlocking {
-        albums()
+        favorites.awaitSavedHearts()
         driver.statements.clear()
         answer(ServerHeart("one", New))
         assertEquals(TakeWriteLock, driver.statements.first().take(TakeWriteLock.length))
@@ -285,7 +285,7 @@ class StorageFavoriteStoreTest {
 
         assertEquals(setOf("gone", "of both"), changed)
         assertEquals(setOf("of a", "kept", "unsent", "changed since", "never checked"), albums().keys)
-        assertEquals(mapOf("of another server" to New), favorites.allFavorites(work, FavoriteKind.Album))
+        assertEquals(mapOf("of another server" to New), memory.savedHearts(work, FavoriteKind.Album))
 
         // A scope without favorites is an answer too.
         assertEquals(setOf("of a"), favorites.saveServerHearts(home, FavoriteKind.Album, "a", emptyList(), 6_000, hasAllFavorites = true))
@@ -318,7 +318,7 @@ class StorageFavoriteStoreTest {
 
         assertEquals(emptyMap(), favorites.favorites(home, FavoriteKind.Album, listOf("one")))
         assertEquals(mapOf("one" to Newer), favorites.favorites(work, FavoriteKind.Album, listOf("one")))
-        assertEquals(mapOf("one" to New), favorites.allFavorites(work, FavoriteKind.Track))
+        assertEquals(mapOf("one" to New), memory.savedHearts(work, FavoriteKind.Track))
     }
 
     @Test fun deletingAServerRemovesItsHearts() = runBlocking {
@@ -339,7 +339,7 @@ class StorageFavoriteStoreTest {
         requestedAt: Long = 1_001,
     ): Set<String> = favorites.saveServerHearts(home, kind, Scope, hearts.toList(), requestedAt)
 
-    private suspend fun albums() = favorites.allFavorites(home, FavoriteKind.Album)
+    private fun albums() = memory.savedHearts(home, FavoriteKind.Album)
 
     private fun rows() = memory.queryRows(
         "SELECT source_id, kind, remote_id, favorited_at_iso8601, catalog_key, last_verified_at_epoch_millis FROM favorite_item",

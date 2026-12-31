@@ -54,7 +54,7 @@ class StorageHeartPlacesTest {
         library.upsertLibraryTracks("work", listOf(track))
         library.replaceArtistPopularTracks("home", ArtistId("artist"), "charts",
             listOf(ArtistPopularTrackCandidate("charts", "candidate", 1, "one")), mapOf("candidate" to track), 1)
-        fun reads(source: String) = mapOf(
+        suspend fun reads(source: String) = mapOf(
             "album" to library.libraryTracksForAlbum(source, AlbumId("album"), 10),
             "random of album" to listOfNotNull(library.randomLibraryTrackForAlbum(source, AlbumId("album"))),
             "artist" to library.libraryTracksForArtist(source, ArtistId("artist"), 10),
@@ -62,13 +62,12 @@ class StorageHeartPlacesTest {
             "artist name" to library.libraryTracksForArtistName(source, "Artist", 10),
             "album title" to library.libraryTracksForAlbumTitle(source, "Album", null, 10),
             "album title and artist" to library.libraryTracksForAlbumTitle(source, "Album", "Artist", 10),
-            "all" to library.librarySnapshot(source, 10, 0).tracks,
+            "all" to library.libraryTracks(source),
             "search" to library.searchLibrary(source, "one", 10, 0).tracks,
-            "playlist preview" to library.libraryTracksForSmartPlaylistPreview(source),
             "appearances" to library.artistDiscographyAppearances(source, ArtistId("artist"), emptySet()).tracks,
         )
         fun popular() = library.artistPopularTracks("home", ArtistId("artist"), "charts").single().matchedTrack.favoritedAtIso8601
-        fun hearts(source: String) = reads(source).mapValues { (_, tracks) -> tracks.map { it.favoritedAtIso8601 } }
+        suspend fun hearts(source: String) = reads(source).mapValues { (_, tracks) -> tracks.map { it.favoritedAtIso8601 } }
 
         favorites.setFavorite("home", FavoriteKind.Track, "one", New)
         // Another kind or server with the same ID is another item.
@@ -90,9 +89,9 @@ class StorageHeartPlacesTest {
         library.upsertLibraryTracks("home", listOf(track("favorite"), track("other", favoritedAt = New)))
         library.upsertLibraryTracks("home", listOf(track("favorite"), track("other", favoritedAt = New)))
 
-        assertEquals(mapOf("favorite" to New), favorites.allFavorites("home", FavoriteKind.Track))
+        assertEquals(mapOf("favorite" to New), driver.savedHearts("home", FavoriteKind.Track))
         assertEquals(setOf("favorite" to New, "other" to null),
-            library.librarySnapshot("home", 10, 0).tracks.map { it.id.value to it.favoritedAtIso8601 }.toSet())
+            library.libraryTracks("home").map { it.id.value to it.favoritedAtIso8601 }.toSet())
     }
 
     @Test fun aDownloadShowsAndKeepsItsHeart() = runBlocking {
@@ -106,7 +105,7 @@ class StorageHeartPlacesTest {
         downloads.replaceDownloadedAudioTrack("home", FakeTransport(flac(extra = 1)), track("one"), StreamQuality.Original, Long.MAX_VALUE)
 
         assertEquals(listOf<String?>(New), hearts())
-        assertEquals(mapOf("one" to New), favorites.allFavorites("home", FavoriteKind.Track))
+        assertEquals(mapOf("one" to New), driver.savedHearts("home", FavoriteKind.Track))
         favorites.setFavorite("home", FavoriteKind.Track, "one", null)
         assertEquals(listOf<String?>(null), hearts())
     }
@@ -117,7 +116,7 @@ class StorageHeartPlacesTest {
 
         downloads.removeDownloadedAudio("home", TrackId("one"))
 
-        assertEquals(mapOf("one" to New), favorites.allFavorites("home", FavoriteKind.Track))
+        assertEquals(mapOf("one" to New), driver.savedHearts("home", FavoriteKind.Track))
     }
 
     @Test fun favoriteArtistsHaveTheNameSavedLast() = runBlocking {
@@ -177,7 +176,7 @@ class StorageHeartPlacesTest {
         favorites.addHearts("deleted", FavoriteKind.Track, mapOf("new" to New))
 
         assertEquals(mapOf("dated" to New, "new" to Newer, "undated" to "1970-01-01T00:01:00Z"),
-            favorites.allFavorites("home", FavoriteKind.Track).mapValues { it.value.replace(Regex("\\.\\d+Z"), "Z") })
+            driver.savedHearts("home", FavoriteKind.Track).mapValues { it.value.replace(Regex("\\.\\d+Z"), "Z") })
         // The next answer of the server decides, whatever folders it is for.
         assertEquals(setOf("new"), favorites.saveServerHearts("home", FavoriteKind.Track, "folders", listOf(ServerHeart("new", null)), 1))
     }
@@ -186,7 +185,7 @@ class StorageHeartPlacesTest {
     @Test fun heartsFirstSeenInOneAnswerGetTheSameDate() = runBlocking {
         favorites.saveServerHearts("home", FavoriteKind.Artist, "folders", List(3) { ServerHeart("$it", "favorite") }, 1)
 
-        assertEquals(1, favorites.allFavorites("home", FavoriteKind.Artist).values.toSet().size)
+        assertEquals(1, driver.savedHearts("home", FavoriteKind.Artist).values.toSet().size)
     }
 
     @Test fun aRadioStartedFromATrackCountsOnlyForAFavoriteArtist() = runBlocking {
@@ -204,7 +203,7 @@ class StorageHeartPlacesTest {
         favorites.setFavorite("home", FavoriteKind.Artist, "favorite", null)
         assertFalse(library.recordTrackArtistRadioPlayedIfFavorite("home", ArtistId("favorite"), "Favorite", New))
         assertEquals(mapOf(ArtistId("favorite") to Newer, ArtistId("other") to New), library.favoriteArtistRadioLastPlayed("home"))
-        assertEquals(emptyMap(), favorites.allFavorites("home", FavoriteKind.Artist))
+        assertEquals(emptyMap(), driver.savedHearts("home", FavoriteKind.Artist))
     }
 
     /**

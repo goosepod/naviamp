@@ -58,8 +58,6 @@ internal data class StorageRecoveryConnection(
             last_connected_at_epoch_millis = last_connected_at_epoch_millis,
             last_sync_started_at_epoch_millis = previous?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = previous?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = previous?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = previous?.last_library_scan_checked_at_epoch_millis,
         )
         queries.updateMediaSource(
             provider_id = provider_id,
@@ -84,8 +82,6 @@ internal data class StorageRecoveryConnection(
             last_connected_at_epoch_millis = last_connected_at_epoch_millis,
             last_sync_started_at_epoch_millis = previous?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = previous?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = previous?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = previous?.last_library_scan_checked_at_epoch_millis,
             id = id,
         )
         queries.clearListsOfOtherFolders(id, savedFolders, nowEpochMillis)

@@ -15,7 +15,7 @@ class StorageLibraryGenreOntologyTest {
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-one")
             val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
-            val store = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L })
+            val store = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
 
             store.replaceLibraryGenreInventory(
                 sourceOne,
@@ -41,7 +41,7 @@ class StorageLibraryGenreOntologyTest {
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-one", includeLocalStyle = false)
             val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
-            val store = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L })
+            val store = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
             store.replaceLibraryGenreInventory(sourceOne, listOf(Genre("Local Style")))
             assertEquals(LibraryGenreMatchKind.Unmatched, store.libraryGenreInventory(sourceOne).single().matchKind)
 
@@ -60,7 +60,7 @@ class StorageLibraryGenreOntologyTest {
             installTestOntology(queries, "sha-alias")
             queries.upsertGenreOntologyAlias("rock", "Rock Music", "musicbrainz")
             val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
-            val store = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L })
+            val store = StorageLibraryIndexStore(queries, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
 
             store.replaceLibraryGenreInventory(sourceOne, listOf(Genre("Rock Music")))
 

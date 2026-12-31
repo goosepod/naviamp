@@ -195,8 +195,6 @@ class StorageMediaSourceStore(
             last_connected_at_epoch_millis = now,
             last_sync_started_at_epoch_millis = existing?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = existing?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = existing?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = existing?.last_library_scan_checked_at_epoch_millis,
         )
         queries.updateMediaSource(
             id = id,
@@ -222,8 +220,6 @@ class StorageMediaSourceStore(
             last_connected_at_epoch_millis = now,
             last_sync_started_at_epoch_millis = existing?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = existing?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = existing?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = existing?.last_library_scan_checked_at_epoch_millis,
         )
         queries.clearListsOfOtherFolders(id, savedFolders, now)
         connection.aurralCompanion?.let { updateAurralCompanion(id, it) }
@@ -255,10 +251,6 @@ class StorageMediaSourceStore(
 
     fun markLibrarySyncCompleted(sourceId: String) {
         queries.markMediaSourceSyncCompleted(nowMillis(), sourceId)
-    }
-
-    fun markLibraryScanChecked(sourceId: String, signature: String) {
-        queries.markMediaSourceLibraryScanChecked(signature, nowMillis(), sourceId)
     }
 
     private fun ProviderMediaSourceConnection.toStoredValues(
@@ -385,8 +377,6 @@ class StorageMediaSourceStore(
             lastConnectedAtEpochMillis = last_connected_at_epoch_millis,
             lastSyncStartedAtEpochMillis = last_sync_started_at_epoch_millis,
             lastSyncCompletedAtEpochMillis = last_sync_completed_at_epoch_millis,
-            lastLibraryScanSignature = last_library_scan_signature,
-            lastLibraryScanCheckedAtEpochMillis = last_library_scan_checked_at_epoch_millis,
         )
 
     private fun migrateStoredCredentials() {
@@ -440,8 +430,6 @@ class StorageMediaSourceStore(
                 last_connected_at_epoch_millis = source.last_connected_at_epoch_millis,
                 last_sync_started_at_epoch_millis = source.last_sync_started_at_epoch_millis,
                 last_sync_completed_at_epoch_millis = source.last_sync_completed_at_epoch_millis,
-                last_library_scan_signature = source.last_library_scan_signature,
-                last_library_scan_checked_at_epoch_millis = source.last_library_scan_checked_at_epoch_millis,
                 id = source.id,
             )
         }

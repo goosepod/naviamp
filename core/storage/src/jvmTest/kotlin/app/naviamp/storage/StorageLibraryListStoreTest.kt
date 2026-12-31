@@ -126,6 +126,17 @@ class StorageLibraryListStoreTest {
         assertEquals(positions[1], lists.positionOfLetter(albumList, 'a'))
     }
 
+    @Test fun readingTheTracksReadsNoAlbumsOrArtists() = runBlocking {
+        catalog.libraryIndex.upsertLibraryTracks(home, listOf(guestTrack))
+        saveWholeList(listOf(album("a")))
+        driver.statements.clear()
+
+        assertEquals(listOf("track"), catalog.libraryIndex.libraryTracks(home, limit = 10).map { it.id.value })
+
+        assertEquals(1, driver.statements.size, "${driver.statements}")
+        assertEquals(1, driver.queriesOf("library_track_with_heart"))
+    }
+
     @Test fun anEmptyListHasNoLetters() = runBlocking {
         lists.beginRefresh(albumList)
         assertEquals(listOf(-1, -1), listOf('#', 'A').map { lists.positionOfLetter(albumList, it) })
@@ -255,7 +266,7 @@ class StorageLibraryListStoreTest {
         catalog.libraryIndex.upsertLibraryAlbums(home, listOf(Album(AlbumId("one"), "One", "Artist", "cover", null, 2001, 2000)))
         catalog.libraryIndex.upsertLibraryAlbums(home, listOf(Album(AlbumId("one"), "Uno", "Artista", null, null)))
 
-        assertEquals(listOf(Album(AlbumId("one"), "Uno", "Artista", null, null)), catalog.libraryIndex.librarySnapshot(home, 10, 0).albums)
+        assertEquals(listOf(Album(AlbumId("one"), "Uno", "Artista", null, null)), catalog.libraryIndex.searchLibrary(home, "", 10, 0).albums)
         assertEquals("Uno", catalog.libraryIndex.searchLibrary(home, "uno", 10, 0).albums.single().title)
     }
 
@@ -331,12 +342,12 @@ class StorageLibraryListStoreTest {
             assertEquals(emptyList(), savedArtists(), "$open")
             assertEquals(emptyList(), catalog.libraryIndex.libraryAlbumYears(home), "$open")
             assertEquals(emptyList(), guestAppearances().albums, "$open")
-            assertEquals(mapOf("a" to HeartDate), catalog.favorites.allFavorites(home, FavoriteKind.Album), "$open")
+            assertEquals(mapOf("a" to HeartDate), driver.savedHearts(home, FavoriteKind.Album), "$open")
             assertEquals(listOf("a"), savedAlbums(work), "$open")
         }
     }
 
-    @Test fun savingAServerWithTheSameFoldersEmptiesNothing() = runBlocking {
+    @Test fun savingAServerWithTheSameFoldersEmptiesNothing() = listOf(listOf("1", "2"), listOf("2", "1")).forEach { again -> runBlocking {
         selectFolders("1", "2")
         val scope = lists.selectedScope(home, LibraryListKind.Albums)!!
         lists.beginRefresh(scope)
@@ -344,11 +355,12 @@ class StorageLibraryListStoreTest {
         catalog.libraryIndex.upsertLibraryAlbums(home, listOf(album("page only")))
         lists.finishRefresh(scope, setOf("a"), LibraryListState(1, 5_000, "scan"))
 
-        selectFolders("1", "2")
+        selectFolders(*again.toTypedArray())
 
-        assertEquals(LibraryListState(1, 5_000, "scan"), lists.state(scope))
-        assertEquals(listOf("a"), savedAlbums())
-    }
+        assertEquals(scope, lists.selectedScope(home, LibraryListKind.Albums), "$again")
+        assertEquals(LibraryListState(1, 5_000, "scan"), lists.state(scope), "$again")
+        assertEquals(listOf("a"), savedAlbums(), "$again")
+    } }
 
     /** Before the first page has arrived, or after it. */
     @Test fun aRefreshThatIsRunningWhenTheFoldersChangeWritesNothingMore() = listOf(0, 200).forEach { changedAt ->
@@ -442,7 +454,7 @@ class StorageLibraryListStoreTest {
             now += 1_000
         }
 
-        assertEquals(mapOf(new to HeartDate), catalog.favorites.allFavorites(home, FavoriteKind.Album))
+        assertEquals(mapOf(new to HeartDate), driver.savedHearts(home, FavoriteKind.Album))
     }
 
     /** The user went to other folders and back while the first refresh was running. */
@@ -528,7 +540,7 @@ class StorageLibraryListStoreTest {
         fill()
         catalog.libraryIndex.clearLibraryData(null)
         assertEquals(emptyList(), states())
-        assertEquals(mapOf("a" to HeartDate), catalog.favorites.allFavorites(home, FavoriteKind.Album))
+        assertEquals(mapOf("a" to HeartDate), driver.savedHearts(home, FavoriteKind.Album))
     }
 
     @Test fun deletingAServerDeletesItsLists() = runBlocking {

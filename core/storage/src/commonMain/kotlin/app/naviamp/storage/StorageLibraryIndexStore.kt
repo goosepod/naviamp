@@ -31,18 +31,12 @@ import kotlinx.serialization.json.Json
 class StorageLibraryIndexStore(
     private val queries: NaviampStorageQueries,
     private val mediaSources: StorageMediaSourceStore,
+    private val executor: NaviampStorageExecutor,
     private val nowMillis: () -> Long,
     override val savedLists: LibraryListRepository? = null,
     override val favorites: FavoriteRepository? = null,
 ) : LocalLibraryIndexRepository {
     private val recentPlayback = StoragePlaybackHistoryStore(queries)
-
-    override fun mediaSource(sourceId: String) =
-        mediaSources.mediaSource(sourceId)
-
-    override fun markLibraryScanChecked(sourceId: String, signature: String) {
-        mediaSources.markLibraryScanChecked(sourceId, signature)
-    }
 
     override fun markLibrarySyncStarted(sourceId: String) {
         mediaSources.markLibrarySyncStarted(sourceId)
@@ -274,32 +268,9 @@ class StorageLibraryIndexStore(
             inventory = libraryGenreInventory(sourceId),
         )
 
-    override fun libraryTracksForSmartPlaylistPreview(sourceId: String): List<Track> =
-        queries.selectLibraryTracks(sourceId, Long.MAX_VALUE, 0).executeAsList().map { it.toTrack() }
-
-    override fun librarySnapshot(sourceId: String, limit: Long, offset: Long): LibrarySnapshot =
-        LibrarySnapshot(
-            artists = queries.selectLibraryArtists(sourceId, limit, offset).executeAsList().map {
-                Artist(
-                    id = ArtistId(it.remote_artist_id),
-                    name = it.name,
-                )
-            },
-            albums = queries.selectLibraryAlbums(sourceId, limit, offset).executeAsList().map {
-                Album(
-                    id = AlbumId(it.remote_album_id),
-                    title = it.title,
-                    artistName = it.artist_name,
-                    coverArtId = it.cover_art_id,
-                    recentlyAddedAtIso8601 = null,
-                    releaseYear = it.release_year?.toInt(),
-                    originalReleaseYear = it.original_release_year?.toInt(),
-                )
-            },
-            tracks = queries.selectLibraryTracks(sourceId, limit, offset).executeAsList().map {
-                it.toTrack()
-            },
-        )
+    override suspend fun libraryTracks(sourceId: String, limit: Long): List<Track> = executor.read {
+        queries.selectLibraryTracks(sourceId, limit).executeAsList().map { it.toTrack() }
+    }
 
     override fun searchLibrary(sourceId: String, query: String, limit: Long, offset: Long): LibrarySnapshot {
         val pattern = "%${query.searchText()}%"

@@ -12,9 +12,16 @@ enum class LibraryListKind(val stored: String) { Artists("artist"), Albums("albu
 /** What a saved list covers: [catalogKey] comes from [libraryCatalogKey]. A server has one scope at a time per list. */
 data class LibraryListScope(val sourceId: String, val kind: LibraryListKind, val catalogKey: String)
 
-/** Each part has its length in front, so library IDs cannot collide with separators. */
-fun libraryCatalogKey(providerId: String, cacheNamespace: String, musicFolderIds: List<String>): String =
-    (listOf(providerId, cacheNamespace) + musicFolderIds.sorted()).joinToString("") { "${it.length}:$it" }
+/**
+ * Each part has its length in front, so library IDs cannot collide with separators. The order in which the folders were
+ * selected does not count, also not where a provider ends its [cacheNamespace] with them.
+ */
+fun libraryCatalogKey(providerId: String, cacheNamespace: String, musicFolderIds: List<String>): String {
+    val folders = musicFolderIds.sorted()
+    val asSelected = musicFolderIds.joinToString(",")
+    val namespace = if (cacheNamespace.endsWith(asSelected)) cacheNamespace.removeSuffix(asSelected) + folders.joinToString(",") else cacheNamespace
+    return (listOf(providerId, namespace) + folders).joinToString("") { "${it.length}:$it" }
+}
 
 val MediaProvider.libraryCatalogKey: String get() = libraryCatalogKey(id.value, cacheNamespace, selectedMusicFolderIds)
 

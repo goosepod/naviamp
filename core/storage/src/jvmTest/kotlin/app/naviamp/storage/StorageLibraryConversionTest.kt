@@ -286,6 +286,20 @@ class StorageLibraryConversionTest {
         assertEquals(setOf("al1", "al9"), fixture.hearts(FavoriteKind.Album, "a").keys)
     }
 
+    /** Released versions saved the album list under the folders in the order in which they were selected. */
+    @Test fun theOrderInWhichFoldersWereSelectedKeepsTheAlbumList() = listOf("1" to "2", "2" to "1").forEach { (first, second) ->
+        withUpgraded { fixture ->
+            val namespace = "namespace-b:folders=$first,$second"
+            fixture.driver.run("UPDATE media_source SET cache_namespace = '$namespace', selected_music_folder_ids_json = '[\"$first\",\"$second\"]' WHERE id = 'b'")
+            fixture.driver.run("UPDATE album_catalog_snapshot SET catalog_key = '9:navidrome${namespace.length}:$namespace' || '1:11:2' WHERE source_id = 'b'")
+
+            fixture.convert()
+
+            val scope = AlbumsOfB.copy(catalogKey = libraryCatalogKey("navidrome", "namespace-b:folders=1,2", listOf("1", "2")))
+            assertEquals(LibraryListState(1, 102, null), runBlocking { fixture.catalog.libraryLists.state(scope) }, namespace)
+        }
+    }
+
     @Test fun anEmptyListIsKnownToBeEmpty() = withUpgraded { fixture ->
         fixture.saveAlbumList(emptyList(), refreshedAt = 900)
         fixture.driver.run("DELETE FROM library_artist WHERE source_id = 'b'")
@@ -350,7 +364,7 @@ class StorageLibraryConversionTest {
                     async { app.favorites.setFavorite("b", FavoriteKind.Track, "dated", Later) },
                     async { app.favorites.saveServerHearts("b", FavoriteKind.Track, "key", listOf(ServerHeart("answered", Later)), 5) },
                 )
-                val read = async { app.favorites.allFavorites("b", FavoriteKind.Track) }
+                val read = async { app.favorites.favorites("b", FavoriteKind.Track, listOf("dated")) }
                 delay(100)
                 assertTrue((changes + read).none { it.isCompleted })
                 paused.goOn()
@@ -403,7 +417,7 @@ class StorageLibraryConversionTest {
         runBlocking {
             withTimeout(20_000) {
                 // A call begins it, and [run] still reports why it failed.
-                assertEquals(emptyMap(), app.favorites.allFavorites("b", FavoriteKind.Track))
+                assertEquals(emptyMap(), app.favorites.favorites("b", FavoriteKind.Track, listOf("untouched")))
                 assertFailsWith<StoppedUpgrade> { app.maintenance.convertSavedLibrary() }
                 assertNull(app.libraryLists.state(AlbumsOfB))
                 // The hearts in it are not saved anywhere else yet.
@@ -417,7 +431,7 @@ class StorageLibraryConversionTest {
                 app.favorites.setFavorite("b", FavoriteKind.Track, "back again", Later)
                 app.favorites.setFavorite("b", FavoriteKind.Track, "removed by the server", Later)
                 app.favorites.saveServerHearts("b", FavoriteKind.Track, "key", listOf(ServerHeart("removed by the server", null)), Long.MAX_VALUE)
-                assertEquals(mapOf("dated" to Later, "back again" to Later), app.favorites.allFavorites("b", FavoriteKind.Track))
+                assertEquals(mapOf("dated" to Later, "back again" to Later), fixture.hearts(FavoriteKind.Track))
             }
         }
 
@@ -783,9 +797,7 @@ private class ConversionFixture(val file: Path) : AutoCloseable {
 
     fun copy() = ConversionFixture(Files.copy(file, file.resolveSibling("copy.db"), StandardCopyOption.REPLACE_EXISTING))
 
-    fun hearts(kind: FavoriteKind, source: String = "b"): Map<String, String> =
-        driver.queryRows("SELECT remote_id, favorited_at_iso8601 FROM favorite_item WHERE source_id = '$source' AND kind = '${kind.stored}'", 2)
-            .associate { it[0]!! to it[1]!! }
+    fun hearts(kind: FavoriteKind, source: String = "b"): Map<String, String> = driver.savedHearts(source, kind)
 
     fun convertedHearts(kind: FavoriteKind): Map<String, String> {
         convert()

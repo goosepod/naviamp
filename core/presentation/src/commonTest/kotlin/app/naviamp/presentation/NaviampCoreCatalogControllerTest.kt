@@ -1398,18 +1398,9 @@ internal class CatalogIndexRepository : LocalLibraryIndexRepository {
         val tracks = mutableListOf<Track>()
         var trackDetailAlbumWrites = 0
             private set
-        var checkedScanSignature: String? = null
-            private set
         var genres = emptyList<Genre>()
             private set
         override var favorites: FavoriteRepository? = null
-
-        override fun mediaSource(sourceId: String) =
-            null
-
-        override fun markLibraryScanChecked(sourceId: String, signature: String) {
-            checkedScanSignature = signature
-        }
 
         override fun markLibrarySyncStarted(sourceId: String) {
             syncStarted = true
@@ -1438,10 +1429,7 @@ internal class CatalogIndexRepository : LocalLibraryIndexRepository {
             this.genres = genres
         }
 
-        override fun libraryTracksForSmartPlaylistPreview(sourceId: String): List<Track> = tracks.toList()
-
-        override fun librarySnapshot(sourceId: String, limit: Long, offset: Long): LibrarySnapshot =
-            LibrarySnapshot(artists = artists.toList())
+        override suspend fun libraryTracks(sourceId: String, limit: Long): List<Track> = tracks.take(limit.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
 
         override fun searchLibrary(sourceId: String, query: String, limit: Long, offset: Long): LibrarySnapshot =
             LibrarySnapshot(artists = artists.toList())

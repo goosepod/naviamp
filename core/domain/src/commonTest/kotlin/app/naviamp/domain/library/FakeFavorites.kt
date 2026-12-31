@@ -39,16 +39,17 @@ internal class FakeFavorites : FavoriteRepository {
 
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) = error("Unused")
     override suspend fun addHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String>) = error("Unused")
-    override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = allFavorites(sourceId, kind).filterKeys { it in ids }
+    override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>): Map<String, String> {
+        checkWorks()
+        return dates(kind).filterKeys { it in ids }
+    }
     override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = ids.toSet().intersect(unsent)
 
-    override suspend fun allFavorites(sourceId: String, kind: FavoriteKind): Map<String, String> {
+    override suspend fun favoriteArtists(sourceId: String, catalogKey: String): List<Artist> {
         checkWorks()
-        return dates(kind)
+        return dates(FavoriteKind.Artist).filterKeys { (scopes[FavoriteKind.Artist to it] ?: catalogKey) == catalogKey }
+            .mapNotNull { (id, date) -> names[id]?.let { Artist(ArtistId(id), it, date) } }
     }
-
-    override suspend fun favoriteArtists(sourceId: String, catalogKey: String): List<Artist> =
-        allFavorites(sourceId, FavoriteKind.Artist).filterKeys { (scopes[FavoriteKind.Artist to it] ?: catalogKey) == catalogKey }.mapNotNull { (id, date) -> names[id]?.let { Artist(ArtistId(id), it, date) } }
 
     override suspend fun saveArtistNames(sourceId: String, artists: List<Artist>) {
         checkWorks()

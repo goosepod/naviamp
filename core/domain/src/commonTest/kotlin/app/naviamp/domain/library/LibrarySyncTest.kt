@@ -56,7 +56,6 @@ class LibrarySyncTest {
         assertEquals(setOf(TrackId("1"), TrackId("2")), repository.pruned)
         assertEquals(listOf("1", "2"), repository.tracks.map { it.id.value })
         assertTrue(!repository.syncStarted && !repository.syncCompleted)
-        assertEquals(null, repository.checkedScanSignature)
     }
 
     @Test fun failedCancelledAndTruncatedPreviewSyncNeverPrune() = kotlinx.coroutines.test.runTest {
@@ -236,27 +235,10 @@ class LibrarySyncTest {
         assertEquals(listOf(StartedAt, StartedAt), repository.favorites.answers.map { it.requestedAt })
     }
 
-    @Test
-    fun syncLibraryIndexAndMarkScanCheckedStoresProviderScanSignature() = kotlinx.coroutines.test.runTest {
-        val repository = FakeLibraryIndexRepository()
-
-        syncLibraryIndexAndMarkScanChecked(
-            sourceId = "source",
-            provider = FakeLibraryProvider(scanSignature = "scan-1"),
-            libraryIndexRepository = repository,
-            artistLimit = 10,
-            albumPageSize = 10,
-            startedAtEpochMillis = StartedAt,
-        )
-
-        assertEquals("scan-1", repository.checkedScanSignature)
-    }
-
     private class FakeLibraryProvider(
         private val artists: List<Artist> = emptyList(),
         private val albums: List<Album> = emptyList(),
         private val tracksByAlbum: Map<AlbumId, List<Track>> = emptyMap(),
-        private val scanSignature: String? = null,
         private val genres: List<Genre> = emptyList(),
     ) : MediaProvider {
         override val id: ProviderId = ProviderId("provider")
@@ -271,14 +253,6 @@ class LibrarySyncTest {
 
         override suspend fun validateConnection(): ConnectionValidation =
             ConnectionValidation(serverVersion = null, apiVersion = null)
-
-        override suspend fun libraryScanStatus() =
-            app.naviamp.domain.provider.LibraryScanStatus(
-                scanning = false,
-                count = null,
-                lastScan = scanSignature,
-                folderCount = null,
-            )
 
         override suspend fun recentlyAddedAlbums(limit: Int): List<Album> =
             emptyList()
@@ -324,17 +298,8 @@ class LibrarySyncTest {
         val tracks = mutableListOf<Track>()
         var trackDetailAlbumWrites = 0
             private set
-        var checkedScanSignature: String? = null
-            private set
         var genres = emptyList<Genre>()
             private set
-
-        override fun mediaSource(sourceId: String) =
-            null
-
-        override fun markLibraryScanChecked(sourceId: String, signature: String) {
-            checkedScanSignature = signature
-        }
 
         override fun markLibrarySyncStarted(sourceId: String) {
             syncStarted = true
@@ -367,8 +332,7 @@ class LibrarySyncTest {
             this.genres = genres
         }
 
-        override fun librarySnapshot(sourceId: String, limit: Long, offset: Long): LibrarySnapshot =
-            LibrarySnapshot()
+        override suspend fun libraryTracks(sourceId: String, limit: Long): List<Track> = error("Unused")
 
         override fun searchLibrary(sourceId: String, query: String, limit: Long, offset: Long): LibrarySnapshot =
             LibrarySnapshot()

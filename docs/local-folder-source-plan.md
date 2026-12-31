@@ -35,7 +35,7 @@ iOS, macOS, Windows, Flatpak) is not; see the [device checklist](#owner-device-c
 | --- | --- | --- |
 | Provider routing | `NaviampCoreProviderSessionRouter`, `NaviampProviderCatalog`, `NaviampStoredApplication` routes | Android and Desktop still compose their routes in platform files (`AndroidCoreProviderSessions.kt`, `DesktopCoreProviderSessionPort.kt`). Add the Local Folder route in Core, not in those files. |
 | Source identity | `media_source`, `SavedMediaSource`, `stableMediaSourceId` | A local profile is a `media_source` row with provider ID `local-folder`. |
-| Catalog index | `StorageLibraryIndexStore` (`upsertLibraryTracks`, `pruneLibraryTracks`, `searchLibrary`, `librarySnapshot`), `AlbumLibraryIndex` | The rows are already source-scoped and cascade-deleted with the source. |
+| Catalog index | `StorageLibraryIndexStore` (`upsertLibraryTracks`, `pruneLibraryTracks`, `searchLibrary`, `libraryTracks`), `StorageLibraryListStore` for the album and artist lists | The rows are already source-scoped and cascade-deleted with the source. |
 | Offline availability | `NaviampCoreOfflinePlaylistSource(repository, playableTrackIds)` (PR #691, not merged) | It takes any `playableTrackIds(sourceId)`. |
 | Playback bytes | `PlaybackRandomAccessSource`, `BassFileCallbacks`, `NaviampProviderRandomAccessSource`, `NaviampPlaybackStreamRelay` | Desktop JNI, Android JNI and Apple cinterop all implement `createRandomAccessStream`. |
 | Tag parsing | `core/domain/.../audio/AudioTagParser.kt` (`audioTagsFromAudioBytes`) behind host `AudioTagReader`s | It covers ID3v2, FLAC and Ogg comments for display and lyrics only, over a fixed 2 MiB prefix. It has no MP4 or APE support. |
@@ -322,8 +322,8 @@ A Local Folder profile is a normal source:
    and one `NaviampCoreProviderSessionRoute(setOf("local-folder"), ...)` in Core's route composition.
 2. **Provider.** A `LocalFolderMediaProvider : MediaProvider` in common code (a `providers/local-folder`
    `commonMain` module, like Navidrome and Jellyfin) answers browsing from the index. It uses
-   `StorageLibraryIndexStore.librarySnapshot`, `searchLibrary` and the album and artist queries, and
-   `AlbumLibraryIndex` for album lists. `coverArtUrl` returns an opaque `naviamp-local://art/<trackId>`.
+   `StorageLibraryIndexStore.libraryTracks`, `searchLibrary` and the album and artist queries, and
+   `StorageLibraryListStore` for album and artist lists. `coverArtUrl` returns an opaque `naviamp-local://art/<trackId>`.
    `bytesForOwnedUrl` reads the artwork range, so the existing `artworkCache` fetch
    (`sessions.currentProvider()?.bytesForOwnedUrl(url)` in `NaviampStoredApplication`) caches it
    unchanged.

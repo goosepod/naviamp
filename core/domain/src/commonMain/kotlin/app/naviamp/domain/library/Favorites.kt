@@ -68,9 +68,6 @@ interface FavoriteRepository {
     /** Those of [ids] whose last change waits to be sent to the server. */
     suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>): Set<String>
 
-    /** Every favorite of the server, with its date. */
-    suspend fun allFavorites(sourceId: String, kind: FavoriteKind): Map<String, String>
-
     /**
      * The favorite artists with their dates, in no order: those last seen in the folder scope [catalogKey], and those that
      * no answer has confirmed yet. Those whose name was never saved are left out.

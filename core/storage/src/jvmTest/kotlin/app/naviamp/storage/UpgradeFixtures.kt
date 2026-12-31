@@ -3,6 +3,7 @@ package app.naviamp.storage
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import app.naviamp.domain.library.FavoriteKind
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Properties
@@ -276,6 +277,11 @@ private fun SqlDriver.hasTable(name: String): Boolean =
 
 private fun SqlDriver.hasColumn(table: String, column: String): Boolean =
     queryRows("SELECT name FROM pragma_table_info('$table') WHERE name = '$column'", columns = 1).isNotEmpty()
+
+/** The saved hearts by ID, with their dates. */
+internal fun SqlDriver.savedHearts(sourceId: String, kind: FavoriteKind): Map<String, String> =
+    queryRows("SELECT remote_id, favorited_at_iso8601 FROM favorite_item WHERE source_id = '$sourceId' AND kind = '${kind.stored}'", columns = 2)
+        .associate { it[0]!! to it[1]!! }
 
 internal fun SqlDriver.queryRows(sql: String, columns: Int): List<List<String?>> =
     executeQuery(null, sql, { cursor ->

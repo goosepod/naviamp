@@ -5,6 +5,7 @@ import app.naviamp.domain.library.LibraryListScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 
 /**
  * Moves what versions before `favorite_item` and the list columns saved into them: first the hearts of every server,
@@ -73,19 +74,20 @@ class StorageLibraryConversion(
     /** The list of other folders than the selected ones is not shown any more, so it only goes. */
     private suspend fun convertAlbums(sourceId: String) {
         val saved = executor.read {
-            lists.savedScope(sourceId, LibraryListKind.Albums)?.let { scope -> queries.readAlbumCatalog(sourceId, scope.catalogKey)?.let { scope to it } }
+            val scope = lists.savedScope(sourceId, LibraryListKind.Albums) ?: return@read null
+            val key = queries.formerCatalogKey(sourceId) ?: return@read null
+            queries.readAlbumCatalog(sourceId, key)?.let { SavedAlbums(scope, key, it) }
         }
         val begun = saved != null && change {
-            val (scope, list) = saved
             // It may have been cleared, or the folders changed, since it was read.
-            lists.savedScope(sourceId, LibraryListKind.Albums) == scope &&
+            lists.savedScope(sourceId, LibraryListKind.Albums) == saved.scope &&
                 queries.selectAlbumCatalogSnapshots(sourceId).executeAsList()
-                    .any { it.catalog_key == scope.catalogKey && it.refreshed_at_epoch_millis == list.refreshedAtEpochMillis } &&
-                begin(scope)
+                    .any { it.catalog_key == saved.formerKey && it.refreshed_at_epoch_millis == saved.list.refreshedAtEpochMillis } &&
+                begin(saved.scope)
         }
-        if (saved != null && begun) saved.second.albums.chunked(RowsPerQuery).forEach { lists.saveAlbums(saved.first, it) }
+        if (saved != null && begun) saved.list.albums.chunked(RowsPerQuery).forEach { lists.saveAlbums(saved.scope, it) }
         change {
-            if (saved != null && begun) lists.finish(saved.first, saved.second.refreshedAtEpochMillis, scanSignature = null)
+            if (saved != null && begun) lists.finish(saved.scope, saved.list.refreshedAtEpochMillis, scanSignature = null)
             queries.clearAlbumCatalogSnapshotsForSource(sourceId)
         }
     }
@@ -101,6 +103,8 @@ class StorageLibraryConversion(
         saved.ids.chunked(RowsPerQuery).forEach { lists.takeSavedArtistsIntoList(saved.scope, it) }
         change { lists.finish(saved.scope, saved.savedAtEpochMillis, scanSignature = null) }
     }
+
+    private class SavedAlbums(val scope: LibraryListScope, val formerKey: String, val list: SavedAlbumCatalog)
 
     private class SavedArtists(val scope: LibraryListScope, val savedAtEpochMillis: Long, val ids: List<String>)
 
@@ -129,6 +133,16 @@ class StorageLibraryConversion(
         }
     }
 }
+
+/**
+ * What released versions saved the album list of the selected folders under. Unlike [savedCatalogKey] it depends on the
+ * order in which they were selected, because the namespace does. It names old data, so it never changes.
+ */
+private fun NaviampStorageQueries.formerCatalogKey(sourceId: String): String? =
+    selectLibraryScopeOfSource(sourceId).executeAsOneOrNull()?.let {
+        (listOf(it.provider_id, it.cache_namespace) + savedMusicFolderIds(it.selected_music_folder_ids_json, Json).sorted())
+            .joinToString("") { part -> "${part.length}:$part" }
+    }
 
 /** Runs [work] to its end once, in whichever caller comes first. If that one is cancelled, the next continues. */
 private class OncePerStart(private val work: suspend () -> Unit) {

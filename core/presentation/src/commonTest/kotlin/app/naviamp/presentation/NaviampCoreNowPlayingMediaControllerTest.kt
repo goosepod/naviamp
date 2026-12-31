@@ -1150,7 +1150,7 @@ class NaviampCoreNowPlayingMediaControllerTest {
 
     private fun MediaFixture.queued(id: String) = live.state.value.queue.tracks.first { it.id.value == id }
 
-    private suspend fun FakeSavedLibrary.tracks(sourceId: String = "source") =
+    private fun FakeSavedLibrary.tracks(sourceId: String = "source") =
         allFavorites(sourceId, app.naviamp.domain.library.FavoriteKind.Track)
 
     @Test
