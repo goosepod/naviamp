@@ -24,7 +24,7 @@
 
 ## Decisions on what the spec left open
 
-- **Windows by position.** The spec names keyset paging for neighbours and positions for jumps. This plan uses positions for both: the page query finds the wanted keys in the covering index alone (`LIMIT ? OFFSET ?`) and then reads only those rows. One query per order replaces three. Task 2 measures the last page of 15,000 albums and of 100,000 artists; if either takes over 10 ms on the Pixel 6a, use keyset paging for neighbours as the spec says.
+- **Windows by position.** The spec names keyset paging for neighbours and positions for jumps. This plan uses positions for both: the page query finds the wanted keys in the covering index alone (`LIMIT ? OFFSET ?`) and then reads only those rows. One query per order replaces three. Task 2 measures the last page of 15,000 albums and of 100,000 artists; if either takes over 10 ms on the Pixel 6a, use keyset paging for neighbours as the spec says. **Decided after measuring:** positions stay. Only the last page of 100,000 artists was over the limit, by 0.2 to 0.5 ms, off the main thread.
 - **Page 100 rows, at most 5 pages kept** around the visible rows.
 - **"Connecting loads all artists, albums and tracks"** in the spec is out of date: it loads all artists only. Settings > Refresh Library still loads everything; that stays.
 - **Hearts in this stage:** saved albums, artists, library tracks and downloads read their heart from `favorite_item`. Pages built straight from a server answer keep showing that answer, as today. Old copies in history, the queue, offline playlists and saved responses stay as they are until stage 3.
