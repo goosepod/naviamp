@@ -252,16 +252,29 @@ class NaviampLibraryRowsUiTest {
     }
 
     @Test
-    fun aKeyWaitsAtARowThatIsNotLoadedYet() = onBoth { rows, page ->
+    fun aKeyWaitsAtARowThatIsNotLoadedYetOnThePhone() = on(isTelevision = false, Rows()) { rows, page ->
         page.row(0).focus()
         waitForIdle()
         rows.holds = true
         page.press(Key.DirectionDown, 130)
-        val last = 99 / page.rowsDown * page.rowsDown
-        page.row(last).assertIsFocused()
+        page.row(99).assertIsFocused()
         runOnIdle { rows.holds = false; rows.arrive() }
         page.press(Key.DirectionDown)
-        page.row(last + page.rowsDown).assertIsFocused()
+        page.row(100).assertIsFocused()
+    }
+
+    @Test
+    fun keysOntoRowsThatAreNotLoadedYetAllCountOnTheTelevision() = on(isTelevision = true, Rows()) { rows, page ->
+        page.row(0).focus()
+        waitForIdle()
+        rows.holds = true
+        page.press(Key.DirectionDown, 130)
+        page.row(130 * page.rowsDown).assertDoesNotExist()
+        runOnIdle { rows.holds = false; rows.arrive() }
+        waitForIdle()
+        page.row(130 * page.rowsDown).assertIsFocused()
+        page.press(Key.DirectionDown)
+        page.row(131 * page.rowsDown).assertIsFocused()
     }
 
     @Test

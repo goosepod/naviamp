@@ -324,7 +324,7 @@ private fun testPlaylistDetailActions() = NaviampPlaylistDetailActions(
     onTrackAction = {},
 )
 
-private fun testSmartPlaylistActions(
+internal fun testSmartPlaylistActions(
     onLoad: suspend (SharedMediaItemUi) -> SmartPlaylistDefinition = { testSmartPlaylistDefinition() },
     onLoadWithPassword: suspend (SharedMediaItemUi, String) -> SmartPlaylistDefinition = { playlist, _ -> onLoad(playlist) },
     onInspect: suspend (SharedMediaItemUi) -> SmartPlaylistEditingResult = { onLoad(it).editingResult() },
