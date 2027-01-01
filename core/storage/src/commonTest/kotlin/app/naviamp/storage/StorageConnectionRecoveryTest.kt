@@ -75,8 +75,8 @@ class StorageConnectionRecoveryTest {
                 .upsertProviderMediaSource(connection(), "scope", "navidrome").id
             fun rows() = queries.libraryAlbumCountForSource(id).executeAsOne() + queries.libraryArtistCountForSource(id).executeAsOne()
             val album = app.naviamp.domain.Album(app.naviamp.domain.AlbumId("a"), "a", "Artist", null, null)
-            queries.insertLibraryAlbum(album.toLibraryRow(id, inList = true, 1L))
-            queries.insertLibraryArtist(app.naviamp.domain.Artist(app.naviamp.domain.ArtistId("a"), "a").toLibraryRow(id, inList = true, 1L))
+            queries.insertLibraryAlbum(album.toLibraryRow(id, InList, 1L))
+            queries.insertLibraryArtist(app.naviamp.domain.Artist(app.naviamp.domain.ArtistId("a"), "a").toLibraryRow(id, InList, 1L))
 
             StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), { 2L }, fixture.protector, recovery = fixture.open())
             assertEquals(2L, rows(), "The same folders")

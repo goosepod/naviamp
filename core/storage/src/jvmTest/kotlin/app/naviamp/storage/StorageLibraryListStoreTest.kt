@@ -512,6 +512,68 @@ class StorageLibraryListStoreTest {
         assertEquals(LibraryListState(1, 7_000, "scan"), lists.state(artistList))
     }
 
+    @Test fun whatIsNewInAWholeListShowsOnlyWhenTheRefreshHasFinished() = runBlocking {
+        suspend fun save(scope: LibraryListScope, vararg names: Pair<String, String>) =
+            if (scope.kind == LibraryListKind.Albums) lists.saveAlbums(scope, names.map { (id, name) -> album(id, name) })
+            else lists.saveArtists(scope, names.map { (id, name) -> Artist(ArtistId(id), name) })
+        suspend fun find(scope: LibraryListScope, text: String) =
+            if (scope.kind == LibraryListKind.Albums) lists.albumsWithText(scope, LibraryAlbumSortOrder.Title, text, 10).map { it.id.value }
+            else lists.artistsWithText(scope, text, 10).map { it.id.value }
+        suspend fun shown(scope: LibraryListScope): Pair<Int, List<String>> =
+            if (scope.kind == LibraryListKind.Albums) lists.albums(scope, LibraryAlbumSortOrder.Title, 0, 10).let { page -> page.total to page.items.map { it.title } }
+            else lists.artists(scope, 0, 10).let { page -> page.total to page.items.map { it.name } }
+
+        listOf(albumList, artistList).forEach { scope ->
+            val kind = scope.kind.name
+            lists.beginRefresh(scope)
+            assertEquals(setOf("a", "b"), save(scope, "a" to "Alpha", "b" to "Bravo"), kind)
+            assertEquals(2 to listOf("Alpha", "Bravo"), shown(scope), "$kind: a list that was never whole shows what has arrived")
+            assertTrue(lists.finishRefresh(scope, setOf("a", "b"), LibraryListState(2, 5_000, "scan")), kind)
+            catalog.libraryIndex.upsertLibraryAlbums(home, listOf(album("page", "Page only")))
+            catalog.libraryIndex.upsertLibraryArtists(home, listOf(Artist(ArtistId("page"), "Page only")))
+
+            // A refresh that stops here. What is in the list has the newer data already.
+            lists.beginRefresh(scope)
+            assertEquals(setOf("new", "page", "lost"), save(scope, "new" to "1 new", "page" to "2 page", "lost" to "Lost", "b" to "Beta"), kind)
+            assertEquals(2 to listOf("Alpha", "Beta"), shown(scope), kind)
+            assertEquals(LibraryListState(2, 5_000, "scan"), lists.state(scope), kind)
+            assertEquals(0, lists.positionOfLetter(scope, 'A'), kind)
+            assertEquals(1, lists.positionOfLetter(scope, 'B'), kind)
+            assertEquals(-1, lists.positionOfLetter(scope, 'L'), kind)
+            LibraryAlbumSortOrder.entries.forEach { order ->
+                assertNull(lists.positionOf(scope, order, "new"), kind)
+                assertEquals(listOf("b"), lists.inListOrder(scope, order, setOf("new", "page", "b")), kind)
+            }
+            assertEquals(emptyList(), find(scope, "new"), kind)
+
+            // The next one gets them as new again, without writing them again, and does not see the last one.
+            val before = changedRows()
+            lists.beginRefresh(scope)
+            assertEquals(setOf("new", "page"), save(scope, "new" to "1 new", "page" to "2 page", "b" to "Beta"), kind)
+            assertEquals(0L, changedRows() - before, kind)
+            assertTrue(lists.finishRefresh(scope, setOf("new", "page", "b"), LibraryListState(3, 6_000, null)), kind)
+            assertEquals(3 to listOf("1 new", "2 page", "Beta"), shown(scope), kind)
+            assertEquals(LibraryListState(3, 6_000, null), lists.state(scope), kind)
+            assertEquals(2, lists.positionOfLetter(scope, 'B'), kind)
+            assertEquals(listOf("new"), find(scope, "new"), kind)
+            assertEquals(listOf("b", "new", "page"), (if (scope == albumList) savedAlbums() else savedArtists()).sorted(), kind)
+            assertEquals(emptySet(), save(scope, "new" to "1 new"), kind)
+        }
+    }
+
+    @Test fun anAlbumPageKeepsWhatAnArrivingAlbumHas() = runBlocking {
+        lists.beginRefresh(albumList)
+        lists.finishRefresh(albumList, emptySet(), LibraryListState(0, 5_000, null))
+        val whole = album("a").copy(coverArtId = "cover", releaseYear = 2001, originalReleaseYear = 2000, playCount = 3)
+        lists.saveAlbums(albumList, listOf(whole))
+
+        catalog.libraryIndex.upsertLibraryAlbums(home, listOf(album("a")))
+
+        assertEquals(0, lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 10).total)
+        assertTrue(lists.finishRefresh(albumList, setOf("a"), LibraryListState(1, 6_000, null)))
+        assertEquals(listOf(whole), lists.albums(albumList, LibraryAlbumSortOrder.Title, 0, 10).items)
+    }
+
     @Test fun theSelectedScopeIsThatOfTheSavedFolders() = runBlocking {
         assertEquals(LibraryListScope(home, LibraryListKind.Artists, libraryCatalogKey("navidrome", "home", emptyList())),
             lists.selectedScope(home, LibraryListKind.Artists))

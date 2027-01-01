@@ -89,16 +89,22 @@ interface LibraryListRepository {
      */
     suspend fun beginRefresh(scope: LibraryListScope): LibraryListState?
 
-    /** Returns the IDs that were not in the list before. */
+    /**
+     * Returns the IDs that are not in the list. They enter it now if it was never whole. Otherwise they wait, unseen by
+     * every read here, until [finishRefresh]; after a refresh that failed, the next one gets them returned again. Items
+     * that are in the list get the server's newer data at once, also when the refresh fails later.
+     */
     suspend fun saveAlbums(scope: LibraryListScope, albums: List<Album>): Set<String>
 
     suspend fun saveArtists(scope: LibraryListScope, artists: List<Artist>): Set<String>
 
     /**
-     * Everything arrived: deletes the items that are not in [seen], records the refresh and returns true.
+     * Everything arrived: takes the items that waited into the list, deletes those that are not in [seen], records the
+     * refresh and returns true.
      *
-     * Returns false and changes nothing when another scope or none is saved by now, or when an item of [seen] is not in
-     * the list. Then the list was emptied and begun again since this refresh saved its first pages, so it is not whole.
+     * Returns false and changes nothing when another scope or none is saved by now, or when an item of [seen] is neither
+     * in the list nor waiting. Then the list was emptied and begun again since this refresh saved its first pages, so it
+     * is not whole.
      */
     suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean
 }

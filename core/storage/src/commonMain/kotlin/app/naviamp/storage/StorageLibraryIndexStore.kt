@@ -52,7 +52,7 @@ class StorageLibraryIndexStore(
         val now = nowMillis()
         queries.transaction {
             artists.forEach { artist ->
-                val row = artist.toLibraryRow(sourceId, inList = false, now)
+                val row = artist.toLibraryRow(sourceId, NotInList, now)
                 val updated = queries.updateLibraryArtist(
                     row.name, row.search_name, row.updated_at_epoch_millis, row.source_id, row.remote_artist_id,
                 ).value
@@ -65,7 +65,7 @@ class StorageLibraryIndexStore(
         val now = nowMillis()
         queries.transaction {
             albums.forEach { album ->
-                val row = album.toLibraryRow(sourceId, inList = false, now)
+                val row = album.toLibraryRow(sourceId, NotInList, now)
                 val updated = queries.updateLibraryAlbum(
                     title = row.title,
                     artistName = row.artist_name,

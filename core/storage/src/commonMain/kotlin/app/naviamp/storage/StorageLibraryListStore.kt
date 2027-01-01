@@ -19,8 +19,9 @@ import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import kotlinx.serialization.json.Json
 
 /**
- * The album and artist lists, kept in the same rows that album pages and library syncs save; `in_catalog` marks those
- * that belong to the list. Hearts are read from `favorite_item` and not saved here.
+ * The album and artist lists, kept in the same rows that album pages and library syncs save; `in_catalog` is [InList] for
+ * those that belong to the list, and [Arriving] for those that a refresh of a whole list has brought and that do not show
+ * before it has finished. Hearts are read from `favorite_item` and not saved here.
  *
  * What leaves a list is deleted, because search, detail pages and mixes read every saved row. For the same reason
  * [clearListsOfOtherFolders] empties both lists when the server's folders change.
@@ -123,9 +124,9 @@ class StorageLibraryListStore(
                     ids.chunked(RowsPerQuery).flatMap { chunk ->
                         when (scope.kind) {
                             LibraryListKind.Albums -> queries.selectLibraryAlbumsById(scope.sourceId, chunk).executeAsList()
-                                .filter { it.in_catalog == 1L }.map { it.placeInList(order) }
+                                .filter { it.in_catalog == InList }.map { it.placeInList(order) }
                             LibraryListKind.Artists -> queries.selectLibraryArtistsById(scope.sourceId, chunk).executeAsList()
-                                .filter { it.in_catalog == 1L }.map { it.placeInList() }
+                                .filter { it.in_catalog == InList }.map { it.placeInList() }
                         }
                     }.sorted().map { it.id }
                 }
@@ -165,11 +166,12 @@ class StorageLibraryListStore(
     }
 
     override suspend fun saveAlbums(scope: LibraryListScope, albums: List<Album>): Set<String> =
-        save(scope, LibraryListKind.Albums, albums, { it.id.value }) { chunk ->
+        save(scope, LibraryListKind.Albums, albums, { it.id.value }) { chunk, placeOfNew ->
             val storedById = queries.selectLibraryAlbumsById(scope.sourceId, chunk.keys).executeAsList().associateBy { it.remote_album_id }
             chunk.mapNotNull { (id, album) ->
                 val stored = storedById[id]
-                val row = album.toLibraryRow(scope.sourceId, inList = true, nowEpochMillis())
+                val isNew = stored?.in_catalog != InList
+                val row = album.toLibraryRow(scope.sourceId, if (isNew) placeOfNew else InList, nowEpochMillis())
                 if (stored == null) {
                     queries.insertLibraryAlbum(row)
                 } else if (stored != row.copy(
@@ -179,31 +181,32 @@ class StorageLibraryListStore(
                 ) {
                     queries.updateInList(row)
                 }
-                id.takeUnless { stored?.in_catalog == 1L }
+                id.takeIf { isNew }
             }
         }
 
     override suspend fun saveArtists(scope: LibraryListScope, artists: List<Artist>): Set<String> =
-        save(scope, LibraryListKind.Artists, artists, { it.id.value }) { chunk ->
+        save(scope, LibraryListKind.Artists, artists, { it.id.value }) { chunk, placeOfNew ->
             val storedById = queries.selectLibraryArtistsById(scope.sourceId, chunk.keys).executeAsList().associateBy { it.remote_artist_id }
             chunk.mapNotNull { (id, artist) ->
                 val stored = storedById[id]
-                val row = artist.toLibraryRow(scope.sourceId, inList = true, nowEpochMillis())
+                val isNew = stored?.in_catalog != InList
+                val row = artist.toLibraryRow(scope.sourceId, if (isNew) placeOfNew else InList, nowEpochMillis())
                 if (stored == null) {
                     queries.insertLibraryArtist(row)
                 } else if (stored != row.copy(updated_at_epoch_millis = stored.updated_at_epoch_millis)) {
                     queries.updateInList(row)
                 }
-                id.takeUnless { stored?.in_catalog == 1L }
+                id.takeIf { isNew }
             }
         }
 
     /** Puts artists that are saved already into the list, as they are. */
     internal suspend fun takeSavedArtistsIntoList(scope: LibraryListScope, ids: List<String>) {
         change(scope, otherwise = Unit) {
-            queries.selectLibraryArtistsById(scope.sourceId, ids).executeAsList().filter { it.in_catalog != 1L }.forEach { stored ->
+            queries.selectLibraryArtistsById(scope.sourceId, ids).executeAsList().filter { it.in_catalog != InList }.forEach { stored ->
                 val row = Artist(ArtistId(stored.remote_artist_id), stored.name)
-                    .toLibraryRow(scope.sourceId, inList = true, stored.updated_at_epoch_millis)
+                    .toLibraryRow(scope.sourceId, InList, stored.updated_at_epoch_millis)
                 queries.updateInList(row)
             }
         }
@@ -211,12 +214,12 @@ class StorageLibraryListStore(
 
     override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean =
         change(scope, otherwise = false) {
-            val inList = when (scope.kind) {
-                LibraryListKind.Albums -> queries.selectAlbumIdsInList(scope.sourceId)
-                LibraryListKind.Artists -> queries.selectArtistIdsInList(scope.sourceId)
+            val saved = when (scope.kind) {
+                LibraryListKind.Albums -> queries.selectAlbumsInListOrArriving(scope.sourceId, ::Pair)
+                LibraryListKind.Artists -> queries.selectArtistsInListOrArriving(scope.sourceId, ::Pair)
             }.executeAsList()
-            // Each ID is in the list once, so fewer means that the list was emptied after this refresh had filled it.
-            if (inList.count { it in seen } < seen.size) return@change false
+            // Each ID is there once, so fewer means that the list was emptied after this refresh had filled it.
+            if (saved.count { (id) -> id in seen } < seen.size) return@change false
             // The server has no others, so also those go that only a library sync or a detail page saved.
             when (scope.kind) {
                 LibraryListKind.Albums -> queries.selectLibraryAlbumIds(scope.sourceId)
@@ -225,6 +228,12 @@ class StorageLibraryListStore(
                 when (scope.kind) {
                     LibraryListKind.Albums -> queries.deleteLibraryAlbums(scope.sourceId, gone)
                     LibraryListKind.Artists -> queries.deleteLibraryArtists(scope.sourceId, gone)
+                }
+            }
+            if (saved.any { (_, place) -> place == Arriving }) {
+                when (scope.kind) {
+                    LibraryListKind.Albums -> queries.takeArrivingAlbumsIntoList(scope.sourceId)
+                    LibraryListKind.Artists -> queries.takeArrivingArtistsIntoList(scope.sourceId)
                 }
             }
             finish(scope, state.refreshedAtEpochMillis, state.scanSignature)
@@ -283,29 +292,33 @@ class StorageLibraryListStore(
         return LibraryListPage(rows.firstOrNull()?.total?.toInt() ?: 0, from, rows.mapNotNull { it.item })
     }
 
-    /** [saveChunk] writes what differs and returns the IDs that were not in the list. */
+    /**
+     * [saveChunk] writes what differs and returns the IDs that are not in the list yet. It gets the `in_catalog` for
+     * those: a list that was never whole fills visibly, any other gets them all at once from [finishRefresh].
+     */
     private suspend fun <T> save(
         scope: LibraryListScope,
         kind: LibraryListKind,
         items: List<T>,
         id: (T) -> String,
-        saveChunk: (Map<String, T>) -> List<String>,
+        saveChunk: (Map<String, T>, placeOfNew: Long) -> List<String>,
     ): Set<String> {
         require(scope.kind == kind)
-        return change(scope, otherwise = emptySet()) {
+        return change(scope, otherwise = emptySet()) { state ->
+            val placeOfNew = if (state.refreshedAtEpochMillis == null) InList else Arriving
             val added = items.associateBy(id).entries.chunked(RowsPerQuery)
-                .flatMapTo(mutableSetOf()) { chunk -> saveChunk(chunk.associate { it.toPair() }) }
-            if (added.isNotEmpty()) queries.addToLibraryCatalogCount(added.size.toLong(), scope.sourceId, scope.kind.stored)
+                .flatMapTo(mutableSetOf()) { chunk -> saveChunk(chunk.associate { it.toPair() }, placeOfNew) }
+            if (added.isNotEmpty() && placeOfNew == InList) queries.addToLibraryCatalogCount(added.size.toLong(), scope.sourceId, scope.kind.stored)
             added
         }
     }
 
     /** Runs [work] in one transaction, or returns [otherwise] when the list of another scope is saved by now, or none. */
-    private suspend fun <T> change(scope: LibraryListScope, otherwise: T, work: () -> T): T = executor.write {
+    private suspend fun <T : Any> change(scope: LibraryListScope, otherwise: T, work: (LibraryListState) -> T): T = executor.write {
         retryingInterrupted {
             queries.transactionWithResult {
                 queries.takeWriteLock()
-                if (savedState(scope) == null) otherwise else work()
+                savedState(scope)?.let(work) ?: otherwise
             }
         }
     }
@@ -336,8 +349,13 @@ internal fun NaviampStorageQueries.clearListsOfOtherFolders(sourceId: String, be
     clearLibraryCatalogStatesForSource(sourceId)
 }
 
+/** Values of `in_catalog`. An album page or a library sync alone saves rows that are [NotInList]. */
+internal const val NotInList = 0L
+internal const val InList = 1L
+internal const val Arriving = 2L
+
 /** The album as a row, with everything that is known of it. */
-internal fun Album.toLibraryRow(sourceId: String, inList: Boolean, nowEpochMillis: Long): Library_album {
+internal fun Album.toLibraryRow(sourceId: String, inCatalog: Long, nowEpochMillis: Long): Library_album {
     val sortKey = albumSortKey(this)
     return Library_album(
         source_id = sourceId,
@@ -351,7 +369,7 @@ internal fun Album.toLibraryRow(sourceId: String, inList: Boolean, nowEpochMilli
         release_year = releaseYear?.toLong(),
         updated_at_epoch_millis = nowEpochMillis,
         original_release_year = originalReleaseYear?.toLong(),
-        in_catalog = if (inList) 1 else 0,
+        in_catalog = inCatalog,
         sort_letter = sortKey.letter.toString(),
         sort_title = sortKey.title,
         sort_artist = sortKey.artist,
@@ -365,7 +383,7 @@ internal fun Album.toLibraryRow(sourceId: String, inList: Boolean, nowEpochMilli
     )
 }
 
-internal fun Artist.toLibraryRow(sourceId: String, inList: Boolean, nowEpochMillis: Long): Library_artist {
+internal fun Artist.toLibraryRow(sourceId: String, inCatalog: Long, nowEpochMillis: Long): Library_artist {
     val sortKey = artistSortKey(this)
     return Library_artist(
         source_id = sourceId,
@@ -373,7 +391,7 @@ internal fun Artist.toLibraryRow(sourceId: String, inList: Boolean, nowEpochMill
         name = name,
         search_name = name.searchText(),
         updated_at_epoch_millis = nowEpochMillis,
-        in_catalog = if (inList) 1 else 0,
+        in_catalog = inCatalog,
         sort_letter = sortKey.letter.toString(),
         sort_name = sortKey.title,
     )

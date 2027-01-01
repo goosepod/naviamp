@@ -328,8 +328,12 @@ class LibraryListRefresherTest {
         server.beforePage = {}
         current = true
         assertNull(refresher.refresh(albums, server, { current }) { seen -> if (seen == 450) current = false })
-        assertEquals(names(450) + ("other" to "Other"), lists.rows)
+        assertEquals(names(450), lists.rows)
         assertEquals(saved, lists.state(albums))
+
+        // The next one that finishes still tells what is new.
+        assertEquals(setOf("other"), refresh()?.addedIds)
+        assertEquals(server.titles, lists.rows)
     }
 
     /** So a server that cannot be reached does not cost the list of the folders chosen before. */
@@ -419,6 +423,7 @@ private fun scan(signature: String?, scanning: Boolean? = false) = LibraryScanSt
 /** One list, with the rules that [LibraryListRepository] promises. */
 private class SavedList : LibraryListRepository {
     val rows = linkedMapOf<String, String>()
+    private val arriving = linkedMapOf<String, String>()
     var isServerSaved = true
     private var savedScope: LibraryListScope? = null
     private var savedState: LibraryListState? = null
@@ -430,6 +435,7 @@ private class SavedList : LibraryListRepository {
 
     fun clear() {
         rows.clear()
+        arriving.clear()
         savedScope = null
         savedState = null
     }
@@ -453,11 +459,16 @@ private class SavedList : LibraryListRepository {
 
     private fun saveRows(scope: LibraryListScope, items: Map<String, String>): Set<String> {
         if (scope != savedScope) return emptySet()
-        return (items.keys - rows.keys).also { rows += items }
+        val new = items - rows.keys
+        rows += items - new.keys
+        if (savedState?.refreshedAtEpochMillis == null) rows += new else arriving += new
+        return new.keys
     }
 
     override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean {
-        if (scope != savedScope || !rows.keys.containsAll(seen)) return false
+        if (scope != savedScope || !(rows.keys + arriving.keys).containsAll(seen)) return false
+        rows += arriving
+        arriving.clear()
         rows.keys.retainAll(seen)
         savedState = state
         return true

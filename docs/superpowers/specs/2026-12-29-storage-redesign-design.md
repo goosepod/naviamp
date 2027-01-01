@@ -83,7 +83,7 @@ window functions, no JSON functions.
 
 | Column | Purpose |
 |---|---|
-| `in_catalog` | 1 when the album belongs to the Albums list. Albums saved from other places stay 0 |
+| `in_catalog` | 1 when the album belongs to the Albums list. Albums saved from other places stay 0. 2 when it is new and the refresh that brought it has not finished; the list does not show it yet |
 | `sort_letter`, `sort_title`, `sort_artist` | The order `orderAlbumCatalog` uses today, stored |
 | `added_at_iso8601`, `added_sort` | Date added. `added_sort` is the negated time, or the largest number when unknown, so plain ascending order gives newest first and unknown last |
 | `release_types_json`, `explicit_status`, `artist_credits_json`, `play_count`, `last_played_at_iso8601` | Fields only the saved list had |

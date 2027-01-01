@@ -14,7 +14,7 @@ import kotlinx.coroutines.ensureActive
 
 data class LibraryListRefreshResult(
     val itemCount: Int,
-    /** Items that are new since the last refresh; empty when this was the first one that finished. */
+    /** Items that are new since the last refresh that finished; empty when this was the first one that finished. */
     val addedIds: Set<String>,
     /** Items whose heart appeared, disappeared or got another date. */
     val changedHearts: Set<String>,
@@ -44,7 +44,8 @@ class LibraryListRefresher(
 
     /**
      * Saves the server's pages as they arrive; [onPageSaved] gets the number of items seen so far. What the server does
-     * not have any more leaves the list only after the last page, so a refresh that fails or stops removes nothing.
+     * not have any more leaves the list only after the last page, and what is new enters a list that was whole only then,
+     * so a refresh that fails or stops removes and adds nothing.
      *
      * Null when [isCurrent] turned false, or when the server or the list this refresh was filling is gone. The list
      * then stays due.

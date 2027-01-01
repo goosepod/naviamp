@@ -894,7 +894,7 @@ INSERT INTO library_artist
 VALUES ?;
 
 -- What an album page or a library sync knows. The list columns belong to the saved list, and what is missing here does
--- not erase what the list shows.
+-- not erase what the list shows, or will show when its refresh has finished.
 updateLibraryAlbum:
 UPDATE library_album
 SET
@@ -902,9 +902,9 @@ SET
   artist_name = :artistName,
   search_title = :searchTitle,
   search_artist_name = :searchArtistName,
-  cover_art_id = coalesce(:coverArtId, CASE in_catalog WHEN 1 THEN cover_art_id END),
-  release_year = coalesce(:releaseYear, CASE in_catalog WHEN 1 THEN release_year END),
-  original_release_year = coalesce(:originalReleaseYear, CASE in_catalog WHEN 1 THEN original_release_year END),
+  cover_art_id = coalesce(:coverArtId, CASE WHEN in_catalog <> 0 THEN cover_art_id END),
+  release_year = coalesce(:releaseYear, CASE WHEN in_catalog <> 0 THEN release_year END),
+  original_release_year = coalesce(:originalReleaseYear, CASE WHEN in_catalog <> 0 THEN original_release_year END),
   updated_at_epoch_millis = :updatedAtEpochMillis
 WHERE source_id = :sourceId AND remote_album_id = :id;
 
@@ -2695,15 +2695,26 @@ WHERE source_id = :sourceId AND in_catalog = 1 AND instr(search_name, :text) > 0
 ORDER BY sort_letter, sort_name, remote_artist_id
 LIMIT :limit;
 
-selectAlbumIdsInList:
-SELECT remote_album_id
+-- `in_catalog`: 1 is in the list, 2 came with a refresh of a whole list that has not finished.
+selectAlbumsInListOrArriving:
+SELECT remote_album_id, in_catalog
 FROM library_album
-WHERE source_id = ? AND in_catalog = 1;
+WHERE source_id = ? AND in_catalog IN (1, 2);
 
-selectArtistIdsInList:
-SELECT remote_artist_id
+selectArtistsInListOrArriving:
+SELECT remote_artist_id, in_catalog
 FROM library_artist
-WHERE source_id = ? AND in_catalog = 1;
+WHERE source_id = ? AND in_catalog IN (1, 2);
+
+takeArrivingAlbumsIntoList:
+UPDATE library_album
+SET in_catalog = 1
+WHERE source_id = ? AND in_catalog = 2;
+
+takeArrivingArtistsIntoList:
+UPDATE library_artist
+SET in_catalog = 1
+WHERE source_id = ? AND in_catalog = 2;
 
 deleteLibraryAlbums:
 DELETE FROM library_album

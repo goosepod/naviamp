@@ -39,6 +39,9 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     private class Row<T>(val item: T, val key: LibrarySortKey, val added: Long, val year: String)
     private class SavedList(var scope: LibraryListScope, var state: LibraryListState) {
         val rows = mutableMapOf<String, Row<*>>()
+
+        /** New in a list that was whole, until its refresh has finished. */
+        val arriving = mutableMapOf<String, Row<*>>()
     }
 
     private val saved = mutableMapOf<Pair<String, LibraryListKind>, SavedList>()
@@ -76,6 +79,7 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     /** As Clear library data does, which keeps the servers and the hearts. */
     fun clear() = saved.values.forEach {
         it.rows.clear()
+        it.arriving.clear()
         it.state = LibraryListState(0, null, null)
     }
 
@@ -186,12 +190,15 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
         val list = scope.list() ?: return emptySet()
         val added = rows.keys - list.rows.keys
         added.forEach { id -> rows.getValue(id).second?.let { hearts[Triple(scope.sourceId, kind, id)] = it } }
-        rows.forEach { (id, row) -> list.rows[id] = row.first }
+        val placeOfNew = if (list.state.refreshedAtEpochMillis == null) list.rows else list.arriving
+        rows.forEach { (id, row) -> (if (id in added) placeOfNew else list.rows)[id] = row.first }
         return added
     }
 
     override suspend fun finishRefresh(scope: LibraryListScope, seen: Set<String>, state: LibraryListState): Boolean {
-        val list = scope.list()?.takeIf { it.rows.keys.containsAll(seen) } ?: return false
+        val list = scope.list()?.takeIf { (it.rows.keys + it.arriving.keys).containsAll(seen) } ?: return false
+        list.rows += list.arriving
+        list.arriving.clear()
         list.rows.keys.retainAll(seen)
         list.state = state
         return true

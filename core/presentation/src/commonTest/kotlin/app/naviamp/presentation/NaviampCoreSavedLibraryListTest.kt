@@ -35,7 +35,10 @@ class NaviampCoreSavedLibraryListTest {
     private class Server(private val base: MediaProvider = CatalogTestProvider()) : MediaProvider by base {
         /** Each inner list is one page. */
         var albumPages = listOf(emptyList<Album>())
-        var artists = emptyList<Artist>()
+        var artistPages = listOf(emptyList<Artist>())
+        var artists: List<Artist>
+            get() = artistPages.flatten()
+            set(value) { artistPages = listOf(value) }
         var folders = emptyList<String>()
         var beforePage: suspend (page: Int) -> Unit = {}
         var requests = 0
@@ -43,18 +46,14 @@ class NaviampCoreSavedLibraryListTest {
         override suspend fun libraryTracksPage(request: MediaPageRequest) =
             MediaPage(emptyList<app.naviamp.domain.Track>(), request.offset, request.limit, false)
 
-        override suspend fun albumsPage(request: MediaPageRequest): MediaPage<Album> {
+        override suspend fun albumsPage(request: MediaPageRequest) = page(request, albumPages)
+        override suspend fun artistsPage(request: MediaPageRequest) = page(request, artistPages)
+
+        private suspend fun <T> page(request: MediaPageRequest, pages: List<List<T>>): MediaPage<T> {
             requests++
             val page = request.continuationToken?.toInt() ?: 0
             beforePage(page)
-            return MediaPage(albumPages[page], request.offset, request.limit, page < albumPages.lastIndex,
-                nextContinuationToken = "${page + 1}")
-        }
-
-        override suspend fun artistsPage(request: MediaPageRequest): MediaPage<Artist> {
-            requests++
-            beforePage(0)
-            return MediaPage(artists, request.offset, request.limit, false)
+            return MediaPage(pages[page], request.offset, request.limit, page < pages.lastIndex, nextContinuationToken = "${page + 1}")
         }
     }
 
@@ -159,6 +158,38 @@ class NaviampCoreSavedLibraryListTest {
         page.open()
         assertEquals(2, server.requests)
         assertFalse(page.albums.syncStatus.albumIndexFailed)
+    }
+
+    @Test
+    fun aNewItemOfAFailedRefreshShowsAndIsAnnouncedOnlyWhenTheRetryHasFinished() = runTest {
+        for (view in listOf(NaviampLibraryView.Albums, NaviampLibraryView.Artists)) {
+            val server = Server()
+            val page = pageWith(listOf("Bravo", "Charlie"), server)
+            page.saved.saveArtists("source", server, listOf(testArtist("Bravo"), testArtist("Charlie")))
+            page.open(view)
+            server.albumPages = listOf(listOf(testAlbum("Alpha")), listOf(testAlbum("Bravo"), testAlbum("Charlie")))
+            server.artistPages = listOf(listOf(testArtist("Alpha")), listOf(testArtist("Bravo"), testArtist("Charlie")))
+            fun catalog() = page.library.catalog(view)
+            server.beforePage = { if (it == 1) error("offline") }
+
+            page.send(NaviampCoreCommand.Library.Refresh)
+
+            assertEquals(listOf("Bravo", "Charlie"), catalog().items.map { it.title }, "$view")
+            assertEquals(2, catalog().itemsTotal, "$view")
+            assertNull(catalog().addedItems, "$view")
+            assertFalse(catalog().syncStatus.isSyncing, "$view")
+
+            server.beforePage = {}
+            page.send(NaviampCoreCommand.Library.Refresh)
+            assertEquals(listOf("Alpha", "Bravo", "Charlie"), catalog().items.map { it.title }, "$view")
+            assertEquals(NaviampLibraryAddedItems(listOf("alpha"), 0), catalog().addedItems, "$view")
+
+            val generation = catalog().addedItemsGeneration
+            page.send(NaviampCoreCommand.Library.AcknowledgeAddedItems(view, generation))
+            page.send(NaviampCoreCommand.Library.Refresh)
+            assertNull(catalog().addedItems, "$view")
+            assertEquals(generation, catalog().addedItemsGeneration, "$view")
+        }
     }
 
     @Test
