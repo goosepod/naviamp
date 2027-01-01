@@ -23,7 +23,7 @@ class NaviampAccountSwitcherTvCaptureTest {
                     )),
                     accountSwitcher = NaviampAccountSwitcherUi(visible = true),
                 ),
-                NaviampConnectionSettingsActions({}, {}, {}, {}, {}, {}, {}, {}),
+                NaviampConnectionSettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
                 NaviampColors.Dark,
             )
         }

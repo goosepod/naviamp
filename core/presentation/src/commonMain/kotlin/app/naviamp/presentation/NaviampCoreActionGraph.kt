@@ -117,6 +117,8 @@ fun createNaviampCoreActions(
             onEditCurrentConnection = { send(NaviampCoreCommand.Connection.EditCurrent) },
             onNewConnection = { send(NaviampCoreCommand.Connection.New) },
             onEditConnection = { send(NaviampCoreCommand.Connection.Edit(it)) },
+            onRequestDeleteConnection = { send(NaviampCoreCommand.Connection.RequestDelete(it)) },
+            onCancelDeleteConnection = { send(NaviampCoreCommand.Connection.CancelDelete) },
             onDeleteConnection = { send(NaviampCoreCommand.Connection.Delete(it)) },
             onConnectSavedConnection = { send(NaviampCoreCommand.Connection.ConnectSaved(it)) },
             onCancelConnectionForm = { send(NaviampCoreCommand.Connection.CancelForm) },

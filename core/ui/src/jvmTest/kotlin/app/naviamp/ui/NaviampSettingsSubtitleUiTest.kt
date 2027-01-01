@@ -16,7 +16,7 @@ class NaviampSettingsSubtitleUiTest {
                 playbackSettings = PlaybackSettings(),
                 supportsEqualizer = supportsEqualizer,
                 onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-                onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+                onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
                 onInterfaceSettingsChanged = {}, onPlaybackSettingsChanged = {},
                 onPlaybackSettingsChangedAndRedownload = {}, onCacheSettingsChanged = {},
                 onDownloadLocationChanged = {}, onAudioCacheLocationChanged = {},

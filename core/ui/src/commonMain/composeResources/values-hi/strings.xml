@@ -1650,7 +1650,16 @@
     <string name="settings_sync_import_provider">प्रदाता की सेटिंग आयात करें</string>
     <string name="settings_source_saved_count">%1$d सहेजे गए</string>
     <string name="settings_source_delete_title">कनेक्शन हटाएँ</string>
-    <string name="settings_source_delete_message">%1$s को हटाएँ? इससे सहेजा गया सर्वर हट जाएगा।</string>
+    <string name="settings_source_delete_message">%1$s को हटाएँ? इससे सर्वर और उसके लिए Naviamp में सहेजी गई हर चीज़ हट जाएगी, जिसमें उसकी लाइब्रेरी, पसंदीदा, प्लेबैक इतिहास और कतार शामिल हैं।</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">%1$d डाउनलोड किया गया गाना हटा दिया जाएगा (%2$s)।</item>
+        <item quantity="other">%1$d डाउनलोड किए गए गाने हटा दिए जाएँगे (%2$s)।</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d बदलाव अभी तक सर्वर पर नहीं पहुँचा है और खो जाएगा।</item>
+        <item quantity="other">%1$d बदलाव अभी तक सर्वर पर नहीं पहुँचे हैं और खो जाएँगे।</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">सर्वर पर कुछ भी नहीं बदलता।</string>
     <string name="settings_source_edit_content_description">कनेक्शन संपादित करें</string>
     <string name="settings_source_delete_content_description">कनेक्शन हटाएँ</string>
     <string name="settings_source_libraries_prefix">लाइब्रेरी: %1$s</string>

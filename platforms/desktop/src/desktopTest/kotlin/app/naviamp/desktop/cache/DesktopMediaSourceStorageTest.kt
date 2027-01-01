@@ -20,6 +20,7 @@ class DesktopMediaSourceStorageTest {
             location = location,
             audioCacheDirectory = audio,
             downloadDirectory = downloads,
+            certificateDirectory = directory.resolve("certificates"),
             nowEpochMillis = { 41L },
             credentialProtector = TestCredentialProtector,
         ).use { storage ->
@@ -44,6 +45,7 @@ class DesktopMediaSourceStorageTest {
             location = location,
             audioCacheDirectory = audio,
             downloadDirectory = downloads,
+            certificateDirectory = directory.resolve("certificates"),
             nowEpochMillis = { 42L },
             credentialProtector = TestCredentialProtector,
         ).use { reopened ->

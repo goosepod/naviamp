@@ -59,6 +59,9 @@ sealed interface NaviampCoreCommand {
         data object EditCurrent : Connection
         data object New : Connection
         data class Edit(val connection: NaviampSavedConnectionUi) : Connection
+        /** Asks for confirmation; nothing is deleted before [Delete]. */
+        data class RequestDelete(val connection: NaviampSavedConnectionUi) : Connection
+        data object CancelDelete : Connection
         data class Delete(val connection: NaviampSavedConnectionUi) : Connection
         data class ConnectSaved(val connection: NaviampSavedConnectionUi) : Connection
         /** Uses stored credentials without opening or navigating a settings/account surface. */

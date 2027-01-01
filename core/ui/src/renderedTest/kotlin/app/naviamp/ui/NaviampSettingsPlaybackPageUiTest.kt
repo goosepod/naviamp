@@ -429,7 +429,7 @@ class NaviampSettingsPlaybackPageUiTest {
                 playbackSettings = playback,
                 interfaceSettings = interfaceSettings,
                 onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-                onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+                onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
                 onInterfaceSettingsChanged = { interfaceWrites += it; interfaceSettings = it },
                 onPlaybackSettingsChanged = { writes += it; playback = it },
                 onPlaybackSettingsChangedAndRedownload = { error("Unexpected download change") },

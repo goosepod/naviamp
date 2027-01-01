@@ -12,11 +12,13 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal fun androidCertificateDirectory(context: Context): File = File(context.filesDir, "certificates")
+
 /** ContentResolver document access and a durable app-private file copy. */
 class AndroidCoreCertificateFilePort(
     context: Context,
     private val documents: AndroidCoreUriPicker,
-    private val directory: File = File(context.filesDir, "certificates"),
+    private val directory: File = androidCertificateDirectory(context),
 ) : NaviampCoreCertificateFilePort {
     private val appContext = context.applicationContext
     override suspend fun chooseAndCopy(kind: NaviampConnectionCertificateKind): String? {

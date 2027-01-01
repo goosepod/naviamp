@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.TransacterImpl
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 
@@ -8,38 +9,13 @@ fun shouldReplaceNaviampStorageDatabase(installedVersion: Long?): Boolean =
     installedVersion != null && installedVersion > NaviampStorageDatabase.Schema.version
 
 /**
- * Applies connection configuration and legacy-schema repair after a platform opens its driver.
- *
- * The host supplies only its persisted maintenance marker. All schema and maintenance decisions
- * remain shared so every platform converges on the same database.
+ * Repairs legacy schemas after a platform opens its driver. The platform itself configures its connections,
+ * because a `PRAGMA` run here would reach only one of them.
  */
-fun prepareNaviampStorageDriver(
-    driver: SqlDriver,
-    existedBeforeOpen: Boolean,
-    lastReclaimedSchemaVersion: Long,
-    recordReclaimedSchemaVersion: (Long) -> Unit,
-) {
-    driver.executePragma("PRAGMA busy_timeout=$StorageBusyTimeoutMillis")
-    driver.executePragma("PRAGMA journal_mode=WAL")
-    driver.ensureLegacyCompatibilitySchema()
-    val schemaVersion = NaviampStorageDatabase.Schema.version
-    if (existedBeforeOpen && lastReclaimedSchemaVersion < schemaVersion) {
-        driver.execute(null, "VACUUM", 0)
-        recordReclaimedSchemaVersion(schemaVersion)
-    }
-    driver.execute(null, "PRAGMA foreign_keys=ON", 0)
-}
-
-private fun SqlDriver.executePragma(sql: String) {
-    executeQuery(
-        identifier = null,
-        sql = sql,
-        mapper = { cursor ->
-            while (cursor.next().value) Unit
-            QueryResult.Unit
-        },
-        parameters = 0,
-    )
+fun prepareNaviampStorageDriver(driver: SqlDriver) {
+    // A transaction uses the connection that writes. Another one that Android opened before creating or upgrading
+    // the schema still answers `PRAGMA table_info` with the old columns.
+    object : TransacterImpl(driver) {}.transaction { driver.ensureLegacyCompatibilitySchema() }
 }
 
 private fun SqlDriver.ensureLegacyCompatibilitySchema() {
@@ -66,8 +42,6 @@ private fun SqlDriver.tableHasColumn(tableName: String, columnName: String): Boo
     }, 0)
     return found
 }
-
-private const val StorageBusyTimeoutMillis = 10_000
 
 private val LegacyCompatibilitySchema = listOf(
     """

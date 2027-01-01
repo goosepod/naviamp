@@ -159,14 +159,16 @@ internal class StorageProviderIdentityMigrationStore(
         policies.forEach { row -> queries.deleteKeepDownloadedPolicy(sourceId, row.kind, row.id) }
         policies.forEach { row ->
             val migratedId = migrate(row.id)
-            queries.upsertKeepDownloadedPolicy(
-                source_id = sourceId,
-                collection_kind = row.kind,
-                collection_id = migratedId,
-                name = row.name,
-                remove_unneeded_files = row.removeUnneededFiles,
-                artist_album_scope = row.artistAlbumScope,
-                updated_at_epoch_millis = row.updatedAt,
+            queries.saveKeepDownloadedPolicy(
+                Keep_downloaded_collection(
+                    source_id = sourceId,
+                    collection_kind = row.kind,
+                    collection_id = migratedId,
+                    name = row.name,
+                    remove_unneeded_files = row.removeUnneededFiles,
+                    artist_album_scope = row.artistAlbumScope,
+                    updated_at_epoch_millis = row.updatedAt,
+                ),
             )
             row.trackIds.forEach { trackId ->
                 queries.insertKeepDownloadedCollectionTrack(sourceId, row.kind, migratedId, migrate(trackId))

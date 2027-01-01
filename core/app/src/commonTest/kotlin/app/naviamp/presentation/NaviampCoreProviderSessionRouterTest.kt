@@ -148,6 +148,47 @@ class NaviampCoreProviderSessionRouterTest {
     }
 
     @Test
+    fun theSummaryComesFromThePortThatHoldsTheServer() = runTest {
+        val subsonic = RecordingSessionPort(inventory())
+        val jellyfin = RecordingSessionPort(inventory())
+        jellyfin.serverData = app.naviamp.domain.cache.ServerDataSummary(3, 30, 1)
+
+        assertEquals(jellyfin.serverData, router(subsonic, jellyfin).serverDataSummary("jellyfin-source"))
+        assertNull(router(subsonic, jellyfin).serverDataSummary("subsonic-source"))
+    }
+
+    @Test
+    fun deletingTheActiveServerUnderAnotherFolderSelectionEndsTheSession() = runTest {
+        val subsonic = RecordingSessionPort(inventory())
+        val router = router(subsonic, RecordingSessionPort(inventory()))
+        router.connect(NaviampCoreConnectionRequest.Saved("subsonic-source"), plan())
+        subsonic.serverSourceIds = setOf("subsonic-source")
+        router.replaceSavedConnections(inventory().connections +
+            inventory().connections.first().copy(id = "subsonic-folder"))
+        assertEquals(setOf("subsonic-source", "subsonic-folder"), router.sourceIdsOfServer("subsonic-folder"))
+        assertEquals(setOf("subsonic-folder.pem"), router.certificatePathsOnlyOfServer("subsonic-folder"))
+
+        assertNull(router.deleteConnection("subsonic-folder").currentSourceId)
+
+        assertNull(router.currentProvider())
+        assertNull(router.currentSourceId())
+    }
+
+    @Test
+    fun deletingAServerOfAnotherProviderKeepsTheActiveSession() = runTest {
+        // The other provider's port still holds the server it was connected to before the switch.
+        val subsonic = RecordingSessionPort(inventory().copy(currentSourceId = "subsonic-source"))
+        val jellyfin = RecordingSessionPort(inventory())
+        val router = router(subsonic, jellyfin)
+        router.connect(NaviampCoreConnectionRequest.Saved("jellyfin-source"), plan())
+
+        val updated = router.deleteConnection("subsonic-source")
+
+        assertEquals("jellyfin-source", updated.currentSourceId)
+        assertSame(jellyfin.provider, router.currentProvider())
+    }
+
+    @Test
     fun rejectsUnregisteredProviderWithoutFallingBackToAnotherProtocol() = runTest {
         val inventory = inventory().copy(
             connections = inventory().connections + NaviampCoreSavedConnectionRecord(
@@ -205,8 +246,13 @@ class NaviampCoreProviderSessionRouterTest {
 }
 
 private class RecordingSessionPort(
-    private var inventory: NaviampCoreConnectionInventory,
+    var inventory: NaviampCoreConnectionInventory,
 ) : NaviampCoreProviderSessionPort {
+    var serverSourceIds = emptySet<String>()
+    override fun sourceIdsOfServer(id: String): Set<String> = serverSourceIds + id
+    override fun certificatePathsOnlyOfServer(id: String): Set<String> = setOf("$id.pem")
+    var serverData: app.naviamp.domain.cache.ServerDataSummary? = null
+    override suspend fun serverDataSummary(id: String) = serverData
     val provider = RecordingProvider(failReports = false)
     val connections = mutableListOf<String>()
     val companions = mutableListOf<Pair<String, app.naviamp.domain.source.AurralCompanion>>()
@@ -252,9 +298,10 @@ private class RecordingSessionPort(
     }
 
     override suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory {
+        val deleted = sourceIdsOfServer(id)
         inventory = inventory.copy(
-            connections = inventory.connections.filterNot { it.id == id },
-            currentSourceId = inventory.currentSourceId.takeUnless { it == id },
+            connections = inventory.connections.filterNot { it.id in deleted },
+            currentSourceId = inventory.currentSourceId.takeUnless { it in deleted },
         )
         return inventory
     }

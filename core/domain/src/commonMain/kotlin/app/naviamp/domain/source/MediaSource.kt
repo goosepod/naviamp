@@ -153,6 +153,20 @@ fun SavedMediaSource.effectiveServerConnectionKey(): String =
         )
     }
 
+/** The server [sourceId] belongs to, under every music folder selection. Another account is another server. */
+fun List<SavedMediaSource>.sourcesOfServer(sourceId: String): List<SavedMediaSource> {
+    val key = firstOrNull { it.id == sourceId }?.effectiveServerConnectionKey() ?: return emptyList()
+    return filter { it.effectiveServerConnectionKey() == key }
+}
+
+/** The certificate files that the server [sourceId] belongs to and its Aurral setup use, and no other saved server. */
+fun List<SavedMediaSource>.certificatePathsOnlyOfServer(sourceId: String): Set<String> {
+    fun List<SavedMediaSource>.certificatePaths() = flatMap { listOfNotNull(it.tlsSettings, it.aurralCompanion?.tlsSettings) }
+        .flatMapTo(mutableSetOf()) { listOfNotNull(it.customCertificatePath, it.clientCertificateKeyStorePath) }
+    val server = sourcesOfServer(sourceId)
+    return server.certificatePaths() - minus(server.toSet()).certificatePaths()
+}
+
 fun List<SavedMediaSource>.visibleServerConnections(currentSourceId: String? = null): List<SavedMediaSource> =
     groupBy { it.effectiveServerConnectionKey() }
         .values

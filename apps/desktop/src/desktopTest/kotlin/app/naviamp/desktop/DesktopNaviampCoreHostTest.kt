@@ -3,6 +3,8 @@ package app.naviamp.desktop
 import app.naviamp.domain.app.NaviampNavigationState
 import app.naviamp.domain.app.NaviampRoute
 import app.naviamp.domain.cache.MediaSourceRepository
+import app.naviamp.domain.cache.ServerDataRepository
+import app.naviamp.domain.cache.ServerDataSummary
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.presentation.NaviampCoreCommand
 import app.naviamp.presentation.NaviampCoreEnvironment
@@ -47,8 +49,10 @@ class DesktopNaviampCoreHostTest {
 
     @Test
     fun replacementEnvironmentInstallsOneRealConnectionAndContentBoundary() = runTest {
+        val repository = HostTestMediaSourceRepository(hostSavedSource())
         val providerSessions = DesktopCoreProviderSessionPort(
-            mediaSources = HostTestMediaSourceRepository(hostSavedSource()),
+            mediaSources = repository,
+            serverData = repository,
             sessionOpener = DesktopNavidromeSessionOpener { _, _ -> error("Network is not used by this test") },
             musicFolders = { emptyList() },
         )
@@ -111,13 +115,13 @@ private fun hostSavedSource() = SavedMediaSource(
     lastSyncCompletedAtEpochMillis = null,
 )
 
-private class HostTestMediaSourceRepository(source: SavedMediaSource) : MediaSourceRepository {
+private class HostTestMediaSourceRepository(source: SavedMediaSource) :
+    MediaSourceRepository, ServerDataRepository {
     private val sources = mutableMapOf(source.id to source)
 
     override fun latestMediaSource() = sources.values.firstOrNull()
     override fun mediaSources() = sources.values.toList()
     override fun mediaSource(sourceId: String) = sources[sourceId]
-    override fun deleteMediaSource(sourceId: String) {
-        sources.remove(sourceId)
-    }
+    override suspend fun serverDataSummary(sourceId: String): ServerDataSummary? = null
+    override suspend fun deleteServer(sourceId: String): Set<String> = setOf(sourceId).also { sources -= it }
 }

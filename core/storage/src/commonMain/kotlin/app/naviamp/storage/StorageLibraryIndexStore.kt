@@ -115,6 +115,7 @@ class StorageLibraryIndexStore(
     override fun pruneLibraryTracks(sourceId: String, retainedIds: Set<TrackId>) {
         val retained = retainedIds.mapTo(hashSetOf()) { it.value }
         queries.transaction {
+            queries.takeWriteLock()
             queries.selectLibraryTrackIdsForSync(sourceId).executeAsList()
                 .filterNot { it in retained }.forEach { queries.deleteLibraryTrackForSync(sourceId, it) }
         }
@@ -125,7 +126,7 @@ class StorageLibraryIndexStore(
         queries.transaction {
             tracks.forEach { track ->
                 queries.clearLibraryTrackArtistCredits(sourceId, track.id.value)
-                queries.upsertLibraryTrack(
+                val row = Library_track(
                     source_id = sourceId,
                     remote_track_id = track.id.value,
                     remote_album_id = track.albumId?.value,
@@ -158,6 +159,40 @@ class StorageLibraryIndexStore(
                     updated_at_epoch_millis = now,
                     audio_size_bytes = track.audioInfo?.sizeBytes,
                 )
+                val updated = queries.updateLibraryTrack(
+                    remote_album_id = row.remote_album_id,
+                    remote_artist_id = row.remote_artist_id,
+                    title = row.title,
+                    artist_name = row.artist_name,
+                    album_title = row.album_title,
+                    genre_names = row.genre_names,
+                    music_folder_id = row.music_folder_id,
+                    album_release_year = row.album_release_year,
+                    original_release_year = row.original_release_year,
+                    disc_number = row.disc_number,
+                    track_number = row.track_number,
+                    disc_title = row.disc_title,
+                    disc_cover_art_id = row.disc_cover_art_id,
+                    search_title = row.search_title,
+                    search_artist_name = row.search_artist_name,
+                    search_album_title = row.search_album_title,
+                    duration_seconds = row.duration_seconds,
+                    cover_art_id = row.cover_art_id,
+                    audio_codec = row.audio_codec,
+                    audio_bitrate_kbps = row.audio_bitrate_kbps,
+                    audio_content_type = row.audio_content_type,
+                    audio_bit_depth = row.audio_bit_depth,
+                    audio_sampling_rate_hz = row.audio_sampling_rate_hz,
+                    favorited_at_iso8601 = row.favorited_at_iso8601,
+                    user_rating = row.user_rating,
+                    play_count = row.play_count,
+                    last_played_at_iso8601 = row.last_played_at_iso8601,
+                    updated_at_epoch_millis = row.updated_at_epoch_millis,
+                    audio_size_bytes = row.audio_size_bytes,
+                    source_id = row.source_id,
+                    remote_track_id = row.remote_track_id,
+                ).value
+                if (updated == 0L) queries.insertLibraryTrack(row)
                 track.resolvedArtistCredits()
                     .mapNotNull { credit -> credit.id?.let { id -> id to credit.name } }
                     .distinctBy { (id, _) -> id }
@@ -214,7 +249,7 @@ class StorageLibraryIndexStore(
         queries.transaction {
             queries.clearLibraryGenreInventoryForSource(sourceId)
             inventory.forEach { item ->
-                queries.upsertLibraryGenreInventoryItem(
+                queries.insertLibraryGenreInventoryItem(
                     source_id = sourceId,
                     source_name = item.sourceName,
                     normalized_name = item.normalizedName,

@@ -230,7 +230,7 @@ class NaviampConnectDevicesSettingsTest {
                         colors = NaviampColors.Dark,
                         playbackSettings = PlaybackSettings(),
                         onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {},
-                        onConnectSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
+                        onConnectSavedConnection = {}, onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
                         onConnect = {}, onCancelConnectionForm = {}, onInterfaceSettingsChanged = {},
                         onPlaybackSettingsChanged = {}, onPlaybackSettingsChangedAndRedownload = {},
                         onCacheSettingsChanged = {}, onDownloadLocationChanged = {}, onAudioCacheLocationChanged = {},

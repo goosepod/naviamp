@@ -1633,7 +1633,14 @@
     <string name="settings_sync_import_provider">プロバイダーの設定をインポート</string>
     <string name="settings_source_saved_count">%1$d件保存済み</string>
     <string name="settings_source_delete_title">接続を削除</string>
-    <string name="settings_source_delete_message">%1$sを削除しますか？保存済みのサーバー情報が削除されます。</string>
+    <string name="settings_source_delete_message">%1$sを削除しますか？サーバーと、Naviampがそのサーバー用に保存したライブラリ、お気に入り、再生履歴、キューなどのすべてのデータが削除されます。</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="other">ダウンロード済みの%1$d曲が削除されます（%2$s）。</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="other">%1$d件の変更はまだサーバーに反映されておらず、失われます。</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">サーバー上のデータは変更されません。</string>
     <string name="settings_source_edit_content_description">接続を編集</string>
     <string name="settings_source_delete_content_description">接続を削除</string>
     <string name="settings_source_libraries_prefix">ライブラリ: %1$s</string>

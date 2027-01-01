@@ -2,6 +2,7 @@ package app.naviamp.android
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.naviamp.storage.NaviampStorageSchema
@@ -12,7 +13,7 @@ import app.naviamp.storage.shouldReplaceNaviampStorageDatabase
 import java.io.File
 
 /** Android adapter for Context-backed SQLDelight driver creation and database-file effects. */
-internal class AndroidStorageDatabaseDriverFactory(context: Context) : StorageDatabaseDriverFactory {
+class AndroidStorageDatabaseDriverFactory(context: Context) : StorageDatabaseDriverFactory {
     private val context = context.applicationContext
 
     override fun create(location: StorageDatabaseLocation): SqlDriver {
@@ -21,23 +22,13 @@ internal class AndroidStorageDatabaseDriverFactory(context: Context) : StorageDa
             "Android storage databases must use the app database directory."
         }
         val databaseFile = context.getDatabasePath(location.fileName)
-        val existedBeforeOpen = databaseFile.exists()
         replaceUnsupportedFutureSchema(databaseFile, location.fileName)
         return AndroidSqliteDriver(
             schema = NaviampStorageSchema,
             context = context,
             name = location.fileName,
-        ).also { driver ->
-            val preferences = context.getSharedPreferences(DatabaseMaintenancePreferences, Context.MODE_PRIVATE)
-            prepareNaviampStorageDriver(
-                driver = driver,
-                existedBeforeOpen = existedBeforeOpen,
-                lastReclaimedSchemaVersion = preferences.getLong(LastReclaimedSchemaVersion, 0L),
-                recordReclaimedSchemaVersion = { version ->
-                    preferences.edit().putLong(LastReclaimedSchemaVersion, version).apply()
-                },
-            )
-        }
+            callback = ConnectionSettingsCallback(),
+        ).also(::prepareNaviampStorageDriver)
     }
 
     private fun replaceUnsupportedFutureSchema(databaseFile: File, databaseName: String) {
@@ -50,6 +41,16 @@ internal class AndroidStorageDatabaseDriverFactory(context: Context) : StorageDa
     }
 }
 
+/** Settings made here reach every connection Android opens for the database; a `PRAGMA` reaches only one. */
+private class ConnectionSettingsCallback : AndroidSqliteDriver.Callback(NaviampStorageSchema) {
+    override fun onConfigure(db: SupportSQLiteDatabase) {
+        db.enableWriteAheadLogging()
+    }
+
+    /** Runs after an upgrade: older migrations drop tables, which must not delete rows elsewhere. */
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+}
+
 internal const val AndroidStorageDatabaseName = "naviamp-storage.db"
-private const val DatabaseMaintenancePreferences = "naviamp-storage-maintenance"
-private const val LastReclaimedSchemaVersion = "last-reclaimed-schema-version"

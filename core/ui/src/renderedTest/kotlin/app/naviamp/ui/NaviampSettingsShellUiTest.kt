@@ -421,7 +421,7 @@ class NaviampSettingsShellUiTest {
                     isConnectionFormOpen = formOpen,
                     connectionForm = ConnectionFormState(),
                     onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-                    onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {},
+                    onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {},
                     onCancelConnectionForm = { formOpen = false },
                     onSyncSettingsNow = {},
                     onInterfaceSettingsChanged = { writes++ },

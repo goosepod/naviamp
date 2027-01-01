@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.TransactionCallbacks
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.cache.DownloadStorageLimitExceededMessage
 import app.naviamp.domain.ArtistId
@@ -20,11 +21,10 @@ import app.naviamp.domain.cache.planAudioCacheEviction
 import app.naviamp.domain.cache.toStoredAudioQuality
 import app.naviamp.domain.provider.MediaProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 
 data class StorageCachedAudioFile(
     val filePath: String,
@@ -71,17 +71,17 @@ data class StorageDownloadedTrack(
  *
  * Hosts supply only atomic byte storage and exact native file effects. Core owns identities,
  * download replacement, limits, metadata, LRU eviction, missing-file repair, and row lifetime.
+ *
+ * Short file checks and deletions stay in the same [NaviampStorageExecutor.write] as the rows they belong to.
+ * Transfers and the files they fill run in [NaviampStorageExecutor.files], so they never hold the writer.
  */
 class StorageAudioStore(
     private val queries: NaviampStorageQueries,
     private val audioCacheByteStoreService: AudioByteStoreService,
     private val downloadAudioByteStoreService: AudioByteStoreService,
     private val nowEpochMillis: () -> Long,
-    private val cachedAudioFileExists: (String) -> Boolean,
-    private val downloadedAudioFileExists: (String) -> Boolean,
-    private val deleteKnownAudioCacheFile: (String) -> Boolean,
-    private val deleteKnownDownloadFile: (String) -> Boolean,
-    private val workContext: CoroutineContext = EmptyCoroutineContext,
+    private val executor: NaviampStorageExecutor,
+    private val journal: StorageFileJournal,
     private var maxAudioCacheBytes: Long,
     private val protectedTrackIds: () -> Set<String> = ::emptySet,
 ) : AudioCacheRepository<StorageCachedAudioFile, StorageCachedAudioMetadata>,
@@ -89,8 +89,6 @@ class StorageAudioStore(
     DownloadReplacementRepository<StorageDownloadedAudioFile> {
 
     private val downloadMutationMutex = Mutex()
-    private val reconcileMutex = Mutex()
-    private var reconciled = false
 
     override fun updateAudioCacheLimit(maxBytes: Long) {
         maxAudioCacheBytes = maxBytes.coerceAtLeast(0L)
@@ -109,7 +107,7 @@ class StorageAudioStore(
         ).executeAsOneOrNull() ?: return null
         return StorageCachedAudioMetadata(
             filePath = row.file_path,
-            exists = cachedAudioFileExists(row.file_path),
+            exists = journal.fileExists(row.file_path, CacheStoreKind),
             sizeBytes = row.size_bytes,
             contentType = row.content_type,
             createdAtEpochMillis = row.created_at_epoch_millis,
@@ -121,35 +119,37 @@ class StorageAudioStore(
         sourceId: String,
         trackId: TrackId,
         quality: StreamQuality,
-    ): StorageCachedAudioFile? = withContext(workContext) {
-        val qualityKey = quality.cacheKey()
-        val row = queries.selectCachedAudio(
+    ): StorageCachedAudioFile? = usableCachedAudio {
+        queries.selectCachedAudio(
             source_id = sourceId,
             remote_track_id = trackId.value,
-            quality_key = qualityKey,
-        ).executeAsOneOrNull() ?: return@withContext null
-        if (!cachedAudioFileExists(row.file_path)) {
-            queries.deleteCachedAudio(sourceId, trackId.value, qualityKey)
-            return@withContext null
-        }
-        queries.touchCachedAudio(nowEpochMillis(), sourceId, trackId.value, qualityKey)
-        row.toCachedAudioFile()
+            quality_key = quality.cacheKey(),
+        ).executeAsOneOrNull()
     }
 
     override suspend fun cachedAudioFile(
         sourceId: String,
         trackId: TrackId,
-    ): StorageCachedAudioFile? = withContext(workContext) {
-        val row = queries.selectAnyCachedAudio(
+    ): StorageCachedAudioFile? = usableCachedAudio {
+        queries.selectAnyCachedAudio(
             source_id = sourceId,
             remote_track_id = trackId.value,
-        ).executeAsOneOrNull() ?: return@withContext null
-        if (!cachedAudioFileExists(row.file_path)) {
-            queries.deleteCachedAudio(sourceId, trackId.value, row.quality_key)
-            return@withContext null
+        ).executeAsOneOrNull()
+    }
+
+    /** Records the use of the row [select] finds, or removes the row when its file is gone, not only out of reach. */
+    private suspend fun usableCachedAudio(select: () -> Cached_audio?): StorageCachedAudioFile? {
+        if (executor.read(select) == null) return null
+        return executor.write {
+            // Another write may have replaced or evicted the row since it was read.
+            val row = select() ?: return@write null
+            if (!journal.fileExists(row.file_path, CacheStoreKind)) {
+                if (journal.fileOfRowIsGone(row.file_path)) queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
+                return@write null
+            }
+            queries.touchCachedAudio(nowEpochMillis(), row.source_id, row.remote_track_id, row.quality_key)
+            row.toCachedAudioFile()
         }
-        queries.touchCachedAudio(nowEpochMillis(), sourceId, trackId.value, row.quality_key)
-        row.toCachedAudioFile()
     }
 
     override suspend fun cacheAudioTrack(
@@ -157,8 +157,8 @@ class StorageAudioStore(
         provider: MediaProvider,
         track: Track,
         quality: StreamQuality,
-    ): StorageCachedAudioFile = withContext(workContext) {
-        cachedAudioFile(sourceId, track.id, quality)?.let { return@withContext it }
+    ): StorageCachedAudioFile = executor.files {
+        cachedAudioFile(sourceId, track.id, quality)?.let { return@files it }
         val qualityKey = quality.cacheKey()
         val request = StreamRequest(
             trackId = track.id,
@@ -193,7 +193,7 @@ class StorageAudioStore(
                     originalSizeBytes = originalSizeBytes,
                 )
             },
-        ) { stored -> recordCachedAudio(sourceId, track.id, qualityKey, stored) }
+        ) { stored -> recordCachedAudio(sourceId, track.id, qualityKey, stored) }.toCachedAudioFile(qualityKey)
     }
 
     override suspend fun cacheStreamedAudioTrack(
@@ -202,16 +202,13 @@ class StorageAudioStore(
         quality: StreamQuality,
         expectedLengthBytes: Long?,
         feed: suspend (AudioRangeFile) -> Long,
-    ): StorageCachedAudioFile? = withContext(workContext) {
+    ): StorageCachedAudioFile? = executor.files {
         if ((expectedLengthBytes != null && expectedLengthBytes <= 0L) ||
-            cachedAudioFile(sourceId, track.id, quality) != null) return@withContext null
+            cachedAudioFile(sourceId, track.id, quality) != null) return@files null
         val qualityKey = quality.cacheKey()
-        // This stream's file when another copy took the cache row first; see below.
-        var playingOnly: String? = null
         try {
             writeTrackedAudio(
                 storeKind = CacheStoreKind,
-                keepJournaled = { path -> path == playingOnly },
                 write = { recordPendingFile ->
                     audioCacheByteStoreService.writeStreamedAudio(
                         sourceId = sourceId,
@@ -231,14 +228,9 @@ class StorageAudioStore(
                 // live encodes can differ in headers, frames and length. This file stays journaled
                 // and unreferenced, so the next launch's reconciliation removes it.
                 val existing = queries.selectCachedAudio(sourceId, track.id.value, qualityKey).executeAsOneOrNull()
-                    ?.takeIf { cachedAudioFileExists(it.file_path) }
-                if (existing == null) {
-                    recordCachedAudio(sourceId, track.id, qualityKey, stored)
-                } else {
-                    playingOnly = stored.filePath
-                    StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
-                }
-            }
+                    ?.takeIf { journal.fileExists(it.file_path, CacheStoreKind) }
+                if (existing == null) recordCachedAudio(sourceId, track.id, qualityKey, stored)
+            }.toCachedAudioFile(qualityKey)
         } catch (_: UnsupportedOperationException) {
             null
         }
@@ -246,69 +238,76 @@ class StorageAudioStore(
 
     override fun cachedAudioReader(file: StorageCachedAudioFile): app.naviamp.domain.cache.AudioRangeReader =
         app.naviamp.domain.cache.AudioRangeReader { offset, count ->
-            withContext(workContext) { audioCacheByteStoreService.readAudio(file.filePath, offset, count) }
+            executor.files { audioCacheByteStoreService.readAudio(file.filePath, offset, count) }
         }
 
-    private fun recordCachedAudio(
+    private fun TransactionCallbacks.recordCachedAudio(
         sourceId: String,
         trackId: TrackId,
         qualityKey: String,
         stored: StoredAudioBytes,
-    ): StorageCachedAudioFile {
+    ) {
         val now = nowEpochMillis()
-        queries.transaction {
-            queries.upsertCachedAudio(
-                source_id = sourceId,
-                remote_track_id = trackId.value,
-                quality_key = qualityKey,
-                file_path = stored.filePath,
-                size_bytes = stored.sizeBytes,
-                content_type = stored.contentType,
-                created_at_epoch_millis = now,
-                last_accessed_epoch_millis = now,
-            )
-            queries.setCachedAudioServedOriginalFile(
-                served_original_file = if (stored.servedOriginalFile) 1L else 0L,
-                source_id = sourceId,
-                remote_track_id = trackId.value,
-                quality_key = qualityKey,
-            )
+        val replaced = queries.selectCachedAudio(sourceId, trackId.value, qualityKey).executeAsOneOrNull()?.file_path
+        if (replaced != null && replaced != stored.filePath) {
+            // Playback may still be reading it, so the next launch's reconciliation removes it.
+            journal.record(replaced, CacheStoreKind)
         }
-        trimAudioStore()
-        return StorageCachedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey, stored.servedOriginalFile)
+        queries.upsertCachedAudio(
+            source_id = sourceId,
+            remote_track_id = trackId.value,
+            quality_key = qualityKey,
+            file_path = stored.filePath,
+            size_bytes = stored.sizeBytes,
+            content_type = stored.contentType,
+            created_at_epoch_millis = now,
+            last_accessed_epoch_millis = now,
+        )
+        queries.setCachedAudioServedOriginalFile(
+            served_original_file = if (stored.servedOriginalFile) 1L else 0L,
+            source_id = sourceId,
+            remote_track_id = trackId.value,
+            quality_key = qualityKey,
+        )
+        afterCommit { trimAudioStore() }
     }
 
     override suspend fun downloadedAudioFile(
         sourceId: String,
         trackId: TrackId,
         quality: StreamQuality,
-    ): StorageDownloadedAudioFile? = withContext(workContext) {
-        val qualityKey = quality.cacheKey()
-        val row = queries.selectDownloadedAudioFile(
+    ): StorageDownloadedAudioFile? = usableDownloadedAudio {
+        queries.selectDownloadedAudioFile(
             source_id = sourceId,
             remote_track_id = trackId.value,
-            quality_key = qualityKey,
-        ).executeAsOneOrNull() ?: return@withContext null
-        if (!downloadedAudioFileExists(row.file_path)) {
-            queries.deleteDownloadedAudio(sourceId, trackId.value, qualityKey)
-            return@withContext null
-        }
-        row.toDownloadedAudioFile()
+            quality_key = quality.cacheKey(),
+        ).executeAsList()
     }
 
     override suspend fun downloadedAudioFile(
         sourceId: String,
         trackId: TrackId,
-    ): StorageDownloadedAudioFile? = withContext(workContext) {
-        val row = queries.selectDownloadedAudioFileForTrack(
+    ): StorageDownloadedAudioFile? = usableDownloadedAudio {
+        queries.selectDownloadedAudioFilesForTrack(
             source_id = sourceId,
             remote_track_id = trackId.value,
-        ).executeAsOneOrNull() ?: return@withContext null
-        if (!downloadedAudioFileExists(row.file_path)) {
-            queries.deleteDownloadedAudio(sourceId, trackId.value, row.quality_key)
-            return@withContext null
+        ).executeAsList()
+    }
+
+    /** The first of the rows [select] finds whose file can be used. Rows whose file is gone, not only out of reach, are removed. */
+    private suspend fun usableDownloadedAudio(select: () -> List<Downloaded_audio>): StorageDownloadedAudioFile? {
+        fun usableAndGone(): Pair<Downloaded_audio?, List<Downloaded_audio>> {
+            val (usable, missing) = select().partition { journal.fileExists(it.file_path, DownloadStoreKind) }
+            return usable.firstOrNull() to missing.filter { journal.fileOfRowIsGone(it.file_path) }
         }
-        row.toDownloadedAudioFile()
+        val (found, gone) = executor.read(::usableAndGone)
+        if (gone.isEmpty()) return found?.toDownloadedAudioFile()
+        return executor.write {
+            // Another write may have replaced the rows since they were read.
+            val (current, goneNow) = usableAndGone()
+            goneNow.forEach { queries.deleteDownloadedAudio(it.source_id, it.remote_track_id, it.quality_key) }
+            current?.toDownloadedAudioFile()
+        }
     }
 
     override suspend fun downloadAudioTrack(
@@ -317,16 +316,16 @@ class StorageAudioStore(
         track: Track,
         quality: StreamQuality,
         maxDownloadBytes: Long,
-    ): StorageDownloadedAudioFile = withContext(workContext) {
+    ): StorageDownloadedAudioFile = executor.files {
         downloadMutationMutex.withLock {
             downloadedAudioFile(sourceId, track.id)?.let { return@withLock it }
             val limit = maxDownloadBytes.coerceAtLeast(0L)
-            writeDownload(sourceId, provider, track, quality, limit - queries.downloadedAudioSize().executeAsOne()) { stored ->
+            val remainingBytes = executor.read { limit - queries.downloadedAudioSize().executeAsOne() }
+            writeDownload(sourceId, provider, track, quality, remainingBytes) { stored ->
                 if (queries.downloadedAudioSize().executeAsOne() + stored.sizeBytes > limit) {
                     throw IllegalStateException(DownloadStorageLimitExceededMessage)
                 }
                 upsertDownloadedAudio(sourceId, track, quality.cacheKey(), stored, nowEpochMillis())
-                emptyList()
             }
         }
     }
@@ -338,36 +337,26 @@ class StorageAudioStore(
         track: Track,
         quality: StreamQuality,
         maxDownloadBytes: Long,
-    ): StorageDownloadedAudioFile = withContext(workContext) {
+    ): StorageDownloadedAudioFile = executor.files {
         downloadMutationMutex.withLock {
             val limit = maxDownloadBytes.coerceAtLeast(0L)
             fun existingRows() = queries.selectDownloadedAudio(sourceId).executeAsList()
                 .filter { it.remote_track_id == track.id.value }
             fun othersSize() = queries.downloadedAudioSize().executeAsOne() - existingRows().sumOf { it.size_bytes }
-            writeDownload(sourceId, provider, track, quality, limit - othersSize()) { stored ->
+            val remainingBytes = executor.read { limit - othersSize() }
+            writeDownload(sourceId, provider, track, quality, remainingBytes) { stored ->
                 if (othersSize() + stored.sizeBytes > limit) throw IllegalStateException(DownloadStorageLimitExceededMessage)
                 val obsolete = existingRows().map { it.file_path }.filter { it != stored.filePath }.distinct()
-                val now = nowEpochMillis()
-                obsolete.forEach { path -> queries.insertPendingAudioFile(path, DownloadStoreKind, now) }
+                obsolete.forEach { path -> journal.record(path, DownloadStoreKind) }
                 queries.deleteDownloadedAudioForTrack(sourceId, track.id.value)
-                upsertDownloadedAudio(sourceId, track, quality.cacheKey(), stored, now)
-                obsolete
+                upsertDownloadedAudio(sourceId, track, quality.cacheKey(), stored, nowEpochMillis())
+                afterCommit { obsolete.forEach(journal::settle) }
             }
         }
     }
 
-    /**
-     * Finishes any write a previous process left between its file and database steps. It runs before
-     * this instance's first write so it never sees that write's own pending paths.
-     */
-    suspend fun reconcileInterruptedAudioWrites() = withContext(workContext) {
-        if (reconciled) return@withContext
-        reconcileMutex.withLock {
-            if (reconciled) return@withLock
-            queries.selectPendingAudioFiles().executeAsList().forEach(::settlePendingAudioFile)
-            reconciled = true
-        }
-    }
+    /** Finishes any write a previous process left between its file and database steps. */
+    suspend fun reconcileInterruptedAudioWrites() = journal.settleAll(executor)
 
     private suspend fun writeDownload(
         sourceId: String,
@@ -375,7 +364,7 @@ class StorageAudioStore(
         track: Track,
         quality: StreamQuality,
         remainingBytes: Long,
-        recordRows: (StoredAudioBytes) -> List<String>,
+        recordRows: TransactionCallbacks.(StoredAudioBytes) -> Unit,
     ): StorageDownloadedAudioFile {
         val qualityKey = quality.cacheKey()
         return writeTrackedAudio(
@@ -394,52 +383,58 @@ class StorageAudioStore(
                     recordPendingFile = recordPendingFile,
                 )
             },
-        ) { stored ->
-            val obsolete = queries.transactionWithResult { recordRows(stored) }
-            obsolete.forEach { path ->
-                queries.selectPendingAudioFile(path).executeAsOneOrNull()?.let(::settlePendingAudioFile)
-            }
-            StorageDownloadedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey)
-        }
+            recordRows = recordRows,
+        ).let { stored -> StorageDownloadedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey) }
     }
 
     /**
-     * Journals every path before the filesystem can create it, then deletes whichever of them the
-     * database step did not reference. A crash leaves the journal for [reconcileInterruptedAudioWrites].
-     * Paths matching [keepJournaled] stay on disk and journaled until that next reconciliation.
+     * Journals every path before the filesystem can create it. [recordRows] and the end of the journal entries
+     * commit together, so no other write can come between them. A saved file that [recordRows] left without a row
+     * is in use by playback only: it stays journaled for the next launch's [reconcileInterruptedAudioWrites],
+     * which also finishes what a crash leaves behind. When the write fails, every path is deleted.
+     * Cancellation stops the transfer, never the steps after it, so journal, files and rows keep agreeing.
      */
-    private suspend fun <T> writeTrackedAudio(
+    private suspend fun writeTrackedAudio(
         storeKind: String,
-        keepJournaled: (String) -> Boolean = { false },
-        write: suspend (recordPendingFile: (String) -> Unit) -> StoredAudioBytes,
-        recordRows: (StoredAudioBytes) -> T,
-    ): T {
-        reconcileInterruptedAudioWrites()
+        write: suspend (recordPendingFile: suspend (String) -> Unit) -> StoredAudioBytes,
+        recordRows: TransactionCallbacks.(StoredAudioBytes) -> Unit,
+    ): StoredAudioBytes {
         val pendingPaths = mutableListOf<String>()
+        var folderWasMissing = false
         try {
             val stored = write { path ->
-                queries.insertPendingAudioFile(path, storeKind, nowEpochMillis())
+                // Remembered first: a cancelled caller gets no answer even when the row was written.
                 pendingPaths += path
+                executor.write {
+                    if (pendingPaths.size == 1) folderWasMissing = !journal.folderAvailable(path)
+                    journal.record(path, storeKind)
+                }
             }
-            return recordRows(stored)
+            withContext(NonCancellable) {
+                executor.write {
+                    queries.transaction {
+                        queries.takeWriteLock()
+                        // Once committed, a later write may already have journaled these paths for its own reasons.
+                        afterCommit { pendingPaths.clear() }
+                        recordRows(stored)
+                        pendingPaths.filter { it != stored.filePath }.forEach(journal::settle)
+                        if (queries.audioFileReferenceCount(stored.filePath).executeAsOne() > 0L) journal.settle(stored.filePath)
+                    }
+                }
+            }
+            return stored
         } finally {
-            pendingPaths.filterNot(keepJournaled).forEach { path ->
-                queries.selectPendingAudioFile(path).executeAsOneOrNull()?.let(::settlePendingAudioFile)
+            if (pendingPaths.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    executor.write {
+                        pendingPaths.forEach { path ->
+                            // Without a folder before and after, no file was created and there is none to wait for.
+                            if (folderWasMissing && !journal.folderAvailable(path)) journal.forget(path) else journal.settle(path)
+                        }
+                    }
+                }
             }
         }
-    }
-
-    private fun settlePendingAudioFile(pending: Pending_audio_file) {
-        val path = pending.file_path
-        if (queries.audioFileReferenceCount(path).executeAsOne() > 0L) {
-            queries.deletePendingAudioFile(path)
-            return
-        }
-        val download = pending.store_kind == DownloadStoreKind
-        val exists = if (download) downloadedAudioFileExists(path) else cachedAudioFileExists(path)
-        val deleted = !exists || (if (download) deleteKnownDownloadFile(path) else deleteKnownAudioCacheFile(path))
-        // An undeletable file stays journaled and is retried by a later reconciliation.
-        if (deleted) queries.deletePendingAudioFile(path)
     }
 
     override fun downloadedAudioBytes(): Long = queries.downloadedAudioSize().executeAsOne()
@@ -459,7 +454,7 @@ class StorageAudioStore(
     override fun removeDownloadedAudio(sourceId: String, trackId: TrackId, quality: StreamQuality) {
         val qualityKey = quality.cacheKey()
         queries.selectDownloadedAudioFile(sourceId, trackId.value, qualityKey).executeAsOneOrNull()?.let { row ->
-            if (!downloadedAudioFileExists(row.file_path) || deleteKnownDownloadFile(row.file_path)) {
+            if (!journal.fileExists(row.file_path, DownloadStoreKind) || journal.deleteFile(row.file_path, DownloadStoreKind)) {
                 queries.deleteDownloadedAudio(sourceId, trackId.value, qualityKey)
             }
         }
@@ -469,7 +464,7 @@ class StorageAudioStore(
         queries.selectDownloadedAudio(sourceId).executeAsList()
             .filter { it.remote_track_id == trackId.value }
             .forEach { row ->
-                if (!downloadedAudioFileExists(row.file_path) || deleteKnownDownloadFile(row.file_path)) {
+                if (!journal.fileExists(row.file_path, DownloadStoreKind) || journal.deleteFile(row.file_path, DownloadStoreKind)) {
                     queries.deleteDownloadedAudio(row.source_id, row.remote_track_id, row.quality_key)
                 }
             }
@@ -490,7 +485,7 @@ class StorageAudioStore(
         )
         plan.candidatesToEvict.forEach { candidate ->
             val path = paths[Triple(candidate.sourceId, candidate.trackId, candidate.qualityKey)] ?: return@forEach
-            if (!cachedAudioFileExists(path) || deleteKnownAudioCacheFile(path)) {
+            if (!journal.fileExists(path, CacheStoreKind) || journal.deleteFile(path, CacheStoreKind)) {
                 queries.deleteCachedAudio(candidate.sourceId, candidate.trackId, candidate.qualityKey)
                 cacheSize -= candidate.sizeBytes
             }
@@ -539,6 +534,9 @@ class StorageAudioStore(
 private fun Cached_audio.toCachedAudioFile() =
     StorageCachedAudioFile(file_path, size_bytes, content_type, quality_key, served_original_file != 0L)
 
+private fun StoredAudioBytes.toCachedAudioFile(qualityKey: String) =
+    StorageCachedAudioFile(filePath, sizeBytes, contentType, qualityKey, servedOriginalFile)
+
 private fun Downloaded_audio.toDownloadedAudioFile() =
     StorageDownloadedAudioFile(file_path, size_bytes, content_type, quality_key)
 
@@ -571,9 +569,6 @@ private fun Downloaded_audio.toTrack(): Track = Track(
     favoritedAtIso8601 = favorited_at_iso8601,
     userRating = user_rating?.toInt(),
 )
-
-private const val CacheStoreKind = "cache"
-private const val DownloadStoreKind = "download"
 
 private fun StreamQuality.cacheKey(): String = when (this) {
     StreamQuality.Original -> "original"

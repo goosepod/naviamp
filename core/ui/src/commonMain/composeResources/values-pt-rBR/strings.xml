@@ -556,7 +556,16 @@
     <string name="settings_sync_import_provider">Importar configurações do provedor</string>
     <string name="settings_source_saved_count">%1$d salvas</string>
     <string name="settings_source_delete_title">Excluir conexão</string>
-    <string name="settings_source_delete_message">Excluir %1$s? Isso remove a entrada do servidor salvo.</string>
+    <string name="settings_source_delete_message">Excluir %1$s? Isso remove o servidor e tudo o que o Naviamp salvou para ele, incluindo a biblioteca, as favoritas, o histórico de reprodução e a fila.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">%1$d música baixada será excluída (%2$s).</item>
+        <item quantity="other">%1$d músicas baixadas serão excluídas (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d alteração ainda não chegou ao servidor e será perdida.</item>
+        <item quantity="other">%1$d alterações ainda não chegaram ao servidor e serão perdidas.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Nada é alterado no próprio servidor.</string>
     <string name="settings_source_edit_content_description">Editar conexão</string>
     <string name="settings_source_delete_content_description">Excluir conexão</string>
     <string name="settings_source_libraries_prefix">Bibliotecas: %1$s</string>

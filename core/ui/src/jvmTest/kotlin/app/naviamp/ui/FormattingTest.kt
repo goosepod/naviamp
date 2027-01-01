@@ -37,6 +37,28 @@ class FormattingTest {
     }
 
     @Test
+    fun storageSizesUseTheLargestUnitWithoutDecimalsBelowAGigabyte() {
+        val kib = 1024L
+        val mib = kib * 1024L
+        val gib = mib * 1024L
+        val labels = listOf(
+            0L to "0 B",
+            kib - 1 to "1023 B",
+            kib to "1 KB",
+            224_308L to "219 KB",
+            mib - 513 to "1023 KB",
+            // Rounding reaches the next unit before the size does.
+            mib - 512 to "1 MB",
+            mib to "1 MB",
+            gib - mib / 2 - 1 to "1023 MB",
+            gib - mib / 2 to "1.0 GB",
+            gib to "1.0 GB",
+            gib + gib / 2 to "1.5 GB",
+        )
+        assertEquals(labels.map { it.second }, labels.map { it.first.storageBytesLabel() })
+    }
+
+    @Test
     fun commonNumericFormattingKeepsExpectedPrecisionAndSigns() {
         assertEquals("1.0 KB", 1024L.bytesLabel())
         assertEquals("1.5 GB", (1536L * 1024L * 1024L).storageBytesLabel())

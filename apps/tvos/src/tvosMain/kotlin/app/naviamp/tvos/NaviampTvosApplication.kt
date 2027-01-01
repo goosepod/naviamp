@@ -51,9 +51,10 @@ class NaviampTvosApplication(
                 .withStatus(PlatformCapability.BackgroundPlayback, PlatformCapabilityStatus.Available)
             val capabilities = NaviampCapabilityPresentation(facts)
             NaviampStoredApplication(
-                scope = scope, database = NaviampStorageDatabase(nativeDriver), credentialProtector = protector,
+                scope = scope, database = NaviampStorageDatabase(nativeDriver), driver = nativeDriver,
+                credentialProtector = protector,
                 settingsValueStore = NaviampRecoverySettingsValueStore(recovery), recoveryState = recovery,
-                settingsSyncPort = UnavailableNaviampCoreSettingsSyncPort, certificateFiles = null,
+                settingsSyncPort = UnavailableNaviampCoreSettingsSyncPort, certificateFiles = null, certificateFolder = null,
                 databaseLabel = cacheDirectory, audioCacheDirectory = appleStorageAudioDirectory("$cacheDirectory/audio"),
                 downloadDirectory = appleStorageAudioDirectory("$cacheDirectory/downloads"),
                 playbackEngine = engine, waveformBass = TvosBassAudioBackend(), localFilePath = ::applePlaybackLocalFilePath,

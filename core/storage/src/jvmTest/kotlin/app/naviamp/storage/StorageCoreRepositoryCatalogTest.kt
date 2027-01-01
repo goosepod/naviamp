@@ -15,8 +15,10 @@ class StorageCoreRepositoryCatalogTest {
         NaviampStorageDatabase.Schema.create(driver)
         try {
             val database = NaviampStorageDatabase(driver)
-            val catalog = StorageCoreRepositoryCatalog(database, PassthroughStorageCredentialProtector, { 42L }, "test.db",
-                deleteKnownAudioCacheFile = { error("Must not delete audio") }, deleteKnownDownloadFile = { error("Must not delete downloads") })
+            val catalog = StorageCoreRepositoryCatalog(database, driver, NaviampStorageExecutor(InlineDispatcher), PassthroughStorageCredentialProtector, { 42L }, "test.db",
+                cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
+                deleteKnownAudioCacheFile = { error("Must not delete audio") }, deleteKnownDownloadFile = { error("Must not delete downloads") },
+                audioFolderAvailable = { true })
             val connection = ProviderMediaSourceConnection(displayName = "Server", baseUrl = "https://music.example.test",
                 username = "listener", token = "token", salt = "salt")
             val source = catalog.mediaSources.upsertProviderMediaSource(connection, "first", "navidrome")
@@ -50,12 +52,17 @@ class StorageCoreRepositoryCatalogTest {
             val database = NaviampStorageDatabase(driver)
             val catalog = StorageCoreRepositoryCatalog(
                 database = database,
+                driver = driver,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 credentialProtector = PassthroughStorageCredentialProtector,
                 nowEpochMillis = { 42L },
                 databaseLabel = "test.db",
                 databaseBytes = { 123L },
+                cachedAudioFileExists = { true },
+                downloadedAudioFileExists = { true },
                 deleteKnownAudioCacheFile = { path -> deletedCacheFiles += path; true },
                 deleteKnownDownloadFile = { path -> deletedDownloadFiles += path; true },
+                audioFolderAvailable = { true },
             )
             val source = catalog.mediaSources.upsertProviderMediaSource(
                 connection = ProviderMediaSourceConnection(
@@ -101,7 +108,7 @@ class StorageCoreRepositoryCatalogTest {
             assertEquals(123L, catalog.maintenance.stats().databaseBytes)
             assertEquals("history", catalog.playbackHistory.playbackHistory(source.id, 10).single().track.id.value)
 
-            catalog.maintenance.clearAll()
+            kotlinx.coroutines.runBlocking { catalog.maintenance.clearAll() }
 
             assertEquals(listOf("/known/cache.opus"), deletedCacheFiles)
             assertEquals(listOf("/known/download.opus"), deletedDownloadFiles)
@@ -121,11 +128,16 @@ class StorageCoreRepositoryCatalogTest {
         try {
             val catalog = StorageCoreRepositoryCatalog(
                 database = NaviampStorageDatabase(driver),
+                driver = driver,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 credentialProtector = PassthroughStorageCredentialProtector,
                 nowEpochMillis = { 42L },
                 databaseLabel = "test.db",
+                cachedAudioFileExists = { true },
+                downloadedAudioFileExists = { true },
                 deleteKnownAudioCacheFile = { true },
                 deleteKnownDownloadFile = { true },
+                audioFolderAvailable = { true },
             )
             val source = catalog.mediaSources.upsertProviderMediaSource(
                 connection = ProviderMediaSourceConnection(

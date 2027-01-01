@@ -78,7 +78,20 @@
     <string name="settings_sync_import_provider">Importuj ustawienia dostawcy</string>
     <string name="settings_source_saved_count">%1$d zapisano</string>
     <string name="settings_source_delete_title">Usuń połączenie</string>
-    <string name="settings_source_delete_message">Usunąć %1$s? Spowoduje to usunięcie zapisanego serwera.</string>
+    <string name="settings_source_delete_message">Usunąć %1$s? Spowoduje to usunięcie serwera i wszystkiego, co Naviamp dla niego zapisał, w tym biblioteki, ulubionych, historii odtwarzania i kolejki.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">%1$d pobrany utwór zostanie usunięty (%2$s).</item>
+        <item quantity="few">%1$d pobrane utwory zostaną usunięte (%2$s).</item>
+        <item quantity="many">%1$d pobranych utworów zostanie usuniętych (%2$s).</item>
+        <item quantity="other">%1$d pobranego utworu zostanie usunięte (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d zmiana nie dotarła jeszcze na serwer i zostanie utracona.</item>
+        <item quantity="few">%1$d zmiany nie dotarły jeszcze na serwer i zostaną utracone.</item>
+        <item quantity="many">%1$d zmian nie dotarło jeszcze na serwer i zostanie utraconych.</item>
+        <item quantity="other">%1$d zmiany nie dotarło jeszcze na serwer i zostanie utracone.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Na samym serwerze nic się nie zmieni.</string>
     <string name="settings_source_edit_content_description">Edytuj połączenie</string>
     <string name="settings_source_delete_content_description">Usuń połączenie</string>
     <string name="settings_source_libraries_prefix">Biblioteki: %1$s</string>

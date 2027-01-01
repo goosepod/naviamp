@@ -137,6 +137,7 @@ class NaviampCoreNowPlayingMediaController(
             }
             NowPlayingDisplayAction.ChangeLyricsOffset -> {
                 val track = currentTrackOrPublish() ?: return
+                if (stateStore.state.value.shell.connectionSettings.deletingCurrentSource) return
                 request.lyricsOffsetMillis?.let { sidecars.changeLyricsOffset(track, it) }
             }
             NowPlayingDisplayAction.SelectLyricsDisplayTiming -> {

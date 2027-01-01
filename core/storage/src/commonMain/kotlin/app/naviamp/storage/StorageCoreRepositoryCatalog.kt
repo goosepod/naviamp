@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.cache.CacheMaintenanceRepository
 import app.naviamp.domain.cache.MaximumPersistentArtworkCacheBytes
 import app.naviamp.domain.cache.ProviderResponseCacheService
@@ -9,17 +10,22 @@ import kotlinx.serialization.json.Json
 /**
  * Portable SQLDelight repository graph shared by every thin host.
  *
- * Hosts select and own the driver, credential protection, native file cleanup, and database-size
+ * Hosts select and own the driver, its executor, credential protection, native file cleanup, and database-size
  * lookup. Repository assembly and SQL maintenance behavior remain identical on every platform.
  */
 class StorageCoreRepositoryCatalog(
     database: NaviampStorageDatabase,
+    driver: SqlDriver,
+    executor: NaviampStorageExecutor,
     credentialProtector: StorageCredentialProtector,
     nowEpochMillis: () -> Long,
     databaseLabel: String,
     databaseBytes: () -> Long = { 0L },
+    cachedAudioFileExists: (String) -> Boolean,
+    downloadedAudioFileExists: (String) -> Boolean,
     deleteKnownAudioCacheFile: (String) -> Boolean,
     deleteKnownDownloadFile: (String) -> Boolean,
+    audioFolderAvailable: (filePath: String) -> Boolean,
     maxImageBytes: Long = MaximumPersistentArtworkCacheBytes,
     maxAudioBytes: Long = DefaultStorageAudioCacheBytes,
     maxAudioWaveformBytes: Long = DefaultStorageAudioWaveformCacheBytes,
@@ -31,13 +37,36 @@ class StorageCoreRepositoryCatalog(
     clearHotImages: () -> Unit = {},
     clearAdditionalData: () -> Unit = {},
     recoveryState: StorageRecoveryState? = null,
+    deleteAudioFileInAnyFolder: (filePath: String) -> Boolean = { false },
+    /** Left out by hosts that import no certificates. */
+    certificateFolder: StorageCertificateFolder? = null,
 ) {
     private val queries = database.naviampStorageQueries
-    private val rows = StorageMaintenanceStore(queries, recoveryState)
+    private val rows = StorageMaintenanceStore(queries)
+    private val certificates = certificateFolder?.let { StorageCertificateFiles(queries, credentialProtector, it, audioFolderAvailable) }
     private var currentMaxAudioBytes = maxAudioBytes.coerceAtLeast(0L)
+
+    /** The one journal of this database, with the host's file functions; its [StorageAudioStore] takes it too. */
+    val fileJournal = StorageFileJournal(
+        queries = queries,
+        cachedAudioFileExists = cachedAudioFileExists,
+        downloadedAudioFileExists = downloadedAudioFileExists,
+        deleteKnownAudioCacheFile = deleteKnownAudioCacheFile,
+        deleteKnownDownloadFile = deleteKnownDownloadFile,
+        folderAvailable = audioFolderAvailable,
+        nowEpochMillis = nowEpochMillis,
+        deleteAudioFileInAnyFolder = deleteAudioFileInAnyFolder,
+        certificates = certificates,
+    )
+    private val leftoverCleanup = StorageLeftoverCleanup(queries, driver, executor, fileJournal, nowEpochMillis)
 
     fun updateAudioCacheLimit(maxBytes: Long) {
         currentMaxAudioBytes = maxBytes.coerceAtLeast(0L)
+    }
+
+    /** Keeps the certificate files in [paths], asked at each deletion, although no saved server uses them any more. */
+    fun keepCertificatesOfOpenForm(paths: () -> Set<String>) {
+        certificates?.inOpenForm = paths
     }
 
     /** Protects the current track and bounded upcoming queue from cache eviction on every host. */
@@ -51,7 +80,9 @@ class StorageCoreRepositoryCatalog(
             .mapTo(mutableSetOf()) { track -> track.id }
     }
 
-    val mediaSources = StorageMediaSourceStore(queries, nowEpochMillis, credentialProtector, recovery = recoveryState)
+    val mediaSources =
+        StorageMediaSourceStore(queries, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
+    val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
     val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
@@ -70,6 +101,7 @@ class StorageCoreRepositoryCatalog(
         json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
         nowMillis = nowEpochMillis,
         maxAudioWaveformCacheBytes = maxAudioWaveformBytes,
+        executor = executor,
     )
     val lyricsOffsets = StorageLyricsOffsetStore(queries, nowEpochMillis, recoveryState)
     val lyricsSidecars = StorageLyricsSidecarStore(queries)
@@ -86,26 +118,26 @@ class StorageCoreRepositoryCatalog(
 
             override fun clearDownloadData() = rows.clearDownloadData(deleteKnownDownloadFile)
 
-            override fun clearAll() {
-                clearCacheData()
-                clearDownloadData()
+            override suspend fun clearAll() {
                 libraryIndex.clearLibraryData(null)
                 playbackHistory.clear()
-                rows.clearAllRows()
+                // Before the two below, which forget a file whose drive is away; this records it first.
+                serverData.deleteAllServers()
+                clearCacheData()
+                clearDownloadData()
                 clearAdditionalData()
             }
 
-            override fun pruneUnusedSourceScopes(
+            override suspend fun pruneUnusedSourceScopes(
                 activeSourceIds: Set<String>,
                 lastConnectedBeforeEpochMillis: Long,
                 limit: Long,
-            ): Int = mediaSources.pruneUnusedSourceScopes(
-                activeSourceIds = activeSourceIds,
-                lastConnectedBeforeEpochMillis = lastConnectedBeforeEpochMillis,
-                limit = limit,
-                deleteKnownAudioCacheFile = deleteKnownAudioCacheFile,
-                deleteKnownDownloadFile = deleteKnownDownloadFile,
-            )
+            ): Int = serverData.pruneUnusedSourceScopes(activeSourceIds, lastConnectedBeforeEpochMillis, limit)
+
+            override suspend fun removeLeftovers() = leftoverCleanup.run()
+
+            override suspend fun reclaimSpace(isIdle: () -> Boolean): Boolean =
+                reclaimStorageSpace(driver, executor, isIdle)
 
             override fun stats(): StorageCacheStats = rows.stats(
                 databaseLabel = databaseLabel,

@@ -58,6 +58,22 @@ class MediaSourceConnectionUpdatesTest {
         )
     }
 
+    @Test
+    fun certificatesOfAServerAreItsOwnOnlyWhileNoOtherServerUsesThem() {
+        val source = savedSource(displayName = "Home Music")
+        val sources = listOf(
+            source.copy(tlsSettings = ConnectionTlsSettings(false, "own-ca", "shared")),
+            source.copy(id = "folder", selectedMusicFolderIds = listOf("rock"),
+                aurralCompanion = AurralCompanion(tlsSettings = ConnectionTlsSettings(false, "aurral-ca", "aurral-client"))),
+            source.copy(id = "other", username = "guest",
+                aurralCompanion = AurralCompanion(tlsSettings = ConnectionTlsSettings(customCertificatePath = "shared"))),
+        )
+
+        assertEquals(setOf("own-ca", "aurral-ca", "aurral-client"), sources.certificatePathsOnlyOfServer("folder"))
+        assertEquals(emptySet(), sources.certificatePathsOnlyOfServer("other"))
+        assertEquals(emptySet(), sources.certificatePathsOnlyOfServer("gone"))
+    }
+
     private fun savedSource(displayName: String): SavedMediaSource =
         SavedMediaSource(
             id = "source",

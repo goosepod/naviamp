@@ -1,35 +1,60 @@
 package app.naviamp.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.naviamp.ui.generated.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.launch
 
 /** The saved connections and the way to add one. The connection form takes the whole page while it is open. */
 @Composable
@@ -41,12 +66,19 @@ internal fun NaviampSettingsServersPage(
     onNewConnection: () -> Unit,
     onEditConnection: (NaviampSavedConnectionUi) -> Unit,
     onConnectConnection: (NaviampSavedConnectionUi) -> Unit,
+    pendingDeletion: NaviampServerDeletionUi?,
+    deletingSourceIds: Set<String>,
+    onRequestDelete: (NaviampSavedConnectionUi) -> Unit,
+    onCancelDelete: () -> Unit,
     onDeleteConnection: (NaviampSavedConnectionUi) -> Unit,
 ) {
-    var pendingDelete by remember { mutableStateOf<NaviampSavedConnectionUi?>(null) }
     // The form has a title and a Back that cancels it; the page's own Back would leave it open.
     NaviampSettingsStandaloneSubpage(form != null)
     ReportConnectionFormOnScreen(form != null)
+    // A confirmation, also one still being read, does not outlive the list it was asked from: the page
+    // can be left or replaced without a change of route, and the form takes the list's place.
+    val cancelDelete by rememberUpdatedState(onCancelDelete)
+    DisposableEffect(form != null) { onDispose { cancelDelete() } }
     if (form != null) {
         form()
         return
@@ -72,8 +104,9 @@ internal fun NaviampSettingsServersPage(
                         colors = colors,
                         connection = connection,
                         enabled = enabled,
+                        deleting = connection.id in deletingSourceIds,
                         onEdit = { onEditConnection(connection) },
-                        onDelete = { pendingDelete = connection },
+                        onDelete = { onRequestDelete(connection) },
                         onConnect = { onConnectConnection(connection) },
                     )
                 }
@@ -86,28 +119,97 @@ internal fun NaviampSettingsServersPage(
         }
     }
 
-    pendingDelete?.let { connection ->
+    pendingDeletion?.let { pending ->
+        val cancelFocus = remember { FocusRequester() }
+        val textFocus = remember { FocusRequester() }
+        val scroll = rememberScrollState()
+        // Only Android moves the focus with the arrow keys by itself.
+        val upToText = Modifier.onKeyEvent { event ->
+            val moves = event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp && scroll.scrolls
+            if (moves) textFocus.requestFocus()
+            moves
+        }
         NaviampPopupPresence()
         NaviampAlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text(stringResource(Res.string.settings_source_delete_title)) },
-            text = { Text(stringResource(Res.string.settings_source_delete_message, connection.displayName)) },
+            onDismissRequest = onCancelDelete,
+            text = { NaviampServerDeletionText(pending, scroll, textFocus, onLeaveDown = cancelFocus::requestFocus) },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDelete = null
-                        onDeleteConnection(connection)
-                    },
-                ) {
+                TextButton(onClick = { onDeleteConnection(pending.connection) }, modifier = upToText) {
                     Text(stringResource(Res.string.common_delete))
                 }
             },
+            // The safe choice.
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(Res.string.common_cancel)) }
+                TextButton(onClick = onCancelDelete, modifier = upToText.naviampInitialDialogFocus(cancelFocus)) {
+                    Text(stringResource(Res.string.common_cancel))
+                }
             },
         )
     }
 }
+
+internal const val NaviampServerDeletionTextTestTag = "server-deletion-text"
+
+/**
+ * What deleting the server removes here, and that the server keeps everything. The title scrolls with it: on a small
+ * screen with large text it would otherwise leave no room.
+ */
+@Composable
+private fun NaviampServerDeletionText(
+    pending: NaviampServerDeletionUi,
+    scroll: ScrollState,
+    focus: FocusRequester,
+    onLeaveDown: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .testTag(NaviampServerDeletionTextTestTag)
+            .onFocusChanged { focused = it.isFocused }
+            .border(1.dp, if (focused) LocalContentColor.current else Color.Transparent, RoundedCornerShape(4.dp))
+            .onKeyEvent { event ->
+                // Half of what is visible at a time, so that nothing is skipped however little that is.
+                val step = scroll.viewportSize / 2f
+                val distance = when {
+                    event.key == Key.DirectionDown && scroll.canScrollForward -> step
+                    event.key == Key.DirectionUp && scroll.canScrollBackward -> -step
+                    // The end leads to the safe choice, wherever the buttons are.
+                    event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown -> {
+                        onLeaveDown()
+                        return@onKeyEvent true
+                    }
+                    else -> return@onKeyEvent false
+                }
+                if (event.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(distance) }
+                true
+            }
+            .focusRequester(focus)
+            // On a small screen the text scrolls, so a keyboard or remote must be able to reach it.
+            .focusable(enabled = scroll.scrolls)
+            .verticalScroll(scroll),
+    ) {
+        Text(
+            stringResource(Res.string.settings_source_delete_title),
+            color = AlertDialogDefaults.titleContentColor,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+        )
+        Text(stringResource(Res.string.settings_source_delete_message, pending.connection.displayName))
+        if (pending.downloadCount > 0) {
+            val count = pending.downloadCount.toInt()
+            Text(pluralStringResource(Res.plurals.settings_source_delete_downloads, count, count, pending.downloadBytes.storageBytesLabel()))
+        }
+        if (pending.unsentChangeCount > 0) {
+            val count = pending.unsentChangeCount.toInt()
+            Text(pluralStringResource(Res.plurals.settings_source_delete_unsent, count, count))
+        }
+        Text(stringResource(Res.string.settings_source_delete_keeps_server))
+    }
+}
+
+private val ScrollState.scrolls get() = canScrollForward || canScrollBackward
 
 /** The form with a title and Back of its own, under the page title. */
 @Composable
@@ -146,10 +248,12 @@ private fun NaviampSavedConnectionRow(
     colors: NaviampColors,
     connection: NaviampSavedConnectionUi,
     enabled: Boolean,
+    deleting: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onConnect: () -> Unit,
 ) {
+    val actionsEnabled = enabled && !deleting
     val cardShape = RoundedCornerShape(6.dp)
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -189,11 +293,11 @@ private fun NaviampSavedConnectionRow(
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
-            IconButton(enabled = enabled, onClick = onEdit, modifier = Modifier.size(NaviampMinimumTouchTarget)) {
-                Icon(NaviampIcons.Edit, contentDescription = stringResource(Res.string.settings_source_edit_content_description), tint = if (enabled) colors.primaryText else colors.mutedText)
+            IconButton(enabled = actionsEnabled, onClick = onEdit, modifier = Modifier.size(NaviampMinimumTouchTarget)) {
+                Icon(NaviampIcons.Edit, contentDescription = stringResource(Res.string.settings_source_edit_content_description), tint = if (actionsEnabled) colors.primaryText else colors.mutedText)
             }
-            IconButton(enabled = enabled, onClick = onDelete, modifier = Modifier.size(NaviampMinimumTouchTarget)) {
-                Icon(NaviampIcons.Trash, contentDescription = stringResource(Res.string.settings_source_delete_content_description), tint = if (enabled) colors.primaryText else colors.mutedText)
+            IconButton(enabled = actionsEnabled, onClick = onDelete, modifier = Modifier.size(NaviampMinimumTouchTarget)) {
+                Icon(NaviampIcons.Trash, contentDescription = stringResource(Res.string.settings_source_delete_content_description), tint = if (actionsEnabled) colors.primaryText else colors.mutedText)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -205,6 +309,14 @@ private fun NaviampSavedConnectionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
+            )
+        }
+        if (deleting) {
+            Text(
+                stringResource(Res.string.status_deleting_name, connection.displayName),
+                color = colors.primaryText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
             )
         }
         Text(
@@ -226,7 +338,7 @@ private fun NaviampSavedConnectionRow(
             )
         }
         TextButton(
-            enabled = enabled,
+            enabled = actionsEnabled,
             onClick = onConnect,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.textButtonColors(

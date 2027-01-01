@@ -123,7 +123,16 @@
     <string name="settings_sync_import_provider">Import provider settings</string>
     <string name="settings_source_saved_count">%1$d saved</string>
     <string name="settings_source_delete_title">Delete Connection</string>
-    <string name="settings_source_delete_message">Delete %1$s? This removes the saved server entry.</string>
+    <string name="settings_source_delete_message">Delete %1$s? This removes the server and everything Naviamp saved for it, including its library, favorites, history and play queue.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">%1$d downloaded song will be deleted (%2$s).</item>
+        <item quantity="other">%1$d downloaded songs will be deleted (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d change has not reached the server yet and will be lost.</item>
+        <item quantity="other">%1$d changes have not reached the server yet and will be lost.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Nothing on the server itself is changed.</string>
     <string name="settings_source_edit_content_description">Edit connection</string>
     <string name="settings_source_delete_content_description">Delete connection</string>
     <string name="settings_source_libraries_prefix">Libraries: %1$s</string>

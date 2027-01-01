@@ -178,7 +178,7 @@ class NaviampSettingsParityUiTest {
                         ),
                         connected = full,
                         onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {},
-                        onConnectSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
+                        onConnectSavedConnection = {}, onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {},
                         onConnect = {}, onCancelConnectionForm = {},
                         onSyncSettingsNow = action, onChooseSettingsSyncFolder = action,
                         onExportSettingsSyncFolder = action, onImportSettingsSyncFile = action,

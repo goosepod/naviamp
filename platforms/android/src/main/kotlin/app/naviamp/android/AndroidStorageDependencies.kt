@@ -19,6 +19,7 @@ import app.naviamp.domain.cache.PlaybackHistoryRepository
 import app.naviamp.domain.cache.PlaybackSessionRepository
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
 import app.naviamp.domain.cache.ProviderResponseCacheRepository
+import app.naviamp.domain.cache.ServerDataRepository
 import app.naviamp.domain.cache.SidecarStatusRepository
 import app.naviamp.domain.cache.StorageCacheStats
 import app.naviamp.domain.provider.PendingProviderActionRepository
@@ -48,6 +49,7 @@ class AndroidStorageDependencies(
     PlaybackHistoryRepository<StoragePlaybackHistoryItem> by storage,
     MediaSourceRepository by storage,
     ProviderMediaSourceRepository by storage,
+    ServerDataRepository by storage,
     PlaybackSessionRepository by storage,
     PlaybackProfileRepository by storage,
     LocalLibraryIndexRepository by storage,
@@ -71,6 +73,7 @@ class AndroidStorageDependencies(
 
     fun updateDownloadDirectory(directory: java.io.File) = storage.updateDownloadDirectory(directory)
     fun updateAudioCacheDirectory(directory: java.io.File) = storage.updateAudioCacheDirectory(directory)
+    fun keepCertificatesOfOpenForm(paths: () -> Set<String>) = storage.keepCertificatesOfOpenForm(paths)
     val downloadDirectory: java.io.File get() = storage.downloadDirectory
     val audioCacheDirectory: java.io.File get() = storage.audioCacheDirectory
 

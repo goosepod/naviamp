@@ -50,6 +50,10 @@ import app.naviamp.ui.toDownloadJobUi
 import app.naviamp.ui.toDownloadedTrackUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -79,10 +83,13 @@ class NaviampCoreDownloadsController(
     private var pendingArtistRequest: PendingArtistRequest? = null
     private var pendingBudget: PendingBudgetDownload? = null
     private var jobs = emptyList<app.naviamp.domain.cache.DownloadJob>()
+    private val mutableDownloading = MutableStateFlow(false)
+    /** Whether a download from any server is queued or running; the published jobs cover only the current server. */
+    val downloading: StateFlow<Boolean> = mutableDownloading.asStateFlow()
     private var snapshotGeneration = 0L
     private val jobSources = mutableMapOf<String, String>()
     private val persistedJobs = mutableMapOf<String, PersistedDownloadJob>()
-    private val runningJobs = mutableMapOf<String, Job>()
+    private val runningJobs = mutableMapOf<String, RunningJob>()
     private val jobController = NaviampDownloadJobController(
         jobs = { jobs },
         setJobs = { updated ->
@@ -117,6 +124,27 @@ class NaviampCoreDownloadsController(
         pendingBudget = null
         stateStore.updateShell { shell -> shell.copy(downloads = app.naviamp.ui.NaviampDownloadsScreenUi()) }
         declined?.onDeclined?.invoke()
+    }
+
+    /** Stops the downloads of a server that is about to be deleted, and returns once none is running. */
+    suspend fun stopForServerDeletion(sourceIds: Set<String>) {
+        jobs.filter { it.canCancel && jobSources[it.id] in sourceIds }.forEach { jobController.cancel(it.id) }
+        // A finished job may still be saving artwork; it is no longer listed.
+        runningJobs.values.filter { it.sourceId in sourceIds }.forEach { it.job.cancelAndJoin() }
+    }
+
+    /** [deleted] tells whether the server is gone with its saved jobs, or stays with its downloads stopped. */
+    fun serverDeletionFinished(sourceIds: Set<String>, deleted: Boolean) {
+        if (deleted) {
+            val gone = jobSources.filterValues { it in sourceIds }.keys.toList()
+            // Their rows went with the server, so there is nothing left to delete.
+            persistedJobs -= gone
+            gone.forEach(jobController::dismiss)
+        }
+        publishJobs()
+        val sourceId = currentSourceId()?.takeIf { !deleted && it in sourceIds } ?: return
+        // The stopped downloads may have saved some tracks.
+        scope.launch { runCatching { loadSnapshot(sourceId) } }
     }
 
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult =
@@ -264,6 +292,8 @@ class NaviampCoreDownloadsController(
         }
     }
 
+    private class RunningJob(val sourceId: String, val job: Job)
+
     private data class PendingCollectionDownload(
         val policy: KeepDownloadedCollectionPolicy,
         val tracks: List<Track>,
@@ -368,7 +398,9 @@ class NaviampCoreDownloadsController(
             restoreSavedJobs(sourceId)
             publishStatus(status ?: if (removed == 0) NaviampDownloadsStatus.UpToDate else NaviampDownloadsStatus.RemovedMissing(removed))
             if (reconcile) reconcilePolicies(sourceId)
-        }.onFailure { cause -> publishStatus(NaviampDownloadsStatus.RefreshFailed(cause.message)) }
+        }.onFailure { cause ->
+            if (currentSourceId() == sourceId) publishStatus(NaviampDownloadsStatus.RefreshFailed(cause.message))
+        }
     }
 
     fun downloadTracks(
@@ -514,7 +546,7 @@ class NaviampCoreDownloadsController(
                 runningJobs.remove(job.id)
             }
         }
-        runningJobs[job.id] = running
+        runningJobs[job.id] = RunningJob(activeSourceId, running)
         // Completion also covers a job cancelled before its body started running.
         running.invokeOnCompletion { cause -> onFinished(downloadOutcome(job.id, cause)) }
         jobController.registerCancellation(job.id, running::cancel)
@@ -652,7 +684,9 @@ class NaviampCoreDownloadsController(
                 )
         } ?: return
         val provider = providerSource.current() ?: return
-        runCatching { provider.playlistTracks(playlistId) }
+        val result = runCatching { provider.playlistTracks(playlistId) }
+        if (currentSourceId() != sourceId) return
+        result
             .onSuccess { tracks ->
                 refreshKeptPlaylistSnapshot(policy, tracks)
                 reconcilePolicy(policy, tracks)
@@ -761,13 +795,17 @@ class NaviampCoreDownloadsController(
                         -> null
                     }
                 }
+                if (currentSourceId() != sourceId) return
                 if (tracks == null) {
                     publishStatus(NaviampDownloadsStatus.CollectionRefreshFailed(policy.collection()))
                 } else {
                     refreshKeptPlaylistSnapshot(policy, tracks)
                     reconcilePolicy(policy, tracks)
                 }
-            }.onFailure { publishStatus(NaviampDownloadsStatus.CollectionRefreshFailed(policy.collection(), it.message)) }
+            }.onFailure {
+                if (currentSourceId() != sourceId) return
+                publishStatus(NaviampDownloadsStatus.CollectionRefreshFailed(policy.collection(), it.message))
+            }
         }
     }
 
@@ -890,6 +928,7 @@ class NaviampCoreDownloadsController(
     }
 
     private fun publishJobs() {
+        mutableDownloading.value = jobs.any { it.canCancel }
         stateStore.updateShell { shell ->
             shell.copy(downloads = shell.downloads.copy(jobs = jobs.filter { jobSources[it.id] == currentSourceId() }.map { it.toDownloadJobUi() }))
         }
@@ -906,10 +945,13 @@ class NaviampCoreDownloadsController(
     }
 
     private fun publishStatus(message: NaviampDownloadsStatus) {
+        // What fails because its server's data goes is not reported.
+        if (stateStore.state.value.shell.connectionSettings.deletingCurrentSource) return
         stateStore.updateShell { shell -> shell.copy(downloads = shell.downloads.copy(status = message)) }
     }
 
-    private fun currentSourceId(): String? = stateStore.state.value.shell.connectionSettings.currentSourceId
+    /** The server to work for: none while the shown one is being deleted. */
+    private fun currentSourceId(): String? = stateStore.state.value.shell.connectionSettings.writableSourceId
 
     private fun sourceIdOrPublish(): String? = currentSourceId().also {
         if (it == null) publishStatus(NaviampDownloadsStatus.ConnectionRequired)

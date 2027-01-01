@@ -45,6 +45,7 @@ class StorageObjectByteStoreTest {
                 NaviampStorageDatabase(driver).naviampStorageQueries,
                 nowMillis = { 1L },
                 maxImageCacheBytes = Long.MAX_VALUE,
+                executor = NaviampStorageExecutor(InlineDispatcher),
                 readsWholeImages = readsWholeImages,
             )
             runBlocking { test(store, driver) }

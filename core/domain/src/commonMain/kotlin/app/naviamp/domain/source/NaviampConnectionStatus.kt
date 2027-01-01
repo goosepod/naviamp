@@ -6,8 +6,9 @@ sealed interface NaviampConnectionStatus {
     data class Connected(val name: String) : NaviampConnectionStatus
     data object Offline : NaviampConnectionStatus
     data object DatabaseReset : NaviampConnectionStatus
+    data class Deleting(val name: String) : NaviampConnectionStatus
     data class Deleted(val name: String) : NaviampConnectionStatus
-    data class DeleteFailed(val name: String, val providerMessage: String? = null) : NaviampConnectionStatus
+    data class DeleteFailed(val name: String) : NaviampConnectionStatus
     data object NoActiveConnection : NaviampConnectionStatus
     data class NotFound(val providerMessage: String? = null) : NaviampConnectionStatus
     data class Failed(val failure: ConnectionFailure) : NaviampConnectionStatus

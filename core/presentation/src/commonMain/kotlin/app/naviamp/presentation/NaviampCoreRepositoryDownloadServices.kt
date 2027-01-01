@@ -9,6 +9,7 @@ import app.naviamp.domain.cache.DownloadService
 import app.naviamp.domain.cache.KeepDownloadedCollectionPolicy
 import app.naviamp.domain.cache.KeepDownloadedRepository
 import app.naviamp.domain.cache.ImageCacheRepository
+import app.naviamp.domain.cache.isSavedAudioUsable
 import app.naviamp.domain.cache.planKeepDownloadedReconciliation
 import app.naviamp.domain.cache.shouldRefreshDownloadsAfter
 
@@ -29,6 +30,7 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
     network: NaviampCoreMobileNetworkPort = NaviampCoreMobileNetworkPort { false },
 ): NaviampCoreDownloadServices {
     val downloadService = DownloadService(downloadRepository, replacementRepository)
+    fun isAvailable(stored: StoredDownload) = isSavedAudioUsable { isStoredDownloadAvailable(stored) }
     val storage = object : NaviampCoreDownloadStoragePort {
         override suspend fun snapshot(sourceId: String): NaviampCoreDownloadStorageSnapshot {
             val downloads = downloadRepository.downloadedTracks(sourceId).map(toCoreDownload)
@@ -38,15 +40,14 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
         override suspend fun totalDownloadBytes(): Long? = downloadRepository.downloadedAudioBytes()
 
         override suspend fun availableDownloads(sourceId: String): List<NaviampCoreDownloadedTrack> =
-            downloadRepository.downloadedTracks(sourceId).filter(isStoredDownloadAvailable).map(toCoreDownload)
+            downloadRepository.downloadedTracks(sourceId).filter(::isAvailable).map(toCoreDownload)
                 .filter { it.sizeBytes > 0L }
 
         override suspend fun pruneMissing(sourceId: String): Int {
-            val missing = downloadRepository.downloadedTracks(sourceId).filterNot(isStoredDownloadAvailable)
-            missing.forEach { stored ->
-                downloadRepository.removeDownloadedAudio(sourceId, toCoreDownload(stored).track.id)
-            }
-            return missing.size
+            val missing = downloadRepository.downloadedTracks(sourceId).filterNot(::isAvailable).toSet()
+            // The lookup removes a row only when its file is gone. A drive that is away keeps its downloads.
+            missing.forEach { stored -> downloadRepository.downloadedAudioFile(sourceId, toCoreDownload(stored).track.id) }
+            return if (missing.isEmpty()) 0 else missing.size - downloadRepository.downloadedTracks(sourceId).count(missing::contains)
         }
 
         override suspend fun remove(sourceId: String, track: Track) {

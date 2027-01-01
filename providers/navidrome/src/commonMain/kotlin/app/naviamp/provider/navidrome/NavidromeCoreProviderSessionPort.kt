@@ -6,6 +6,8 @@ import app.naviamp.app.NaviampConnectionAttemptPlan
 import app.naviamp.domain.cache.CacheMaintenanceRepository
 import app.naviamp.domain.cache.MediaSourceRepository
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
+import app.naviamp.domain.cache.ServerDataRepository
+import app.naviamp.domain.cache.ServerDataSummary
 import app.naviamp.domain.cache.ProviderIdentityMigrationRepository
 import app.naviamp.domain.cache.ProviderIdentityProbeState
 import app.naviamp.domain.provider.ConnectionValidation
@@ -28,6 +30,8 @@ import app.naviamp.domain.source.ProviderConnectionSession
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.source.openProviderConnectionSession
 import app.naviamp.domain.source.resolvedConnectionDisplayName
+import app.naviamp.domain.source.certificatePathsOnlyOfServer
+import app.naviamp.domain.source.sourcesOfServer
 import app.naviamp.domain.source.unusedSourceScopeCleanupCutoff
 import app.naviamp.domain.source.visibleServerConnections
 import app.naviamp.presentation.NaviampCoreConnectedSession
@@ -52,6 +56,7 @@ fun interface NavidromeProviderSessionOpener {
 /** Provider-common implementation of Core's complete provider-session boundary. */
 class NavidromeCoreProviderSessionPort(
     internal val mediaSources: MediaSourceRepository,
+    private val serverData: ServerDataRepository,
     private val sessionOpener: NavidromeProviderSessionOpener,
     initialSource: SavedMediaSource? = null,
     private val applyTlsDefaults: (NavidromeConnection) -> Unit = {},
@@ -139,10 +144,18 @@ class NavidromeCoreProviderSessionPort(
         return NaviampCoreEditableConnection(saved.toConnectionForm().withActiveSourcePassword(id))
     }
 
+    override fun sourceIdsOfServer(id: String): Set<String> =
+        mediaSources.mediaSources().sourcesOfServer(id).mapTo(mutableSetOf()) { it.id }
+
+    override fun certificatePathsOnlyOfServer(id: String): Set<String> =
+        mediaSources.mediaSources().certificatePathsOnlyOfServer(id)
+
+    override suspend fun serverDataSummary(id: String): ServerDataSummary? = serverData.serverDataSummary(id)
+
     override suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory {
         requireSaved(id)
-        mediaSources.deleteMediaSource(id)
-        if (currentSourceId == id) {
+        val deleted = serverData.deleteServer(id)
+        if (currentSourceId in deleted) {
             currentSourceId = null
             provider = null
             activeSourcePassword = null

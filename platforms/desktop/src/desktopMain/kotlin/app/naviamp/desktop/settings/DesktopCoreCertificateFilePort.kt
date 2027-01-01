@@ -30,15 +30,18 @@ class DesktopCoreCertificateFilePort(
             Files.createDirectories(directory)
             val posix = Files.getFileStore(directory).supportsFileAttributeView("posix")
             if (posix) Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"))
-            val destination = directory.resolve(UUID.randomUUID().toString())
+            val destination = desktopCertificatePath(directory, UUID.randomUUID().toString())
             try {
                 Files.write(destination, bytes)
                 if (posix) Files.setPosixFilePermissions(destination, PosixFilePermissions.fromString("rw-------"))
-                destination.toAbsolutePath().toString()
+                destination.toString()
             } catch (failure: Throwable) { Files.deleteIfExists(destination); throw failure }
         }
     }
 }
+
+/** The saved path of an imported certificate. */
+internal fun desktopCertificatePath(directory: Path, fileName: String): Path = directory.resolve(fileName).toAbsolutePath()
 
 private suspend fun chooseDesktopCertificateFile(): File? =
     suspendCancellableCoroutine { continuation ->
