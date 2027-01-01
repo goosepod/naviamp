@@ -127,6 +127,22 @@ class StorageServerDataStoreTest {
         assertEquals(1L, fixture.count("cached_response WHERE provider_id = (SELECT cache_namespace FROM media_source WHERE id = '$otherAccount')"))
     }
 
+    @Test fun responsesSavedBeforeAnEditGoWithTheServer() = withServers { fixture ->
+        fun save(folders: List<String>, id: String?) = fixture.sources.upsertProviderMediaSource(
+            ProviderMediaSourceConnection(displayName = "home", baseUrl = "https://home.example.test", username = "listener",
+                token = "", salt = "", selectedMusicFolderIds = folders),
+            cacheNamespace = "navidrome:https://home.example.test:listener:folders=$folders", providerId = "navidrome", preferredSourceId = id,
+        ).id
+        val home = save(listOf("rock"), id = null)
+        fixture.cacheResponse(home)
+        // Choosing other folders keeps the server's row but gives it another namespace.
+        assertEquals(home, save(listOf("jazz"), id = home))
+
+        fixture.start().deleteServer(home)
+
+        assertEquals(0L, fixture.count("cached_response"))
+    }
+
     @Test fun aSharedFileStays() = withServers { fixture ->
         val home = fixture.save("home")
         val other = fixture.save("work")

@@ -52,6 +52,8 @@ internal fun <T> NaviampStorageQueries.deleteSource(
     val recorded = recordFiles(id, certificatePaths)
     deleteResponsesOfSource(id)
     deleteMediaSource(id)
+    // Those saved before the folders or the address of a server were changed carry its earlier namespace.
+    deleteResponsesWithoutSource()
     return recorded
 }
 
