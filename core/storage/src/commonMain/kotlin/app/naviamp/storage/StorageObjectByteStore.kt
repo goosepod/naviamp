@@ -9,16 +9,23 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/**
+ * Set [readsWholeImages] only where the database driver has no row size limit. It avoids loading a
+ * large image again for every part, but Android's driver cannot read such a row.
+ */
 class StorageObjectByteStore(
     private val queries: NaviampStorageQueries,
     private val nowMillis: () -> Long,
     private val maxImageCacheBytes: Long,
     private val executor: NaviampStorageExecutor,
+    readsWholeImages: Boolean = false,
 ) : ObjectByteStore {
+    private val imagePartLength = if (readsWholeImages) Int.MAX_VALUE.toLong() else StoredPartLength
+
     override suspend fun objectBytes(key: String): ByteArray? =
         finishing {
             executor.read {
-                queries.readStoredParts(ByteArray::size) { start, length ->
+                queries.readStoredParts(ByteArray::size, imagePartLength) { start, length ->
                     queries.selectImagePart(start, length, key).executeAsOneOrNull()
                 }?.let { parts -> parts.singleOrNull() ?: parts.join() }
             }?.also { executor.write { queries.touchImage(nowMillis(), key) } }

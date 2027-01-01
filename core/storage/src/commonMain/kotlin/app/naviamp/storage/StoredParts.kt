@@ -19,15 +19,16 @@ internal const val StoredPartLength = 256 * 1024L
  */
 internal fun <Row : Any> Transacter.readStoredParts(
     lengthOf: (Row) -> Int,
+    partLength: Long = StoredPartLength,
     inTransaction: Boolean = true,
     readPart: (start: String, length: String) -> Row?,
 ): List<Row>? {
     // Kotlin counts some characters as two, so a part shorter than requested is always the last one.
-    fun Row.isLast() = lengthOf(this) < StoredPartLength
-    fun part(start: Long) = readPart(start.toString(), StoredPartLength.toString())
+    fun Row.isLast() = lengthOf(this) < partLength
+    fun part(start: Long) = readPart(start.toString(), partLength.toString())
     val only = part(1L) ?: return null
     if (only.isLast()) return listOf(only)
-    fun parts() = generateSequence(1L) { it + StoredPartLength }
+    fun parts() = generateSequence(1L) { it + partLength }
         .map(::part)
         .takeWhileIncluding { it != null && !it.isLast() }
         .filterNotNull()

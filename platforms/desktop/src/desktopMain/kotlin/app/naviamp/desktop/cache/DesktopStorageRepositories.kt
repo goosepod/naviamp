@@ -131,6 +131,8 @@ class DesktopStorageRepositories private constructor(
                         nowMillis = nowEpochMillis,
                         maxImageCacheBytes = maxImageBytes,
                         executor = executor,
+                        // The desktop SQLite driver has no row size limit.
+                        readsWholeImages = true,
                     ),
                     audioCacheBytes = audioCacheBytes,
                     downloadBytes = downloadBytes,
