@@ -256,6 +256,9 @@ interface AudioRangeFile : AudioRangeReader {
 
 /** Native filesystem effect for one audio directory. Core chooses names, validates, and records ownership. */
 interface AudioByteStore {
+    /** Pins the destination for a write and its path lookups, even if the configured directory changes. */
+    fun snapshotForWrite(): AudioByteStore = this
+
     /** Absolute path that [fileName] has in the store's current directory; touches no file. */
     fun audioFilePath(fileName: String): String
 

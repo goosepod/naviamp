@@ -95,11 +95,12 @@ class AudioByteStoreService(
     ): StoredAudioBytes {
         val confirmable = streamRequest?.takeIf { it.expectsOriginalFile && provider.supportsPlaybackByteTransport }
         var response: ProviderMediaByteResponse? = null
+        val destination = store.snapshotForWrite()
         val stem = stableAudioFileName(sourceId, trackId.value, qualityKey) + uniqueSuffix()
         val temporaryFileName = stem + TemporaryAudioExtension
-        recordPendingFile(store.audioFilePath(temporaryFileName))
+        recordPendingFile(destination.audioFilePath(temporaryFileName))
         var observed: ObservedAudioMedia? = null
-        val stored = store.writeAudioBytes(
+        val stored = destination.writeAudioBytes(
             temporaryFileName = temporaryFileName,
             errorMessage = errorMessage,
             writeBytes = { writer ->
@@ -123,12 +124,12 @@ class AudioByteStoreService(
                 val media = inspector.finish()
                 if (!success || !media.isAcceptable) throw IllegalStateException(errorMessage)
                 observed = media
-                (stem + media.fileExtension).also { fileName -> recordPendingFile(store.audioFilePath(fileName)) }
+                (stem + media.fileExtension).also { fileName -> recordPendingFile(destination.audioFilePath(fileName)) }
             },
         )
         val media = checkNotNull(observed)
         if (stored.sizeBytes != media.receivedBytes) {
-            store.deleteAudioBytes(stored.filePath)
+            destination.deleteAudioBytes(stored.filePath)
             throw IllegalStateException(errorMessage)
         }
         val served = response
@@ -157,12 +158,13 @@ class AudioByteStoreService(
         recordPendingFile: suspend (String) -> Unit = {},
         feed: suspend (AudioRangeFile) -> Long,
     ): StoredAudioBytes {
+        val destination = store.snapshotForWrite()
         val stem = stableAudioFileName(sourceId, trackId.value, qualityKey) + uniqueSuffix()
         val temporaryFileName = stem + TemporaryAudioExtension
-        recordPendingFile(store.audioFilePath(temporaryFileName))
+        recordPendingFile(destination.audioFilePath(temporaryFileName))
         var observed: ObservedAudioMedia? = null
         var lengthBytes = 0L
-        val stored = store.writeAudioRanges(temporaryFileName, errorMessage) { file ->
+        val stored = destination.writeAudioRanges(temporaryFileName, errorMessage) { file ->
             lengthBytes = feed(file)
             if (lengthBytes <= 0L || (expectedLengthBytes != null && lengthBytes != expectedLengthBytes)) {
                 throw IllegalStateException(errorMessage)
@@ -178,11 +180,11 @@ class AudioByteStoreService(
             val media = inspector.finish()
             if (!media.isAcceptable) throw IllegalStateException(errorMessage)
             observed = media
-            (stem + media.fileExtension).also { fileName -> recordPendingFile(store.audioFilePath(fileName)) }
+            (stem + media.fileExtension).also { fileName -> recordPendingFile(destination.audioFilePath(fileName)) }
         }
         val media = checkNotNull(observed)
         if (stored.sizeBytes != lengthBytes || media.receivedBytes != lengthBytes) {
-            store.deleteAudioBytes(stored.filePath)
+            destination.deleteAudioBytes(stored.filePath)
             throw IllegalStateException(errorMessage)
         }
         return stored.copy(

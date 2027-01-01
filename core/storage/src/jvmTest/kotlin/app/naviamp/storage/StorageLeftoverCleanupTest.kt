@@ -28,6 +28,25 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class StorageLeftoverCleanupTest {
+    @Test fun removesResponsesOfPreviouslyDeletedServersAndPreservesOtherNamespaces() = withLeftovers { fixture ->
+        // A separate account or folder can still be saved on the same server.
+        val saved = "navidrome:https://server.invalid:user:folders=2"
+        fixture.driver.run("UPDATE media_source SET cache_namespace = '$saved' WHERE id = 'b'")
+        val queries = NaviampStorageDatabase(fixture.driver).naviampStorageQueries
+        val responses = StorageProviderResponseStore(queries)
+        val deleted = listOf("navidrome:https://server.invalid:user:folders=1", "jellyfin:HTTP://old.invalid:user")
+        val kept = listOf(saved, "navidrome", "jellyfin")
+        (deleted + kept).forEach { namespace ->
+            responses.upsertResponse(namespace, namespace, "playlist", "1", "{}", 1, 1)
+        }
+
+        fixture.cleanUp()
+
+        assertEquals(kept.sorted(), fixture.driver.queryRows("SELECT cache_key FROM cached_response ORDER BY 1", 1)
+            .mapNotNull { it.single() }.filter { it in deleted || it in kept })
+        assertTrue(fixture.isDone())
+    }
+
     @Test fun removesEveryRowOfADeletedServer() = withLeftovers { fixture ->
         val kept = fixture.driver.rowsWithoutSource("a")
         assertTrue(kept.getValue("downloaded_audio").isNotEmpty())

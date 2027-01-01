@@ -136,6 +136,8 @@ class DesktopMutableAudioByteStore(
         store = DesktopAudioByteStore(directory)
     }
 
+    override fun snapshotForWrite(): AudioByteStore = store
+
     override fun audioFilePath(fileName: String): String = store.audioFilePath(fileName)
 
     override suspend fun writeAudioBytes(

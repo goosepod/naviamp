@@ -59,6 +59,9 @@ internal fun <T> SqlDriver.deleteSources(
         queries.deleteStorageConversionsOfSource(id)
         queries.deleteMediaSource(id)
         recorded
+    }.also {
+        // Those saved before the folders or the address of a server were changed carry its earlier namespace.
+        queries.deleteResponsesWithoutSource()
     }
 }
 
