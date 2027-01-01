@@ -80,6 +80,27 @@ class LibrarySyncTest {
         }
     }
 
+    @Test fun previewSyncThatEndsBeforeTheReportedTotalNeverPrunes() = kotlinx.coroutines.test.runTest {
+        // The last page does not tell a total, as servers may leave it out.
+        suspend fun sync(reportedTotal: Int): FakeLibraryIndexRepository {
+            val repository = FakeLibraryIndexRepository()
+            repository.tracks += previewTrack("previous")
+            val provider = object : MediaProvider by FakeLibraryProvider() {
+                override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest) =
+                    if (request.offset == 0) {
+                        app.naviamp.domain.provider.MediaPage(listOf(previewTrack("1"), previewTrack("2")), 0, request.limit,
+                            hasMore = true, totalItemCount = reportedTotal)
+                    } else {
+                        app.naviamp.domain.provider.MediaPage(listOf(previewTrack("3")), request.offset, request.limit, hasMore = false)
+                    }
+            }
+            runCatching { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt) }
+            return repository
+        }
+        assertEquals(null, sync(reportedTotal = 4).pruned)
+        assertEquals(setOf(TrackId("1"), TrackId("2"), TrackId("3")), sync(reportedTotal = 3).pruned)
+    }
+
     @Test fun previewFallbackLoadsAlbumTracksWithoutArtistOrGenreRefresh() = kotlinx.coroutines.test.runTest {
         val repository = FakeLibraryIndexRepository()
         val provider = object : MediaProvider by FakeLibraryProvider(albums = listOf(album("fallback")),

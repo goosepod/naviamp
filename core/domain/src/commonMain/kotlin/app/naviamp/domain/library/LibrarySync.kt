@@ -192,14 +192,20 @@ suspend fun syncSmartPlaylistPreviewTracks(
     }
     report()
     var page = provider.libraryTracksPage(MediaPageRequest(limit = MaximumMediaPageSize))
+    // Counts as [LibraryListRefresher] does: a track that is listed twice is in the total twice, and the last page may not
+    // tell the total that an earlier one did.
+    var received = 0
+    var reportedTotal = 0
     if (page != null) {
         while (page != null) {
             val current = page
+            received += current.items.size
+            current.totalItemCount?.let { reportedTotal = it }
             store(current.items)
             report(total = current.totalItemCount)
             val next = current.nextRequest
             if (current.items.isEmpty() || next == null) {
-                check(current.totalItemCount == null || seen.size >= current.totalItemCount) { "Incomplete track enumeration" }
+                check(received >= reportedTotal) { "Incomplete track enumeration" }
                 check(!current.hasMore) { "Incomplete track enumeration" }
                 break
             }
@@ -211,10 +217,12 @@ suspend fun syncSmartPlaylistPreviewTracks(
         report(LibrarySyncProgressPhase.LoadingAlbums)
         while (request != null) {
             val current = provider.albumsPage(request)
+            received += current.items.size
+            current.totalItemCount?.let { reportedTotal = it }
             current.items.forEach { albums[it.id] = it }
             report(LibrarySyncProgressPhase.LoadingAlbums, albums.size)
             if (current.items.isEmpty() || current.nextRequest == null) {
-                check(current.totalItemCount == null || albums.size >= current.totalItemCount) { "Incomplete album enumeration" }
+                check(received >= reportedTotal) { "Incomplete album enumeration" }
                 check(!current.hasMore) { "Incomplete album enumeration" }
                 break
             }
