@@ -28,6 +28,7 @@ fun androidCoreProviderSessionPort(
     return subsonicFamilyProviderSessionRouter(
         NavidromeCoreProviderSessionPort(
             mediaSources = storage,
+            serverData = storage,
             initialSource = storage.latestMediaSource(),
             sessionOpener = navidromeProviderSessionOpener(
                 cacheMaintenanceRepository = storage,
@@ -47,6 +48,7 @@ fun androidCoreProviderSessionPort(
                 providerIds = setOf(ProviderIdJellyfin),
                 sessionPort = JellyfinCoreProviderSessionPort(
                     mediaSources = storage,
+                    serverData = storage,
                     initialSource = storage.latestMediaSource(),
                     sessionOpener = jellyfinProviderSessionOpener(
                         sessionServices = jellyfinServices,

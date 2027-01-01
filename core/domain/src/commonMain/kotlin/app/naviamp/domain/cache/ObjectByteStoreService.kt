@@ -17,8 +17,6 @@ interface ObjectByteStore {
         key: String,
         bytes: ByteArray,
     ): StoredObjectBytes
-
-    fun deleteObjectBytes(key: String)
 }
 
 /** The failure an artwork fetch reports while the session is offline ([OfflineSessionGate]). */

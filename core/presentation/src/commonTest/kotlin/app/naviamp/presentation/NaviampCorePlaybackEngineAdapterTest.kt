@@ -197,6 +197,35 @@ class NaviampCorePlaybackEngineAdapterTest {
         assertEquals(null, engine.request?.fallbackUrl)
     }
 
+    /** The server is being deleted: the shown queue has moved, and only the engine's start is refused. */
+    @Test fun aRefusedSelectionLeavesTheDownloadedOnlyIntentOfTheShownQueue() = runTest {
+        val provider = FakeCoreMediaProvider()
+        val before = PlaybackQueue(listOf(provider.track), 0)
+        val next = PlaybackQueue(listOf(provider.track.copy(id = TrackId("next"))), 0)
+        for (downloaded in listOf(true, false)) {
+            val engine = RecordingPlaybackEngine()
+            val adapter = NaviampCorePlaybackEngineAdapter(this, engine, NaviampCoreMediaProviderSource { provider }, { PlaybackSettings() },
+                activeSourceId = { "source" }, audioAssets = localAssets(setOf(provider.track.id.value, "next")))
+            val routed = NaviampCoreOutputPlaybackEffects(adapter, app.naviamp.app.NaviampPlaybackOutputSelectionController(),
+                shownQueue = { next })
+            fun select(queue: PlaybackQueue, downloadedOnly: Boolean) =
+                if (downloadedOnly) routed.playDownloadedQueueSelection(queue, 0) else routed.playQueueSelection(queue, 0)
+            select(before, downloadedOnly = !downloaded)
+            runCurrent()
+            val starts = engine.requests.size
+
+            routed.startsRefused = { true }
+            select(next, downloadedOnly = downloaded)
+            assertEquals(downloaded, routed.downloadedOnlyQueue)
+            routed.applyNavigation(PlaybackQueueNavigationCommand.Next)
+            routed.selectExistingQueueItem(next, 0)
+            runCurrent()
+
+            assertEquals(downloaded, routed.downloadedOnlyQueue, "Moving in the queue keeps its intent")
+            assertEquals(starts, engine.requests.size)
+        }
+    }
+
     @Test fun explicitProviderQueueIntentReleasesLocalOnlyModeWithoutRestartingThePlayingSeed() = runTest {
         val provider = FakeCoreMediaProvider()
         val next = provider.track.copy(id = TrackId("next"))

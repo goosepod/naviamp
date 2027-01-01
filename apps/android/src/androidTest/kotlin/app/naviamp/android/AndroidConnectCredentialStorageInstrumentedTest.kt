@@ -4,6 +4,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import app.naviamp.android.security.AndroidKeystoreCredentialProtector
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
+import app.naviamp.domain.cache.ServerDataRepository
+import app.naviamp.domain.cache.ServerDataSummary
 import app.naviamp.presentation.NaviampCoreProviderSessionRoute
 import app.naviamp.presentation.NaviampCoreProviderSessionRouter
 import app.naviamp.provider.jellyfin.*
@@ -52,7 +54,7 @@ class AndroidConnectCredentialStorageInstrumentedTest {
                 }, JellyfinClientIdentity("fixture-device", "TV fixture", clientVersion = "test"))
             }
             val port = JellyfinCoreProviderSessionPort(
-                mediaSources = store, sessionOpener = JellyfinProviderSessionOpener { _, _ -> error("Unused login") },
+                mediaSources = store, serverData = UnusedServerData, sessionOpener = JellyfinProviderSessionOpener { _, _ -> error("Unused login") },
                 sessionServices = services, deviceId = "fixture-device", initialSource = store.mediaSource(source.id),
             )
             val router = NaviampCoreProviderSessionRouter(listOf(
@@ -68,4 +70,9 @@ class AndroidConnectCredentialStorageInstrumentedTest {
             context.deleteDatabase(name)
         }
     }
+}
+
+private object UnusedServerData : ServerDataRepository {
+    override suspend fun serverDataSummary(sourceId: String): ServerDataSummary = error("Unused server data")
+    override suspend fun deleteServer(sourceId: String): Set<String> = error("Unused server data")
 }

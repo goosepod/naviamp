@@ -40,7 +40,8 @@ class NaviampCoreRequiredActionContractTest {
         }
         shell.connectionActions.apply {
             onFormChanged(ConnectionFormState()); onConnect(); onEditCurrentConnection(); onNewConnection()
-            onEditConnection(connection); onDeleteConnection(connection); onConnectSavedConnection(connection)
+            onEditConnection(connection); onRequestDeleteConnection(connection); onCancelDeleteConnection()
+            onDeleteConnection(connection); onConnectSavedConnection(connection)
             onCancelConnectionForm()
         }
         shell.valueActions.apply {
@@ -138,8 +139,8 @@ class NaviampCoreRequiredActionContractTest {
             assertNotNull(onImportFolder).invoke(); assertNotNull(onExportFolder).invoke()
         }
 
-        assertEquals(118, handler.dispatched.size)
-        assertEquals(118, handler.dispatched.distinct().size)
+        assertEquals(120, handler.dispatched.size)
+        assertEquals(120, handler.dispatched.distinct().size)
     }
 
     @Test

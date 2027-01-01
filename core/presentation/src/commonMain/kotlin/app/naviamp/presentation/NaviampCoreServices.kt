@@ -155,6 +155,10 @@ data class NaviampCoreSettingsServices(
     val interfaceSettings: NaviampCoreInterfaceSettingsStore,
     val cacheSettings: NaviampCoreCacheSettingsPort,
     val maintenance: NaviampCoreMaintenancePort,
+    /** Removes what servers deleted in earlier versions left in storage. */
+    val removeStorageLeftovers: suspend () -> Unit = {},
+    /** Returns false when the given check said the app is busy. */
+    val reclaimStorageSpace: suspend (isIdle: () -> Boolean) -> Boolean = { true },
     val sync: NaviampCoreSettingsSyncServices,
     val diagnostics: NaviampCoreDiagnosticLogServices = NaviampCoreDiagnosticLogServices(),
     /** Device-local "update available" notice history; never synced or exported. */
@@ -216,6 +220,8 @@ data class NaviampCoreServices(
     val connect: NaviampCoreConnectServices? = null,
     val cast: NaviampCoreCastServices? = null,
     val certificateFiles: NaviampCoreCertificateFilePort? = null,
+    /** Keeps the certificate files the given function names when a server that uses them is deleted. */
+    val keepCertificatesOfOpenForm: (paths: () -> Set<String>) -> Unit = {},
 )
 
 /** Shared authenticated artwork/cache dependencies; native hosts only supply initialized effects. */

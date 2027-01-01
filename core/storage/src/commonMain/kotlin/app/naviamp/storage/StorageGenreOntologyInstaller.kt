@@ -42,7 +42,7 @@ internal fun installGenreOntologySnapshot(
         queries.clearGenreOntologyGenres()
         genres.forEach { element ->
             val genre = element.jsonObject
-            queries.upsertGenreOntologyGenre(
+            queries.insertGenreOntologyGenre(
                 genre_id = genre.getValue("id").jsonPrimitive.content,
                 canonical_name = genre.getValue("name").jsonPrimitive.content,
                 disambiguation = genre["disambiguation"]?.jsonPrimitive?.content.orEmpty(),

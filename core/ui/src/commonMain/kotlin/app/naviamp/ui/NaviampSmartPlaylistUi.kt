@@ -13,8 +13,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.focus.FocusManager
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -696,7 +694,6 @@ internal const val SmartPlaylistDiscardTestTag = "smart-playlist-discard"
 
 @Composable
 private fun SmartPlaylistDiscardPrompt(colors: NaviampColors, onKeepEditing: () -> Unit, onDiscard: () -> Unit) {
-    val keepEditingFocus = remember { FocusRequester() }
     NaviampPopupPresence()
     NaviampAlertDialog(
         onDismissRequest = onKeepEditing,
@@ -708,9 +705,10 @@ private fun SmartPlaylistDiscardPrompt(colors: NaviampColors, onKeepEditing: () 
             }
         },
         dismissButton = {
+            // The safe choice.
             TextButton(
                 onClick = onKeepEditing,
-                modifier = Modifier.focusRequester(keepEditingFocus).testTag(SmartPlaylistKeepEditingTestTag),
+                modifier = Modifier.naviampInitialDialogFocus().testTag(SmartPlaylistKeepEditingTestTag),
             ) {
                 Text(stringResource(Res.string.smart_playlist_keep_editing), color = colors.accent)
             }
@@ -719,8 +717,6 @@ private fun SmartPlaylistDiscardPrompt(colors: NaviampColors, onKeepEditing: () 
         titleContentColor = colors.primaryText,
         textContentColor = colors.secondaryText,
     )
-    // Start keyboard and D-pad users on the safe choice.
-    LaunchedEffect(Unit) { runCatching { keepEditingFocus.requestFocus() } }
 }
 private const val SmartPlaylistPreviewDebounceMillis = 350L
 

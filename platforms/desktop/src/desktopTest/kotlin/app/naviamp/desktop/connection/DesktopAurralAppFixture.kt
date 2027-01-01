@@ -1,6 +1,5 @@
 package app.naviamp.desktop
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.desktop.settings.DesktopCoreSettingsValueStore
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.provider.ProviderIdAurral
@@ -11,7 +10,7 @@ import app.naviamp.provider.navidrome.NavidromeConnection
 import app.naviamp.provider.navidrome.NavidromeHttpClient
 import app.naviamp.provider.navidrome.NavidromeProvider
 import app.naviamp.provider.navidrome.NavidromeTlsSettings
-import app.naviamp.storage.DefaultStorageDatabaseFileName
+import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.StorageMediaSourceStore
 import app.naviamp.storage.initializeNaviampStorageDatabase
 import java.nio.file.Files
@@ -36,7 +35,7 @@ fun main(args: Array<String>) {
         override suspend fun get(url: String): String = error("Profile preparation cannot contact the server")
     }
     Files.createDirectories(directory)
-    JdbcSqliteDriver("jdbc:sqlite:${directory.resolve(DefaultStorageDatabaseFileName)}").use { driver ->
+    DesktopStorageDatabaseDriverFactory.create(StorageDatabaseLocation(directory.toString())).use { driver ->
         val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
         // The application applies its existing protected-storage migration on first launch.
         StorageMediaSourceStore(queries, System::currentTimeMillis).upsertProviderMediaSource(

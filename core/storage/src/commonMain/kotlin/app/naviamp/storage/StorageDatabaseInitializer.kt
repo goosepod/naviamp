@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.TransacterImpl
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
@@ -33,27 +34,57 @@ object NaviampStorageSchema : SqlSchema<QueryResult.Value<Unit>> {
 
 /** Shared schema creation, migration, compatibility, and connection initialization policy. */
 fun initializeNaviampStorageDatabase(driver: SqlDriver): NaviampStorageDatabase {
-    val currentVersion = driver.storageDatabaseVersion()
-    val targetVersion = NaviampStorageSchema.version
-    when {
-        currentVersion == 0L && !driver.hasStorageUserTables() -> {
-            NaviampStorageSchema.create(driver)
-            driver.setStorageDatabaseVersion(targetVersion)
-        }
-        currentVersion == 0L -> error(
-            "The existing Naviamp database predates versioned shared storage and must be migrated " +
-                "by a compatible earlier Naviamp version.",
-        )
-        currentVersion < targetVersion -> {
-            NaviampStorageSchema.migrate(driver, currentVersion, targetVersion)
-            driver.setStorageDatabaseVersion(targetVersion)
-        }
-        currentVersion > targetVersion -> error(
-            "The Naviamp database version $currentVersion is newer than supported version $targetVersion.",
-        )
-    }
+    upgradeNaviampStorage(driver)
     driver.execute(null, "PRAGMA foreign_keys=ON", 0)
     return NaviampStorageDatabase(driver).also(::installBundledGenreOntology)
+}
+
+/**
+ * Creates or migrates the schema and records its version in one transaction, so an upgrade that fails or
+ * is killed leaves the database as it was. For a current database this opens no transaction and takes no write
+ * lock. That is always so on Android and Apple, whose driver callbacks upgrade in their own transaction first;
+ * Android's start still takes the lock once, for the repair in [prepareNaviampStorageDriver].
+ */
+fun upgradeNaviampStorage(driver: SqlDriver) {
+    val targetVersion = NaviampStorageSchema.version
+    if (driver.storageDatabaseVersion() == targetVersion) return
+
+    var failure: Throwable? = null
+    try {
+        object : TransacterImpl(driver) {}.transaction {
+            try {
+                // Read again: another start may have upgraded since, and this is the connection that writes.
+                val currentVersion = driver.storageDatabaseVersion()
+                when {
+                    currentVersion == 0L && !driver.hasStorageUserTables() -> {
+                        NaviampStorageSchema.create(driver)
+                        driver.setStorageDatabaseVersion(targetVersion)
+                    }
+                    currentVersion == 0L -> error(
+                        "The existing Naviamp database predates versioned shared storage and must be " +
+                            "migrated by a compatible earlier Naviamp version.",
+                    )
+                    currentVersion < targetVersion -> {
+                        NaviampStorageSchema.migrate(driver, currentVersion, targetVersion)
+                        driver.setStorageDatabaseVersion(targetVersion)
+                    }
+                    currentVersion > targetVersion -> error(
+                        "The Naviamp database version $currentVersion is newer than supported version " +
+                            "$targetVersion.",
+                    )
+                }
+            } catch (error: Throwable) {
+                failure = error
+                throw error
+            }
+        }
+    } catch (error: Throwable) {
+        // SQLite may roll back by itself, on a full disk for one. SQLDelight's own rollback then fails
+        // and would replace the reason.
+        val cause = failure ?: throw error
+        if (cause !== error) cause.addSuppressed(error)
+        throw cause
+    }
 }
 
 private fun SqlDriver.storageDatabaseVersion(): Long =

@@ -49,6 +49,21 @@ class NaviampCorePlaybackProfileControllerTest {
         assertEquals(PlaybackProfile(), store.state.value.shell.playlistDetail.playbackProfile)
         assertEquals(app.naviamp.ui.NaviampPlaybackProfileStatus.Cleared, store.state.value.shell.playlistDetail.playbackProfileStatus)
     }
+
+    /** Its row may already be gone from storage, where saving a profile for it would fail. */
+    @Test
+    fun aServerBeingDeletedSavesNoProfile() {
+        val repository = RecordingPlaybackProfileRepository()
+        val store = profileStateStore()
+        store.updateShell { it.copy(connectionSettings = it.connectionSettings.copy(deletingSourceIds = setOf("source-1"))) }
+        val controller = NaviampCorePlaybackProfileController(store, repository)
+
+        controller.saveAlbumProfile("album-1", PlaybackProfile(transitionMode = PlaybackTransitionMode.Gapless))
+
+        assertEquals(emptyMap(), repository.values)
+        assertEquals(app.naviamp.ui.NaviampPlaybackProfileStatus.ConnectionRequired,
+            store.state.value.shell.albumDetail.playbackProfileStatus)
+    }
 }
 
 private fun profileStateStore(): NaviampCoreStateStore {

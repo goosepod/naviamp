@@ -1,5 +1,5 @@
--- DDL copied from v2.8.0 NaviampStorage.sq (release schema version 27).
--- Keep this fixture tied to the release tag. It must not use the current generated schema.
+-- CREATE statements copied from v2.13.3:core/storage/src/commonMain/sqldelight/app/naviamp/storage/NaviampStorage.sq.
+-- Keep tied to the release tag, never to the current schema.
 CREATE TABLE cached_image (
   url TEXT NOT NULL PRIMARY KEY,
   bytes BLOB NOT NULL,
@@ -27,7 +27,6 @@ CREATE TABLE media_source (
   username TEXT NOT NULL,
   token TEXT NOT NULL,
   salt TEXT NOT NULL,
-  authentication_mode TEXT NOT NULL DEFAULT 'token',
   insecure_skip_tls_verification INTEGER NOT NULL DEFAULT 0,
   custom_certificate_path TEXT,
   client_certificate_keystore_path TEXT,
@@ -47,7 +46,9 @@ CREATE TABLE media_source (
   provider_identity_probe_target_version INTEGER,
   provider_identity_probe_server_version TEXT,
   selected_music_folder_ids_json TEXT,
-  password TEXT
+  password TEXT,
+  authentication_mode TEXT NOT NULL DEFAULT 'token',
+  aurral_companion TEXT
 );
 
 CREATE TABLE library_artist (
@@ -112,6 +113,11 @@ CREATE TABLE library_track (
   music_folder_id TEXT,
   album_release_year INTEGER,
   original_release_year INTEGER,
+  disc_number INTEGER,
+  track_number INTEGER,
+  disc_title TEXT,
+  disc_cover_art_id TEXT,
+  audio_size_bytes INTEGER,
   PRIMARY KEY(source_id, remote_track_id)
 );
 
@@ -213,6 +219,7 @@ CREATE TABLE cached_audio (
   content_type TEXT,
   created_at_epoch_millis INTEGER NOT NULL,
   last_accessed_epoch_millis INTEGER NOT NULL,
+  served_original_file INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(source_id, remote_track_id, quality_key)
 );
 
@@ -240,6 +247,10 @@ CREATE TABLE downloaded_audio (
   user_rating INTEGER,
   downloaded_at_epoch_millis INTEGER NOT NULL,
   original_release_year INTEGER,
+  disc_number INTEGER,
+  track_number INTEGER,
+  disc_title TEXT,
+  disc_cover_art_id TEXT,
   PRIMARY KEY(source_id, remote_track_id, quality_key)
 );
 
@@ -250,6 +261,7 @@ CREATE TABLE keep_downloaded_collection (
   name TEXT NOT NULL,
   remove_unneeded_files INTEGER NOT NULL DEFAULT 0,
   updated_at_epoch_millis INTEGER NOT NULL,
+  artist_album_scope TEXT NOT NULL DEFAULT 'FullCatalog',
   PRIMARY KEY(source_id, collection_kind, collection_id)
 );
 
@@ -268,6 +280,47 @@ CREATE TABLE keep_downloaded_managed_track (
   source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
   remote_track_id TEXT NOT NULL,
   PRIMARY KEY(source_id, remote_track_id)
+);
+
+CREATE TABLE download_retention (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  remote_track_id TEXT NOT NULL,
+  retention_kind TEXT NOT NULL,
+  retention_id TEXT NOT NULL,
+  PRIMARY KEY(source_id, remote_track_id, retention_kind, retention_id)
+);
+
+CREATE TABLE download_job (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  job_id TEXT NOT NULL,
+  request_json TEXT NOT NULL,
+  PRIMARY KEY(source_id, job_id)
+);
+
+CREATE TABLE offline_playlist (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  playlist_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  cover_art_id TEXT,
+  duration_seconds INTEGER,
+  is_smart INTEGER NOT NULL DEFAULT 0,
+  comment TEXT,
+  owner TEXT,
+  retention TEXT NOT NULL,
+  saved_at_epoch_millis INTEGER NOT NULL,
+  PRIMARY KEY(source_id, playlist_id)
+);
+
+CREATE TABLE offline_playlist_entry (
+  source_id TEXT NOT NULL,
+  playlist_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  remote_track_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY(source_id, playlist_id, position),
+  FOREIGN KEY(source_id, playlist_id)
+    REFERENCES offline_playlist(source_id, playlist_id)
+    ON DELETE CASCADE
 );
 
 CREATE TABLE cached_audio_waveform (
@@ -392,6 +445,10 @@ CREATE TABLE playback_history (
   user_rating INTEGER,
   played_at_epoch_millis INTEGER NOT NULL,
   original_release_year INTEGER,
+  disc_number INTEGER,
+  track_number INTEGER,
+  disc_title TEXT,
+  disc_cover_art_id TEXT,
   PRIMARY KEY(source_id, remote_track_id, played_at_epoch_millis)
 );
 
@@ -458,6 +515,12 @@ ON downloaded_audio(source_id, downloaded_at_epoch_millis);
 CREATE INDEX keep_downloaded_collection_track_remote
 ON keep_downloaded_collection_track(source_id, remote_track_id);
 
+CREATE INDEX download_retention_track
+ON download_retention(source_id, remote_track_id);
+
+CREATE INDEX offline_playlist_entry_track
+ON offline_playlist_entry(source_id, remote_track_id);
+
 CREATE INDEX cached_audio_waveform_access
 ON cached_audio_waveform(last_accessed_epoch_millis);
 
@@ -484,17 +547,17 @@ CREATE TABLE album_catalog_snapshot (
   PRIMARY KEY(source_id, catalog_key)
 );
 
-INSERT INTO media_source(id, provider_id, cache_namespace, display_name, base_url, username, token, salt, created_at_epoch_millis)
-VALUES ('source', 'navidrome', 'release-fixture', 'Release server', 'https://example.test', 'user', '', '', 1);
-INSERT INTO downloaded_audio(source_id, remote_track_id, quality_key, file_path, size_bytes, title, artist_id, artist_name, album_id, album_title, downloaded_at_epoch_millis)
-VALUES
- ('source', 'one', 'original', '/fixture/one.flac', 100, 'One', 'artist', 'Artist', 'album', 'Album', 2),
- ('source', 'one', 'transcoded:mp3:192', '/fixture/one.mp3', 80, 'One', 'artist', 'Artist', 'album', 'Album', 3),
- ('source', 'two', 'original', '/fixture/two.flac', 120, 'Two', 'artist', 'Artist', 'album', 'Album', 4);
-INSERT INTO keep_downloaded_collection(source_id, collection_kind, collection_id, name, updated_at_epoch_millis)
-VALUES ('source', 'Playlist', 'playlist', 'Playlist', 5), ('source', 'Favorites', 'favorite-tracks', 'Favorite tracks', 6);
-INSERT INTO keep_downloaded_collection_track(source_id, collection_kind, collection_id, remote_track_id)
-VALUES ('source', 'Playlist', 'playlist', 'one'), ('source', 'Playlist', 'playlist', 'two'),
-       ('source', 'Favorites', 'favorite-tracks', 'one');
-INSERT INTO keep_downloaded_managed_track(source_id, remote_track_id) VALUES ('source', 'one');
-PRAGMA user_version = 27;
+CREATE TABLE discovery_acquisition (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  account_key TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at_epoch_millis INTEGER NOT NULL,
+  PRIMARY KEY (source_id, account_key, request_key)
+);
+
+CREATE TABLE pending_audio_file (
+  file_path TEXT NOT NULL PRIMARY KEY,
+  store_kind TEXT NOT NULL,
+  created_at_epoch_millis INTEGER NOT NULL
+);

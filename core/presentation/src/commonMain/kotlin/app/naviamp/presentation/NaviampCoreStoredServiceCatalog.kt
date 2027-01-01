@@ -79,6 +79,8 @@ data class NaviampCoreStoredRepositories(
     val maintenance: CacheMaintenanceRepository<StorageCacheStats>,
     val pendingProviderActions: PendingProviderActionRepository,
     val updateAudioCacheLimit: (Long) -> Unit = {},
+    /** Keeps the certificate files the given function names when a server that uses them is deleted. */
+    val keepCertificatesOfOpenForm: (paths: () -> Set<String>) -> Unit = {},
     val discoveryAcquisitions: app.naviamp.domain.provider.DiscoveryAcquisitionRepository = app.naviamp.domain.provider.MemoryDiscoveryAcquisitionRepository(),
 )
 
@@ -184,6 +186,7 @@ fun naviampCoreStoredServiceCatalog(
     )
     val services = defaults.copy(
         certificateFiles = certificateFiles,
+        keepCertificatesOfOpenForm = repositories.keepCertificatesOfOpenForm,
         content = defaults.content.copy(
             discoveryAcquisitions = repositories.discoveryAcquisitions,
             libraryGenreRefresh = NaviampCoreLibraryGenreRefreshPort {
@@ -242,6 +245,8 @@ fun naviampCoreStoredServiceCatalog(
                 libraryIndex = repositories.libraryIndex,
                 sourceId = sourceId,
             ),
+            removeStorageLeftovers = repositories.maintenance::removeLeftovers,
+            reclaimStorageSpace = repositories.maintenance::reclaimSpace,
             sync = sync,
             diagnostics = debugLog,
             updateNotices = settings.updateNotices,

@@ -1,5 +1,6 @@
 package app.naviamp.bootstrap
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.presentation.NaviampCoreEnvironment
 import app.naviamp.presentation.createNaviampCore
 import app.naviamp.presentation.naviampCoreSettingsValueCatalog
@@ -35,6 +36,8 @@ import app.naviamp.domain.provider.ProviderIdJellyfin
 import app.naviamp.presentation.NaviampCoreProviderSessionPort
 import app.naviamp.presentation.NaviampCoreProviderSessionRoute
 import app.naviamp.storage.NaviampStorageDatabase
+import app.naviamp.storage.NaviampStorageExecutor
+import app.naviamp.storage.StorageCertificateFolder
 import app.naviamp.storage.StorageCoreRepositoryCatalog
 import app.naviamp.storage.StorageAudioStore
 import app.naviamp.storage.StorageCredentialProtector
@@ -64,10 +67,13 @@ import app.naviamp.ui.NaviampShellCapabilitiesUi
 class NaviampStoredApplication(
     scope: CoroutineScope,
     database: NaviampStorageDatabase,
+    driver: SqlDriver,
     credentialProtector: StorageCredentialProtector,
     settingsValueStore: NaviampCoreSettingsValueStore,
     settingsSyncPort: NaviampCoreSettingsSyncPort,
     certificateFiles: NaviampCoreCertificateFilePort?,
+    /** The folder [certificateFiles] copies into. */
+    certificateFolder: StorageCertificateFolder?,
     databaseLabel: String,
     private val audioCacheDirectory: StorageAudioDirectory,
     private val downloadDirectory: StorageAudioDirectory,
@@ -103,26 +109,31 @@ class NaviampStoredApplication(
     private val settings = naviampCoreSettingsValueCatalog(settingsValueStore)
     private val providerDeviceId = naviampProviderDeviceId(deviceIdentityValueStore, providerDeviceIdPrefix)
     private var cacheSettings = settings.storedSettings.loadCache()
+    private val storageExecutor = NaviampStorageExecutor(Dispatchers.Default)
     private val repositories = StorageCoreRepositoryCatalog(
         database = database,
+        driver = driver,
+        executor = storageExecutor,
         credentialProtector = credentialProtector,
         nowEpochMillis = ::naviampNowEpochMillis,
         databaseLabel = databaseLabel,
+        cachedAudioFileExists = audioCacheDirectory::exists,
+        downloadedAudioFileExists = downloadDirectory::exists,
         deleteKnownAudioCacheFile = audioCacheDirectory::delete,
         deleteKnownDownloadFile = downloadDirectory::delete,
+        // Both folders are in the app's own container, beside the database, so they are never out of reach.
+        audioFolderAvailable = { true },
         maxAudioBytes = cacheSettings.maxAudioCacheBytes,
         recoveryState = recoveryState,
+        certificateFolder = certificateFolder,
     )
     private val audioStore = StorageAudioStore(
         queries = database.naviampStorageQueries,
         audioCacheByteStoreService = AudioByteStoreService(audioCacheDirectory.byteStore, httpClient),
         downloadAudioByteStoreService = AudioByteStoreService(downloadDirectory.byteStore, httpClient),
         nowEpochMillis = ::naviampNowEpochMillis,
-        cachedAudioFileExists = audioCacheDirectory::exists,
-        downloadedAudioFileExists = downloadDirectory::exists,
-        deleteKnownAudioCacheFile = audioCacheDirectory::delete,
-        deleteKnownDownloadFile = downloadDirectory::delete,
-        workContext = Dispatchers.Default,
+        executor = storageExecutor,
+        journal = repositories.fileJournal,
         maxAudioCacheBytes = cacheSettings.maxAudioCacheBytes,
         protectedTrackIds = repositories::protectedCachedAudioTrackIds,
     )
@@ -138,6 +149,7 @@ class NaviampStoredApplication(
     private val sessions: NaviampCoreProviderSessionPort = subsonicFamilyProviderSessionRouter(
         NavidromeCoreProviderSessionPort(
             mediaSources = repositories.mediaSources,
+            serverData = repositories.serverData,
             initialSource = repositories.mediaSources.latestMediaSource(),
             sessionOpener = navidromeProviderSessionOpener(
                 cacheMaintenanceRepository = repositories.maintenance,
@@ -151,6 +163,7 @@ class NaviampStoredApplication(
                 providerIds = setOf(ProviderIdJellyfin),
                 sessionPort = JellyfinCoreProviderSessionPort(
                     mediaSources = repositories.mediaSources,
+                    serverData = repositories.serverData,
                     initialSource = repositories.mediaSources.latestMediaSource(),
                     sessionOpener = jellyfinProviderSessionOpener(
                         sessionServices = jellyfinServices,
@@ -169,7 +182,7 @@ class NaviampStoredApplication(
             queries = database.naviampStorageQueries,
             nowMillis = ::naviampNowEpochMillis,
             maxImageCacheBytes = MaximumPersistentArtworkCacheBytes,
-            workContext = Dispatchers.Default,
+            executor = storageExecutor,
         ),
         fetch = { url ->
             sessions.currentProvider()?.bytesForOwnedUrl(url)
@@ -276,6 +289,7 @@ class NaviampStoredApplication(
             pendingProviderActions = repositories.pendingProviderActions,
             discoveryAcquisitions = repositories.discoveryAcquisitions,
             updateAudioCacheLimit = audioStore::updateAudioCacheLimit,
+            keepCertificatesOfOpenForm = repositories::keepCertificatesOfOpenForm,
         ),
         externalUri = externalUri,
         debugLog = debugLog,

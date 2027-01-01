@@ -5,18 +5,24 @@ import app.naviamp.domain.cache.AudioByteStoreService
 import app.naviamp.domain.cache.CacheMaintenanceRepository
 import app.naviamp.domain.cache.MaximumPersistentArtworkCacheBytes
 import app.naviamp.domain.cache.StorageCacheStats
+import app.naviamp.desktop.settings.desktopCertificatePath
 import app.naviamp.domain.network.KtorSharedHttpClient
 import app.naviamp.storage.NaviampStorageDatabase
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.storage.StorageAudioStore
 import app.naviamp.storage.DefaultStorageAudioCacheBytes
 import app.naviamp.storage.DefaultStorageAudioWaveformCacheBytes
+import app.naviamp.storage.StorageCertificateFolder
 import app.naviamp.storage.StorageCoreRepositoryCatalog
 import app.naviamp.storage.StorageCredentialProtector
 import app.naviamp.storage.StorageDatabaseDriverFactory
 import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.StorageObjectByteStore
 import app.naviamp.storage.initializeNaviampStorageDatabase
+import app.naviamp.storage.isStorageFolderAvailable
+import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 
 /** Desktop driver/path effects mounted on the same portable repository graph as Android and iOS. */
@@ -30,6 +36,7 @@ class DesktopStorageRepositories private constructor(
     val audioStore: StorageAudioStore,
 ) : AutoCloseable {
     val mediaSources get() = repositories.mediaSources
+    val serverData get() = repositories.serverData
     val providerResponses get() = repositories.providerResponses
     internal val providerResponseRows get() = repositories.providerResponseRows
     val audioWaveforms get() = repositories.audioWaveforms
@@ -51,6 +58,8 @@ class DesktopStorageRepositories private constructor(
         repositories.updateAudioCacheLimit(maxBytes)
     }
 
+    fun keepCertificatesOfOpenForm(paths: () -> Set<String>) = repositories.keepCertificatesOfOpenForm(paths)
+
     override fun close() = driver.close()
 
     companion object {
@@ -58,6 +67,7 @@ class DesktopStorageRepositories private constructor(
             location: StorageDatabaseLocation,
             audioCacheDirectory: Path,
             downloadDirectory: Path,
+            certificateDirectory: Path,
             nowEpochMillis: () -> Long = DesktopSystemClock::nowEpochMillis,
             credentialProtector: StorageCredentialProtector =
                 app.naviamp.desktop.security.DesktopCredentialProtector(),
@@ -68,6 +78,7 @@ class DesktopStorageRepositories private constructor(
             legacyDatabaseFilesOnReset: List<Path> = emptyList(),
         ): DesktopStorageRepositories {
             val driver = driverFactory.create(location)
+            val executor = NaviampStorageExecutor(Dispatchers.IO)
             return try {
                 val database = initializeNaviampStorageDatabase(driver)
                 val databasePath = Path.of(location.directoryPath).resolve(location.fileName)
@@ -80,14 +91,28 @@ class DesktopStorageRepositories private constructor(
                 val deleteDownloaded: (String) -> Boolean = { filePath ->
                     runCatching { knownFiles.deleteOwnedAudioFile(downloadDirectory, Path.of(filePath)) }.getOrDefault(false)
                 }
+                val deleteRegular: (String) -> Boolean = { filePath ->
+                    runCatching { knownFiles.deleteRegularFile(Path.of(filePath)) }.getOrDefault(false)
+                }
                 val repositories = StorageCoreRepositoryCatalog(
                     database = database,
+                    driver = driver,
+                    executor = executor,
                     credentialProtector = credentialProtector,
                     nowEpochMillis = nowEpochMillis,
                     databaseLabel = databasePath.toAbsolutePath().toString(),
                     databaseBytes = { runCatching { Files.size(databasePath) }.getOrDefault(0L) },
+                    cachedAudioFileExists = ::audioFileExists,
+                    downloadedAudioFileExists = ::audioFileExists,
                     deleteKnownAudioCacheFile = deleteCached,
                     deleteKnownDownloadFile = deleteDownloaded,
+                    deleteAudioFileInAnyFolder = deleteRegular,
+                    certificateFolder = StorageCertificateFolder(
+                        filePath = { fileName -> desktopCertificatePath(certificateDirectory, fileName).toString() },
+                        deleteRegularFile = deleteRegular,
+                        hasNoRegularFile = { filePath -> knownFiles.hasNoRegularFile(Path.of(filePath)) },
+                    ),
+                    audioFolderAvailable = { filePath -> isFolderAvailable(Path.of(filePath), databasePath.parent) },
                     maxImageBytes = maxImageBytes,
                     maxAudioBytes = maxAudioBytes,
                     maxAudioWaveformBytes = maxAudioWaveformBytes,
@@ -105,7 +130,7 @@ class DesktopStorageRepositories private constructor(
                         queries = database.naviampStorageQueries,
                         nowMillis = nowEpochMillis,
                         maxImageCacheBytes = maxImageBytes,
-                        workContext = DesktopStorageWorkDispatcher,
+                        executor = executor,
                     ),
                     audioCacheBytes = audioCacheBytes,
                     downloadBytes = downloadBytes,
@@ -114,11 +139,8 @@ class DesktopStorageRepositories private constructor(
                         audioCacheByteStoreService = AudioByteStoreService(audioCacheBytes, httpClient),
                         downloadAudioByteStoreService = AudioByteStoreService(downloadBytes, httpClient),
                         nowEpochMillis = nowEpochMillis,
-                        cachedAudioFileExists = { Files.isRegularFile(Path.of(it)) },
-                        downloadedAudioFileExists = { Files.isRegularFile(Path.of(it)) },
-                        deleteKnownAudioCacheFile = deleteCached,
-                        deleteKnownDownloadFile = deleteDownloaded,
-                        workContext = DesktopStorageWorkDispatcher,
+                        executor = executor,
+                        journal = repositories.fileJournal,
                         maxAudioCacheBytes = maxAudioBytes,
                         protectedTrackIds = repositories::protectedCachedAudioTrackIds,
                     ),
@@ -128,5 +150,16 @@ class DesktopStorageRepositories private constructor(
                 throw failure
             }
         }
+
+        /** Fails for a path this system cannot read, so the shared store decides what that means. */
+        private fun audioFileExists(filePath: String): Boolean = Files.isRegularFile(Path.of(filePath))
+
+        /** The file facts for the shared rule. The app keeps its own files beside the database. */
+        private fun isFolderAvailable(file: Path, databaseFolder: Path): Boolean = isStorageFolderAvailable(
+            foldersUpwards = generateSequence(file.toAbsolutePath().normalize().parent, Path::getParent),
+            appStorage = databaseFolder.toAbsolutePath().normalize(),
+            isDirectory = { Files.isDirectory(it) },
+            isNothing = { Files.notExists(it, LinkOption.NOFOLLOW_LINKS) },
+        )
     }
 }

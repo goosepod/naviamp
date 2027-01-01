@@ -25,6 +25,7 @@ import app.naviamp.domain.cache.PlaybackSessionRepository
 import app.naviamp.domain.cache.ProviderIdentityMigrationRepository
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
 import app.naviamp.domain.cache.ProviderResponseCacheRepository
+import app.naviamp.domain.cache.ServerDataRepository
 import app.naviamp.domain.cache.SidecarStatusRepository
 import app.naviamp.domain.cache.SidecarStatusService
 import app.naviamp.domain.cache.StorageCacheStats
@@ -39,9 +40,11 @@ import app.naviamp.domain.settings.PlaybackSessionSettings
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.waveform.AudioWaveform
 import app.naviamp.storage.DefaultStorageAudioCacheBytes
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.storage.StorageAudioStore
 import app.naviamp.storage.StorageCachedAudioFile
 import app.naviamp.storage.StorageCachedAudioMetadata
+import app.naviamp.storage.StorageCertificateFolder
 import app.naviamp.storage.StorageCoreRepositoryCatalog
 import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.StorageDownloadedAudioFile
@@ -70,6 +73,7 @@ class AndroidStorage private constructor(
     MediaSourceRepository by graph.repositories.mediaSources,
     ProviderMediaSourceRepository by graph.repositories.mediaSources,
     ProviderIdentityMigrationRepository by graph.repositories.mediaSources,
+    ServerDataRepository by graph.repositories.serverData,
     PlaybackSessionRepository by graph.repositories.playbackSessions,
     PlaybackProfileRepository by graph.repositories.playbackProfiles,
     LocalLibraryIndexRepository by graph.repositories.libraryIndex,
@@ -98,6 +102,8 @@ class AndroidStorage private constructor(
         graph.audioStore.updateAudioCacheLimit(maxBytes)
         graph.repositories.updateAudioCacheLimit(maxBytes)
     }
+
+    fun keepCertificatesOfOpenForm(paths: () -> Set<String>) = graph.repositories.keepCertificatesOfOpenForm(paths)
 
     fun savePlaybackSession(sourceId: String, session: PlaybackSessionSettings?) {
         savePlaybackSession(session = session, sourceId = sourceId)
@@ -158,6 +164,7 @@ private class AndroidStorageGraph(
             fileName = AndroidStorageDatabaseName,
         ),
     )
+    private val executor = NaviampStorageExecutor(Dispatchers.IO)
     private val database = initializeNaviampStorageDatabase(driver)
     val httpClient = KtorSharedHttpClient()
     val audioFiles = AndroidAudioFileServices(
@@ -167,12 +174,23 @@ private class AndroidStorageGraph(
     )
     val repositories = StorageCoreRepositoryCatalog(
         database = database,
+        driver = driver,
+        executor = executor,
         credentialProtector = AndroidKeystoreCredentialProtector(),
         nowEpochMillis = ::nowMillis,
         databaseLabel = AndroidStorageDatabaseName,
         databaseBytes = { context.getDatabasePath(AndroidStorageDatabaseName).length() },
+        cachedAudioFileExists = { File(it).isFile },
+        downloadedAudioFileExists = { File(it).isFile },
         deleteKnownAudioCacheFile = audioFiles::deleteKnownAudioCacheFile,
         deleteKnownDownloadFile = audioFiles::deleteKnownDownloadFile,
+        deleteAudioFileInAnyFolder = audioFiles::deleteRegularFile,
+        certificateFolder = StorageCertificateFolder(
+            filePath = { fileName -> File(androidCertificateDirectory(context), fileName).absolutePath },
+            deleteRegularFile = audioFiles::deleteRegularFile,
+            hasNoRegularFile = audioFiles::hasNoRegularFile,
+        ),
+        audioFolderAvailable = { filePath -> isAndroidFolderAvailable(File(filePath), context.dataDir) },
         audioCacheDirectory = { audioFiles.audioCacheDirectory.absolutePath },
         downloadDirectory = { audioFiles.downloadDirectory.absolutePath },
     )
@@ -181,11 +199,8 @@ private class AndroidStorageGraph(
         audioCacheByteStoreService = audioFiles.audioCacheByteStoreService,
         downloadAudioByteStoreService = audioFiles.downloadAudioByteStoreService,
         nowEpochMillis = ::nowMillis,
-        cachedAudioFileExists = { File(it).isFile },
-        downloadedAudioFileExists = { File(it).isFile },
-        deleteKnownAudioCacheFile = audioFiles::deleteKnownAudioCacheFile,
-        deleteKnownDownloadFile = audioFiles::deleteKnownDownloadFile,
-        workContext = Dispatchers.IO,
+        executor = executor,
+        journal = repositories.fileJournal,
         maxAudioCacheBytes = DefaultStorageAudioCacheBytes,
         protectedTrackIds = repositories::protectedCachedAudioTrackIds,
     )
@@ -194,7 +209,7 @@ private class AndroidStorageGraph(
             queries = database.naviampStorageQueries,
             nowMillis = ::nowMillis,
             maxImageCacheBytes = MaximumPersistentArtworkCacheBytes,
-            workContext = Dispatchers.IO,
+            executor = executor,
         ),
     )
     val lyricsSidecars = CachedLyricsSidecarRepository(

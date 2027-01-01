@@ -504,7 +504,7 @@ class NaviampSettingsSearchUiTest {
                     connectActions = TestConnectActions,
                     connectionForm = ConnectionFormState(),
                     onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-                    onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+                    onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
                     onInterfaceSettingsChanged = { writes++ },
                     onPlaybackSettingsChanged = { writes++ },
                     onPlaybackSettingsChangedAndRedownload = { writes++ },

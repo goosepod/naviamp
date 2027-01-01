@@ -248,6 +248,59 @@ class AudioByteStoreServiceTest {
     }
 
     @Test
+    fun providerWriteKeepsTheDirectoryRecordedBeforeCreatingTheTemporaryFile() = runTest {
+        val original = RecordingAudioByteStore(directory = "/before")
+        val replacement = RecordingAudioByteStore(directory = "/after")
+        var current: AudioByteStore = original
+        val mutable = object : AudioByteStore by original {
+            override fun snapshotForWrite() = current
+            override fun audioFilePath(fileName: String) = current.audioFilePath(fileName)
+            override suspend fun writeAudioBytes(temporaryFileName: String, errorMessage: String,
+                writeBytes: suspend (AudioByteWriter) -> String) =
+                current.writeAudioBytes(temporaryFileName, errorMessage, writeBytes)
+        }
+        val paths = mutableListOf<String>()
+        val service = AudioByteStoreService(mutable, NoopHttpClient)
+
+        val stored = service.writeProviderAudio(
+            "source", TrackId("track"), "original", "audio/flac",
+            RecordingMediaProvider(true), "https://example.test/audio", "failed",
+            recordPendingFile = {
+                paths += it
+                current = replacement
+            },
+        )
+
+        assertEquals(listOf(original.audioFilePath(checkNotNull(original.temporaryFileName)), stored.filePath), paths)
+        assertEquals(1, original.writeCalls)
+        assertEquals(0, replacement.writeCalls)
+    }
+
+    @Test
+    fun rangedWriteRecordsTheFinalFileInTheDirectoryWhereItOpenedTheTemporaryFile() = runTest {
+        val original = RecordingAudioByteStore(directory = "/before")
+        val replacement = RecordingAudioByteStore(directory = "/after")
+        var current: AudioByteStore = original
+        val mutable = object : AudioByteStore by original {
+            override fun snapshotForWrite() = current
+            override fun audioFilePath(fileName: String) = current.audioFilePath(fileName)
+        }
+        val paths = mutableListOf<String>()
+        val bytes = "abcdef".encodeToByteArray()
+
+        val stored = AudioByteStoreService(mutable, NoopHttpClient).writeStreamedAudio(
+            "source", TrackId("track"), "original", "audio/flac", "failed", bytes.size.toLong(), null,
+            recordPendingFile = { paths += it },
+        ) { file ->
+            file.write(0, bytes, bytes.size)
+            current = replacement
+            bytes.size.toLong()
+        }
+
+        assertEquals(listOf(original.audioFilePath(checkNotNull(original.temporaryFileName)), stored.filePath), paths)
+    }
+
+    @Test
     fun downloadCompletionComparesOnlyUnencodedDeclaredLengths() {
         fun complete(length: String?, encoding: String?, actual: Long) =
             app.naviamp.domain.network.isHttpDownloadComplete(length, encoding, actual)
@@ -291,6 +344,7 @@ class AudioByteStoreServiceTest {
     private class RecordingAudioByteStore(
         private val sizeBytes: Long? = null,
         private val writeDelayMillis: Long = 0,
+        private val directory: String = "/audio",
     ) : AudioByteStore {
         var temporaryFileName: String? = null
         var bytes: ByteArray = byteArrayOf()
@@ -298,7 +352,7 @@ class AudioByteStoreServiceTest {
         val deleted = mutableListOf<String>()
         val pendingPaths = mutableListOf<String>()
 
-        override fun audioFilePath(fileName: String): String = "/audio/$fileName"
+        override fun audioFilePath(fileName: String): String = "$directory/$fileName"
 
         override suspend fun writeAudioBytes(
             temporaryFileName: String,
@@ -313,7 +367,28 @@ class AudioByteStoreServiceTest {
                 bytes += chunk.copyOf(count)
             }
             val fileName = writeBytes(writer)
-            return StoredAudioBytes("/audio/$fileName", sizeBytes ?: bytes.size.toLong())
+            return StoredAudioBytes(audioFilePath(fileName), sizeBytes ?: bytes.size.toLong())
+        }
+
+        override suspend fun writeAudioRanges(
+            temporaryFileName: String,
+            errorMessage: String,
+            writeRanges: suspend (AudioRangeFile) -> String,
+        ): StoredAudioBytes {
+            this.temporaryFileName = temporaryFileName
+            val fileName = writeRanges(object : AudioRangeFile {
+                override suspend fun write(offset: Long, bytes: ByteArray, count: Int) {
+                    val end = offset.toInt() + count
+                    val target = this@RecordingAudioByteStore.bytes
+                    this@RecordingAudioByteStore.bytes = target.copyOf(maxOf(target.size, end)).also {
+                        bytes.copyInto(it, offset.toInt(), endIndex = count)
+                    }
+                }
+
+                override suspend fun read(offset: Long, count: Int): ByteArray =
+                    bytes.copyOfRange(offset.toInt(), minOf(bytes.size, offset.toInt() + count))
+            })
+            return StoredAudioBytes(audioFilePath(fileName), bytes.size.toLong())
         }
 
         override fun deleteAudioBytes(filePath: String) {

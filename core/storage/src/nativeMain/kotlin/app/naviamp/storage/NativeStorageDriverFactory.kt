@@ -15,6 +15,7 @@ class NativeStorageDriverFactory(
     fun createDriver(): SqlDriver = NativeSqliteDriver(
         schema = NaviampStorageSchema,
         name = location.fileName,
+        maxReaderConnections = MaxReaderConnections,
         onConfiguration = { configuration ->
             configuration.copy(
                 journalMode = JournalMode.WAL,
@@ -28,4 +29,5 @@ class NativeStorageDriverFactory(
     )
 }
 
+private const val MaxReaderConnections = 3
 private const val SqliteBusyTimeoutMillis = 10_000

@@ -27,18 +27,6 @@ class ObjectByteStoreServiceTest {
     }
 
     @Test
-    fun deleteRemovesCachedBytes() = runTest {
-        val store = InMemoryObjectByteStore()
-        val service = ObjectByteStoreService(store)
-        service.bytes("cover-1") { byteArrayOf(1) }
-
-        store.deleteObjectBytes("cover-1")
-        val bytes = service.bytes("cover-1") { byteArrayOf(2) }
-
-        assertContentEquals(byteArrayOf(2), bytes)
-    }
-
-    @Test
     fun cachedBytesReturnsOnlyStoredBytes() = runTest {
         val store = InMemoryObjectByteStore()
         val service = ObjectByteStoreService(store)

@@ -196,6 +196,7 @@ class AndroidNaviampCoreCatalog private constructor(
                     pendingProviderActions = storage,
                     discoveryAcquisitions = storage,
                     updateAudioCacheLimit = storage::updateAudioCacheLimit,
+                    keepCertificatesOfOpenForm = storage::keepCertificatesOfOpenForm,
                 ),
                 externalUri = AndroidCoreExternalUriPort(appContext),
                 debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(

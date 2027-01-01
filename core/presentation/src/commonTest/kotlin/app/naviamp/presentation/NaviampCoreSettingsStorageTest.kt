@@ -78,20 +78,20 @@ class NaviampCoreSettingsStorageTest {
         val refresh = backgroundScope.launch { core.maintainSettingsStorage() }
         try {
             runCurrent()
-            assertStorage(core, "1024 B", "2048 B")
+            assertStorage(core, "1 KB", "2 KB")
             snapshot = null
             advanceTimeBy(2_000)
             runCurrent()
-            assertStorage(core, "1024 B", "2048 B")
+            assertStorage(core, "1 KB", "2 KB")
             fail = true
             advanceTimeBy(2_000)
             runCurrent()
-            assertStorage(core, "1024 B", "2048 B")
+            assertStorage(core, "1 KB", "2 KB")
             fail = false
             snapshot = StorageCacheStats(audioBytes = 4096, downloadBytes = 8192)
             advanceTimeBy(2_000)
             runCurrent()
-            assertStorage(core, "4096 B", "8192 B")
+            assertStorage(core, "4 KB", "8 KB")
             refresh.cancel()
             val stoppedAt = reads
             advanceTimeBy(10_000)

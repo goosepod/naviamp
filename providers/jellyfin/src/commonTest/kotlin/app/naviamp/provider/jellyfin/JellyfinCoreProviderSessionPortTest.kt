@@ -5,9 +5,12 @@ import app.naviamp.domain.cache.CacheMaintenanceRepository
 import app.naviamp.domain.cache.MediaSourceRepository
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
+import app.naviamp.domain.cache.ServerDataRepository
+import app.naviamp.domain.cache.ServerDataSummary
 import app.naviamp.domain.settings.ConnectionFormState
 import app.naviamp.domain.source.MediaSourceIdentity
 import app.naviamp.domain.source.SavedMediaSource
+import app.naviamp.domain.source.sourcesOfServer
 import app.naviamp.presentation.NaviampCoreConnectionRequest
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
@@ -61,6 +64,43 @@ class JellyfinCoreProviderSessionPortTest {
         assertEquals("", port.currentProvisioningConnection()?.form?.password)
         port.deleteConnection("other")
         assertNull(port.currentProvisioningConnection())
+    }
+
+    @Test
+    fun theSummaryIsReadFromSavedData() = runTest {
+        val f = Fixture(saved())
+        f.repository.summaries = mapOf("source" to ServerDataSummary(2, 15, 3))
+
+        assertEquals(ServerDataSummary(2, 15, 3), f.port().serverDataSummary("source"))
+        assertNull(f.port().serverDataSummary("gone"))
+    }
+
+    @Test
+    fun deletingAServerUnderAnotherFolderSelectionEndsTheSession() = runTest {
+        val f = Fixture(saved(), saved(id = "folder").copy(selectedMusicFolderIds = listOf("other-folder"),
+            tlsSettings = app.naviamp.domain.source.ConnectionTlsSettings(customCertificatePath = "folder.pem")),
+            saved(id = "other", username = "bob"))
+        val port = f.port(f.repository.mediaSource("source"))
+        assertEquals(setOf("source", "folder"), port.sourceIdsOfServer("folder"))
+        assertEquals(setOf("folder.pem"), port.certificatePathsOnlyOfServer("source"))
+
+        val inventory = port.deleteConnection("folder")
+
+        assertEquals(listOf("other"), inventory.connections.map { it.id })
+        assertNull(inventory.currentSourceId)
+        assertNull(port.currentSourceId())
+        assertNull(port.currentProvider())
+    }
+
+    @Test
+    fun aRefreshStillRunningWhenItsServerIsDeletedDoesNotReopenTheSession() = runTest {
+        val f = Fixture(saved())
+        val port = f.port(f.repository.mediaSource("source"))
+        f.http.beforeGet = { f.http.beforeGet = {}; port.deleteConnection("source") }
+
+        assertEquals(false, port.refreshActiveSession())
+
+        assertNull(port.currentProvider())
     }
 
     @Test
@@ -130,6 +170,7 @@ class JellyfinCoreProviderSessionPortTest {
         private val id = deviceId
         fun port(initialSource: SavedMediaSource? = null) = JellyfinCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = jellyfinProviderSessionOpener(services, Maintenance, repository) { 1_000L },
             sessionServices = services,
             deviceId = id,
@@ -177,6 +218,7 @@ class JellyfinCoreProviderSessionPortTest {
         }
         fun port(initialSource: SavedMediaSource? = null) = JellyfinCoreProviderSessionPort(
             mediaSources = repository,
+            serverData = repository,
             sessionOpener = jellyfinProviderSessionOpener(services, Maintenance, repository) { 1_000L },
             sessionServices = services,
             deviceId = "device",
@@ -188,8 +230,10 @@ class JellyfinCoreProviderSessionPortTest {
         var requests = 0
         var logins = 0
         var rejectLogin = false
+        var beforeGet: suspend () -> Unit = {}
         override suspend fun get(url: String, headers: Map<String, String>): JellyfinHttpResponse {
             requests++
+            beforeGet()
             return when {
                 url.endsWith("/System/Info") -> JellyfinHttpResponse(200, """{"Id":"server","Version":"fixture"}""")
                 url.endsWith("/Users/Me") -> JellyfinHttpResponse(200, """{"Id":"user","Name":"alice"}""")
@@ -204,13 +248,20 @@ class JellyfinCoreProviderSessionPortTest {
         }
     }
 
-    private class Repository(initial: List<SavedMediaSource>) : MediaSourceRepository, ProviderMediaSourceRepository {
+    private class Repository(initial: List<SavedMediaSource>) :
+        MediaSourceRepository, ProviderMediaSourceRepository, ServerDataRepository {
         val sources = initial.associateBy { it.id }.toMutableMap()
         var lastWrite: ProviderMediaSourceConnection? = null
         override fun latestMediaSource() = sources.values.lastOrNull()
         override fun mediaSources() = sources.values.toList()
         override fun mediaSource(sourceId: String) = sources[sourceId]
-        override fun deleteMediaSource(sourceId: String) { sources.remove(sourceId) }
+        var summaries = emptyMap<String, ServerDataSummary>()
+        override suspend fun serverDataSummary(sourceId: String): ServerDataSummary? = summaries[sourceId]
+        override suspend fun deleteServer(sourceId: String): Set<String> {
+            val deleted = mediaSources().sourcesOfServer(sourceId).mapTo(mutableSetOf()) { it.id }
+            sources -= deleted
+            return deleted
+        }
         override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
             providerId: String, preferredSourceId: String?): MediaSourceIdentity {
             lastWrite = connection
@@ -228,7 +279,7 @@ class JellyfinCoreProviderSessionPortTest {
         override fun clearProviderData() = Unit
         override fun clearCacheData() = Unit
         override fun clearDownloadData() = Unit
-        override fun clearAll() = Unit
+        override suspend fun clearAll() = Unit
         override fun stats() = Unit
     }
 

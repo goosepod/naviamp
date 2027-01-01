@@ -460,6 +460,13 @@ class NaviampCorePlaybackController(
         })
     }
 
+    /** Stops what plays or is about to, and keeps the queue: a deletion that fails must lose nothing. */
+    fun stopForServerDeletion() {
+        sonicAutoplayJob?.cancel()
+        sonicAutoplayJob = null
+        effects.stop()
+    }
+
     fun resetAfterDatabaseClear() {
         sonicAutoplayJob?.cancel()
         sonicAutoplayJob = null
@@ -482,8 +489,11 @@ class NaviampCorePlaybackController(
         presenter.publish(display)
     }
 
-    /** Enforces single-source playback until deliberate multi-server playback is implemented. */
-    fun resetForSourceChange(previousSourceId: String?, newSourceId: String) {
+    /**
+     * Enforces single-source playback until deliberate multi-server playback is implemented.
+     * [newSourceId] is null when no server follows, because the previous one was deleted.
+     */
+    fun resetForSourceChange(previousSourceId: String?, newSourceId: String?) {
         sonicAutoplayJob?.cancel()
         sonicAutoplayJob = null
         sourceTransitionTargetId = newSourceId

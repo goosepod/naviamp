@@ -32,10 +32,21 @@ internal class NaviampCoreOutputPlaybackEffects(
     private val local: NaviampCorePlaybackEffectPort,
     private val outputs: NaviampPlaybackOutputSelectionController,
     private val localOutputFade: (Float) -> Unit = local::setOutputFadeFactor,
+    private val shownQueue: () -> PlaybackQueue = { PlaybackQueue() },
 ) : NaviampCorePlaybackEffectPort {
     var cast: NaviampCoreCastPlaybackRoute? = null
     var beforeStart: () -> Unit = {}
+    /** Refuses every start, for example while the server that would play is being deleted. */
+    var startsRefused: () -> Boolean = { false }
     var onSelectionStarted: () -> Unit = {}
+
+    /**
+     * The shown queue has already moved to what was refused, so the engine follows without playing it. A new selection
+     * passes in [follow] whether that queue plays only downloaded files; moving in the queue keeps what it was.
+     */
+    private fun startRefused(follow: (PlaybackQueue, Boolean) -> Unit = ::applyQueue): Boolean = startsRefused().also { refused ->
+        if (refused) follow(shownQueue(), true)
+    }
 
     private val castSelected: Boolean get() =
         (outputs.state.value as? NaviampPlaybackOutputSelection.Remote)?.target?.kind == NaviampRemoteOutputKind.Cast
@@ -79,6 +90,10 @@ internal class NaviampCoreOutputPlaybackEffects(
         if (!castSelected) local.applyProviderQueue(queue, clearPreparedNext)
     }
 
+    override fun applyDownloadedQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) {
+        if (!castSelected) local.applyDownloadedQueue(queue, clearPreparedNext)
+    }
+
     override fun applyQueue(queue: PlaybackQueue, clearPreparedNext: Boolean) {
         if (!castSelected) local.applyQueue(queue, clearPreparedNext)
     }
@@ -92,11 +107,13 @@ internal class NaviampCoreOutputPlaybackEffects(
     }
 
     override fun applyNavigation(command: PlaybackQueueNavigationCommand) {
+        if (startRefused()) return
         beforeStart()
         if (castSelected) cast?.navigate(command) else local.applyNavigation(command)
     }
 
     override fun applyAutomaticNavigation(command: PlaybackQueueNavigationCommand) {
+        if (startRefused()) return
         beforeStart()
         if (castSelected) cast?.navigate(command) else local.applyAutomaticNavigation(command)
     }
@@ -106,19 +123,21 @@ internal class NaviampCoreOutputPlaybackEffects(
     }
 
     override fun playDownloadedQueueSelection(queue: PlaybackQueue, index: Int) {
-        if (castSelected || !local.capabilities.supportsDownloadedOnly) return
+        if (startRefused(::applyDownloadedQueue) || castSelected || !local.capabilities.supportsDownloadedOnly) return
         onSelectionStarted()
         beforeStart()
         local.playDownloadedQueueSelection(queue, index)
     }
 
     override fun selectExistingQueueItem(queue: PlaybackQueue, index: Int) {
+        if (startRefused()) return
         onSelectionStarted()
         beforeStart()
         if (castSelected) cast?.loadCurrent() else local.selectExistingQueueItem(queue, index)
     }
 
     override fun playQueueSelection(queue: PlaybackQueue, index: Int) {
+        if (startRefused(::applyProviderQueue)) return
         onSelectionStarted()
         beforeStart()
         if (castSelected) cast?.loadCurrent() else local.playQueueSelection(queue, index)
@@ -131,11 +150,13 @@ internal class NaviampCoreOutputPlaybackEffects(
     }
 
     override fun resume() {
+        if (startRefused()) return
         beforeStart()
         if (castSelected) cast?.resume() else local.resume()
     }
 
     override fun startOrRestore(): Boolean {
+        if (startRefused()) return false
         beforeStart()
         return if (castSelected) cast?.loadCurrent() == true else local.startOrRestore()
     }
@@ -145,6 +166,7 @@ internal class NaviampCoreOutputPlaybackEffects(
     }
 
     override fun replayCurrent(positionSeconds: Double) {
+        if (startRefused()) return
         beforeStart()
         if (castSelected) cast?.loadCurrent(positionSeconds) else local.replayCurrent(positionSeconds)
     }

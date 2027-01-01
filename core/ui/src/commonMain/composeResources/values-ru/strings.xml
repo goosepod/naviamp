@@ -1684,7 +1684,20 @@
     <string name="settings_sync_import_provider">Импортировать настройки из провайдера</string>
     <string name="settings_source_saved_count">Сохранено: %1$d</string>
     <string name="settings_source_delete_title">Удалить подключение</string>
-    <string name="settings_source_delete_message">Удалить %1$s? Сохранённая запись сервера будет удалена.</string>
+    <string name="settings_source_delete_message">Удалить %1$s? Будут удалены сервер и всё, что Naviamp сохранил для него, включая медиатеку, избранное, историю воспроизведения и очередь.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">Будет удалён %1$d загруженный трек (%2$s).</item>
+        <item quantity="few">Будут удалены %1$d загруженных трека (%2$s).</item>
+        <item quantity="many">Будет удалено %1$d загруженных треков (%2$s).</item>
+        <item quantity="other">Будет удалено %1$d загруженного трека (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d изменение ещё не передано на сервер и будет потеряно.</item>
+        <item quantity="few">%1$d изменения ещё не переданы на сервер и будут потеряны.</item>
+        <item quantity="many">%1$d изменений ещё не передано на сервер и будет потеряно.</item>
+        <item quantity="other">%1$d изменения ещё не передано на сервер и будет потеряно.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">На самом сервере ничего не изменится.</string>
     <string name="settings_source_edit_content_description">Изменить подключение</string>
     <string name="settings_source_delete_content_description">Удалить подключение</string>
     <string name="settings_source_libraries_prefix">Медиатеки: %1$s</string>

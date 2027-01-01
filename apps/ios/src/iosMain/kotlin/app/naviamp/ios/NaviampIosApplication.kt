@@ -31,6 +31,7 @@ import app.naviamp.storage.NaviampStorageDatabase
 import app.naviamp.storage.StorageCredentialProtector
 import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.appleStorageAudioDirectory
+import app.naviamp.storage.appleStorageCertificateFolder
 import app.naviamp.ui.NaviampAppleRasterHost
 import app.naviamp.ui.NaviampStorageLocationKind
 import app.naviamp.ui.NaviampStorageLocationUi
@@ -82,6 +83,7 @@ class NaviampIosApplication(
     )
     private val audioCacheDirectory = "${databaseLocation.directoryPath}/audio-cache"
     private val downloadDirectory = "${databaseLocation.directoryPath}/downloads"
+    private val certificateDirectory = "${databaseLocation.directoryPath}/certificates"
     private var driver: SqlDriver? = null
     private var playbackEngine: CoreBassPlaybackEngine? = null
     private var networkMetering: AppleNetworkMeteringSource? = null
@@ -93,10 +95,12 @@ class NaviampIosApplication(
             NaviampStoredApplication(
                 scope = applicationScope,
                 database = NaviampStorageDatabase(nativeDriver),
+                driver = nativeDriver,
                 credentialProtector = credentialProtector,
                 settingsValueStore = settingsValueStore,
                 settingsSyncPort = settingsSyncPort,
-                certificateFiles = IosCoreCertificateFilePort(settingsSyncPort, "${databaseLocation.directoryPath}/certificates"),
+                certificateFiles = IosCoreCertificateFilePort(settingsSyncPort, certificateDirectory),
+                certificateFolder = appleStorageCertificateFolder(certificateDirectory),
                 databaseLabel = "${databaseLocation.directoryPath}/${databaseLocation.fileName}",
                 audioCacheDirectory = appleStorageAudioDirectory(audioCacheDirectory),
                 downloadDirectory = appleStorageAudioDirectory(downloadDirectory),

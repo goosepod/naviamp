@@ -1718,7 +1718,24 @@
     <string name="settings_sync_import_provider">استيراد إعدادات المزوّد</string>
     <string name="settings_source_saved_count">%1$d محفوظة</string>
     <string name="settings_source_delete_title">حذف الاتصال</string>
-    <string name="settings_source_delete_message">هل تريد حذف %1$s؟ سيؤدي هذا إلى إزالة إدخال الخادم المحفوظ.</string>
+    <string name="settings_source_delete_message">هل تريد حذف %1$s؟ سيؤدي هذا إلى إزالة الخادم وكل ما حفظه Naviamp له، بما في ذلك المكتبة والمفضلة وسجل التشغيل وقائمة الانتظار.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="zero">سيتم حذف %1$d مقطع منزّل (%2$s).</item>
+        <item quantity="one">سيتم حذف %1$d مقطع منزّل (%2$s).</item>
+        <item quantity="two">سيتم حذف %1$d مقطعين منزّلين (%2$s).</item>
+        <item quantity="few">سيتم حذف %1$d مقاطع منزّلة (%2$s).</item>
+        <item quantity="many">سيتم حذف %1$d مقطعًا منزّلًا (%2$s).</item>
+        <item quantity="other">سيتم حذف %1$d مقطع منزّل (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="zero">%1$d تغيير لم يصل إلى الخادم بعد وسيُفقد.</item>
+        <item quantity="one">%1$d تغيير لم يصل إلى الخادم بعد وسيُفقد.</item>
+        <item quantity="two">%1$d تغييران لم يصلا إلى الخادم بعد وسيُفقدان.</item>
+        <item quantity="few">%1$d تغييرات لم تصل إلى الخادم بعد وستُفقد.</item>
+        <item quantity="many">%1$d تغييرًا لم يصل إلى الخادم بعد وسيُفقد.</item>
+        <item quantity="other">%1$d تغيير لم يصل إلى الخادم بعد وسيُفقد.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">لن يتغير أي شيء على الخادم نفسه.</string>
     <string name="settings_source_edit_content_description">تعديل الاتصال</string>
     <string name="settings_source_delete_content_description">حذف الاتصال</string>
     <string name="settings_source_libraries_prefix">المكتبات: %1$s</string>

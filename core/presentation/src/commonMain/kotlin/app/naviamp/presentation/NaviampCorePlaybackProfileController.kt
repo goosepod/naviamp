@@ -80,5 +80,5 @@ class NaviampCorePlaybackProfileController(
     }
 
     private fun currentSourceId(): String? =
-        stateStore.state.value.shell.connectionSettings.currentSourceId
+        stateStore.state.value.shell.connectionSettings.writableSourceId
 }

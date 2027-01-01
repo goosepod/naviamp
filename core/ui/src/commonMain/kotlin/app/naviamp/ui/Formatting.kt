@@ -53,11 +53,13 @@ fun Long.bytesLabel(): String {
 }
 
 fun Long.storageBytesLabel(): String {
-    val mib = 1024.0 * 1024.0
-    val gib = mib * 1024.0
+    val kib = 1024.0
+    val roundedKib = round(this / kib).toLong()
+    val roundedMib = round(this / (kib * kib)).toLong()
     return when {
-        this >= gib -> "${(this / gib).oneDecimalLabel()} GB"
-        this >= mib -> "${round(this / mib).toLong()} MB"
+        roundedMib >= 1024 -> "${(this / (kib * kib * kib)).oneDecimalLabel()} GB"
+        roundedKib >= 1024 -> "$roundedMib MB"
+        this >= 1024 -> "$roundedKib KB"
         else -> "$this B"
     }
 }

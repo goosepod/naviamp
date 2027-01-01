@@ -1633,7 +1633,14 @@
     <string name="settings_sync_import_provider">제공자 설정 가져오기</string>
     <string name="settings_source_saved_count">%1$d개 저장됨</string>
     <string name="settings_source_delete_title">연결 삭제</string>
-    <string name="settings_source_delete_message">%1$s을(를) 삭제할까요? 저장된 서버 항목이 제거됩니다.</string>
+    <string name="settings_source_delete_message">%1$s을(를) 삭제할까요? 이 서버와 Naviamp가 이 서버에 대해 저장한 모든 항목(라이브러리, 즐겨찾기, 재생 기록, 대기열 포함)이 제거됩니다.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="other">다운로드한 곡 %1$d개가 삭제됩니다(%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="other">변경 사항 %1$d개가 아직 서버에 전달되지 않았으며 사라집니다.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">서버 자체에서는 아무것도 바뀌지 않습니다.</string>
     <string name="settings_source_edit_content_description">연결 편집</string>
     <string name="settings_source_delete_content_description">연결 삭제</string>
     <string name="settings_source_libraries_prefix">라이브러리: %1$s</string>

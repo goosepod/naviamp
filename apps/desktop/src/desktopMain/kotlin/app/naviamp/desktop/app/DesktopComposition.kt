@@ -131,10 +131,12 @@ internal class DesktopComposition private constructor(
             val downloadDirectory = cacheSettings.customDownloadDirectory
                 ?.let { path -> runCatching { Path.of(path) }.getOrNull() }
                 ?: dataDirectory.resolve("downloads")
+            val certificateDirectory = dataDirectory.resolve("certificates")
             val storage = DesktopStorageRepositories.open(
                 location = StorageDatabaseLocation(dataDirectory.toString()),
                 audioCacheDirectory = audioCacheDirectory,
                 downloadDirectory = downloadDirectory,
+                certificateDirectory = certificateDirectory,
                 nowEpochMillis = nowEpochMillis,
                 maxAudioBytes = cacheSettings.maxAudioCacheBytes,
                 legacyDatabaseFilesOnReset = listOf(
@@ -148,6 +150,7 @@ internal class DesktopComposition private constructor(
             )
             val sessions = desktopCoreProviderSessionPort(
                 storage = storage.mediaSources,
+                serverData = storage.serverData,
                 cacheMaintenanceRepository = storage.maintenance,
                 identitySettingsMigrations = naviampCoreProviderIdentitySettingsMigrationRepository(settingsValues),
                 jellyfinDeviceId = naviampProviderDeviceId(
@@ -274,7 +277,7 @@ internal class DesktopComposition private constructor(
                 downloads = downloads,
                 playbackEngine = engine,
                 settingsSyncPort = settingsSyncPort,
-                certificateFiles = app.naviamp.desktop.settings.DesktopCoreCertificateFilePort(dataDirectory.resolve("certificates")),
+                certificateFiles = app.naviamp.desktop.settings.DesktopCoreCertificateFilePort(certificateDirectory),
                 settings = settingsCatalog.storedSettings.withStorageBackedSettings(
                     radioDjPresetRepository = storage.radioDjPresets,
                     onCacheSettingsSaved = { effective -> cacheSettings = effective },
@@ -290,6 +293,7 @@ internal class DesktopComposition private constructor(
                     pendingProviderActions = storage.pendingProviderActions,
                     discoveryAcquisitions = storage.discoveryAcquisitions,
                     updateAudioCacheLimit = storage::updateAudioCacheLimit,
+                    keepCertificatesOfOpenForm = storage::keepCertificatesOfOpenForm,
                 ),
                 externalUri = DesktopExternalUriPort(),
                 debugLog = app.naviamp.presentation.NaviampCoreDiagnosticLogServices(

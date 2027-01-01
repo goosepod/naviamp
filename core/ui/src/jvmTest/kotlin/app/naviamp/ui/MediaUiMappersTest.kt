@@ -191,6 +191,8 @@ class MediaUiMappersTest {
             onEditCurrentConnection = {},
             onNewConnection = {},
             onEditConnection = {},
+            onRequestDeleteConnection = {},
+            onCancelDeleteConnection = {},
             onDeleteConnection = {},
             onConnectSavedConnection = {},
             onCancelConnectionForm = {},

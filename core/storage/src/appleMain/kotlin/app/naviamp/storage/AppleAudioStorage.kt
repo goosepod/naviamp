@@ -7,7 +7,10 @@ import app.naviamp.domain.cache.AudioRangeFile
 import app.naviamp.domain.cache.AudioByteWriter
 import app.naviamp.domain.cache.StoredAudioBytes
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
@@ -15,6 +18,10 @@ import platform.Foundation.NSFileType
 import platform.Foundation.NSFileTypeRegular
 import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
+import platform.posix.ENOENT
+import platform.posix.S_IFMT
+import platform.posix.S_IFREG
+import platform.posix.errno
 import platform.posix.fclose
 import platform.posix.fflush
 import platform.posix.fileno
@@ -24,7 +31,9 @@ import platform.posix.fread
 import platform.posix.fseeko
 import platform.posix.fsync
 import platform.posix.fwrite
+import platform.posix.lstat
 import platform.posix.rename
+import platform.posix.stat
 
 /** Atomic Foundation/POSIX byte effect for Core-owned audio storage behavior. */
 class AppleAudioByteStore(
@@ -170,8 +179,17 @@ object AppleAudioFileSystem {
         val resolvedPath = resolveStoredFilePath(directoryPath, filePath)
         if (!isKnownStoredAudioFilePath(directoryPath, resolvedPath)) return false
         if (!NSFileManager.defaultManager.fileExistsAtPath(resolvedPath)) return true
-        if (!isRegularFile(resolvedPath)) return false
-        return NSFileManager.defaultManager.removeItemAtPath(resolvedPath, null)
+        return deleteRegularFile(resolvedPath)
+    }
+
+    /** A link is no regular file, so it is left alone. */
+    fun deleteRegularFile(filePath: String): Boolean =
+        isRegularFile(filePath) && NSFileManager.defaultManager.removeItemAtPath(filePath, null)
+
+    /** Whether there certainly is no regular file: nothing at all, or a link. False when that cannot be found out. */
+    fun hasNoRegularFile(filePath: String): Boolean = memScoped {
+        val info = alloc<stat>()
+        if (lstat(filePath, info.ptr) == 0) (info.st_mode.toInt() and S_IFMT) != S_IFREG else errno == ENOENT
     }
 
     /** Apple may relocate an app's data container during an update, invalidating persisted absolute paths. */
@@ -182,6 +200,14 @@ object AppleAudioFileSystem {
         isRegularFile(resolveStoredFilePath(directoryPath, filePath))
 
 }
+
+/** The folder at [path] that the iOS import copies certificates into. */
+fun appleStorageCertificateFolder(path: String): StorageCertificateFolder = StorageCertificateFolder(
+    filePath = { fileName -> "$path/$fileName" },
+    deleteRegularFile = AppleAudioFileSystem::deleteRegularFile,
+    hasNoRegularFile = AppleAudioFileSystem::hasNoRegularFile,
+    currentPath = { savedPath -> pathInMovedAppContainer(path, savedPath) },
+)
 
 /** Foundation file-URL and filesystem effects consumed by shared storage/playback assembly. */
 fun appleStorageAudioDirectory(path: String): StorageAudioDirectory = StorageAudioDirectory(

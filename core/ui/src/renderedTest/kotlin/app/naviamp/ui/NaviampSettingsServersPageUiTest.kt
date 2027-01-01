@@ -8,6 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
@@ -27,6 +30,10 @@ class NaviampSettingsServersPageUiTest {
     private var width by mutableStateOf(390)
     private val formPresence = NaviampSettingsConnectionFormPresence()
     private var connections by mutableStateOf(listOf(Home, Work))
+    private var pendingDeletion by mutableStateOf<NaviampServerDeletionUi?>(null)
+    private var deletingSourceIds by mutableStateOf(emptySet<String>())
+    /** Now Playing takes the place of the settings in a wide window, without a change of route. */
+    private var coveredByNowPlaying by mutableStateOf(false)
 
     @Test fun theConnectionCardsStandInForTheTelevisionRowsAndSettingsSyncIsElsewhere() = runComposeUiTest {
         openPage()
@@ -57,12 +64,100 @@ class NaviampSettingsServersPageUiTest {
 
         calls.clear()
         onAllNodesWithContentDescription("Delete connection")[1].performClick()
-        onNodeWithText("Cancel").performClick()
         waitForIdle()
-        assertEquals(emptyList(), calls)
+        // The dialog waits for Core to say what would be deleted.
+        assertEquals(listOf("requestDelete:work"), calls)
+        onNodeWithText("Delete").assertDoesNotExist()
+    }
+
+    // Core has no way to tell that the page is gone, also while it is still reading what would be deleted.
+    @Test fun leavingThePageDropsTheConfirmationAlsoWhileItIsStillBeingRead() = runComposeUiTest {
+        width = 850
+        openPage()
         onAllNodesWithContentDescription("Delete connection")[1].performClick()
+        onNodeWithTag(NaviampSettingsCategory.Playback.id).performClick()
+        waitForIdle()
+        assertEquals(listOf("requestDelete:work", "cancelDelete"), calls)
+
+        calls.clear()
+        onNodeWithTag(NaviampSettingsCategory.ServersLibraries.id).performClick()
+        waitForIdle()
+        coveredByNowPlaying = true
+        waitForIdle()
+        assertEquals(listOf("cancelDelete"), calls)
+    }
+
+    @Test fun openingTheFormDropsTheConfirmationAlsoWhileItIsStillBeingRead() = runComposeUiTest {
+        openPage()
+        onAllNodesWithContentDescription("Delete connection")[1].performClick()
+        formOpen = true
+        waitForIdle()
+        assertEquals(listOf("requestDelete:work", "cancelDelete"), calls)
+    }
+
+    @Test fun theConfirmationStartsOnCancel() = runComposeUiTest {
+        lateinit var inputMode: InputModeManager
+        setContent {
+            inputMode = LocalInputModeManager.current
+            Settings()
+        }
+        // Buttons take focus only for a keyboard or remote.
+        runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        onNodeWithTag(NaviampSettingsCategory.ServersLibraries.id).performClick()
+        waitForIdle()
+        pendingDeletion = NaviampServerDeletionUi(Work, downloadCount = 0, downloadBytes = 0, unsentChangeCount = 0)
+        waitForIdle()
+        onNodeWithText("Cancel").assertIsFocused()
+    }
+
+    @Test fun theConfirmationSaysEverythingThatWillGoAndDeletesOnlyWhenConfirmed() = runComposeUiTest {
+        pendingDeletion = NaviampServerDeletionUi(Work, downloadCount = 12, downloadBytes = 3L * 1024 * 1024, unsentChangeCount = 2)
+        openPage()
+        onNodeWithText(REMOVES).assertExists()
+        onNodeWithText("12 downloaded songs will be deleted (3 MB).").assertExists()
+        onNodeWithText("2 changes have not reached the server yet and will be lost.").assertExists()
+        onNodeWithText(KEEPS_SERVER).assertExists()
+        onNodeWithText("Cancel").assertExists()
+        assertEquals(emptyList(), calls)
         onNodeWithText("Delete").performClick()
         assertEquals(listOf("delete:work"), calls)
+    }
+
+    @Test fun theConfirmationLeavesOutWhatDoesNotApplyAndCanBeDismissed() = runComposeUiTest {
+        pendingDeletion = NaviampServerDeletionUi(Work, downloadCount = 0, downloadBytes = 0, unsentChangeCount = 0)
+        openPage()
+        onNodeWithText(REMOVES).assertExists()
+        onNodeWithText(KEEPS_SERVER).assertExists()
+        onNodeWithText("downloaded", substring = true).assertDoesNotExist()
+        onNodeWithText("reached the server", substring = true).assertDoesNotExist()
+
+        onNodeWithText("Cancel").performClick()
+        runOnIdle { assertNotNull(back.currentHandler).invoke() }
+        waitForIdle()
+        assertEquals(listOf("cancelDelete", "cancelDelete"), calls)
+    }
+
+    @Test fun oneSongAndOneChangeAreSaidInTheSingular() = runComposeUiTest {
+        pendingDeletion = NaviampServerDeletionUi(Work, downloadCount = 1, downloadBytes = 512, unsentChangeCount = 1)
+        openPage()
+        onNodeWithText("1 downloaded song will be deleted (512 B).").assertExists()
+        onNodeWithText("1 change has not reached the server yet and will be lost.").assertExists()
+    }
+
+    @Test fun aServerBeingDeletedSaysSoAndOffersNoActions() = runComposeUiTest {
+        deletingSourceIds = setOf("work", "work-folder")
+        openPage()
+        onNodeWithText("Deleting Work server...").assertExists()
+        onNodeWithText("Connect").assertIsNotEnabled()
+        onAllNodesWithContentDescription("Edit connection")[1].assertIsNotEnabled()
+        onAllNodesWithContentDescription("Delete connection")[1].assertIsNotEnabled()
+        onAllNodesWithContentDescription("Edit connection")[0].assertIsEnabled()
+        onNodeWithText("Reconnect").assertIsEnabled()
+
+        deletingSourceIds = emptySet()
+        waitForIdle()
+        onNodeWithText("Deleting", substring = true).assertDoesNotExist()
+        onNodeWithText("Connect").assertIsEnabled()
     }
 
     @Test fun nothingCanBeChangedWhileConnecting() = runComposeUiTest {
@@ -83,7 +178,7 @@ class NaviampSettingsServersPageUiTest {
         row(NaviampSettingIds.ServersNewConnection).assertDoesNotExist()
         runOnIdle { assertNotNull(back.currentHandler).invoke() }
         waitForIdle()
-        assertEquals(listOf("cancel"), calls)
+        assertEquals(listOf("cancelDelete", "cancel", "cancelDelete"), calls)
         row(NaviampSettingIds.ServersConnections).assertExists()
     }
 
@@ -97,7 +192,7 @@ class NaviampSettingsServersPageUiTest {
         onNodeWithTag(ConnectionNameFieldTestTag).assertExists()
         onNodeWithContentDescription("Back").performClick()
         waitForIdle()
-        assertEquals(listOf("cancel"), calls)
+        assertEquals(listOf("cancelDelete", "cancel", "cancelDelete"), calls)
         row(NaviampSettingIds.ServersConnections).assertExists()
         onAllNodesWithContentDescription("Back").assertCountEquals(1)
     }
@@ -113,7 +208,7 @@ class NaviampSettingsServersPageUiTest {
         onNodeWithTag(NaviampSettingsCategory.Playback.id).performClick()
         waitForIdle()
         assertEquals(false, formPresence.onScreen)
-        assertEquals(emptyList(), calls)
+        assertEquals(emptyList(), calls.filter { it != "cancelDelete" })
 
         onNodeWithTag(NaviampSettingsCategory.ServersLibraries.id).performClick()
         waitForIdle()
@@ -138,7 +233,7 @@ class NaviampSettingsServersPageUiTest {
         LocalNaviampSettingsConnectionFormPresence provides formPresence,
     ) {
         Box(Modifier.requiredSize(width.dp, 1500.dp)) {
-            NaviampSharedSettingsContent(
+            if (!coveredByNowPlaying) NaviampSharedSettingsContent(
                 colors = NaviampColors.Dark,
                 playbackSettings = PlaybackSettings(),
                 savedConnections = connections,
@@ -149,6 +244,10 @@ class NaviampSettingsServersPageUiTest {
                 onNewConnection = { calls += "new" },
                 onEditSavedConnection = { calls += "edit:${it.id}" },
                 onConnectSavedConnection = { calls += "connect:${it.id}" },
+                pendingDeletion = pendingDeletion,
+                deletingSourceIds = deletingSourceIds,
+                onRequestDeleteSavedConnection = { calls += "requestDelete:${it.id}" },
+                onCancelDeleteSavedConnection = { calls += "cancelDelete" },
                 onDeleteSavedConnection = { calls += "delete:${it.id}" },
                 onConnectionFormChanged = {}, onConnect = {},
                 onCancelConnectionForm = { calls += "cancel"; formOpen = false },
@@ -161,6 +260,9 @@ class NaviampSettingsServersPageUiTest {
     }
 
     private companion object {
+        const val REMOVES = "Delete Work server? This removes the server and everything Naviamp saved for it, " +
+            "including its library, favorites, history and play queue."
+        const val KEEPS_SERVER = "Nothing on the server itself is changed."
         val Home = NaviampSavedConnectionUi("home", "Home server", "https://home.example", "me", current = true)
         val Work = NaviampSavedConnectionUi("work", "Work server", "https://work.example", "me")
     }
