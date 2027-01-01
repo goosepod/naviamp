@@ -251,6 +251,44 @@ class LibraryListRefresherTest {
     }
 
     @Test
+    fun aShortLastPageBeforeTheReportedTotalIsNotTheEnd() = runTest {
+        server.titles = names(450)
+        refresh()
+        val saved = lists.state(albums)
+        now += Day
+        server.total = { offset -> 450.takeIf { offset == 0 } }
+        server.page = { offset -> (names(220).entries.drop(200) to false).takeIf { offset == 200 } }
+
+        assertFailsWith<IllegalStateException> { refresh() }
+
+        assertEquals(names(450), lists.rows)
+        assertEquals(saved, lists.state(albums))
+        assertTrue(refresher.isDue(albums, server))
+    }
+
+    @Test
+    fun aTotalThatFallsWhilePagesArriveIsReached() = runTest {
+        server.titles = names(430)
+        server.total = { offset -> if (offset == 0) 450 else 430 }
+        assertEquals(430, refresh()?.itemCount)
+    }
+
+    /** An album that is added meanwhile moves a known one to the next page, and some servers list one twice. */
+    @Test
+    fun anItemThatArrivesTwiceCountsTwiceTowardsTheTotal() = runTest {
+        server.total = { 401 }
+        val rows = names(400).entries.toList()
+        server.page = { offset ->
+            when (offset) {
+                0 -> rows.take(200) to true
+                200 -> rows.subList(199, 399) to true
+                else -> rows.takeLast(1) to false
+            }
+        }
+        assertEquals(400, refresh()?.itemCount)
+    }
+
+    @Test
     fun aCancelledRefreshStops() = runTest {
         server.titles = names(450)
         val job = launch(start = CoroutineStart.UNDISPATCHED) {

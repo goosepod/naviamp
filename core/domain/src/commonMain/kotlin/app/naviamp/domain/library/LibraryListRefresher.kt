@@ -85,6 +85,8 @@ class LibraryListRefresher(
         val addedIds = mutableSetOf<String>()
         val changedHearts = mutableSetOf<String>()
         var before: LibraryListState? = null
+        // Not only different items: one that moved to the next page, or that the server lists twice, is in the total too.
+        var received = 0
         var reportedTotal = 0
         var request: MediaPageRequest? = MediaPageRequest(limit = MaximumMediaPageSize)
         while (request != null) {
@@ -94,12 +96,13 @@ class LibraryListRefresher(
             request = page.nextRequest
             val hearts = page.items.map(heartOf)
             val hasNewItems = seen.addAll(hearts.map { it.id })
-            // An item added meanwhile can move a known one to the last page. A full page that only repeats others, or an
-            // empty one before the end that the server reported, would make the rest of the list look deleted.
-            val isEnd = request == null && page.items.size < MaximumMediaPageSize &&
-                (page.items.isNotEmpty() || seen.size >= reportedTotal)
-            check(hasNewItems || isEnd) { "Library paging did not advance" }
+            received += page.items.size
             reportedTotal = page.totalItemCount ?: reportedTotal
+            // An item added meanwhile can move a known one to the last page. A full page that only repeats others, or an
+            // end before the total that the server reported, would make the rest of the list look deleted.
+            val isShortLastPage = request == null && page.items.size < MaximumMediaPageSize
+            check(hasNewItems || isShortLastPage) { "Library paging did not advance" }
+            check(request != null || received >= reportedTotal) { "Library paging ended early" }
             // Only now, so that a server that does not answer leaves no list that has begun.
             if (before == null) before = lists.beginRefresh(scope) ?: return null
             addedIds += savePage(scope, page.items)
