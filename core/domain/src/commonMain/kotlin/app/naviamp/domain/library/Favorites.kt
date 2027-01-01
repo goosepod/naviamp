@@ -37,7 +37,8 @@ interface FavoriteRepository {
     /**
      * The server's answer for exactly [hearts]. [catalogKey] is the folder scope that was asked, and
      * [requestedAtEpochMillis] is a time before the request. An item with an unsent change, or that the user changed
-     * since then, stays as it is. When the server is not saved any more, nothing changes.
+     * since then, stays as it is; so does one that the answer to a later request has told about already, even if that
+     * changed nothing. When the server is not saved any more, nothing changes.
      *
      * The answer says nothing about other items, unless it [hasAllFavorites] of the scope. Then a favorite that was last
      * seen in the same scope and is missing is none any more. One of another scope, or that no answer has confirmed yet,
@@ -58,7 +59,8 @@ interface FavoriteRepository {
 
     /**
      * Hearts by ID that came with something else, such as a track to download, so nobody knows how old they are. One is
-     * only added, never removed or dated anew, and not when the user has changed it since the start of the app.
+     * only added, never removed or dated anew, and not when the user has changed it since the start of the app or the
+     * server has answered for it in the last hour.
      */
     suspend fun addHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String>)
 

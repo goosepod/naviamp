@@ -16,6 +16,9 @@ class StorageFavoriteStore(
     /** Returns when the hearts saved by earlier versions are in `favorite_item`, or could not be converted. */
     private val awaitConversion: suspend () -> Unit,
 ) : FavoriteRepository {
+    /** Used only inside [NaviampStorageExecutor.write]. */
+    private val answerTimes = StorageFavoriteAnswerTimes()
+
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) =
         withHearts {
             write {
@@ -52,17 +55,26 @@ class StorageFavoriteStore(
     ): Set<String> = withHearts {
         write {
             if (hearts.isEmpty() && !hasAllFavorites) return@write emptySet()
-            retryingInterrupted {
-                queries.transactionWithResult {
+            val (answered, changed) = retryingInterrupted {
+                queries.transactionWithResult<Pair<Set<String>, Set<String>>?> {
                     queries.takeWriteLock()
-                    if (!queries.isServerSaved(sourceId)) return@transactionWithResult emptySet()
+                    if (!queries.isServerSaved(sourceId)) return@transactionWithResult null
                     val now = nowEpochMillis()
+                    answerTimes.forgetOld(now)
                     val missing = if (hasAllFavorites) missingFavorites(sourceId, kind, catalogKey, hearts) else emptyList()
-                    (hearts + missing).associateBy { it.id }.values.chunked(IdsPerQuery).flatMapTo(mutableSetOf()) { chunk ->
-                        saveDifferences(sourceId, kind, catalogKey, chunk, requestedAtEpochMillis, now)
+                    val answered = mutableSetOf<String>()
+                    val changed = mutableSetOf<String>()
+                    (hearts + missing).associateBy { it.id }.values.chunked(IdsPerQuery).forEach { chunk ->
+                        val newest = withoutThoseKnownBetter(sourceId, kind, catalogKey, chunk, requestedAtEpochMillis)
+                        newest.mapTo(answered) { it.id }
+                        changed += saveDifferences(sourceId, kind, catalogKey, newest, requestedAtEpochMillis, now)
                     }
+                    answered to changed
                 }
-            }
+            } ?: return@write emptySet()
+            // Only now, because a transaction that failed has saved nothing.
+            answerTimes.note(sourceId, kind, requestedAtEpochMillis, answered, catalogKey.takeIf { hasAllFavorites })
+            changed
         }
     }
 
@@ -74,10 +86,13 @@ class StorageFavoriteStore(
                     queries.takeWriteLock()
                     if (!queries.isServerSaved(sourceId)) return@transaction
                     val now = nowEpochMillis()
+                    answerTimes.forgetOld(now)
                     hearts.keys.chunked(IdsPerQuery).forEach { ids ->
                         val stored = queries.selectFavoriteItems(sourceId, kind.stored, ids).executeAsList().mapTo(mutableSetOf()) { it.remote_id }
                         val missing = ids.filterNot { it in stored }.map { ServerHeart(it, hearts.getValue(it)) }
-                        saveDifferences(sourceId, kind, NeverChecked, missing, requestedAtEpochMillis = 0, now)
+                        // Older than every answer, and not noted as one.
+                        val unknown = withoutThoseKnownBetter(sourceId, kind, NeverChecked, missing, requestedAtEpochMillis = 0)
+                        saveDifferences(sourceId, kind, NeverChecked, unknown, requestedAtEpochMillis = 0, now)
                     }
                 }
             }
@@ -147,6 +162,22 @@ class StorageFavoriteStore(
             .map { ServerHeart(it.remote_id, null) }
     }
 
+    /** Leaves out what has an unsent change, was changed here since the request, or was answered to a newer one. */
+    private fun withoutThoseKnownBetter(
+        sourceId: String,
+        kind: FavoriteKind,
+        catalogKey: String,
+        hearts: List<ServerHeart>,
+        requestedAtEpochMillis: Long,
+    ): List<ServerHeart> {
+        val unsent = queries.selectEntitiesWithPendingAction(sourceId, kind.pendingAction, hearts.map { it.id }).executeAsList().toSet()
+        // The change times come after the unsent changes: one that is sent meanwhile is noted before its row goes.
+        return hearts.filter {
+            it.id !in unsent && !changeTimes.isChangedSince(sourceId, kind, it.id, requestedAtEpochMillis) &&
+                !answerTimes.isAnsweredSince(sourceId, kind, catalogKey, it, requestedAtEpochMillis)
+        }
+    }
+
     /** Returns the IDs whose heart changed. Call inside the transaction that took the write lock. */
     private fun saveDifferences(
         sourceId: String,
@@ -156,14 +187,8 @@ class StorageFavoriteStore(
         requestedAtEpochMillis: Long,
         nowEpochMillis: Long,
     ): List<String> {
-        val ids = hearts.map { it.id }
-        val unsent = queries.selectEntitiesWithPendingAction(sourceId, kind.pendingAction, ids).executeAsList().toSet()
-        val storedById = queries.selectFavoriteItems(sourceId, kind.stored, ids).executeAsList().associateBy { it.remote_id }
-        // The change times come after the unsent changes: one that is sent meanwhile is noted before its row goes.
-        val answered = hearts.filter {
-            it.id !in unsent && !changeTimes.isChangedSince(sourceId, kind, it.id, requestedAtEpochMillis)
-        }
-        return answered.mapNotNull { (id, favoritedAt) ->
+        val storedById = queries.selectFavoriteItems(sourceId, kind.stored, hearts.map { it.id }).executeAsList().associateBy { it.remote_id }
+        return hearts.mapNotNull { (id, favoritedAt) ->
             val stored = storedById[id]
             if (favoritedAt == null) {
                 if (stored == null) return@mapNotNull null

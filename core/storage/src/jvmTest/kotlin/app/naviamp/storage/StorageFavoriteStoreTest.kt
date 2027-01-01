@@ -205,6 +205,128 @@ class StorageFavoriteStoreTest {
         assertEquals(listOf<Boolean?>(false), pending.pendingProviderActions(home).map { it.boolValue })
     }
 
+    @Test fun theNewerOfTwoOverlappingRequestsWins() = runBlocking {
+        now = 1_000
+        // What is saved, what the older request is answered, and the newer one.
+        val cases = mapOf(
+            "added" to listOf(null, null, New), "removed" to listOf(New, New, null),
+            "still a favorite" to listOf(New, null, New), "still none" to listOf(null, New, null),
+        )
+        FavoriteKind.entries.forEach { kind ->
+            cases.forEach { (name, hearts) ->
+                val (saved, older, newer) = hearts
+                listOf(true, false).forEach { newerComesFirst ->
+                    val id = "$name, newer first: $newerComesFirst"
+                    suspend fun answer(heart: String?, requestedAt: Long) = answer(ServerHeart(id, heart), kind = kind, requestedAt = requestedAt)
+                    answer(saved, 100)
+
+                    if (newerComesFirst) answer(newer, 300) else answer(older, 200)
+                    val changed = if (newerComesFirst) answer(older, 200) else answer(newer, 300)
+
+                    assertEquals(newer, memory.savedHearts(home, kind)[id], "$kind $id")
+                    assertEquals(if (newerComesFirst) emptySet() else setOf(id), changed, "$kind $id")
+                }
+            }
+        }
+    }
+
+    /** The pages of one refresh all have its time. */
+    @Test fun ofTwoAnswersWithTheSameTimeTheLaterOneWins() = runBlocking {
+        now = 1_000
+        answer(ServerHeart("one", New), requestedAt = 300)
+        assertEquals(setOf("one"), answer(ServerHeart("one", null), requestedAt = 300))
+        assertEquals(setOf("one"), answer(ServerHeart("one", New), requestedAt = 300))
+    }
+
+    /** Home asks for all favorite artists, while the artist list tells about every artist. */
+    @Test fun homeAndTheArtistListKeepTheNewerAnswer() = runBlocking {
+        now = 1_000
+        suspend fun list(requestedAt: Long, vararg hearts: ServerHeart) = answer(*hearts, kind = FavoriteKind.Artist, requestedAt = requestedAt)
+        suspend fun home(requestedAt: Long, vararg ids: String) = favorites.saveServerHearts(
+            home, FavoriteKind.Artist, Scope, ids.map { ServerHeart(it, New) }, requestedAt, hasAllFavorites = true,
+        )
+        fun saved() = memory.savedHearts(home, FavoriteKind.Artist).keys
+
+        // Home is newer: "gone" and "never saved" are left out of it.
+        listOf(true, false).forEach { homeComesFirst ->
+            val offset = if (homeComesFirst) 0L else 300L
+            list(offset + 100, ServerHeart("gone", New), ServerHeart("new", null))
+            val answers = listOf<suspend () -> Unit>(
+                { home(offset + 300, "new") },
+                { list(offset + 200, ServerHeart("gone", New), ServerHeart("new", null), ServerHeart("never saved", New)) },
+            )
+            (if (homeComesFirst) answers else answers.reversed()).forEach { it() }
+            assertEquals(setOf("new"), saved(), "Home first: $homeComesFirst")
+        }
+
+        // The list is newer.
+        listOf(true, false).forEach { listComesFirst ->
+            val offset = if (listComesFirst) 1_000L else 1_300L
+            now = 2_000
+            list(offset + 100, ServerHeart("gone", New), ServerHeart("new", null))
+            val answers = listOf<suspend () -> Unit>(
+                { list(offset + 300, ServerHeart("gone", null), ServerHeart("new", New)) },
+                { home(offset + 200, "gone") },
+            )
+            (if (listComesFirst) answers else answers.reversed()).forEach { it() }
+            assertEquals(setOf("new"), saved(), "List first: $listComesFirst")
+        }
+    }
+
+    @Test fun anAnswerWithAllFavoritesSaysNothingAboutAnotherScope() = runBlocking {
+        now = 1_000
+        favorites.saveServerHearts(home, FavoriteKind.Album, Scope, emptyList(), 300, hasAllFavorites = true)
+
+        val heart = listOf(ServerHeart("one", New))
+        assertEquals(emptySet(), favorites.saveServerHearts(home, FavoriteKind.Album, Scope, heart, 200))
+        assertEquals(setOf("one"), favorites.saveServerHearts(home, FavoriteKind.Album, "other", heart, 200))
+        assertEquals(setOf("one"), favorites.saveServerHearts(home, FavoriteKind.Artist, Scope, heart, 200))
+        assertEquals(setOf("one"), favorites.saveServerHearts(work, FavoriteKind.Album, Scope, heart, 200))
+    }
+
+    @Test fun onlyAnAnswerThatWasSavedCountsAsNewer() = runBlocking {
+        now = 1_000
+        driver.beforeStatement = { sql -> if (sql.startsWith("INSERT INTO favorite_item")) error("Stopped") }
+        assertFailsWith<IllegalStateException> { answer(ServerHeart("failed", null), ServerHeart("other", New), requestedAt = 300) }
+        driver.beforeStatement = {}
+        assertEquals(setOf("failed"), answer(ServerHeart("failed", New), requestedAt = 200))
+
+        catalog.pendingProviderActions.enqueuePendingProviderAction(home, PendingActionAlbumFavorite, "unsent", boolValue = false)
+        assertEquals(emptySet(), answer(ServerHeart("unsent", null), requestedAt = 300))
+        memory.execute(null, "DELETE FROM pending_provider_action", 0)
+        assertEquals(setOf("unsent"), answer(ServerHeart("unsent", New), requestedAt = 200))
+
+        catalog.serverData.deleteServer(home)
+        assertEquals(emptySet(), answer(ServerHeart("one", null), requestedAt = 300))
+        assertEquals(home, saveServer("home"), "Added again")
+        assertEquals(setOf("one"), answer(ServerHeart("one", New), requestedAt = 200))
+    }
+
+    @Test fun aNewerAnswerCountsForAnHourAndNotWhenTheClockIsSetBack() = runBlocking {
+        val hour = 60 * 60 * 1_000L
+        now = 2 * hour
+        answer(ServerHeart("one", null), requestedAt = now)
+        now = 3 * hour
+        assertEquals(emptySet(), answer(ServerHeart("one", New), requestedAt = 2 * hour - 1))
+        now++
+        assertEquals(setOf("one"), answer(ServerHeart("one", New), requestedAt = 2 * hour - 1))
+
+        answer(ServerHeart("one", null), requestedAt = now)
+        now = hour
+        assertEquals(setOf("one"), answer(ServerHeart("one", New), requestedAt = now))
+    }
+
+    @Test fun aHeartOfUnknownAgeNeverBeatsAnAnswer() = runBlocking {
+        now = 1_000
+        answer(ServerHeart("none", null), ServerHeart("dated", New), requestedAt = 300)
+
+        favorites.addHearts(home, FavoriteKind.Album, mapOf("none" to Newer, "dated" to Newer, "unknown" to Newer))
+        assertEquals(mapOf("dated" to New, "unknown" to Newer), albums())
+
+        // And it is no answer itself.
+        assertEquals(setOf("unknown"), answer(ServerHeart("unknown", null), requestedAt = 200))
+    }
+
     @Test fun aChangeOfTheUserTakesTheWriteLockFirst() = runBlocking {
         // The first call of a start looks for older hearts to convert.
         favorites.awaitSavedHearts()
