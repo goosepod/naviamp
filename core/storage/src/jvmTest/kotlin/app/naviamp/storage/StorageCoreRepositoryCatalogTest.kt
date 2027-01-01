@@ -8,6 +8,7 @@ import app.naviamp.domain.settings.PlaybackSessionSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class StorageCoreRepositoryCatalogTest {
     @Test fun completedTrackSyncPrunesOnlyItsSourceIndexAndPreservesDownloadedAudio() {
@@ -25,19 +26,22 @@ class StorageCoreRepositoryCatalogTest {
             val other = catalog.mediaSources.upsertProviderMediaSource(connection.copy(username = "other"), "second", "navidrome")
             fun track(id: String, folder: String?) = Track(TrackId(id), "Song", artistName = "Artist", albumTitle = null, durationSeconds = 60,
         coverArtId = null, audioInfo = null, replayGain = null,
-                musicFolderId = folder, favoritedAtIso8601 = "2026-10-19T12:00:00Z")
+                musicFolderId = folder)
+            runBlocking {
+                catalog.favorites.setFavorite(source.id, app.naviamp.domain.library.FavoriteKind.Track, "current", "2026-10-19T12:00:00Z")
+            }
             catalog.libraryIndex.upsertLibraryTracks(source.id, listOf(track("current", "1"), track("stale", null)))
             catalog.libraryIndex.upsertLibraryTracks(other.id, listOf(track("other", null)))
             database.naviampStorageQueries.insertTestDownload(source.id, "/known/download.opus")
             catalog.libraryIndex.pruneLibraryTracks(source.id, setOf(TrackId("current")))
-            assertEquals(listOf("current"), catalog.libraryIndex.libraryTracksForSmartPlaylistPreview(source.id).map { it.id.value })
-            assertEquals(listOf("other"), catalog.libraryIndex.libraryTracksForSmartPlaylistPreview(other.id).map { it.id.value })
+            assertEquals(listOf("current"), runBlocking { catalog.libraryIndex.libraryTracks(source.id) }.map { it.id.value })
+            assertEquals(listOf("other"), runBlocking { catalog.libraryIndex.libraryTracks(other.id) }.map { it.id.value })
             assertEquals(1, database.naviampStorageQueries.selectAllDownloadedAudio().executeAsList().size)
             val preview = app.naviamp.domain.smartplaylist.previewSmartPlaylist(
                 app.naviamp.domain.smartplaylist.SmartPlaylistDefinition("Favorites", libraryIds = listOf("1"), rules = listOf(
                     app.naviamp.domain.smartplaylist.SmartPlaylistCondition(app.naviamp.domain.smartplaylist.SmartPlaylistOperator.Is,
                         app.naviamp.domain.smartplaylist.SmartPlaylistFields.Loved, app.naviamp.domain.smartplaylist.SmartPlaylistValue.Flag(true)))),
-                catalog.libraryIndex.libraryTracksForSmartPlaylistPreview(source.id), nowEpochMillis = 0)
+                runBlocking { catalog.libraryIndex.libraryTracks(source.id) }, nowEpochMillis = 0)
             assertEquals(1, preview.matchingTrackCount)
         } finally { driver.close() }
     }
@@ -108,7 +112,7 @@ class StorageCoreRepositoryCatalogTest {
             assertEquals(123L, catalog.maintenance.stats().databaseBytes)
             assertEquals("history", catalog.playbackHistory.playbackHistory(source.id, 10).single().track.id.value)
 
-            kotlinx.coroutines.runBlocking { catalog.maintenance.clearAll() }
+            runBlocking { catalog.maintenance.clearAll() }
 
             assertEquals(listOf("/known/cache.opus"), deletedCacheFiles)
             assertEquals(listOf("/known/download.opus"), deletedDownloadFiles)
@@ -196,7 +200,6 @@ private fun NaviampStorageQueries.insertTestDownload(sourceId: String, filePath:
         audio_content_type = "audio/ogg",
         audio_bit_depth = null,
         audio_sampling_rate_hz = null,
-        favorited_at_iso8601 = null,
         user_rating = null,
         downloaded_at_epoch_millis = 42L,
         disc_number = null, track_number = null, disc_title = null, disc_cover_art_id = null,

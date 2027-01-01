@@ -202,7 +202,7 @@ class StorageServerDataStoreTest {
                 val counting = FailingDriver(fixture.driver, failAtStatement = 0)
 
                 val queries = NaviampStorageDatabase(counting).naviampStorageQueries
-                val deleted = StorageMediaSourceStore(queries, { 1L }).deleteSources(fixture.journal(queries)) { listOf(home) }
+                val deleted = StorageMediaSourceStore(queries, counting, NaviampStorageExecutor(InlineDispatcher), { 1L }).deleteSources(fixture.journal(queries)) { listOf(home) }
 
                 assertEquals(2 * files, deleted.files.size)
                 assertEquals(2 * files, fixture.recorded().size)
@@ -606,13 +606,13 @@ private class ServerFixture(val driver: SqlDriver) {
     val openForm = mutableSetOf<String>()
     var now = 1L
     private val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-    val sources = StorageMediaSourceStore(queries, { now })
+    val sources = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), { now })
 
     /** The store as a new start of the app creates it. */
     fun start(driver: SqlDriver = this.driver, executor: NaviampStorageExecutor = NaviampStorageExecutor(InlineDispatcher)): StorageServerDataStore {
         val queries = NaviampStorageDatabase(driver).naviampStorageQueries
         return StorageServerDataStore(
-            queries, StorageMediaSourceStore(queries, { now }, certificates = certificates(queries)), executor, journal(queries),
+            queries, StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), { now }, certificates = certificates(queries)), executor, journal(queries),
         )
     }
 
@@ -620,7 +620,7 @@ private class ServerFixture(val driver: SqlDriver) {
         journal(NaviampStorageDatabase(driver).naviampStorageQueries).settleAll(NaviampStorageExecutor(InlineDispatcher))
     }
 
-    fun sourcesWithCertificates() = StorageMediaSourceStore(queries, { now }, certificates = certificates(queries))
+    fun sourcesWithCertificates() = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), { now }, certificates = certificates(queries))
 
     fun journal(queries: NaviampStorageQueries = this.queries) = StorageFileJournal(
         queries = queries,
@@ -701,7 +701,8 @@ private class ServerFixture(val driver: SqlDriver) {
     }
 
     fun unsentChange(sourceId: String) =
-        StoragePendingProviderActionStore(queries, { now }).enqueuePendingProviderAction(sourceId, "favorite", "track")
+        StoragePendingProviderActionStore(queries, { now }, StorageFavoriteChangeTimes { now })
+            .enqueuePendingProviderAction(sourceId, "favorite", "track")
 
     fun count(table: String) = driver.queryLong("SELECT COUNT(*) FROM $table")
 

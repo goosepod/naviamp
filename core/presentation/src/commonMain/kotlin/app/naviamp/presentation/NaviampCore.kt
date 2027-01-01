@@ -443,9 +443,10 @@ class NaviampCore private constructor(
                 providerSource,
                 libraryGenreRefresh = services.content.libraryGenreRefresh,
                 libraryIndex = services.content.libraryIndex,
-                albumIndex = services.content.albumIndex,
+                libraryLists = services.content.libraryLists,
                 mediaRegistry = mediaRegistry,
                 onLibraryAlbumSortOrderChanged = { persistLibraryAlbumSortOrder(it) },
+                nowEpochMillis = services.clockEpochMillis,
             )
             var notifyLocalSettingsChanged: () -> Unit = services.settings.sync.controller::markLocalChanged
             var completeDatabaseReset: suspend () -> Unit = {}
@@ -460,7 +461,8 @@ class NaviampCore private constructor(
                 services.content.homeLibrary,
                 services.content.sonicHomeDiscovery,
                 mediaRegistry = mediaRegistry,
-                observedAtIso8601 = services.favoritedAtIso8601,
+                favorites = services.content.libraryIndex?.favorites,
+                onSavedArtistHeartsChanged = { scope.launch { catalog.reloadSavedArtists() } },
                 externalUri = services.content.externalUri,
                 openLibraryArtist = { mediaDetails.selectArtist(it.toSharedMediaItemUi()) },
                 openLibraryAlbum = { album -> mediaDetails.selectAlbum(album.toSharedMediaItemUi(coverArtUrl = { id ->
@@ -485,9 +487,11 @@ class NaviampCore private constructor(
                 refreshLibrary = catalog::refreshLocalLibraryIndex,
                 testSimilarity = similarity::test,
                 onDatabaseReset = { completeDatabaseReset() },
+                onLibraryCleared = { scope.launch { catalog.openAfterClear() } },
                 onLocalSettingsChanged = { notifyLocalSettingsChanged() },
                 onInterfaceSettingsChanged = { interfaceSettings ->
                     catalog.interfaceSettingsChanged(interfaceSettings)
+                    scope.launch { catalog.showAlbumSortOrder() }
                     mediaDetails.interfaceSettingsChanged(interfaceSettings)
                     home.interfaceSettingsChanged(interfaceSettings)
                 },
@@ -581,11 +585,12 @@ class NaviampCore private constructor(
                 NaviampCoreDownloadedPlaybackPort { tracks, index -> queuePlayback.play(tracks, index) },
                 services.downloads.network,
                 services.downloads.offlinePlaylists,
+                awaitSavedHearts = { services.content.libraryIndex?.favorites?.awaitSavedHearts() },
                 onPlaylistContentsChanged = playlistBrowse::forgetContents,
             )
             val storageReclaimer = NaviampCoreStorageReclaimer(
                 livePlayback.state, downloads.downloading, catalog.librarySyncs, stateStore.state,
-                services.settings.removeStorageLeftovers, services.settings.reclaimStorageSpace)
+                services.settings.convertSavedLibrary, services.settings.removeStorageLeftovers, services.settings.reclaimStorageSpace)
             val publishPlaylistQueueUpdate: () -> Unit = nowPlayingPresenter::publish
             val playlistTransactions = NaviampCorePlaylistTransactionController(
                 stateStore,
@@ -652,6 +657,7 @@ class NaviampCore private constructor(
                 nowEpochMillis = services.clockEpochMillis,
             )
             val mediaTransactions = NaviampCoreMediaTransactions(
+                scope,
                 stateStore,
                 busyIndicator,
                 providerSource,
@@ -668,8 +674,8 @@ class NaviampCore private constructor(
                 { nowPlayingPresenter.publish(playback.currentDisplay()) },
                 navigation::openNowPlaying,
                 favoriteArtistActivity = services.content.homeLibrary,
-                onFavoriteArtistActivityChanged = { scope.launch { home.refreshAfterConnection() } },
-                onAlbumUpdated = { provider, album -> services.content.albumIndex?.updateAlbum(provider, album) },
+                onFavoriteArtistsChanged = { scope.launch { home.refreshFavoriteArtists() } },
+                savedFavorites = services.content.libraryIndex?.favorites,
                 providerResponses = services.content.providerResponses,
                 queueUndo = queueUndo,
                 onPlaylistContentsChanged = playlistBrowse::forgetContents,
@@ -706,8 +712,7 @@ class NaviampCore private constructor(
                 navigation,
                 radio,
                 mediaTransactions,
-                services.favoritedAtIso8601,
-                mediaRegistry,
+                mediaTransactions,
                 onPlaylistContentsReconciled = playlistBrowse::reconcileContents,
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 membershipCoordinator = playlistMembership,
@@ -773,6 +778,8 @@ class NaviampCore private constructor(
                 settings,
                 issueResolvedCommand = { command -> checkNotNull(resolvedCommandHandler).execute(command) },
                 openSimilarInAurral = home::openSimilarInAurral,
+                savedAlbum = catalog::savedAlbum,
+                savedArtist = catalog::savedArtist,
             )
             val somethingNew = NaviampCoreSomethingNewController(
                 stateStore = stateStore,
@@ -915,6 +922,7 @@ class NaviampCore private constructor(
                 },
                 onOfflineRestored = { sourceId ->
                     restoreLocalSession(sourceId, false)
+                    scope.launch { catalog.refreshAfterConnection() }
                     scope.launch { playlistBrowse.refreshAfterConnection() }
                 },
                 networkMetering = services.playback.networkMetering,

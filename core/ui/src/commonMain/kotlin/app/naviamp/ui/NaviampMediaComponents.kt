@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -932,6 +933,28 @@ fun SharedMediaRow(
         val allMenuItems = menuItems + listOfNotNull(favoriteMenuItem)
         if (allMenuItems.isNotEmpty()) {
             NaviampRowOverflowMenu(colors = colors, items = allMenuItems)
+        }
+    }
+}
+
+/** As high as a [SharedMediaRow] at any text size, for an item that is not loaded yet: nothing to read, press or focus. */
+@Composable
+internal fun SharedMediaRowPlaceholder(colors: NaviampColors, mediaKind: SharedMediaItemKind) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color.Black.copy(alpha = 0.12f))
+            .clearAndSetSemantics { }
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(44.dp).background(colors.controlSurface,
+            RoundedCornerShape(resolvedMediaArtworkCornerRadius(mediaKind, 44.dp, 5.dp))))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("", fontSize = 11.sp)
         }
     }
 }

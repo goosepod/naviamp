@@ -25,11 +25,14 @@ class NaviampCoreStorageReclaimerTest {
     private val state = MutableStateFlow(NaviampCoreState())
     private val idleWhenCalled = mutableListOf<Boolean>()
     private var result: () -> Boolean = { true }
+    private var conversions = 0
+    private var convert: suspend () -> Unit = {}
+    private val convertSavedLibrary: suspend () -> Unit = { conversions++; convert() }
     private var cleanups = 0
     private var cleanUp: () -> Unit = {}
     private val removeLeftovers: suspend () -> Unit = { cleanups++; cleanUp() }
     private val restore = Job()
-    private val reclaimer = NaviampCoreStorageReclaimer(playback, downloading, librarySyncs, state, removeLeftovers) { isIdle ->
+    private val reclaimer = NaviampCoreStorageReclaimer(playback, downloading, librarySyncs, state, convertSavedLibrary, removeLeftovers) { isIdle ->
         idleWhenCalled += isIdle()
         result()
     }
@@ -46,6 +49,37 @@ class NaviampCoreStorageReclaimerTest {
         runCurrent()
         assertEquals(1, cleanups)
         wait(10 * QuietMillis)
+        assertEquals(1, cleanups)
+        assertEquals(1, idleWhenCalled.size)
+    }
+
+    @Test
+    fun convertsTheSavedLibraryOnceWithoutWaitingForTheRestoreAndBeforeTheCleanup() = runTest {
+        val converted = Job()
+        convert = { converted.join() }
+        reclaimer.start(backgroundScope, after = restore)
+        reclaimer.start(backgroundScope, after = restore)
+        runCurrent()
+        assertEquals(1, conversions)
+
+        restore.complete()
+        runCurrent()
+        assertEquals(0, cleanups)
+
+        converted.complete()
+        runCurrent()
+        assertEquals(1, cleanups)
+        assertEquals(1, conversions)
+    }
+
+    @Test
+    fun aFailedConversionIsNotShownOrRepeatedAndTheCleanupStillRuns() = runTest {
+        convert = { error("database or disk is full") }
+        start()
+
+        wait(10 * QuietMillis)
+
+        assertEquals(1, conversions)
         assertEquals(1, cleanups)
         assertEquals(1, idleWhenCalled.size)
     }
@@ -70,6 +104,7 @@ class NaviampCoreStorageReclaimerTest {
 
         core.startRuntimeServices()
         runCurrent()
+        assertEquals(1, conversions)
         assertEquals(0, cleanups)
         core.close()
         runCurrent()
@@ -142,7 +177,7 @@ class NaviampCoreStorageReclaimerTest {
     @Test
     fun theCheckItPassesOnFollowsTheApp() = runTest {
         lateinit var isIdle: () -> Boolean
-        NaviampCoreStorageReclaimer(playback, downloading, librarySyncs, state, removeLeftovers) { isIdle = it; true }.start(backgroundScope, restore)
+        NaviampCoreStorageReclaimer(playback, downloading, librarySyncs, state, convertSavedLibrary, removeLeftovers) { isIdle = it; true }.start(backgroundScope, restore)
         restore.complete()
         wait(QuietMillis)
         assertTrue(isIdle())
@@ -179,7 +214,7 @@ class NaviampCoreStorageReclaimerTest {
                 connection = object : NaviampCoreProviderSessionPort by defaults.connection {
                     override suspend fun connect(request: NaviampCoreConnectionRequest, plan: NaviampConnectionAttemptPlan) = connect()
                 },
-                settings = defaults.settings.copy(removeStorageLeftovers = removeLeftovers),
+                settings = defaults.settings.copy(convertSavedLibrary = convertSavedLibrary, removeStorageLeftovers = removeLeftovers),
             ),
             initialState,
         )

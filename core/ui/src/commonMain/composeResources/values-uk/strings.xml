@@ -1296,7 +1296,6 @@
     <string name="connection_status_unreachable">Не вдалося підключитися до музичного сервера.</string>
     <string name="connection_music_folders_failed">Не вдалося завантажити музичні теки. Підключення все одно можна редагувати.</string>
     <string name="library_status_disconnected">Підключіться до Navidrome, щоб переглядати медіатеку.</string>
-    <string name="library_status_scanning">Navidrome виконує сканування. Оновіть медіатеку після його завершення.</string>
     <string name="library_status_load_failed">Не вдалося завантажити медіатеку.</string>
     <string name="search_status_disconnected">Підключіться до Navidrome, щоб виконувати пошук.</string>
     <string name="search_status_failed">Пошук не вдався.</string>

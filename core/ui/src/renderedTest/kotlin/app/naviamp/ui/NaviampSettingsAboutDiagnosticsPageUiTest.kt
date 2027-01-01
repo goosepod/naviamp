@@ -26,6 +26,7 @@ class NaviampSettingsAboutDiagnosticsPageUiTest {
     private val calls = mutableListOf<String>()
     private var report by mutableStateOf(true)
     private var stats by mutableStateOf(true)
+    private var running by mutableStateOf<NaviampSettingId?>(null)
     private var debugLog by mutableStateOf(NaviampDebugLogSummaryUi())
     private var diagnostics by mutableStateOf(NaviampDiagnosticsUi())
     private var about = NaviampAboutUi(version = "v9.8.7", buildNumber = "65")
@@ -121,6 +122,27 @@ class NaviampSettingsAboutDiagnosticsPageUiTest {
         assertEquals(listOf("refresh", "cache", "library", "database"), calls)
     }
 
+    @Test fun aRunningActionShowsAndNoOtherCanStart() = runComposeUiTest {
+        openPage()
+        val rows = listOf(
+            NaviampSettingIds.DiagnosticsRefreshLibrary, NaviampSettingIds.DiagnosticsClearCache,
+            NaviampSettingIds.DiagnosticsClearLibrary, NaviampSettingIds.DiagnosticsResetDatabase,
+        )
+        rows.forEach { row(it).assertIsEnabled() }
+
+        running = NaviampSettingIds.DiagnosticsClearLibrary
+        waitForIdle()
+        rows.forEach { row(it).assertIsNotEnabled() }
+        onAllNodesWithText("Working…", substring = true).assertCountEquals(1)
+        row(NaviampSettingIds.DiagnosticsClearLibrary).assertTextContains("Working…").performClick()
+        onNode(isDialog()).assertDoesNotExist()
+
+        running = null
+        waitForIdle()
+        rows.forEach { row(it).assertIsEnabled() }
+        onNodeWithText("Working…").assertDoesNotExist()
+    }
+
     /** Opens the row's confirmation, first turning it down and then accepting it. */
     private fun ComposeUiTest.confirm(id: NaviampSettingId, message: String, button: String) {
         val before = calls.toList()
@@ -170,6 +192,7 @@ class NaviampSettingsAboutDiagnosticsPageUiTest {
                 onOpenStatsForNerds = action("stats").takeIf { stats },
                 onClearCache = action("cache"), onClearLibrary = action("library"),
                 onRefreshLibrary = action("refresh"), onResetDatabase = action("database"),
+                runningMaintenance = running,
                 onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
                 onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
                 onInterfaceSettingsChanged = { error("Unexpected interface change") },

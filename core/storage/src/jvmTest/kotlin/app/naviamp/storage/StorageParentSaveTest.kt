@@ -35,7 +35,7 @@ class StorageParentSaveTest {
     }
     private val queries = NaviampStorageDatabase(driver).naviampStorageQueries
     private var now = 2L
-    private val library = StorageLibraryIndexStore(queries, StorageMediaSourceStore(queries, nowMillis = { 1L }), { now })
+    private val library = StorageLibraryIndexStore(queries, driver, StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L }), NaviampStorageExecutor(InlineDispatcher), { now })
     private val kept = StorageKeepDownloadedStore(queries, nowEpochMillis = { now })
 
     @AfterTest fun close() = driver.close()
@@ -64,7 +64,6 @@ class StorageParentSaveTest {
             audio_content_type = row.audio_content_type,
             audio_bit_depth = row.audio_bit_depth,
             audio_sampling_rate_hz = row.audio_sampling_rate_hz,
-            favorited_at_iso8601 = row.favorited_at_iso8601,
             user_rating = row.user_rating,
             updated_at_epoch_millis = row.updated_at_epoch_millis,
             play_count = row.play_count,
@@ -104,7 +103,8 @@ class StorageParentSaveTest {
             discNumber = 3, trackNumber = 7, discTitle = "Disc 2", discCoverArtId = "disc-2",
             audioInfo = AudioInfo("mp3", 320, "audio/mpeg", 24, 48000, 4321L),
         )
-        assertSavingAgainWritesEveryValue("library_track", keys = setOf("source_id", "remote_track_id"),
+        // The heart is not saved with the track, so its old column stays empty.
+        assertSavingAgainWritesEveryValue("library_track", keys = setOf("source_id", "remote_track_id", "favorited_at_iso8601"),
             { library.upsertLibraryTracks("source", listOf(first)) },
             { library.upsertLibraryTracks("source", listOf(second)) },
             // Every column that can be empty is emptied as well.

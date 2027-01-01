@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.domain.Genre
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
@@ -11,11 +12,11 @@ import kotlin.test.assertFalse
 class StorageLibraryGenreOntologyTest {
     @Test
     fun persistsSeparateSourceInventoriesAndBuildsPrunedProjection() {
-        withGenreStorage { database, sourceOne, sourceTwo ->
+        withGenreStorage { driver, database, sourceOne, sourceTwo ->
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-one")
-            val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
-            val store = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L })
+            val mediaSources = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
+            val store = StorageLibraryIndexStore(queries, driver, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
 
             store.replaceLibraryGenreInventory(
                 sourceOne,
@@ -37,11 +38,11 @@ class StorageLibraryGenreOntologyTest {
 
     @Test
     fun ontologyVersionChangeRematchesStoredProviderNames() {
-        withGenreStorage { database, sourceOne, _ ->
+        withGenreStorage { driver, database, sourceOne, _ ->
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-one", includeLocalStyle = false)
-            val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
-            val store = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L })
+            val mediaSources = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
+            val store = StorageLibraryIndexStore(queries, driver, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
             store.replaceLibraryGenreInventory(sourceOne, listOf(Genre("Local Style")))
             assertEquals(LibraryGenreMatchKind.Unmatched, store.libraryGenreInventory(sourceOne).single().matchKind)
 
@@ -55,12 +56,12 @@ class StorageLibraryGenreOntologyTest {
 
     @Test
     fun matchesStoredProviderGenreThroughPersistedAlias() {
-        withGenreStorage { database, sourceOne, _ ->
+        withGenreStorage { driver, database, sourceOne, _ ->
             val queries = database.naviampStorageQueries
             installTestOntology(queries, "sha-alias")
             queries.upsertGenreOntologyAlias("rock", "Rock Music", "musicbrainz")
-            val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
-            val store = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L })
+            val mediaSources = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
+            val store = StorageLibraryIndexStore(queries, driver, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L })
 
             store.replaceLibraryGenreInventory(sourceOne, listOf(Genre("Rock Music")))
 
@@ -71,18 +72,18 @@ class StorageLibraryGenreOntologyTest {
     }
 }
 
-private fun withGenreStorage(block: (NaviampStorageDatabase, String, String) -> Unit) {
+private fun withGenreStorage(block: (SqlDriver, NaviampStorageDatabase, String, String) -> Unit) {
     val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     try {
         NaviampStorageDatabase.Schema.create(driver)
         val database = NaviampStorageDatabase(driver)
-        val mediaSources = StorageMediaSourceStore(database.naviampStorageQueries, nowMillis = { 1L })
+        val mediaSources = StorageMediaSourceStore(database.naviampStorageQueries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
         fun source(name: String) = mediaSources.upsertProviderMediaSource(
             ProviderMediaSourceConnection(name, "https://$name.example", "user", "token", "salt"),
             cacheNamespace = name,
             providerId = "navidrome",
         ).id
-        block(database, source("one"), source("two"))
+        block(driver, database, source("one"), source("two"))
     } finally {
         driver.close()
     }

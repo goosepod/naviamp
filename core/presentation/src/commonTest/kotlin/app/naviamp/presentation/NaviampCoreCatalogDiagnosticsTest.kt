@@ -4,10 +4,6 @@ import app.naviamp.domain.Album
 import app.naviamp.domain.diagnostics.NaviampFault
 import app.naviamp.domain.diagnostics.NaviampFaultInjection
 import app.naviamp.domain.diagnostics.NaviampLog
-import app.naviamp.domain.library.AlbumCatalogRepository
-import app.naviamp.domain.library.AlbumCatalogScope
-import app.naviamp.domain.library.AlbumCatalogSnapshot
-import app.naviamp.domain.library.AlbumLibraryIndex
 import app.naviamp.domain.provider.MediaPage
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.provider.MediaProvider
@@ -31,22 +27,14 @@ class NaviampCoreCatalogDiagnosticsTest {
     @AfterTest
     fun cleanUp() = reset()
 
-    private val repository = object : AlbumCatalogRepository {
-        val snapshots = mutableMapOf<AlbumCatalogScope, AlbumCatalogSnapshot>()
-        override fun readAlbumCatalog(scope: AlbumCatalogScope) = snapshots[scope]
-        override fun replaceAlbumCatalog(scope: AlbumCatalogScope, snapshot: AlbumCatalogSnapshot) {
-            snapshots[scope] = snapshot
-        }
-    }
-
     @Test
     fun albumIndexFailureIsLoggedWithCodeAndNoMessage() = runTest {
         val provider = object : MediaProvider by CatalogTestProvider() {
             override suspend fun albumsPage(request: MediaPageRequest): MediaPage<Album> =
                 throw IllegalStateException("https://nd.home.lan/rest?u=me")
         }
-        val store = NaviampCoreStateStore()
-        val controller = NaviampCoreCatalogController(store, { provider }, albumIndex = AlbumLibraryIndex(repository, { "source" }, { 1000L }))
+        val store = NaviampCoreStateStore().apply { useSource("source") }
+        val controller = NaviampCoreCatalogController(store, { provider }, libraryLists = FakeSavedLibrary().refresher)
         controller.dispatch(NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Albums))
         controller.execute(NaviampCoreCommand.Library.Refresh)
         assertTrue(store.state.value.shell.library.albums.syncStatus.albumIndexFailed)
@@ -58,10 +46,24 @@ class NaviampCoreCatalogDiagnosticsTest {
     }
 
     @Test
+    fun aFailedScanStatusIsLoggedWithCodeAndNoMessage() = runTest {
+        val provider = object : MediaProvider by CatalogTestProvider() {
+            override suspend fun libraryScanStatus() = throw IllegalStateException("https://nd.home.lan/rest?u=me")
+        }
+        val store = NaviampCoreStateStore().apply { useSource("source") }
+        val controller = NaviampCoreCatalogController(store, { provider }, libraryLists = FakeSavedLibrary().refresher)
+        controller.dispatch(NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Albums))
+        controller.execute(NaviampCoreCommand.Library.Refresh)
+        val ring = NaviampLog.ringText()
+        assertTrue(ring.contains("library.scanStatus.failed code=LibraryScanStatusFailed"), ring)
+        assertFalse(ring.contains("nd.home.lan"), ring)
+    }
+
+    @Test
     fun injectedAlbumsFaultPropagatesToCommandFailure() = runTest {
-        val store = NaviampCoreStateStore()
+        val store = NaviampCoreStateStore().apply { useSource("source") }
         val controller = NaviampCoreCatalogController(
-            store, { CatalogTestProvider() }, albumIndex = AlbumLibraryIndex(repository, { "source" }, { 1000L }),
+            store, { CatalogTestProvider() }, libraryLists = FakeSavedLibrary().refresher,
         )
         val failures = mutableListOf<Throwable>()
         val router = NaviampCoreCommandRouter(backgroundScope, listOf(controller)) { _, cause -> failures += cause }

@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.cache.MediaSourceRepository
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
@@ -39,22 +40,30 @@ object PassthroughStorageCredentialProtector : StorageCredentialProtector {
 internal class DeletedSources(val sourceIds: List<String>, val files: List<String>)
 
 /**
- * Deletes a source with everything saved for it, and returns what [recordFiles] does. Call it in a transaction:
- * [recordFiles] notes the source's audio files and the given certificates before their rows go. The database removes
- * the rows that refer to the source; saved server responses carry only its cache namespace, which no other source has.
+ * Deletes sources with everything saved for them, and returns what [recordFiles] does for each. Call it in a
+ * transaction that has the write lock: [recordFiles] notes a source's audio files and the given certificates before
+ * their rows go. The database removes the rows that refer to a source, except saved server responses, which carry only
+ * its cache namespace, and conversions. It would take far too long for a large library, so that goes first.
  */
-internal fun <T> NaviampStorageQueries.deleteSource(
-    id: String,
+internal fun <T> SqlDriver.deleteSources(
+    queries: NaviampStorageQueries,
+    ids: List<String>,
     certificates: StorageCertificateFiles?,
     recordFiles: (sourceId: String, certificatePaths: List<String>) -> T,
-): T {
-    val certificatePaths = certificates?.importedBy(selectMediaSourceById(id).executeAsOne()).orEmpty()
-    val recorded = recordFiles(id, certificatePaths)
-    deleteResponsesOfSource(id)
-    deleteMediaSource(id)
-    // Those saved before the folders or the address of a server were changed carry its earlier namespace.
-    deleteResponsesWithoutSource()
-    return recorded
+): List<T> {
+    if (ids.isEmpty()) return emptyList()
+    deleteLibraryRows(queries, ids)
+    return ids.map { id ->
+        val certificatePaths = certificates?.importedBy(queries.selectMediaSourceById(id).executeAsOne()).orEmpty()
+        val recorded = recordFiles(id, certificatePaths)
+        queries.deleteResponsesOfSource(id)
+        queries.deleteStorageConversionsOfSource(id)
+        queries.deleteMediaSource(id)
+        recorded
+    }.also {
+        // Those saved before the folders or the address of a server were changed carry its earlier namespace.
+        queries.deleteResponsesWithoutSource()
+    }
 }
 
 /** Records the audio files of a source and its [certificatePaths]. The kind and time of an earlier entry are replaced. */
@@ -64,9 +73,19 @@ internal fun NaviampStorageQueries.recordFilesOfSource(sourceId: String, certifi
     certificatePaths.forEach { insertPendingFile(it, CertificateStoreKind, nowEpochMillis) }
 }
 
+/** The folder selection as a source's row holds it. */
+internal fun savedMusicFolderIds(text: String?, json: Json): List<String> =
+    text?.let {
+        runCatching {
+            normalizedMusicFolderIds(json.decodeFromString(ListSerializer(String.serializer()), it))
+        }.getOrDefault(emptyList())
+    }.orEmpty()
+
 /** Shared SQLDelight-backed media-source persistence and credential migration policy. */
 class StorageMediaSourceStore(
     private val queries: NaviampStorageQueries,
+    private val driver: SqlDriver,
+    private val executor: NaviampStorageExecutor,
     private val nowMillis: () -> Long,
     private val credentialProtector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
     private val json: Json = Json { ignoreUnknownKeys = true },
@@ -75,9 +94,9 @@ class StorageMediaSourceStore(
 ) : MediaSourceRepository,
     ProviderMediaSourceRepository,
     ProviderIdentityMigrationRepository {
-    private val identityMigrations = StorageProviderIdentityMigrationStore(queries, json)
+    private val identityMigrations = StorageProviderIdentityMigrationStore(queries, driver, json, nowMillis)
     init {
-        recovery?.restoreConnections(queries, certificates, nowMillis())
+        recovery?.restoreConnections(queries, driver, certificates, nowMillis())
         migrateStoredCredentials()
     }
 
@@ -108,7 +127,7 @@ class StorageMediaSourceStore(
     /** Deletes the sources [select] names, recording their files in [journal]. The caller settles the files. */
     internal fun deleteSources(journal: StorageFileJournal, select: () -> List<String>): DeletedSources = mutate {
         val sourceIds = select()
-        DeletedSources(sourceIds, sourceIds.flatMap { queries.deleteSource(it, certificates, journal::recordFilesOfSource) }.distinct())
+        DeletedSources(sourceIds, driver.deleteSources(queries, sourceIds, certificates, journal::recordFilesOfSource).flatten().distinct())
     }
 
     override fun migrateProviderIdentities(
@@ -141,6 +160,13 @@ class StorageMediaSourceStore(
         )
     }
 
+    override suspend fun saveProviderMediaSource(
+        connection: ProviderMediaSourceConnection,
+        cacheNamespace: String,
+        providerId: String,
+        preferredSourceId: String?,
+    ): MediaSourceIdentity = executor.write { upsertProviderMediaSource(connection, cacheNamespace, providerId, preferredSourceId) }
+
     override fun upsertProviderMediaSource(
         connection: ProviderMediaSourceConnection,
         cacheNamespace: String,
@@ -162,6 +188,7 @@ class StorageMediaSourceStore(
         val serverConnectionKey = connection.serverConnectionKey(providerId)
         val libraryScopeKey = connection.libraryScopeKey()
         val values = connection.toStoredValues(existing?.password, existing?.token, existing?.authentication_mode)
+        val savedFolders = queries.savedCatalogKey(id)
         queries.upsertMediaSource(
             id = id,
             provider_id = providerId,
@@ -187,8 +214,6 @@ class StorageMediaSourceStore(
             last_connected_at_epoch_millis = now,
             last_sync_started_at_epoch_millis = existing?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = existing?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = existing?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = existing?.last_library_scan_checked_at_epoch_millis,
         )
         queries.updateMediaSource(
             id = id,
@@ -214,9 +239,8 @@ class StorageMediaSourceStore(
             last_connected_at_epoch_millis = now,
             last_sync_started_at_epoch_millis = existing?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = existing?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = existing?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = existing?.last_library_scan_checked_at_epoch_millis,
         )
+        queries.clearListsOfOtherFolders(id, savedFolders, now)
         connection.aurralCompanion?.let { updateAurralCompanion(id, it) }
         MediaSourceIdentity(
             id = id,
@@ -246,10 +270,6 @@ class StorageMediaSourceStore(
 
     fun markLibrarySyncCompleted(sourceId: String) {
         queries.markMediaSourceSyncCompleted(nowMillis(), sourceId)
-    }
-
-    fun markLibraryScanChecked(sourceId: String, signature: String) {
-        queries.markMediaSourceLibraryScanChecked(signature, nowMillis(), sourceId)
     }
 
     private fun ProviderMediaSourceConnection.toStoredValues(
@@ -335,13 +355,6 @@ class StorageMediaSourceStore(
             normalizedMusicFolderIds(ids),
         ).takeUnless { it == "[]" }
 
-    private fun decodeMusicFolderIds(text: String?): List<String> =
-        text?.let {
-            runCatching {
-                normalizedMusicFolderIds(json.decodeFromString(ListSerializer(String.serializer()), it))
-            }.getOrDefault(emptyList())
-        }.orEmpty()
-
     /** A broken optional account must remain repairable without breaking the primary source. */
     private fun decodeAurralCompanion(payload: String?): app.naviamp.domain.source.AurralCompanion? {
         if (payload == null) return null
@@ -376,15 +389,13 @@ class StorageMediaSourceStore(
             ),
             secondaryUrls = decodeSecondaryUrls(secondary_urls_json),
             customHeaders = decodeCustomHeaders(custom_headers_json),
-            selectedMusicFolderIds = decodeMusicFolderIds(selected_music_folder_ids_json),
+            selectedMusicFolderIds = savedMusicFolderIds(selected_music_folder_ids_json, json),
             serverConnectionKey = server_connection_key.orEmpty(),
             libraryScopeKey = library_scope_key.orEmpty(),
             createdAtEpochMillis = created_at_epoch_millis,
             lastConnectedAtEpochMillis = last_connected_at_epoch_millis,
             lastSyncStartedAtEpochMillis = last_sync_started_at_epoch_millis,
             lastSyncCompletedAtEpochMillis = last_sync_completed_at_epoch_millis,
-            lastLibraryScanSignature = last_library_scan_signature,
-            lastLibraryScanCheckedAtEpochMillis = last_library_scan_checked_at_epoch_millis,
         )
 
     private fun migrateStoredCredentials() {
@@ -438,8 +449,6 @@ class StorageMediaSourceStore(
                 last_connected_at_epoch_millis = source.last_connected_at_epoch_millis,
                 last_sync_started_at_epoch_millis = source.last_sync_started_at_epoch_millis,
                 last_sync_completed_at_epoch_millis = source.last_sync_completed_at_epoch_millis,
-                last_library_scan_signature = source.last_library_scan_signature,
-                last_library_scan_checked_at_epoch_millis = source.last_library_scan_checked_at_epoch_millis,
                 id = source.id,
             )
         }

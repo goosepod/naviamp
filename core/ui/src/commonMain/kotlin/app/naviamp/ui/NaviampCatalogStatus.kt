@@ -14,9 +14,6 @@ sealed class NaviampLibraryStatus : NaviampLabel.Status {
     data object Refreshing : NaviampLibraryStatus() {
         override val label: NaviampLabel get() = naviampLabel(Res.string.tv_loading)
     }
-    data object Scanning : NaviampLibraryStatus() {
-        override val label: NaviampLabel get() = naviampLabel(Res.string.library_status_scanning)
-    }
     data class LoadFailed(val providerMessage: String? = null) : NaviampLibraryStatus() {
         override val label: NaviampLabel get() =
             providerMessageOr(providerMessage) { naviampLabel(Res.string.library_status_load_failed) }

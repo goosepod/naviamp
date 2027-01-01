@@ -4,41 +4,51 @@ import app.naviamp.domain.cache.StorageCacheStats
 
 class StorageMaintenanceStore(
     private val queries: NaviampStorageQueries,
+    private val executor: NaviampStorageExecutor,
+    private val nowEpochMillis: () -> Long,
 ) {
     /** Exact native paths owned by cache rows; maintenance must never infer files from a directory scan. */
-    fun clearCacheData(deleteKnownAudioFile: (String) -> Boolean) {
-        queries.selectAllCachedAudio().executeAsList().forEach { row ->
-            if (deleteKnownAudioFile(row.file_path)) {
+    suspend fun clearCacheData(deleteKnownAudioFile: (String) -> Boolean) {
+        forEachInShortWrites({ queries.selectAllCachedAudio().executeAsList() }) { row ->
+            // Its file may have been replaced since the rows were read.
+            val current = queries.selectCachedAudio(row.source_id, row.remote_track_id, row.quality_key).executeAsOneOrNull()
+            if (current != null && deleteKnownAudioFile(current.file_path)) {
                 queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
             }
         }
-        clearNonFileCacheDataRows()
+        executor.write {
+            queries.transaction {
+                queries.clearResponses()
+                queries.clearImages()
+                queries.clearAudioWaveforms()
+                queries.clearLyrics()
+                queries.clearOnlineLyrics()
+                queries.clearSidecarStatuses()
+            }
+        }
     }
 
-    fun clearDownloadData(deleteKnownDownloadFile: (String) -> Boolean) {
-        queries.selectAllDownloadedAudio().executeAsList().forEach { row ->
-            if (deleteKnownDownloadFile(row.file_path)) {
+    suspend fun clearDownloadData(deleteKnownDownloadFile: (String) -> Boolean) {
+        forEachInShortWrites({ queries.selectAllDownloadedAudio().executeAsList() }) { row ->
+            val current = queries.selectDownloadedAudioFile(row.source_id, row.remote_track_id, row.quality_key).executeAsOneOrNull()
+            if (current != null && deleteKnownDownloadFile(current.file_path)) {
+                queries.convertHearts(row.source_id, nowEpochMillis())
                 queries.deleteDownloadedAudio(row.source_id, row.remote_track_id, row.quality_key)
             }
         }
-        val snapshots = StorageKeepDownloadedStore(queries) { 0L }
-        queries.selectAllOfflinePlaylistSourceIds().executeAsList().forEach { snapshots.pruneOrphanedOfflinePlaylists(it) }
-    }
-
-    fun clearProviderData() {
-        queries.clearResponses()
-    }
-
-    private fun clearNonFileCacheDataRows() {
-        queries.transaction {
-            queries.clearResponses()
-            queries.clearImages()
-            queries.clearAudioWaveforms()
-            queries.clearLyrics()
-            queries.clearOnlineLyrics()
-            queries.clearSidecarStatuses()
+        executor.write {
+            val snapshots = StorageKeepDownloadedStore(queries, nowEpochMillis)
+            queries.selectAllOfflinePlaylistSourceIds().executeAsList().forEach { snapshots.pruneOrphanedOfflinePlaylists(it) }
         }
     }
+
+    suspend fun clearProviderData() {
+        executor.write { queries.clearResponses() }
+    }
+
+    /** So that deleting many files does not keep playback waiting for the writer. */
+    private suspend fun <T> forEachInShortWrites(rows: () -> List<T>, delete: (T) -> Unit) =
+        executor.read(rows).chunked(FilesPerWrite).forEach { batch -> executor.write { batch.forEach(delete) } }
 
     fun stats(
         databaseLabel: String,

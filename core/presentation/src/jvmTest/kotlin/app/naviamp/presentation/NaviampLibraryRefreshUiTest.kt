@@ -20,10 +20,6 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
-import app.naviamp.domain.library.AlbumCatalogRepository
-import app.naviamp.domain.library.AlbumCatalogScope
-import app.naviamp.domain.library.AlbumCatalogSnapshot
-import app.naviamp.domain.library.AlbumLibraryIndex
 import app.naviamp.domain.provider.MediaPage
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.provider.MediaProvider
@@ -37,28 +33,22 @@ import app.naviamp.ui.rememberNaviampLibraryViewportState
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampLibraryRefreshUiTest {
     @Test
     fun refreshReturnsToTopAndTheIndicatorShowsAlbumsAddedByExplicitAndAutomaticSyncs() = runComposeUiTest {
-        val snapshots = mutableMapOf<AlbumCatalogScope, AlbumCatalogSnapshot>()
-        val repository = object : AlbumCatalogRepository {
-            override fun readAlbumCatalog(scope: AlbumCatalogScope) = snapshots[scope]
-            override fun replaceAlbumCatalog(scope: AlbumCatalogScope, snapshot: AlbumCatalogSnapshot) {
-                snapshots[scope] = snapshot
-            }
-        }
+        val saved = FakeSavedLibrary()
         var titles = List(100) { "Album %03d".format(it) }
         val provider = object : MediaProvider by FakeCoreMediaProvider() {
             override suspend fun albumsPage(request: MediaPageRequest) = MediaPage(
                 titles.map { Album(AlbumId(it), it, "Artist", null, null) }, 0, request.limit, false)
         }
-        var now = 1_000L
-        val store = NaviampCoreStateStore()
+        val store = NaviampCoreStateStore().apply { useSource("source") }
         // Mirrors the app, whose provider source returns a new decorator for every lookup.
         val controller = NaviampCoreCatalogController(store, { object : MediaProvider by provider {} },
-            albumIndex = AlbumLibraryIndex(repository, { "source" }, { now }))
+            libraryLists = saved.refresher)
         val albums = NaviampCoreCommand.Library.ChangeView(NaviampLibraryView.Albums)
         runBlocking {
             controller.dispatch(albums)
@@ -76,7 +66,10 @@ class NaviampLibraryRefreshUiTest {
                         controller.dispatch(NaviampCoreCommand.Library.AcknowledgeAddedItems(view, generation))
                     },
                     onAddedItemsSeen = { view, ids ->
-                        controller.dispatch(NaviampCoreCommand.Library.MarkAddedItemsSeen(view, ids))
+                        runBlocking { controller.execute(NaviampCoreCommand.Library.MarkAddedItemsSeen(view, ids)) }
+                    },
+                    onShowRange = { view, first, last ->
+                        runBlocking { controller.execute(NaviampCoreCommand.Library.ShowRange(view, first, last)) }
                     },
                 ), NaviampMediaActions({}, {}), viewport)
             }
@@ -116,15 +109,15 @@ class NaviampLibraryRefreshUiTest {
         onNodeWithText("1 new album").assertDoesNotExist()
         runOnIdle {
             assertEquals(0, list().firstVisibleItemIndex)
-            assertEquals(emptyList(), store.state.value.shell.library.albums.addedItemIds)
+            assertNull(store.state.value.shell.library.albums.addedItems)
         }
 
-        // Reopening Albums with a stale index syncs in the background; the rows must not move at all.
+        // Reopening Albums when the list is due syncs in the background; the rows must not move at all.
         runOnIdle { list().requestScrollToItem(80) }
         waitForIdle()
         val anchor = onNodeWithText("Album 079").getBoundsInRoot()
         titles = titles + "Album 020 Live" + "Album 060 Remix"
-        now += 60 * 60 * 1000L
+        saved.now += 24 * 60 * 60 * 1000L
         runBlocking {
             controller.dispatch(albums)
             controller.execute(albums)
@@ -139,7 +132,7 @@ class NaviampLibraryRefreshUiTest {
         waitForIdle()
         onNodeWithText("Album 020 Live").assertIsDisplayed()
         onNodeWithText("1 new album").assertIsDisplayed()
-        runOnIdle { assertEquals(listOf("Album 060 Remix"), store.state.value.shell.library.albums.addedItemIds) }
+        runOnIdle { assertEquals(listOf("Album 060 Remix"), store.state.value.shell.library.albums.addedItems?.ids) }
 
         // A row under the notice has not been seen.
         runOnIdle { list().requestScrollToItem(63) }

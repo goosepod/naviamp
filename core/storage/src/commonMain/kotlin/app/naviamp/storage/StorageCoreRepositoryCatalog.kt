@@ -42,7 +42,7 @@ class StorageCoreRepositoryCatalog(
     certificateFolder: StorageCertificateFolder? = null,
 ) {
     private val queries = database.naviampStorageQueries
-    private val rows = StorageMaintenanceStore(queries)
+    private val rows = StorageMaintenanceStore(queries, executor, nowEpochMillis)
     private val certificates = certificateFolder?.let { StorageCertificateFiles(queries, credentialProtector, it, audioFolderAvailable) }
     private var currentMaxAudioBytes = maxAudioBytes.coerceAtLeast(0L)
 
@@ -81,9 +81,16 @@ class StorageCoreRepositoryCatalog(
     }
 
     val mediaSources =
-        StorageMediaSourceStore(queries, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
+        StorageMediaSourceStore(queries, driver, executor, nowEpochMillis, credentialProtector, recovery = recoveryState, certificates = certificates)
     val serverData = StorageServerDataStore(queries, mediaSources, executor, fileJournal)
-    val libraryIndex = StorageLibraryIndexStore(queries, mediaSources, nowEpochMillis)
+    private val favoriteChangeTimes = StorageFavoriteChangeTimes(nowEpochMillis)
+    val favorites =
+        StorageFavoriteStore(queries, executor, nowEpochMillis, favoriteChangeTimes) { libraryConversion.awaitHearts() }
+    val libraryLists: StorageLibraryListStore =
+        StorageLibraryListStore(queries, executor, nowEpochMillis) { libraryConversion.awaitLists() }
+    private val libraryConversion: StorageLibraryConversion =
+        StorageLibraryConversion(queries, executor, libraryLists, nowEpochMillis)
+    val libraryIndex = StorageLibraryIndexStore(queries, driver, mediaSources, executor, nowEpochMillis, libraryLists, favorites)
     val providerResponseRows = StorageProviderResponseStore(queries)
     val providerResponses = ProviderResponseCacheService(
         providerResponseRows,
@@ -94,7 +101,7 @@ class StorageCoreRepositoryCatalog(
     val playbackSessions = StoragePlaybackSessionStore(queries, nowEpochMillis)
     val playbackProfiles = StoragePlaybackProfileStore(queries, nowEpochMillis, recoveryState)
     val playbackHistory = StoragePlaybackHistoryStore(queries)
-    val pendingProviderActions = StoragePendingProviderActionStore(queries, nowEpochMillis)
+    val pendingProviderActions = StoragePendingProviderActionStore(queries, nowEpochMillis, favoriteChangeTimes)
     val discoveryAcquisitions = StorageDiscoveryAcquisitionStore(queries)
     val audioWaveforms = StorageAudioWaveformStore(
         queries = queries,
@@ -109,18 +116,18 @@ class StorageCoreRepositoryCatalog(
 
     val maintenance: CacheMaintenanceRepository<StorageCacheStats> =
         object : CacheMaintenanceRepository<StorageCacheStats> {
-            override fun clearProviderData() = rows.clearProviderData()
+            override suspend fun clearProviderData() = rows.clearProviderData()
 
-            override fun clearCacheData() {
+            override suspend fun clearCacheData() {
                 clearHotImages()
                 rows.clearCacheData(deleteKnownAudioCacheFile)
             }
 
-            override fun clearDownloadData() = rows.clearDownloadData(deleteKnownDownloadFile)
+            override suspend fun clearDownloadData() = rows.clearDownloadData(deleteKnownDownloadFile)
 
             override suspend fun clearAll() {
                 libraryIndex.clearLibraryData(null)
-                playbackHistory.clear()
+                executor.write { playbackHistory.clear() }
                 // Before the two below, which forget a file whose drive is away; this records it first.
                 serverData.deleteAllServers()
                 clearCacheData()
@@ -133,6 +140,8 @@ class StorageCoreRepositoryCatalog(
                 lastConnectedBeforeEpochMillis: Long,
                 limit: Long,
             ): Int = serverData.pruneUnusedSourceScopes(activeSourceIds, lastConnectedBeforeEpochMillis, limit)
+
+            override suspend fun convertSavedLibrary() = libraryConversion.run()
 
             override suspend fun removeLeftovers() = leftoverCleanup.run()
 

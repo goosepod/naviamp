@@ -130,6 +130,7 @@ sealed interface NaviampCoreCommand {
         data class ChangeQuery(val query: String) : Library
         data object Refresh : Library
         data object LoadMore : Library
+        data class ShowRange(val view: app.naviamp.ui.NaviampLibraryView, val first: Int, val last: Int) : Library
         data class JumpToLetter(val letter: Char) : Library
         data class ChangeAlbumSortOrder(val order: LibraryAlbumSortOrder) : Library
         data class TrackAction(val request: app.naviamp.ui.SharedTrackRowActionRequest) : Library

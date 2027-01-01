@@ -90,8 +90,6 @@ data class SavedMediaSource(
     val lastConnectedAtEpochMillis: Long?,
     val lastSyncStartedAtEpochMillis: Long?,
     val lastSyncCompletedAtEpochMillis: Long?,
-    val lastLibraryScanSignature: String? = null,
-    val lastLibraryScanCheckedAtEpochMillis: Long? = null,
     val authenticationMode: String = SubsonicAuthToken,
     val aurralCompanion: AurralCompanion? = null,
 )

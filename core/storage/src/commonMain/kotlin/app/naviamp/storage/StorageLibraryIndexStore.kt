@@ -1,8 +1,6 @@
 package app.naviamp.storage
 
-import app.naviamp.domain.library.AlbumCatalogSnapshot
-import app.naviamp.domain.library.AlbumCatalogScope
-import app.naviamp.domain.library.AlbumCatalogRepository
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
@@ -16,50 +14,31 @@ import app.naviamp.domain.cache.LibraryIndexStats
 import app.naviamp.domain.cache.LibrarySnapshot
 import app.naviamp.domain.cache.LocalLibraryIndexRepository
 import app.naviamp.domain.media.ArtistDiscographyAppearances
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.GenreOntologyGenre
 import app.naviamp.domain.library.GenreOntologyParentRelation
 import app.naviamp.domain.library.LibraryGenreInventoryItem
 import app.naviamp.domain.library.LibraryGenreMatchKind
 import app.naviamp.domain.library.LibraryGenreOntologyProjection
+import app.naviamp.domain.library.LibraryListRepository
 import app.naviamp.domain.library.matchLibraryGenres
 import app.naviamp.domain.library.projectLibraryGenreOntology
 import app.naviamp.domain.library.smartPlaylistGenreCatalog
 import app.naviamp.domain.popular.ArtistPopularTrackCandidate
 import app.naviamp.domain.popular.ArtistPopularTrackMatch
+import kotlinx.serialization.json.Json
 
 class StorageLibraryIndexStore(
     private val queries: NaviampStorageQueries,
+    private val driver: SqlDriver,
     private val mediaSources: StorageMediaSourceStore,
+    private val executor: NaviampStorageExecutor,
     private val nowMillis: () -> Long,
+    override val savedLists: LibraryListRepository? = null,
+    override val favorites: FavoriteRepository? = null,
 ) : LocalLibraryIndexRepository {
     private val recentPlayback = StoragePlaybackHistoryStore(queries)
-    override val albumCatalog = object : AlbumCatalogRepository {
-        private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-
-        override fun readAlbumCatalog(scope: AlbumCatalogScope): AlbumCatalogSnapshot? {
-            val parts = queries.readStoredParts({ it.albums_part.length }) { start, length ->
-                queries.selectAlbumCatalogSnapshotPart(start, length, scope.sourceId, scope.catalogKey).executeAsOneOrNull()
-            } ?: return null
-            return runCatching {
-                AlbumCatalogSnapshot(
-                    json.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part }),
-                    parts.first().refreshed_at_epoch_millis,
-                )
-            }.getOrNull()
-        }
-
-        override fun replaceAlbumCatalog(scope: AlbumCatalogScope, snapshot: AlbumCatalogSnapshot) {
-            val payload = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Album.serializer()), snapshot.albums)
-            queries.replaceAlbumCatalogSnapshot(scope.sourceId, scope.catalogKey, payload, snapshot.refreshedAtEpochMillis)
-        }
-    }
-
-    override fun mediaSource(sourceId: String) =
-        mediaSources.mediaSource(sourceId)
-
-    override fun markLibraryScanChecked(sourceId: String, signature: String) {
-        mediaSources.markLibraryScanChecked(sourceId, signature)
-    }
 
     override fun markLibrarySyncStarted(sourceId: String) {
         mediaSources.markLibrarySyncStarted(sourceId)
@@ -73,21 +52,12 @@ class StorageLibraryIndexStore(
         val now = nowMillis()
         queries.transaction {
             artists.forEach { artist ->
-                queries.upsertLibraryArtist(
-                    source_id = sourceId,
-                    remote_artist_id = artist.id.value,
-                    name = artist.name,
-                    search_name = artist.name.searchText(),
-                    updated_at_epoch_millis = now,
-                )
+                val row = artist.toLibraryRow(sourceId, NotInList, now)
+                val updated = queries.updateLibraryArtist(
+                    row.name, row.search_name, row.updated_at_epoch_millis, row.source_id, row.remote_artist_id,
+                ).value
+                if (updated == 0L) queries.insertLibraryArtist(row)
             }
-        }
-    }
-
-    override fun replaceLibraryArtists(sourceId: String, artists: List<Artist>) {
-        queries.transaction {
-            queries.clearLibraryArtistsForSource(sourceId)
-            upsertLibraryArtists(sourceId, artists)
         }
     }
 
@@ -95,19 +65,20 @@ class StorageLibraryIndexStore(
         val now = nowMillis()
         queries.transaction {
             albums.forEach { album ->
-                queries.upsertLibraryAlbum(
-                    source_id = sourceId,
-                    remote_album_id = album.id.value,
-                    remote_artist_id = null,
-                    title = album.title,
-                    artist_name = album.artistName,
-                    search_title = album.title.searchText(),
-                    search_artist_name = album.artistName.searchText(),
-                    cover_art_id = album.coverArtId,
-                    release_year = album.releaseYear?.toLong(),
-                    original_release_year = album.originalReleaseYear?.toLong(),
-                    updated_at_epoch_millis = now,
-                )
+                val row = album.toLibraryRow(sourceId, NotInList, now)
+                val updated = queries.updateLibraryAlbum(
+                    title = row.title,
+                    artistName = row.artist_name,
+                    searchTitle = row.search_title,
+                    searchArtistName = row.search_artist_name,
+                    coverArtId = row.cover_art_id,
+                    releaseYear = row.release_year,
+                    originalReleaseYear = row.original_release_year,
+                    updatedAtEpochMillis = row.updated_at_epoch_millis,
+                    sourceId = row.source_id,
+                    id = row.remote_album_id,
+                ).value
+                if (updated == 0L) queries.insertLibraryAlbum(row)
             }
         }
     }
@@ -116,6 +87,8 @@ class StorageLibraryIndexStore(
         val retained = retainedIds.mapTo(hashSetOf()) { it.value }
         queries.transaction {
             queries.takeWriteLock()
+            // A track can hold the only copy of a heart. The next sync removes it, when the hearts are converted.
+            if (!queries.heartsAreConverted(sourceId)) return@transaction
             queries.selectLibraryTrackIdsForSync(sourceId).executeAsList()
                 .filterNot { it in retained }.forEach { queries.deleteLibraryTrackForSync(sourceId, it) }
         }
@@ -124,6 +97,10 @@ class StorageLibraryIndexStore(
     override fun upsertLibraryTracks(sourceId: String, tracks: List<Track>) {
         val now = nowMillis()
         queries.transaction {
+            queries.takeWriteLock()
+            // Until then the time tells the age of the track's old heart, or of its having none, so it stays; and a new
+            // track, which never had one, gets the time 0. The conversion may have failed, so this does not wait for it.
+            val heartsAreConverted = queries.heartsAreConverted(sourceId)
             tracks.forEach { track ->
                 queries.clearLibraryTrackArtistCredits(sourceId, track.id.value)
                 val row = Library_track(
@@ -152,11 +129,11 @@ class StorageLibraryIndexStore(
                     audio_content_type = track.audioInfo?.contentType,
                     audio_bit_depth = track.audioInfo?.bitDepth?.toLong(),
                     audio_sampling_rate_hz = track.audioInfo?.samplingRateHz?.toLong(),
-                    favorited_at_iso8601 = track.favoritedAtIso8601,
+                    favorited_at_iso8601 = null,
                     user_rating = track.userRating?.toLong(),
                     play_count = track.playCount?.toLong(),
                     last_played_at_iso8601 = track.lastPlayedAtIso8601,
-                    updated_at_epoch_millis = now,
+                    updated_at_epoch_millis = if (heartsAreConverted) now else 0L,
                     audio_size_bytes = track.audioInfo?.sizeBytes,
                 )
                 val updated = queries.updateLibraryTrack(
@@ -183,11 +160,10 @@ class StorageLibraryIndexStore(
                     audio_content_type = row.audio_content_type,
                     audio_bit_depth = row.audio_bit_depth,
                     audio_sampling_rate_hz = row.audio_sampling_rate_hz,
-                    favorited_at_iso8601 = row.favorited_at_iso8601,
                     user_rating = row.user_rating,
                     play_count = row.play_count,
                     last_played_at_iso8601 = row.last_played_at_iso8601,
-                    updated_at_epoch_millis = row.updated_at_epoch_millis,
+                    updated_at_epoch_millis = now.takeIf { heartsAreConverted },
                     audio_size_bytes = row.audio_size_bytes,
                     source_id = row.source_id,
                     remote_track_id = row.remote_track_id,
@@ -294,32 +270,9 @@ class StorageLibraryIndexStore(
             inventory = libraryGenreInventory(sourceId),
         )
 
-    override fun libraryTracksForSmartPlaylistPreview(sourceId: String): List<Track> =
-        queries.selectLibraryTracks(sourceId, Long.MAX_VALUE, 0).executeAsList().map { it.toTrack() }
-
-    override fun librarySnapshot(sourceId: String, limit: Long, offset: Long): LibrarySnapshot =
-        LibrarySnapshot(
-            artists = queries.selectLibraryArtists(sourceId, limit, offset).executeAsList().map {
-                Artist(
-                    id = ArtistId(it.remote_artist_id),
-                    name = it.name,
-                )
-            },
-            albums = queries.selectLibraryAlbums(sourceId, limit, offset).executeAsList().map {
-                Album(
-                    id = AlbumId(it.remote_album_id),
-                    title = it.title,
-                    artistName = it.artist_name,
-                    coverArtId = it.cover_art_id,
-                    recentlyAddedAtIso8601 = null,
-                    releaseYear = it.release_year?.toInt(),
-                    originalReleaseYear = it.original_release_year?.toInt(),
-                )
-            },
-            tracks = queries.selectLibraryTracks(sourceId, limit, offset).executeAsList().map {
-                it.toTrack()
-            },
-        )
+    override suspend fun libraryTracks(sourceId: String, limit: Long): List<Track> = executor.read {
+        queries.selectLibraryTracks(sourceId, limit).executeAsList().map { it.toTrack() }
+    }
 
     override fun searchLibrary(sourceId: String, query: String, limit: Long, offset: Long): LibrarySnapshot {
         val pattern = "%${query.searchText()}%"
@@ -353,121 +306,20 @@ class StorageLibraryIndexStore(
     override fun recordLibraryTrackPlayed(sourceId: String, track: Track, playedAtEpochMillis: Long) =
         recentPlayback.recordPlaybackHistory(sourceId, track, playedAtEpochMillis)
 
-    override fun reconcileFavoriteArtists(
-        sourceId: String,
-        artists: List<Artist>,
-        observedAtIso8601: String,
-        complete: Boolean,
-    ): List<Artist> {
-        val existing = queries.selectFavoriteArtistActivities(sourceId).executeAsList()
-            .associateBy { it.remote_artist_id }
-        val now = nowMillis()
-        queries.transaction {
-            if (complete) queries.deactivateFavoriteArtistActivities(now, sourceId)
-            artists.forEach { artist ->
-                val previous = existing[artist.id.value]
-                val favoritedAt = artist.favoritedAtIso8601
-                    ?.takeUnless { it == "favorite" }
-                    ?: previous?.favorited_at_iso8601
-                    ?: observedAtIso8601
-                queries.upsertFavoriteArtistActivity(
-                    source_id = sourceId,
-                    remote_artist_id = artist.id.value,
-                    artist_name = artist.name,
-                    favorited_at_iso8601 = favoritedAt,
-                    favorite_active = 1,
-                    last_radio_played_at_iso8601 = previous?.last_radio_played_at_iso8601,
-                    updated_at_epoch_millis = now,
-                )
-            }
-        }
-        return artists.map { artist ->
-            val stored = existing[artist.id.value]
-            artist.copy(
-                favoritedAtIso8601 = artist.favoritedAtIso8601
-                    ?.takeUnless { it == "favorite" }
-                    ?: stored?.favorited_at_iso8601
-                    ?: observedAtIso8601,
-            )
-        }
-    }
-
-    override fun locallyKnownFavoriteArtists(sourceId: String, limit: Long): List<Artist> =
-        queries.selectActiveFavoriteArtistActivities(sourceId, limit)
-            .executeAsList()
-            .map { row ->
-                Artist(
-                    id = ArtistId(row.remote_artist_id),
-                    name = row.artist_name,
-                    favoritedAtIso8601 = row.favorited_at_iso8601,
-                )
-            }
-
     override fun favoriteArtistRadioLastPlayed(sourceId: String): Map<ArtistId, String> =
-        queries.selectFavoriteArtistActivities(sourceId)
-            .executeAsList()
-            .mapNotNull { row ->
-                row.last_radio_played_at_iso8601?.let { ArtistId(row.remote_artist_id) to it }
-            }
-            .toMap()
+        queries.selectArtistRadioTimes(sourceId) { id, playedAt -> ArtistId(id) to playedAt!! }.executeAsList().toMap()
 
-    override fun setArtistFavoriteActivity(
-        sourceId: String,
-        artist: Artist,
-        favorite: Boolean,
-        changedAtIso8601: String,
-    ) {
-        val previous = queries.selectFavoriteArtistActivity(sourceId, artist.id.value).executeAsOneOrNull()
-        queries.upsertFavoriteArtistActivity(
-            source_id = sourceId,
-            remote_artist_id = artist.id.value,
-            artist_name = artist.name,
-            favorited_at_iso8601 = if (favorite) {
-                artist.favoritedAtIso8601?.takeUnless { it == "favorite" }
-                    ?: previous?.favorited_at_iso8601
-                    ?: changedAtIso8601
-            } else {
-                null
-            },
-            favorite_active = if (favorite) 1 else 0,
-            last_radio_played_at_iso8601 = previous?.last_radio_played_at_iso8601,
-            updated_at_epoch_millis = nowMillis(),
-        )
-    }
+    override fun recordArtistRadioPlayed(sourceId: String, artist: Artist, playedAtIso8601: String) =
+        queries.saveArtistActivity(sourceId, artist, playedAtIso8601, nowMillis())
 
-    override fun recordArtistRadioPlayed(
-        sourceId: String,
-        artist: Artist,
-        playedAtIso8601: String,
-    ) {
-        val previous = queries.selectFavoriteArtistActivity(sourceId, artist.id.value).executeAsOneOrNull()
-        queries.upsertFavoriteArtistActivity(
-            source_id = sourceId,
-            remote_artist_id = artist.id.value,
-            artist_name = artist.name,
-            favorited_at_iso8601 = previous?.favorited_at_iso8601,
-            favorite_active = previous?.favorite_active ?: 0,
-            last_radio_played_at_iso8601 = playedAtIso8601,
-            updated_at_epoch_millis = nowMillis(),
-        )
-    }
-
-    override fun recordTrackArtistRadioPlayedIfFavorite(
+    override suspend fun recordTrackArtistRadioPlayedIfFavorite(
         sourceId: String,
         artistId: ArtistId,
         artistName: String,
         playedAtIso8601: String,
     ): Boolean {
-        val activity = queries.selectFavoriteArtistActivity(sourceId, artistId.value).executeAsOneOrNull()
-            ?.takeIf { it.favorite_active == 1L }
-            ?: return false
-        queries.setFavoriteArtistRadioPlayed(
-            artist_name = artistName.ifBlank { activity.artist_name },
-            last_radio_played_at_iso8601 = playedAtIso8601,
-            updated_at_epoch_millis = nowMillis(),
-            source_id = sourceId,
-            remote_artist_id = artistId.value,
-        )
+        if (favorites?.favorites(sourceId, FavoriteKind.Artist, listOf(artistId.value)).isNullOrEmpty()) return false
+        recordArtistRadioPlayed(sourceId, Artist(artistId, artistName), playedAtIso8601)
         return true
     }
 
@@ -561,24 +413,27 @@ class StorageLibraryIndexStore(
                 )
             }
 
-    override fun clearLibraryData(sourceId: String?) {
-        queries.transaction {
-            if (sourceId == null) {
-                queries.clearLibraryGenreInventory()
-                queries.clearLibraryGenreInventoryMetadata()
-                queries.clearArtistPopularTracks()
-                queries.clearLibraryTracks()
-                queries.clearAlbumCatalogSnapshots()
-                queries.clearLibraryAlbums()
-                queries.clearLibraryArtists()
-            } else {
-                queries.clearLibraryGenreInventoryForSource(sourceId)
-                queries.clearLibraryGenreInventoryMetadataForSource(sourceId)
-                queries.clearArtistPopularTracksForSource(sourceId)
-                queries.clearLibraryForSource(sourceId)
-                queries.clearAlbumCatalogSnapshotsForSource(sourceId)
-                queries.clearLibraryAlbumsForSource(sourceId)
-                queries.clearLibraryArtistsForSource(sourceId)
+    /** One transaction, so a refresh or a stop in between finds either the whole library or none of it. */
+    override suspend fun clearLibraryData(sourceId: String?) = executor.write {
+        retryingInterrupted {
+            queries.transaction {
+                queries.takeWriteLock()
+                val sourceIds = sourceId?.let(::listOf) ?: queries.selectServersToConvert(HeartConversionName).executeAsList()
+                sourceIds.forEach { queries.convertHearts(it, nowMillis()) }
+                if (sourceId == null) {
+                    queries.clearLibraryGenreInventory()
+                    queries.clearLibraryGenreInventoryMetadata()
+                    queries.clearArtistPopularTracks()
+                    queries.clearAlbumCatalogSnapshots()
+                    queries.clearLibraryCatalogStates()
+                } else {
+                    queries.clearLibraryGenreInventoryForSource(sourceId)
+                    queries.clearLibraryGenreInventoryMetadataForSource(sourceId)
+                    queries.clearArtistPopularTracksForSource(sourceId)
+                    queries.clearAlbumCatalogSnapshotsForSource(sourceId)
+                    queries.clearLibraryCatalogStatesForSource(sourceId)
+                }
+                driver.deleteLibraryRows(queries, sourceId?.let(::listOf))
             }
         }
     }
@@ -622,19 +477,9 @@ class StorageLibraryIndexStore(
             )
         }
     }
-
-    fun libraryArtistOffsetForLetter(sourceId: String, letter: Char): Long {
-        val boundary = letter.librarySearchBoundary()
-        return queries.libraryArtistOffsetForLetter(sourceId, boundary).executeAsOne()
-    }
-
-    fun libraryAlbumOffsetForLetter(sourceId: String, letter: Char): Long {
-        val boundary = letter.librarySearchBoundary()
-        return queries.libraryAlbumOffsetForLetter(sourceId, boundary).executeAsOne()
-    }
 }
 
-private fun Library_track.toTrack(): Track =
+private fun Library_track_with_heart.toTrack(): Track =
     Track(
         id = TrackId(remote_track_id),
         title = title,
@@ -721,13 +566,34 @@ private fun SelectArtistPopularTracks.toPopularTrackMatch(): ArtistPopularTrackM
         fetchedAtEpochMillis = fetched_at_epoch_millis,
     )
 
-private fun String.searchText(): String =
+internal fun String.searchText(): String =
     lowercase().trim()
-
-private fun Char.librarySearchBoundary(): String =
-    if (this == '#') "" else lowercaseChar().toString()
 
 private fun String?.toGenreNames(): List<String> =
     this?.split(GenreNameSeparator)?.filter(String::isNotBlank).orEmpty()
 
 private const val GenreNameSeparator = "\u001F"
+
+internal class SavedAlbumCatalog(val albums: List<Album>, val refreshedAtEpochMillis: Long)
+
+/** The album list as earlier versions saved it, or null when there is none for [catalogKey] or it is damaged. */
+internal fun NaviampStorageQueries.readAlbumCatalog(sourceId: String, catalogKey: String): SavedAlbumCatalog? {
+    val parts = albumCatalogParts(sourceId, catalogKey) ?: return null
+    val albums = try {
+        AlbumCatalogJson.decodeFromString<List<Album>>(parts.joinToString("") { it.albums_part })
+    } catch (_: Exception) {
+        return null
+    }
+    return SavedAlbumCatalog(albums, parts.first().refreshed_at_epoch_millis)
+}
+
+internal fun NaviampStorageQueries.albumCatalogTextInParts(sourceId: String, catalogKey: String): String? =
+    albumCatalogParts(sourceId, catalogKey)?.joinToString("") { it.albums_part }
+
+/** Read without a transaction, because nothing saves such a list any more; see [readStoredParts]. */
+private fun NaviampStorageQueries.albumCatalogParts(sourceId: String, catalogKey: String): List<SelectAlbumCatalogSnapshotPart>? =
+    readStoredParts({ it.albums_part.length }, inTransaction = false) { start, length ->
+        selectAlbumCatalogSnapshotPart(start, length, sourceId, catalogKey).executeAsOneOrNull()
+    }
+
+private val AlbumCatalogJson = Json { ignoreUnknownKeys = true }

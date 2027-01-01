@@ -139,7 +139,9 @@ class NaviampCoreHomeControllerTest {
             NaviampCoreNavigationController(NaviampNavigationController(), store,
                 NaviampCoreArtistNavigator { error("unused") }),
             NaviampCoreHomeDateSource { HomeDate(2026, 100) },
+            supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
             providerResponseService = ProviderResponseService(ProviderResponseCacheService(HomeResponseStore()) { 1L }),
+            favorites = FakeSavedLibrary(),
             mediaRegistry = registry)
         home.refreshAfterConnection()
         assertEquals(starred, registry.artist("artist")?.favoritedAtIso8601)
@@ -152,6 +154,47 @@ class NaviampCoreHomeControllerTest {
         home.refreshAfterConnection()
         assertEquals(starred, registry.artist("artist")?.favoritedAtIso8601)
         assertEquals(1, artistFetches, "The artist list itself still comes from the saved response")
+    }
+
+    @Test fun aRadioThatWasPlayedReordersTheFavoriteArtistsWithoutAskingTheServer() = runTest {
+        val saved = FakeSavedLibrary()
+        listOf("Alpha" to "2026-01-02T00:00:00Z", "Beta" to "2026-01-01T00:00:00Z").forEach { (name, date) ->
+            saved.artistNames[name] = name
+            saved.setFavorite("source", app.naviamp.domain.library.FavoriteKind.Artist, name, date)
+        }
+        var requests = 0
+        val base = HomeTestProvider()
+        val provider = object : MediaProvider by base {
+            override val capabilities = base.capabilities.copy(supportsArtistFavorites = true)
+            override suspend fun favoriteArtists(limit: Int): List<Artist> { requests++; error("offline") }
+        }
+        val played = mutableMapOf(ArtistId("Alpha") to "2026-02-01T00:00:00Z")
+        val library = object : app.naviamp.domain.home.HomeLibraryRepository {
+            override fun albumYears(sourceId: String) = emptyList<app.naviamp.domain.home.HomeAlbumYear>()
+            override fun favoriteArtistRadioLastPlayed(sourceId: String) = played.toMap()
+        }
+        val store = NaviampCoreStateStore().apply { useSource("source") }
+        fun sortBy(sort: app.naviamp.domain.settings.FavoriteArtistSort) = store.updateShell { shell -> shell.copy(general = shell.general.copy(
+            interfaceSettings = shell.general.interfaceSettings.copy(favoriteArtistSort = sort))) }
+        val home = NaviampCoreHomeController(store, { provider },
+            NaviampCoreNavigationController(NaviampNavigationController(), store, NaviampCoreArtistNavigator { error("unused") }),
+            NaviampCoreHomeDateSource { HomeDate(2026, 100) }, supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
+            libraryRepository = library, favorites = saved)
+        fun names() = store.state.value.shell.home.content.collectionSections
+            .first { it.id == app.naviamp.domain.settings.HomeSectionIds.FavoriteArtists }.items.map { it.mediaItem.title }
+
+        sortBy(app.naviamp.domain.settings.FavoriteArtistSort.LastRadioPlayed)
+        home.refreshAfterConnection()
+        assertEquals(listOf("Alpha", "Beta"), names())
+
+        played[ArtistId("Beta")] = "2026-03-01T00:00:00Z"
+        home.refreshFavoriteArtists()
+        assertEquals(listOf("Beta", "Alpha"), names())
+        assertEquals(1, requests)
+
+        sortBy(app.naviamp.domain.settings.FavoriteArtistSort.DateFavorited)
+        home.refreshFavoriteArtists()
+        assertEquals(listOf("Alpha", "Beta"), names())
     }
 
     @Test fun realListeningUpdatesRecentRowsRegistryAndRefreshWithoutUsingOldIndexMetadata() = runTest {
@@ -655,6 +698,18 @@ class NaviampCoreHomeControllerTest {
             listOf("artist", "album", "genre", "sonic-path", "sonic-mix"),
             store.state.value.shell.home.content.mixBuilders.map { it.id },
         )
+    }
+
+    @Test
+    fun sonicRowsAreSeededByTheSavedLibraryTracks() = runTest {
+        val library = CatalogIndexRepository().apply { tracks += track("a").copy(lastPlayedAtIso8601 = "2026-01-01T00:00:00Z") }
+        val provider = object : MediaProvider by HomeTestProvider(supportsSonicSimilarity = true) {
+            override suspend fun sonicSimilarTrackMatches(trackId: TrackId, count: Int) = listOf(SonicSimilarTrack(track("like ${trackId.value}"), 0.9))
+        }
+
+        val rows = naviampCoreSonicHomeDiscoverySource(library).load(provider, "source")
+
+        assertEquals(listOf("like a"), rows.row(SonicHomeDiscoveryRowId.MoreLikeRecentPlays)?.tracks?.map { it.id.value })
     }
 
     @Test

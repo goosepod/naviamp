@@ -12,15 +12,21 @@ import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
 import app.naviamp.domain.settings.normalized
 import app.naviamp.domain.cache.StorageCacheStats
 import app.naviamp.ui.NaviampDownloadedTrackUi
+import app.naviamp.ui.NaviampSettingId
+import app.naviamp.ui.NaviampSettingIds
 import app.naviamp.ui.SharedTrackRowUi
 import app.naviamp.ui.NaviampStorageLocationUi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NaviampCoreSettingsControllerTest {
@@ -165,6 +171,67 @@ class NaviampCoreSettingsControllerTest {
     }
 
     @Test
+    fun onlyAClearedLibraryIsReportedAndOnlyOnceItIsCleared() = runTest {
+        val events = mutableListOf<String>()
+        val fixture = fixture(
+            maintenance = { events += "$it"; NaviampCoreMaintenanceResult("Completed") },
+            onLibraryCleared = { events += "reported" },
+        )
+
+        fixture.controller.execute(NaviampCoreCommand.Settings.ClearCache)
+        fixture.controller.execute(NaviampCoreCommand.Settings.ClearLibrary)
+
+        assertEquals(listOf("ClearCache", "ClearLibrary", "reported"), events)
+    }
+
+    @Test
+    fun maintenanceShowsWhileItRunsAndStartsOnlyOnce() = runTest(timeout = 20.seconds) {
+        val gate = CompletableDeferred<Unit>()
+        val started = mutableListOf<NaviampCoreMaintenanceOperation>()
+        val fixture = fixture(maintenance = {
+            started += it
+            gate.await()
+            NaviampCoreMaintenanceResult("Completed")
+        })
+        fun running() = fixture.store.state.value.shell.general.runningMaintenance
+        val router = NaviampCoreCommandRouter(this, listOf(fixture.controller))
+
+        router.dispatch(NaviampCoreCommand.Settings.ClearLibrary)
+        runCurrent()
+        assertEquals(NaviampSettingIds.DiagnosticsClearLibrary, running())
+        router.dispatch(NaviampCoreCommand.Settings.ClearLibrary)
+        router.dispatch(NaviampCoreCommand.Settings.ResetDatabase)
+        runCurrent()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(NaviampCoreMaintenanceOperation.ClearLibrary), started)
+        assertEquals(null, running())
+        router.dispatch(NaviampCoreCommand.Settings.ClearCache)
+        advanceUntilIdle()
+        assertEquals(NaviampCoreMaintenanceOperation.ClearCache, started.last())
+    }
+
+    @Test
+    fun maintenanceThatFailsCanBeStartedAgain() = runTest(timeout = 20.seconds) {
+        var attempts = 0
+        val seen = mutableListOf<NaviampSettingId?>()
+        lateinit var fixture: SettingsFixture
+        fixture = fixture(maintenance = {
+            seen += fixture.store.state.value.shell.general.runningMaintenance
+            check(attempts++ > 0) { "The disk is full" }
+            NaviampCoreMaintenanceResult("Completed")
+        })
+
+        assertFailsWith<IllegalStateException> { fixture.controller.execute(NaviampCoreCommand.Settings.ClearCache) }
+        assertEquals(null, fixture.store.state.value.shell.general.runningMaintenance)
+        fixture.controller.execute(NaviampCoreCommand.Settings.ClearCache)
+
+        assertEquals(2, attempts)
+        assertEquals(List(2) { NaviampSettingIds.DiagnosticsClearCache }, seen.toList<NaviampSettingId?>())
+    }
+
+    @Test
     fun maintenanceRepublishesStorageDiagnosticsAndClearsResetDownloads() = runTest {
         var resetCompleted = false
         val fixture = fixture(
@@ -230,6 +297,7 @@ class NaviampCoreSettingsControllerTest {
         },
         refreshLibrary: suspend () -> Unit = {},
         onDatabaseReset: suspend () -> Unit = {},
+        onLibraryCleared: () -> Unit = {},
     ): SettingsFixture {
         val store = NaviampCoreStateStore()
         val savedInterface = mutableListOf<InterfaceSettings>()
@@ -256,6 +324,7 @@ class NaviampCoreSettingsControllerTest {
                 maintenancePort = NaviampCoreMaintenancePort(maintenance),
                 refreshLibrary = refreshLibrary,
                 onDatabaseReset = onDatabaseReset,
+                onLibraryCleared = onLibraryCleared,
                 onLocalSettingsChanged = { localChanges += Unit },
                 onPlaybackSettingsChanged = { previous, current ->
                     playbackChanges += previous to current

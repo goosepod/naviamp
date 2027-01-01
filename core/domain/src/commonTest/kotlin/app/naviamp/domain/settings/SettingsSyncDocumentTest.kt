@@ -658,6 +658,13 @@ class SettingsSyncDocumentTest {
     }
 
     private object NoopProviderMediaSources : app.naviamp.domain.cache.ProviderMediaSourceRepository {
+        override suspend fun saveProviderMediaSource(
+            connection: app.naviamp.domain.cache.ProviderMediaSourceConnection,
+            cacheNamespace: String,
+            providerId: String,
+            preferredSourceId: String?,
+        ) = error("Unused")
+
         override fun upsertProviderMediaSource(
             connection: app.naviamp.domain.cache.ProviderMediaSourceConnection,
             cacheNamespace: String,

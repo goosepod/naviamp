@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.source.ConnectionTlsSettings
 import kotlinx.coroutines.runBlocking
@@ -11,7 +12,7 @@ class StorageMovedCertificateTest {
     @Test fun aCertificateSavedBeforeTheContainerMovedGoesWithItsServer() = withCertificates { queries, files, journal, certificates ->
         val today = "$Today/$Name"
         files += today
-        val sources = StorageMediaSourceStore(queries, { 1L }, certificates = certificates)
+        val sources = StorageMediaSourceStore(queries, this, NaviampStorageExecutor(InlineDispatcher), { 1L }, certificates = certificates)
         val id = sources.save("$Earlier/$Name")
 
         val deleted = StorageServerDataStore(queries, sources, executor, journal).deleteServer(id)
@@ -33,7 +34,7 @@ class StorageMovedCertificateTest {
 
     @Test fun aServerThatStillUsesTheMovedFileKeepsIt() = withCertificates { queries, files, journal, certificates ->
         files += "$Today/$Name"
-        StorageMediaSourceStore(queries, { 1L }, certificates = certificates).save("$Earlier/$Name")
+        StorageMediaSourceStore(queries, this, NaviampStorageExecutor(InlineDispatcher), { 1L }, certificates = certificates).save("$Earlier/$Name")
         queries.insertPendingFile("$Today/$Name", CertificateStoreKind, 1L)
 
         journal.settleAll(executor)
@@ -45,7 +46,7 @@ class StorageMovedCertificateTest {
     @Test fun aFileNaviampDidNotImportStays() = withCertificates { queries, files, journal, certificates ->
         val today = "$Today/$Name"
         files += today
-        val sources = StorageMediaSourceStore(queries, { 1L }, certificates = certificates)
+        val sources = StorageMediaSourceStore(queries, this, NaviampStorageExecutor(InlineDispatcher), { 1L }, certificates = certificates)
         val foreign = listOf(
             "/private/var/mobile/Containers/Shared/AppGroup/$EarlierId/$Inside/$Name",
             "/var/mobile/Containers/Data/Application/$EarlierId/Documents/$Name",
@@ -81,7 +82,7 @@ class StorageMovedCertificateTest {
     ).id
 
     private fun withCertificates(
-        test: suspend (NaviampStorageQueries, MutableSet<String>, StorageFileJournal, StorageCertificateFiles) -> Unit,
+        test: suspend SqlDriver.(NaviampStorageQueries, MutableSet<String>, StorageFileJournal, StorageCertificateFiles) -> Unit,
     ) {
         val driver = recoveryTestDriver()
         try {
@@ -97,7 +98,7 @@ class StorageMovedCertificateTest {
                 deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true },
                 folderAvailable = { true }, nowEpochMillis = { 1L }, certificates = certificates,
             )
-            runBlocking { test(queries, files, journal, certificates) }
+            runBlocking { driver.test(queries, files, journal, certificates) }
         } finally { driver.close() }
     }
 

@@ -25,6 +25,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private const val StartedAt = 1_000L
+
 class LibrarySyncTest {
     private fun previewTrack(id: String) = Track(TrackId(id), "Song", artistName = "Artist", albumTitle = null, durationSeconds = 60,
         coverArtId = null, audioInfo = null, replayGain = null,
@@ -35,23 +37,25 @@ class LibrarySyncTest {
         repository.tracks += previewTrack("stale").copy(musicFolderId = null)
         val events = mutableListOf<LibrarySyncProgress>()
         var requests = 0
+        val tokens = mutableListOf<String?>()
         val provider = object : MediaProvider by FakeLibraryProvider() {
             override suspend fun artists(limit: Int): List<Artist> = error("Preview must not load artists")
             override suspend fun albumsPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Album> = error("Preview must not load albums when tracks are available")
             override suspend fun genres(limit: Int): List<Genre> = error("Preview must not load genres")
             override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Track> {
                 requests++
+                tokens += request.continuationToken
                 return app.naviamp.domain.provider.MediaPage(listOf(previewTrack("$requests")), request.offset, request.limit,
                     hasMore = requests == 1, nextContinuationToken = if (requests == 1) "next" else null, totalItemCount = 2)
             }
         }
-        assertEquals(2, syncSmartPlaylistPreviewTracks("source", provider, repository, events::add))
+        assertEquals(2, syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, events::add))
+        assertEquals(listOf(null, "next"), tokens)
         assertEquals(0, events.first().trackCount)
         assertEquals(listOf(1, 2), events.filter { it.total == 2 }.map { it.trackCount })
         assertEquals(setOf(TrackId("1"), TrackId("2")), repository.pruned)
         assertEquals(listOf("1", "2"), repository.tracks.map { it.id.value })
         assertTrue(!repository.syncStarted && !repository.syncCompleted)
-        assertEquals(null, repository.checkedScanSignature)
     }
 
     @Test fun failedCancelledAndTruncatedPreviewSyncNeverPrune() = kotlinx.coroutines.test.runTest {
@@ -70,10 +74,31 @@ class LibrarySyncTest {
                         hasMore = mode != "truncated", totalItemCount = 2)
                 }
             }
-            kotlin.test.assertFails { syncSmartPlaylistPreviewTracks("source", provider, repository) }
+            kotlin.test.assertFails { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt) }
             assertEquals(null, repository.pruned)
             assertTrue(repository.tracks.any { it.id.value == "previous" })
         }
+    }
+
+    @Test fun previewSyncThatEndsBeforeTheReportedTotalNeverPrunes() = kotlinx.coroutines.test.runTest {
+        // The last page does not tell a total, as servers may leave it out.
+        suspend fun sync(reportedTotal: Int): FakeLibraryIndexRepository {
+            val repository = FakeLibraryIndexRepository()
+            repository.tracks += previewTrack("previous")
+            val provider = object : MediaProvider by FakeLibraryProvider() {
+                override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest) =
+                    if (request.offset == 0) {
+                        app.naviamp.domain.provider.MediaPage(listOf(previewTrack("1"), previewTrack("2")), 0, request.limit,
+                            hasMore = true, totalItemCount = reportedTotal)
+                    } else {
+                        app.naviamp.domain.provider.MediaPage(listOf(previewTrack("3")), request.offset, request.limit, hasMore = false)
+                    }
+            }
+            runCatching { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt) }
+            return repository
+        }
+        assertEquals(null, sync(reportedTotal = 4).pruned)
+        assertEquals(setOf(TrackId("1"), TrackId("2"), TrackId("3")), sync(reportedTotal = 3).pruned)
     }
 
     @Test fun previewFallbackLoadsAlbumTracksWithoutArtistOrGenreRefresh() = kotlinx.coroutines.test.runTest {
@@ -84,7 +109,7 @@ class LibrarySyncTest {
             override suspend fun genres(limit: Int): List<Genre> = error("Unnecessary genre lookup")
         }
         val events = mutableListOf<LibrarySyncProgress>()
-        syncSmartPlaylistPreviewTracks("source", provider, repository, events::add)
+        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, events::add)
         assertTrue(events.any { it.phase == LibrarySyncProgressPhase.LoadingAlbums })
         assertTrue(repository.tracks.isNotEmpty())
         assertEquals(repository.tracks.map { it.id }.toSet(), repository.pruned)
@@ -93,9 +118,11 @@ class LibrarySyncTest {
     @Test fun bulkTrackSyncUsesPagesWithoutAlbumDetailRequests() = kotlinx.coroutines.test.runTest {
         val repository = FakeLibraryIndexRepository()
         var pages = 0
+        val tokens = mutableListOf<String?>()
         val provider = object : MediaProvider by FakeLibraryProvider() {
             override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Track> {
                 pages++
+                tokens += request.continuationToken
                 val track = Track(TrackId("t$pages"), "Song", artistName = "Artist", albumTitle = null,
                     durationSeconds = 60, coverArtId = null, audioInfo = null, replayGain = null)
                 return app.naviamp.domain.provider.MediaPage(listOf(track), request.offset, request.limit,
@@ -103,8 +130,8 @@ class LibrarySyncTest {
             }
             override suspend fun album(albumId: AlbumId): AlbumDetails = error("Bulk sync must not fetch album tracks")
         }
-        val result = syncLibraryIndex("source", provider, repository, 10, 10, includeAlbumTracks = true)
-        assertEquals(2, pages)
+        val result = syncLibraryIndex("source", provider, repository, 10, 10, StartedAt, includeAlbumTracks = true)
+        assertEquals(listOf(null, "next"), tokens)
         assertEquals(2, result.trackCount)
         assertEquals(2, repository.tracks.size)
     }
@@ -121,6 +148,7 @@ class LibrarySyncTest {
             libraryIndexRepository = repository,
             artistLimit = 10,
             albumPageSize = 2,
+            startedAtEpochMillis = StartedAt,
             onProgress = progress::add,
         )
 
@@ -161,6 +189,7 @@ class LibrarySyncTest {
             libraryIndexRepository = repository,
             artistLimit = 10,
             albumPageSize = 10,
+            startedAtEpochMillis = StartedAt,
             includeAlbumTracks = true,
         )
 
@@ -170,25 +199,67 @@ class LibrarySyncTest {
     }
 
     @Test
-    fun syncLibraryIndexAndMarkScanCheckedStoresProviderScanSignature() = kotlinx.coroutines.test.runTest {
+    fun everyHeartThatArrivesIsSavedAsOfTheStartOfTheSync() = kotlinx.coroutines.test.runTest {
         val repository = FakeLibraryIndexRepository()
+        val favorites = repository.favorites
+        favorites.hearts[FavoriteKind.Track to "one-b"] = "2025-01-01T00:00:00Z"
+        favorites.hearts[FavoriteKind.Track to "elsewhere"] = "2025-01-01T00:00:00Z"
+        val date = "2026-01-01T00:00:00Z"
 
-        syncLibraryIndexAndMarkScanChecked(
+        syncLibraryIndex(
             sourceId = "source",
-            provider = FakeLibraryProvider(scanSignature = "scan-1"),
+            provider = FakeLibraryProvider(
+                artists = listOf(artist("one").copy(favoritedAtIso8601 = date), artist("two")),
+                albums = listOf(album("one").copy(favoritedAtIso8601 = date)),
+                tracksByAlbum = mapOf(AlbumId("one") to listOf(track("one-a").copy(favoritedAtIso8601 = date), track("one-b"))),
+            ),
             libraryIndexRepository = repository,
             artistLimit = 10,
             albumPageSize = 10,
+            startedAtEpochMillis = StartedAt,
+            includeAlbumTracks = true,
         )
 
-        assertEquals("scan-1", repository.checkedScanSignature)
+        assertEquals(mapOf("one" to date), favorites.dates(FavoriteKind.Artist))
+        assertEquals(mapOf("one" to date), favorites.dates(FavoriteKind.Album))
+        assertEquals(mapOf("one-a" to date, "elsewhere" to "2025-01-01T00:00:00Z"), favorites.dates(FavoriteKind.Track))
+        assertEquals(setOf(StartedAt), favorites.answers.map { it.requestedAt }.toSet())
+        assertEquals(setOf(libraryCatalogKey("provider", "provider", emptyList())), favorites.answers.map { it.catalogKey }.toSet())
+    }
+
+    /** What a provider remembers of an earlier answer would bring back hearts that were changed since. */
+    @Test fun theArtistsAreAskedForAnew() = kotlinx.coroutines.test.runTest {
+        val repository = FakeLibraryIndexRepository()
+        val server = listOf(artist("one"), artist("two"), artist("three"))
+        val provider = object : MediaProvider by FakeLibraryProvider() {
+            override suspend fun artists(limit: Int) = listOf(artist("one").copy(favoritedAtIso8601 = "2026-01-01T00:00:00Z"))
+            override suspend fun artistsPage(request: app.naviamp.domain.provider.MediaPageRequest) =
+                app.naviamp.domain.provider.MediaPage(server.drop(request.offset).take(2), request.offset, request.limit, hasMore = request.offset == 0)
+        }
+        syncLibraryIndex("source", provider, repository, Int.MAX_VALUE, 10, StartedAt)
+        assertEquals(server, repository.artists)
+        assertEquals(emptyMap(), repository.favorites.dates(FavoriteKind.Artist))
+    }
+
+    @Test fun previewSyncSavesTheHeartsOfEveryPage() = kotlinx.coroutines.test.runTest {
+        val repository = FakeLibraryIndexRepository()
+        var requests = 0
+        val provider = object : MediaProvider by FakeLibraryProvider() {
+            override suspend fun libraryTracksPage(request: app.naviamp.domain.provider.MediaPageRequest): app.naviamp.domain.provider.MediaPage<Track> {
+                requests++
+                return app.naviamp.domain.provider.MediaPage(listOf(previewTrack("$requests").copy(favoritedAtIso8601 = "2026-01-0${requests}T00:00:00Z")),
+                    request.offset, request.limit, hasMore = requests == 1, nextContinuationToken = "next".takeIf { requests == 1 })
+            }
+        }
+        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt)
+        assertEquals(mapOf("1" to "2026-01-01T00:00:00Z", "2" to "2026-01-02T00:00:00Z"), repository.favorites.dates(FavoriteKind.Track))
+        assertEquals(listOf(StartedAt, StartedAt), repository.favorites.answers.map { it.requestedAt })
     }
 
     private class FakeLibraryProvider(
         private val artists: List<Artist> = emptyList(),
         private val albums: List<Album> = emptyList(),
         private val tracksByAlbum: Map<AlbumId, List<Track>> = emptyMap(),
-        private val scanSignature: String? = null,
         private val genres: List<Genre> = emptyList(),
     ) : MediaProvider {
         override val id: ProviderId = ProviderId("provider")
@@ -203,14 +274,6 @@ class LibrarySyncTest {
 
         override suspend fun validateConnection(): ConnectionValidation =
             ConnectionValidation(serverVersion = null, apiVersion = null)
-
-        override suspend fun libraryScanStatus() =
-            app.naviamp.domain.provider.LibraryScanStatus(
-                scanning = false,
-                count = null,
-                lastScan = scanSignature,
-                folderCount = null,
-            )
 
         override suspend fun recentlyAddedAlbums(limit: Int): List<Album> =
             emptyList()
@@ -246,6 +309,7 @@ class LibrarySyncTest {
     }
 
     private class FakeLibraryIndexRepository : LocalLibraryIndexRepository {
+        override val favorites = FakeFavorites()
         var syncStarted = false
             private set
         var syncCompleted = false
@@ -255,17 +319,8 @@ class LibrarySyncTest {
         val tracks = mutableListOf<Track>()
         var trackDetailAlbumWrites = 0
             private set
-        var checkedScanSignature: String? = null
-            private set
         var genres = emptyList<Genre>()
             private set
-
-        override fun mediaSource(sourceId: String) =
-            null
-
-        override fun markLibraryScanChecked(sourceId: String, signature: String) {
-            checkedScanSignature = signature
-        }
 
         override fun markLibrarySyncStarted(sourceId: String) {
             syncStarted = true
@@ -298,8 +353,7 @@ class LibrarySyncTest {
             this.genres = genres
         }
 
-        override fun librarySnapshot(sourceId: String, limit: Long, offset: Long): LibrarySnapshot =
-            LibrarySnapshot()
+        override suspend fun libraryTracks(sourceId: String, limit: Long): List<Track> = error("Unused")
 
         override fun searchLibrary(sourceId: String, query: String, limit: Long, offset: Long): LibrarySnapshot =
             LibrarySnapshot()
@@ -328,7 +382,7 @@ class LibrarySyncTest {
         override fun libraryAlbumYears(sourceId: String): List<LibraryAlbumYear> =
             emptyList()
 
-        override fun clearLibraryData(sourceId: String?) = Unit
+        override suspend fun clearLibraryData(sourceId: String?) = Unit
 
         override fun artistPopularTracks(
             sourceId: String,

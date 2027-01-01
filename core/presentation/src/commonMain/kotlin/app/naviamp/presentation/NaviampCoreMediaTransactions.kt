@@ -11,6 +11,9 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
 import app.naviamp.domain.cache.ProviderResponseService
 import app.naviamp.domain.home.FavoriteArtistActivityRepository
+import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.savingHearts
 import app.naviamp.domain.playback.EmptyPlaybackProfileRepository
 import app.naviamp.domain.playback.PlaybackProfile
 import app.naviamp.domain.playback.PlaybackProfileRepository
@@ -53,6 +56,11 @@ import app.naviamp.ui.SharedMediaItemKind
 import app.naviamp.ui.SharedMediaItemUi
 import app.naviamp.ui.withRecentRadioStreams
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 
@@ -161,13 +169,23 @@ class NaviampCoreQueuePlaybackController(
     }
 }
 
-/** Shared media transactions used by every route; only final audio/URI effects cross the host boundary. */
+interface NaviampCoreTrackFavoriteTransactions {
+    /**
+     * Makes [track] a favorite, or no longer one, on its server, in the storage, in the queue and on every page. Returns
+     * whether that is done; not when the user switched to another server meanwhile, though the first one has the change.
+     */
+    suspend fun setTrackFavorite(track: Track, favorite: Boolean, showsFailure: Boolean = true): Boolean
+}
+
 interface NaviampCoreTrackRadioTransactions {
     suspend fun startTrackRadio(seed: Track): Boolean
     suspend fun addTrackRadio(seed: Track, playNext: Boolean)
 }
 
+/** Shared media transactions used by every route; only final audio/URI effects cross the host boundary. */
 class NaviampCoreMediaTransactions(
+    /** The app's own: a heart that was asked for is changed and saved also when the caller stops. */
+    private val scope: CoroutineScope,
     private val stateStore: NaviampCoreStateStore,
     private val busyIndicator: NaviampCoreBusyIndicator,
     private val providerSource: NaviampCoreMediaProviderSource,
@@ -185,14 +203,15 @@ class NaviampCoreMediaTransactions(
     private val openNowPlaying: () -> Unit,
     private val selectRadioSeed: (List<Track>) -> Track? = { tracks -> tracks.randomOrNull() },
     private val favoriteArtistActivity: FavoriteArtistActivityRepository? = null,
-    private val onFavoriteArtistActivityChanged: () -> Unit = {},
-    private val onAlbumUpdated: (app.naviamp.domain.provider.MediaProvider, Album) -> Unit = { _, _ -> },
+    /** One came or went, or its radio was played, which their order can depend on. */
+    private val onFavoriteArtistsChanged: () -> Unit = {},
+    private val savedFavorites: FavoriteRepository? = null,
     private val providerResponses: ProviderResponseService? = null,
     private val queueUndo: NaviampCoreQueueUndoController? = null,
     private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
     /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
     private val onPlaylistContentsChanged: (app.naviamp.domain.provider.MediaProvider, String) -> Unit = { _, _ -> },
-) : NaviampCoreTrackRadioTransactions {
+) : NaviampCoreTrackRadioTransactions, NaviampCoreTrackFavoriteTransactions {
     private val trackRadioBuild = Mutex()
     fun play(tracks: List<Track>, index: Int = 0, shuffle: Boolean = false) {
         if (!queuePlayback.play(tracks, index, shuffle)) publish(NaviampStatusMessage.NoTracksAvailable)
@@ -547,50 +566,109 @@ class NaviampCoreMediaTransactions(
     }
 
     suspend fun toggleFavorite(track: Track) {
-        val provider = providerOrPublish() ?: return
-        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteTrackUpdate(provider, track, favoritedAtIso8601()) }) {
-            registry.updateTrack(it)
-            val update = queue.updateTrack(it)
-            if (update.changed) effects.applyQueue(update.queue, update.clearPreparedNext)
-            if (playback.state.value.currentTrack?.id == it.id) playback.updateCurrentTrack(it)
-            updateTrackFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
-            publishNowPlaying()
+        setTrackFavorite(track, favorite = track.favoritedAtIso8601 == null)
+    }
+
+    override suspend fun setTrackFavorite(track: Track, favorite: Boolean, showsFailure: Boolean): Boolean {
+        fun fail(message: NaviampStatusMessage): Boolean {
+            if (showsFailure) publish(message)
+            return false
         }
+        val provider = providerSource.current() ?: return fail(NaviampStatusMessage.ConnectionRequired)
+        val sourceId = activeSourceId()
+        val session = stateStore.state.value.vehicleSourceKey()
+        fun isSameSession() = session == stateStore.state.value.vehicleSourceKey() && providerSource.isCurrent(provider)
+        val updated = changeFavorite(sourceId, FavoriteKind.Track, track.id.value, Track::favoritedAtIso8601) {
+            favoriteTrackUpdate(provider, track, favoritedAtIso8601(), favorite)
+        }.getOrElse { return isSameSession() && fail(NaviampStatusMessage.FavoriteFailed) }
+            ?: return isSameSession() && fail(NaviampStatusMessage.FavoritesUnsupported)
+        if (sourceId != activeSourceId()) return false
+        registry.updateTrack(updated)
+        downloads.trackFavoriteChanged(updated)
+        updateTrackFavoriteUi(updated.id.value, favorite)
+        // The queue may be another one by now, or that of the device this one controls.
+        if (!isSameSession()) return false
+        val update = queue.updateTrack(updated)
+        if (update.changed) effects.applyQueue(update.queue, update.clearPreparedNext)
+        if (playback.state.value.currentTrack?.id == updated.id) playback.updateCurrentTrack(updated)
+        publishNowPlaying()
+        return true
     }
 
     /** Reverses the state the user saw: a saved copy of the album may hold an older one. */
     suspend fun toggleFavorite(album: Album, shownAsFavorite: Boolean) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteAlbumUpdate(provider, album, favoritedAtIso8601(), favorite = !shownAsFavorite) }) {
-            if (sourceId != activeSourceId()) return@mutate
-            registry.updateAlbum(it)
-            updateAlbumFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
-            // Home rebuilds from these saved lists, which would bring the old heart back.
-            runCatching { providerResponses?.updateAlbumFavorite(provider, it) }
-            onAlbumUpdated(provider, it)
-        }
+        val updated = changeFavorite(sourceId, FavoriteKind.Album, album.id.value, Album::favoritedAtIso8601) {
+            favoriteAlbumUpdate(provider, album, favoritedAtIso8601(), favorite = !shownAsFavorite)?.also {
+                // Home rebuilds from these saved lists, which would bring the old heart back.
+                runCatching { providerResponses?.updateAlbumFavorite(provider, it) }
+            }
+        }.getOrElse { return publish(NaviampStatusMessage.FavoriteFailed) } ?: return publish(NaviampStatusMessage.FavoritesUnsupported)
+        if (sourceId != activeSourceId()) return
+        registry.updateAlbum(updated)
+        updateAlbumFavoriteUi(updated.id.value, updated.favoritedAtIso8601 != null)
     }
 
     /** Reverses the state the user saw: a saved copy of the artist may hold an older one. */
     suspend fun toggleFavorite(artist: Artist, shownAsFavorite: Boolean) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        mutate(NaviampStatusMessage.FavoritesUnsupported, { favoriteArtistUpdate(provider, artist, favoritedAtIso8601(), favorite = !shownAsFavorite) }) {
-            if (sourceId != activeSourceId()) return@mutate
-            registry.updateArtist(it)
-            activeSourceId()?.let { sourceId ->
-                recordFavoriteArtistActivity {
-                    setArtistFavoriteActivity(
-                        sourceId = sourceId,
-                        artist = it,
-                        favorite = it.favoritedAtIso8601 != null,
-                        changedAtIso8601 = favoritedAtIso8601(),
-                    )
-                }
-            }
-            updateArtistFavoriteUi(it.id.value, it.favoritedAtIso8601 != null)
+        val updated = changeFavorite(sourceId, FavoriteKind.Artist, artist.id.value, Artist::favoritedAtIso8601,
+            saveMore = { hearts, source -> hearts.saveArtistNames(source, listOf(artist)) },
+        ) {
+            favoriteArtistUpdate(provider, artist, favoritedAtIso8601(), favorite = !shownAsFavorite)
+        }.getOrElse { return publish(NaviampStatusMessage.FavoriteFailed) } ?: return publish(NaviampStatusMessage.FavoritesUnsupported)
+        if (sourceId != activeSourceId()) return
+        registry.updateArtist(updated)
+        updateArtistFavoriteUi(updated.id.value, updated.favoritedAtIso8601 != null)
+        onFavoriteArtistsChanged()
+    }
+
+    /** The change of a heart that runs last, by its server, kind and ID. */
+    private val favoriteChanges = mutableMapOf<Triple<String?, FavoriteKind, String>, Job>()
+
+    /**
+     * Has the server [change] the heart of one item, and saves it. The page must not show it before that, or rows that are
+     * loaded just then could bring the old heart back. Once asked for, this goes on to its end although the caller stops,
+     * and the next change of the same item waits for it, so that server and storage end with the same one.
+     *
+     * Returns the changed item, null when the server cannot do it, or the failure.
+     */
+    private suspend fun <T : Any> changeFavorite(
+        sourceId: String?, kind: FavoriteKind, id: String, favoritedAt: (T) -> String?,
+        saveMore: suspend (FavoriteRepository, sourceId: String) -> Unit = { _, _ -> },
+        change: suspend () -> T?,
+    ): Result<T?> {
+        val key = Triple(sourceId, kind, id)
+        val before = favoriteChanges[key]
+        val work = scope.async(start = CoroutineStart.LAZY) {
+            before?.join()
+            val changed = runCatching { change() }
+            // A request that the server's connection cancelled has failed; this work itself has not.
+            currentCoroutineContext().ensureActive()
+            changed.getOrNull()?.let { saveFavorite(sourceId, kind, id, favoritedAt(it), saveMore) }
+            if (favoriteChanges[key] === currentCoroutineContext()[Job]) favoriteChanges -= key
+            changed
         }
+        favoriteChanges[key] = work
+        // It starts here, and may be done without a pause.
+        return work.await().also { currentCoroutineContext().ensureActive() }
+    }
+
+    private suspend fun saveFavorite(
+        sourceId: String?, kind: FavoriteKind, id: String, favoritedAtIso8601: String?,
+        saveMore: suspend (FavoriteRepository, sourceId: String) -> Unit,
+    ) {
+        if (sourceId == null || savedFavorites == null) return
+        val failure = savingHearts(kind) {
+            savedFavorites.setFavorite(sourceId, kind, id, favoritedAtIso8601)
+            saveMore(savedFavorites, sourceId)
+        }
+        if (sourceId != activeSourceId()) return
+        // The server has the change, so the lists show it although their saved rows do not.
+        if (failure == null) registry.dropUnsavedFavorite(sourceId, kind, id)
+        else registry.keepUnsavedFavorite(sourceId, kind, id, favoritedAtIso8601)
     }
 
     suspend fun openAlbum(track: Track) {
@@ -623,7 +701,7 @@ class NaviampCoreMediaTransactions(
         if (uri.isBlank()) publish(NaviampStatusMessage.ItemUnavailable) else externalUri.open(uri)
     }
 
-    private fun recordArtistRadioPlayed(artist: Artist) {
+    private suspend fun recordArtistRadioPlayed(artist: Artist) {
         val sourceId = activeSourceId() ?: return
         recordFavoriteArtistActivity {
             recordArtistRadioPlayed(
@@ -634,7 +712,7 @@ class NaviampCoreMediaTransactions(
         }
     }
 
-    private fun recordTrackArtistRadioPlayed(seed: Track) {
+    private suspend fun recordTrackArtistRadioPlayed(seed: Track) {
         val sourceId = activeSourceId() ?: return
         val artistId = seed.artistId ?: seed.artistCredits.firstNotNullOfOrNull { it.id } ?: return
         val artistName = seed.artistCredits.firstOrNull { it.id == artistId }?.name ?: seed.artistName
@@ -648,9 +726,9 @@ class NaviampCoreMediaTransactions(
         }
     }
 
-    private inline fun recordFavoriteArtistActivity(block: FavoriteArtistActivityRepository.() -> Unit) {
-        favoriteArtistActivity?.let { repository -> runCatching { repository.block() } }
-        onFavoriteArtistActivityChanged()
+    private suspend fun recordFavoriteArtistActivity(record: suspend FavoriteArtistActivityRepository.() -> Unit) {
+        runCatching { favoriteArtistActivity?.record() }.onFailure { if (it is CancellationException) throw it }
+        onFavoriteArtistsChanged()
     }
 
     private fun activeSourceId(): String? =
@@ -659,7 +737,7 @@ class NaviampCoreMediaTransactions(
     private suspend fun startSeededMix(
         request: app.naviamp.domain.radio.SeededRadioRequest,
         preserveCurrentSeed: Boolean = false,
-        onStarted: () -> Unit = {},
+        onStarted: suspend () -> Unit = {},
     ): Boolean {
         val provider = providerOrPublish() ?: return false
         val sourceId = activeSourceId()
@@ -798,11 +876,6 @@ class NaviampCoreMediaTransactions(
                 ),
             )
         }
-    }
-
-    private suspend fun <T> mutate(unsupported: NaviampStatusMessage, mutation: suspend () -> T?, apply: (T) -> Unit) {
-        runCatching { mutation() }.onSuccess { if (it == null) publish(unsupported) else apply(it) }
-            .onFailure { publish(NaviampStatusMessage.FavoriteFailed) }
     }
 
     private fun apply(update: app.naviamp.domain.playback.PlaybackQueueUpdate) {

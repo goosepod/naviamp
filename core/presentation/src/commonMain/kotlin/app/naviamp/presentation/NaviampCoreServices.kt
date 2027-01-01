@@ -1,6 +1,6 @@
 package app.naviamp.presentation
 
-import app.naviamp.domain.library.AlbumLibraryIndex
+import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.app.NaviampPlaybackSessionController
 import app.naviamp.app.NaviampProviderActionController
 import app.naviamp.app.NaviampCastHttpServerEffect
@@ -38,7 +38,7 @@ data class NaviampCoreContentServices(
     val externalUri: NaviampCoreExternalUriPort,
     val libraryGenreRefresh: NaviampCoreLibraryGenreRefreshPort = NaviampCoreLibraryGenreRefreshPort { },
     val libraryIndex: LocalLibraryIndexRepository? = null,
-    val albumIndex: AlbumLibraryIndex? = null,
+    val libraryLists: LibraryListRefresher? = null,
     val artwork: NaviampCoreArtworkServices? = null,
     val discoveryAcquisitions: app.naviamp.domain.provider.DiscoveryAcquisitionRepository = app.naviamp.domain.provider.MemoryDiscoveryAcquisitionRepository(),
 )
@@ -155,6 +155,8 @@ data class NaviampCoreSettingsServices(
     val interfaceSettings: NaviampCoreInterfaceSettingsStore,
     val cacheSettings: NaviampCoreCacheSettingsPort,
     val maintenance: NaviampCoreMaintenancePort,
+    /** Converts the hearts and lists that earlier versions saved. */
+    val convertSavedLibrary: suspend () -> Unit = {},
     /** Removes what servers deleted in earlier versions left in storage. */
     val removeStorageLeftovers: suspend () -> Unit = {},
     /** Returns false when the given check said the app is busy. */

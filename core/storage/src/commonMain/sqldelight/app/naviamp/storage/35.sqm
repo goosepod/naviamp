@@ -1,0 +1,83 @@
+-- #951, stage 2 of #946; stage 1 ends at migration 34 (database version 35). All unreleased changes of this stage belong in this migration.
+-- Foreign keys are on while Apple upgrades, so no table that another one references may be dropped or rebuilt here.
+
+-- One row per favorite of a server; no row means not a favorite.
+CREATE TABLE favorite_item (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  favorited_at_iso8601 TEXT NOT NULL,
+  catalog_key TEXT NOT NULL DEFAULT '',
+  last_verified_at_epoch_millis INTEGER,
+  PRIMARY KEY(source_id, kind, remote_id)
+);
+
+-- Servers whose saved hearts and lists still have to be converted. A server saved later has nothing to convert.
+INSERT INTO storage_conversion(name, source_id, state, cursor, updated_at_epoch_millis)
+SELECT 'favorites', id, 'waiting', NULL, 0 FROM media_source;
+INSERT INTO storage_conversion(name, source_id, state, cursor, updated_at_epoch_millis)
+SELECT 'library-lists', id, 'waiting', NULL, 0 FROM media_source;
+
+-- What the saved album and artist lists cover: one folder scope per server and list.
+CREATE TABLE library_catalog_state (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  catalog_key TEXT NOT NULL,
+  refreshed_at_epoch_millis INTEGER,
+  scan_signature TEXT,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(source_id, kind)
+);
+
+ALTER TABLE library_album ADD COLUMN in_catalog INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE library_album ADD COLUMN sort_letter TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_album ADD COLUMN sort_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_album ADD COLUMN sort_artist TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_album ADD COLUMN added_at_iso8601 TEXT;
+ALTER TABLE library_album ADD COLUMN added_sort INTEGER NOT NULL DEFAULT 9223372036854775807;
+ALTER TABLE library_album ADD COLUMN release_types_json TEXT;
+ALTER TABLE library_album ADD COLUMN explicit_status TEXT;
+ALTER TABLE library_album ADD COLUMN artist_credits_json TEXT;
+ALTER TABLE library_album ADD COLUMN play_count INTEGER;
+ALTER TABLE library_album ADD COLUMN last_played_at_iso8601 TEXT;
+
+ALTER TABLE library_artist ADD COLUMN in_catalog INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE library_artist ADD COLUMN sort_letter TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_artist ADD COLUMN sort_name TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX library_album_list_title
+ON library_album(source_id, in_catalog, sort_letter, sort_title, sort_artist, remote_album_id);
+
+CREATE INDEX library_album_list_added
+ON library_album(source_id, in_catalog, added_sort, sort_title, sort_artist, remote_album_id);
+
+CREATE INDEX library_artist_list
+ON library_artist(source_id, in_catalog, sort_letter, sort_name, remote_artist_id);
+
+-- What reads a saved track or download reads it here, with its heart. The columns that held hearts before `favorite_item`
+-- stay in the tables, because SQLite before 3.35 cannot drop one, and only the conversion reads them.
+CREATE VIEW library_track_with_heart AS
+SELECT
+  track.source_id, track.remote_track_id, track.remote_album_id, track.remote_artist_id, track.title,
+  track.artist_name, track.album_title, track.search_title, track.search_artist_name, track.search_album_title,
+  track.duration_seconds, track.cover_art_id, track.audio_codec, track.audio_bitrate_kbps, track.audio_content_type,
+  track.audio_bit_depth, track.audio_sampling_rate_hz, heart.favorited_at_iso8601, track.user_rating,
+  track.updated_at_epoch_millis, track.play_count, track.last_played_at_iso8601, track.genre_names,
+  track.music_folder_id, track.album_release_year, track.original_release_year, track.disc_number, track.track_number,
+  track.disc_title, track.disc_cover_art_id, track.audio_size_bytes
+FROM library_track AS track
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = track.source_id AND heart.kind = 'track' AND heart.remote_id = track.remote_track_id;
+
+CREATE VIEW downloaded_audio_with_heart AS
+SELECT
+  download.source_id, download.remote_track_id, download.quality_key, download.file_path, download.size_bytes,
+  download.content_type, download.title, download.artist_id, download.artist_name, download.album_id,
+  download.album_title, download.album_release_year, download.duration_seconds, download.cover_art_id,
+  download.audio_codec, download.audio_bitrate_kbps, download.audio_content_type, download.audio_bit_depth,
+  download.audio_sampling_rate_hz, heart.favorited_at_iso8601, download.user_rating,
+  download.downloaded_at_epoch_millis, download.original_release_year, download.disc_number, download.track_number,
+  download.disc_title, download.disc_cover_art_id
+FROM downloaded_audio AS download
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = download.source_id AND heart.kind = 'track' AND heart.remote_id = download.remote_track_id;

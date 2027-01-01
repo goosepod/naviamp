@@ -115,6 +115,10 @@ class ArtistPopularTracksService(
     private val libraryTracksForArtist: suspend (Artist, Long) -> List<Track>,
     private val client: ArtistPopularTracksClient,
     private val nowMillis: () -> Long = { currentTimeMillis() },
+    /** Gets the tracks that the server sent, and a time before they were asked for. */
+    private val saveServerHearts: suspend (sourceId: String, List<Track>, requestedAtEpochMillis: Long) -> Unit = { _, _, _ -> },
+    /** Returns when the saved library has its hearts, or could not get them. */
+    private val awaitSavedHearts: suspend () -> Unit = {},
 ) {
     private val requestedLimits = mutableMapOf<SessionPopularTracksKey, Int>()
 
@@ -142,6 +146,7 @@ class ArtistPopularTracksService(
             return ArtistPopularTracksLookup(cached.take(limit))
         }
 
+        val requestedAt = nowMillis()
         val result = client.popularTracks(artist, limit)
         if (!result.lookedUp) {
             // Keep the requested limit unrecorded, so the next lookup with a source asks it again.
@@ -153,6 +158,9 @@ class ArtistPopularTracksService(
             return ArtistPopularTracksLookup(cached.take(limit))
         }
 
+        val serverTracks = result.matchedTracksBySourceTrackId.values.distinctBy { it.id }
+        awaitSavedHearts()
+        if (serverTracks.isNotEmpty()) saveServerHearts(sourceId, serverTracks, requestedAt)
         val matchedTracks = result.matchedTracksBySourceTrackId.ifEmpty {
             val libraryTracks = libraryTracksForArtist(artist, 5_000)
             matchPopularTracks(candidates, libraryTracks)

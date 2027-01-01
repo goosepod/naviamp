@@ -28,6 +28,7 @@ import app.naviamp.domain.smartplaylist.SmartPlaylistOperator
 import app.naviamp.domain.smartplaylist.SmartPlaylistSort
 import app.naviamp.domain.smartplaylist.SmartPlaylistValue
 import app.naviamp.domain.source.MediaSourceIdentity
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -138,6 +139,82 @@ class NavidromeProviderTest {
         assertTrue(urls.any { "/rest/search3.view?" in it && "musicFolderId=2" in it })
         assertEquals(listOf("Fallback"), page.items.map { it.title })
         assertEquals(listOf("2"), page.items.map { it.musicFolderId })
+    }
+
+    @Test
+    fun aListingThatBeganWithTheFallbackStaysThere() = runTest {
+        listOf(listOf("a", "b"), emptyList()).forEach { folders ->
+            Listings.forEach { (name, loadPage) ->
+                val server = ListingServer(folders) { call -> if (call == 1) error("Native API unavailable") }
+                assertEquals(server.present, listAll(server.provider(), loadPage), "$name, $folders")
+                assertEquals(1, server.nativeCalls, "$name, $folders")
+            }
+        }
+    }
+
+    /** The native lists also hold what has no file any more, so a listing that changed over would skip items. */
+    @Test
+    fun aCompleteListingThatBeganNativelyNeverChangesOver() = runTest {
+        val failures = listOf<() -> Unit>({ error("Timed out") }, { throw NavidromeHttpException(401) })
+        failures.forEachIndexed { index, fail ->
+            Listings.filterKeys { it != "tracksPage" }.forEach { (name, loadPage) ->
+                val server = ListingServer(emptyList()) { call -> if (call >= 2) fail() }
+                val provider = server.provider()
+
+                assertFailsWith<NavidromeException>("$name, $index") { listAll(provider, loadPage) }
+                assertEquals(0, server.fallbackCalls, "$name, $index")
+
+                // The next listing begins again.
+                assertEquals(server.present, listAll(provider, loadPage), "$name, $index")
+            }
+        }
+    }
+
+    @Test
+    fun aCompleteNativeListingHoldsEverything() = runTest {
+        Listings.forEach { (name, loadPage) ->
+            val server = ListingServer(emptyList()) {}
+            assertEquals(listOf("gone") + server.present, listAll(server.provider(), loadPage), name)
+            assertEquals(0, server.fallbackCalls, name)
+        }
+    }
+
+    /** A user who scrolls through the songs can go on. */
+    @Test
+    fun theSongListFallsBackAtAnyPage() = runTest {
+        val server = ListingServer(emptyList()) { call -> if (call >= 2) error("Timed out") }
+        val listed = listAll(server.provider(), Listings.getValue("tracksPage"))
+        assertEquals("gone", listed.first())
+        assertEquals(server.present.last(), listed.last())
+        assertEquals(2, server.nativeCalls)
+    }
+
+    @Test
+    fun aPageInTheMiddleStillFallsBack() = runTest {
+        Listings.forEach { (name, loadPage) ->
+            val server = ListingServer(emptyList()) { error("Native API unavailable") }
+            val (ids, next) = loadPage(server.provider(), MediaPageRequest(offset = 150, limit = 200))
+            assertEquals(server.present.subList(150, 350), ids, name)
+            assertEquals(server.present.drop(350), loadPage(server.provider(), next!!).first, name)
+        }
+    }
+
+    @Test
+    fun aServerThatIgnoresThePageSizeIsNotAskedAgain() = runTest {
+        val albums = (1..3).joinToString(",") { """{"id":"$it","name":"$it"}""" }
+        val http = RecordingResponseHttpClient("""{"subsonic-response":{"status":"ok","albumList2":{"album":[$albums]}}}""")
+        val page = NavidromeProvider(connection("https://music.example.test"), http).albumsPage(MediaPageRequest(limit = 2))
+        assertEquals(listOf("1", "2", "3"), page.items.map { it.id.value })
+        assertNull(page.nextRequest)
+    }
+
+    private suspend fun listAll(provider: NavidromeProvider, loadPage: LoadPage): List<String> = buildList {
+        var request: MediaPageRequest? = MediaPageRequest(limit = 200)
+        while (request != null) {
+            val (ids, next) = loadPage(provider, request)
+            addAll(ids)
+            request = next
+        }
     }
 
     @Test
@@ -2656,7 +2733,9 @@ class NavidromeProviderTest {
         )
         var persisted: ProviderMediaSourceConnection? = null
         val repository = object : ProviderMediaSourceRepository {
-            override fun upsertProviderMediaSource(
+            override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+            override suspend fun saveProviderMediaSource(
                 connection: ProviderMediaSourceConnection,
                 cacheNamespace: String,
                 providerId: String,
@@ -2678,6 +2757,43 @@ class NavidromeProviderTest {
         assertNull(persisted?.nativeToken)
     }
 
+    /** The server has already replaced the old token. */
+    @Test
+    fun aRotatedTokenIsSavedAlsoWhenItsRefreshIsCancelled() = runTest {
+        lateinit var refreshing: kotlinx.coroutines.Job
+        val http = RecordingNativeHttpClient("""{"data":[]}""", mapOf("X-ND-Authorization" to "rotated-native-token"))
+        val active = NavidromeProvider(
+            connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = object : NavidromeHttpClient by http {
+                override suspend fun getResponse(url: String, headers: Map<String, String>) =
+                    http.getResponse(url, headers).also { refreshing.cancel() }
+            },
+        )
+        var persisted: ProviderMediaSourceConnection? = null
+        val controller = NavidromeNativeSessionController(
+            currentProvider = { active },
+            savedConnection = { null },
+            replaceProvider = {},
+            repository = object : ProviderMediaSourceRepository {
+                override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                    providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+                override suspend fun saveProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                    providerId: String, preferredSourceId: String?): MediaSourceIdentity {
+                    // As waiting for the storage does.
+                    kotlinx.coroutines.yield()
+                    persisted = connection
+                    return MediaSourceIdentity("source", cacheNamespace, connection.displayName)
+                }
+            },
+        )
+
+        refreshing = launch { controller.refresh() }
+        refreshing.join()
+
+        assertTrue(refreshing.isCancelled)
+        assertEquals("rotated-native-token", persisted?.nativeToken)
+    }
+
     @Test
     fun commonNativeSessionControllerRefreshesReauthenticatesAndPersistsRotatedTokens() = runTest {
         val httpClient = RecordingNativeHttpClient(
@@ -2690,7 +2806,9 @@ class NavidromeProviderTest {
         )
         var persisted: ProviderMediaSourceConnection? = null
         val repository = object : ProviderMediaSourceRepository {
-            override fun upsertProviderMediaSource(
+            override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+                providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+            override suspend fun saveProviderMediaSource(
                 connection: ProviderMediaSourceConnection,
                 cacheNamespace: String,
                 providerId: String,
@@ -4312,6 +4430,64 @@ class NavidromeProviderTest {
             headers: Map<String, String>,
         ): String = throw NavidromeHttpException(401)
     }
+
+private typealias LoadPage = suspend (NavidromeProvider, MediaPageRequest) -> Pair<List<String>, MediaPageRequest?>
+
+/** The functions that list albums or tracks, reduced to the IDs of a page and the next request. */
+private val Listings = mapOf<String, LoadPage>(
+    "albumsPage" to { provider, request -> provider.albumsPage(request).let { page -> page.items.map { it.id.value } to page.nextRequest } },
+    "tracksPage" to { provider, request -> provider.tracksPage(request).let { page -> page.items.map { it.id.value } to page.nextRequest } },
+    "libraryTracksPage" to { provider, request ->
+        provider.libraryTracksPage(request)!!.let { page -> page.items.map { it.id.value } to page.nextRequest }
+    },
+)
+
+/** Lists 300 items per folder, or 450 when no folder is chosen: natively all folders together, with one item that is gone. */
+private class ListingServer(
+    private val folders: List<String>,
+    private val beforeNativeAnswer: (call: Int) -> Unit,
+) : NavidromeHttpClient {
+    var nativeCalls = 0
+        private set
+    var fallbackCalls = 0
+        private set
+    private val byFolder = if (folders.isEmpty()) {
+        mapOf("" to List(450) { "item-$it" })
+    } else {
+        folders.associateWith { folder -> List(300) { "$folder-$it" } }
+    }
+
+    /** As the fallback lists them. */
+    val present = byFolder.values.flatten()
+    private val native = listOf("gone") + present.sortedBy { it.substringAfter('-').toInt() }
+
+    fun provider() = NavidromeProvider(
+        NavidromeConnection(
+            baseUrl = "https://music.example.test", username = "demo", token = "token", salt = "salt",
+            nativeToken = "native-token", selectedMusicFolderIds = folders,
+        ),
+        this,
+    )
+
+    override suspend fun get(url: String): String {
+        fun number(parameter: String) = Regex("[?&]$parameter=(\\d+)").find(url)!!.groupValues[1].toInt()
+        fun items(ids: List<String>) = ids.joinToString(",") { """{"id":"$it","name":"$it","title":"$it"}""" }
+        if ("/api/" in url) {
+            beforeNativeAnswer(++nativeCalls)
+            val page = native.subList(number("_start"), number("_end").coerceAtMost(native.size))
+            return """{"data":[${items(page)}],"total":${native.size}}"""
+        }
+        fallbackCalls++
+        val listed = byFolder.getValue(folders.singleOrNull { "musicFolderId=$it" in url }.orEmpty())
+        fun page(size: String, offset: String) = items(listed.drop(number(offset)).take(number(size)))
+        val result = if ("getAlbumList2" in url) {
+            """"albumList2":{"album":[${page("size", "offset")}]}"""
+        } else {
+            """"searchResult3":{"song":[${page("songCount", "songOffset")}]}"""
+        }
+        return """{"subsonic-response":{"status":"ok",$result}}"""
+    }
+}
 
 private fun radioResponse(responseKey: String, trackId: String, title: String): String =
         """

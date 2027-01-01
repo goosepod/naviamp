@@ -166,7 +166,6 @@ class DesktopStorageRepositoriesTest {
                 audio_content_type = null,
                 audio_bit_depth = null,
                 audio_sampling_rate_hz = null,
-                favorited_at_iso8601 = null,
                 user_rating = null,
                 downloaded_at_epoch_millis = 7L,
                 disc_number = null, track_number = null, disc_title = null, disc_cover_art_id = null,
@@ -192,7 +191,6 @@ class DesktopStorageRepositoriesTest {
                 audio_content_type = "audio/ogg",
                 audio_bit_depth = null,
                 audio_sampling_rate_hz = null,
-                favorited_at_iso8601 = null,
                 user_rating = null,
                 downloaded_at_epoch_millis = 8L,
                 disc_number = null, track_number = null, disc_title = null, disc_cover_art_id = null,
@@ -240,7 +238,7 @@ class DesktopStorageRepositoriesTest {
                 repositories.playbackSessions.loadPlaybackSession(sourceId)?.currentTrack()?.id?.value,
             )
 
-            repositories.maintenance.clearCacheData()
+            runBlocking { repositories.maintenance.clearCacheData() }
 
             assertEquals(0L, repositories.maintenance.stats().responseCount)
             assertFalse(trackedCache.exists())
@@ -434,7 +432,7 @@ class DesktopStorageRepositoriesTest {
             DesktopStorageDatabaseDriverFactory.create(location).use { saving ->
                 val queries = NaviampStorageDatabase(deleting).naviampStorageQueries
                 val otherQueries = NaviampStorageDatabase(saving).naviampStorageQueries
-                val sources = StorageMediaSourceStore(otherQueries, { 1L })
+                val sources = StorageMediaSourceStore(otherQueries, saving, NaviampStorageExecutor(Dispatchers.Default), { 1L })
                 val saves = mutableMapOf<String, CompletableFuture<*>>()
                 val savedFirst = mutableSetOf<String>()
                 val recordedElsewhere = mutableListOf<Int>()

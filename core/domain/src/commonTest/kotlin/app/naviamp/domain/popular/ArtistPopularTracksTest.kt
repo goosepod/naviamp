@@ -5,6 +5,7 @@ import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -31,6 +32,58 @@ class ArtistPopularTracksTest {
         assertEquals(5, service.popularTracks("source", artist, 5, ensureRequestedLimit = true).size)
         assertEquals(listOf(10, 50), requests)
     }
+    @Test fun heartsAreSavedOfTheServersTracksOnly() = runTest {
+        val artist = Artist(ArtistId("artist"), "Artist")
+        val candidates = listOf(ArtistPopularTrackCandidate("test", "1", 1, "Song"))
+        val song = track("song", "Song", "Album", 180)
+        var now = 1_000L
+        var fromServer = mapOf("1" to song)
+        val saved = mutableListOf<Triple<String, List<Track>, Long>>()
+        val repository = object : ArtistPopularTracksRepository by SessionArtistPopularTracksRepository() {
+            override fun replaceArtistPopularTracks(
+                sourceId: String, artistId: ArtistId, source: String, candidates: List<ArtistPopularTrackCandidate>,
+                matchedTracksBySourceTrackId: Map<String, Track>, fetchedAtEpochMillis: Long,
+            ) = assertEquals(if (fromServer.isEmpty()) 0 else 1, saved.size, "The hearts are there before the tracks are read again")
+        }
+        val client = object : ArtistPopularTracksClient {
+            override val source = "test"
+            override suspend fun popularTracks(artist: Artist, limit: Int): ArtistPopularTracksResult {
+                now = 2_000L
+                return ArtistPopularTracksResult(source, candidates, fromServer)
+            }
+        }
+        val service = ArtistPopularTracksService(repository, { _, _ -> listOf(song) }, client, { now },
+            saveServerHearts = { sourceId, tracks, requestedAt -> saved += Triple(sourceId, tracks, requestedAt) })
+
+        service.popularTracks("source", artist)
+        assertEquals(listOf(Triple("source", listOf(song), 1_000L)), saved)
+
+        // These come from the saved library, so their hearts are no news.
+        saved.clear()
+        fromServer = emptyMap()
+        service.popularTracks("source", artist)
+        assertEquals(emptyList(), saved)
+    }
+
+    /** Saving tracks of the library, and showing their hearts, comes after the hearts of earlier versions are moved. */
+    @Test fun tracksFoundInTheLibraryWaitForItsHearts() = runTest {
+        val hearts = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var reads = 0
+        val client = object : ArtistPopularTracksClient {
+            override val source = "test"
+            override suspend fun popularTracks(artist: Artist, limit: Int) =
+                ArtistPopularTracksResult(source, listOf(ArtistPopularTrackCandidate("test", "1", 1, "Song")))
+        }
+        val service = ArtistPopularTracksService(SessionArtistPopularTracksRepository(),
+            { _, _ -> reads++; listOf(track("song", "Song", "Album", 180)) }, client, { 1L }, awaitSavedHearts = { hearts.await() })
+        val lookup = launch { service.popularTracks("source", Artist(ArtistId("artist"), "Artist")) }
+        testScheduler.runCurrent()
+        assertEquals(0, reads)
+        hearts.complete(Unit)
+        lookup.join()
+        assertEquals(1, reads)
+    }
+
     @Test
     fun lookupDistinguishesNoServerTracksFromTracksMissingFromTheLibrary() = runTest {
         val artist = Artist(ArtistId("artist"), "Artist")

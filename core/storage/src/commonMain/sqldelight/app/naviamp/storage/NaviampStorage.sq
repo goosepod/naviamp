@@ -16,6 +16,8 @@ CREATE TABLE cached_response (
   last_accessed_epoch_millis INTEGER NOT NULL
 );
 
+-- last_library_scan_signature and last_library_scan_checked_at_epoch_millis are not used any more. SQLite can only drop
+-- a column since 3.35, and Android's can be older.
 CREATE TABLE media_source (
   id TEXT NOT NULL PRIMARY KEY,
   provider_id TEXT NOT NULL,
@@ -55,6 +57,9 @@ CREATE TABLE library_artist (
   name TEXT NOT NULL,
   search_name TEXT NOT NULL,
   updated_at_epoch_millis INTEGER NOT NULL,
+  in_catalog INTEGER NOT NULL DEFAULT 0,
+  sort_letter TEXT NOT NULL DEFAULT '',
+  sort_name TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(source_id, remote_artist_id)
 );
 
@@ -81,6 +86,17 @@ CREATE TABLE library_album (
   release_year INTEGER,
   updated_at_epoch_millis INTEGER NOT NULL,
   original_release_year INTEGER,
+  in_catalog INTEGER NOT NULL DEFAULT 0,
+  sort_letter TEXT NOT NULL DEFAULT '',
+  sort_title TEXT NOT NULL DEFAULT '',
+  sort_artist TEXT NOT NULL DEFAULT '',
+  added_at_iso8601 TEXT,
+  added_sort INTEGER NOT NULL DEFAULT 9223372036854775807,
+  release_types_json TEXT,
+  explicit_status TEXT,
+  artist_credits_json TEXT,
+  play_count INTEGER,
+  last_played_at_iso8601 TEXT,
   PRIMARY KEY(source_id, remote_album_id)
 );
 
@@ -561,6 +577,15 @@ ON pending_provider_action(source_id, action_type, entity_id);
 CREATE INDEX cached_image_access
 ON cached_image(last_accessed_epoch_millis, size_bytes);
 
+CREATE INDEX library_album_list_title
+ON library_album(source_id, in_catalog, sort_letter, sort_title, sort_artist, remote_album_id);
+
+CREATE INDEX library_album_list_added
+ON library_album(source_id, in_catalog, added_sort, sort_title, sort_artist, remote_album_id);
+
+CREATE INDEX library_artist_list
+ON library_artist(source_id, in_catalog, sort_letter, sort_name, remote_artist_id);
+
 selectImagePart:
 SELECT CAST(substr(bytes, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS BLOB) AS bytes_part
 FROM cached_image
@@ -799,10 +824,8 @@ INSERT OR IGNORE INTO media_source(
   created_at_epoch_millis,
   last_connected_at_epoch_millis,
   last_sync_started_at_epoch_millis,
-  last_sync_completed_at_epoch_millis,
-  last_library_scan_signature,
-  last_library_scan_checked_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  last_sync_completed_at_epoch_millis
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateMediaSource:
 UPDATE media_source
@@ -827,9 +850,7 @@ SET provider_id = ?,
     selected_music_folder_ids_json = ?,
     last_connected_at_epoch_millis = ?,
     last_sync_started_at_epoch_millis = ?,
-    last_sync_completed_at_epoch_millis = ?,
-    last_library_scan_signature = ?,
-    last_library_scan_checked_at_epoch_millis = ?
+    last_sync_completed_at_epoch_millis = ?
 WHERE id = ?;
 
 touchMediaSourceConnected:
@@ -863,35 +884,63 @@ UPDATE media_source
 SET last_sync_completed_at_epoch_millis = ?
 WHERE id = ?;
 
-markMediaSourceLibraryScanChecked:
-UPDATE media_source
-SET last_library_scan_signature = ?,
-    last_library_scan_checked_at_epoch_millis = ?
-WHERE id = ?;
+-- What an artist page or a library sync knows. The list columns belong to the saved list.
+updateLibraryArtist:
+UPDATE library_artist
+SET name = ?, search_name = ?, updated_at_epoch_millis = ?
+WHERE source_id = ? AND remote_artist_id = ?;
 
-upsertLibraryArtist:
-INSERT OR REPLACE INTO library_artist(
-  source_id,
-  remote_artist_id,
-  name,
-  search_name,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?);
+updateLibraryArtistInList:
+UPDATE library_artist
+SET name = ?, search_name = ?, updated_at_epoch_millis = ?, in_catalog = ?, sort_letter = ?, sort_name = ?
+WHERE source_id = ? AND remote_artist_id = ?;
 
-upsertLibraryAlbum:
-INSERT OR REPLACE INTO library_album(
-  source_id,
-  remote_album_id,
-  remote_artist_id,
-  title,
-  artist_name,
-  search_title,
-  search_artist_name,
-  cover_art_id,
-  release_year,
-  original_release_year,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+insertLibraryArtist:
+INSERT INTO library_artist
+VALUES ?;
+
+-- What an album page or a library sync knows. The list columns belong to the saved list, and what is missing here does
+-- not erase what the list shows, or will show when its refresh has finished.
+updateLibraryAlbum:
+UPDATE library_album
+SET
+  title = :title,
+  artist_name = :artistName,
+  search_title = :searchTitle,
+  search_artist_name = :searchArtistName,
+  cover_art_id = coalesce(:coverArtId, CASE WHEN in_catalog <> 0 THEN cover_art_id END),
+  release_year = coalesce(:releaseYear, CASE WHEN in_catalog <> 0 THEN release_year END),
+  original_release_year = coalesce(:originalReleaseYear, CASE WHEN in_catalog <> 0 THEN original_release_year END),
+  updated_at_epoch_millis = :updatedAtEpochMillis
+WHERE source_id = :sourceId AND remote_album_id = :id;
+
+updateLibraryAlbumInList:
+UPDATE library_album
+SET
+  title = ?,
+  artist_name = ?,
+  search_title = ?,
+  search_artist_name = ?,
+  cover_art_id = ?,
+  release_year = ?,
+  updated_at_epoch_millis = ?,
+  original_release_year = ?,
+  in_catalog = ?,
+  sort_letter = ?,
+  sort_title = ?,
+  sort_artist = ?,
+  added_at_iso8601 = ?,
+  added_sort = ?,
+  release_types_json = ?,
+  explicit_status = ?,
+  artist_credits_json = ?,
+  play_count = ?,
+  last_played_at_iso8601 = ?
+WHERE source_id = ? AND remote_album_id = ?;
+
+insertLibraryAlbum:
+INSERT INTO library_album
+VALUES ?;
 
 updateLibraryTrack:
 UPDATE library_track
@@ -915,11 +964,10 @@ SET
   audio_content_type = ?,
   audio_bit_depth = ?,
   audio_sampling_rate_hz = ?,
-  favorited_at_iso8601 = ?,
   user_rating = ?,
   play_count = ?,
   last_played_at_iso8601 = ?,
-  updated_at_epoch_millis = ?,
+  updated_at_epoch_millis = COALESCE(:updated_at_epoch_millis, updated_at_epoch_millis),
   disc_number = ?,
   track_number = ?,
   disc_title = ?,
@@ -929,8 +977,13 @@ WHERE source_id = ?
 AND remote_track_id = ?;
 
 insertLibraryTrack:
-INSERT INTO library_track
-VALUES ?;
+INSERT INTO library_track(
+  source_id, remote_track_id, remote_album_id, remote_artist_id, title, artist_name, album_title, search_title,
+  search_artist_name, search_album_title, duration_seconds, cover_art_id, audio_codec, audio_bitrate_kbps,
+  audio_content_type, audio_bit_depth, audio_sampling_rate_hz, user_rating, updated_at_epoch_millis, play_count,
+  last_played_at_iso8601, genre_names, music_folder_id, album_release_year, original_release_year, disc_number,
+  track_number, disc_title, disc_cover_art_id, audio_size_bytes
+) VALUES ?;
 
 clearLibraryTrackArtistCredits:
 DELETE FROM library_track_artist_credit
@@ -945,69 +998,46 @@ INSERT OR REPLACE INTO library_track_artist_credit(
   artist_name
 ) VALUES (?, ?, ?, ?);
 
-selectLibraryArtists:
-SELECT *
-FROM library_artist
-WHERE source_id = ?
-ORDER BY search_name
-LIMIT ? OFFSET ?;
-
-selectFavoriteArtistActivities:
-SELECT *
+selectFavoriteArtistActivitiesForIdentityMigration:
+SELECT remote_artist_id, artist_name, last_radio_played_at_iso8601, updated_at_epoch_millis
 FROM favorite_artist_activity
 WHERE source_id = ?
-ORDER BY artist_name COLLATE NOCASE, remote_artist_id;
+ORDER BY updated_at_epoch_millis;
 
 deleteFavoriteArtistActivitiesForIdentityMigration:
 DELETE FROM favorite_artist_activity
 WHERE source_id = ?;
 
-selectFavoriteArtistActivity:
-SELECT *
+selectArtistRadioTimes:
+SELECT remote_artist_id, last_radio_played_at_iso8601
 FROM favorite_artist_activity
-WHERE source_id = ?
-AND remote_artist_id = ?
-LIMIT 1;
+WHERE source_id = ? AND last_radio_played_at_iso8601 IS NOT NULL;
 
-selectActiveFavoriteArtistActivities:
-SELECT *
-FROM favorite_artist_activity
-WHERE source_id = ?
-AND favorite_active = 1
-ORDER BY artist_name COLLATE NOCASE, remote_artist_id
-LIMIT ?;
-
-deactivateFavoriteArtistActivities:
+updateFavoriteArtistActivity:
 UPDATE favorite_artist_activity
-SET favorite_active = 0,
-    updated_at_epoch_millis = ?
+SET artist_name = COALESCE(NULLIF(:name, ''), artist_name), last_radio_played_at_iso8601 = COALESCE(:lastRadioPlayedAtIso8601, last_radio_played_at_iso8601),
+  updated_at_epoch_millis = :now
+WHERE source_id = :sourceId AND remote_artist_id = :id;
+
+insertFavoriteArtistActivity:
+INSERT INTO favorite_artist_activity(
+  source_id, remote_artist_id, artist_name, last_radio_played_at_iso8601, updated_at_epoch_millis
+) VALUES (?, ?, ?, ?, ?);
+
+selectFavoriteArtistNames:
+SELECT remote_artist_id, artist_name
+FROM favorite_artist_activity
 WHERE source_id = ?;
 
-upsertFavoriteArtistActivity:
-INSERT OR REPLACE INTO favorite_artist_activity(
-  source_id,
-  remote_artist_id,
-  artist_name,
-  favorited_at_iso8601,
-  favorite_active,
-  last_radio_played_at_iso8601,
-  updated_at_epoch_millis
-) VALUES (?, ?, ?, ?, ?, ?, ?);
-
-setFavoriteArtistRadioPlayed:
-UPDATE favorite_artist_activity
-SET artist_name = ?,
-    last_radio_played_at_iso8601 = ?,
-    updated_at_epoch_millis = ?
-WHERE source_id = ?
-AND remote_artist_id = ?;
-
-selectLibraryAlbums:
-SELECT *
-FROM library_album
-WHERE source_id = ?
-ORDER BY search_title
-LIMIT ? OFFSET ?;
+-- The names of favorites are saved apart from the list of artists, which can miss one.
+selectFavoriteArtists:
+SELECT heart.remote_id, COALESCE(NULLIF(activity.artist_name, ''), artist.name) AS name, heart.favorited_at_iso8601
+FROM favorite_item AS heart
+LEFT JOIN favorite_artist_activity AS activity
+  ON activity.source_id = heart.source_id AND activity.remote_artist_id = heart.remote_id
+LEFT JOIN library_artist AS artist
+  ON artist.source_id = heart.source_id AND artist.remote_artist_id = heart.remote_id
+WHERE heart.source_id = ? AND heart.kind = 'artist' AND heart.catalog_key IN ?;
 
 selectLibraryAlbumYears:
 SELECT CASE
@@ -1023,14 +1053,14 @@ ORDER BY album_count DESC, era_release_year DESC;
 
 selectLibraryTracks:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 ORDER BY search_title
-LIMIT ? OFFSET ?;
+LIMIT ?;
 
 selectLibraryTrackById:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_track_id = ?
 LIMIT 1;
@@ -1042,21 +1072,34 @@ WHERE source_id = ?
 AND remote_album_id = ?
 LIMIT 1;
 
+-- Once the list of albums is whole, without the tracks of albums that are not in it: the server does not have them any
+-- more, or they are in folders not selected any more. Until then a track can be saved before its album.
 selectLibraryTracksCreditedToArtist:
-SELECT library_track.*
-FROM library_track
-INNER JOIN library_track_artist_credit
-  ON library_track_artist_credit.source_id = library_track.source_id
-  AND library_track_artist_credit.remote_track_id = library_track.remote_track_id
-WHERE library_track.source_id = ?
-AND library_track_artist_credit.remote_artist_id = ?
-AND (library_track.remote_album_id IS NULL OR library_track.remote_album_id NOT IN :primaryAlbumIds)
-ORDER BY library_track.search_album_title, library_track.search_title, library_track.remote_track_id
-LIMIT ?;
+SELECT track.*
+-- Begins with the artist's credits, which are few: SQLite never reorders a CROSS JOIN. Without the name of the index it
+-- goes through the credits of every track, because the key has all columns this needs.
+FROM library_track_artist_credit AS credit INDEXED BY library_track_artist_credit_source_artist
+CROSS JOIN library_track_with_heart AS track
+WHERE credit.source_id = :sourceId
+AND credit.remote_artist_id = :artistId
+AND track.source_id = credit.source_id
+AND track.remote_track_id = credit.remote_track_id
+AND (track.remote_album_id IS NULL OR track.remote_album_id NOT IN :primaryAlbumIds AND (
+  EXISTS (
+    SELECT 1 FROM library_album
+    WHERE library_album.source_id = track.source_id AND library_album.remote_album_id = track.remote_album_id
+  ) OR NOT EXISTS (
+    SELECT 1 FROM library_catalog_state
+    WHERE library_catalog_state.source_id = track.source_id AND library_catalog_state.kind = 'album'
+    AND library_catalog_state.refreshed_at_epoch_millis IS NOT NULL
+  )
+))
+ORDER BY track.search_album_title, track.search_title, track.remote_track_id
+LIMIT :limit;
 
 selectRandomLibraryTrackForAlbum:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_album_id = ?
 ORDER BY RANDOM()
@@ -1064,7 +1107,7 @@ LIMIT 1;
 
 selectLibraryTracksForAlbum:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_album_id = ?
 ORDER BY search_title
@@ -1072,7 +1115,7 @@ LIMIT ?;
 
 selectRandomLibraryTrackForArtist:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_artist_id = ?
 ORDER BY RANDOM()
@@ -1080,7 +1123,7 @@ LIMIT 1;
 
 selectLibraryTracksForArtist:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND remote_artist_id = ?
 ORDER BY search_album_title, search_title
@@ -1088,7 +1131,7 @@ LIMIT ?;
 
 selectLibraryTracksForArtistName:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND search_artist_name = ?
 ORDER BY search_album_title, search_title
@@ -1096,7 +1139,7 @@ LIMIT ?;
 
 selectLibraryTracksForAlbumTitle:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND search_album_title = ?
 ORDER BY search_title
@@ -1104,7 +1147,7 @@ LIMIT ?;
 
 selectLibraryTracksForAlbumTitleAndArtist:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND search_album_title = ?
 AND search_artist_name = ?
@@ -1167,7 +1210,7 @@ SELECT
   library_track.audio_content_type,
   library_track.audio_bit_depth,
   library_track.audio_sampling_rate_hz,
-  library_track.favorited_at_iso8601,
+  heart.favorited_at_iso8601,
   library_track.user_rating,
   library_track.play_count,
   library_track.last_played_at_iso8601,
@@ -1176,6 +1219,8 @@ FROM artist_popular_track
 JOIN library_track
   ON library_track.source_id = artist_popular_track.source_id
   AND library_track.remote_track_id = artist_popular_track.matched_remote_track_id
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = library_track.source_id AND heart.kind = 'track' AND heart.remote_id = library_track.remote_track_id
 WHERE artist_popular_track.source_id = ?
 AND artist_popular_track.remote_artist_id = ?
 AND artist_popular_track.popular_source = ?
@@ -1199,35 +1244,11 @@ LIMIT ? OFFSET ?;
 
 searchLibraryTracks:
 SELECT *
-FROM library_track
+FROM library_track_with_heart
 WHERE source_id = ?
 AND (search_title LIKE ? OR search_artist_name LIKE ? OR search_album_title LIKE ?)
 ORDER BY search_title
 LIMIT ? OFFSET ?;
-
-libraryArtistOffsetForLetter:
-SELECT COUNT(*)
-FROM library_artist
-WHERE source_id = ?
-AND search_name < ?;
-
-libraryAlbumOffsetForLetter:
-SELECT COUNT(*)
-FROM library_album
-WHERE source_id = ?
-AND search_title < ?;
-
-libraryArtistCount:
-SELECT COUNT(*)
-FROM library_artist;
-
-libraryAlbumCount:
-SELECT COUNT(*)
-FROM library_album;
-
-libraryTrackCount:
-SELECT COUNT(*)
-FROM library_track;
 
 libraryArtistCountForSource:
 SELECT COUNT(*)
@@ -1306,27 +1327,27 @@ FROM cached_audio;
 
 selectDownloadedAudioFile:
 SELECT *
-FROM downloaded_audio
+FROM downloaded_audio_with_heart
 WHERE source_id = ?
 AND remote_track_id = ?
 AND quality_key = ?;
 
 selectDownloadedAudioFilesForTrack:
 SELECT *
-FROM downloaded_audio
+FROM downloaded_audio_with_heart
 WHERE source_id = ?
 AND remote_track_id = ?
-ORDER BY downloaded_audio.downloaded_at_epoch_millis DESC;
+ORDER BY downloaded_at_epoch_millis DESC;
 
 selectDownloadedAudio:
 SELECT *
-FROM downloaded_audio
+FROM downloaded_audio_with_heart
 WHERE source_id = ?
-ORDER BY downloaded_audio.downloaded_at_epoch_millis DESC;
+ORDER BY downloaded_at_epoch_millis DESC;
 
 selectAllDownloadedAudio:
 SELECT *
-FROM downloaded_audio;
+FROM downloaded_audio_with_heart;
 
 upsertDownloadedAudio:
 INSERT OR REPLACE INTO downloaded_audio(
@@ -1350,14 +1371,13 @@ INSERT OR REPLACE INTO downloaded_audio(
   audio_content_type,
   audio_bit_depth,
   audio_sampling_rate_hz,
-  favorited_at_iso8601,
   user_rating,
   downloaded_at_epoch_millis,
   disc_number,
   track_number,
   disc_title,
   disc_cover_art_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteDownloadedAudio:
 DELETE FROM downloaded_audio
@@ -1690,6 +1710,11 @@ WHERE source_id = ?
 ORDER BY created_at_epoch_millis ASC, id ASC
 LIMIT ?;
 
+selectPendingProviderAction:
+SELECT *
+FROM pending_provider_action
+WHERE id = ?;
+
 deletePendingProviderAction:
 DELETE FROM pending_provider_action
 WHERE id = ?;
@@ -1920,9 +1945,6 @@ DELETE FROM cached_sidecar_status;
 clearPlaybackHistory:
 DELETE FROM playback_history;
 
-clearPendingProviderActions:
-DELETE FROM pending_provider_action;
-
 radioDjPresets:
 SELECT *
 FROM radio_dj_preset
@@ -1973,12 +1995,10 @@ SET provider_identity_version = ?,
     provider_identity_probe_server_version = NULL
 WHERE id = ?;
 
-resetMediaSourceLibraryScan:
+resetMediaSourceSyncTimes:
 UPDATE media_source
 SET last_sync_started_at_epoch_millis = NULL,
-    last_sync_completed_at_epoch_millis = NULL,
-    last_library_scan_signature = NULL,
-    last_library_scan_checked_at_epoch_millis = NULL
+    last_sync_completed_at_epoch_millis = NULL
 WHERE id = ?;
 
 selectCachedAudioTrackIdsForIdentityMigration:
@@ -2114,9 +2134,6 @@ WHERE provider_id = :providerId
        WHERE id = :sourceId AND provider_id = :providerId
    );
 
-clearLibraryTracks:
-DELETE FROM library_track;
-
 clearLibraryGenreInventory:
 DELETE FROM library_genre_inventory;
 
@@ -2125,12 +2142,6 @@ DELETE FROM library_genre_inventory_metadata;
 
 clearArtistPopularTracks:
 DELETE FROM artist_popular_track;
-
-clearLibraryAlbums:
-DELETE FROM library_album;
-
-clearLibraryArtists:
-DELETE FROM library_artist;
 
 selectGenreOntologyMetadata:
 SELECT source_name, source_url, snapshot_version, payload_sha256
@@ -2244,10 +2255,6 @@ SELECT substr(albums_json, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS
 FROM album_catalog_snapshot
 WHERE source_id = :source_id AND catalog_key = :catalog_key;
 
-replaceAlbumCatalogSnapshot:
-INSERT OR REPLACE INTO album_catalog_snapshot(source_id, catalog_key, albums_json, refreshed_at_epoch_millis)
-VALUES (?, ?, ?, ?);
-
 clearAlbumCatalogSnapshots:
 DELETE FROM album_catalog_snapshot;
 
@@ -2347,3 +2354,413 @@ WHERE name = ? AND source_id = ?;
 upsertStorageConversion:
 INSERT OR REPLACE INTO storage_conversion(name, source_id, state, cursor, updated_at_epoch_millis)
 VALUES (?, ?, ?, ?, ?);
+
+-- Does nothing once the server is deleted.
+updateStorageConversion:
+UPDATE storage_conversion
+SET state = ?, cursor = ?, updated_at_epoch_millis = ?
+WHERE name = ? AND source_id = ?;
+
+-- The server used last comes first.
+selectServersToConvert:
+SELECT storage_conversion.source_id
+FROM storage_conversion
+JOIN media_source ON media_source.id = storage_conversion.source_id
+WHERE storage_conversion.name = ? AND storage_conversion.state <> 'done'
+ORDER BY COALESCE(media_source.last_connected_at_epoch_millis, media_source.created_at_epoch_millis) DESC, media_source.id;
+
+deleteStorageConversionsOfSource:
+DELETE FROM storage_conversion
+WHERE source_id = ?;
+
+selectLibraryScopeOfSource:
+SELECT provider_id, cache_namespace, selected_music_folder_ids_json
+FROM media_source
+WHERE id = ?;
+
+selectAlbumCatalogSnapshots:
+SELECT catalog_key, refreshed_at_epoch_millis
+FROM album_catalog_snapshot
+WHERE source_id = ?;
+
+-- The copies of hearts from before `favorite_item`. Only what can matter: a track without a heart does so when a download has one.
+selectCopiedTrackHearts:
+SELECT remote_track_id, favorited_at_iso8601, updated_at_epoch_millis AS saved_at_epoch_millis
+FROM library_track
+WHERE library_track.source_id = :sourceId AND (
+  favorited_at_iso8601 IS NOT NULL OR remote_track_id IN (
+    SELECT downloaded_audio.remote_track_id FROM downloaded_audio
+    WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.favorited_at_iso8601 IS NOT NULL
+  )
+)
+UNION ALL
+SELECT remote_track_id, favorited_at_iso8601, downloaded_at_epoch_millis
+FROM downloaded_audio
+WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.favorited_at_iso8601 IS NOT NULL;
+
+selectCopiedArtistHearts:
+SELECT remote_artist_id, favorited_at_iso8601, updated_at_epoch_millis
+FROM favorite_artist_activity
+WHERE source_id = ? AND favorite_active = 1;
+
+selectPlayedTrackHearts:
+SELECT remote_track_id, favorited_at_iso8601, played_at_epoch_millis
+FROM playback_history
+WHERE source_id = ? AND favorited_at_iso8601 IS NOT NULL;
+
+selectQueuedTracksToConvert:
+SELECT playback_session_queue.payload, playback_session_state.updated_at_epoch_millis
+FROM playback_session_queue
+JOIN playback_session_state ON playback_session_state.source_id = playback_session_queue.source_id
+WHERE playback_session_queue.source_id = ?;
+
+-- A session as old versions saved it, which counts only when there is no newer one.
+selectOldPlaybackSessionPart:
+SELECT substr(payload, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS payload_part, updated_at_epoch_millis
+FROM playback_session
+WHERE source_id = :sourceId
+  AND NOT EXISTS (SELECT 1 FROM playback_session_state WHERE playback_session_state.source_id = :sourceId);
+
+selectOfflinePlaylistTracksToConvert:
+SELECT offline_playlist_entry.payload, offline_playlist.saved_at_epoch_millis
+FROM offline_playlist_entry
+JOIN offline_playlist
+  ON offline_playlist.source_id = offline_playlist_entry.source_id AND offline_playlist.playlist_id = offline_playlist_entry.playlist_id
+WHERE offline_playlist_entry.source_id = ?;
+
+-- Those of the tracks that the library or a download has, with or without a heart. A track that came into the library while
+-- the hearts were not converted has the time 0, and says nothing.
+selectLibraryAndDownloadedTrackIds:
+SELECT remote_track_id FROM library_track
+WHERE library_track.source_id = :sourceId AND library_track.remote_track_id IN :ids AND library_track.updated_at_epoch_millis > 0
+UNION
+SELECT remote_track_id FROM downloaded_audio
+WHERE downloaded_audio.source_id = :sourceId AND downloaded_audio.remote_track_id IN :ids;
+
+-- In the order in which they are sent.
+selectPendingFavorites:
+SELECT entity_id, bool_value, created_at_epoch_millis
+FROM pending_provider_action
+WHERE source_id = ? AND action_type = ? AND bool_value IS NOT NULL
+ORDER BY created_at_epoch_millis, id;
+
+-- One row per favorite of a server; no row means not a favorite.
+CREATE TABLE favorite_item (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  favorited_at_iso8601 TEXT NOT NULL,
+  catalog_key TEXT NOT NULL DEFAULT '',
+  last_verified_at_epoch_millis INTEGER,
+  PRIMARY KEY(source_id, kind, remote_id)
+);
+
+-- What the saved album and artist lists cover: one folder scope per server and list.
+CREATE TABLE library_catalog_state (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  catalog_key TEXT NOT NULL,
+  refreshed_at_epoch_millis INTEGER,
+  scan_signature TEXT,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(source_id, kind)
+);
+
+-- What reads a saved track or download reads it here, with its heart. The columns that held hearts before `favorite_item`
+-- stay in the tables, because SQLite before 3.35 cannot drop one, and only the conversion reads them.
+CREATE VIEW library_track_with_heart AS
+SELECT
+  track.source_id, track.remote_track_id, track.remote_album_id, track.remote_artist_id, track.title,
+  track.artist_name, track.album_title, track.search_title, track.search_artist_name, track.search_album_title,
+  track.duration_seconds, track.cover_art_id, track.audio_codec, track.audio_bitrate_kbps, track.audio_content_type,
+  track.audio_bit_depth, track.audio_sampling_rate_hz, heart.favorited_at_iso8601, track.user_rating,
+  track.updated_at_epoch_millis, track.play_count, track.last_played_at_iso8601, track.genre_names,
+  track.music_folder_id, track.album_release_year, track.original_release_year, track.disc_number, track.track_number,
+  track.disc_title, track.disc_cover_art_id, track.audio_size_bytes
+FROM library_track AS track
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = track.source_id AND heart.kind = 'track' AND heart.remote_id = track.remote_track_id;
+
+CREATE VIEW downloaded_audio_with_heart AS
+SELECT
+  download.source_id, download.remote_track_id, download.quality_key, download.file_path, download.size_bytes,
+  download.content_type, download.title, download.artist_id, download.artist_name, download.album_id,
+  download.album_title, download.album_release_year, download.duration_seconds, download.cover_art_id,
+  download.audio_codec, download.audio_bitrate_kbps, download.audio_content_type, download.audio_bit_depth,
+  download.audio_sampling_rate_hz, heart.favorited_at_iso8601, download.user_rating,
+  download.downloaded_at_epoch_millis, download.original_release_year, download.disc_number, download.track_number,
+  download.disc_title, download.disc_cover_art_id
+FROM downloaded_audio AS download
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = download.source_id AND heart.kind = 'track' AND heart.remote_id = download.remote_track_id;
+
+selectFavoriteItems:
+SELECT *
+FROM favorite_item
+WHERE source_id = ? AND kind = ? AND remote_id IN ?;
+
+selectAllFavoriteItems:
+SELECT *
+FROM favorite_item
+WHERE source_id = ? AND kind = ?;
+
+insertFavoriteItem:
+INSERT INTO favorite_item
+VALUES ?;
+
+updateFavoriteItem:
+UPDATE favorite_item
+SET favorited_at_iso8601 = ?, catalog_key = ?, last_verified_at_epoch_millis = ?
+WHERE source_id = ? AND kind = ? AND remote_id = ?;
+
+deleteFavoriteItem:
+DELETE FROM favorite_item
+WHERE source_id = ? AND kind = ? AND remote_id = ?;
+
+selectEntitiesWithPendingAction:
+SELECT DISTINCT entity_id
+FROM pending_provider_action
+WHERE source_id = ? AND action_type = ? AND entity_id IN ?;
+
+selectLibraryCatalogState:
+SELECT *
+FROM library_catalog_state
+WHERE source_id = ? AND kind = ?;
+
+replaceLibraryCatalogState:
+INSERT OR REPLACE INTO library_catalog_state
+VALUES ?;
+
+addToLibraryCatalogCount:
+UPDATE library_catalog_state
+SET item_count = item_count + ?
+WHERE source_id = ? AND kind = ?;
+
+countLibraryCatalogAgain:
+UPDATE library_catalog_state
+SET item_count = CASE kind
+  WHEN 'artist' THEN (
+    SELECT COUNT(*) FROM library_artist
+    WHERE library_artist.source_id = library_catalog_state.source_id AND library_artist.in_catalog = 1
+  )
+  ELSE (
+    SELECT COUNT(*) FROM library_album
+    WHERE library_album.source_id = library_catalog_state.source_id AND library_album.in_catalog = 1
+  )
+END
+WHERE source_id = ? AND kind = ?;
+
+finishLibraryCatalogRefresh:
+UPDATE library_catalog_state
+SET refreshed_at_epoch_millis = ?, scan_signature = ?
+WHERE source_id = ? AND kind = ?;
+
+clearLibraryCatalogStatesForSource:
+DELETE FROM library_catalog_state
+WHERE source_id = ?;
+
+clearLibraryCatalogStates:
+DELETE FROM library_catalog_state;
+
+-- A page of a saved list: its keys come from the index alone, then only those rows are read. One statement, so the total
+-- and the rows belong together. No row at all: another folder scope is saved, or none. One row without an album: the page
+-- is empty.
+selectAlbumPageByTitle:
+SELECT list.item_count, album.remote_album_id, album.title, album.artist_name, album.cover_art_id, album.added_at_iso8601,
+  album.release_year, album.original_release_year, album.release_types_json, album.explicit_status,
+  album.artist_credits_json, album.play_count, album.last_played_at_iso8601, heart.favorited_at_iso8601
+FROM library_catalog_state AS list
+LEFT JOIN library_album AS album ON album.source_id = list.source_id AND album.remote_album_id IN (
+  SELECT page.remote_album_id
+  FROM library_album AS page
+  WHERE page.source_id = :sourceId AND page.in_catalog = 1
+  ORDER BY page.sort_letter, page.sort_title, page.sort_artist, page.remote_album_id
+  LIMIT :limit OFFSET :offset
+)
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = album.source_id AND heart.kind = 'album' AND heart.remote_id = album.remote_album_id
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey
+ORDER BY album.sort_letter, album.sort_title, album.sort_artist, album.remote_album_id;
+
+selectAlbumPageByDateAdded:
+SELECT list.item_count, album.remote_album_id, album.title, album.artist_name, album.cover_art_id, album.added_at_iso8601,
+  album.release_year, album.original_release_year, album.release_types_json, album.explicit_status,
+  album.artist_credits_json, album.play_count, album.last_played_at_iso8601, heart.favorited_at_iso8601
+FROM library_catalog_state AS list
+LEFT JOIN library_album AS album ON album.source_id = list.source_id AND album.remote_album_id IN (
+  SELECT page.remote_album_id
+  FROM library_album AS page
+  WHERE page.source_id = :sourceId AND page.in_catalog = 1
+  ORDER BY page.added_sort, page.sort_title, page.sort_artist, page.remote_album_id
+  LIMIT :limit OFFSET :offset
+)
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = album.source_id AND heart.kind = 'album' AND heart.remote_id = album.remote_album_id
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey
+ORDER BY album.added_sort, album.sort_title, album.sort_artist, album.remote_album_id;
+
+selectArtistPage:
+SELECT list.item_count, artist.remote_artist_id, artist.name, heart.favorited_at_iso8601
+FROM library_catalog_state AS list
+LEFT JOIN library_artist AS artist ON artist.source_id = list.source_id AND artist.remote_artist_id IN (
+  SELECT page.remote_artist_id
+  FROM library_artist AS page
+  WHERE page.source_id = :sourceId AND page.in_catalog = 1
+  ORDER BY page.sort_letter, page.sort_name, page.remote_artist_id
+  LIMIT :limit OFFSET :offset
+)
+LEFT JOIN favorite_item AS heart
+  ON heart.source_id = artist.source_id AND heart.kind = 'artist' AND heart.remote_id = artist.remote_artist_id
+WHERE list.source_id = :sourceId AND list.kind = 'artist' AND list.catalog_key = :catalogKey
+ORDER BY artist.sort_letter, artist.sort_name, artist.remote_artist_id;
+
+selectAlbumPositionByTitle:
+SELECT (
+  SELECT COUNT(*)
+  FROM library_album AS earlier
+  WHERE earlier.source_id = item.source_id AND earlier.in_catalog = 1
+    AND earlier.sort_letter <= item.sort_letter
+    AND (earlier.sort_letter < item.sort_letter OR (earlier.sort_letter = item.sort_letter AND (earlier.sort_title < item.sort_title OR (earlier.sort_title = item.sort_title AND (earlier.sort_artist < item.sort_artist OR (earlier.sort_artist = item.sort_artist AND (earlier.remote_album_id < item.remote_album_id)))))))
+) AS position
+FROM library_catalog_state AS list
+JOIN library_album AS item ON item.source_id = list.source_id AND item.remote_album_id = :id AND item.in_catalog = 1
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey;
+
+selectAlbumPositionByDateAdded:
+SELECT (
+  SELECT COUNT(*)
+  FROM library_album AS earlier
+  WHERE earlier.source_id = item.source_id AND earlier.in_catalog = 1
+    AND earlier.added_sort <= item.added_sort
+    AND (earlier.added_sort < item.added_sort OR (earlier.added_sort = item.added_sort AND (earlier.sort_title < item.sort_title OR (earlier.sort_title = item.sort_title AND (earlier.sort_artist < item.sort_artist OR (earlier.sort_artist = item.sort_artist AND (earlier.remote_album_id < item.remote_album_id)))))))
+) AS position
+FROM library_catalog_state AS list
+JOIN library_album AS item ON item.source_id = list.source_id AND item.remote_album_id = :id AND item.in_catalog = 1
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey;
+
+selectArtistPosition:
+SELECT (
+  SELECT COUNT(*)
+  FROM library_artist AS earlier
+  WHERE earlier.source_id = item.source_id AND earlier.in_catalog = 1
+    AND earlier.sort_letter <= item.sort_letter
+    AND (earlier.sort_letter < item.sort_letter OR (earlier.sort_letter = item.sort_letter AND (earlier.sort_name < item.sort_name OR (earlier.sort_name = item.sort_name AND (earlier.remote_artist_id < item.remote_artist_id)))))
+) AS position
+FROM library_catalog_state AS list
+JOIN library_artist AS item ON item.source_id = list.source_id AND item.remote_artist_id = :id AND item.in_catalog = 1
+WHERE list.source_id = :sourceId AND list.kind = 'artist' AND list.catalog_key = :catalogKey;
+
+selectAlbumLetterPosition:
+SELECT list.item_count, (
+  SELECT COUNT(*)
+  FROM library_album AS earlier
+  WHERE earlier.source_id = list.source_id AND earlier.in_catalog = 1 AND earlier.sort_letter < :letter
+) AS position
+FROM library_catalog_state AS list
+WHERE list.source_id = :sourceId AND list.kind = 'album' AND list.catalog_key = :catalogKey;
+
+selectArtistLetterPosition:
+SELECT list.item_count, (
+  SELECT COUNT(*)
+  FROM library_artist AS earlier
+  WHERE earlier.source_id = list.source_id AND earlier.in_catalog = 1 AND earlier.sort_letter < :letter
+) AS position
+FROM library_catalog_state AS list
+WHERE list.source_id = :sourceId AND list.kind = 'artist' AND list.catalog_key = :catalogKey;
+
+selectLibraryAlbumsById:
+SELECT *
+FROM library_album
+WHERE source_id = ? AND remote_album_id IN ?;
+
+selectLibraryArtistsById:
+SELECT *
+FROM library_artist
+WHERE source_id = ? AND remote_artist_id IN ?;
+
+selectAlbumIdsWithTextByTitle:
+SELECT remote_album_id
+FROM library_album
+WHERE source_id = :sourceId AND in_catalog = 1
+AND (instr(search_title, :text) > 0 OR instr(search_artist_name, :text) > 0 OR instr(release_year, :text) > 0)
+ORDER BY sort_letter, sort_title, sort_artist, remote_album_id
+LIMIT :limit;
+
+selectAlbumIdsWithTextByDateAdded:
+SELECT remote_album_id
+FROM library_album
+WHERE source_id = :sourceId AND in_catalog = 1
+AND (instr(search_title, :text) > 0 OR instr(search_artist_name, :text) > 0 OR instr(release_year, :text) > 0)
+ORDER BY added_sort, sort_title, sort_artist, remote_album_id
+LIMIT :limit;
+
+selectArtistIdsWithText:
+SELECT remote_artist_id
+FROM library_artist
+WHERE source_id = :sourceId AND in_catalog = 1 AND instr(search_name, :text) > 0
+ORDER BY sort_letter, sort_name, remote_artist_id
+LIMIT :limit;
+
+-- `in_catalog`: 1 is in the list, 2 came with a refresh of a whole list that has not finished.
+selectAlbumsInListOrArriving:
+SELECT remote_album_id, in_catalog
+FROM library_album
+WHERE source_id = ? AND in_catalog IN (1, 2);
+
+selectArtistsInListOrArriving:
+SELECT remote_artist_id, in_catalog
+FROM library_artist
+WHERE source_id = ? AND in_catalog IN (1, 2);
+
+takeArrivingAlbumsIntoList:
+UPDATE library_album
+SET in_catalog = 1
+WHERE source_id = ? AND in_catalog = 2;
+
+takeArrivingArtistsIntoList:
+UPDATE library_artist
+SET in_catalog = 1
+WHERE source_id = ? AND in_catalog = 2;
+
+deleteLibraryAlbums:
+DELETE FROM library_album
+WHERE source_id = ? AND remote_album_id IN ?;
+
+deleteLibraryArtists:
+DELETE FROM library_artist
+WHERE source_id = ? AND remote_artist_id IN ?;
+
+takeAllAlbumsOutOfList:
+UPDATE library_album
+SET in_catalog = 0
+WHERE source_id = ? AND in_catalog = 1;
+
+takeAllArtistsOutOfList:
+UPDATE library_artist
+SET in_catalog = 0
+WHERE source_id = ? AND in_catalog = 1;
+
+selectLibraryAlbumIds:
+SELECT remote_album_id
+FROM library_album
+WHERE source_id = ?;
+
+selectLibraryArtistIds:
+SELECT remote_artist_id
+FROM library_artist
+WHERE source_id = ?;
+
+-- The artists are saved together, so none is older than the last time all of them arrived.
+oldestLibraryArtistTime:
+SELECT MIN(updated_at_epoch_millis)
+FROM library_artist
+WHERE source_id = ?;
+
+selectFavoriteItemsForIdentityMigration:
+SELECT *
+FROM favorite_item
+WHERE source_id = ?;
+
+deleteFavoriteItemsForIdentityMigration:
+DELETE FROM favorite_item
+WHERE source_id = ?;

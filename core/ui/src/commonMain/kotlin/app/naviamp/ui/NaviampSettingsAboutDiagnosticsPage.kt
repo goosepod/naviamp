@@ -63,6 +63,7 @@ internal fun NaviampSettingsAboutDiagnosticsPage(
     onClearLibrary: (() -> Unit)?,
     onRefreshLibrary: (() -> Unit)?,
     onResetDatabase: (() -> Unit)?,
+    runningMaintenance: NaviampSettingId?,
     onOpenNested: (NaviampSettingId) -> Unit,
 ) {
     var confirmation by remember { mutableStateOf<Confirmation?>(null) }
@@ -71,15 +72,16 @@ internal fun NaviampSettingsAboutDiagnosticsPage(
     fun row(setting: NaviampSettingDefinition) {
         val id = setting.id
         val title = stringResource(setting.title)
-        val summary = setting.summaryText(context)
+        val summary = if (id == runningMaintenance) stringResource(Res.string.discovery_action_busy) else setting.summaryText(context)
+        val isFree = runningMaintenance == null || setting.section != NaviampSettingsSections.LocalData
 
         @Composable
         fun action(run: (() -> Unit)?, rowSummary: String? = summary) =
-            NaviampSettingActionRow(id, title, rowSummary, enabled = run != null) { run?.invoke() }
+            NaviampSettingActionRow(id, title, rowSummary, enabled = run != null && isFree) { run?.invoke() }
 
         @Composable
         fun destructive(run: (() -> Unit)?, confirmTitle: StringResource?, message: StringResource, confirm: StringResource) =
-            NaviampSettingActionRow(id, title, summary, destructive = true, enabled = run != null) {
+            NaviampSettingActionRow(id, title, summary, destructive = true, enabled = run != null && isFree) {
                 run?.let { confirmation = Confirmation(confirmTitle, message, confirm, it) }
             }
 

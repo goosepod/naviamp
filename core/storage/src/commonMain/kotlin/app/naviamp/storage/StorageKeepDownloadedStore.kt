@@ -186,6 +186,8 @@ class StorageKeepDownloadedStore(
 
     override fun deleteOfflinePlaylist(sourceId: String, playlistId: String) {
         queries.transaction {
+            queries.takeWriteLock()
+            queries.convertHearts(sourceId, nowEpochMillis())
             queries.deleteOfflinePlaylistEntries(sourceId, playlistId)
             queries.deleteOfflinePlaylist(sourceId, playlistId)
         }
@@ -194,6 +196,7 @@ class StorageKeepDownloadedStore(
     override fun pruneOrphanedOfflinePlaylists(sourceId: String, removedTrackId: String?) {
         queries.transaction {
             queries.takeWriteLock()
+            queries.convertHearts(sourceId, nowEpochMillis())
             queries.selectOrphanedManualOfflinePlaylistIds(sourceId, removedTrackId).executeAsList().forEach {
                 queries.deleteOfflinePlaylistEntries(sourceId, it)
                 queries.deleteOfflinePlaylist(sourceId, it)

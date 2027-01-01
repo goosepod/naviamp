@@ -96,7 +96,7 @@ class NavidromeCoreProviderSessionPort(
     override suspend fun connect(
         request: NaviampCoreConnectionRequest,
         plan: NaviampConnectionAttemptPlan,
-    ): NaviampCoreConnectedSession {
+    ): NaviampCoreConnectedSession = nativeSession.holdingSaves {
         val session = sessionOpener.open(request.toLoginRequest(), plan.clearProviderData)
         val password = (request as? NaviampCoreConnectionRequest.Form)
             ?.form
@@ -114,7 +114,7 @@ class NavidromeCoreProviderSessionPort(
         provider = session.provider
         currentSourceId = session.sourceId
         activeSourcePassword = password
-        return connected
+        connected
     }
 
     override suspend fun editableConnection(id: String): NaviampCoreEditableConnection {

@@ -177,9 +177,9 @@ suspend fun favoriteTrackUpdate(
     provider: MediaProvider,
     track: Track,
     favoritedAtIso8601: String?,
+    favorite: Boolean = track.favoritedAtIso8601 == null,
 ): Track? {
     if (!provider.capabilities.supportsTrackFavorites) return null
-    val favorite = track.favoritedAtIso8601 == null
     provider.setTrackFavorite(track.id, favorite)
     return track.copy(favoritedAtIso8601 = if (favorite) favoritedAtIso8601 else null)
 }

@@ -5,6 +5,11 @@ import app.naviamp.ui.label
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.Track
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.saveServerHearts
+import app.naviamp.domain.library.savingHearts
+import app.naviamp.domain.library.serverHeart
 import app.naviamp.domain.media.loadArtistPopularTracksUpdate
 import app.naviamp.domain.media.ArtistDiscographyAppearances
 import app.naviamp.domain.media.loadSimilarArtistsUpdate
@@ -59,6 +64,19 @@ data class NaviampCoreArtistDiscoveryServices(
     val externalArtistArtwork: ExternalArtistArtworkLookup = ExternalArtistArtworkLookup { _, _ -> null },
 )
 
+/** Saves the hearts of tracks that the current server sent. */
+internal fun saveTrackHearts(
+    providerSource: NaviampCoreMediaProviderSource,
+    sourceId: () -> String?,
+    libraryIndex: LocalLibraryIndexRepository?,
+): suspend (sourceId: String, List<Track>, requestedAtEpochMillis: Long) -> Unit = save@{ answeredBy, tracks, requestedAt ->
+    val favorites = libraryIndex?.favorites ?: return@save
+    val provider = providerSource.current()?.takeIf { sourceId() == answeredBy } ?: return@save
+    savingHearts(FavoriteKind.Track) {
+        favorites.saveServerHearts(answeredBy, provider, FavoriteKind.Track, tracks.map { it.serverHeart() }, requestedAt)
+    }
+}
+
 /** Builds provider-backed discovery once for every host; platforms supply only durable storage. */
 fun providerArtistDiscoveryServices(
     providerSource: NaviampCoreMediaProviderSource,
@@ -78,6 +96,8 @@ fun providerArtistDiscoveryServices(
             clientProvider = { providerSource.current()?.artistPopularTracksClient },
         ),
         nowMillis = nowEpochMillis,
+        saveServerHearts = saveTrackHearts(providerSource, sourceId, libraryIndex),
+        awaitSavedHearts = { libraryIndex.favorites?.awaitSavedHearts() },
     )
     val similar = SimilarArtistsService(
         libraryArtistsSearch = { query, limit ->

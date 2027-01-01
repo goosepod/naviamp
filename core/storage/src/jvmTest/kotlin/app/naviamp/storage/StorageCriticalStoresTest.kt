@@ -57,59 +57,6 @@ class StorageCriticalStoresTest {
     }
 
     @Test
-    fun albumCatalogSurvivesClosingAndReopeningTheDatabase() {
-        val file = java.nio.file.Files.createTempFile("naviamp-album-index", ".db")
-        val scope = app.naviamp.domain.library.AlbumCatalogScope("source", "catalog")
-        val payload = "[]"
-        try {
-            JdbcSqliteDriver("jdbc:sqlite:$file").use { driver ->
-                val db = initializeNaviampStorageDatabase(driver)
-                val sources = StorageMediaSourceStore(db.naviampStorageQueries, nowMillis = { 1L })
-                val saved = sources.upsertProviderMediaSource(
-                    ProviderMediaSourceConnection("Server", "https://example.test", "user", "token", "salt"),
-                    cacheNamespace = "cache", providerId = "navidrome",
-                )
-                db.naviampStorageQueries.replaceAlbumCatalogSnapshot(saved.id, scope.catalogKey, payload, 123L)
-            }
-            JdbcSqliteDriver("jdbc:sqlite:$file").use { driver ->
-                val db = initializeNaviampStorageDatabase(driver)
-                val sources = StorageMediaSourceStore(db.naviampStorageQueries, nowMillis = { 1L })
-                val saved = sources.latestMediaSource()!!
-                val index = StorageLibraryIndexStore(db.naviampStorageQueries, sources, { 2L }).albumCatalog
-                assertEquals(123L, index.readAlbumCatalog(scope.copy(sourceId = saved.id))?.refreshedAtEpochMillis)
-                assertEquals(emptyList(), index.readAlbumCatalog(scope.copy(sourceId = saved.id))?.albums)
-            }
-        } finally {
-            java.nio.file.Files.deleteIfExists(file)
-        }
-    }
-
-    @Test
-    fun completeAlbumCatalogSurvivesStoreRecreationAndClearsWithItsLibrary() = withStorage { fixture ->
-        val scope = app.naviamp.domain.library.AlbumCatalogScope(fixture.sourceId, "selected-library")
-        val album = Album(AlbumId("one"), "G I R L", "Artist", "cover", "2026-01-01", 2020,
-            favoritedAtIso8601 = "2026-09-05", artistCredits = listOf(ArtistCredit(ArtistId("artist"), "Artist")))
-        val snapshot = app.naviamp.domain.library.AlbumCatalogSnapshot(listOf(album), 1000L)
-        fixture.library.albumCatalog.replaceAlbumCatalog(scope, snapshot)
-        val reopened = StorageLibraryIndexStore(fixture.queries, StorageMediaSourceStore(fixture.queries, nowMillis = { 1L }), { 2L })
-        assertEquals(snapshot, reopened.albumCatalog.readAlbumCatalog(scope))
-        assertNull(reopened.albumCatalog.readAlbumCatalog(scope.copy(catalogKey = "other")))
-        reopened.albumCatalog.replaceAlbumCatalog(scope, snapshot.copy(albums = emptyList()))
-        assertEquals(emptyList(), reopened.albumCatalog.readAlbumCatalog(scope)?.albums)
-        reopened.clearLibraryData(fixture.sourceId)
-        assertNull(reopened.albumCatalog.readAlbumCatalog(scope))
-    }
-
-    @Test
-    fun anAlbumCatalogOfAnySizeIsReadBackUnchanged() = withStorage { fixture ->
-        val scope = app.naviamp.domain.library.AlbumCatalogScope(fixture.sourceId, "large")
-        val albums = (0 until 12_000).map { Album(AlbumId("album-$it"), "Título 🎵 $it", "Artist ${it % 700}", "cover-$it", null) }
-        val snapshot = app.naviamp.domain.library.AlbumCatalogSnapshot(albums, 1000L)
-        fixture.library.albumCatalog.replaceAlbumCatalog(scope, snapshot)
-        assertEquals(snapshot, fixture.library.albumCatalog.readAlbumCatalog(scope))
-    }
-
-    @Test
     fun storedResponsesAndImagesOfAnySizeAreReadBackUnchanged() = withStorage { fixture ->
         val responses = StorageProviderResponseStore(fixture.queries)
         val images = StorageObjectByteStore(fixture.queries, { 1L }, Long.MAX_VALUE, NaviampStorageExecutor(InlineDispatcher))
@@ -148,15 +95,6 @@ class StorageCriticalStoresTest {
     }
 
     @Test
-    fun partialFavoriteSnapshotsDoNotDeactivateUnreturnedArtists() = withStorage { fixture ->
-        val first = Artist(ArtistId("first"), "First")
-        val second = Artist(ArtistId("second"), "Second")
-        fixture.library.reconcileFavoriteArtists(fixture.sourceId, listOf(first, second), "2026-01-01T00:00:00Z")
-        fixture.library.reconcileFavoriteArtists(fixture.sourceId, listOf(first), "2026-02-01T00:00:00Z", complete = false)
-        assertEquals(2, fixture.library.locallyKnownFavoriteArtists(fixture.sourceId).size)
-    }
-
-    @Test
     fun appearanceLimitDoesNotCountPrimaryTracks() = withStorage { fixture ->
         val primary = AlbumId("primary")
         val artist = ArtistId("guest")
@@ -167,61 +105,6 @@ class StorageCriticalStoresTest {
         assertEquals(listOf("guest"), fixture.library.artistDiscographyAppearances(
             fixture.sourceId, artist, setOf(primary), limit = 1,
         ).tracks.map { it.id.value })
-    }
-
-    @Test
-    fun favoriteArtistActivityIsSourceScopedStableAndRadioAware() = withStorage { fixture ->
-        val favorite = Artist(ArtistId("favorite"), "Favorite")
-        val timestamped = Artist(ArtistId("timestamped"), "Timestamped", "2026-01-01T00:00:00Z")
-
-        val first = fixture.library.reconcileFavoriteArtists(
-            fixture.sourceId,
-            listOf(favorite, timestamped),
-            observedAtIso8601 = "2026-02-01T00:00:00Z",
-        )
-        assertEquals("2026-02-01T00:00:00Z", first.first().favoritedAtIso8601)
-        assertEquals("2026-01-01T00:00:00Z", first.last().favoritedAtIso8601)
-
-        fixture.library.recordArtistRadioPlayed(
-            fixture.sourceId,
-            favorite,
-            "2026-03-01T00:00:00Z",
-        )
-        fixture.library.reconcileFavoriteArtists(
-            fixture.sourceId,
-            listOf(favorite),
-            observedAtIso8601 = "2026-04-01T00:00:00Z",
-        )
-
-        assertEquals(
-            "2026-02-01T00:00:00Z",
-            fixture.library.locallyKnownFavoriteArtists(fixture.sourceId).single().favoritedAtIso8601,
-        )
-        assertEquals(
-            "2026-03-01T00:00:00Z",
-            fixture.library.favoriteArtistRadioLastPlayed(fixture.sourceId)[favorite.id],
-        )
-        assertTrue(
-            fixture.library.recordTrackArtistRadioPlayedIfFavorite(
-                fixture.sourceId,
-                favorite.id,
-                favorite.name,
-                "2026-05-01T00:00:00Z",
-            ),
-        )
-        assertEquals(
-            "2026-05-01T00:00:00Z",
-            fixture.library.favoriteArtistRadioLastPlayed(fixture.sourceId)[favorite.id],
-        )
-        assertEquals(
-            false,
-            fixture.library.recordTrackArtistRadioPlayedIfFavorite(
-                fixture.sourceId,
-                timestamped.id,
-                timestamped.name,
-                "2026-06-01T00:00:00Z",
-            ),
-        )
     }
 
     @Test
@@ -249,8 +132,8 @@ class StorageCriticalStoresTest {
         store.upsertLibraryAlbums(fixture.sourceId, listOf(album))
         store.upsertLibraryTracks(fixture.sourceId, listOf(track))
 
-        assertEquals(track, store.librarySnapshot(fixture.sourceId, 10, 0).tracks.single())
-        assertEquals(album, store.librarySnapshot(fixture.sourceId, 10, 0).albums.single())
+        assertEquals(track, runBlocking { store.libraryTracks(fixture.sourceId) }.single())
+        assertEquals(album, store.searchLibrary(fixture.sourceId, "", 10, 0).albums.single())
         assertEquals("track", store.searchLibrary(fixture.sourceId, "behav", 10, 0).tracks.single().id.value)
         assertTrue(store.recentlyPlayedLibraryTracks(fixture.sourceId, 10).isEmpty(),
             "Catalog last-played metadata is not an actual local listening event")
@@ -259,7 +142,7 @@ class StorageCriticalStoresTest {
         assertEquals(listOf(1993), store.libraryAlbumYears(fixture.sourceId).map { it.year })
         assertEquals(1L, store.libraryIndexStats(fixture.sourceId).trackCount)
 
-        store.clearLibraryData(fixture.sourceId)
+        runBlocking { store.clearLibraryData(fixture.sourceId) }
         assertEquals(0L, store.libraryIndexStats(fixture.sourceId).trackCount)
     }
 
@@ -377,7 +260,7 @@ class StorageCriticalStoresTest {
         val offsets = StorageLyricsOffsetStore(fixture.queries) { 50L }
         val responses = StorageProviderResponseStore(fixture.queries)
         val sidecars = StorageSidecarStatusStore(fixture.queries)
-        val pending = StoragePendingProviderActionStore(fixture.queries) { 60L }
+        val pending = StoragePendingProviderActionStore(fixture.queries, { 60L }, StorageFavoriteChangeTimes { 60L })
 
         lyrics.upsertCachedLyrics(
             fixture.sourceId, "track", "Embedded", true, "[]", "Artist", "Title", "en",
@@ -416,11 +299,11 @@ class StorageCriticalStoresTest {
 
     @Test
     fun storageStatsExposePendingListenCountSeparately() = withStorage { fixture ->
-        val pending = StoragePendingProviderActionStore(fixture.queries) { 60L }
+        val pending = StoragePendingProviderActionStore(fixture.queries, { 60L }, StorageFavoriteChangeTimes { 60L })
         pending.enqueuePendingProviderAction(fixture.sourceId, "submit_listen", "track", longValue = 1_234L)
         pending.enqueuePendingProviderAction(fixture.sourceId, "favorite", "track", boolValue = true)
 
-        val stats = StorageMaintenanceStore(fixture.queries).stats(databaseLabel = "test")
+        val stats = StorageMaintenanceStore(fixture.queries, NaviampStorageExecutor(InlineDispatcher)) { 60L }.stats(databaseLabel = "test")
 
         assertEquals(2L, stats.pendingProviderActionCount)
         assertEquals(1L, stats.pendingListenCount)
@@ -459,7 +342,7 @@ private inline fun <T> withStorage(block: (CriticalStorageFixture) -> T): T {
     try {
         NaviampStorageDatabase.Schema.create(driver)
         val queries = NaviampStorageDatabase(driver).naviampStorageQueries
-        val mediaSources = StorageMediaSourceStore(queries, nowMillis = { 1L })
+        val mediaSources = StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 1L })
         val sourceId = mediaSources.upsertProviderMediaSource(
             ProviderMediaSourceConnection("Server", "https://example.test", "user", "token", "salt"),
             cacheNamespace = "cache",
@@ -469,7 +352,7 @@ private inline fun <T> withStorage(block: (CriticalStorageFixture) -> T): T {
             CriticalStorageFixture(
                 queries = queries,
                 sourceId = sourceId,
-                library = StorageLibraryIndexStore(queries, mediaSources, nowMillis = { 2L }),
+                library = StorageLibraryIndexStore(queries, driver, mediaSources, NaviampStorageExecutor(InlineDispatcher), nowMillis = { 2L }),
             ),
         )
     } finally {

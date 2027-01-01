@@ -1895,7 +1895,6 @@
     <string name="connection_status_unreachable">Não foi possível conectar ao servidor de música.</string>
     <string name="connection_music_folders_failed">Não foi possível carregar as pastas de música. Você ainda pode editar a conexão.</string>
     <string name="library_status_disconnected">Conecte-se ao Navidrome para navegar pela sua biblioteca.</string>
-    <string name="library_status_scanning">O Navidrome está fazendo uma varredura. Atualize a biblioteca quando ela terminar.</string>
     <string name="library_status_load_failed">Não foi possível carregar a biblioteca.</string>
     <string name="search_status_disconnected">Conecte-se ao Navidrome para pesquisar.</string>
     <string name="search_status_failed">A pesquisa falhou.</string>

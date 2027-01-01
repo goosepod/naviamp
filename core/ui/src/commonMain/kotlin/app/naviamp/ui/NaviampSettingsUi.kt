@@ -255,6 +255,7 @@ fun NaviampSharedSettingsContent(
     onClearLibrary: (() -> Unit)? = null,
     onRefreshLibrary: (() -> Unit)? = null,
     onResetDatabase: (() -> Unit)? = null,
+    runningMaintenance: NaviampSettingId? = null,
     onOpenStatsForNerds: (() -> Unit)? = null,
     supportsReplayGain: Boolean = false,
     supportsGapless: Boolean = true,
@@ -500,6 +501,7 @@ fun NaviampSharedSettingsContent(
                 onClearLibrary = onClearLibrary,
                 onRefreshLibrary = onRefreshLibrary,
                 onResetDatabase = onResetDatabase,
+                runningMaintenance = runningMaintenance,
                 onOpenNested = navigation::openNested,
             )
         }

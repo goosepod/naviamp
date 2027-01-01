@@ -1,12 +1,13 @@
 package app.naviamp.app
 
 import app.naviamp.domain.cache.CacheMaintenanceRepository
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class NaviampCacheMaintenanceControllerTest {
     @Test
-    fun clearsRepositoryPlatformFilesAndDerivedStateBeforePublishingStatus() {
+    fun clearsRepositoryPlatformFilesAndDerivedStateBeforePublishingStatus() = runTest {
         val events = mutableListOf<String>()
         val controller = NaviampCacheMaintenanceController(
             repository = RecordingCacheMaintenanceRepository(events),
@@ -27,9 +28,9 @@ class NaviampCacheMaintenanceControllerTest {
 private class RecordingCacheMaintenanceRepository(
     private val events: MutableList<String>,
 ) : CacheMaintenanceRepository<Unit> {
-    override fun clearProviderData() = Unit
-    override fun clearCacheData() { events += "repository" }
-    override fun clearDownloadData() = Unit
+    override suspend fun clearProviderData() = Unit
+    override suspend fun clearCacheData() { events += "repository" }
+    override suspend fun clearDownloadData() = Unit
     override suspend fun clearAll() = Unit
     override fun stats() = Unit
 }

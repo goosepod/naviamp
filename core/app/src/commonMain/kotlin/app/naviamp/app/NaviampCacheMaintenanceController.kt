@@ -10,7 +10,7 @@ class NaviampCacheMaintenanceController<Stats>(
     private val clearDerivedState: () -> Unit = {},
     private val setStatus: (String) -> Unit,
 ) {
-    fun clearCache(detailedStatus: Boolean = false) {
+    suspend fun clearCache(detailedStatus: Boolean = false) {
         repository.clearCacheData()
         clearPlatformCaches()
         clearDerivedState()

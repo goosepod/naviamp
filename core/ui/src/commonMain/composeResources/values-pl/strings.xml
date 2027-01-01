@@ -1373,7 +1373,6 @@
     <string name="connection_status_unreachable">Nie udało się połączyć z serwerem muzycznym.</string>
     <string name="connection_music_folders_failed">Nie udało się wczytać folderów muzycznych. Nadal możesz edytować połączenie.</string>
     <string name="library_status_disconnected">Połącz się z Navidrome, aby przeglądać bibliotekę.</string>
-    <string name="library_status_scanning">Navidrome skanuje bibliotekę. Odśwież ją po zakończeniu skanowania.</string>
     <string name="library_status_load_failed">Nie udało się wczytać biblioteki.</string>
     <string name="search_status_disconnected">Połącz się z Navidrome, aby wyszukiwać.</string>
     <string name="search_status_failed">Wyszukiwanie nie powiodło się.</string>

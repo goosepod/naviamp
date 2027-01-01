@@ -22,7 +22,7 @@ class NaviampCoreDiagnosticsTest {
                     artists = NaviampLibraryCatalogUi(
                         items = listOf(SharedMediaItemUi("artist", "Artist", "")),
                         query = "art",
-                        syncStatus = NaviampLibrarySyncStatusUi(app.naviamp.ui.NaviampLibraryStatus.Scanning, isSyncing = false),
+                        syncStatus = NaviampLibrarySyncStatusUi(app.naviamp.ui.NaviampLibraryStatus.Refreshing, isSyncing = false),
                     ),
                 ),
             ),
@@ -60,7 +60,7 @@ class NaviampCoreDiagnosticsTest {
         )
         // Typed statuses and fixed values are worded by the UI; names and host facts carry no wording of their own.
         val library = byTitle.getValue("Library")
-        assertEquals(app.naviamp.ui.NaviampLibraryStatus.Scanning, library.valueLabels[library.rows.indexOfFirst { it.first == "Status" }])
+        assertEquals(app.naviamp.ui.NaviampLibraryStatus.Refreshing, library.valueLabels[library.rows.indexOfFirst { it.first == "Status" }])
         val application = byTitle.getValue("Application")
         assertEquals(null, application.valueLabels[application.rows.indexOfFirst { it.first == "OS" }])
     }

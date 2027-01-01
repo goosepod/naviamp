@@ -241,7 +241,8 @@ private fun SettingsSyncServerProfile.toProviderMediaSourceConnection(existing: 
                 valueIsSecret = it.valueIsSecret,
             )
         },
-        selectedMusicFolderIds = selectedMusicFolderIds,
+        // The same folders, but in the order that the saved namespace has them in.
+        selectedMusicFolderIds = existing?.selectedMusicFolderIds ?: selectedMusicFolderIds,
     )
 
 private val SettingsSyncServerProfile.cacheNamespace: String

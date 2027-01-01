@@ -1254,7 +1254,6 @@
     <string name="connection_status_unreachable">音楽サーバーに接続できませんでした。</string>
     <string name="connection_music_folders_failed">音楽フォルダーを読み込めませんでした。接続の編集は引き続き可能です。</string>
     <string name="library_status_disconnected">ライブラリを閲覧するには Navidrome に接続してください。</string>
-    <string name="library_status_scanning">Navidrome がスキャン中です。スキャンが終わったらライブラリを更新してください。</string>
     <string name="library_status_load_failed">ライブラリを読み込めませんでした。</string>
     <string name="search_status_disconnected">検索するには Navidrome に接続してください。</string>
     <string name="search_status_failed">検索に失敗しました。</string>
