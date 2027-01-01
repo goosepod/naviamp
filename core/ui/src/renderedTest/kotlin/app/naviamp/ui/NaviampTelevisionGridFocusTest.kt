@@ -195,11 +195,49 @@ class NaviampTelevisionGridFocusTest {
         assertEquals(expected, top(8))
     }
 
+    @Test fun keysOntoCardsThatAreNotLoadedArriveWithTheirItems() = runComposeUiTest {
+        val loaded = mutableStateOf(0..9)
+        setContent { Fixture(itemCount = 40, start = 3, loaded = loaded.value) }
+        press(Key.DirectionDown).expect(8)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionRight))
+        expect(8)
+        runOnIdle { loaded.value = 0..29 }
+        expect(19)
+        // The rows that were scrolled past are not kept for ever either.
+        runOnIdle { loaded.value = 15..39 }
+        pressQuickly(0, listOf(Key.DirectionUp, Key.DirectionUp))
+        expect(19)
+        runOnIdle { loaded.value = 0..29 }
+        expect(9)
+    }
+
+    @Test fun theFocusArrivesAlsoWhenTheCardItLeavesIsNotLoadedAnyMore() = runComposeUiTest {
+        val loaded = mutableStateOf(0..9)
+        setContent { Fixture(itemCount = 400, start = 8, loaded = loaded.value) }
+        expect(8)
+        pressQuickly(0, List(40) { Key.DirectionDown })
+        expect(8)
+        runOnIdle { loaded.value = 180..239 }
+        expect(208)
+        press(Key.DirectionUp).expect(203)
+    }
+
+    @Test fun aCardThatIsNotLoadedCannotBeOpenedAndCanBeLeft() = runComposeUiTest {
+        val opened = mutableListOf<Int>()
+        setContent { Fixture(itemCount = 30, start = 8, loaded = 0..9, onOpen = { opened += it }) }
+        expect(8)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.DirectionCenter, Key.DirectionUp))
+        expect(8)
+        assertEquals(emptyList(), opened)
+        press(Key.DirectionUp).expect(3)
+    }
+
     @Composable
     private fun Fixture(
         itemCount: Int,
         start: Int,
         height: Dp = 200.dp,
+        loaded: IntRange = 0 until itemCount,
         onUp: (() -> Unit)? = null,
         onLeft: (() -> Unit)? = null,
         onEndReached: (() -> Unit)? = null,
@@ -208,7 +246,9 @@ class NaviampTelevisionGridFocusTest {
     ) = NaviampRemoteFocusHost(760.dp, height) {
         if (outside != null) Box(Modifier.size(1.dp).testTag("outside").focusRequester(outside).focusable())
         TelevisionMediaGrid(
-            items = List(itemCount) { TelevisionMediaGridItem("$it", "Album $it", "Artist", null, SharedMediaItemKind.Album) { onOpen(it) } },
+            items = loaded.map { TelevisionMediaGridItem("$it", "Album $it", "Artist", null, SharedMediaItemKind.Album) { onOpen(it) } },
+            start = loaded.first,
+            total = itemCount,
             colors = NaviampColors.Dark,
             focusRequest = TelevisionGridFocusRequest(start, generation = 1),
             onUpFromFirstRow = onUp,

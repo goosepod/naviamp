@@ -402,6 +402,18 @@ data class ProviderMediaSourceConnection(
 }
 
 interface ProviderMediaSourceRepository {
+    /**
+     * Saves the server off the caller's thread, because other folders also empty its saved lists. When it returns, all of
+     * that is saved. Cancelled while it waits, it saves nothing; once it has begun, it finishes first.
+     */
+    suspend fun saveProviderMediaSource(
+        connection: ProviderMediaSourceConnection,
+        cacheNamespace: String,
+        providerId: String,
+        preferredSourceId: String? = null,
+    ): MediaSourceIdentity
+
+    /** As [saveProviderMediaSource], on the caller's thread: for an import, whose one transaction also holds the settings. */
     fun upsertProviderMediaSource(
         connection: ProviderMediaSourceConnection,
         cacheNamespace: String,
@@ -471,21 +483,17 @@ data class PlaybackSessionRepositoryPerformance(
 )
 
 interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteArtistActivityRepository {
-    val albumCatalog: app.naviamp.domain.library.AlbumCatalogRepository? get() = null
+    /** The saved album and artist lists; null in hosts and tests that save none. */
+    val savedLists: app.naviamp.domain.library.LibraryListRepository? get() = null
 
-    fun mediaSource(sourceId: String): SavedMediaSource?
-
-    fun markLibraryScanChecked(sourceId: String, signature: String)
+    /** The hearts shown in [savedLists], and changed together with the actions waiting for a server. */
+    val favorites: app.naviamp.domain.library.FavoriteRepository? get() = null
 
     fun markLibrarySyncStarted(sourceId: String)
 
     fun markLibrarySyncCompleted(sourceId: String)
 
     fun upsertLibraryArtists(sourceId: String, artists: List<Artist>)
-
-    fun replaceLibraryArtists(sourceId: String, artists: List<Artist>) {
-        upsertLibraryArtists(sourceId, artists)
-    }
 
     fun upsertLibraryAlbums(sourceId: String, albums: List<Album>)
 
@@ -516,9 +524,8 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
     fun smartPlaylistGenreCatalog(sourceId: String): List<app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption> =
         genreOntologyNames().map { app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption(it) }
 
-    fun libraryTracksForSmartPlaylistPreview(sourceId: String): List<Track> = emptyList()
-
-    fun librarySnapshot(sourceId: String, limit: Long = 50, offset: Long = 0): LibrarySnapshot
+    /** The saved tracks by title, all of them without a [limit]. */
+    suspend fun libraryTracks(sourceId: String, limit: Long = Long.MAX_VALUE): List<Track>
 
     fun searchLibrary(sourceId: String, query: String, limit: Long = 50, offset: Long = 0): LibrarySnapshot
 
@@ -550,15 +557,15 @@ interface LocalLibraryIndexRepository : ArtistPopularTracksRepository, FavoriteA
 
     fun libraryAlbumYears(sourceId: String): List<LibraryAlbumYear>
 
-    fun clearLibraryData(sourceId: String? = null)
+    suspend fun clearLibraryData(sourceId: String? = null)
 }
 
 interface CacheMaintenanceRepository<Stats> {
-    fun clearProviderData()
+    suspend fun clearProviderData()
 
-    fun clearCacheData()
+    suspend fun clearCacheData()
 
-    fun clearDownloadData()
+    suspend fun clearDownloadData()
 
     suspend fun clearAll()
 
@@ -568,6 +575,9 @@ interface CacheMaintenanceRepository<Stats> {
         lastConnectedBeforeEpochMillis: Long,
         limit: Long = 20,
     ): Int = 0
+
+    /** Converts the hearts and lists that earlier versions saved. Once that is done, this does nothing. */
+    suspend fun convertSavedLibrary() {}
 
     /** Removes what servers deleted in earlier versions left behind. Once it is all gone, this does nothing. */
     suspend fun removeLeftovers() {}

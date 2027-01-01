@@ -96,8 +96,8 @@ internal fun naviampCoreDiagnostics(
         shell.library.selectedCatalog.syncStatus.message?.let { status -> row("Status", status, status.toString()) }
             ?: row("Status", NaviampDiagnosticValue.Idle)
         rowOr("Search query", shell.library.selectedCatalog.query, NaviampDiagnosticValue.None)
-        row("Loaded artists", shell.library.artists.items.size.toString())
-        row("Loaded albums", shell.library.albums.items.size.toString())
+        row("Loaded artists", shell.library.artists.itemsTotal.toString())
+        row("Loaded albums", shell.library.albums.itemsTotal.toString())
         row("Loaded songs", shell.library.songs.tracks.size.toString())
         rowOr("Indexed artists", storage?.libraryArtistCount?.toString(), NaviampDiagnosticValue.Unknown)
         rowOr("Indexed albums", storage?.libraryAlbumCount?.toString(), NaviampDiagnosticValue.Unknown)

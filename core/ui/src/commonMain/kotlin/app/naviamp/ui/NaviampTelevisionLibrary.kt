@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.naviamp.domain.library.libraryLetterJumpIndex
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.ui.generated.resources.*
 import kotlinx.coroutines.launch
@@ -44,16 +43,21 @@ internal class NaviampTelevisionLibraryState(
     private val grids: Map<NaviampLibraryView, LazyGridState>,
 ) {
     private val focusedIds = mutableStateMapOf<NaviampLibraryView, String>()
+    private val focusedIndices = mutableMapOf<NaviampLibraryView, Int>()
     var restoreContent by mutableStateOf(false)
     private var consumedJump: Long? = null
 
     fun grid(view: NaviampLibraryView): LazyGridState = grids.getValue(view)
     fun focusedId(view: NaviampLibraryView): String? = focusedIds[view]
+    /** Where the focused item stood, for when it is not loaded any more. */
+    fun focusedIndex(view: NaviampLibraryView): Int? = focusedIndices[view]
     fun clearFocus(view: NaviampLibraryView) {
         focusedIds.remove(view)
+        focusedIndices.remove(view)
     }
-    fun record(view: NaviampLibraryView, id: String) {
+    fun record(view: NaviampLibraryView, id: String, index: Int) {
         focusedIds[view] = id
+        focusedIndices[view] = index
         restoreContent = true
     }
     fun consumeJump(jump: NaviampLibraryJumpUi, view: NaviampLibraryView): Boolean {
@@ -76,8 +80,13 @@ internal fun rememberNaviampTelevisionLibraryState(): NaviampTelevisionLibrarySt
     }
 }
 
-internal fun televisionLibraryRestoreIndex(ids: List<String>, focusedId: String?): Int? =
-    if (ids.isEmpty()) null else ids.indexOf(focusedId).takeIf { it >= 0 } ?: 0
+/** The first item when the focused one is gone, or null in an empty list. */
+internal fun televisionLibraryRestoreIndex(catalog: NaviampLibraryCatalogUi, focusedId: String?, focusedIndex: Int?): Int? {
+    if (catalog.tracks.isNotEmpty()) return catalog.tracks.indexOfFirst { it.id == focusedId }.coerceAtLeast(0)
+    if (catalog.itemsTotal == 0) return null
+    return catalog.loadedIndexOf(focusedId).takeIf { it >= 0 }
+        ?: focusedIndex?.takeIf { catalog.isPartlyLoaded && it < catalog.itemsTotal } ?: 0
+}
 
 internal fun televisionLibraryShortcutRequiresScroll(
     targetIndex: Int,
@@ -99,30 +108,34 @@ internal fun TelevisionLibrary(
     NaviampLibrarySourcePicker(colors, screen.sourcePicker, actions)
     val view = screen.selectedView
     val catalog = screen.selectedCatalog
-    val items = catalog.items
     val tracks = catalog.tracks
-    val ids = if (view == NaviampLibraryView.Songs) tracks.map { it.id } else items.map { it.id }
-    val titles = if (view == NaviampLibraryView.Songs) tracks.map { it.title } else items.map { it.title }
+    val songs = view == NaviampLibraryView.Songs
+    val count = if (songs) tracks.size else catalog.itemsTotal
+    if (!songs) {
+        val gridLayout = remember(viewport, view) { viewport.grid(view).libraryRows() }
+        KeepFirstVisibleLibraryRow(view, catalog, gridLayout, viewport.lists)
+        ReportVisibleLibraryRows(view, catalog, gridLayout, actions.onShowRange)
+    }
     val selectors = remember { NaviampLibraryView.entries.associateWith { FocusRequester() } }
     val refreshFocus = remember { FocusRequester() }
     val sourcesFocus = remember { FocusRequester() }
     val sortFocus = remember { FocusRequester() }
     val addedItemsFocus = remember { FocusRequester() }
-    val addedItems = libraryAddedItems(view, catalog, ids)
+    val addedItems = catalog.addedItems.takeIf { catalog.query.isBlank() }
     // Songs never report additions, so only the grids need watching.
-    ReportVisibleAddedItems(view, if (addedItems != null) catalog.addedItemIds else emptyList(),
+    ReportVisibleAddedItems(view, addedItems?.ids.orEmpty(),
         visibleKeys = { viewport.grid(view).layoutInfo.mostlyVisibleKeys() },
         onSeen = actions.onAddedItemsSeen)
     val showShortcuts = view != NaviampLibraryView.Albums || catalog.albumSortOrder == LibraryAlbumSortOrder.Title
     val shortcuts = if (showShortcuts) televisionLibraryShortcuts() else emptyList()
     val letterFocus = remember(shortcuts) { shortcuts.associateWith { FocusRequester() } }
     val letterListState = rememberLazyListState()
-    val songFocus = remember(ids, view) { ids.associateWith { FocusRequester() } }
+    val songFocus = remember(tracks) { tracks.associate { it.id to FocusRequester() } }
     val scope = rememberCoroutineScope()
     var songFocusJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var shortcutFocusJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val currentSongFocus by rememberUpdatedState(songFocus)
-    val currentIds by rememberUpdatedState(ids)
+    val currentTracks by rememberUpdatedState(tracks)
     DisposableEffect(view, viewport) {
         onDispose {
             songFocusJob?.cancel()
@@ -137,17 +150,20 @@ internal fun TelevisionLibrary(
 
     fun focusSelector() {
         viewport.restoreContent = false
+        // It may still wait for its item.
+        gridRequest = null
         selectors.getValue(view).requestFocus()
     }
-    fun focusContent(index: Int? = televisionLibraryRestoreIndex(ids, viewport.focusedId(view))) {
-        if (index == null || index !in ids.indices) return
+    fun restoreIndex() = televisionLibraryRestoreIndex(catalog, viewport.focusedId(view), viewport.focusedIndex(view))
+    fun focusContent(index: Int? = restoreIndex()) {
+        if (index == null || index !in 0 until count) return
         songFocusJob?.cancel()
-        if (view == NaviampLibraryView.Songs) {
-            val id = ids[index]
+        if (songs) {
+            val id = tracks[index].id
             if (currentSongFocus[id]?.requestFocus() == true) return
             songFocusJob = scope.launch {
                 val listState = viewport.lists.listState(view)
-                val focusedIndex = currentIds.indexOf(viewport.focusedId(view))
+                val focusedIndex = currentTracks.indexOfFirst { it.id == viewport.focusedId(view) }
                 if (focusedIndex >= 0 && kotlin.math.abs(index - focusedIndex) == 1) {
                     val visibleItems = listState.layoutInfo.visibleItemsInfo
                     val focusedItemSize = visibleItems.firstOrNull { it.index == focusedIndex }?.size
@@ -162,7 +178,7 @@ internal fun TelevisionLibrary(
                 }
                 repeat(5) {
                     withFrameNanos { }
-                    if (id !in currentIds) return@launch
+                    if (currentTracks.none { it.id == id }) return@launch
                     if (currentSongFocus[id]?.requestFocus() == true) return@launch
                 }
             }
@@ -185,8 +201,9 @@ internal fun TelevisionLibrary(
     }
     fun focusLetter() {
         if (!showShortcuts) return
-        val index = televisionLibraryRestoreIndex(ids, viewport.focusedId(view)) ?: return
-        val letter = app.naviamp.domain.library.libraryTitleLetter(titles[index])
+        val index = restoreIndex() ?: return
+        val title = (if (songs) tracks[index].title else catalog.itemAt(index)?.title) ?: return
+        val letter = app.naviamp.domain.library.libraryTitleLetter(title)
         shortcuts.indexOf(letter).takeIf { it >= 0 }?.let(::focusShortcut)
     }
     val backToSelector = contentFocused || letterFocused
@@ -195,11 +212,11 @@ internal fun TelevisionLibrary(
         focusSelector()
     }
 
-    LaunchedEffect(view, ids.isNotEmpty(), catalog.refreshGeneration) {
+    LaunchedEffect(view, count > 0, catalog.refreshGeneration) {
         if (viewport.lists.hasPendingRefresh(view, catalog.refreshGeneration)) return@LaunchedEffect
         if (viewport.restoreContent) {
-            if (ids.isNotEmpty()) focusContent()
-            else if (!catalog.syncStatus.isSyncing) focusSelector()
+            if (count > 0) focusContent()
+            else if (!catalog.syncStatus.isSyncing && !catalog.opening) focusSelector()
         }
     }
     LaunchedEffect(entryFocusGeneration) {
@@ -222,13 +239,12 @@ internal fun TelevisionLibrary(
     }
     LaunchedEffect(screen.jumpRequest) {
         val jump = screen.jumpRequest ?: return@LaunchedEffect
-        if (viewport.consumeJump(jump, view)) {
-            libraryLetterJumpIndex(titles, jump.letter).takeIf { it >= 0 }?.let { focusContent(it) }
-        }
+        if (viewport.consumeJump(jump, view)) focusContent(jump.index)
     }
-    LaunchedEffect(view, ids.size, viewport.focusedId(view)) {
-        val index = ids.indexOf(viewport.focusedId(view))
-        if (index >= 0 && index >= ids.size - 8 && !catalog.syncStatus.isSyncing) actions.onLoadMore()
+    LaunchedEffect(view, count, viewport.focusedId(view)) {
+        val focusedId = viewport.focusedId(view)
+        val index = if (songs) tracks.indexOfFirst { it.id == focusedId } else catalog.loadedIndexOf(focusedId)
+        if (index >= 0 && index >= count - 8 && !catalog.syncStatus.isSyncing) actions.onLoadMore()
     }
 
     Column(
@@ -403,8 +419,8 @@ internal fun TelevisionLibrary(
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight().onFocusChanged { contentFocused = it.hasFocus }.focusGroup()) {
-                if (ids.isEmpty()) {
-                    if (!catalog.syncStatus.isSyncing && catalog.pendingJump == null) Text(
+                if (count == 0) {
+                    if (!catalog.syncStatus.isSyncing && !catalog.opening && catalog.pendingJump == null) Text(
                         stringResource(when (view) {
                             NaviampLibraryView.Artists -> Res.string.library_no_artists
                             NaviampLibraryView.Albums -> Res.string.library_no_albums
@@ -412,7 +428,7 @@ internal fun TelevisionLibrary(
                         }), color = colors.secondaryText, fontSize = 20.sp,
                     )
                 } else key(view) {
-                    if (view == NaviampLibraryView.Songs) {
+                    if (songs) {
                         LazyColumn(
                             state = viewport.lists.listState(view),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -423,7 +439,7 @@ internal fun TelevisionLibrary(
                                     onAction = { actions.onTrackAction(SharedTrackRowActionRequest(track, it)) },
                                     modifier = Modifier.focusRequester(songFocus.getValue(track.id))
                                         .testTag(TelevisionLibraryItemTagPrefix + track.id)
-                                        .onFocusChanged { if (it.isFocused) viewport.record(view, track.id) }
+                                        .onFocusChanged { if (it.isFocused) viewport.record(view, track.id, index) }
                                         .onPreviewKeyEvent { event ->
                                             if (event.type != KeyEventType.KeyDown) false else when (event.key) {
                                                 Key.DirectionUp -> { if (index == 0) focusSelector() else focusContent(index - 1); true }
@@ -436,20 +452,23 @@ internal fun TelevisionLibrary(
                             }
                         }
                     } else TelevisionMediaGrid(
-                        items = items.map { item -> TelevisionMediaGridItem(
+                        items = catalog.items.mapIndexed { index, item -> TelevisionMediaGridItem(
                             key = item.id, title = item.title, subtitle = item.displaySubtitle(), coverArtUrl = item.coverArtUrl,
                             mediaKind = if (view == NaviampLibraryView.Artists) SharedMediaItemKind.Artist else SharedMediaItemKind.Album,
                             action = {
-                                viewport.record(view, item.id)
+                                viewport.record(view, item.id, catalog.itemsStart + index)
                                 mediaActions.onMediaItemAction(if (view == NaviampLibraryView.Artists) {
                                     item.artistActionRequest(NaviampArtistMediaCommand.Select)
                                 } else item.albumActionRequest(NaviampArtistAlbumCommand.Select))
                             },
                         ) },
+                        start = catalog.itemsStart,
+                        total = count,
+                        placeholderKind = if (view == NaviampLibraryView.Artists) SharedMediaItemKind.Artist else SharedMediaItemKind.Album,
                         colors = colors,
                         focusRequest = gridRequest,
                         gridState = viewport.grid(view),
-                        onItemFocused = { viewport.record(view, items[it].id) },
+                        onItemFocused = { index -> catalog.itemAt(index)?.let { viewport.record(view, it.id, index) } },
                         onLeftFromFirstColumn = ::focusLetter,
                         onUpFromFirstRow = ::focusSelector,
                         onEndReached = { if (!catalog.syncStatus.isSyncing) actions.onLoadMore() },

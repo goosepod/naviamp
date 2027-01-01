@@ -176,7 +176,7 @@ class NaviampVehicleLibraryTest {
         empty.close()
     }
 
-    @Test fun laterPageFailureAndTimeoutRetryTheSameRequestWithoutLosingPreviousPage() = runTest {
+    @Test fun retryAfterAFailedOrTimedOutLaterPageStartsTheCategoryAgain() = runTest {
         for (timeout in listOf(false, true)) {
             val product = product()
             var fail = true
@@ -194,11 +194,45 @@ class NaviampVehicleLibraryTest {
             assertEquals(listOf("Previous", "Retry"), controller.state.value.pages.single().rows.map { it.title })
             fail = false
             open(controller, "Retry"); runCurrent()
+            assertEquals(listOf("Track 0", "Track 1", "Track 2", "Next"), controller.state.value.pages.single().rows.map { it.title })
+            open(controller, "Next"); runCurrent()
             assertEquals(listOf("Previous", "Track 3", "Track 4"), controller.state.value.pages.single().rows.map { it.title })
-            open(controller, "Previous"); runCurrent()
-            assertEquals("Track 0", controller.state.value.pages.single().rows.first().title)
             controller.close()
         }
+    }
+
+    /** With folders chosen, a later page only continues a listing; without its token it is refused every time. */
+    @Test fun albumsOfChosenFoldersStartAgainAfterA401OnALaterPage() = runTest {
+        val product = product()
+        var listing = 0
+        val requests = mutableListOf<Pair<Int, String?>>()
+        val albums = (0..4).map { fixture.album.copy(id = AlbumId("$it"), title = "Album $it") }
+        val provider = object : MediaProvider by fixture {
+            override val selectedMusicFolderIds = listOf("one", "two")
+            override suspend fun albumsPage(request: MediaPageRequest): MediaPage<Album> {
+                requests += request.offset to request.continuationToken
+                if (request.offset == 0) listing++
+                else {
+                    check(request.continuationToken == "listing-$listing") { "A later page needs its listing" }
+                    // The session of the first listing has ended.
+                    if (listing == 1) error("HTTP 401")
+                }
+                return MediaPage(albums.drop(request.offset).take(request.limit), request.offset, request.limit,
+                    request.offset + request.limit < albums.size, nextContinuationToken = "listing-$listing")
+            }
+        }
+        val controller = controller(product, access(product, provider))
+        open(controller, "Albums"); runCurrent()
+        open(controller, "Next"); runCurrent()
+        assertEquals("Failed", controller.state.value.pages.single().status)
+
+        open(controller, "Retry"); runCurrent()
+
+        assertEquals("Album 0", controller.state.value.pages.single().rows.first().title)
+        open(controller, "Next"); runCurrent()
+        assertEquals(listOf("Previous", "Album 3", "Album 4"), controller.state.value.pages.single().rows.map { it.title })
+        assertEquals(listOf(0 to null, 3 to "listing-1", 0 to null, 3 to "listing-2"), requests)
+        controller.close()
     }
 
     @Test fun sourceBackDetachAndSupersessionRejectDelayedCatalogResultsAndStaleRows() = runTest {

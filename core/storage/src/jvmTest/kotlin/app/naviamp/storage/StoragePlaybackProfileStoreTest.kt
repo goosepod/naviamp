@@ -109,7 +109,5 @@ private fun seedSource(database: NaviampStorageDatabase) {
         last_connected_at_epoch_millis = 1,
         last_sync_started_at_epoch_millis = null,
         last_sync_completed_at_epoch_millis = null,
-        last_library_scan_signature = null,
-        last_library_scan_checked_at_epoch_millis = null,
     )
 }

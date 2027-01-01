@@ -62,8 +62,8 @@ class NaviampTelevisionLibraryUiTest {
             .performKeyInput { pressKey(Key.Enter) }
         runOnIdle {
             assertEquals("album-1", selections.single().item.id)
-            screen.value = screen.value.copy(albums = screen.value.albums.copy(
-                items = listOf(SharedMediaItemUi("inserted", "Inserted", "Artist")) + screen.value.albums.items,
+            screen.value = screen.value.copy(albums = screen.value.albums.withItems(
+                listOf(SharedMediaItemUi("inserted", "Inserted", "Artist")) + screen.value.albums.items,
             ))
             detailOpen.value = false
         }
@@ -107,14 +107,14 @@ class NaviampTelevisionLibraryUiTest {
             screen.value = screen.value.copy(
                 songs = screen.value.songs.copy(pendingJump = null,
                     tracks = screen.value.songs.tracks + SharedTrackRowUi("z", "Zebra", "Artist")),
-                jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Songs, 'Z', 1),
+                jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Songs, 'Z', 1, 30),
             )
         }
         onNodeWithTag(itemTag("z")).assertIsFocused()
         runOnIdle { assertTrue(loads > 0) }
         onNodeWithTag(itemTag("z")).performKeyInput { pressKey(Key.Escape) }
         onNodeWithTag(viewTag(NaviampLibraryView.Albums)).performClick()
-        runOnIdle { screen.value = screen.value.copy(jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Songs, 'A', 2)) }
+        runOnIdle { screen.value = screen.value.copy(jumpRequest = NaviampLibraryJumpUi(NaviampLibraryView.Songs, 'A', 2, 0)) }
         onNodeWithTag(viewTag(NaviampLibraryView.Albums)).assertIsFocused()
     }
 
@@ -126,8 +126,8 @@ class NaviampTelevisionLibraryUiTest {
         onNodeWithTag(itemTag("album-0")).assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         onNodeWithTag(itemTag("album-1")).assertIsFocused()
         runOnIdle {
-            screen.value = screen.value.copy(albums = screen.value.albums.copy(
-                items = screen.value.albums.items + SharedMediaItemUi("next-page", "Next page", "Artist"),
+            screen.value = screen.value.copy(albums = screen.value.albums.withItems(
+                screen.value.albums.items + SharedMediaItemUi("next-page", "Next page", "Artist"),
             ))
         }
         onNodeWithTag(itemTag("album-1")).assertIsFocused()
@@ -145,11 +145,10 @@ class NaviampTelevisionLibraryUiTest {
         runOnIdle { viewport.grid(NaviampLibraryView.Albums).requestScrollToItem(20, 12) }
         waitForIdle()
         runOnIdle {
-            viewport.record(NaviampLibraryView.Albums, "album-20")
-            screen.value = screen.value.copy(albums = screen.value.albums.copy(
-                items = listOf(SharedMediaItemUi("new", "New Album", "Artist")) + screen.value.albums.items,
-                refreshGeneration = 1L,
-            ))
+            viewport.record(NaviampLibraryView.Albums, "album-20", 20)
+            screen.value = screen.value.copy(albums = screen.value.albums.withItems(
+                listOf(SharedMediaItemUi("new", "New Album", "Artist")) + screen.value.albums.items,
+            ).copy(refreshGeneration = 1L))
         }
         waitForIdle()
         onNodeWithTag(itemTag("new")).assertIsDisplayed()
@@ -178,7 +177,7 @@ class NaviampTelevisionLibraryUiTest {
         val firstTile = onNodeWithTag(itemTag("album-0")).getBoundsInRoot()
         runOnIdle {
             screen.value = screen.value.copy(albums = screen.value.albums.copy(
-                addedItemsGeneration = 1L, addedItemIds = listOf("album-27", "album-24")))
+                addedItemsGeneration = 1L, addedItems = NaviampLibraryAddedItems(listOf("album-24", "album-27"), 24)))
         }
         waitForIdle()
         // The button joins the control row, so the grid does not move.
@@ -248,14 +247,14 @@ class NaviampTelevisionLibraryUiTest {
             onAddedItemsDismissed = { view, generation ->
                 val albums = screen.value.albums
                 if (view == NaviampLibraryView.Albums && albums.addedItemsGeneration == generation) {
-                    screen.value = screen.value.copy(albums = albums.copy(addedItemIds = emptyList()))
+                    screen.value = screen.value.copy(albums = albums.copy(addedItems = null))
                 }
             },
             onAddedItemsSeen = { view, ids ->
                 val albums = screen.value.albums
-                if (view == NaviampLibraryView.Albums) {
-                    screen.value = screen.value.copy(albums = albums.copy(addedItemIds = albums.addedItemIds - ids))
-                }
+                val left = albums.addedItems?.ids.orEmpty() - ids
+                if (view == NaviampLibraryView.Albums) screen.value = screen.value.copy(albums = albums.copy(
+                    addedItems = left.firstOrNull()?.let { NaviampLibraryAddedItems(left, it.removePrefix("album-").toInt()) }))
             },
         ), NaviampMediaActions({}, onMedia), viewport, FocusRequester())
         }

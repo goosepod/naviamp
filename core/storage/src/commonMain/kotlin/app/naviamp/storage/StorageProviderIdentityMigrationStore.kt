@@ -1,5 +1,8 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
+import app.naviamp.domain.Artist
+import app.naviamp.domain.ArtistId
 import app.naviamp.domain.cache.ProviderIdentityMigrationResult
 import app.naviamp.domain.queue.PlaybackQueueGroup
 import app.naviamp.domain.settings.PlaybackSessionSettings
@@ -11,7 +14,9 @@ import kotlinx.serialization.json.Json
 /** Executes a provider-declared remote-ID format transition as one shared storage transaction. */
 internal class StorageProviderIdentityMigrationStore(
     private val queries: NaviampStorageQueries,
+    private val driver: SqlDriver,
     private val json: Json,
+    private val nowEpochMillis: () -> Long,
 ) {
     fun migrate(
         sourceId: String,
@@ -27,15 +32,18 @@ internal class StorageProviderIdentityMigrationStore(
         fun migrateNullable(value: String?): String? = value?.let(::migrate)
 
         queries.transaction {
+            queries.takeWriteLock()
+            // Before the library goes, which can hold hearts that are saved nowhere else.
+            queries.convertHearts(sourceId, nowEpochMillis())
             // The index is reproducible provider data. Rebuilding it avoids stale duplicates and
             // makes no assumptions about future additions to its denormalized rows.
             queries.clearArtistPopularTracksForSource(sourceId)
-            queries.clearLibraryForSource(sourceId)
-            queries.clearLibraryAlbumsForSource(sourceId)
-            queries.clearLibraryArtistsForSource(sourceId)
-            queries.resetMediaSourceLibraryScan(sourceId)
+            driver.deleteLibraryRows(queries, listOf(sourceId))
+            queries.clearLibraryCatalogStatesForSource(sourceId)
+            queries.resetMediaSourceSyncTimes(sourceId)
             queries.clearAlbumCatalogSnapshotsForSource(sourceId)
 
+            migrateFavoriteItems(sourceId, ::migrate)
             migrateFavoriteArtistActivities(sourceId, ::migrate)
             migratePlaybackProfiles(sourceId, ::migrate)
 
@@ -230,19 +238,25 @@ internal class StorageProviderIdentityMigrationStore(
         )
     }
 
+    private fun migrateFavoriteItems(sourceId: String, migrate: (String) -> String) {
+        val hearts = queries.selectFavoriteItemsForIdentityMigration(sourceId).executeAsList()
+        queries.deleteFavoriteItemsForIdentityMigration(sourceId)
+        // Two old IDs can become the same one; the heart that a server confirmed last is kept.
+        hearts.sortedWith(compareBy({ it.last_verified_at_epoch_millis }, { it.favorited_at_iso8601 }))
+            .map { it.copy(remote_id = migrate(it.remote_id)) }
+            .associateBy { it.kind to it.remote_id }
+            .values.forEach(queries::insertFavoriteItem)
+    }
+
     private fun migrateFavoriteArtistActivities(sourceId: String, migrate: (String) -> String) {
-        val activities = queries.selectFavoriteArtistActivities(sourceId).executeAsList()
-            .sortedBy { it.updated_at_epoch_millis }
+        val activities = queries.selectFavoriteArtistActivitiesForIdentityMigration(sourceId).executeAsList()
         queries.deleteFavoriteArtistActivitiesForIdentityMigration(sourceId)
         activities.forEach { row ->
-            queries.upsertFavoriteArtistActivity(
-                source_id = sourceId,
-                remote_artist_id = migrate(row.remote_artist_id),
-                artist_name = row.artist_name,
-                favorited_at_iso8601 = row.favorited_at_iso8601,
-                favorite_active = row.favorite_active,
-                last_radio_played_at_iso8601 = row.last_radio_played_at_iso8601,
-                updated_at_epoch_millis = row.updated_at_epoch_millis,
+            queries.saveArtistActivity(
+                sourceId,
+                Artist(ArtistId(migrate(row.remote_artist_id)), row.artist_name),
+                row.last_radio_played_at_iso8601,
+                row.updated_at_epoch_millis,
             )
         }
     }

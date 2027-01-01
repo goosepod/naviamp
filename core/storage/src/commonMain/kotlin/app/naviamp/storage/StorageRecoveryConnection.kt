@@ -30,8 +30,9 @@ internal data class StorageRecoveryConnection(
     val aurral_companion: String?,
     val identityVersion: Long = 0,
 ) {
-    fun restore(queries: NaviampStorageQueries) {
+    fun restore(queries: NaviampStorageQueries, nowEpochMillis: Long) {
         val previous = queries.selectMediaSourceById(id).executeAsOneOrNull()
+        val savedFolders = queries.savedCatalogKey(id)
         queries.upsertMediaSource(
             id = id,
             provider_id = provider_id,
@@ -57,8 +58,6 @@ internal data class StorageRecoveryConnection(
             last_connected_at_epoch_millis = last_connected_at_epoch_millis,
             last_sync_started_at_epoch_millis = previous?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = previous?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = previous?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = previous?.last_library_scan_checked_at_epoch_millis,
         )
         queries.updateMediaSource(
             provider_id = provider_id,
@@ -83,10 +82,9 @@ internal data class StorageRecoveryConnection(
             last_connected_at_epoch_millis = last_connected_at_epoch_millis,
             last_sync_started_at_epoch_millis = previous?.last_sync_started_at_epoch_millis,
             last_sync_completed_at_epoch_millis = previous?.last_sync_completed_at_epoch_millis,
-            last_library_scan_signature = previous?.last_library_scan_signature,
-            last_library_scan_checked_at_epoch_millis = previous?.last_library_scan_checked_at_epoch_millis,
             id = id,
         )
+        queries.clearListsOfOtherFolders(id, savedFolders, nowEpochMillis)
         queries.updateAurralCompanion(aurral_companion, id, server_connection_key.orEmpty())
         if (previous?.provider_identity_version != identityVersion) queries.markProviderIdentityVersion(identityVersion, id)
     }

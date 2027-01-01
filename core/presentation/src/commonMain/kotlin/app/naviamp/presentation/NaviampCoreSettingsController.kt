@@ -24,6 +24,8 @@ import app.naviamp.ui.NaviampLibraryScreenUi
 import app.naviamp.ui.NaviampPlaylistDetailScreenUi
 import app.naviamp.ui.NaviampPlaylistsScreenUi
 import app.naviamp.ui.NaviampSearchScreenUi
+import app.naviamp.ui.NaviampSettingId
+import app.naviamp.ui.NaviampSettingIds
 import app.naviamp.ui.SharedAlbumMixBuilderUi
 import app.naviamp.ui.SharedArtistMixBuilderUi
 import app.naviamp.ui.SharedGenreMixBuilderUi
@@ -38,11 +40,11 @@ fun interface NaviampCoreCacheSettingsPort {
     fun apply(settings: CacheSettings): CacheSettings
 }
 
-enum class NaviampCoreMaintenanceOperation {
-    ClearCache,
-    ClearLibrary,
-    RefreshLibrary,
-    ResetDatabase,
+enum class NaviampCoreMaintenanceOperation(internal val setting: NaviampSettingId) {
+    ClearCache(NaviampSettingIds.DiagnosticsClearCache),
+    ClearLibrary(NaviampSettingIds.DiagnosticsClearLibrary),
+    RefreshLibrary(NaviampSettingIds.DiagnosticsRefreshLibrary),
+    ResetDatabase(NaviampSettingIds.DiagnosticsResetDatabase),
 }
 
 data class NaviampCoreMaintenanceResult(
@@ -88,6 +90,7 @@ class NaviampCoreSettingsController(
     private val maintenancePort: NaviampCoreMaintenancePort,
     private val refreshLibrary: suspend () -> Unit = {},
     private val onDatabaseReset: suspend () -> Unit = {},
+    private val onLibraryCleared: () -> Unit = {},
     private val onLocalSettingsChanged: () -> Unit = {},
     private val onInterfaceSettingsChanged: (InterfaceSettings) -> Unit = {},
     private val onPlaybackSettingsChanged: (previous: PlaybackSettings, current: PlaybackSettings) -> Unit = { _, _ -> },
@@ -194,8 +197,24 @@ class NaviampCoreSettingsController(
             NaviampCoreCommand.Settings.ResetDatabase -> NaviampCoreMaintenanceOperation.ResetDatabase
             else -> return null
         }
+        if (stateStore.state.value.shell.general.runningMaintenance != null) return NaviampCoreCommandResult.Completed
+        showRunningMaintenance(operation.setting)
+        try {
+            runMaintenance(operation)
+        } finally {
+            showRunningMaintenance(null)
+        }
+        return NaviampCoreCommandResult.Completed
+    }
+
+    private fun showRunningMaintenance(setting: NaviampSettingId?) = stateStore.updateShell { shell ->
+        shell.copy(general = shell.general.copy(runningMaintenance = setting))
+    }
+
+    private suspend fun runMaintenance(operation: NaviampCoreMaintenanceOperation) {
         if (operation == NaviampCoreMaintenanceOperation.ResetDatabase) onDatabaseReset()
         val result = maintenancePort.run(operation)
+        if (operation == NaviampCoreMaintenanceOperation.ClearLibrary) onLibraryCleared()
         stateStore.update { state ->
             val shell = result.storageStats?.let { stats ->
                 val previousCache = state.shell.cache
@@ -253,7 +272,6 @@ class NaviampCoreSettingsController(
             }
             state.copy(shell = reconciledShell).withStatus(operation.statusMessage())
         }
-        return NaviampCoreCommandResult.Completed
     }
 
     private fun changeInterface(command: NaviampCoreCommand.Settings.ChangeInterface) {

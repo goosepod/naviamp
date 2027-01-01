@@ -50,7 +50,8 @@ class SynchronousStorageFunctionsTest {
 
 /** Java cannot tell a property from a function named `get...`, so the properties are named here. */
 private val propertyGetters = setOf(
-    "LocalLibraryIndexRepository.getAlbumCatalog",
+    "LocalLibraryIndexRepository.getFavorites",
+    "LocalLibraryIndexRepository.getSavedLists",
     "LyricsSidecarRepository.getOnlineProviders",
 )
 
@@ -59,19 +60,15 @@ private val synchronousFunctions = listOf(
     "ArtistPopularTracksRepository.artistPopularTracks",
     "ArtistPopularTracksRepository.replaceArtistPopularTracks",
     "LocalLibraryIndexRepository.artistDiscographyAppearances",
-    "LocalLibraryIndexRepository.clearLibraryData",
     "LocalLibraryIndexRepository.genreOntologyNames",
     "LocalLibraryIndexRepository.libraryAlbumYears",
     "LocalLibraryIndexRepository.libraryGenreInventory",
     "LocalLibraryIndexRepository.libraryGenreOntologyProjection",
     "LocalLibraryIndexRepository.libraryIndexStats",
-    "LocalLibraryIndexRepository.librarySnapshot",
     "LocalLibraryIndexRepository.libraryTracksForAlbum",
     "LocalLibraryIndexRepository.libraryTracksForAlbumTitle",
     "LocalLibraryIndexRepository.libraryTracksForArtist",
     "LocalLibraryIndexRepository.libraryTracksForArtistName",
-    "LocalLibraryIndexRepository.libraryTracksForSmartPlaylistPreview",
-    "LocalLibraryIndexRepository.markLibraryScanChecked",
     "LocalLibraryIndexRepository.markLibrarySyncCompleted",
     "LocalLibraryIndexRepository.markLibrarySyncStarted",
     "LocalLibraryIndexRepository.pruneLibraryTracks",
@@ -80,7 +77,6 @@ private val synchronousFunctions = listOf(
     "LocalLibraryIndexRepository.recentlyPlayedLibraryTracks",
     "LocalLibraryIndexRepository.recordLibraryTrackPlayed",
     "LocalLibraryIndexRepository.relatedLibraryTracks",
-    "LocalLibraryIndexRepository.replaceLibraryArtists",
     "LocalLibraryIndexRepository.replaceLibraryGenreInventory",
     "LocalLibraryIndexRepository.searchLibrary",
     "LocalLibraryIndexRepository.smartPlaylistGenreCatalog",
@@ -90,11 +86,7 @@ private val synchronousFunctions = listOf(
     "TrackMetadataRepository.updateTrack",
     // Stage 3: favorite artist activity
     "FavoriteArtistActivityRepository.favoriteArtistRadioLastPlayed",
-    "FavoriteArtistActivityRepository.locallyKnownFavoriteArtists",
-    "FavoriteArtistActivityRepository.reconcileFavoriteArtists",
     "FavoriteArtistActivityRepository.recordArtistRadioPlayed",
-    "FavoriteArtistActivityRepository.recordTrackArtistRadioPlayedIfFavorite",
-    "FavoriteArtistActivityRepository.setArtistFavoriteActivity",
     // Stage 4: downloads
     "DownloadRepository.downloadedAudioBytes",
     "DownloadRepository.downloadedTracks",
@@ -108,11 +100,7 @@ private val synchronousFunctions = listOf(
     "AudioCacheRepository.cachedAudioMetadata",
     "AudioCacheRepository.cachedAudioReader",
     "AudioCacheRepository.updateAudioCacheLimit",
-    "CacheMaintenanceRepository.clearCacheData",
-    "CacheMaintenanceRepository.clearDownloadData",
-    "CacheMaintenanceRepository.clearProviderData",
     "CacheMaintenanceRepository.stats",
-    "LocalLibraryIndexRepository.mediaSource",
     "LyricsOffsetRepository.lyricsOffsetMillis",
     "LyricsOffsetRepository.saveLyricsOffsetMillis",
     "MediaSourceRepository.latestMediaSource",

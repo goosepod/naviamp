@@ -295,8 +295,8 @@ class StorageAudioStore(
     }
 
     /** The first of the rows [select] finds whose file can be used. Rows whose file is gone, not only out of reach, are removed. */
-    private suspend fun usableDownloadedAudio(select: () -> List<Downloaded_audio>): StorageDownloadedAudioFile? {
-        fun usableAndGone(): Pair<Downloaded_audio?, List<Downloaded_audio>> {
+    private suspend fun usableDownloadedAudio(select: () -> List<Downloaded_audio_with_heart>): StorageDownloadedAudioFile? {
+        fun usableAndGone(): Pair<Downloaded_audio_with_heart?, List<Downloaded_audio_with_heart>> {
             val (usable, missing) = select().partition { journal.fileExists(it.file_path, DownloadStoreKind) }
             return usable.firstOrNull() to missing.filter { journal.fileOfRowIsGone(it.file_path) }
         }
@@ -305,7 +305,9 @@ class StorageAudioStore(
         return executor.write {
             // Another write may have replaced the rows since they were read.
             val (current, goneNow) = usableAndGone()
-            goneNow.forEach { queries.deleteDownloadedAudio(it.source_id, it.remote_track_id, it.quality_key) }
+            // Playback waits for this, so a row that can hold the only copy of a heart stays until that is converted.
+            goneNow.filter { queries.heartsAreConverted(it.source_id) }
+                .forEach { queries.deleteDownloadedAudio(it.source_id, it.remote_track_id, it.quality_key) }
             current?.toDownloadedAudioFile()
         }
     }
@@ -383,7 +385,10 @@ class StorageAudioStore(
                     recordPendingFile = recordPendingFile,
                 )
             },
-            recordRows = recordRows,
+            recordRows = { stored ->
+                queries.convertHearts(sourceId, nowEpochMillis())
+                recordRows(stored)
+            },
         ).let { stored -> StorageDownloadedAudioFile(stored.filePath, stored.sizeBytes, stored.contentType, qualityKey) }
     }
 
@@ -455,6 +460,7 @@ class StorageAudioStore(
         val qualityKey = quality.cacheKey()
         queries.selectDownloadedAudioFile(sourceId, trackId.value, qualityKey).executeAsOneOrNull()?.let { row ->
             if (!journal.fileExists(row.file_path, DownloadStoreKind) || journal.deleteFile(row.file_path, DownloadStoreKind)) {
+                queries.convertHearts(sourceId, nowEpochMillis())
                 queries.deleteDownloadedAudio(sourceId, trackId.value, qualityKey)
             }
         }
@@ -465,6 +471,7 @@ class StorageAudioStore(
             .filter { it.remote_track_id == trackId.value }
             .forEach { row ->
                 if (!journal.fileExists(row.file_path, DownloadStoreKind) || journal.deleteFile(row.file_path, DownloadStoreKind)) {
+                    queries.convertHearts(sourceId, nowEpochMillis())
                     queries.deleteDownloadedAudio(row.source_id, row.remote_track_id, row.quality_key)
                 }
             }
@@ -524,7 +531,6 @@ class StorageAudioStore(
             audio_content_type = track.audioInfo?.contentType,
             audio_bit_depth = track.audioInfo?.bitDepth?.toLong(),
             audio_sampling_rate_hz = track.audioInfo?.samplingRateHz?.toLong(),
-            favorited_at_iso8601 = track.favoritedAtIso8601,
             user_rating = track.userRating?.toLong(),
             downloaded_at_epoch_millis = downloadedAtEpochMillis,
         )
@@ -537,10 +543,10 @@ private fun Cached_audio.toCachedAudioFile() =
 private fun StoredAudioBytes.toCachedAudioFile(qualityKey: String) =
     StorageCachedAudioFile(filePath, sizeBytes, contentType, qualityKey, servedOriginalFile)
 
-private fun Downloaded_audio.toDownloadedAudioFile() =
+private fun Downloaded_audio_with_heart.toDownloadedAudioFile() =
     StorageDownloadedAudioFile(file_path, size_bytes, content_type, quality_key)
 
-private fun Downloaded_audio.toTrack(): Track = Track(
+private fun Downloaded_audio_with_heart.toTrack(): Track = Track(
     id = TrackId(remote_track_id),
     title = title,
     artistId = artist_id?.let(::ArtistId),

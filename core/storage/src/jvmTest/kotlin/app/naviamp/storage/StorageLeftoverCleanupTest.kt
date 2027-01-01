@@ -500,7 +500,7 @@ private class LeftoverFixture(val file: Path, val files: FakeAudioFiles) : AutoC
 }
 
 /** With foreign keys, as the desktop opens it. One connection and no waiting for the disk keep the many stops quick. */
-private class OneConnectionDriver(file: Path) : JdbcDriver() {
+internal class OneConnectionDriver(file: Path) : JdbcDriver() {
     private val connection = DriverManager.getConnection("jdbc:sqlite:$file", Properties().apply {
         setProperty("foreign_keys", "true")
         setProperty("synchronous", "OFF")

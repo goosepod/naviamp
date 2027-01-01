@@ -10,11 +10,13 @@ import app.naviamp.provider.navidrome.NavidromeConnection
 import app.naviamp.provider.navidrome.NavidromeHttpClient
 import app.naviamp.provider.navidrome.NavidromeProvider
 import app.naviamp.provider.navidrome.NavidromeTlsSettings
+import app.naviamp.storage.NaviampStorageExecutor
 import app.naviamp.storage.StorageDatabaseLocation
 import app.naviamp.storage.StorageMediaSourceStore
 import app.naviamp.storage.initializeNaviampStorageDatabase
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.coroutines.Dispatchers
 
 /** Seeds only a fresh disposable profile; never reads an owner profile or contacts the server. */
 fun main(args: Array<String>) {
@@ -38,7 +40,7 @@ fun main(args: Array<String>) {
     DesktopStorageDatabaseDriverFactory.create(StorageDatabaseLocation(directory.toString())).use { driver ->
         val queries = initializeNaviampStorageDatabase(driver).naviampStorageQueries
         // The application applies its existing protected-storage migration on first launch.
-        StorageMediaSourceStore(queries, System::currentTimeMillis).upsertProviderMediaSource(
+        StorageMediaSourceStore(queries, driver, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis).upsertProviderMediaSource(
             ProviderMediaSourceConnection(displayName = "Aurral acceptance", baseUrl = connection.baseUrl,
                 username = connection.username, token = connection.token, salt = connection.salt,
                 password = connection.password, tlsSettings = connection.tlsSettings),

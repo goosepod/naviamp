@@ -1268,7 +1268,6 @@
     <string name="connection_status_unreachable">संगीत सर्वर से कनेक्ट नहीं हो सका।</string>
     <string name="connection_music_folders_failed">संगीत फ़ोल्डर लोड नहीं हो सके। आप फिर भी कनेक्शन संपादित कर सकते हैं।</string>
     <string name="library_status_disconnected">अपनी लाइब्रेरी ब्राउज़ करने के लिए Navidrome से कनेक्ट करें।</string>
-    <string name="library_status_scanning">Navidrome स्कैन कर रहा है। स्कैन पूरा होने के बाद लाइब्रेरी रीफ़्रेश करें।</string>
     <string name="library_status_load_failed">लाइब्रेरी लोड नहीं हो सकी।</string>
     <string name="search_status_disconnected">खोजने के लिए Navidrome से कनेक्ट करें।</string>
     <string name="search_status_failed">खोज विफल रही।</string>

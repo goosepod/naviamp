@@ -27,6 +27,9 @@ class NaviampCoreCollectionActionController(
     private val issueResolvedCommand: (suspend (NaviampCoreCommand) -> Unit)? = null,
     /** Opens an artist outside the library in Aurral; false leaves it to the external page. */
     private val openSimilarInAurral: suspend (NaviampSimilarArtistInAurral) -> Boolean = { false },
+    /** Items of the saved lists, whose rows can be gone from the page while a menu or a detail page still has them. */
+    private val savedAlbum: suspend (String) -> Album? = { null },
+    private val savedArtist: suspend (String) -> Artist? = { null },
 ) : NaviampCoreCommandController {
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
         is NaviampCoreCommand.Home.SelectStation ->
@@ -87,12 +90,12 @@ class NaviampCoreCollectionActionController(
     }
 
     private suspend fun executeAlbum(item: SharedMediaItemUi, command: NaviampAlbumDetailCommand) {
-        val album = registry.album(item.id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        val album = album(item.id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         executeAlbum(album, item, command)
     }
 
     private suspend fun executeAlbum(item: SharedMediaItemUi, command: NaviampArtistAlbumCommand) {
-        val album = registry.album(item.id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        val album = album(item.id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         when (command) {
             NaviampArtistAlbumCommand.Select -> Unit
             NaviampArtistAlbumCommand.StartRadio -> transactions.startAlbumRadio(album)
@@ -105,12 +108,12 @@ class NaviampCoreCollectionActionController(
     }
 
     private suspend fun playAlbum(id: String) {
-        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        val album = album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         transactions.playAlbum(album, albumTracks(album))
     }
 
     private suspend fun playAlbumMix(id: String) {
-        val album = registry.album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        val album = album(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         val seed = transactions.albumMixSeed(album) ?: return
         val resolved = NaviampCoreCommand.Home.StartAlbumMix(album, seed)
         val issue = issueResolvedCommand
@@ -134,7 +137,7 @@ class NaviampCoreCollectionActionController(
     }
 
     private suspend fun executeArtist(id: String, item: SharedMediaItemUi, command: NaviampArtistDetailCommand) {
-        val artist = registry.artist(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        val artist = artist(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         when (command) {
             is NaviampArtistDetailCommand.PlayCatalog -> transactions.play(catalogTracks(command.albums), shuffle = command.shuffle)
             NaviampArtistDetailCommand.StartRadio -> transactions.startArtistRadio(artist)
@@ -166,7 +169,7 @@ class NaviampCoreCollectionActionController(
     }
 
     private suspend fun executeArtistMedia(id: String, item: SharedMediaItemUi, command: NaviampArtistMediaCommand) {
-        val artist = registry.artist(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
+        val artist = artist(id) ?: return transactions.publish(app.naviamp.ui.NaviampStatusMessage.ItemUnavailable)
         when (command) {
             NaviampArtistMediaCommand.Select -> Unit
             NaviampArtistMediaCommand.StartRadio -> transactions.startArtistRadio(artist)
@@ -178,13 +181,17 @@ class NaviampCoreCollectionActionController(
         }
     }
 
+    private suspend fun album(id: String): Album? = registry.album(id) ?: savedAlbum(id)
+
+    private suspend fun artist(id: String): Artist? = registry.artist(id) ?: savedArtist(id)
+
     private suspend fun albumTracks(album: Album): List<Track> =
         (registry.albumDetails?.takeIf { it.album.id == album.id }?.tracks
             ?: providerSource.current()?.album(album.id)?.tracks.orEmpty()).inAlbumOrder()
 
     private suspend fun catalogTracks(items: List<SharedMediaItemUi> = registry.artistDetails?.albums.orEmpty().map {
         SharedMediaItemUi(it.id.value, it.title, it.artistName)
-    }): List<Track> = items.mapNotNull { registry.album(it.id) }.flatMap { albumTracks(it) }
+    }): List<Track> = items.mapNotNull { album(it.id) }.flatMap { albumTracks(it) }
 
     private suspend fun artistTracks(artist: Artist): List<Track> {
         val albums = registry.artistDetails?.takeIf { it.artist.id == artist.id }?.albums

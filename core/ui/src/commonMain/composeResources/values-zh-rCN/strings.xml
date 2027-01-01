@@ -1254,7 +1254,6 @@
     <string name="connection_status_unreachable">无法连接到音乐服务器。</string>
     <string name="connection_music_folders_failed">无法加载音乐文件夹。你仍可编辑此连接。</string>
     <string name="library_status_disconnected">连接到 Navidrome 以浏览你的媒体库。</string>
-    <string name="library_status_scanning">Navidrome 正在扫描。扫描完成后请刷新媒体库。</string>
     <string name="library_status_load_failed">无法加载媒体库。</string>
     <string name="search_status_disconnected">连接到 Navidrome 以进行搜索。</string>
     <string name="search_status_failed">搜索失败。</string>

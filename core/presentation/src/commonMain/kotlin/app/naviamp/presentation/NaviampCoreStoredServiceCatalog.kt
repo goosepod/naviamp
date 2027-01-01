@@ -245,6 +245,7 @@ fun naviampCoreStoredServiceCatalog(
                 libraryIndex = repositories.libraryIndex,
                 sourceId = sourceId,
             ),
+            convertSavedLibrary = repositories.maintenance::convertSavedLibrary,
             removeStorageLeftovers = repositories.maintenance::removeLeftovers,
             reclaimStorageSpace = repositories.maintenance::reclaimSpace,
             sync = sync,

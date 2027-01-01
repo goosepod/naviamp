@@ -1268,7 +1268,6 @@
     <string name="connection_status_unreachable">Müzik sunucusuna bağlanılamadı.</string>
     <string name="connection_music_folders_failed">Müzik klasörleri yüklenemedi. Bağlantıyı yine de düzenleyebilirsiniz.</string>
     <string name="library_status_disconnected">Kitaplığınıza göz atmak için Navidrome'a bağlanın.</string>
-    <string name="library_status_scanning">Navidrome tarama yapıyor. Tarama bittikten sonra kitaplığı yenileyin.</string>
     <string name="library_status_load_failed">Kitaplık yüklenemedi.</string>
     <string name="search_status_disconnected">Arama yapmak için Navidrome'a bağlanın.</string>
     <string name="search_status_failed">Arama başarısız oldu.</string>

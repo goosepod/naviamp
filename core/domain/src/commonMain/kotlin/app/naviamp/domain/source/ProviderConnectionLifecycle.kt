@@ -44,7 +44,7 @@ suspend fun <InputConnection, Connection, PreparedConnection, Provider : MediaPr
     if (request.clearProviderData) {
         cacheMaintenanceRepository?.clearProviderData()
     }
-    val source = providerMediaSourceRepository.upsertProviderMediaSource(
+    val source = providerMediaSourceRepository.saveProviderMediaSource(
         connection = request.mediaSourceConnection(connection).copy(
             password = request.sourcePassword(request.connection)?.takeIf(String::isNotBlank),
         ),
@@ -154,6 +154,9 @@ fun connectionFailureAllowsOfflineRestoration(error: Throwable): Boolean {
 interface ProviderCredentialFailure {
     val credentialRejected: Boolean
 }
+
+/** What the provider says about its failure. Null for other failures, whose texts are not translated and say little to users. */
+fun providerFailureMessage(error: Throwable): String? = error.message.takeIf { error is ProviderCredentialFailure }
 
 /** Whether the server confirmed that it refused the username and password. */
 fun connectionFailureRejectsCredential(error: Throwable): Boolean =

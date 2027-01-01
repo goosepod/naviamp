@@ -36,7 +36,7 @@ class NaviampCoreStatusLanguageTest {
             Text(NaviampSettingsSyncStatus.AutoExport(enabled = true).label.resolve())
             Text(SearchStatus.Disconnected.label().resolve())
             Text(SearchStatus.Matches(3).label().resolve())
-            Text(NaviampLibraryStatus.Scanning.label.resolve())
+            Text(NaviampLibraryStatus.Disconnected.label.resolve())
         }
         onNodeWithText("Verbunden mit Home Music.").assertExists()
         onNodeWithText("Offline. Heruntergeladene Musik bleibt verfügbar.").assertExists()
@@ -45,7 +45,7 @@ class NaviampCoreStatusLanguageTest {
         onNodeWithText("Automatische Synchronisierung aktiviert.").assertExists()
         onNodeWithText("Verbinde dich mit Navidrome, um zu suchen.").assertExists()
         onNodeWithText("3 Treffer gefunden.").assertExists()
-        assertNoEnglish("Connected to", "Downloaded music", "Auto-sync", "Connect to", "Found", "is scanning")
+        assertNoEnglish("Connected to", "Downloaded music", "Auto-sync", "Connect to", "Found")
     }
 
     @Test fun radioPlaylistAndDetailStatusesAreInTheSelectedLanguage() = runComposeUiTest {

@@ -10,6 +10,10 @@ A late fix on the branch, "the fix" below, records the files of a deleted server
 instead of one for each file. The main desktop table, the desktop upgrade check and the main Android tables were
 measured before it. Two sections compare a deletion before and after it, on desktop and on the Pixel 6a.
 
+**The times for deleting a server's rows below are too good.** The generated IDs were in the order of the rows. With
+random IDs, as a server gives them, deleting 100,000 tracks held the write lock for about 23 seconds. The second part
+of this document, about #951, has the measurement and the fix.
+
 ## Method
 
 `StorageScaleProbe` in the `core:storage` JVM tests builds one database file with the v2.14.3 tables, using plain
@@ -214,3 +218,207 @@ These say little about phones.
 - The probe stores credentials unprotected. In the app the first use of the credential key can take longer, and it can
   happen while the write lock is held.
 - Reclaiming free space in the database file after a deletion was not measured.
+
+# Albums and Artists as rows (#951)
+
+What changes when Albums and Artists are stored as rows and only the shown part is loaded, measured on
+31 December 2026. "Before" is `97070185e`, the storage foundation without this change. "After" is `f506a22cd`.
+The loading text and the saving of a server away from the main thread came later, in `cf01cc444`, and were checked
+separately.
+
+## Desktop
+
+### Method
+
+The real desktop composition and window were started on a profile written by v2.14.3 code and updated by the version
+under test. A local fake server stood in for Navidrome. Each run used a fresh copy of the profile and server. The two
+versions ran in turn, with no build running. Naviamp Connect, Cast and the update check were off, and no audio device
+was used.
+
+| Library | Albums | Artists | Tracks |
+| --- | ---: | ---: | ---: |
+| Small | 1,500 | 300 | 10,000 |
+| Large | 15,000 | 3,000 | 100,000 |
+
+- Memory is the used heap after a garbage collection, with Albums open.
+- Rows and characters are counted in the database driver. Characters are those of the text columns that were read.
+- "Unchanged refresh" is Refresh on a list where the server has nothing new.
+- Statements on the main thread hold up drawing until they are done.
+- The app ran from its class path, not as an installed package. The window took 10 to 18 s to come up after the first
+  start of an updated profile. An installed app differs there.
+
+Machine: AMD Ryzen 7 5800H, Windows 11 Home 10.0.26300, Corretto 21, 2560 x 1440 at 60 Hz.
+
+### Results
+
+#### Database work
+
+Two runs of each gave the same numbers.
+
+| Step | Library | Before: rows read | Before: characters read | Before: statements, on main thread | After: rows read | After: characters read | After: statements, on main thread |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Open Albums | Small | 8 | 775,972 | 12, 4 | 605 | 114,988 | 11, 0 |
+| Open Albums | Large | 27 | 5,434,878 | 32, 22 | 606 | 118,453 | 13, 0 |
+| Set one heart | Small | 16 | 793,801 | 16, 16 | 12 | 17,848 | 15, 12 |
+| Set one heart | Large | 34 | 5,452,663 | 32, 32 | 12 | 17,780 | 12, 9 |
+| Unchanged refresh | Small | 4 | 776,071 | 5, 5 | 5,053 | 624,758 | 100, 0 |
+| Unchanged refresh | Large | 22 | 5,434,932 | 23, 23 | 45,957 | 5,487,040 | 839, 0 |
+
+Before, the whole list was a few rows of JSON, so the row count is small and the text is large.
+
+- **Opening** reads the same small amount for 1,500 and 15,000 albums.
+- **One heart** no longer reads or writes the album list.
+- **An unchanged refresh** still compares every album with the server, about as much text as before, but none of it on
+  the main thread. It writes no album. It writes 303 rows with the large library, of which 301 are hearts whose time
+  of last check is renewed. Before, it wrote the whole list again.
+
+#### Memory
+
+Used heap in MB, five runs of each version in turn.
+
+| Albums open | Before: median | Before: range | After: median | After: range |
+| --- | ---: | ---: | ---: | ---: |
+| Small, first time | 35.0 | 34.9–35.1 | 34.2 | 34.1–34.2 |
+| Small, second time | 35.4 | 35.3–35.5 | 34.2 | 34.1–34.3 |
+| Large, first time | 58.6 | 58.5–58.7 | 40.9 | 40.4–41.0 |
+| Large, second time | 61.7 | 61.5–61.8 | 40.9 | 40.4–41.1 |
+
+#### Opening and scrolling
+
+**Not measured.** The display was off, and Windows then draws a window only a few times a second.
+
+#### First start after the update
+
+Time since the start of the process, in milliseconds. Medians and ranges of three runs. The hearts of all servers are
+moved first, then the lists, beginning with the server used last.
+
+| Profile | Hearts moved | Lists of the server used last moved | Lists of all servers moved | First rows on the page |
+| --- | ---: | ---: | ---: | ---: |
+| Small | 12,244 (11,763–12,848) | 15,238 (14,402–15,758) | the same | 16,136 (15,448–16,566) |
+| Large | 15,985 (14,769–18,551) | 31,236 (25,978–32,625) | the same | 31,652 (26,638–33,029) |
+| Both, Large used last | 21,145 (20,658–21,290) | 36,167 (30,452–39,004) | 36,720 (30,811–39,482) | 37,175 (31,475–39,950) |
+| Both, Small used last | 19,140 (17,962–19,972) | 20,733 (19,197–21,555) | 30,990 (26,894–32,848) | 31,425 (27,334–33,547) |
+
+- The list and its hearts appeared together. No list was seen without its hearts.
+- Before `cf01cc444` the page was empty until then. Since then it says that albums are loading.
+- The page waits until the lists of every server are moved.
+
+### Upgrade check
+
+Lists, artists, hearts with their dates, downloads, queue and history were compared with a record of the v2.14.3
+profile of two servers, field by field. The process was also ended during the conversion at four points, twice before
+the hearts and twice during the albums, and started again. Everything was the same each time, apart from two
+expected things: unsent changes had been sent to the server, and one heart then had the date that the server gave it.
+
+### Clearing the library and deleting a server
+
+Clearing the index of the large library blocked the window for 11.4 to 11.9 s in v2.14.3 (three runs) and for 31.4 to
+35.6 s with the storage foundation (three runs), because of its three new track indexes. Foreign keys make SQLite
+delete row by row, and random IDs touch pages all over those indexes. The tables are now dropped and created again, with
+the rows of the other servers copied, on the storage thread. Rows are still deleted one by one when the other servers
+have more than twice as many tracks.
+
+`StorageScaleProbe` with 100,000 tracks with random IDs, medians of three runs. The write lock is held for practically
+the whole time.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Clear the only server | 23.3 s | 0.3 s |
+| Clear it beside a server with 50,000 tracks | 23.6 s | 4.1 to 6.5 s |
+| Delete the only server | 23.3 s | 0.3 s |
+| Delete it beside a server with 50,000 tracks | 24.9 s | 5.2 s |
+
+- With 50,000 tracks to remove and 100,000 to keep, a test in plain SQL took 9.5 and 10.8 s, and 10.1 and 11.6 s the
+  old way. That is about the 10 s after which a waiting write fails.
+- What still runs on the main thread, such as saving the queue, waits for the lock.
+- Unused folder selections are removed the same way after connecting.
+- Not timed: the one-time conversion of a server's IDs, which now uses the same function.
+
+## Android
+
+Measured on 31 December 2026 on a Pixel 6a with Android 17, in the whole app, with builds that were not debuggable and
+were compiled ahead of time. "Before" is `97070185e`, where the branch starts. "After" is `cf01cc444`. The app talked
+to a fake server on the computer through USB. The large library has 15,000 albums, 3,000 artists and 100,000 tracks,
+the small one 1,500 albums, 300 artists and 10,000 tracks.
+
+### Everyday use
+
+One run, or two where two numbers are given.
+
+| | 15,000 albums: before | After | 1,500 albums: before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Opening Albums until saved rows show | 645 ms | 75 / 79 ms | 152 / 173 ms | 112 / 114 ms |
+| Longest block of the main thread during a normal start | 2,950 ms | 157 ms | 161 ms | 173 ms |
+| Java memory added by opening Albums | 13.6 MB | 1.2 MB | 2.1 MB | 1.2 MB |
+| Written when one album is favorited or unfavorited | the whole list | one row | the whole list | one row |
+| Album rows written by a refresh that finds nothing new | the whole list | 0 | the whole list | 0 |
+| Longest block when changing from both folders to one | 211 ms | 58 ms | not measured | not measured |
+| Longest block when changing back to both folders | 477 ms | 35 ms | not measured | not measured |
+
+- The first refresh after the update also confirms the converted favorites, one row each (300 here). The next one
+  writes only the two rows that say when the list was read.
+- Reading 100 rows takes 2 to 5 ms and 500 rows about 11 ms, at the start, in the middle and at the end of the list.
+- **Scrolling was already smooth and still is.** In 370 seconds of flings from A to X, 92 of 22,056 frames were late
+  (0.4%), the slowest took 33 ms, and rows were always there. Before, it was 18 of 5,066 (0.4%). While a slow refresh
+  ran, 1 of 1,204 frames was late, before 4 of 1,209.
+- Saving the same folders in another order keeps the list. Before, the whole list was loaded again.
+
+### The first start after updating from v2.14.3
+
+Milliseconds since the start of the process, two runs. Albums was opened as soon as the app allowed.
+
+| Library | Favorites converted | Lists of the current server | Everything | First rows in Albums | Longest write lock | Longest block of the main thread |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 15,000 albums | 2,255 / 1,389 | 5,326 / 4,483 | the same | 5,367 / 4,533 | 71 / 79 | 1,071 / 910 |
+| 15,000, and a second server with 1,500 | 2,078 / 2,081 | 5,351 / 5,243 | 5,485 / 5,377 | 5,552 / 5,416 | 105 / 86 | 1,138 / 1,130 |
+| 1,500, and a second server with 15,000 | 2,276 / 1,580 | 2,666 / 1,909 | 5,709 / 5,170 | 5,763 / 5,223 | 70 / 89 | 1,124 / 1,015 |
+| 1,500 albums | 387 / 378 | 738 / 771 | the same | 794 / 838 | 29 / 46 | 237 / 225 |
+
+- With 15,000 albums, Albums says "Loading albums" for about 3.5 seconds, once. The text ends when the rows come.
+- Albums waits until the lists of all servers are converted, also when those of the current server are ready.
+- The longest block is the upgrade of the tables while the database opens.
+- The app was stopped at six different moments of this first start, and once four times in a row. Afterwards all albums
+  with their order, artists, favorites with their dates, downloads and the queue were as before.
+- Changing the folders during the conversion ended with the right list, and all favorites were kept.
+
+### Emulator with Android 12 (API 31)
+
+The oldest Android version tested, with SQLite 3.32.2. The page queries, the letter jump, the tracks on which an artist
+appears and the downloads all use an index there. A page of 100 albums from the middle of 15,000 took 2.9 ms. The first
+start after updating took 37 seconds until Albums showed its rows, with the same lists and favorites afterwards. This
+says little about phones.
+
+### Pixel 6a, clearing the library and deleting a server (commit 5a210a6a8)
+
+Random IDs, database upgraded from v2.14.3 (SQLite 3.50.6). 100,000 tracks and 15,000 albums; the second server has
+50,000 tracks and 7,500 albums. One to three runs each. Memory is the resident memory of the app before and at its peak.
+
+| Action | Tap until done | Writing | Longest main-thread block | Memory | Database files at the peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clear, only server | 1.6 / 1.1 / 1.2 s | 1.6 / 1.1 / 1.1 s | 29 / 25 / 24 ms | 335 to 416 MB | 129 to 242 MB |
+| Clear, second server kept | 3.9 / 3.8 s | 3.8 / 3.7 s | 21 / 31 ms | 307 to 451 MB | 185 to 368 MB |
+| Delete, second server kept | 4.0 / 4.3 s | 3.6 / 3.9 s | 208 / 221 ms | 310 to 478 MB | 185 to 368 MB |
+| Delete the cleared server | 0.4 s | 0.1 s | 197 ms | 323 to 393 MB | 72 MB |
+| Refresh after clearing | 102 s | 0.18 s at most | 172 ms | 339 to 557 MB | 17 to 133 MB |
+
+- Clearing used to block the main thread for 5.0 seconds.
+- On a database created by this version, with 52,000 and 26,000 tracks, clearing took 2.0 seconds and deleting 2.1.
+- The list of the other server scrolls without a late frame during a deletion. A heart set during it appears when the
+  deletion is done, 4.2 seconds later; the server gets it at once.
+- Starting playback during a clear or a deletion blocks the main thread until it is done: 4.3 and 3.8 seconds.
+  Music that already plays goes on.
+
+### onn 4K Pro, Android 14, 32-bit (commit 5a210a6a8)
+
+- First start after updating from v2.14.3 with 15,000 albums: "Loading albums" after 6.0 and 6.4 seconds, rows after
+  19.6 and 20.0 seconds. The longest main-thread block was 3.8 and 4.0 seconds, while the tables are upgraded. The data
+  was the same afterwards.
+- 60 fast presses of Down in Albums: median frame 75 and 74 ms, against 138 and 140 ms in v2.14.3. That is still slow:
+  72 to 84% of these frames were late.
+- With 100,000 and 50,000 tracks, clearing took 15.9 seconds and deleting 14.2 seconds, with main-thread blocks of 243
+  and 230 ms. The TV app does not offer these actions; they were run in the phone layout of a test build.
+
+### Limits
+
+- One phone, one TV device and one emulator. The tables show one or two runs, not medians of many.
+- The server answered at once. A real one makes refreshes and folder changes longer.

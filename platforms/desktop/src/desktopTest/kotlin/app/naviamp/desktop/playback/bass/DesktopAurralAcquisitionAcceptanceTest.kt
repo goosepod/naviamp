@@ -13,6 +13,7 @@ import app.naviamp.domain.playback.PlaybackState
 import app.naviamp.domain.provider.*
 import app.naviamp.provider.navidrome.*
 import app.naviamp.storage.*
+import app.naviamp.storage.NaviampStorageExecutor
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.delay
@@ -24,6 +25,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import kotlin.math.abs
 import kotlin.test.*
+import kotlinx.coroutines.Dispatchers
 
 /** No acquisition actions. Reconciliation is read-only; a separate listen test requires one-shot approval. */
 class DesktopAurralAcquisitionAcceptanceTest {
@@ -162,7 +164,7 @@ class DesktopAurralAcquisitionAcceptanceTest {
         val scope = JdbcSqliteDriver(url).use { driver ->
             val db = initializeNaviampStorageDatabase(driver)
             // No credential is persisted in this acceptance database.
-            val sources = StorageMediaSourceStore(db.naviampStorageQueries, System::currentTimeMillis)
+            val sources = StorageMediaSourceStore(db.naviampStorageQueries, driver, NaviampStorageExecutor(Dispatchers.Default), System::currentTimeMillis)
             val savedSources = sources.mediaSources()
             require(savedSources.size <= 1) { "The isolated acceptance database contains unexpected sources" }
             val source = savedSources.singleOrNull()?.id ?: sources.upsertProviderMediaSource(

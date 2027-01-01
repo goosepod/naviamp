@@ -305,9 +305,9 @@ private class RecordingDownloadStore :
 }
 
 private object EmptyCacheMaintenanceRepository : CacheMaintenanceRepository<Unit> {
-    override fun clearProviderData() = Unit
-    override fun clearCacheData() = Unit
-    override fun clearDownloadData() = Unit
+    override suspend fun clearProviderData() = Unit
+    override suspend fun clearCacheData() = Unit
+    override suspend fun clearDownloadData() = Unit
     override suspend fun clearAll() = Unit
     override fun stats() = Unit
 }

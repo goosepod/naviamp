@@ -4,19 +4,18 @@ import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.library.realFavoriteDate
 import app.naviamp.domain.settings.FavoriteArtistSort
 
 enum class FavoriteArtistsStatus { Unsupported, Ready, Cached, Failed }
 
-/** These artists with the favorite state [favorites] gives them; artists it does not hold are not favorites. */
-fun List<Artist>.withFavoritesFrom(favorites: List<Artist>): List<Artist> {
-    val favoritedAt = favorites.associate { it.id to it.favoritedAtIso8601 }
-    return map { artist -> artist.copy(favoritedAtIso8601 = favoritedAt[artist.id]) }
-}
-
 /** These albums with the favorite dates in [favoritedAt], null meaning not a favorite; others stay as they are. */
 fun List<Album>.withFavorites(favoritedAt: Map<AlbumId, String?>): List<Album> = map { album ->
     if (album.id in favoritedAt) album.copy(favoritedAtIso8601 = favoritedAt[album.id]) else album
+}
+
+fun List<Artist>.withArtistFavorites(favoritedAt: Map<ArtistId, String?>): List<Artist> = map { artist ->
+    if (artist.id in favoritedAt) artist.copy(favoritedAtIso8601 = favoritedAt[artist.id]) else artist
 }
 
 /** Every album on Home with the favorite dates in [favoritedAt]. */
@@ -37,7 +36,7 @@ fun List<Artist>.sortedFavoriteArtists(sort: FavoriteArtistSort, lastPlayed: Map
         FavoriteArtistSort.Name -> null
         FavoriteArtistSort.DateFavorited -> artist.favoritedAtIso8601
         FavoriteArtistSort.LastRadioPlayed -> lastPlayed[artist.id]
-    }?.takeUnless { it.isBlank() || it == "favorite" }
+    }?.realFavoriteDate()
     return sortedWith(compareByDescending<Artist> { timestamp(it) }
         .thenBy { it.name.lowercase() }.thenBy { it.name }.thenBy { it.id.value })
 }

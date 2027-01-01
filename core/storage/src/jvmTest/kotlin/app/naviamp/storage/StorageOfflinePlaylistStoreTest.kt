@@ -6,6 +6,7 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.OfflinePlaylistRetention
 import app.naviamp.domain.cache.OfflinePlaylistSnapshot
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -109,7 +110,7 @@ class StorageOfflinePlaylistStoreTest {
         save(id = "manual", tracks = listOf("a"))
         save(id = "kept", tracks = listOf("a"), retention = OfflinePlaylistRetention.KeepDownloaded)
 
-        StorageMaintenanceStore(queries).clearDownloadData { true }
+        runBlocking { StorageMaintenanceStore(queries, NaviampStorageExecutor(InlineDispatcher)) { 0L }.clearDownloadData { true } }
 
         assertEquals(listOf("kept"), ids())
     }
@@ -118,7 +119,7 @@ class StorageOfflinePlaylistStoreTest {
         driver.execute(null, "UPDATE media_source SET provider_identity_version = 1 WHERE id = 'source'", 0)
         save(tracks = listOf("a", "b", "a"))
 
-        StorageProviderIdentityMigrationStore(queries, Json).migrate("source", "navidrome", 2L) { "v2-$it" }
+        StorageProviderIdentityMigrationStore(queries, driver, Json) { 0L }.migrate("source", "navidrome", 2L) { "v2-$it" }
 
         assertNull(store.offlinePlaylist("source", "road"))
         val migrated = checkNotNull(store.offlinePlaylist("source", "v2-road"))

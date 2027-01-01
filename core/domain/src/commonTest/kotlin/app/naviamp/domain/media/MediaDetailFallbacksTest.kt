@@ -25,7 +25,6 @@ import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.ProviderCapabilities
-import app.naviamp.domain.source.SavedMediaSource
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -431,14 +430,12 @@ class MediaDetailFallbacksTest {
         private val tracksByArtist: Map<ArtistId, List<Track>> = emptyMap(),
         private val tracksByArtistName: Map<String, List<Track>> = emptyMap(),
     ) : LocalLibraryIndexRepository {
-        override fun mediaSource(sourceId: String): SavedMediaSource? = error("unused")
-        override fun markLibraryScanChecked(sourceId: String, signature: String) = Unit
         override fun markLibrarySyncStarted(sourceId: String) = Unit
         override fun markLibrarySyncCompleted(sourceId: String) = Unit
         override fun upsertLibraryArtists(sourceId: String, artists: List<Artist>) = Unit
         override fun upsertLibraryAlbums(sourceId: String, albums: List<Album>) = Unit
         override fun upsertLibraryTracks(sourceId: String, tracks: List<Track>) = Unit
-        override fun librarySnapshot(sourceId: String, limit: Long, offset: Long): LibrarySnapshot = error("unused")
+        override suspend fun libraryTracks(sourceId: String, limit: Long): List<Track> = error("unused")
         override fun searchLibrary(sourceId: String, query: String, limit: Long, offset: Long): LibrarySnapshot = error("unused")
         override fun randomLibraryTrackForAlbum(sourceId: String, albumId: AlbumId): Track? = error("unused")
         override fun libraryTracksForAlbum(sourceId: String, albumId: AlbumId, limit: Long): List<Track> = emptyList()
@@ -451,7 +448,7 @@ class MediaDetailFallbacksTest {
         override fun relatedLibraryTracks(sourceId: String, track: Track, limit: Long): List<Track> = emptyList()
         override fun libraryIndexStats(sourceId: String): LibraryIndexStats = error("unused")
         override fun libraryAlbumYears(sourceId: String): List<LibraryAlbumYear> = emptyList()
-        override fun clearLibraryData(sourceId: String?) = Unit
+        override suspend fun clearLibraryData(sourceId: String?) = Unit
         override fun artistPopularTracks(sourceId: String, artistId: ArtistId, source: String): List<ArtistPopularTrackMatch> =
             emptyList()
 

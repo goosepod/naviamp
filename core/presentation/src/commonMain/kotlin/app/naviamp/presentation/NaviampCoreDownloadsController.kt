@@ -11,6 +11,7 @@ import app.naviamp.domain.Playlist
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
+import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.DownloadJobUpdate
 import app.naviamp.domain.cache.DownloadJobStatus
 import app.naviamp.domain.cache.DownloadJobItemStatus
@@ -49,8 +50,10 @@ import app.naviamp.domain.cache.DownloadBlockReason
 import app.naviamp.ui.toDownloadJobUi
 import app.naviamp.ui.toDownloadedTrackUi
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,10 +76,14 @@ class NaviampCoreDownloadsController(
     private val playback: NaviampCoreDownloadedPlaybackPort,
     private val network: NaviampCoreMobileNetworkPort = NaviampCoreMobileNetworkPort { false },
     private val offlinePlaylists: OfflinePlaylistRepository = EmptyOfflinePlaylistRepository,
+    /** Returns when the hearts of saved tracks are no longer only with their downloads. */
+    private val awaitSavedHearts: suspend () -> Unit = {},
     /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
     private val onPlaylistContentsChanged: (app.naviamp.domain.provider.MediaProvider, String) -> Unit = { _, _ -> },
 ) : NaviampCoreCommandController {
     private var downloadedTracks = emptyList<NaviampCoreDownloadedTrack>()
+    /** Hearts changed since the last snapshot was begun, which can be from before them. */
+    private val favoritesSinceSnapshot = mutableMapOf<TrackId, String?>()
     private var policies = emptyList<KeepDownloadedCollectionPolicy>()
     private var pendingCollection: PendingCollectionDownload? = null
     private var pendingRemoval: KeepDownloadedCollectionPolicy? = null
@@ -113,8 +120,23 @@ class NaviampCoreDownloadsController(
         },
     )
 
+    /** The user changed the heart of [track], and it is saved. */
+    fun trackFavoriteChanged(track: Track) {
+        favoritesSinceSnapshot[track.id] = track.favoritedAtIso8601
+        if (downloadedTracks.none { it.track.id == track.id }) return
+        downloadedTracks = downloadedTracks.withNewerFavorites()
+        publishDownloadedTracks()
+    }
+
+    private fun List<NaviampCoreDownloadedTrack>.withNewerFavorites() = map { download ->
+        val id = download.track.id
+        if (id !in favoritesSinceSnapshot) download
+        else download.copy(track = download.track.copy(favoritedAtIso8601 = favoritesSinceSnapshot[id]))
+    }
+
     fun resetForSourceChange() {
         snapshotGeneration++
+        favoritesSinceSnapshot.clear()
         downloadedTracks = emptyList()
         policies = emptyList()
         pendingCollection = null
@@ -393,6 +415,12 @@ class NaviampCoreDownloadsController(
     suspend fun refresh(status: NaviampDownloadsStatus? = null, reconcile: Boolean = true) {
         val sourceId = sourceIdOrPublish() ?: return
         runCatching {
+            coroutineScope {
+                val hearts = launch(start = CoroutineStart.UNDISPATCHED) { awaitSavedHearts() }
+                // That takes a while once, after an update of the app. The downloads show meanwhile, without their hearts.
+                if (!hearts.isCompleted) loadSnapshot(sourceId)
+            }
+            if (currentSourceId() != sourceId) return
             val removed = storage.pruneMissing(sourceId)
             if (!loadSnapshot(sourceId)) return
             restoreSavedJobs(sourceId)
@@ -886,17 +914,16 @@ class NaviampCoreDownloadsController(
 
     private suspend fun loadSnapshot(sourceId: String): Boolean {
         val generation = ++snapshotGeneration
+        favoritesSinceSnapshot.clear()
         val snapshot = storage.snapshot(sourceId)
         if (generation != snapshotGeneration || currentSourceId() != sourceId) return false
-        downloadedTracks = snapshot.downloads
+        downloadedTracks = snapshot.downloads.withNewerFavorites()
         publishJobs()
         reloadPolicies(sourceId)
-        val coverArt = providerSource.current()?.let { provider -> { id: String? -> id?.let(provider::coverArtUrl) } }
-            ?: { _: String? -> null }
+        publishDownloadedTracks()
         stateStore.updateShell { shell ->
             shell.copy(
                 downloads = shell.downloads.copy(
-                    downloads = downloadedTracks.map { download -> download.toUi(coverArt) },
                     downloadBytes = downloadedTracks.sumOf(NaviampCoreDownloadedTrack::sizeBytes),
                     maxDownloadBytes = shell.cache.settings.maxDownloadBytes,
                     offlineDashboard = NaviampOfflineDashboardUi(
@@ -912,6 +939,12 @@ class NaviampCoreDownloadsController(
             )
         }
         return true
+    }
+
+    private fun publishDownloadedTracks() {
+        val provider = providerSource.current()
+        val downloads = downloadedTracks.map { download -> download.toUi { id -> id?.let { provider?.coverArtUrl(it) } } }
+        stateStore.updateShell { shell -> shell.copy(downloads = shell.downloads.copy(downloads = downloads)) }
     }
 
     private fun reloadPolicies(sourceId: String) {

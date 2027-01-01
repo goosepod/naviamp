@@ -12,6 +12,9 @@ import app.naviamp.domain.cache.ImageCacheRepository
 import app.naviamp.domain.cache.isSavedAudioUsable
 import app.naviamp.domain.cache.planKeepDownloadedReconciliation
 import app.naviamp.domain.cache.shouldRefreshDownloadsAfter
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.savingHearts
 
 /**
  * Builds Core's complete download feature from portable repository contracts.
@@ -28,6 +31,7 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
     isStoredDownloadAvailable: (StoredDownload) -> Boolean,
     storageStats: () -> NaviampCoreDownloadStorageSnapshot = { NaviampCoreDownloadStorageSnapshot() },
     network: NaviampCoreMobileNetworkPort = NaviampCoreMobileNetworkPort { false },
+    favorites: FavoriteRepository? = null,
 ): NaviampCoreDownloadServices {
     val downloadService = DownloadService(downloadRepository, replacementRepository)
     fun isAvailable(stored: StoredDownload) = isSavedAudioUsable { isStoredDownloadAvailable(stored) }
@@ -82,6 +86,11 @@ fun <DownloadedFile, StoredDownload> repositoryNaviampCoreDownloadServices(
                     keepDownloadedRepository.retainManualTrack(request.sourceId, update.trackId)
                 }
                 onJobUpdate(update)
+            }
+            // They are not saved with the download, and nothing else may have saved them.
+            favorites?.let { saved ->
+                val hearts = request.tracks.mapNotNull { track -> track.favoritedAtIso8601?.let { track.id.value to it } }.toMap()
+                if (hearts.isNotEmpty()) savingHearts(FavoriteKind.Track) { saved.addHearts(request.sourceId, FavoriteKind.Track, hearts) }
             }
             val result = if (request.replaceExisting) {
                 downloadService.redownloadTracksWithStatus(

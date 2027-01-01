@@ -130,6 +130,8 @@ class AudioPrefetchDepthSettingsTest {
         applySettingsSyncDocument(document, NoMediaSources, NoRadioDjs, localCache = local)
 
     private object NoMediaSources : ProviderMediaSourceRepository {
+        override suspend fun saveProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+            providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
         override fun upsertProviderMediaSource(
             connection: ProviderMediaSourceConnection,
             cacheNamespace: String,

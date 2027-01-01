@@ -32,6 +32,7 @@ import app.naviamp.domain.settings.CacheSettings
 import app.naviamp.presentation.NaviampCorePlaybackEngineAdapter
 import app.naviamp.presentation.NaviampCoreMediaProviderSource
 import app.naviamp.presentation.NaviampCorePlaybackObserver
+import app.naviamp.storage.NaviampStorageExecutor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -184,7 +185,7 @@ class DesktopMutualTlsIntegrationTest {
                 val sourceId = JdbcSqliteDriver("jdbc:sqlite:$databaseFile").use { driver ->
                     NaviampStorageDatabase.Schema.create(driver)
                     val database = NaviampStorageDatabase(driver)
-                    val store = StorageMediaSourceStore(database.naviampStorageQueries, { 1L }, DesktopCredentialProtector { key })
+                    val store = StorageMediaSourceStore(database.naviampStorageQueries, driver, NaviampStorageExecutor(Dispatchers.Default), { 1L }, DesktopCredentialProtector { key })
                     val source = store.upsertProviderMediaSource(ProviderMediaSourceConnection(
                         displayName = "Disposable mTLS", baseUrl = server.baseUrl, username = "fixture",
                         token = "fixture-token", salt = "fixture-salt", tlsSettings = tls,
@@ -195,7 +196,7 @@ class DesktopMutualTlsIntegrationTest {
                     source.id
                 }
                 val restored = JdbcSqliteDriver("jdbc:sqlite:$databaseFile").use { driver ->
-                    StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, { 2L },
+                    StorageMediaSourceStore(NaviampStorageDatabase(driver).naviampStorageQueries, driver, NaviampStorageExecutor(Dispatchers.Default), { 2L },
                         DesktopCredentialProtector { key }).mediaSource(sourceId)
                 }
                 val connection = assertNotNull(restored).toNavidromeConnection()

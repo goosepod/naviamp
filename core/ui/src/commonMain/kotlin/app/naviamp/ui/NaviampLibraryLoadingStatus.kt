@@ -20,7 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,9 +38,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.naviamp.ui.generated.resources.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+
+/** The saved rows normally open faster than this. */
+private const val OpeningStatusDelayMillis = 300L
 
 /** Kept outside the scrolling catalog so pending navigation always remains visible. */
 @Composable
@@ -47,11 +54,20 @@ internal fun NaviampLibraryLoadingStatus(
     catalog: NaviampLibraryCatalogUi,
 ) {
     val letter = catalog.pendingJump
-    val loading = letter != null || catalog.syncStatus.isSyncing
+    val isOpening = catalog.opening && catalog.itemsTotal == 0
+    var opensSlowly by remember(view, isOpening) { mutableStateOf(false) }
+    LaunchedEffect(view, isOpening) {
+        if (!isOpening) return@LaunchedEffect
+        delay(OpeningStatusDelayMillis)
+        opensSlowly = true
+    }
+    val loading = letter != null || catalog.syncStatus.isSyncing || opensSlowly
     val message = when {
         letter != null -> stringResource(Res.string.library_jump_loading, letter.toString())
         catalog.syncStatus.albumIndexCount != null -> stringResource(Res.string.library_indexing_albums, catalog.syncStatus.albumIndexCount)
-        catalog.syncStatus.albumIndexFailed -> stringResource(Res.string.library_album_index_failed)
+        // Any failure is one of an earlier try.
+        isOpening && !loading -> null
+        catalog.syncStatus.albumIndexFailed && !isOpening -> stringResource(Res.string.library_album_index_failed)
         loading -> when (view) {
             NaviampLibraryView.Artists -> stringResource(Res.string.library_loading_artists)
             NaviampLibraryView.Albums -> stringResource(Res.string.library_loading_albums)
@@ -94,21 +110,6 @@ internal fun NaviampLibraryLoadingStatus(
 }
 
 internal const val LibraryNewItemsIndicatorTestTag = "library-new-items"
-
-/** Items a sync added that are currently listed, in display order. */
-internal data class NaviampLibraryAddedItems(val count: Int, val firstIndex: Int, val firstId: String)
-
-internal fun libraryAddedItems(
-    view: NaviampLibraryView,
-    catalog: NaviampLibraryCatalogUi,
-    displayedIds: List<String>,
-): NaviampLibraryAddedItems? {
-    // Songs are paged, so Core never reports added songs.
-    if (view == NaviampLibraryView.Songs || catalog.query.isNotBlank() || catalog.addedItemIds.isEmpty()) return null
-    val added = catalog.addedItemIds.toSet()
-    val firstIndex = displayedIds.indexOfFirst(added::contains).takeIf { it >= 0 } ?: return null
-    return NaviampLibraryAddedItems(displayedIds.count(added::contains), firstIndex, displayedIds[firstIndex])
-}
 
 @Composable
 internal fun libraryAddedItemsLabel(view: NaviampLibraryView, count: Int): String =

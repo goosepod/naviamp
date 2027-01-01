@@ -22,6 +22,7 @@ class NaviampLibraryViewportState internal constructor(
         if (!hasPendingRefresh(view, generation)) return false
         consumedRefreshes[view] = generation
         focusedTargets.remove(view)
+        focusedIndices.remove(view)
         return true
     }
 
@@ -33,12 +34,27 @@ class NaviampLibraryViewportState internal constructor(
 
     private val focusedTargets = mutableStateMapOf<NaviampLibraryView, String>()
 
+    /** Where the focused row stood, for when it is not loaded any more. */
+    private val focusedIndices = mutableStateMapOf<NaviampLibraryView, Int>()
+
+    /** Views that showed their list, and not what a query found, when they were on screen last. */
+    private val browsing = mutableSetOf<NaviampLibraryView>()
+
+    internal fun wasBrowsing(view: NaviampLibraryView): Boolean = view in browsing
+
+    internal fun recordBrowsing(view: NaviampLibraryView, isBrowsing: Boolean) {
+        if (isBrowsing) browsing += view else browsing -= view
+    }
+
     fun listState(view: NaviampLibraryView): LazyListState = listStates.getValue(view)
 
     internal fun focusedTarget(view: NaviampLibraryView): String? = focusedTargets[view]
 
-    internal fun recordFocusedTarget(view: NaviampLibraryView, target: String) {
+    internal fun focusedIndex(view: NaviampLibraryView): Int? = focusedIndices[view]
+
+    internal fun recordFocusedTarget(view: NaviampLibraryView, target: String, index: Int? = null) {
         focusedTargets[view] = target
+        if (index == null) focusedIndices.remove(view) else focusedIndices[view] = index
     }
 }
 

@@ -248,6 +248,7 @@ fun createNaviampCoreActions(
             onQueryChanged = { send(NaviampCoreCommand.Library.ChangeQuery(it)) },
             onRefresh = { send(NaviampCoreCommand.Library.Refresh) },
             onLoadMore = { send(NaviampCoreCommand.Library.LoadMore) },
+            onShowRange = { view, first, last -> send(NaviampCoreCommand.Library.ShowRange(view, first, last)) },
             onJumpToLetter = { send(NaviampCoreCommand.Library.JumpToLetter(it)) },
             onAlbumSortOrderChanged = { send(NaviampCoreCommand.Library.ChangeAlbumSortOrder(it)) },
             onTrackAction = { send(NaviampCoreCommand.Library.TrackAction(it)) },

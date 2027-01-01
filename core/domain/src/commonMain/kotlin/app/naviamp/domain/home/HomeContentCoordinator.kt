@@ -2,6 +2,7 @@ package app.naviamp.domain.home
 
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.cache.ProviderResponseService
+import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.RecentRadioStream
 
@@ -15,7 +16,9 @@ data class HomeContentLoadRequest(
     val recentInternetRadioStations: List<InternetRadioStation> = emptyList(),
     val artistLimit: Int = HomeDefaultArtistLimit,
     val forceRefreshRecentlyAdded: Boolean = false,
-    val observedAtIso8601: () -> String = { "" },
+    val favorites: FavoriteRepository? = null,
+    val nowEpochMillis: () -> Long = { 0L },
+    val onArtistHeartsChanged: () -> Unit = {},
 )
 
 class HomeContentCoordinator(
@@ -45,7 +48,9 @@ suspend fun loadHomeContent(request: HomeContentLoadRequest): HomeContent =
         libraryRepository = request.libraryRepository,
         sourceId = request.sourceId,
         date = request.date,
-        observedAtIso8601 = request.observedAtIso8601,
+        favorites = request.favorites,
+        nowEpochMillis = request.nowEpochMillis,
+        onArtistHeartsChanged = request.onArtistHeartsChanged,
     ).load(
         recentRadioStreams = request.recentRadioStreams,
         recentInternetRadioStations = request.recentInternetRadioStations,

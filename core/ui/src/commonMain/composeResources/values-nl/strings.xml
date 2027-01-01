@@ -1268,7 +1268,6 @@
     <string name="connection_status_unreachable">Kan geen verbinding maken met de muziekserver.</string>
     <string name="connection_music_folders_failed">Kan muziekmappen niet laden. Je kunt de verbinding nog steeds bewerken.</string>
     <string name="library_status_disconnected">Maak verbinding met Navidrome om door je bibliotheek te bladeren.</string>
-    <string name="library_status_scanning">Navidrome is aan het scannen. Vernieuw de bibliotheek nadat de scan klaar is.</string>
     <string name="library_status_load_failed">Kan bibliotheek niet laden.</string>
     <string name="search_status_disconnected">Maak verbinding met Navidrome om te zoeken.</string>
     <string name="search_status_failed">Zoeken mislukt.</string>

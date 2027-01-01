@@ -587,18 +587,16 @@ class NaviampVehicleBrowseController internal constructor(
                 else { detail.loading = false; revision++; publish() }
                 completed(false)
             }
-            Retry -> { loadLibrary(detail); completed(false) }
+            Retry -> {
+                // A later page may only continue its listing, which has ended.
+                if (detail.page > 0) restartLibrary(detail) else loadLibrary(detail)
+                completed(false)
+            }
             else -> {
                 val entry = loaded?.entries?.firstOrNull { it.id == id }
                 when {
                     entry?.refresh == true -> {
-                        if (detail.libraryReference?.kind?.isDownloaded() == true) downloads?.invalidate()
-                        cancelDetail(detail)
-                        detail.libraryPages.clear()
-                        detail.libraryRequests.clear()
-                        detail.page = 0
-                        detail.libraryRequests[0] = MediaPageRequest(limit = (limit - 2).coerceIn(1, 200))
-                        loadLibrary(detail)
+                        restartLibrary(detail)
                         completed(false)
                     }
                     entry?.navigation != null -> { openLibrary(entry.navigation); completed(false) }
@@ -617,6 +615,16 @@ class NaviampVehicleBrowseController internal constructor(
                 }
             }
         }
+    }
+
+    private fun restartLibrary(detail: Detail) {
+        if (detail.libraryReference?.kind?.isDownloaded() == true) downloads?.invalidate()
+        cancelDetail(detail)
+        detail.libraryPages.clear()
+        detail.libraryRequests.clear()
+        detail.page = 0
+        detail.libraryRequests[0] = MediaPageRequest(limit = (limit - 2).coerceIn(1, 200))
+        loadLibrary(detail)
     }
 
     private fun loadLibrary(detail: Detail) {

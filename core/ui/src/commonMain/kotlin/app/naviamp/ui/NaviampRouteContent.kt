@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -1425,7 +1426,7 @@ fun NaviampLibraryContent(
         NaviampLibraryView.entries.associateWith { FocusRequester() }
     }
     val restoredTarget = viewportState.focusedTarget(screen.selectedView)
-    val restoredItemFocusRequester = remember(screen.selectedView, restoredTarget) { FocusRequester() }
+    val restoredItemFocusRequester = remember(screen.selectedView) { FocusRequester() }
     // Provider matching may include accents, aliases, tokenization or hidden metadata.
     // Only locally preview an unqueried/old catalog; never re-filter current server matches.
     val serverMatches = query.isNotBlank() && catalog.resultsQuery == query
@@ -1447,15 +1448,30 @@ fun NaviampLibraryContent(
             track.title.lowercase().contains(normalizedQuery) || track.subtitle.lowercase().contains(normalizedQuery)
         }
     }
-    val focusIds = if (screen.selectedView == NaviampLibraryView.Songs) filteredTracks.map { it.id } else filteredItems.map { it.id }
-    val restoredIndex = focusIds.indexOfFirst { libraryItemFocusTarget(it) == restoredTarget }
+    val songs = screen.selectedView == NaviampLibraryView.Songs
+    val rows = if (query.isBlank() || serverMatches) catalog else catalog.withItems(filteredItems)
+    val currentRows by rememberUpdatedState(rows)
+    val rowLayout = remember(activeListState) { activeListState.libraryRows() }
+    val focusedRow = remember(screen.selectedView) { FocusedLibraryRow() }
+    val keptRow = focusedRow.keptIn(rows)
+    KeepFirstVisibleLibraryRow(screen.selectedView, catalog, rowLayout, viewportState)
+    ReportVisibleLibraryRows(screen.selectedView, catalog, rowLayout, actions.onShowRange, keptRow)
+    val loadedTargetIndex = if (songs) filteredTracks.indexOfFirst { libraryItemFocusTarget(it.id) == restoredTarget }
+        else rows.items.indexOfFirst { libraryItemFocusTarget(it.id) == restoredTarget }.let { if (it < 0) it else rows.itemsStart + it }
+    val restoredIndex = when {
+        loadedTargetIndex >= 0 -> loadedTargetIndex
+        songs || !rows.isPartlyLoaded -> -1
+        else -> viewportState.focusedIndex(screen.selectedView)?.takeIf { it < rows.itemsTotal } ?: -1
+    }
+    val currentRestoredIndex by rememberUpdatedState(restoredIndex)
     val targetExists = restoredIndex >= 0 || restoredTarget == LibrarySearchFocusTarget
-    val addedItems = libraryAddedItems(screen.selectedView, catalog, focusIds)
+    val addedItems = catalog.addedItems.takeIf { query.isBlank() }
     // Show clears the report, so the requester follows a remembered row rather than the report.
+    var addedItemFocusJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var addedItemFocusId by remember(screen.selectedView) { mutableStateOf<String?>(null) }
     val addedItemFocusRequester = remember(screen.selectedView) { FocusRequester() }
     var addedItemsNoticeBottom by remember { mutableStateOf<Int?>(null) }
-    ReportVisibleAddedItems(screen.selectedView, if (addedItems != null) catalog.addedItemIds else emptyList(),
+    ReportVisibleAddedItems(screen.selectedView, addedItems?.ids.orEmpty(),
         visibleKeys = {
             addedItemsNoticeBottom?.let { activeListState.layoutInfo.keysVisibleBelow(it) }.orEmpty()
         },
@@ -1464,13 +1480,23 @@ fun NaviampLibraryContent(
         if (viewportState.hasPendingRefresh(screen.selectedView, catalog.refreshGeneration)) return@LaunchedEffect
         if (restoredTarget == null && (activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 0)) return@LaunchedEffect
         if (restoredIndex >= 0) {
-            if (activeListState.layoutInfo.visibleItemsInfo.none { it.key == focusIds[restoredIndex] }) {
+            val key = if (songs) filteredTracks[restoredIndex].id else rows.rowKey(restoredIndex, keptRow)
+            if (activeListState.layoutInfo.visibleItemsInfo.none { it.key == key }) {
                 activeListState.scrollToItem(restoredIndex)
             }
         } else if (restoredTarget != LibrarySearchFocusTarget) {
             activeListState.scrollToItem(0)
         }
         withFrameNanos { }
+        if (restoredIndex >= 0 && !songs && currentRows.itemAt(restoredIndex) == null) {
+            if (!awaitLibraryRow(isLoaded = { currentRows.itemAt(restoredIndex) != null },
+                    isOnScreen = { rowLayout.visible().any { it.first == restoredIndex } })) return@LaunchedEffect
+            withFrameNanos { }
+            // Rows above it came or went.
+            val index = currentRestoredIndex
+            if (index >= 0 && rowLayout.visible().none { it.first == index }) activeListState.scrollToItem(index)
+            withFrameNanos { }
+        }
         val requester = when {
             restoredIndex >= 0 -> restoredItemFocusRequester
             restoredTarget == LibrarySearchFocusTarget -> searchFocusRequester
@@ -1488,15 +1514,7 @@ fun NaviampLibraryContent(
     androidx.compose.runtime.LaunchedEffect(screen.jumpRequest) {
         val jump = screen.jumpRequest?.takeIf { it.view == screen.selectedView } ?: return@LaunchedEffect
         if (!viewportState.consumeJump(jump.generation)) return@LaunchedEffect
-        val titles = if (screen.selectedView == NaviampLibraryView.Songs) {
-            filteredTracks.map { it.title }
-        } else {
-            filteredItems.map { it.title }
-        }
-        val index = app.naviamp.domain.library.libraryLetterJumpIndex(titles, jump.letter)
-        if (index >= 0) {
-            activeListState.scrollToItem(index)
-        }
+        activeListState.requestScrollToItem(jump.index)
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1677,8 +1695,8 @@ fun NaviampLibraryContent(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-            if (filteredItems.isEmpty() && filteredTracks.isEmpty() &&
-                !syncStatus.isSyncing && !catalog.searching && catalog.pendingJump == null) {
+            if (rows.itemsTotal == 0 && filteredTracks.isEmpty() &&
+                !syncStatus.isSyncing && !catalog.searching && !catalog.opening && catalog.pendingJump == null) {
                 item {
                 val emptyMessage = when (screen.selectedView) {
                     NaviampLibraryView.Artists -> if (query.isBlank()) {
@@ -1704,7 +1722,7 @@ fun NaviampLibraryContent(
                 )
                 }
             }
-            if (screen.selectedView == NaviampLibraryView.Songs) {
+            if (songs) {
                 items(items = filteredTracks, key = { track -> track.id }) { track ->
                     val focusTarget = libraryItemFocusTarget(track.id)
                     TrackRow(
@@ -1734,13 +1752,29 @@ fun NaviampLibraryContent(
                     )
                 }
             } else {
-                items(items = filteredItems, key = { item -> item.id }) { item ->
-                    val focusTarget = libraryItemFocusTarget(item.id)
+                items(count = rows.itemsTotal, key = { rows.rowKey(it, keptRow) }) { index ->
                     val kind = if (screen.selectedView == NaviampLibraryView.Artists) {
                         SharedMediaItemKind.Artist
                     } else {
                         SharedMediaItemKind.Album
                     }
+                    val item = rows.itemAt(index) ?: keptRow?.itemAt(index)
+                    if (item == null) {
+                        SharedMediaRowPlaceholder(colors, kind)
+                        return@items
+                    }
+                    androidx.compose.runtime.DisposableEffect(focusedRow) {
+                        onDispose { focusedRow.onFocusChanged(index, item, hasFocus = false) }
+                    }
+                    val rowFocusRequester = remember { FocusRequester() }
+                    androidx.compose.runtime.DisposableEffect(focusedRow, index) {
+                        focusedRow.requesters[index] = rowFocusRequester
+                        onDispose {
+                            // When rows move, the next one may have taken over this position already.
+                            if (focusedRow.requesters[index] === rowFocusRequester) focusedRow.requesters.remove(index)
+                        }
+                    }
+                    val focusTarget = libraryItemFocusTarget(item.id)
                     val specs = if (kind == SharedMediaItemKind.Artist) {
                         artistRowActions(
                             canStartRadio = NaviampSharedMediaCapabilities.artist.canStartRadio,
@@ -1790,8 +1824,10 @@ fun NaviampLibraryContent(
                             mediaActions.onMediaItemAction(NaviampMediaItemActionRequest(item, command))
                         },
                         modifier = Modifier
+                            .moveFocusFromLibraryRow(index, rows, rowLayout, focusedRow.requesters)
+                            .focusRequester(rowFocusRequester)
                             .then(
-                                if (restoredTarget == focusTarget) {
+                                if (index == restoredIndex) {
                                     Modifier.focusRequester(restoredItemFocusRequester)
                                 } else {
                                     Modifier
@@ -1805,14 +1841,15 @@ fun NaviampLibraryContent(
                                 },
                             )
                             .onFocusChanged { focus ->
+                                focusedRow.onFocusChanged(index, item, focus.hasFocus)
                                 if (focus.isFocused) {
-                                    viewportState.recordFocusedTarget(screen.selectedView, focusTarget)
+                                    viewportState.recordFocusedTarget(screen.selectedView, focusTarget, index)
                                 }
                             },
                     )
                 }
             }
-            if (filteredItems.isNotEmpty() || filteredTracks.isNotEmpty()) {
+            if (rows.itemsTotal > 0 || filteredTracks.isNotEmpty()) {
                 item(key = "library-load-more-${screen.selectedView.name}") {
                     androidx.compose.runtime.LaunchedEffect(screen.selectedView, items.size, tracks.size, query, catalog.searching) {
                         if (!syncStatus.isSyncing && !catalog.searching) actions.onLoadMore()
@@ -1826,8 +1863,11 @@ fun NaviampLibraryContent(
                     onShow = {
                         addedItemFocusId = addedItems.firstId
                         actions.onAddedItemsDismissed(screen.selectedView, generation)
-                        libraryScope.launch {
+                        addedItemFocusJob?.cancel()
+                        addedItemFocusJob = libraryScope.launch {
                             activeListState.scrollToItem(addedItems.firstIndex)
+                            if (!awaitLibraryRow(isLoaded = { currentRows.itemAt(addedItems.firstIndex) != null },
+                                    isOnScreen = { rowLayout.visible().any { it.first == addedItems.firstIndex } })) return@launch
                             // The row picks up the requester when it recomposes with the new focus id.
                             repeat(5) {
                                 withFrameNanos { }
@@ -1845,12 +1885,18 @@ fun NaviampLibraryContent(
                 screen.selectedView != NaviampLibraryView.Albums ||
                     catalog.albumSortOrder == app.naviamp.domain.settings.LibraryAlbumSortOrder.Title
             )) {
-                val songs = screen.selectedView == NaviampLibraryView.Songs
-                val listLetter = remember(activeListState, filteredItems, filteredTracks, songs) {
+                // Stays while nothing on screen is loaded.
+                val lastLetter = remember(activeListState) { charArrayOf(NaviampLibraryLetters.first()) }
+                val listLetter = remember(activeListState, rows, filteredTracks) {
                     androidx.compose.runtime.derivedStateOf {
-                        val index = activeListState.firstVisibleItemIndex
-                        val title = if (songs) filteredTracks.getOrNull(index)?.title else filteredItems.getOrNull(index)?.title
-                        title?.let { app.naviamp.domain.library.libraryTitleLetter(it) } ?: NaviampLibraryLetters.first()
+                        fun title(index: Int) = if (songs) filteredTracks.getOrNull(index)?.title else rows.itemAt(index)?.title
+                        val title = title(activeListState.firstVisibleItemIndex)
+                            ?: activeListState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { title(it.index) }
+                        when {
+                            title != null -> lastLetter[0] = app.naviamp.domain.library.libraryTitleLetter(title)
+                            rows.itemsTotal == 0 -> lastLetter[0] = NaviampLibraryLetters.first()
+                        }
+                        lastLetter[0]
                     }
                 }
                 NaviampLibraryLetterRail(colors, listLetter = { listLetter.value }, onJumpToLetter = actions.onJumpToLetter)

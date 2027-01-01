@@ -19,15 +19,21 @@ import app.naviamp.domain.source.MediaSourceIdentity
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.source.sourcesOfServer
 import app.naviamp.presentation.NaviampCoreConnectionRequest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class NavidromeCoreProviderSessionPortTest {
     @Test fun provisioningReadsTheCurrentCompanionIncludingItsProtectedAccountCredentials() = runTest {
         val companion = app.naviamp.domain.source.AurralCompanion(true, "https://aurral.example", "secondary", "secret")
@@ -373,6 +379,51 @@ class NavidromeCoreProviderSessionPortTest {
     }
 
     @Test
+    fun aSessionWhoseServerIsDeletedBeforeItsSaveBeginsEndsQuietly() = runTest {
+        val repository = TestMediaSourceRepository(savedSource())
+        val port = testPort(repository)
+        port.connect(NaviampCoreConnectionRequest.Saved("source-1"), NaviampConnectionAttemptPlan(true, false, false, false))
+        repository.beforeSave = { repository.sources.clear() }
+
+        port.persistActiveSession()
+
+        assertNull(repository.lastPersisted)
+
+        repository.sources["source-1"] = savedSource()
+        repository.beforeSave = { error("disk full") }
+        assertFailsWith<IllegalStateException>("Any other failure is still reported") { port.persistActiveSession() }
+    }
+
+    /** Its save may already hold other folders or another password than the session that is still open. */
+    @Test
+    fun theOpenSessionIsNotSavedOverAConnectionThatIsBeingMade() = runTest {
+        for (succeeds in listOf(true, false)) {
+            val repository = TestMediaSourceRepository(savedSource())
+            val connecting = CompletableDeferred<NavidromeProviderConnectionSession>()
+            val port = NavidromeCoreProviderSessionPort(
+                mediaSources = repository, serverData = repository, initialSource = savedSource(),
+                sessionOpener = NavidromeProviderSessionOpener { _, _ -> connecting.await() },
+            )
+            val open = port.currentProvider() as NavidromeProvider
+            val attempt = launch {
+                try {
+                    port.connect(NaviampCoreConnectionRequest.Saved("source-1"), NaviampConnectionAttemptPlan(true, false, false, false))
+                } catch (_: IllegalStateException) {
+                }
+            }
+            runCurrent()
+
+            port.persistActiveSession()
+            assertNull(repository.lastPersisted, "succeeds: $succeeds")
+
+            if (succeeds) connecting.complete(session(open.connectionWithCurrentNativeToken().copy(selectedMusicFolderIds = listOf("2"))))
+            else connecting.completeExceptionally(IllegalStateException("offline"))
+            attempt.join()
+            assertEquals(if (succeeds) null else listOf("1"), repository.lastPersisted?.selectedMusicFolderIds, "succeeds: $succeeds")
+        }
+    }
+
+    @Test
     fun databaseResetDropsTheLiveProviderWithoutMutatingTheRepository() = runTest {
         val repository = TestMediaSourceRepository(savedSource())
         val port = testPort(repository)
@@ -638,12 +689,17 @@ private class TestMediaSourceRepository(source: SavedMediaSource) :
         probeState = state
     }
 
-    override fun upsertProviderMediaSource(
+    override fun upsertProviderMediaSource(connection: ProviderMediaSourceConnection, cacheNamespace: String,
+        providerId: String, preferredSourceId: String?): MediaSourceIdentity = error("Unused")
+    var beforeSave: () -> Unit = {}
+    override suspend fun saveProviderMediaSource(
         connection: ProviderMediaSourceConnection,
         cacheNamespace: String,
         providerId: String,
         preferredSourceId: String?,
     ): MediaSourceIdentity {
+        beforeSave()
+        require(preferredSourceId == null || preferredSourceId in sources) { "Saved connection is no longer available." }
         lastPersisted = connection
         lastPreferredSourceId = preferredSourceId
         return MediaSourceIdentity("source-1", cacheNamespace, connection.displayName)

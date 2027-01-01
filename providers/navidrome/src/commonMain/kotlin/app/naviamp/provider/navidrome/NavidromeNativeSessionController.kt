@@ -2,8 +2,10 @@ package app.naviamp.provider.navidrome
 
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Provider-common owner for Navidrome's rotating native JWT.
@@ -23,6 +25,34 @@ class NavidromeNativeSessionController(
     },
     private val createProvider: (NavidromeConnection) -> NavidromeProvider = { NavidromeProvider(it) },
 ) {
+    private var connectsRunning = 0
+    private var isSaveHeld = false
+
+    /**
+     * Runs [connect], which saves a connection itself. The session that is open meanwhile must not be saved over that one,
+     * so its save waits, and is done only when that session stays.
+     */
+    suspend fun <T> holdingSaves(connect: suspend () -> T): T {
+        connectsRunning++
+        return try {
+            connect().also { endConnect() }
+        } catch (failure: Throwable) {
+            val held = currentProvider().takeIf { endConnect() }
+            try {
+                held?.let { persist(it) }
+            } catch (unsaved: Exception) {
+                failure.addSuppressed(unsaved)
+            }
+            throw failure
+        }
+    }
+
+    /** Whether a save has waited for the last connect that was running. */
+    private fun endConnect(): Boolean {
+        if (--connectsRunning > 0) return false
+        return isSaveHeld.also { isSaveHeld = false }
+    }
+
     suspend fun provider(password: String?): NavidromeProvider? {
         val active = currentProvider() ?: return null
         val suppliedPassword = password?.takeIf { it.isNotBlank() } ?: return active
@@ -54,20 +84,35 @@ class NavidromeNativeSessionController(
         }
     }
 
-    fun persist() {
-        currentProvider()?.let(::persist)
+    suspend fun persist() {
+        currentProvider()?.let { persist(it) }
     }
 
-    private fun persist(active: NavidromeProvider) {
-        // A server switched or deleted meanwhile must not be saved again, least of all as the current one.
-        if (currentProvider() !== active || currentSourceId() != null && savedConnection() == null) return
-        repository?.upsertProviderMediaSource(
-            connection = active.connectionWithCurrentNativeToken().toProviderMediaSourceConnection(),
-            cacheNamespace = active.cacheNamespace,
-            providerId = active.id.value,
-            preferredSourceId = currentSourceId(),
-        )
+    private suspend fun persist(active: NavidromeProvider) {
+        if (!isSaved(active)) return
+        if (connectsRunning > 0) {
+            isSaveHeld = true
+            return
+        }
+        try {
+            // The server has already replaced or rejected the saved token, also when the caller is cancelled.
+            withContext(NonCancellable) {
+                repository?.saveProviderMediaSource(
+                    connection = active.connectionWithCurrentNativeToken().toProviderMediaSourceConnection(),
+                    cacheNamespace = active.cacheNamespace,
+                    providerId = active.id.value,
+                    preferredSourceId = currentSourceId(),
+                )
+            }
+        } catch (failure: Exception) {
+            // Deleted while the save waited.
+            if (isSaved(active)) throw failure
+        }
     }
+
+    /** A server switched or deleted meanwhile must not be saved again, least of all as the current one. */
+    private fun isSaved(active: NavidromeProvider): Boolean =
+        currentProvider() === active && (currentSourceId() == null || savedConnection() != null)
 }
 
 fun NavidromeConnection.toProviderMediaSourceConnection(): ProviderMediaSourceConnection =

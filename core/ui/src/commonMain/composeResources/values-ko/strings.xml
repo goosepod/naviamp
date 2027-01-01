@@ -1254,7 +1254,6 @@
     <string name="connection_status_unreachable">음악 서버에 연결할 수 없습니다.</string>
     <string name="connection_music_folders_failed">음악 폴더를 불러올 수 없습니다. 연결은 계속 편집할 수 있습니다.</string>
     <string name="library_status_disconnected">라이브러리를 탐색하려면 Navidrome에 연결하세요.</string>
-    <string name="library_status_scanning">Navidrome에서 스캔 중입니다. 스캔이 끝나면 라이브러리를 새로 고치세요.</string>
     <string name="library_status_load_failed">라이브러리를 불러올 수 없습니다.</string>
     <string name="search_status_disconnected">검색하려면 Navidrome에 연결하세요.</string>
     <string name="search_status_failed">검색에 실패했습니다.</string>
