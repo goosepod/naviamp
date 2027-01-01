@@ -89,10 +89,11 @@ class NaviampTelevisionHomeCollectionTest {
         val item = section().items.single()
         val columns = televisionHomeCollectionColumnCount(760.dp)
         val items = List(2 * columns + 1) { item.copy(mediaItem = item.mediaItem.copy(id = "$it")) }
+        val opened = mutableListOf<NaviampMediaItemActionRequest>()
         setContent {
             NaviampRemoteFocusHost(760.dp, 270.dp) {
                 TelevisionHomeCollection(SharedHomeCollectionPageUi(section().copy(items = items)), NaviampColors.Dark,
-                    homeActions(), mediaActions(), remember { FocusRequester() })
+                    homeActions(), mediaActions(opened::add), remember { FocusRequester() })
             }
         }
         fun press(key: Key, expected: Int) {
@@ -108,15 +109,16 @@ class NaviampTelevisionHomeCollectionTest {
         press(Key.DirectionUp, 0)
         mainClock.autoAdvance = false
         onNode(isFocused()).performKeyInput {
-            repeat(2) {
-                keyDown(Key.DirectionDown)
-                keyUp(Key.DirectionDown)
+            for (key in listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter)) {
+                keyDown(key)
+                keyUp(key)
             }
         }
         mainClock.advanceTimeBy(500)
         mainClock.autoAdvance = true
         waitForIdle()
         onNode(isFocused()).assert(hasTestTag("$TelevisionHomeCollectionItemTestTagPrefix${2 * columns}"))
+        assertEquals(listOf(items.last().mediaItem.albumActionRequest(NaviampArtistAlbumCommand.Select)), opened)
         for (index in listOf(columns, 0)) press(Key.DirectionUp, index)
         onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
         onNodeWithTag(TelevisionHomeCollectionBackTestTag).assertIsFocused()

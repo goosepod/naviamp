@@ -1,8 +1,15 @@
 package app.naviamp.ui
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,6 +107,83 @@ class NaviampTelevisionGridFocusTest {
         assertEquals(1, up)
     }
 
+    @Test fun selectOpensTheCardThatIsOnItsWay() {
+        for (key in listOf(Key.DirectionCenter, Key.Enter, Key.Spacebar)) runComposeUiTest {
+            val opened = mutableListOf<Int>()
+            setContent { Fixture(itemCount = 30, start = 3, onOpen = { opened += it }) }
+            expect(3)
+            pressQuickly(0, listOf(Key.DirectionDown, key))
+            expect(8)
+            assertEquals(listOf(8), opened)
+            press(key)
+            runOnIdle { assertEquals(listOf(8, 8), opened) }
+        }
+    }
+
+    @Test fun selectReleasedAfterTheMoveOpensTheNewCardOnce() = runComposeUiTest {
+        val opened = mutableListOf<Int>()
+        setContent { Fixture(itemCount = 30, start = 3, onOpen = { opened += it }) }
+        expect(3)
+        mainClock.autoAdvance = false
+        onNode(isFocused()).performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+            keyDown(Key.DirectionCenter)
+        }
+        mainClock.advanceTimeBy(500)
+        onNode(isFocused()).performKeyInput { keyUp(Key.DirectionCenter) }
+        mainClock.autoAdvance = true
+        expect(8)
+        assertEquals(listOf(8), opened)
+    }
+
+    @Test fun aKeyAfterSelectDoesNotChangeTheCardThatOpens() = runComposeUiTest {
+        val opened = mutableListOf<Int>()
+        setContent { Fixture(itemCount = 30, start = 3, onOpen = { opened += it }) }
+        expect(3)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.DirectionCenter, Key.DirectionDown, Key.DirectionCenter))
+        expect(8)
+        assertEquals(listOf(8), opened)
+    }
+
+    @Test fun aKeyThatCannotLeaveTheGridKeepsTheMove() = runComposeUiTest {
+        setContent { Fixture(itemCount = 30, start = 0) }
+        expect(0)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.DirectionLeft))
+        expect(5)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.VolumeUp))
+        expect(10)
+        pressQuickly(0, List(4) { Key.DirectionUp })
+        expect(0)
+    }
+
+    @Test fun leavingTheFirstColumnEndsTheMove() = runComposeUiTest {
+        val outside = FocusRequester()
+        setContent { Fixture(itemCount = 30, start = 0, outside = outside, onLeft = { outside.requestFocus() }) }
+        expect(0)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.DirectionLeft))
+        onNodeWithTag("outside").assertIsFocused()
+    }
+
+    @Test fun focusTakenByThePageEndsTheMove() = runComposeUiTest {
+        val opened = mutableListOf<Int>()
+        val outside = FocusRequester()
+        setContent { Fixture(itemCount = 30, start = 3, outside = outside, onOpen = { opened += it }) }
+        expect(3)
+        mainClock.autoAdvance = false
+        onNode(isFocused()).performKeyInput {
+            for (key in listOf(Key.DirectionDown, Key.DirectionCenter)) {
+                keyDown(key)
+                keyUp(key)
+            }
+        }
+        runOnUiThread { outside.requestFocus() }
+        mainClock.advanceTimeBy(500)
+        mainClock.autoAdvance = true
+        onNodeWithTag("outside").assertIsFocused()
+        assertEquals(emptyList(), opened)
+    }
+
     @Test fun theFocusedRowRestsAtTheSamePlaceAfterEveryMove() = runComposeUiTest {
         setContent { Fixture(itemCount = 30, start = 3) }
         fun top(index: Int) = onNodeWithTag(tag(index)).getUnclippedBoundsInRoot().top
@@ -119,9 +203,12 @@ class NaviampTelevisionGridFocusTest {
         onUp: (() -> Unit)? = null,
         onLeft: (() -> Unit)? = null,
         onEndReached: (() -> Unit)? = null,
+        onOpen: (Int) -> Unit = {},
+        outside: FocusRequester? = null,
     ) = NaviampRemoteFocusHost(760.dp, height) {
+        if (outside != null) Box(Modifier.size(1.dp).testTag("outside").focusRequester(outside).focusable())
         TelevisionMediaGrid(
-            items = List(itemCount) { TelevisionMediaGridItem("$it", "Album $it", "Artist", null, SharedMediaItemKind.Album) {} },
+            items = List(itemCount) { TelevisionMediaGridItem("$it", "Album $it", "Artist", null, SharedMediaItemKind.Album) { onOpen(it) } },
             colors = NaviampColors.Dark,
             focusRequest = TelevisionGridFocusRequest(start, generation = 1),
             onUpFromFirstRow = onUp,
