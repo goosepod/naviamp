@@ -7,7 +7,11 @@ import app.naviamp.domain.cache.AudioByteWriter
 import app.naviamp.domain.cache.StoredAudioBytes
 import app.naviamp.domain.cache.isNaviampOwnedAudioFileName
 import app.naviamp.domain.network.SharedHttpClient
+import app.naviamp.storage.isStorageFolderAvailable
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
 
 internal class AndroidAudioFileServices(
     initialAudioCacheDirectory: File,
@@ -43,20 +47,42 @@ internal class AndroidAudioFileServices(
         audioCacheByteStore.updateDirectory(directory)
     }
 
-    fun deleteKnownAudioCacheFile(filePath: String): Boolean = deleteKnownRegularFile(audioCacheDirectory, filePath)
+    fun deleteKnownAudioCacheFile(filePath: String): Boolean = deleteKnownAndroidAudioFile(audioCacheDirectory, filePath)
 
-    fun deleteKnownDownloadFile(filePath: String): Boolean = deleteKnownRegularFile(downloadDirectory, filePath)
+    fun deleteKnownDownloadFile(filePath: String): Boolean = deleteKnownAndroidAudioFile(downloadDirectory, filePath)
 
-    private fun deleteKnownRegularFile(directory: File, filePath: String): Boolean {
-        return runCatching {
-            val root = directory.canonicalFile
-            val file = File(filePath).canonicalFile
-            if (file.parentFile != root || !isNaviampOwnedAudioFileName(file.name)) return@runCatching false
-            if (!file.exists()) return@runCatching true
-            file.isFile && file.delete()
-        }.getOrDefault(false)
+    /** For a file the shared file journal recorded and whose name it checked. A link is left alone. */
+    fun deleteRegularFile(filePath: String): Boolean = runCatching {
+        val file = File(filePath)
+        Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) && file.delete()
+    }.getOrDefault(false)
+
+    /** Whether there certainly is no regular file: nothing at all, or a link. False when that cannot be found out. */
+    fun hasNoRegularFile(filePath: String): Boolean {
+        val path = File(filePath).toPath()
+        return Files.notExists(path, LinkOption.NOFOLLOW_LINKS) ||
+            (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
     }
 }
+
+/** Returns true when the recorded path holds no audio file to delete. */
+private fun deleteKnownAndroidAudioFile(directory: File, filePath: String): Boolean = runCatching {
+    val root = directory.canonicalFile
+    val file = File(filePath).absoluteFile
+    if (file.parentFile?.canonicalFile != root || !isNaviampOwnedAudioFileName(file.name)) return@runCatching false
+    // Resolve only the parent. Resolving the tracked leaf could delete another file in this directory.
+    val path = root.resolve(file.name).toPath()
+    Files.isSymbolicLink(path) || Files.notExists(path, LinkOption.NOFOLLOW_LINKS) ||
+        (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && Files.deleteIfExists(path))
+}.getOrDefault(false)
+
+/** The file facts for the shared rule. [appStorage] is the folder that Android gives the app. */
+internal fun isAndroidFolderAvailable(file: File, appStorage: File): Boolean = isStorageFolderAvailable(
+    foldersUpwards = generateSequence(file.toPath().toAbsolutePath().normalize().parent, Path::getParent),
+    appStorage = appStorage.toPath().toAbsolutePath().normalize(),
+    isDirectory = { Files.isDirectory(it) },
+    isNothing = { Files.notExists(it, LinkOption.NOFOLLOW_LINKS) },
+)
 
 internal class AndroidAudioByteStore(
     private val directory: File,
@@ -148,12 +174,7 @@ internal class AndroidAudioByteStore(
         }
 
     override fun deleteAudioBytes(filePath: String) {
-        runCatching {
-            val root = directory.canonicalFile
-            File(filePath).canonicalFile.takeIf { file ->
-                file.parentFile == root && isNaviampOwnedAudioFileName(file.name) && file.isFile
-            }?.delete()
-        }
+        deleteKnownAndroidAudioFile(directory, filePath)
     }
 }
 
@@ -164,6 +185,8 @@ internal class AndroidMutableAudioByteStore(initialDirectory: File) : AudioByteS
     fun updateDirectory(directory: File) {
         store = AndroidAudioByteStore(directory)
     }
+
+    override fun snapshotForWrite(): AudioByteStore = store
 
     override fun audioFilePath(fileName: String): String = store.audioFilePath(fileName)
 

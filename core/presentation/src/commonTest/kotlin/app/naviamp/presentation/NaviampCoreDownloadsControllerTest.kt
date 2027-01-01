@@ -35,6 +35,7 @@ import app.naviamp.ui.NaviampConnectionSettingsUi
 import app.naviamp.ui.NaviampPlaylistChoiceUi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -294,13 +295,133 @@ class NaviampCoreDownloadsControllerTest {
         ) }
         fixture.controller.resetForSourceChange()
         fixture.store.updateShell { it.copy(downloads = it.downloads.copy(status = NaviampDownloadsStatus.JobUnavailable)) }
+        assertTrue(fixture.controller.downloading.value, "the old server's download still runs")
         release.complete(Unit)
         advanceUntilIdle()
+        assertFalse(fixture.controller.downloading.value)
         assertEquals(NaviampDownloadsStatus.JobUnavailable, fixture.store.state.value.shell.downloads.status)
         assertTrue(fixture.store.state.value.shell.downloads.jobs.isEmpty())
         fixture.store.updateShell { it.copy(connectionSettings = NaviampConnectionSettingsUi(currentSourceId = "source")) }
         fixture.controller.refresh(reconcile = false)
         assertTrue(fixture.store.state.value.shell.downloads.jobs.single().canRetry)
+    }
+
+    @Test
+    fun deletingAServerStopsItsDownloadsAndForgetsThemWithoutAStatus() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        val stopped = mutableListOf<String>()
+        fixture.transfer.beforeTransfer = {
+            try { kotlinx.coroutines.awaitCancellation() } finally { stopped += "transfer" }
+        }
+        fixture.controller.downloadTracks("selection", listOf(downloadTrack("one")))
+        runCurrent()
+        val before = fixture.store.state.value.shell.downloads.status
+
+        fixture.store.markDeleting(setOf("source", "folder"))
+        fixture.controller.stopForServerDeletion(setOf("source", "folder"))
+        assertEquals(listOf("transfer"), stopped, "The download has ended before the server's rows go")
+        assertFalse(fixture.controller.downloading.value)
+        fixture.keep.sourceDeleted = true
+        assertFalse(fixture.controller.downloadTracks("late", listOf(downloadTrack("two"))))
+        fixture.controller.serverDeletionFinished(setOf("source", "folder"), deleted = true)
+        advanceUntilIdle()
+
+        assertTrue(fixture.store.state.value.shell.downloads.jobs.isEmpty())
+        assertEquals(before, fixture.store.state.value.shell.downloads.status)
+        assertEquals(1, fixture.transfer.requests.size)
+
+        fixture.keep.sourceDeleted = false
+        assertFalse(fixture.controller.downloadTracks("later", listOf(downloadTrack("three"))),
+            "Nothing starts for a deleted server that is still shown")
+    }
+
+    @Test
+    fun deletingAServerEndsADownloadThatIsStillSavingArtwork() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        var ended = false
+        fixture.transfer.beforeArtwork = {
+            try { kotlinx.coroutines.awaitCancellation() } finally { ended = true }
+        }
+        fixture.controller.downloadTracks("selection", listOf(downloadTrack("one")))
+        runCurrent()
+
+        fixture.store.markDeleting(setOf("source"))
+        fixture.controller.stopForServerDeletion(setOf("source"))
+
+        assertTrue(ended)
+    }
+
+    @Test
+    fun aServerThatCouldNotBeDeletedKeepsItsStoppedDownloadsForRetry() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        fixture.transfer.beforeTransfer = { kotlinx.coroutines.awaitCancellation() }
+        fixture.controller.downloadTracks("selection", listOf(downloadTrack("one")))
+        runCurrent()
+
+        fixture.store.markDeleting(setOf("source"))
+        fixture.controller.stopForServerDeletion(setOf("source"))
+        fixture.storage.downloads += NaviampCoreDownloadedTrack("file-saved", downloadTrack("saved"), 1_000, "MP3")
+        fixture.store.markDeleting(emptySet())
+        fixture.controller.serverDeletionFinished(setOf("source"), deleted = false)
+        advanceUntilIdle()
+        assertTrue(fixture.store.state.value.shell.downloads.downloads.any { it.id == "file-saved" },
+            "What the stopped download had saved is shown")
+        val job = fixture.store.state.value.shell.downloads.jobs.single()
+        assertEquals(app.naviamp.domain.cache.DownloadJobStatus.Cancelled, job.status)
+        assertTrue(job.canRetry)
+        fixture.transfer.beforeTransfer = {}
+        fixture.controller.execute(NaviampCoreCommand.Downloads.RetryJob(job.id))
+        advanceUntilIdle()
+
+        assertEquals(2, fixture.transfer.requests.size)
+        assertTrue(fixture.store.state.value.shell.downloads.jobs.isEmpty())
+    }
+
+    @Test
+    fun deletingAServerLeavesTheDownloadsOfAnotherRunning() = runTest {
+        val fixture = fixture(this, initialFavoritesPolicy = false)
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fixture.transfer.beforeTransfer = { release.await() }
+        fixture.controller.downloadTracks("selection", listOf(downloadTrack("one")))
+        runCurrent()
+
+        fixture.store.markDeleting(setOf("other"))
+        fixture.controller.stopForServerDeletion(setOf("other"))
+        fixture.controller.serverDeletionFinished(setOf("other"), deleted = true)
+        assertTrue(fixture.controller.downloading.value)
+        release.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(fixture.controller.downloading.value)
+        assertTrue(fixture.store.state.value.shell.downloads.jobs.isEmpty())
+    }
+
+    @Test
+    fun aRefreshStillRunningWhenItsServerIsDeletedStartsNothingAndReportsNothing() = runTest {
+        for (failing in listOf(false, true)) {
+            val fixture = fixture(this, initialPlaylistPolicy = true, initialFavoritesPolicy = false)
+            val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+            fixture.provider.beforePlaylistTracks = {
+                entered.complete(Unit); release.await(); if (failing) error("SQLITE_CONSTRAINT")
+            }
+            fixture.provider.playlistTracks = listOf(downloadTrack("new"))
+            val refresh = launch { fixture.controller.refresh() }
+            entered.await()
+            val before = fixture.store.state.value.shell.downloads.status
+
+            fixture.store.markDeleting(setOf("source"))
+            fixture.controller.stopForServerDeletion(setOf("source"))
+            fixture.keep.sourceDeleted = true
+            fixture.controller.serverDeletionFinished(setOf("source"), deleted = true)
+            fixture.store.updateShell { it.copy(connectionSettings = NaviampConnectionSettingsUi(currentSourceId = null)) }
+            release.complete(Unit)
+            refresh.join()
+            advanceUntilIdle()
+
+            assertEquals(before, fixture.store.state.value.shell.downloads.status)
+            assertTrue(fixture.transfer.requests.isEmpty())
+        }
     }
 
     @Test
@@ -878,6 +999,13 @@ private class DownloadsTestKeep(
 ) : NaviampCoreKeepDownloadedPort {
     private val policies = mutableListOf<KeepDownloadedCollectionPolicy>()
     private val saved = mutableMapOf<String, PersistedDownloadJob>()
+    /** The server's rows are gone, so saving anything for it fails as the database would. */
+    var sourceDeleted = false
+        set(value) {
+            field = value
+            if (value) { saved.clear(); policies.clear() }
+        }
+    private fun requireSource() = check(!sourceDeleted) { "FOREIGN KEY constraint failed" }
     var reconciledTracks = emptyList<Track>()
     var lastReconciledPolicy: KeepDownloadedCollectionPolicy? = null
     init {
@@ -886,8 +1014,8 @@ private class DownloadsTestKeep(
     }
 
     override fun savedJobs(sourceId: String) = saved.values.filter { it.sourceId == sourceId }
-    override fun saveJob(job: PersistedDownloadJob) { saved[job.job.id] = job }
-    override fun deleteJob(sourceId: String, jobId: String) { saved.remove(jobId) }
+    override fun saveJob(job: PersistedDownloadJob) { requireSource(); saved[job.job.id] = job }
+    override fun deleteJob(sourceId: String, jobId: String) { requireSource(); saved.remove(jobId) }
 
     override fun policies(sourceId: String) = policies.toList()
     override fun toggle(policy: KeepDownloadedCollectionPolicy): NaviampKeepDownloadedToggleResult {
@@ -898,6 +1026,7 @@ private class DownloadsTestKeep(
         policy: KeepDownloadedCollectionPolicy,
         tracks: List<Track>,
     ): NaviampKeepDownloadedReconciliationApplication {
+        requireSource()
         if (policies.none { it.kind == policy.kind && it.collectionId == policy.collectionId }) policies += policy
         reconciledTracks = tracks
         lastReconciledPolicy = policy
@@ -935,7 +1064,11 @@ private class DownloadsTestProvider : MediaProvider {
     override suspend fun tracks(limit: Int) = emptyList<Track>()
     override suspend fun search(query: String, limit: Int) = MediaSearchResults()
     override suspend fun favoriteTracks(limit: Int) = listOf(downloadTrack("favorite"))
-    override suspend fun playlistTracks(playlistId: String) = playlistTracks
+    var beforePlaylistTracks: suspend () -> Unit = {}
+    override suspend fun playlistTracks(playlistId: String): List<Track> {
+        beforePlaylistTracks()
+        return playlistTracks
+    }
     override suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<TrackId>) {
         added += "$playlistId:${trackIds.joinToString(",") { it.value }}"
     }
@@ -971,3 +1104,6 @@ private fun downloadTrack(id: String) = Track(
     audioInfo = null,
     replayGain = null,
 )
+
+private fun NaviampCoreStateStore.markDeleting(sourceIds: Set<String>) =
+    updateShell { it.copy(connectionSettings = it.connectionSettings.copy(deletingSourceIds = sourceIds)) }

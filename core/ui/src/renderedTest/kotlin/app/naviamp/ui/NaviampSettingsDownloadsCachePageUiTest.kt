@@ -222,7 +222,7 @@ class NaviampSettingsDownloadsCachePageUiTest {
                 downloadLocations = places,
                 audioCacheLocations = places,
                 onEditConnection = {}, onNewConnection = {}, onEditSavedConnection = {}, onConnectSavedConnection = {},
-                onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
+                onRequestDeleteSavedConnection = {}, onCancelDeleteSavedConnection = {}, onDeleteSavedConnection = {}, onConnectionFormChanged = {}, onConnect = {}, onCancelConnectionForm = {},
                 onInterfaceSettingsChanged = { error("Unexpected interface change") },
                 onPlaybackSettingsChanged = { playbackWrites += it; playback = it },
                 onPlaybackSettingsChangedAndRedownload = { redownloads += it; playback = it },

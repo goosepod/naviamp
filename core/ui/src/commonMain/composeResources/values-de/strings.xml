@@ -207,7 +207,16 @@
     <string name="settings_sync_import_provider">Anbietereinstellungen importieren</string>
     <string name="settings_source_saved_count">%1$d gespeichert</string>
     <string name="settings_source_delete_title">Verbindung entfernen</string>
-    <string name="settings_source_delete_message">%1$s löschen? Dadurch wird der gespeicherte Servereintrag entfernt.</string>
+    <string name="settings_source_delete_message">%1$s löschen? Dadurch werden der Server und alles entfernt, was Naviamp dafür gespeichert hat, einschließlich Bibliothek, Favoriten, Wiedergabeverlauf und Warteschlange.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">%1$d heruntergeladener Titel wird gelöscht (%2$s).</item>
+        <item quantity="other">%1$d heruntergeladene Titel werden gelöscht (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d Änderung hat den Server noch nicht erreicht und geht verloren.</item>
+        <item quantity="other">%1$d Änderungen haben den Server noch nicht erreicht und gehen verloren.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Auf dem Server selbst wird nichts geändert.</string>
     <string name="settings_source_edit_content_description">Verbindung bearbeiten</string>
     <string name="settings_source_delete_content_description">Verbindung entfernen</string>
     <string name="settings_source_libraries_prefix">Bibliotheken: %1$s</string>

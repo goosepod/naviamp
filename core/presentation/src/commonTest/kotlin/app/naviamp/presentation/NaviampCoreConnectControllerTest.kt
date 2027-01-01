@@ -1395,6 +1395,28 @@ class NaviampCoreConnectControllerTest {
     }
 
     @Test
+    fun deletingAServerStopsOnlyTheDeviceThatPlaysFromIt() = runTest {
+        val playing = app.naviamp.domain.connect.NaviampConnectSourceIdentity(
+            "navidrome", "https://music.example/", "Demo", listOf("2"))
+        val deleted = app.naviamp.ui.NaviampSavedConnectionUi("source", "Home", "https://music.example", "demo")
+        for ((server, stops) in listOf(
+            deleted to true,
+            deleted.copy(username = "someone-else") to false,
+            deleted.copy(serverUrl = "https://other.example") to false,
+        )) {
+            val sent = mutableListOf<app.naviamp.domain.connect.NaviampConnectEnvelope>()
+            val (controller, _, _) = remoteFixture(targetPlayingFrom = playing) { sent += it }
+
+            controller.stopRemotePlaybackFrom(server)
+            runCurrent()
+
+            val commands = sent.map { (it.message as app.naviamp.domain.connect.NaviampConnectCommandRequest).command }
+            assertEquals(listOf(app.naviamp.domain.connect.NaviampConnectStop).takeIf { stops }.orEmpty(), commands)
+            controller.close()
+        }
+    }
+
+    @Test
     fun remoteAlbumTrackSelectionSendsTheChosenTrackWithinItsAlbum() = runTest {
         val sent = mutableListOf<app.naviamp.domain.connect.NaviampConnectEnvelope>()
         val registry = NaviampCoreMediaRegistry()
@@ -1660,6 +1682,7 @@ class NaviampCoreConnectControllerTest {
         trackSelectionContext: (NaviampCoreCommand) -> app.naviamp.domain.connect.NaviampConnectPlaybackContext? = { null },
         savedPlaybackProfile: (app.naviamp.domain.playback.PlaybackProfileTarget) -> app.naviamp.domain.playback.PlaybackProfile? = { null },
         extraCapabilities: Set<app.naviamp.domain.connect.NaviampConnectCapability> = emptySet(),
+        targetPlayingFrom: app.naviamp.domain.connect.NaviampConnectSourceIdentity? = null,
         send: suspend (app.naviamp.domain.connect.NaviampConnectEnvelope) -> Unit,
     ): Triple<NaviampCoreConnectController, NaviampCoreStateStore, NaviampConnectControllerSession> {
         var stored: String? = null
@@ -1686,7 +1709,9 @@ class NaviampCoreConnectControllerTest {
         session.connect("session", 1, target, setOf(app.naviamp.domain.connect.NaviampConnectCapability.TransportControls,
                 app.naviamp.domain.connect.NaviampConnectCapability.ConnectionProvisioning,
                 app.naviamp.domain.connect.NaviampConnectCapability.CatalogPlayback) + extraCapabilities,
-            NaviampConnectTargetSnapshot(0, target, emptySet()))
+            NaviampConnectTargetSnapshot(0, target, emptySet(), sourceIdentity = targetPlayingFrom,
+                playback = NaviampConnectPlaybackSnapshot(state = if (targetPlayingFrom == null)
+                    NaviampConnectPlaybackState.Idle else NaviampConnectPlaybackState.Playing)))
         controller.adoptControllerSession(session, companionProvisioningSupported)
         return Triple(controller, store, session)
     }

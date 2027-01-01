@@ -118,7 +118,16 @@
     <string name="settings_sync_import_provider">Importar ajustes del proveedor</string>
     <string name="settings_source_saved_count">%1$d guardadas</string>
     <string name="settings_source_delete_title">Eliminar conexión</string>
-    <string name="settings_source_delete_message">¿Eliminar %1$s? Esto elimina la entrada del servidor guardado.</string>
+    <string name="settings_source_delete_message">¿Eliminar %1$s? Esto elimina el servidor y todo lo que Naviamp guardó de él, incluidos su biblioteca, favoritos, historial de reproducción y cola.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="one">Se eliminará %1$d canción descargada (%2$s).</item>
+        <item quantity="other">Se eliminarán %1$d canciones descargadas (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="one">%1$d cambio aún no ha llegado al servidor y se perderá.</item>
+        <item quantity="other">%1$d cambios aún no han llegado al servidor y se perderán.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">No se cambia nada en el propio servidor.</string>
     <string name="settings_source_edit_content_description">Editar conexión</string>
     <string name="settings_source_delete_content_description">Eliminar conexión</string>
     <string name="settings_source_libraries_prefix">Bibliotecas: %1$s</string>

@@ -1633,7 +1633,14 @@
     <string name="settings_sync_import_provider">Impor pengaturan penyedia</string>
     <string name="settings_source_saved_count">%1$d tersimpan</string>
     <string name="settings_source_delete_title">Hapus koneksi</string>
-    <string name="settings_source_delete_message">Hapus %1$s? Ini akan menghapus entri server yang tersimpan.</string>
+    <string name="settings_source_delete_message">Hapus %1$s? Ini akan menghapus server dan semua yang disimpan Naviamp untuknya, termasuk pustaka, favorit, riwayat pemutaran, dan antreannya.</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="other">%1$d lagu yang diunduh akan dihapus (%2$s).</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="other">%1$d perubahan belum sampai ke server dan akan hilang.</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">Tidak ada yang diubah di server itu sendiri.</string>
     <string name="settings_source_edit_content_description">Ubah koneksi</string>
     <string name="settings_source_delete_content_description">Hapus koneksi</string>
     <string name="settings_source_libraries_prefix">Pustaka: %1$s</string>

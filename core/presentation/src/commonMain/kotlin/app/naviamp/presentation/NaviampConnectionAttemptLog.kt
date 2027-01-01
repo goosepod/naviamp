@@ -32,7 +32,7 @@ enum class NaviampConnectionAttemptOutcome {
     /** Still running. */
     InProgress,
     Connected,
-    /** Refused because another attempt was already connecting. */
+    /** Refused because another attempt was already connecting, or its server is deleted or being deleted. */
     Refused,
     /** The form failed local validation before any network request. */
     Invalid,

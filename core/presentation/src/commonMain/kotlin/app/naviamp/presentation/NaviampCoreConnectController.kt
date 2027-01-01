@@ -1016,6 +1016,15 @@ class NaviampCoreConnectController(
         return true
     }
 
+    /** Stops the controlled device while it plays from [server]; what it plays from another server goes on. */
+    internal fun stopRemotePlaybackFrom(server: app.naviamp.ui.NaviampSavedConnectionUi) {
+        if (!playbackDestination.hasRemotePlaybackAuthority()) return
+        val playing = controllerSession?.state?.value?.snapshot?.sourceIdentity ?: return
+        // The device may use other libraries of the same account.
+        val deleted = NaviampConnectSourceIdentity(server.providerId, server.serverUrl, server.username, playing.libraryIds)
+        if (playing.isCompatibleWith(deleted)) sendRemoteCommand(app.naviamp.domain.connect.NaviampConnectStop)
+    }
+
     /** An inherited profile is not sent, so the target keeps its own saved one. */
     private fun sendableProfile(target: app.naviamp.domain.playback.PlaybackProfileTarget) =
         savedPlaybackProfile(target)?.normalized()?.takeUnless { it.isInherited }

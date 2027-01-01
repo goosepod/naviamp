@@ -3,6 +3,7 @@ package app.naviamp.presentation
 import app.naviamp.app.NaviampConnectionController
 import app.naviamp.app.NaviampConnectionAttemptPlan
 import app.naviamp.app.NaviampConnectionPhase
+import app.naviamp.domain.diagnostics.NaviampLog
 import app.naviamp.domain.settings.ConnectionFormState
 import app.naviamp.domain.settings.connectionFormError
 import app.naviamp.domain.settings.defaultSelectedMusicFolderIds
@@ -18,10 +19,13 @@ import app.naviamp.ui.NaviampLibrarySourcePickerUi
 import app.naviamp.ui.NaviampLibrarySourcePickerError
 import app.naviamp.ui.NaviampAccountSwitcherUi
 import app.naviamp.ui.NaviampAccountSwitcherError
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -29,7 +33,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** What the source answered when a sign-in was checked. */
 internal enum class NaviampCoreCredentialCheck { Accepted, Rejected, Unknown }
@@ -103,6 +109,12 @@ class NaviampCoreConnectionController(
     private val turnOffOfflineMode: () -> Unit = {},
     private val recoveryScope: CoroutineScope? = null,
     private val reconnectSchedule: NaviampCoreReconnectSchedule = NaviampCoreReconnectSchedule(),
+    /** Stops what plays from the server with these sources, before it is deleted. */
+    private val stopServerPlayback: (Set<String>) -> Unit = {},
+    /** Stops the downloads of the server with these sources, and returns once none is running. */
+    private val stopServerDownloads: suspend (Set<String>) -> Unit = {},
+    /** The server with these sources is deleted, or still there because the deletion failed. */
+    private val onServerDeletionFinished: (sourceIds: Set<String>, deleted: Boolean) -> Unit = { _, _ -> },
     /** Recent connection attempts and what started them, for diagnostics. */
     val attemptLog: NaviampConnectionAttemptLog = NaviampConnectionAttemptLog(),
 ) : NaviampCoreCommandController {
@@ -111,6 +123,11 @@ class NaviampCoreConnectionController(
     private var originalEditingForm: ConnectionFormState? = null
     private var librarySourceConnection: NaviampCoreEditableConnection? = null
     private var accountAttempt: Job? = null
+    /** Every attempt that has not ended, whatever started it, with what it connects to. */
+    private val runningAttempts = mutableMapOf<Job, NaviampCoreConnectionRequest>()
+    private val sourcesBeingDeleted = mutableSetOf<String>()
+    /** Changes with every request, cancel or confirmation, so an overtaken request opens no dialog. */
+    private var deletionRequest = 0L
     private var recovery: Job? = null
     private var runtimeRecoveryScope: CoroutineScope? = null
     private var recoveringSourceId: String? = null
@@ -171,6 +188,7 @@ class NaviampCoreConnectionController(
         accountAttempt?.cancel()
         accountAttempt?.join()
         accountAttempt = null
+        cancelAttempts { true }
         // Join, and only after the account attempt: a cancelled switch resumes recovery as it
         // unwinds, and a cancelled retry restores its pre-attempt state; neither may land after the
         // reset and revive the deleted source.
@@ -223,6 +241,7 @@ class NaviampCoreConnectionController(
      * Any user connection, switch or disconnect leaves offline and ends the loop.
      */
     private fun startRecovery(sourceId: String) {
+        if (sourceId in sourcesBeingDeleted) return
         val scope = runtimeRecoveryScope ?: recoveryScope ?: return
         recovery?.cancel()
         recoveringSourceId = sourceId
@@ -249,7 +268,7 @@ class NaviampCoreConnectionController(
     private fun resumeRecoveryIfOffline() {
         val runtime = connection.state.value
         val sourceId = runtime.sourceId
-        if (runtime.offline && !runtime.isConnecting && sourceId != null) startRecovery(sourceId)
+        if (runtime.offline && !runtime.isConnecting && sourceId != null && recovery?.isActive != true) startRecovery(sourceId)
     }
 
     /**
@@ -430,9 +449,7 @@ class NaviampCoreConnectionController(
         if (
             connection.state.value.connected &&
             active != null &&
-            active.providerId == form.providerId &&
-            sameServerUrl(active.serverUrl, form.serverUrl) &&
-            active.username == form.username.trim()
+            active.isSameLogin(form)
         ) {
             val companion = form.aurralCompanion ?: return true
             if (connectionFormError(form, hasSavedConnectionForLogin = true) != null) return false
@@ -461,14 +478,21 @@ class NaviampCoreConnectionController(
 
     /** Provider, server, username, and library selection identify one saved account. */
     private fun NaviampCoreSavedConnectionRecord.isSameAccount(form: ConnectionFormState): Boolean =
-        providerId == form.providerId &&
-            sameServerUrl(serverUrl, form.serverUrl) &&
-            username == form.username.trim() &&
+        isSameLogin(form) &&
             app.naviamp.domain.source.normalizedMusicFolderIds(selectedMusicFolderIds).toSet() ==
             app.naviamp.domain.source.normalizedMusicFolderIds(form.selectedMusicFolderIds).toSet()
 
+    /** The same user on the same server, whichever libraries are selected. */
+    private fun NaviampCoreSavedConnectionRecord.isSameLogin(form: ConnectionFormState): Boolean =
+        providerId == form.providerId &&
+            sameServerUrl(serverUrl, form.serverUrl) &&
+            username == form.username.trim()
+
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult {
-        if (command is NaviampCoreCommand.Connection && command !is NaviampCoreCommand.Connection.ChooseCertificate) {
+        // The Servers page also sends CancelDelete when it is laid out again, maybe under a native picker.
+        if (command is NaviampCoreCommand.Connection && command !is NaviampCoreCommand.Connection.ChooseCertificate &&
+            command != NaviampCoreCommand.Connection.CancelDelete
+        ) {
             certificateSelectionGeneration++
         }
         when (command) {
@@ -494,7 +518,9 @@ class NaviampCoreConnectionController(
                     openNewForm()
                 }
             }
+            NaviampCoreCommand.Connection.CancelDelete -> cancelDelete()
             NaviampCoreCommand.Connection.Connect,
+            is NaviampCoreCommand.Connection.RequestDelete,
             is NaviampCoreCommand.Connection.ChooseCertificate,
             NaviampCoreCommand.Connection.EditCurrent,
             is NaviampCoreCommand.Connection.Edit,
@@ -523,7 +549,7 @@ class NaviampCoreConnectionController(
             NaviampCoreCommand.Connection.Connect -> save()
             is NaviampCoreCommand.Connection.SelectSavedSource -> {
                 val runtime = connection.state.value
-                if (command.id.isBlank() || foregroundConnecting() || stateStore.state.value.shell.connect.remotePlaybackAuthorityActive ||
+                if (command.id.isBlank() || command.id in sourcesBeingDeleted || foregroundConnecting() || stateStore.state.value.shell.connect.remotePlaybackAuthorityActive ||
                     inventory.connections.none { it.id == command.id } ||
                     (command.reconnect && command.id != inventory.currentSourceId))
                     return NaviampCoreCommandResult.SavedSourceSelected(false)
@@ -543,7 +569,7 @@ class NaviampCoreConnectionController(
             is NaviampCoreCommand.Connection.SwitchAccount -> {
                 val id = command.connection.id
                 when {
-                    foregroundConnecting() -> Unit
+                    foregroundConnecting() || id in sourcesBeingDeleted -> Unit
                     inventory.connections.none { it.id == id } -> updateAccounts {
                         it.copy(visible = true, error = NaviampAccountSwitcherError.ConnectionFailed)
                     }
@@ -561,6 +587,7 @@ class NaviampCoreConnectionController(
                 if (id == null) publishStatus(NaviampConnectionStatus.NoActiveConnection) else edit(id)
             }
             is NaviampCoreCommand.Connection.Edit -> edit(command.connection.id)
+            is NaviampCoreCommand.Connection.RequestDelete -> requestDelete(command.connection)
             is NaviampCoreCommand.Connection.Delete -> delete(command.connection)
             NaviampCoreCommand.Library.OpenSources,
             NaviampCoreCommand.Library.RetrySources,
@@ -650,7 +677,80 @@ class NaviampCoreConnectionController(
         return id == inventory.currentSourceId && connection.state.value.connected
     }
 
+    /** Whether [request] connects to the server with these saved sources, also with a form for the same login. */
+    private fun connectsTo(request: NaviampCoreConnectionRequest, sourceIds: Set<String>): Boolean = when (request) {
+        is NaviampCoreConnectionRequest.Saved -> request.id in sourceIds
+        is NaviampCoreConnectionRequest.Form -> request.savedConnectionId in sourceIds || connectionsOf(request, sourceIds).isNotEmpty()
+    }
+
+    private fun connectionsOf(request: NaviampCoreConnectionRequest.Form, sourceIds: Set<String>) =
+        inventory.connections.filter { it.id in sourceIds && (it.id == request.savedConnectionId || it.isSameLogin(request.form)) }
+
+    private fun isDeleted(id: String): Boolean = try {
+        sessionPort.sourceIdsOfServer(id).isEmpty()
+    } catch (_: Exception) {
+        // The attempt meets the same failure, and reports it.
+        false
+    }
+
+    /** Ends the chosen attempts, and returns once none of them can change the session or save anything. */
+    private suspend fun cancelAttempts(chosen: (NaviampCoreConnectionRequest) -> Boolean) {
+        val own = currentCoroutineContext().job
+        runningAttempts.filter { (job, request) -> job != own && chosen(request) }.keys.forEach { it.cancelAndJoin() }
+    }
+
+    /**
+     * The one way to run an attempt: none starts for a server that is deleted or being deleted, and one that runs can
+     * be ended by [cancelAttempts] without cancelling its caller, which then gets false.
+     */
     private suspend fun runConnect(
+        request: NaviampCoreConnectionRequest,
+        trigger: NaviampConnectionAttemptTrigger,
+        preserveExistingSession: Boolean,
+        userInitiated: Boolean,
+        forceSourceRefresh: Boolean,
+        onPreservedFailure: (Throwable?) -> Unit,
+        commitIf: () -> Boolean,
+        preserveEditor: Boolean,
+        onSessionConnected: (String) -> Unit,
+        automatic: Boolean,
+    ): Boolean {
+        val attempt = attemptLog.started(trigger, request, route = currentRoute().name,
+            editorOpen = stateStore.state.value.shell.connectionSettings.connection.editingConnection)
+        val savedId = when (request) {
+            is NaviampCoreConnectionRequest.Saved -> request.id
+            is NaviampCoreConnectionRequest.Form -> request.savedConnectionId
+        }
+        if (connectsTo(request, sourcesBeingDeleted) || savedId != null && isDeleted(savedId)) {
+            attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Refused)
+            if (request is NaviampCoreConnectionRequest.Form && trigger in FormTriggers) {
+                showFormError(connectionsOf(request, sourcesBeingDeleted).firstOrNull()?.let { NaviampConnectionStatus.Deleting(it.displayName) }
+                    ?: NaviampConnectionStatus.Key(ConnectionSaveFailedStatus))
+            }
+            return false
+        }
+        return coroutineScope {
+            val running = async(start = CoroutineStart.UNDISPATCHED) {
+                val job = currentCoroutineContext().job
+                runningAttempts[job] = request
+                try {
+                    runAttempt(attempt, request, trigger, preserveExistingSession, userInitiated, forceSourceRefresh,
+                        onPreservedFailure, commitIf, preserveEditor, onSessionConnected, automatic)
+                } finally {
+                    runningAttempts -= job
+                }
+            }
+            try {
+                running.await()
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                currentCoroutineContext().ensureActive()
+                false
+            }
+        }
+    }
+
+    private suspend fun runAttempt(
+        attempt: Long,
         request: NaviampCoreConnectionRequest,
         trigger: NaviampConnectionAttemptTrigger,
         preserveExistingSession: Boolean,
@@ -669,9 +769,17 @@ class NaviampCoreConnectionController(
         if (!preserveEditor || switchesSource) editorGeneration++
         // A switch or reconnect the user asked for replaces a background retry; otherwise begin()
         // would refuse it while the retry is connecting and the request would be lost.
-        if (!automatic) stopRecovery()
-        val attempt = attemptLog.started(trigger, request, route = currentRoute().name,
-            editorOpen = stateStore.state.value.shell.connectionSettings.connection.editingConnection)
+        if (!automatic) try {
+            stopRecovery()
+            // An attempt that no longer shows as connecting, because the server it left was deleted, gives way to this one.
+            if (!connection.state.value.isConnecting) cancelAttempts { true }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Cancelled)
+            // The retry it stopped may still be ending, and shows as connecting until then.
+            withContext(NonCancellable) { stopRecovery() }
+            resumeRecoveryIfOffline()
+            throw cancelled
+        }
         if (request is NaviampCoreConnectionRequest.Form) {
             connectionFormError(
                 form = request.form,
@@ -690,6 +798,19 @@ class NaviampCoreConnectionController(
         }
         val previousStatus = stateStore.state.value.shell.connectionSettings.connection.status
         val previousConnection = connection.state.value
+        val previousCurrentId = inventory.currentSourceId
+        fun restorePrevious() {
+            if (inventory.currentSourceId != previousCurrentId) {
+                // Its server was deleted meanwhile, and the deletion has said so.
+                if (connection.state.value.isConnecting) connection.disconnected()
+                publishConnection()
+                return
+            }
+            connection.restore(previousConnection)
+            publishConnection()
+            stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
+                connection = shell.connectionSettings.connection.copy(status = previousStatus))) }
+        }
         val plan = connection.begin(
             restoreSavedSession = preserveExistingSession || request is NaviampCoreConnectionRequest.Saved,
             preserveExistingConnection = preserveExistingSession,
@@ -705,14 +826,12 @@ class NaviampCoreConnectionController(
         publishConnection()
         var connected = false
         runCatching {
-            sessionPort.connect(request, plan).also { kotlinx.coroutines.currentCoroutineContext().ensureActive() }
+            // A provider may report a cancelled request as an ordinary failure, or finish it anyway.
+            try { sessionPort.connect(request, plan) } finally { currentCoroutineContext().ensureActive() }
         }.onSuccess { session ->
                 if (!commitIf()) {
                     attemptLog.finished(attempt, NaviampConnectionAttemptOutcome.Discarded)
-                    connection.restore(previousConnection)
-                    publishConnection()
-                    stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
-                        connection = shell.connectionSettings.connection.copy(status = previousStatus))) }
+                    restorePrevious()
                     return@onSuccess
                 }
                 if (previousSourceId != session.sourceId || plan.clearExistingPlayback || forceSourceRefresh) {
@@ -757,10 +876,7 @@ class NaviampCoreConnectionController(
                         else NaviampConnectionAttemptOutcome.KeptPrevious,
                         (cause as? kotlinx.coroutines.CancellationException)?.let { null }
                             ?: connectionFailure(cause).diagnosticDetail())
-                    connection.restore(previousConnection)
-                    publishConnection()
-                    stateStore.updateShell { shell -> shell.copy(connectionSettings = shell.connectionSettings.copy(
-                        connection = shell.connectionSettings.connection.copy(status = previousStatus))) }
+                    restorePrevious()
                     // A user attempt that ends back on the offline session it replaced, whether it
                     // failed or was cancelled (Back during an account switch), resumes recovery.
                     // Recovery runs on the runtime scope, so this caller's cancellation cannot stop it.
@@ -818,9 +934,11 @@ class NaviampCoreConnectionController(
         val adding = accountSwitcher().addingAccount
         updateAccounts { it.copy(connecting = true,
             switchingConnectionId = (request as? NaviampCoreConnectionRequest.Saved)?.id, error = null) }
+        var failed = false
         try {
-            val succeeded = connect(request, NaviampConnectionAttemptTrigger.AccountSwitch, preserveExistingSession = true)
-            if (succeeded) completeAccountSelection() else updateAccounts { it.copy(
+            val succeeded = connect(request, NaviampConnectionAttemptTrigger.AccountSwitch, preserveExistingSession = true,
+                onPreservedFailure = { failed = true })
+            if (succeeded) completeAccountSelection() else if (failed) updateAccounts { it.copy(
                 visible = !adding, connecting = false, switchingConnectionId = null,
                 error = NaviampAccountSwitcherError.ConnectionFailed) }
         } finally {
@@ -901,14 +1019,11 @@ class NaviampCoreConnectionController(
             forceSourceRefresh = true,
             onPreservedFailure = {
                 updateLibrarySourcePicker {
-                    it.copy(
-                        saving = false,
-                        errorKind = NaviampLibrarySourcePickerError.SaveFailed,
-                    )
+                    it.copy(errorKind = NaviampLibrarySourcePickerError.SaveFailed)
                 }
             },
         )
-        if (connected) closeLibrarySources()
+        if (connected) closeLibrarySources() else updateLibrarySourcePicker { it.copy(saving = false) }
     }
 
     private fun closeLibrarySources() {
@@ -949,24 +1064,126 @@ class NaviampCoreConnectionController(
             .onFailure { cause -> publishStatus(NaviampConnectionStatus.NotFound(cause.message)) }
     }
 
+    /** Whether the current server is being deleted, so that nothing more may start to play from it. */
+    fun deletingCurrentServer(): Boolean = inventory.currentSourceId in sourcesBeingDeleted
+
+    /** Opens the confirmation once what would be deleted is known, so it never shows placeholder numbers. */
+    private suspend fun requestDelete(saved: NaviampSavedConnectionUi) {
+        cancelDelete()
+        val request = deletionRequest
+        if (saved.id in sourcesBeingDeleted) return
+        val summary = try {
+            sessionPort.serverDataSummary(saved.id)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            if (request == deletionRequest) deleteFailed(saved, cause)
+            return
+        }
+        if (request != deletionRequest || summary == null || inventory.connections.none { it.id == saved.id }) return
+        publishPendingDeletion(app.naviamp.ui.NaviampServerDeletionUi(
+            saved, summary.downloadCount, summary.downloadBytes, summary.unsentChangeCount,
+        ))
+    }
+
+    private fun cancelDelete() {
+        deletionRequest++
+        publishPendingDeletion(null)
+    }
+
+    private fun publishPendingDeletion(pending: app.naviamp.ui.NaviampServerDeletionUi?) {
+        stateStore.updateShell { shell ->
+            shell.copy(connectionSettings = shell.connectionSettings.copy(pendingDeletion = pending))
+        }
+    }
+
+    private fun publishDeletingSources() {
+        stateStore.updateShell { shell ->
+            shell.copy(connectionSettings = shell.connectionSettings.copy(deletingSourceIds = sourcesBeingDeleted.toSet()))
+        }
+    }
+
+    private fun endDeletion(sourceIds: Set<String>) {
+        sourcesBeingDeleted -= sourceIds
+        publishDeletingSources()
+    }
+
+    /** Deletes the server, not only the shown folder selection. */
     private suspend fun delete(saved: NaviampSavedConnectionUi) {
-        // A retry still waiting on the deleted source would otherwise restore it as it fails.
-        val wasRecovering = recoveringSourceId == saved.id
-        if (wasRecovering) stopRecovery()
-        runCatching { sessionPort.deleteConnection(saved.id) }
-            .onSuccess { updated ->
-                inventory = updated
-                if (connection.state.value.sourceId == saved.id && updated.currentSourceId == null) {
-                    connection.disconnected(NaviampConnectionStatus.Deleted(saved.displayName))
-                } else {
-                    publishStatus(NaviampConnectionStatus.Deleted(saved.displayName))
-                }
-                publishConnection()
-            }
-            .onFailure { cause ->
-                publishStatus(NaviampConnectionStatus.DeleteFailed(saved.displayName, cause.message))
-                if (wasRecovering) resumeRecoveryIfOffline()
-            }
+        cancelDelete()
+        val sourceIds = try {
+            sessionPort.sourceIdsOfServer(saved.id)
+        } catch (cause: Exception) {
+            return deleteFailed(saved, cause)
+        }
+        // A second Delete, while the first one runs or after it, has nothing left to do.
+        if (sourceIds.isEmpty() || sourceIds.any { it in sourcesBeingDeleted }) return
+        sourcesBeingDeleted += sourceIds
+        publishDeletingSources()
+        try {
+            deleteSources(saved, sourceIds)
+        } finally {
+            // Only now, so that a deleted server never looks usable again before it leaves the list.
+            endDeletion(sourceIds)
+        }
+    }
+
+    /** What uses the server stops first; nothing is deleted if that fails. */
+    private suspend fun deleteSources(saved: NaviampSavedConnectionUi, sourceIds: Set<String>) {
+        var deleted = false
+        var certificatePaths = emptySet<String>()
+        try {
+            // An attempt to connect to this server would bring it back as it ends. One that leaves it goes on.
+            cancelAttempts { connectsTo(it, sourceIds) }
+            if (recoveringSourceId in sourceIds) stopRecovery()
+            stopServerPlayback(sourceIds)
+            stopServerDownloads(sourceIds)
+            certificatePaths = sessionPort.certificatePathsOnlyOfServer(saved.id)
+            val updated = sessionPort.deleteConnection(saved.id)
+            // After a failed switch the port may still hold an earlier server than the offline one shown here. Read only
+            // now: the user may have switched meanwhile.
+            inventory = updated.copy(currentSourceId = inventory.currentSourceId?.takeUnless { it in sourceIds })
+            deleted = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            deleteFailed(saved, cause)
+        } finally {
+            if (!deleted) endDeletion(sourceIds)
+            onServerDeletionFinished(sourceIds, deleted)
+            if (!deleted) resumeRecoveryIfOffline()
+        }
+        if (!deleted) return
+        forgetInClosedForm(certificatePaths)
+        if (connection.state.value.sourceId in sourceIds) {
+            sessionPort.clearActiveSession()
+            connection.disconnected(NaviampConnectionStatus.Deleted(saved.displayName))
+        } else {
+            publishStatus(NaviampConnectionStatus.Deleted(saved.displayName))
+        }
+        publishConnection()
+    }
+
+    /** Asked by storage from its own thread. */
+    fun certificatesInOpenForm(): Set<String> =
+        if (isFormOpen()) stateStore.state.value.shell.connectionSettings.connection.form.certificatePaths() else emptySet()
+
+    /** The page also shows the form while no server is connected. */
+    private fun isFormOpen(): Boolean =
+        stateStore.state.value.shell.connectionSettings.connection.let { it.editingConnection || !it.connected }
+
+    /** The form of an earlier connection shows again once no server is connected, but these files may be deleted. */
+    private fun forgetInClosedForm(certificatePaths: Set<String>) {
+        if (certificatePaths.isEmpty() || isFormOpen()) return
+        stateStore.updateShell { shell ->
+            val shown = shell.connectionSettings.connection
+            shell.copy(connectionSettings = shell.connectionSettings.copy(connection = shown.copy(form = shown.form.withoutCertificates(certificatePaths))))
+        }
+    }
+
+    private fun deleteFailed(saved: NaviampSavedConnectionUi, cause: Exception) {
+        NaviampLog.warn("connection.delete_failed", throwable = cause)
+        publishStatus(NaviampConnectionStatus.DeleteFailed(saved.displayName))
     }
 
     /**
@@ -1173,6 +1390,9 @@ class NaviampCoreConnectionController(
             shell.copy(
                 connectionSettings = shell.connectionSettings.copy(
                     currentSourceId = currentId,
+                    pendingDeletion = shell.connectionSettings.pendingDeletion?.takeIf { pending ->
+                        savedConnections.any { it.id == pending.connection.id }
+                    },
                     connection = shell.connectionSettings.connection.copy(
                         status = runtime.status ?: shell.connectionSettings.connection.status,
                         statusIsError = runtime.phase == NaviampConnectionPhase.Failed || runtime.statusIsError,
@@ -1191,6 +1411,28 @@ class NaviampCoreConnectionController(
     }
 }
 
+private fun ConnectionFormState.certificatePaths(): Set<String> = listOfNotNull(
+    customCertificatePath,
+    clientCertificatePath,
+    aurralCompanion?.tlsSettings?.customCertificatePath,
+    aurralCompanion?.tlsSettings?.clientCertificateKeyStorePath,
+).filterTo(mutableSetOf()) { it.isNotBlank() }
+
+private fun ConnectionFormState.withoutCertificates(paths: Set<String>): ConnectionFormState = copy(
+    customCertificatePath = customCertificatePath.takeUnless { it in paths }.orEmpty(),
+    clientCertificatePath = clientCertificatePath.takeUnless { it in paths }.orEmpty(),
+    clientCertificatePassword = clientCertificatePassword.takeUnless { clientCertificatePath in paths }.orEmpty(),
+    aurralCompanion = aurralCompanion?.let { companion ->
+        val tls = companion.tlsSettings
+        companion.copy(tlsSettings = tls.copy(
+            customCertificatePath = tls.customCertificatePath?.takeUnless { it in paths },
+            clientCertificateKeyStorePath = tls.clientCertificateKeyStorePath?.takeUnless { it in paths },
+            clientCertificateKeyStorePassword =
+                tls.clientCertificateKeyStorePassword.takeUnless { tls.clientCertificateKeyStorePath in paths },
+        ))
+    },
+)
+
 /** Form status key for a companion sign-in check, or null when the companion accepted it. */
 internal fun aurralCompanionVerificationError(status: app.naviamp.domain.provider.ProviderDiscoveryStatus): String? = when (status) {
     app.naviamp.domain.provider.ProviderDiscoveryStatus.Ready,
@@ -1206,6 +1448,9 @@ internal fun aurralCompanionVerificationError(status: app.naviamp.domain.provide
 
 /** Resource key shown when saving an edit fails without a more specific reason. */
 internal const val ConnectionSaveFailedStatus = "connection_save_failed"
+
+/** Attempts the user started from an open form, which shows why one was refused. */
+private val FormTriggers = setOf(NaviampConnectionAttemptTrigger.EditorSave, NaviampConnectionAttemptTrigger.AccountSwitch)
 
 /**
  * True when two server URLs name the same server. Scheme and host are case-insensitive; the path

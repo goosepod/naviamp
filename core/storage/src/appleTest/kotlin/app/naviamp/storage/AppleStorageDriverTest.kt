@@ -2,8 +2,11 @@
 
 package app.naviamp.storage
 
+import app.cash.sqldelight.TransacterImpl
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
@@ -61,6 +64,57 @@ class AppleStorageDriverTest {
             rebuilt.close()
         }
     }
+
+    @Test
+    fun deletingAServerOnAnotherThreadDeletesItsRows() = withServer { driver ->
+        onAnotherThread { driver.execute(null, "DELETE FROM media_source", 0) }
+
+        assertEquals(0L, driver.readLong("SELECT COUNT(*) FROM track_lyrics_offset"))
+    }
+
+    @Test
+    fun readsContinueWhileATransactionIsOpen() = withServer { driver ->
+        object : TransacterImpl(driver) {}.transaction {
+            driver.execute(null, "UPDATE track_lyrics_offset SET offset_millis = 6", 0)
+            assertEquals(5L, onAnotherThread { driver.readLong("SELECT offset_millis FROM track_lyrics_offset") })
+        }
+
+        assertEquals(6L, driver.readLong("SELECT offset_millis FROM track_lyrics_offset"))
+    }
+
+    @Test
+    fun reclaimingSpaceWorksOnAnOpenDatabase() = withServer { driver ->
+        driver.execute(null, "INSERT INTO cached_image VALUES ('cover', zeroblob(16777216), 16777216, 1, 1)", 0)
+        driver.execute(null, "DELETE FROM cached_image", 0)
+
+        assertTrue(runBlocking { reclaimStorageSpace(driver, NaviampStorageExecutor(Dispatchers.Default)) { true } })
+
+        assertEquals(0L, driver.readLong("PRAGMA freelist_count"))
+        // The second column is the size of the write-ahead log in pages.
+        assertEquals(0L, driver.executeQuery(null, "PRAGMA wal_checkpoint", { cursor ->
+            cursor.next()
+            QueryResult.Value(cursor.getLong(1))
+        }, 0).value)
+        assertEquals(5L, driver.readLong("SELECT offset_millis FROM track_lyrics_offset"))
+    }
+
+    /** Opens a database holding one server with one row that belongs to it. */
+    private fun withServer(test: (SqlDriver) -> Unit) = withDatabaseLocation { location ->
+        val driver = NativeStorageDriverFactory(location).createDriver()
+        try {
+            driver.execute(null, """
+                INSERT INTO media_source(id, provider_id, cache_namespace, display_name, base_url, username,
+                    token, salt, created_at_epoch_millis)
+                VALUES ('server', 'navidrome', 'server', 'Server', 'https://fixture.invalid', 'user', '', '', 1)
+            """.trimIndent(), 0)
+            driver.execute(null, "INSERT INTO track_lyrics_offset VALUES ('server', 'track', 5, 1)", 0)
+            test(driver)
+        } finally {
+            driver.close()
+        }
+    }
+
+    private fun <R> onAnotherThread(block: () -> R): R = runBlocking(Dispatchers.Default) { block() }
 
     private fun withDatabaseLocation(test: (StorageDatabaseLocation) -> Unit) {
         val path = NSTemporaryDirectory().trimEnd('/') + "/naviamp-590-native-db-" + NSUUID().UUIDString

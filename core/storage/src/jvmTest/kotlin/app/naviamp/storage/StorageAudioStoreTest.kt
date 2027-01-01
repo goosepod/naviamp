@@ -13,9 +13,14 @@ import app.naviamp.domain.cache.AudioByteWriter
 import app.naviamp.domain.cache.StoredAudioBytes
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.network.SharedHttpResponse
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -60,7 +65,7 @@ class StorageAudioStoreTest {
             assertEquals(40L, stored.sizeBytes)
             assertEquals(true, stored.servedOriginalFile)
             assertEquals(stored.filePath, fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original)?.filePath)
-            assertEquals(0L, fixture.queries.selectPendingAudioFiles().executeAsList().size.toLong())
+            assertEquals(0L, fixture.queries.selectPendingFiles().executeAsList().size.toLong())
             // A copy already exists: the stream is not saved again.
             var fed = false
             assertNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(40), StreamQuality.Original, 40) { fed = true; 40 })
@@ -110,25 +115,128 @@ class StorageAudioStoreTest {
             assertContentEquals(ours.copyOfRange(20, 40), reader.read(20, 100))
             assertEquals("/cache/other", fixture.store.cachedAudioFile("source", TrackId("track"), quality)?.filePath)
             // The unreferenced copy outlives this session's playback and is removed at the next launch.
-            val journaled = fixture.queries.selectPendingAudioFiles().executeAsList().map { it.file_path }
+            val journaled = fixture.queries.selectPendingFiles().executeAsList().map { it.file_path }
             assertEquals(1, journaled.size)
             assertTrue(bytes.exists(journaled.single()))
-            val relaunched = StorageAudioStore(
-                queries = fixture.queries,
-                audioCacheByteStoreService = AudioByteStoreService(bytes, UnusedSharedHttpClient),
-                downloadAudioByteStoreService = AudioByteStoreService(bytes, UnusedSharedHttpClient),
-                nowEpochMillis = { 200L },
-                cachedAudioFileExists = bytes::exists,
-                downloadedAudioFileExists = bytes::exists,
-                deleteKnownAudioCacheFile = { bytes.files.remove(it) != null },
-                deleteKnownDownloadFile = { true },
-                maxAudioCacheBytes = 1024L,
-                protectedTrackIds = { emptySet() },
-            )
-            relaunched.reconcileInterruptedAudioWrites()
+            fixture.startAgain(bytes).reconcileInterruptedAudioWrites()
             assertFalse(bytes.exists(journaled.single()))
             assertTrue(bytes.exists("/cache/other"))
-            assertEquals(0, fixture.queries.selectPendingAudioFiles().executeAsList().size)
+            assertEquals(0, fixture.queries.selectPendingFiles().executeAsList().size)
+        }
+    }
+
+    @Test
+    fun playbackKeepsItsFileWhenAnotherSaveReplacesTheRowRightAfterIt() = runBlocking {
+        val bytes = MemoryAudioByteStore("/cache")
+        // The ordinary save stops with its file in place, and goes on while the stream is recording its row.
+        val streamIsRecording = CompletableDeferred<Unit>()
+        bytes.afterRename = { streamIsRecording.await() }
+        var clockCallsUntilTheStreamRecords = 0
+        val clock = {
+            if (--clockCallsUntilTheStreamRecords == 0) streamIsRecording.complete(Unit)
+            100L
+        }
+        fixture(fileExists = bytes::exists, deleteCache = bytes::delete, byteStore = bytes, nowEpochMillis = clock).use { fixture ->
+            val ours = ByteArray(40) { (it + 1).toByte() }
+            val other = launch(start = CoroutineStart.UNDISPATCHED) {
+                fixture.store.cacheAudioTrack("source", AudioTestProvider(), streamedTrack(), StreamQuality.Original)
+            }
+            val stream = assertNotNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Original, 40) { file ->
+                file.write(0, ours, 40)
+                // One call journals the final path, the next records the row.
+                clockCallsUntilTheStreamRecords = 2
+                40
+            })
+            other.join()
+
+            val saved = assertNotNull(fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original)).filePath
+            assertNotEquals(stream.filePath, saved, "The ordinary save must have replaced the stream's row")
+            assertContentEquals(ours, fixture.store.cachedAudioReader(stream).read(0, 100))
+            assertEquals(listOf(stream.filePath), fixture.journaledPaths())
+
+            fixture.startAgain(bytes).reconcileInterruptedAudioWrites()
+            assertEquals(setOf(saved), bytes.files.keys)
+            assertEquals(emptyList(), fixture.journaledPaths())
+        }
+    }
+
+    @Test
+    fun playbackKeepsItsFileWhenAnotherSaveRecordsItsRowFirst() = runBlocking {
+        val bytes = MemoryAudioByteStore("/cache")
+        fixture(fileExists = bytes::exists, deleteCache = bytes::delete, byteStore = bytes).use { fixture ->
+            val ours = ByteArray(40) { (it + 1).toByte() }
+            lateinit var other: StorageCachedAudioFile
+            val stream = assertNotNull(fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Original, 40) { file ->
+                file.write(0, ours, 40)
+                other = fixture.store.cacheAudioTrack("source", AudioTestProvider(), streamedTrack(), StreamQuality.Original)
+                40
+            })
+
+            assertEquals(other.filePath, fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original)?.filePath)
+            assertContentEquals(ours, fixture.store.cachedAudioReader(stream).read(0, 100))
+
+            fixture.startAgain(bytes).reconcileInterruptedAudioWrites()
+            assertEquals(setOf(other.filePath), bytes.files.keys)
+            assertEquals(emptyList(), fixture.journaledPaths())
+        }
+    }
+
+    @Test
+    fun aReplacedFileThatIsUsedAgainIsKeptAtTheNextStart() = runBlocking {
+        val bytes = MemoryAudioByteStore("/cache")
+        fixture(fileExists = bytes::exists, deleteCache = bytes::delete, byteStore = bytes).use { fixture ->
+            fixture.store.cacheStreamedAudioTrack("source", streamedTrack(), StreamQuality.Original, 40) { file ->
+                file.write(0, ByteArray(40) { 1 }, 40)
+                // Its file is missing, so the stream replaces this row.
+                fixture.insertCached("/cache/earlier")
+                40
+            }
+            assertEquals(listOf("/cache/earlier"), fixture.journaledPaths())
+            bytes.files["/cache/earlier"] = ByteArray(12) { 2 }
+            fixture.insertCached("/cache/earlier")
+
+            fixture.startAgain(bytes).reconcileInterruptedAudioWrites()
+            assertTrue(bytes.exists("/cache/earlier"))
+            assertEquals(emptyList(), fixture.journaledPaths())
+        }
+    }
+
+    @Test
+    fun aLookupThatChangesNothingDoesNotWaitForTheWriter() = runBlocking {
+        val executor = NaviampStorageExecutor(InlineDispatcher)
+        fixture(fileExists = { true }, executor = executor).use { fixture ->
+            fixture.insertDownload("/downloads/owned.flac")
+            val images = StorageObjectByteStore(fixture.queries, { 1L }, Long.MAX_VALUE, executor)
+            val waveforms = StorageAudioWaveformStore(fixture.queries, Json, { 1L }, Long.MAX_VALUE, executor)
+            val finished = mutableListOf<String>()
+            val duringTheWrite = executor.write {
+                fun lookUp(name: String, look: suspend () -> Any?) = launch(InlineDispatcher, CoroutineStart.UNDISPATCHED) {
+                    look()
+                    finished += name
+                }
+                lookUp("missing cached audio") { fixture.store.cachedAudioFile("source", TrackId("track")) }
+                lookUp("downloaded audio") { fixture.store.downloadedAudioFile("source", TrackId("track")) }
+                lookUp("missing cover") { images.objectBytes("cover") }
+                lookUp("missing waveform") { waveforms.cachedAudioWaveform("source", TrackId("track"), StreamQuality.Original, 2) }
+                finished.toList()
+            }
+            assertEquals(listOf("missing cached audio", "downloaded audio", "missing cover", "missing waveform"), duringTheWrite)
+        }
+    }
+
+    @Test
+    fun aDownloadReplacedWhileItsMissingFileIsCheckedKeepsItsNewRow() = runBlocking {
+        lateinit var fixture: StorageAudioStoreFixture
+        fixture = fixture(fileExists = { path ->
+            // The replacement lands after the lookup has read the old row and before it can remove it.
+            if (path == "/downloads/old.flac") fixture.insertDownload("/downloads/new.flac")
+            path == "/downloads/new.flac"
+        })
+        fixture.use {
+            fixture.insertDownload("/downloads/old.flac")
+
+            assertEquals("/downloads/new.flac", fixture.store.downloadedAudioFile("source", TrackId("track"))?.filePath)
+            assertEquals("/downloads/new.flac", fixture.store.downloadedTracks("source").single().filePath)
         }
     }
 
@@ -151,7 +259,7 @@ class StorageAudioStoreTest {
             }
             assertNull(fixture.store.cachedAudioFile("source", TrackId("track"), StreamQuality.Original))
             assertEquals(emptyMap(), bytes.files)
-            assertEquals(0L, fixture.queries.selectPendingAudioFiles().executeAsList().size.toLong())
+            assertEquals(0L, fixture.queries.selectPendingFiles().executeAsList().size.toLong())
         }
     }
 
@@ -331,6 +439,31 @@ class StorageAudioStoreTest {
         }
     }
 
+    /** Windows, for example, cannot read a path saved with a character it does not allow. */
+    @Test
+    fun aCopyWhosePathCannotBeReadIsMissingAndCanBeSavedAgainOrRemoved() = runBlocking {
+        val bytes = MemoryAudioByteStore("/downloads")
+        val unreadable = "/downloads/?.flac"
+        val exists: (String) -> Boolean = { path ->
+            require(path != unreadable) { "Not a path: $path" }
+            bytes.exists(path)
+        }
+        fixture(fileExists = exists, deleteCache = { it != unreadable && bytes.delete(it) },
+            deleteDownload = { it != unreadable && bytes.delete(it) }, byteStore = bytes).use { fixture ->
+            fixture.insertDownload(unreadable)
+            val saved = fixture.store.downloadAudioTrack("source", AudioTestProvider(), streamedTrack(), StreamQuality.Original, Long.MAX_VALUE)
+            assertEquals(listOf(saved.filePath), fixture.store.downloadedTracks("source").map { it.filePath })
+
+            fixture.insertDownload(unreadable)
+            fixture.store.removeDownloadedAudio("source", TrackId("track"))
+            assertEquals(emptyList(), fixture.store.downloadedTracks("source"))
+
+            fixture.insertCached(unreadable)
+            assertEquals(false, fixture.store.cachedAudioMetadata("source", TrackId("track"), StreamQuality.Original)?.exists)
+            assertNull(fixture.store.cachedAudioFile("source", TrackId("track")))
+        }
+    }
+
     @Test
     fun replacementQuotaAndMidStreamFailuresPreserveExistingBytesAndDatabaseRow() = runBlocking {
         val path = "/downloads/" + app.naviamp.domain.cache.stableAudioFileName("source", "track", "original") + ".flac"
@@ -399,6 +532,8 @@ private fun fixture(
     deleteDownload: (String) -> Boolean = { true },
     protectedTrackIds: () -> Set<String> = { emptySet() },
     byteStore: AudioByteStore = UnusedAudioByteStore,
+    nowEpochMillis: () -> Long = { 100L },
+    executor: NaviampStorageExecutor = NaviampStorageExecutor(InlineDispatcher),
 ): StorageAudioStoreFixture {
     val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     NaviampStorageDatabase.Schema.create(driver)
@@ -411,11 +546,17 @@ private fun fixture(
             queries = queries,
             audioCacheByteStoreService = byteService,
             downloadAudioByteStoreService = byteService,
-            nowEpochMillis = { 100L },
-            cachedAudioFileExists = fileExists,
-            downloadedAudioFileExists = fileExists,
-            deleteKnownAudioCacheFile = deleteCache,
-            deleteKnownDownloadFile = deleteDownload,
+            nowEpochMillis = nowEpochMillis,
+            executor = executor,
+            journal = StorageFileJournal(
+                queries = queries,
+                cachedAudioFileExists = fileExists,
+                downloadedAudioFileExists = fileExists,
+                deleteKnownAudioCacheFile = deleteCache,
+                deleteKnownDownloadFile = deleteDownload,
+                folderAvailable = { true },
+                nowEpochMillis = nowEpochMillis,
+            ),
             maxAudioCacheBytes = 1024L,
             protectedTrackIds = protectedTrackIds,
         ),
@@ -427,6 +568,27 @@ private class StorageAudioStoreFixture(
     val queries: NaviampStorageQueries,
     val store: StorageAudioStore,
 ) : AutoCloseable {
+    fun journaledPaths(): List<String> = queries.selectPendingFiles().executeAsList().map { it.file_path }
+
+    /** The store as the next start of the app creates it, over the same database and files. */
+    fun startAgain(bytes: MemoryAudioByteStore) = StorageAudioStore(
+        queries = queries,
+        audioCacheByteStoreService = AudioByteStoreService(bytes, UnusedSharedHttpClient),
+        downloadAudioByteStoreService = AudioByteStoreService(bytes, UnusedSharedHttpClient),
+        nowEpochMillis = { 200L },
+        executor = NaviampStorageExecutor(InlineDispatcher),
+        journal = StorageFileJournal(
+            queries = queries,
+            cachedAudioFileExists = bytes::exists,
+            downloadedAudioFileExists = bytes::exists,
+            deleteKnownAudioCacheFile = bytes::delete,
+            deleteKnownDownloadFile = bytes::delete,
+            folderAvailable = { true },
+            nowEpochMillis = { 200L },
+        ),
+        maxAudioCacheBytes = 1024L,
+    )
+
     fun insertCached(path: String, qualityKey: String = "original") {
         queries.upsertCachedAudio(
             source_id = "source",
@@ -484,7 +646,7 @@ private object UnusedAudioByteStore : AudioByteStore {
     override fun deleteAudioBytes(filePath: String) = Unit
 }
 
-private object UnusedSharedHttpClient : SharedHttpClient {
+internal object UnusedSharedHttpClient : SharedHttpClient {
     override suspend fun get(url: String, headers: Map<String, String>): String? = null
     override suspend fun getBytes(url: String, headers: Map<String, String>): ByteArray? = null
     override suspend fun getResponse(url: String, headers: Map<String, String>): SharedHttpResponse? = null

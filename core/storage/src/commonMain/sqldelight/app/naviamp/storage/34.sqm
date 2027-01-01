@@ -1,0 +1,46 @@
+-- #946 stage 1; main ends at migration 33 (database version 34). All unreleased changes of that stage belong in this migration.
+-- Foreign keys are on while Apple upgrades, so no table that another one references may be dropped or rebuilt here.
+
+-- Tracks work that converts or tidies stored content after the database has opened, so that it resumes.
+CREATE TABLE storage_conversion (
+  name TEXT NOT NULL,
+  source_id TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL,
+  cursor TEXT,
+  updated_at_epoch_millis INTEGER NOT NULL,
+  PRIMARY KEY(name, source_id)
+);
+
+-- It now also holds the certificate files of deleted servers.
+ALTER TABLE pending_audio_file RENAME TO pending_file;
+
+CREATE INDEX library_track_source_album
+ON library_track(source_id, remote_album_id, search_title);
+
+CREATE INDEX library_track_source_artist_id
+ON library_track(source_id, remote_artist_id, search_album_title, search_title);
+
+CREATE INDEX library_track_source_album_title
+ON library_track(source_id, search_album_title, search_title);
+
+CREATE INDEX cached_audio_access
+ON cached_audio(last_accessed_epoch_millis);
+
+CREATE INDEX cached_audio_path
+ON cached_audio(file_path);
+
+CREATE INDEX downloaded_audio_path
+ON downloaded_audio(file_path);
+
+CREATE INDEX cached_response_type
+ON cached_response(provider_id, resource_type);
+
+CREATE INDEX pending_provider_action_entity
+ON pending_provider_action(source_id, action_type, entity_id);
+
+CREATE INDEX cached_image_access
+ON cached_image(last_accessed_epoch_millis, size_bytes);
+
+-- The primary keys of these tables start with the same columns. A database that lost one of these indexes still upgrades.
+DROP INDEX IF EXISTS download_retention_track;
+DROP INDEX IF EXISTS cached_sidecar_status_track;

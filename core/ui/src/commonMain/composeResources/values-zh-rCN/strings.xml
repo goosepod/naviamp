@@ -1633,7 +1633,14 @@
     <string name="settings_sync_import_provider">导入提供方设置</string>
     <string name="settings_source_saved_count">已保存 %1$d 个</string>
     <string name="settings_source_delete_title">删除连接</string>
-    <string name="settings_source_delete_message">删除 %1$s？这将移除已保存的服务器条目。</string>
+    <string name="settings_source_delete_message">删除 %1$s？这将移除该服务器以及 Naviamp 为它保存的所有内容，包括媒体库、收藏、播放历史和队列。</string>
+    <plurals name="settings_source_delete_downloads">
+        <item quantity="other">将删除 %1$d 首已下载的歌曲（%2$s）。</item>
+    </plurals>
+    <plurals name="settings_source_delete_unsent">
+        <item quantity="other">%1$d 项更改尚未同步到服务器，将会丢失。</item>
+    </plurals>
+    <string name="settings_source_delete_keeps_server">服务器本身不会有任何更改。</string>
     <string name="settings_source_edit_content_description">编辑连接</string>
     <string name="settings_source_delete_content_description">删除连接</string>
     <string name="settings_source_libraries_prefix">音乐库：%1$s</string>

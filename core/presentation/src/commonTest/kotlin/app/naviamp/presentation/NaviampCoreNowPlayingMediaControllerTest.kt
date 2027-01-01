@@ -1228,6 +1228,21 @@ class NaviampCoreNowPlayingMediaControllerTest {
         assertFalse(detail.artist.canFavorite)
     }
 
+    /** Its row may already be gone from storage, where saving an offset for it would fail. */
+    @Test
+    fun theLyricsOffsetIsNotSavedWhileItsServerIsBeingDeleted() = runTest {
+        val fixture = mediaFixture(this)
+        fun deleting(ids: Set<String>) = fixture.store.updateShell {
+            it.copy(connectionSettings = it.connectionSettings.copy(deletingSourceIds = ids))
+        }
+        deleting(setOf("source"))
+        fixture.controller.execute(lyricsOffsetCommand(250))
+        deleting(setOf("another"))
+        fixture.controller.execute(lyricsOffsetCommand(375))
+
+        assertEquals(listOf(375), fixture.sidecars.lyricsOffsets)
+    }
+
     @Test
     fun staleTargetsAndMissingPayloadsNeverBecomeSilentActions() = runTest {
         val fixture = mediaFixture(this)
@@ -1487,7 +1502,8 @@ private class NowPlayingTestSidecars : NaviampCoreNowPlayingSidecarPort {
     )
     override suspend fun loadForTrack(track: Track) = Unit
     override suspend fun loadLyrics(track: Track) { lyricsLoads += track.id.value }
-    override suspend fun changeLyricsOffset(track: Track, offsetMillis: Int) = Unit
+    val lyricsOffsets = mutableListOf<Int>()
+    override suspend fun changeLyricsOffset(track: Track, offsetMillis: Int) { lyricsOffsets += offsetMillis }
 }
 
 internal class NowPlayingTestProvider : MediaProvider {
@@ -1611,6 +1627,9 @@ internal class NowPlayingTestProvider : MediaProvider {
     }
     override fun coverArtUrl(coverArtId: String) = "https://art.example/$coverArtId"
 }
+
+private fun lyricsOffsetCommand(millis: Int) = NaviampCoreCommand.NowPlaying.Display(
+    NowPlayingDisplayActionRequest(NowPlayingDisplayAction.ChangeLyricsOffset, lyricsOffsetMillis = millis))
 
 private fun displayCommand(action: NowPlayingDisplayAction) =
     NaviampCoreCommand.NowPlaying.Display(NowPlayingDisplayActionRequest(action))

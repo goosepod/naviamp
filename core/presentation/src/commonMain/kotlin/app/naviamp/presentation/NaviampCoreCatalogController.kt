@@ -29,6 +29,10 @@ import app.naviamp.ui.toSharedMediaItemUi
 import app.naviamp.ui.toSharedSearchResultsUi
 import app.naviamp.ui.toSharedTrackRowUi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -49,6 +53,9 @@ class NaviampCoreCatalogController(
     }
 
     private val fullIndexRefreshMutex = Mutex()
+    private val mutableLibrarySyncs = MutableStateFlow(0)
+    /** How many refreshes of the saved library are running. One can run inside another. */
+    val librarySyncs: StateFlow<Int> = mutableLibrarySyncs.asStateFlow()
     private var searchGeneration = 0L
     private data class LibraryBrowseSnapshot(
         val catalog: NaviampLibraryCatalogUi,
@@ -236,11 +243,11 @@ class NaviampCoreCatalogController(
             (forceRefresh || stateStore.state.value.shell.library.artists.query.isBlank()) &&
             activeLibrarySourceId() != null && providerSource.current() != null
         ) {
-            refreshArtistIndex()
+            librarySync { refreshArtistIndex() }
             return
         }
         if (view == NaviampLibraryView.Albums && albumIndex != null) {
-            refreshAlbumIndex(forceRefresh)
+            librarySync { refreshAlbumIndex(forceRefresh) }
             return
         }
         val load = libraryLoads.getValue(view)
@@ -351,10 +358,22 @@ class NaviampCoreCatalogController(
         mediaRegistry.updateLibraryTracks(emptyList(), true)
     }
 
+    private suspend fun fullIndexRefresh(refresh: suspend () -> Unit) =
+        librarySync { fullIndexRefreshMutex.withLock { refresh() } }
+
+    private suspend fun librarySync(sync: suspend () -> Unit) {
+        mutableLibrarySyncs.update { it + 1 }
+        try {
+            sync()
+        } finally {
+            mutableLibrarySyncs.update { it - 1 }
+        }
+    }
+
     /** Keep metadata/database work off the render thread; the editor owns cancellation. */
     suspend fun syncSmartPlaylistPreview(onProgress: suspend (app.naviamp.domain.library.LibrarySyncProgress) -> Unit) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            fullIndexRefreshMutex.withLock {
+            fullIndexRefresh {
                 val provider = providerSource.current() ?: throw IllegalStateException(NoLibraryConnection)
                 val sourceId = activeLibrarySourceId() ?: throw IllegalStateException(NoLibraryConnection)
                 val repository = checkNotNull(libraryIndex)
@@ -367,16 +386,15 @@ class NaviampCoreCatalogController(
                         throw CancellationException("Library source changed during preview sync")
                     }
                 }
-                Unit
             }
         }
 
     /** Explicit local-data refresh, including the tracks consumed by smart-playlist previews. */
-    suspend fun refreshLocalLibraryIndex() = fullIndexRefreshMutex.withLock {
+    suspend fun refreshLocalLibraryIndex() = fullIndexRefresh {
         val repository = libraryIndex
         if (repository == null) {
             refreshAfterConnection()
-            return@withLock
+            return@fullIndexRefresh
         }
         val provider = providerSource.current() ?: throw IllegalStateException(NoLibraryConnection)
         val sourceId = activeLibrarySourceId() ?: throw IllegalStateException(NoLibraryConnection)

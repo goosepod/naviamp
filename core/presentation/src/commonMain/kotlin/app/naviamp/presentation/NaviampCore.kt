@@ -112,8 +112,8 @@ class NaviampCore private constructor(
     private val nowPlayingPresenter: NaviampCoreNowPlayingPresenter,
     private val providerSessionLifecycle: NaviampCoreProviderSessionLifecycle,
     private val connectionAttemptLog: NaviampConnectionAttemptLog,
-    /** Starts offline reconnection on the runtime scope; runtime-owned like provider-session renewal. */
-    private val startConnectionRecovery: (CoroutineScope) -> Unit = {},
+    /** Starts offline reconnection and storage upkeep once; runtime-owned like provider-session renewal. */
+    private val startBackgroundWork: (CoroutineScope) -> Unit = {},
     private val runtimeScope: CoroutineScope,
     private val homeController: NaviampCoreHomeController,
     private val providerSource: NaviampCoreMediaProviderSource,
@@ -339,13 +339,13 @@ class NaviampCore private constructor(
     fun startRuntimeServices() {
         if (closed) return
         providerSessionLifecycle.start(runtimeScope)
-        startConnectionRecovery(runtimeScope)
+        startBackgroundWork(runtimeScope)
     }
 
     /** A mounted surface may await renewal without owning or cancelling the runtime's job. */
     suspend fun maintainProviderSession() {
         if (closed) return
-        startConnectionRecovery(runtimeScope)
+        startBackgroundWork(runtimeScope)
         providerSessionLifecycle.start(runtimeScope).join()
     }
     suspend fun maintainDiscoveryAcquisitions() = homeController.maintainDiscoveryAcquisitions()
@@ -393,7 +393,7 @@ class NaviampCore private constructor(
             val queue = NaviampPlaybackQueueCoordinator(livePlayback)
             val playbackOutputs = NaviampPlaybackOutputSelectionController()
             val routedPlaybackEffects = NaviampCoreOutputPlaybackEffects(services.playback.effects, playbackOutputs,
-                services.playback.outputFade)
+                services.playback.outputFade, shownQueue = { livePlayback.state.value.queue })
             var pauseMainForSample: () -> Unit = routedPlaybackEffects::pause
             val samplePlayback = NaviampCoreSamplePlaybackController(scope, services.playback.samples,
                 providerSource, {
@@ -419,8 +419,10 @@ class NaviampCore private constructor(
                 onLeaveDiscovery = samplePlayback::stop,
                 onRouteSelected = { route -> routeSelected(route.toSharedRoute()) },
                 persistNowPlayingOpen = { open ->
-                    val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
-                    services.playback.sessions.updateNowPlayingOpen(open, sourceId)
+                    val source = stateStore.state.value.shell.connectionSettings
+                    if (!source.deletingCurrentSource) {
+                        services.playback.sessions.updateNowPlayingOpen(open, source.currentSourceId)
+                    }
                 },
             )
             val mediaDetails = NaviampCoreMediaDetailController(
@@ -581,6 +583,9 @@ class NaviampCore private constructor(
                 services.downloads.offlinePlaylists,
                 onPlaylistContentsChanged = playlistBrowse::forgetContents,
             )
+            val storageReclaimer = NaviampCoreStorageReclaimer(
+                livePlayback.state, downloads.downloading, catalog.librarySyncs, stateStore.state,
+                services.settings.removeStorageLeftovers, services.settings.reclaimStorageSpace)
             val publishPlaylistQueueUpdate: () -> Unit = nowPlayingPresenter::publish
             val playlistTransactions = NaviampCorePlaylistTransactionController(
                 stateStore,
@@ -843,32 +848,53 @@ class NaviampCore private constructor(
                     scope.launch { playlistBrowse.refreshAfterConnection() }
                     scope.launch { radio.refreshAfterConnection() }
                 }
+            val resetForSourceChange: (String?, String?) -> Unit = { previousSourceId, newSourceId ->
+                connectionRestore?.cancel()
+                connectionRestore = null
+                stateStore.update { it.copy(sourceGeneration = it.sourceGeneration + 1L) }
+                similarity.resetForSourceChange()
+                stateStore.updateShell { shell -> shell.copy(playback = shell.playback.copy(
+                    similarityTest = app.naviamp.ui.NaviampSimilarityTestUi(), radioDiagnostics = null,
+                    similarityDiagnosticsAvailable = false,
+                )) }
+                stateStore.update { it.copy(overlays = it.overlays.copy(radioNotice = null, somethingNewNotice = null)) }
+                playback.resetForSourceChange(previousSourceId, newSourceId)
+                playlistMembership.reset()
+                downloads.resetForSourceChange()
+                radio.resetForSourceChange()
+                home.resetForSourceChange()
+                catalog.resetForSourceChange()
+                playlistBrowse.resetForSourceChange()
+                mediaDetails.resetForSourceChange()
+                standardMixes.resetForSourceChange()
+                sonicBuilders.resetForSourceChange()
+            }
+            // Created below, when this device supports Connect.
+            var connectController: NaviampCoreConnectController? = null
             val connection = NaviampCoreConnectionController(
                 NaviampConnectionController(initialState.connection),
                 stateStore,
                 services.connection,
                 initialState.connectionInventory,
                 certificateFiles = services.certificateFiles,
-                  onSourceChanging = { previousSourceId, newSourceId ->
-                    connectionRestore?.cancel()
-                    connectionRestore = null
-                    stateStore.update { it.copy(sourceGeneration = it.sourceGeneration + 1L) }
-                    similarity.resetForSourceChange()
-                    stateStore.updateShell { shell -> shell.copy(playback = shell.playback.copy(
-                        similarityTest = app.naviamp.ui.NaviampSimilarityTestUi(), radioDiagnostics = null,
-                        similarityDiagnosticsAvailable = false,
-                    )) }
-                    stateStore.update { it.copy(overlays = it.overlays.copy(radioNotice = null, somethingNewNotice = null)) }
-                    playback.resetForSourceChange(previousSourceId, newSourceId)
-                    playlistMembership.reset()
-                    downloads.resetForSourceChange()
-                    radio.resetForSourceChange()
-                    home.resetForSourceChange()
-                    catalog.resetForSourceChange()
-                    playlistBrowse.resetForSourceChange()
-                    mediaDetails.resetForSourceChange()
-                    standardMixes.resetForSourceChange()
-                    sonicBuilders.resetForSourceChange()
+                onSourceChanging = resetForSourceChange,
+                stopServerPlayback = { sourceIds ->
+                    val settings = stateStore.state.value.shell.connectionSettings
+                    settings.connection.savedConnections.filter { it.id in sourceIds }
+                        .forEach { connectController?.stopRemotePlaybackFrom(it) }
+                    if (settings.currentSourceId in sourceIds) {
+                        // A session still being restored could start playing again.
+                        connectionRestore?.cancel()
+                        connectionRestore = null
+                        samplePlayback.stop()
+                        playback.stopForServerDeletion()
+                    }
+                },
+                stopServerDownloads = downloads::stopForServerDeletion,
+                onServerDeletionFinished = { sourceIds, deleted ->
+                    downloads.serverDeletionFinished(sourceIds, deleted)
+                    val shownSourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
+                    if (deleted && shownSourceId in sourceIds) resetForSourceChange(shownSourceId, null)
                 },
                 onCompanionChanged = { sourceId ->
                     notifyLocalSettingsChanged()
@@ -911,6 +937,8 @@ class NaviampCore private constructor(
                 scope.launch { providerSessionLifecycle.refreshNow() }
             }
             routeSelected = connection::routeSelected
+            routedPlaybackEffects.startsRefused = connection::deletingCurrentServer
+            services.keepCertificatesOfOpenForm(connection::certificatesInOpenForm)
             completeDatabaseReset = {
                 playback.resetAfterDatabaseClear()
                 connection.resetAfterDatabaseClear()
@@ -1015,6 +1043,7 @@ class NaviampCore private constructor(
                     applyTransferredPreferences = settingsSync::applyTransferredPreferences,
                 )
             }
+            connectController = connect
             val castEffect = services.cast?.let { castServices ->
                 castServices.session ?: checkNotNull(castServices.channel).let { native ->
                     app.naviamp.app.NaviampCastChannelSessionEffect(scope, native.transport,
@@ -1164,7 +1193,7 @@ class NaviampCore private constructor(
                 NowPlayingPlaybackActionRequest(NowPlayingPlaybackAction.Pause))) }
             livePlayback.observe { live -> connect?.onLocalPlaybackChanged(live) }
             nowPlayingPresenter.publish()
-            scope.launch { connection.restoreInitialConnection() }
+            val firstRestore = scope.launch { connection.restoreInitialConnection() }
             return NaviampCore(
                 stateStore = stateStore,
                 playbackProgress = livePlayback.progress,
@@ -1177,7 +1206,10 @@ class NaviampCore private constructor(
                 nowPlayingPresenter = nowPlayingPresenter,
                 providerSessionLifecycle = providerSessionLifecycle,
                 connectionAttemptLog = connection.attemptLog,
-                startConnectionRecovery = connection::startRecovery,
+                startBackgroundWork = { runtime ->
+                    connection.startRecovery(runtime)
+                    storageReclaimer.start(runtime, after = firstRestore)
+                },
                 runtimeScope = scope,
                 homeController = home,
                 providerSource = providerSource,

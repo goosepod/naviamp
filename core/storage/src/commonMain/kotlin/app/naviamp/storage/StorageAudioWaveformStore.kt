@@ -6,39 +6,35 @@ import app.naviamp.domain.cache.AudioWaveformStorageRepository
 import app.naviamp.domain.waveform.AudioWaveform
 import app.naviamp.domain.waveform.AudioWaveformCacheMetadata
 import app.naviamp.domain.waveform.waveformCacheKey
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 
 class StorageAudioWaveformStore(
     private val queries: NaviampStorageQueries,
     private val json: Json,
     private val nowMillis: () -> Long,
     private val maxAudioWaveformCacheBytes: Long,
-    private val workContext: CoroutineContext = EmptyCoroutineContext,
+    private val executor: NaviampStorageExecutor,
 ) : AudioWaveformStorageRepository {
     override suspend fun cachedAudioWaveform(
         sourceId: String,
         trackId: TrackId,
         quality: StreamQuality,
         bucketCount: Int,
-    ): AudioWaveform? =
-        withContext(workContext) {
-            val qualityKey = quality.waveformCacheKey()
-            val row = queries.selectCachedAudioWaveform(
+    ): AudioWaveform? {
+        val qualityKey = quality.waveformCacheKey()
+        val waveform = executor.read {
+            queries.selectCachedAudioWaveform(
                 source_id = sourceId,
                 remote_track_id = trackId.value,
                 quality_key = qualityKey,
-            ).executeAsOneOrNull() ?: return@withContext null
-            if (row.bucket_count.toInt() != bucketCount) return@withContext null
-
-            queries.touchCachedAudioWaveform(nowMillis(), sourceId, trackId.value, qualityKey)
-            AudioWaveform(
-                amplitudes = json.decodeFromString<List<Float>>(row.amplitudes_json),
-            )
-        }
+            ).executeAsOneOrNull()
+                ?.takeIf { it.bucket_count.toInt() == bucketCount }
+                ?.let { AudioWaveform(amplitudes = json.decodeFromString<List<Float>>(it.amplitudes_json)) }
+        } ?: return null
+        executor.write { queries.touchCachedAudioWaveform(nowMillis(), sourceId, trackId.value, qualityKey) }
+        return waveform
+    }
 
     override suspend fun storeAudioWaveform(
         sourceId: String,
@@ -47,7 +43,7 @@ class StorageAudioWaveformStore(
         audioFilePath: String?,
         waveform: AudioWaveform,
     ): AudioWaveform =
-        withContext(workContext) {
+        executor.write {
             val qualityKey = quality.waveformCacheKey()
             val amplitudesJson = json.encodeToString(waveform.amplitudes)
             val now = nowMillis()

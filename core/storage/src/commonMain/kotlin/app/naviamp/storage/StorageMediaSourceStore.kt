@@ -35,6 +35,35 @@ object PassthroughStorageCredentialProtector : StorageCredentialProtector {
     override fun isProtected(value: String?): Boolean = true
 }
 
+/** What was deleted, and the files that then have to be settled. */
+internal class DeletedSources(val sourceIds: List<String>, val files: List<String>)
+
+/**
+ * Deletes a source with everything saved for it, and returns what [recordFiles] does. Call it in a transaction:
+ * [recordFiles] notes the source's audio files and the given certificates before their rows go. The database removes
+ * the rows that refer to the source; saved server responses carry only its cache namespace, which no other source has.
+ */
+internal fun <T> NaviampStorageQueries.deleteSource(
+    id: String,
+    certificates: StorageCertificateFiles?,
+    recordFiles: (sourceId: String, certificatePaths: List<String>) -> T,
+): T {
+    val certificatePaths = certificates?.importedBy(selectMediaSourceById(id).executeAsOne()).orEmpty()
+    val recorded = recordFiles(id, certificatePaths)
+    deleteResponsesOfSource(id)
+    deleteMediaSource(id)
+    // Those saved before the folders or the address of a server were changed carry its earlier namespace.
+    deleteResponsesWithoutSource()
+    return recorded
+}
+
+/** Records the audio files of a source and its [certificatePaths]. The kind and time of an earlier entry are replaced. */
+internal fun NaviampStorageQueries.recordFilesOfSource(sourceId: String, certificatePaths: List<String>, nowEpochMillis: Long) {
+    insertPendingCachedAudioOfSource(CacheStoreKind, nowEpochMillis, sourceId)
+    insertPendingDownloadedAudioOfSource(DownloadStoreKind, nowEpochMillis, sourceId)
+    certificatePaths.forEach { insertPendingFile(it, CertificateStoreKind, nowEpochMillis) }
+}
+
 /** Shared SQLDelight-backed media-source persistence and credential migration policy. */
 class StorageMediaSourceStore(
     private val queries: NaviampStorageQueries,
@@ -42,12 +71,13 @@ class StorageMediaSourceStore(
     private val credentialProtector: StorageCredentialProtector = PassthroughStorageCredentialProtector,
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val recovery: StorageRecoveryState? = null,
+    private val certificates: StorageCertificateFiles? = null,
 ) : MediaSourceRepository,
     ProviderMediaSourceRepository,
     ProviderIdentityMigrationRepository {
     private val identityMigrations = StorageProviderIdentityMigrationStore(queries, json)
     init {
-        recovery?.restoreConnections(queries)
+        recovery?.restoreConnections(queries, certificates, nowMillis())
         migrateStoredCredentials()
     }
 
@@ -75,8 +105,10 @@ class StorageMediaSourceStore(
     override fun mediaSource(sourceId: String): SavedMediaSource? =
         queries.selectMediaSourceById(sourceId).executeAsOneOrNull()?.toSavedMediaSource()
 
-    override fun deleteMediaSource(sourceId: String) = mutate<Unit> {
-        queries.deleteMediaSource(sourceId)
+    /** Deletes the sources [select] names, recording their files in [journal]. The caller settles the files. */
+    internal fun deleteSources(journal: StorageFileJournal, select: () -> List<String>): DeletedSources = mutate {
+        val sourceIds = select()
+        DeletedSources(sourceIds, sourceIds.flatMap { queries.deleteSource(it, certificates, journal::recordFilesOfSource) }.distinct())
     }
 
     override fun migrateProviderIdentities(
@@ -195,40 +227,17 @@ class StorageMediaSourceStore(
         )
     }
 
-    fun pruneUnusedSourceScopes(
+    /** Folder selections without downloads that no saved server shows and that were not used since the given time. */
+    internal fun unusedSourceScopes(
         activeSourceIds: Set<String>,
         lastConnectedBeforeEpochMillis: Long,
         limit: Long,
-        deleteKnownAudioCacheFile: (String) -> Boolean,
-        deleteKnownDownloadFile: (String) -> Boolean,
-    ): Int {
+    ): List<String> {
         // A configured account is not an obsolete cache scope, even when it has not been used
         // recently. Only superseded library scopes may expire automatically.
         val configuredSourceIds = mediaSources().visibleServerConnections().map { it.id }.toSet()
-        val candidateIds = queries.selectPrunableMediaSources(
-            lastConnectedBeforeEpochMillis,
-            limit,
-        ).executeAsList().filterNot { it in activeSourceIds || it in configuredSourceIds }
-        return candidateIds.count { sourceId ->
-            val cachedAudio = queries.selectCachedAudioForSource(sourceId).executeAsList()
-            val downloadedAudio = queries.selectDownloadedAudio(sourceId).executeAsList()
-            val cacheFilesDeleted = cachedAudio.all { row -> deleteKnownAudioCacheFile(row.file_path) }
-            val downloadFilesDeleted = downloadedAudio.all { row -> deleteKnownDownloadFile(row.file_path) }
-            if (cacheFilesDeleted && downloadFilesDeleted) {
-                mutate {
-                    cachedAudio.forEach { row ->
-                        queries.deleteCachedAudio(row.source_id, row.remote_track_id, row.quality_key)
-                    }
-                    downloadedAudio.forEach { row ->
-                        queries.deleteDownloadedAudio(row.source_id, row.remote_track_id, row.quality_key)
-                    }
-                    deleteMediaSource(sourceId)
-                }
-                true
-            } else {
-                false
-            }
-        }
+        return queries.selectPrunableMediaSources(lastConnectedBeforeEpochMillis, limit).executeAsList()
+            .filterNot { it in activeSourceIds || it in configuredSourceIds }
     }
 
     fun markLibrarySyncStarted(sourceId: String) {
@@ -336,12 +345,7 @@ class StorageMediaSourceStore(
     /** A broken optional account must remain repairable without breaking the primary source. */
     private fun decodeAurralCompanion(payload: String?): app.naviamp.domain.source.AurralCompanion? {
         if (payload == null) return null
-        return try {
-            credentialProtector.reveal(payload)?.let {
-                json.decodeFromString(app.naviamp.domain.source.AurralCompanion.serializer(), it)
-            } ?: app.naviamp.domain.source.AurralCompanion(enabled = true)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: Exception) { app.naviamp.domain.source.AurralCompanion(enabled = true) }
+        return credentialProtector.readAurralCompanion(payload, json) ?: app.naviamp.domain.source.AurralCompanion(enabled = true)
     }
 
     private fun Media_source.toSavedMediaSource(): SavedMediaSource =
@@ -442,8 +446,12 @@ class StorageMediaSourceStore(
     }
 
     private fun <T> mutate(block: () -> T): T {
-        val state = recovery ?: return queries.transactionWithResult { block() }
+        val state = recovery ?: return queries.transactionWithResult {
+            queries.takeWriteLock()
+            block()
+        }
         return state.transaction(queries) {
+            queries.takeWriteLock()
             val result = block()
             state.replaceConnections(queries.selectMediaSources().executeAsList().map { it.recoveryConnection() })
             state.captureUserConfiguration(queries)

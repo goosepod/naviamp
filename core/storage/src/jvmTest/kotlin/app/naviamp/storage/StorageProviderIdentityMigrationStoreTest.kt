@@ -29,11 +29,16 @@ class StorageProviderIdentityMigrationStoreTest {
         var deletionAttempted = false
         val catalog = StorageCoreRepositoryCatalog(
             database = database,
+            driver = driver,
+            executor = NaviampStorageExecutor(InlineDispatcher),
             credentialProtector = PassthroughStorageCredentialProtector,
             nowEpochMillis = { 50L },
             databaseLabel = "test.db",
+            cachedAudioFileExists = { true },
+            downloadedAudioFileExists = { true },
             deleteKnownAudioCacheFile = { deletionAttempted = true; false },
             deleteKnownDownloadFile = { deletionAttempted = true; false },
+            audioFolderAvailable = { true },
         )
         try {
             val source = catalog.mediaSources.upsertProviderMediaSource(
@@ -65,7 +70,7 @@ class StorageProviderIdentityMigrationStoreTest {
                 oldArtist, "Artist", oldAlbum, "Album", null, null, 120L, oldCover, "flac", null, "audio/flac",
                 null, null, null, null, 1L, null, null, null, oldDiscCover,
             )
-            queries.upsertKeepDownloadedPolicy(source.id, "playlist", oldPlaylist, "Playlist", 0L, "FullCatalog", 1L)
+            queries.insertKeepDownloadedPolicy(Keep_downloaded_collection(source.id, "playlist", oldPlaylist, "Playlist", 0L, 1L, "FullCatalog"))
             queries.insertKeepDownloadedCollectionTrack(source.id, "playlist", oldPlaylist, oldTrack)
             queries.insertManagedKeepDownloadedTrack(source.id, oldTrack)
             queries.upsertCachedAudioWaveform(source.id, oldTrack, "original", "/owned/cache.flac", 1L, "[0.5]", 3L, 1L, 1L)
@@ -139,7 +144,7 @@ class StorageProviderIdentityMigrationStoreTest {
             assertFalse(deletionAttempted, "identity migration must never invoke native file deletion")
             assertTrue(queries.selectLibraryArtists(source.id, 10L, 0L).executeAsList().isEmpty())
             assertEquals("/owned/cache.flac", queries.selectAnyCachedAudio(source.id, "new-track").executeAsOne().file_path)
-            val download = queries.selectDownloadedAudioFileForTrack(source.id, "new-track").executeAsOne()
+            val download = queries.selectDownloadedAudioFilesForTrack(source.id, "new-track").executeAsOne()
             assertEquals("/owned/download.flac", download.file_path)
             assertEquals("new-artist", download.artist_id)
             assertEquals("new-album", download.album_id)
@@ -188,11 +193,16 @@ class StorageProviderIdentityMigrationStoreTest {
         var deletionAttempted = false
         val catalog = StorageCoreRepositoryCatalog(
             database = database,
+            driver = driver,
+            executor = NaviampStorageExecutor(InlineDispatcher),
             credentialProtector = PassthroughStorageCredentialProtector,
             nowEpochMillis = { 50L },
             databaseLabel = "test.db",
+            cachedAudioFileExists = { true },
+            downloadedAudioFileExists = { true },
             deleteKnownAudioCacheFile = { deletionAttempted = true; false },
             deleteKnownDownloadFile = { deletionAttempted = true; false },
+            audioFolderAvailable = { true },
         )
         try {
             val source = catalog.mediaSources.upsertProviderMediaSource(

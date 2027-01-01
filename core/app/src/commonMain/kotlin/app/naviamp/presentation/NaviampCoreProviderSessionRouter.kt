@@ -84,11 +84,22 @@ class NaviampCoreProviderSessionRouter(
     override suspend fun currentProvisioningConnection(): NaviampCoreEditableConnection? =
         activeRoute?.sessionPort?.currentProvisioningConnection()
 
+    override fun sourceIdsOfServer(id: String): Set<String> =
+        (routeForSaved(id) ?: routes.first()).sessionPort.sourceIdsOfServer(id)
+
+    override fun certificatePathsOnlyOfServer(id: String): Set<String> =
+        (routeForSaved(id) ?: routes.first()).sessionPort.certificatePathsOnlyOfServer(id)
+
+    override suspend fun serverDataSummary(id: String): app.naviamp.domain.cache.ServerDataSummary? =
+        (routeForSaved(id) ?: routes.first()).sessionPort.serverDataSummary(id)
+
     override suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory {
         val route = routeForSaved(id) ?: routes.first()
-        val deletedActiveSource = inventory.currentSourceId == id
-        inventory = route.sessionPort.deleteConnection(id)
-        if (deletedActiveSource) activeRoute = null
+        val updated = route.sessionPort.deleteConnection(id)
+        // Only the active route knows whether its session ended; another one may still hold an earlier server.
+        if (activeRoute?.sessionPort?.currentSourceId() == null) activeRoute = null
+        inventory = activeRoute?.takeIf { it !== route }?.sessionPort?.initialInventory()
+            ?: updated.copy(currentSourceId = activeRoute?.sessionPort?.currentSourceId())
         return inventory
     }
 

@@ -12,8 +12,4 @@ class InMemoryObjectByteStore : ObjectByteStore {
         objects[key] = bytes.copyOf()
         return StoredObjectBytes(key = key, sizeBytes = bytes.size.toLong())
     }
-
-    override fun deleteObjectBytes(key: String) {
-        objects.remove(key)
-    }
 }

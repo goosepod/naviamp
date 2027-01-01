@@ -2,6 +2,7 @@ package app.naviamp.desktop
 
 import app.naviamp.domain.cache.CacheMaintenanceRepository
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
+import app.naviamp.domain.cache.ServerDataRepository
 import app.naviamp.domain.provider.ProviderIdJellyfin
 import app.naviamp.domain.settings.ProviderIdentitySettingsMigrationRepository
 import app.naviamp.presentation.NaviampCoreProviderSessionPort
@@ -29,6 +30,7 @@ typealias DesktopCoreProviderSessionPort = NavidromeCoreProviderSessionPort
 /** Selects Desktop's JVM TLS initialization for the provider-common Core session owner. */
 fun desktopCoreProviderSessionPort(
     storage: StorageMediaSourceStore,
+    serverData: ServerDataRepository,
     cacheMaintenanceRepository: CacheMaintenanceRepository<*>,
     identitySettingsMigrations: ProviderIdentitySettingsMigrationRepository,
     jellyfinDeviceId: String,
@@ -38,6 +40,7 @@ fun desktopCoreProviderSessionPort(
     return subsonicFamilyProviderSessionRouter(
         NavidromeCoreProviderSessionPort(
             mediaSources = storage,
+            serverData = serverData,
             initialSource = storage.latestMediaSource(),
             sessionOpener = desktopNavidromeSessionOpener(
                 cacheMaintenanceRepository = cacheMaintenanceRepository,
@@ -52,6 +55,7 @@ fun desktopCoreProviderSessionPort(
                 providerIds = setOf(ProviderIdJellyfin),
                 sessionPort = JellyfinCoreProviderSessionPort(
                     mediaSources = storage,
+                    serverData = serverData,
                     initialSource = storage.latestMediaSource(),
                     sessionOpener = jellyfinProviderSessionOpener(
                         sessionServices = jellyfinServices,

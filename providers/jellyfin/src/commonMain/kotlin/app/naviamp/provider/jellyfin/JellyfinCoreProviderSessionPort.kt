@@ -6,6 +6,8 @@ import app.naviamp.app.NaviampConnectionAttemptPlan
 import app.naviamp.domain.cache.CacheMaintenanceRepository
 import app.naviamp.domain.cache.MediaSourceRepository
 import app.naviamp.domain.cache.ProviderMediaSourceRepository
+import app.naviamp.domain.cache.ServerDataRepository
+import app.naviamp.domain.cache.ServerDataSummary
 import app.naviamp.domain.network.NaviampAppVersion
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.ProviderIdJellyfin
@@ -21,6 +23,8 @@ import app.naviamp.domain.source.ProviderConnectionSession
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.source.openProviderConnectionSession
 import app.naviamp.domain.source.resolvedConnectionDisplayName
+import app.naviamp.domain.source.certificatePathsOnlyOfServer
+import app.naviamp.domain.source.sourcesOfServer
 import app.naviamp.domain.source.unusedSourceScopeCleanupCutoff
 import app.naviamp.domain.source.visibleServerConnections
 import app.naviamp.presentation.NaviampCoreConnectedSession
@@ -61,6 +65,7 @@ fun interface JellyfinProviderSessionOpener {
 
 class JellyfinCoreProviderSessionPort(
     private val mediaSources: MediaSourceRepository,
+    private val serverData: ServerDataRepository,
     private val sessionOpener: JellyfinProviderSessionOpener,
     private val sessionServices: JellyfinSessionServiceFactory,
     private val deviceId: String,
@@ -134,10 +139,18 @@ class JellyfinCoreProviderSessionPort(
         )
     }
 
+    override fun sourceIdsOfServer(id: String): Set<String> =
+        mediaSources.mediaSources().sourcesOfServer(id).mapTo(mutableSetOf()) { it.id }
+
+    override fun certificatePathsOnlyOfServer(id: String): Set<String> =
+        mediaSources.mediaSources().certificatePathsOnlyOfServer(id)
+
+    override suspend fun serverDataSummary(id: String): ServerDataSummary? = serverData.serverDataSummary(id)
+
     override suspend fun deleteConnection(id: String): NaviampCoreConnectionInventory {
         requireSaved(id)
-        mediaSources.deleteMediaSource(id)
-        if (currentSourceId == id) {
+        val deleted = serverData.deleteServer(id)
+        if (currentSourceId in deleted) {
             activeSourcePassword = null
             currentSourceId = null
             provider = null
@@ -151,6 +164,8 @@ class JellyfinCoreProviderSessionPort(
         val saved = currentSourceId?.let(mediaSources::mediaSource) ?: return false
         if (saved.providerId != ProviderIdJellyfin) return false
         val restored = sessionServices.create(saved.tlsSettings).restore(saved)
+        // The server may have been switched or deleted meanwhile; its session must not come back.
+        if (currentSourceId != saved.id) return false
         provider = JellyfinProvider(restored, sessionServices)
         return true
     }

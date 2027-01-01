@@ -18,7 +18,7 @@ class NaviampAccountSwitcherRenderingTest {
             accountSwitcher = NaviampAccountSwitcherUi(visible = true),
         )
     private fun actions(switch: (NaviampSavedConnectionUi) -> Unit = {}, add: () -> Unit = {}, close: () -> Unit = {}) =
-        NaviampConnectionSettingsActions({}, {}, {}, {}, {}, {}, {}, {},
+        NaviampConnectionSettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {},
             onSwitchAccount = switch, onAddAccount = add, onCloseAccounts = close)
 
     @Test
