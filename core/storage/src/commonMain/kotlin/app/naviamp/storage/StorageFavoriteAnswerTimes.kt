@@ -42,5 +42,8 @@ internal class StorageFavoriteAnswerTimes {
     }
 }
 
-/** No request is under way for longer, not even the first page of a sync that is still saving its last ones. */
+/**
+ * Requests hardly ever take longer. A sync that does, for example because the computer slept meanwhile, can overwrite a
+ * newer answer until the next one.
+ */
 private const val LongestRequestMillis = 60 * 60 * 1_000L

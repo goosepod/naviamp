@@ -51,6 +51,7 @@ internal fun <T> SqlDriver.deleteSources(
     certificates: StorageCertificateFiles?,
     recordFiles: (sourceId: String, certificatePaths: List<String>) -> T,
 ): List<T> {
+    if (ids.isEmpty()) return emptyList()
     deleteLibraryRows(queries, ids)
     return ids.map { id ->
         val certificatePaths = certificates?.importedBy(queries.selectMediaSourceById(id).executeAsOne()).orEmpty()
