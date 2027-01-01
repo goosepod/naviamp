@@ -64,19 +64,40 @@ class NaviampTelevisionGridFocusTest {
         press(Key.DirectionDown).expect(13)
     }
 
-    @Test fun anotherKeyReplacesAMoveThatStillWaitsForItsRow() = runComposeUiTest {
+    @Test fun quickPressesEachMoveOneStep() {
+        for (gap in listOf(0L, 8L, 16L, 24L, 32L, 48L, 80L)) runComposeUiTest {
+            setContent { Fixture(itemCount = 40, start = 3) }
+            expect(3)
+            pressQuickly(gap, List(6) { Key.DirectionDown })
+            expect(33, "Down with $gap ms between presses")
+            pressQuickly(gap, List(6) { Key.DirectionUp })
+            expect(3, "Up with $gap ms between presses")
+        }
+    }
+
+    @Test fun aSidewaysKeyContinuesFromTheRowThatIsStillLoading() = runComposeUiTest {
         setContent { Fixture(itemCount = 30, start = 3) }
         expect(3)
-        mainClock.autoAdvance = false
-        onNodeWithTag(tag(3)).performKeyInput {
-            for (key in listOf(Key.DirectionDown, Key.DirectionRight)) {
-                keyDown(key)
-                keyUp(key)
-            }
-        }
-        mainClock.advanceTimeBy(500)
-        mainClock.autoAdvance = true
-        expect(4)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.DirectionRight))
+        expect(9)
+        pressQuickly(0, listOf(Key.DirectionDown, Key.DirectionLeft))
+        expect(13)
+    }
+
+    @Test fun quickPressesStopInTheLastRow() = runComposeUiTest {
+        setContent { Fixture(itemCount = 12, start = 3) }
+        expect(3)
+        pressQuickly(0, List(6) { Key.DirectionDown })
+        expect(11)
+    }
+
+    @Test fun quickPressesUpLeaveTheGridFromTheFirstRow() = runComposeUiTest {
+        var up = 0
+        setContent { Fixture(itemCount = 30, start = 13, onUp = { up++ }) }
+        expect(13)
+        pressQuickly(0, List(3) { Key.DirectionUp })
+        waitForIdle()
+        assertEquals(1, up)
     }
 
     @Test fun theFocusedRowRestsAtTheSamePlaceAfterEveryMove() = runComposeUiTest {
@@ -115,9 +136,24 @@ class NaviampTelevisionGridFocusTest {
         return this
     }
 
-    private fun ComposeUiTest.expect(index: Int) {
+    /** Sends every key to whatever has the focus at that moment, without waiting for the grid to settle. */
+    private fun ComposeUiTest.pressQuickly(gapMillis: Long, keys: List<Key>) {
         waitForIdle()
-        onNode(isFocused()).assert(hasTestTag(tag(index)))
+        mainClock.autoAdvance = false
+        for (key in keys) {
+            onNode(isFocused()).performKeyInput {
+                keyDown(key)
+                keyUp(key)
+            }
+            if (gapMillis > 0) mainClock.advanceTimeBy(gapMillis, ignoreFrameDuration = true)
+        }
+        mainClock.advanceTimeBy(500)
+        mainClock.autoAdvance = true
+    }
+
+    private fun ComposeUiTest.expect(index: Int, message: String? = null) {
+        waitForIdle()
+        onNode(isFocused()).assert(hasTestTag(tag(index))) { message.orEmpty() }
     }
 
     private fun tag(index: Int) = "television-grid-item:$index"

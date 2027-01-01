@@ -106,6 +106,18 @@ class NaviampTelevisionHomeCollectionTest {
         press(Key.DirectionDown, 2 * columns)
         press(Key.DirectionUp, columns)
         press(Key.DirectionUp, 0)
+        mainClock.autoAdvance = false
+        onNode(isFocused()).performKeyInput {
+            repeat(2) {
+                keyDown(Key.DirectionDown)
+                keyUp(Key.DirectionDown)
+            }
+        }
+        mainClock.advanceTimeBy(500)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        onNode(isFocused()).assert(hasTestTag("$TelevisionHomeCollectionItemTestTagPrefix${2 * columns}"))
+        for (index in listOf(columns, 0)) press(Key.DirectionUp, index)
         onNode(isFocused()).performKeyInput { pressKey(Key.DirectionUp) }
         onNodeWithTag(TelevisionHomeCollectionBackTestTag).assertIsFocused()
     }

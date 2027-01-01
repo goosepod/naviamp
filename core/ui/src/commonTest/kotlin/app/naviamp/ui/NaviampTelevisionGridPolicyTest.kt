@@ -50,6 +50,15 @@ class NaviampTelevisionGridPolicyTest {
     }
 
     @Test
+    fun leftStaysInTheRow() {
+        assertEquals(6, televisionGridLeftTarget(currentIndex = 7, columnCount = 5))
+        assertNull(televisionGridLeftTarget(currentIndex = 5, columnCount = 5))
+        assertNull(televisionGridLeftTarget(currentIndex = 0, columnCount = 5))
+        assertNull(televisionGridLeftTarget(currentIndex = 1, columnCount = 1))
+        assertNull(televisionGridLeftTarget(currentIndex = 1, columnCount = 0))
+    }
+
+    @Test
     fun columnCountMatchesTheCardsThatFitInTheTelevisionViewport() {
         assertEquals(6, televisionGridColumnCount(888.dp))
         assertEquals(1, televisionGridColumnCount(100.dp))

@@ -82,6 +82,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -104,6 +105,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import app.naviamp.domain.playback.PlaybackProgress
 import app.naviamp.domain.waveform.playbackFraction
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -431,25 +433,16 @@ internal fun TelevisionHomeCollection(
     val focusRequesters = remember(itemKeys) { List(items.size) { FocusRequester() } }
     val backFocusRequester = remember(page.section.id) { FocusRequester() }
     val gridState = rememberLazyGridState()
-    val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val focusedRowInsetPx = with(density) { TelevisionGridFocusedRowTopInset.roundToPx() }
     var focusedRowStart by remember { mutableStateOf<Int?>(null) }
-    var focusJob by remember { mutableStateOf<Job?>(null) }
-
-    suspend fun focusItem(index: Int) {
-        gridState.scrollToItem(index, -focusedRowInsetPx)
-        repeat(TelevisionFocusRequestAttempts) {
-            withFrameNanos { }
-            if (focusRequesters[index].requestFocus()) return
-        }
-    }
+    val gridFocus = rememberTelevisionGridFocus(gridState, focusRequesters, focusedRowInsetPx)
 
     LaunchedEffect(page.section.id, itemKeys) {
-        if (items.isNotEmpty()) focusItem(0) else backFocusRequester.requestFocus()
+        if (items.isNotEmpty()) gridFocus.focus(0) else backFocusRequester.requestFocus()
     }
     LaunchedEffect(focusedRowStart) {
-        focusedRowStart?.let { gridState.scrollToItem(it, -focusedRowInsetPx) }
+        if (!gridFocus.isMoving) focusedRowStart?.let { gridState.requestScrollToItem(it, -focusedRowInsetPx) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -509,25 +502,10 @@ internal fun TelevisionHomeCollection(
                                     .focusRequester(focusRequesters[index])
                                     .testTag("$TelevisionHomeCollectionItemTestTagPrefix$index")
                                     .onPreviewKeyEvent { event ->
-                                        if (event.type == KeyEventType.KeyDown) focusJob?.cancel()
-                                        if (
-                                            event.type == KeyEventType.KeyDown &&
-                                            event.key == Key.DirectionUp &&
-                                            index < columnCount
-                                        ) {
-                                            backFocusRequester.requestFocus()
-                                            true
-                                        } else {
-                                            val nextIndex = televisionGridTarget(event.key, index, items.size, columnCount)
-                                            if (event.type == KeyEventType.KeyDown && nextIndex != null) {
-                                                if (!focusRequesters[nextIndex].requestFocus()) {
-                                                    focusJob = coroutineScope.launch { focusItem(nextIndex) }
-                                                }
-                                                true
-                                            } else {
-                                                false
-                                            }
-                                        }
+                                        gridFocus.onKey(
+                                            event, index, items.size, columnCount,
+                                            onUpFromFirstRow = { backFocusRequester.requestFocus() },
+                                        )
                                     },
                             )
                         }
@@ -1131,19 +1109,10 @@ internal fun TelevisionMediaGrid(
 ) {
     val itemKeys = items.map { it.key }
     val focusRequesters = remember(itemKeys) { List(items.size) { FocusRequester() } }
-    val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val focusedRowInsetPx = with(density) { TelevisionGridFocusedRowTopInset.roundToPx() }
     var focusedRowStart by remember { mutableStateOf<Int?>(null) }
-    var focusJob by remember { mutableStateOf<Job?>(null) }
-
-    suspend fun focusItem(index: Int) {
-        gridState.scrollToItem(index, -focusedRowInsetPx)
-        repeat(TelevisionFocusRequestAttempts) {
-            withFrameNanos { }
-            if (focusRequesters[index].requestFocus()) return
-        }
-    }
+    val gridFocus = rememberTelevisionGridFocus(gridState, focusRequesters, focusedRowInsetPx)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val columnCount = televisionGridColumnCount(maxWidth)
@@ -1151,17 +1120,17 @@ internal fun TelevisionMediaGrid(
         LaunchedEffect(focusRequest?.generation, itemKeys) {
             if (focusRequest != null && focusRequest.generation != appliedFocusGeneration) {
                 focusRequest.index.takeIf { it in items.indices }?.let {
-                    focusItem(it)
+                    gridFocus.focus(it)
                     appliedFocusGeneration = focusRequest.generation
                 }
             }
         }
         // Not inside the first item, where it would run again each time that row is scrolled back.
         LaunchedEffect(focusFirstItem, itemKeys.firstOrNull()) {
-            if (focusFirstItem && items.isNotEmpty()) focusItem(0)
+            if (focusFirstItem && items.isNotEmpty()) gridFocus.focus(0)
         }
         LaunchedEffect(focusedRowStart) {
-            focusedRowStart?.let { gridState.scrollToItem(it, -focusedRowInsetPx) }
+            if (!gridFocus.isMoving) focusedRowStart?.let { gridState.requestScrollToItem(it, -focusedRowInsetPx) }
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides TelevisionGridBringIntoViewSpec) {
             LazyVerticalGrid(
@@ -1188,39 +1157,10 @@ internal fun TelevisionMediaGrid(
                         .testTag(itemTagPrefix + item.key)
                         .focusRequester(focusRequesters[index])
                         .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown) focusJob?.cancel()
-                            val nextIndex = televisionGridTarget(event.key, index, items.size, columnCount)
-                            if (
-                                event.type == KeyEventType.KeyDown &&
-                                event.key == Key.DirectionUp &&
-                                index < columnCount &&
-                                onUpFromFirstRow != null
-                            ) {
-                                onUpFromFirstRow()
-                                return@onPreviewKeyEvent true
-                            }
-                            if (
-                                event.type == KeyEventType.KeyDown &&
-                                event.key == Key.DirectionLeft &&
-                                index % columnCount == 0 &&
-                                onLeftFromFirstColumn != null
-                            ) {
-                                onLeftFromFirstColumn()
-                                return@onPreviewKeyEvent true
-                            }
-                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown &&
-                                nextIndex == null && onEndReached != null) {
-                                onEndReached()
-                                return@onPreviewKeyEvent true
-                            }
-                            if (event.type == KeyEventType.KeyDown && nextIndex != null) {
-                                if (!focusRequesters[nextIndex].requestFocus()) {
-                                    focusJob = coroutineScope.launch { focusItem(nextIndex) }
-                                }
-                                true
-                            } else {
-                                false
-                            }
+                            gridFocus.onKey(
+                                event, index, items.size, columnCount,
+                                onUpFromFirstRow, onLeftFromFirstColumn, onEndReached,
+                            )
                         },
                     )
                 }
@@ -1234,6 +1174,84 @@ private object TelevisionGridBringIntoViewSpec : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
+/**
+ * Moves the focus between the cards of a grid. A row that is not laid out yet takes a few frames to get the focus;
+ * keys pressed in the meantime count from the card that is on its way, so quick presses lose no step.
+ */
+private class TelevisionGridFocus(
+    private val gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    private val scope: CoroutineScope,
+) {
+    var focusRequesters: List<FocusRequester> = emptyList()
+    var focusedRowInsetPx: Int = 0
+    private var job: Job? = null
+    private var jobIndex = 0
+    private val pendingIndex get() = jobIndex.takeIf { isMoving }
+
+    /** The card that still has the focus must not scroll its own row back into place meanwhile. */
+    val isMoving: Boolean get() = job?.isActive == true
+
+    suspend fun focus(index: Int) {
+        gridState.scrollToItem(index, -focusedRowInsetPx)
+        repeat(TelevisionFocusRequestAttempts) {
+            withFrameNanos { }
+            if (focusRequesters.getOrNull(index)?.requestFocus() == true) return
+        }
+    }
+
+    /** Handles a key pressed on the card at [focusedIndex]; false leaves it to the default focus search. */
+    fun onKey(
+        event: KeyEvent,
+        focusedIndex: Int,
+        itemCount: Int,
+        columnCount: Int,
+        onUpFromFirstRow: (() -> Unit)? = null,
+        onLeftFromFirstColumn: (() -> Unit)? = null,
+        onEndReached: (() -> Unit)? = null,
+    ): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        val index = pendingIndex ?: focusedIndex
+        val target = televisionGridTarget(event.key, index, itemCount, columnCount)
+        if (target != null) {
+            moveTo(target)
+            return true
+        }
+        val leave = when (event.key) {
+            Key.DirectionUp -> onUpFromFirstRow
+            Key.DirectionLeft -> onLeftFromFirstColumn
+            Key.DirectionDown -> {
+                onEndReached?.invoke()
+                return onEndReached != null || pendingIndex != null
+            }
+            Key.DirectionRight -> return pendingIndex != null
+            else -> null
+        }
+        job?.cancel()
+        leave?.invoke()
+        return leave != null
+    }
+
+    private fun moveTo(index: Int) {
+        job?.cancel()
+        if (focusRequesters.getOrNull(index)?.requestFocus() == true) return
+        jobIndex = index
+        job = scope.launch { focus(index) }
+    }
+}
+
+@Composable
+private fun rememberTelevisionGridFocus(
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    focusRequesters: List<FocusRequester>,
+    focusedRowInsetPx: Int,
+): TelevisionGridFocus {
+    val scope = rememberCoroutineScope()
+    return remember(gridState) { TelevisionGridFocus(gridState, scope) }.also {
+        it.focusRequesters = focusRequesters
+        it.focusedRowInsetPx = focusedRowInsetPx
+    }
+}
+
 internal fun televisionGridRightTarget(currentIndex: Int, itemCount: Int): Int? =
     (currentIndex + 1).takeIf { currentIndex >= 0 && it < itemCount }
 
@@ -1243,10 +1261,14 @@ internal fun televisionGridRightTarget(currentIndex: Int, itemCount: Int): Int? 
  */
 internal fun televisionGridTarget(key: Key, currentIndex: Int, itemCount: Int, columnCount: Int): Int? = when (key) {
     Key.DirectionRight -> televisionGridRightTarget(currentIndex, itemCount)
+    Key.DirectionLeft -> televisionGridLeftTarget(currentIndex, columnCount)
     Key.DirectionDown -> televisionGridDownTarget(currentIndex, itemCount, columnCount)
     Key.DirectionUp -> televisionGridUpTarget(currentIndex, columnCount)
     else -> null
 }
+
+internal fun televisionGridLeftTarget(currentIndex: Int, columnCount: Int): Int? =
+    if (currentIndex > 0 && columnCount > 0 && currentIndex % columnCount != 0) currentIndex - 1 else null
 
 /** The item below, or the last one when the next row is too short; null in the last row. */
 internal fun televisionGridDownTarget(currentIndex: Int, itemCount: Int, columnCount: Int): Int? {
