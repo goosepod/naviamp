@@ -107,7 +107,6 @@ class UnsentChangeSender(private val repository: PendingProviderActionRepository
 
         var lostConnections = 0
         for (listed in current) {
-            currentCoroutineContext().ensureActive()
             if (!receiver.mayGoOn()) return
             if (!includesWaiting && !listed.isDue(nowEpochMillis(), mayGiveUp = hopeless != null)) continue
             val failure = items.withLock(listed.item) {
@@ -127,8 +126,15 @@ class UnsentChangeSender(private val repository: PendingProviderActionRepository
     private suspend fun trySending(
         change: PendingProviderAction, provider: MediaProvider, hopeless: MutableList<Hopeless>?,
     ): ProviderFailureKind? {
+        currentCoroutineContext().ensureActive()
         val requestedAt = nowEpochMillis()
-        val answer = if (change.id in sentButStored.value) Answer.Sent else ask(change, provider)
+        val answer = when {
+            change.id in sentButStored.value -> Answer.Sent
+            // Nobody can ask the server later whether it has a listen, so this waits for the answer although the run is
+            // cancelled meanwhile. The provider's client limits how long that can take.
+            change.actionType == PendingActionSubmitListen -> withContext(NonCancellable) { ask(change, provider) }
+            else -> ask(change, provider)
+        }
         // What the server has done or said is saved, although the run is cancelled just now.
         withContext(NonCancellable) {
             when (answer) {

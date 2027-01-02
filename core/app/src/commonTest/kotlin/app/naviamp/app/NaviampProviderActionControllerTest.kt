@@ -438,10 +438,12 @@ class NaviampProviderActionControllerTest {
         assertEquals(listOf("listen older 0", "listen new 1"), server.requests)
     }
 
+    /** Only the listen that is on its way is still settled. */
     @Test
     fun aRunForAListenEndsWithTheApp() = runTest {
         val repository = RecordingPendingActions()
-        val server = HeartServer().apply { beforeListen = { awaitCancellation() } }
+        val answered = CompletableDeferred<Unit>()
+        val server = HeartServer().apply { beforeListen = { answered.await() } }
         val controller = NaviampProviderActionController(repository) { 0L }
         val app = CoroutineScope(coroutineContext + Job())
         val wrapped = controller.offlineCapable(server, "source", app)
@@ -450,11 +452,12 @@ class NaviampProviderActionControllerTest {
         runCurrent()
         wrapped.submitListen(TrackId("third"), 1)
         runCurrent()
+        answered.complete(Unit)
+        runCurrent()
         assertEquals(listOf("listen first 1"), server.requests)
-        assertEquals(listOf("first", "second", "third"), repository.pending.map { it.entityId })
+        assertEquals(listOf("second", "third"), repository.pending.map { it.entityId })
 
         // The run that waited does not keep later ones from starting.
-        server.beforeListen = {}
         controller.offlineCapable(server, "source", scope = this).submitListen(TrackId("fourth"), 1)
         runCurrent()
         assertEquals(emptyList(), repository.pending)

@@ -424,6 +424,51 @@ class UnsentChangeSenderTest {
         assertEquals(emptyList(), stored.rows.toList())
     }
 
+    /** Nobody can ask the server later whether it has a listen, and a second one would count twice. */
+    @Test
+    fun aListenThatHasBegunIsSettledAlthoughTheRunIsCancelled() = runTest {
+        stored.yieldsBeforeWriting = true
+        stored.listen("song", startedAt = 7)
+        stored.listen("next", startedAt = 8)
+        cancelWhileTheServerAnswers()
+        assertEquals(listOf("song" to 7L), server.listens)
+        assertEquals(listOf("next"), stored.rows.map { it.entityId })
+
+        send()
+        assertEquals(listOf("song" to 7L, "next" to 8L), server.listens)
+        assertEquals(emptyList(), stored.rows.toList())
+    }
+
+    @Test
+    fun aListenThatFailsAfterTheRunIsCancelledIsStoredForLater() = runTest {
+        for ((failure, refusals) in listOf(
+            Failure(ProviderFailureKind.Refused) to 1, Failure(ProviderFailureKind.Connection) to 0,
+            CancellationException("The client was closed") to 0,
+        )) {
+            stored.yieldsBeforeWriting = true
+            stored.listen("song", startedAt = 7)
+            stored.listen("next", startedAt = 8)
+            val next = stored.row("next")
+            cancelWhileTheServerAnswers { throw failure }
+            assertEquals(refusals, stored.row("song").refusalCount, "$failure")
+            assertEquals(now, stored.row("song").lastAttemptAtEpochMillis, "$failure")
+            assertEquals(next, stored.row("next"))
+            stored.rows.clear()
+        }
+    }
+
+    @Test
+    fun aListenDoesNotBeginForACancelledRun() = runTest {
+        stored.listen("song", startedAt = 7)
+        val before = stored.rows.toList()
+        lateinit var run: Job
+        stored.beforeReadingOne = { run.cancel() }
+        run = launch(start = CoroutineStart.LAZY) { send() }
+        run.join()
+        assertEquals(emptyList(), server.asked)
+        assertEquals(before, stored.rows.toList())
+    }
+
     @Test
     fun aCancelledRunLeavesItsHeartsToTheNext() = runTest {
         server.hearts[FavoriteKey(FavoriteKind.Track, "agreed")] = ServerDate
@@ -445,7 +490,7 @@ class UnsentChangeSenderTest {
         stored.heart(FavoriteKind.Track, "refused", true)
         repeat(4) { send(); now += Day }
         stored.heart(FavoriteKind.Track, "gone", true)
-        stored.listen("hangs", startedAt = 7)
+        stored.heart(FavoriteKind.Track, "hangs", true)
         stored.rows[2] = stored.rows[2].copy(lastAttemptAtEpochMillis = now)
         cancelAtTheHangingOne()
 
@@ -635,6 +680,19 @@ class UnsentChangeSenderTest {
         server.beforeRequest = {}
     }
 
+    /** Starts a run, and stops it when the server has recorded the first listen and not answered yet. */
+    private suspend fun cancelWhileTheServerAnswers(answer: () -> Unit = {}) = coroutineScope {
+        val answers = CompletableDeferred<Unit>()
+        server.afterRequest = { answers.await(); answer() }
+        val run = launch(start = CoroutineStart.UNDISPATCHED) { send() }
+        run.cancel()
+        yield()
+        answers.complete(Unit)
+        run.join()
+        assertTrue(run.isCancelled)
+        server.afterRequest = {}
+    }
+
     /** Looking an item up is refused, so nothing is sent. */
     private fun refuse() { server.refusal = Failure(ProviderFailureKind.Refused); server.refusesLookUps = true }
 
@@ -652,6 +710,7 @@ private class FakeUnsentChanges(private val now: () -> Long) : PendingProviderAc
     /** As the real storage, where a cancelled caller does not get past this unless it is protected. */
     var yieldsBeforeWriting = false
     var beforeSettling: (PendingProviderAction) -> Unit = {}
+    var beforeReadingOne: () -> Unit = {}
     private var lastId = 0L
 
     fun row(entityId: String) = rows.single { it.entityId == entityId }
@@ -676,7 +735,10 @@ private class FakeUnsentChanges(private val now: () -> Long) : PendingProviderAc
         compareBy({ it.lastAttemptAtEpochMillis ?: -1L }, { it.actionType == PendingActionSubmitListen }, { it.createdAtEpochMillis }, { it.id }),
     )
 
-    override suspend fun pendingProviderAction(id: Long) = rows.firstOrNull { it.id == id }
+    override suspend fun pendingProviderAction(id: Long): PendingProviderAction? {
+        beforeReadingOne()
+        return rows.firstOrNull { it.id == id }
+    }
 
     override suspend fun deletePendingProviderAction(id: Long) {
         beforeWriting()
@@ -733,7 +795,8 @@ private class HeartServer : MediaProvider by ListServer() {
     var beforeRequest: suspend (id: String) -> Unit = {}
     /** Only for a favorite, after its look-up. */
     var beforeSending: suspend (id: String) -> Unit = {}
-    var afterRequest: () -> Unit = {}
+    /** Only for a listen, which the server has by then. */
+    var afterRequest: suspend () -> Unit = {}
 
     fun reset() {
         hearts.clear(); gone.clear(); sent.clear(); refusal = null; beforeRequest = {}; beforeSending = {}

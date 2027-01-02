@@ -245,6 +245,29 @@ class NaviampCoreFavoriteSyncControllerTest {
         }
     }
 
+    /** The server may have it already, and would count it twice. */
+    @Test
+    fun aListenOnItsWayIsNotSentAgainWhenTheAppReturns() = runTest {
+        val stops = mapOf<String, App.() -> Unit>(
+            "left" to { close(); open() },
+            "reconnected" to { connect("source", isConnecting = true); runCurrent(); connect("source"); runCurrent() },
+        )
+        for ((case, stopAndReturn) in stops) {
+            val app = App(this)
+            listOf("song", "next").forEach { app.unsent.listen(it) }
+            val answered = CompletableDeferred<Unit>()
+            app.provider.beforeRequest = { if (it == "listen song") answered.await() }
+            app.open()
+            app.stopAndReturn()
+            assertEquals(listOf("listen song"), app.provider.requests.toList(), case)
+            answered.complete(Unit)
+            runCurrent()
+            assertEquals(listOf("listen song", "listen next", "favorites"), app.provider.requests.toList(), case)
+            assertEquals(emptyList(), app.unsent.rows.toList(), case)
+            app.close()
+        }
+    }
+
     @Test
     fun aStorageErrorDoesNotEndTheLoop() = runTest {
         NaviampLog.resetForTest()
