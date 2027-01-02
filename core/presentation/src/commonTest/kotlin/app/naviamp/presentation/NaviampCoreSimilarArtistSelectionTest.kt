@@ -376,7 +376,7 @@ class NaviampCoreSimilarArtistSelectionTest {
         }
         val core = NaviampCore.create(this, defaults.copy(content = defaults.content.copy(
             homeSupplement = NaviampCoreHomeSupplementSource { NaviampCoreHomeSupplement(sourceId = "source") },
-            artistDiscovery = NaviampCoreArtistDiscoveryFactory {
+            artistDiscovery = NaviampCoreArtistDiscoveryFactory { _, _ ->
                 NaviampCoreArtistDiscoveryServices(similarArtists = { _, _ -> matches })
             },
             externalUri = NaviampCoreExternalUriPort { opened += it },

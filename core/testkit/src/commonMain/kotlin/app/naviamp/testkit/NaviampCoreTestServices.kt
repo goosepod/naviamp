@@ -13,6 +13,8 @@ import app.naviamp.domain.cache.DownloadJobUpdate
 import app.naviamp.domain.cache.KeepDownloadedCollectionPolicy
 import app.naviamp.domain.cache.PlaybackSessionRepository
 import app.naviamp.domain.home.HomeDate
+import app.naviamp.domain.library.FavoriteChanges
+import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackSource
 import app.naviamp.domain.provider.MediaProvider
@@ -24,6 +26,8 @@ import app.naviamp.domain.settings.PlaybackSessionSettings
 import app.naviamp.presentation.*
 import app.naviamp.ui.NaviampSettingsSyncUi
 import app.naviamp.ui.NaviampVisualizer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 /** Complete fake service catalog for testing any thin host against the real Core composition. */
 fun naviampCoreTestServices(provider: MediaProvider? = null): NaviampCoreServices = NaviampCoreServices(
@@ -32,7 +36,7 @@ fun naviampCoreTestServices(provider: MediaProvider? = null): NaviampCoreService
         homeDate = NaviampCoreHomeDateSource { HomeDate(2026, 202) },
         homeSupplement = NaviampCoreHomeSupplementSource { NaviampCoreHomeSupplement() },
         playlistSupplement = NaviampCorePlaylistBrowseSupplementSource { NaviampCorePlaylistBrowseSupplement() },
-        artistDiscovery = NaviampCoreArtistDiscoveryFactory { NaviampCoreArtistDiscoveryServices() },
+        artistDiscovery = NaviampCoreArtistDiscoveryFactory { _, _ -> NaviampCoreArtistDiscoveryServices() },
         externalUri = NaviampCoreExternalUriPort {},
     ),
     connection = object : NaviampCoreProviderSessionPort {
@@ -89,7 +93,7 @@ fun naviampCoreTestServices(provider: MediaProvider? = null): NaviampCoreService
             save = {},
         ),
     ),
-    mixes = NaviampCoreMixServicesFactory {
+    mixes = NaviampCoreMixServicesFactory { _, _ ->
         NaviampCoreMixServices(
             artist = { error("Artist mix service is lazy") },
             album = { error("Album mix service is lazy") },
@@ -108,20 +112,20 @@ fun naviampCoreTestServices(provider: MediaProvider? = null): NaviampCoreService
         visualizerSettings = object : NaviampCoreVisualizerSettingsPort {
             override fun save(visualizer: NaviampVisualizer) = Unit
         },
-        sessions = NaviampPlaybackSessionController(EmptyPlaybackSessionRepository),
+        sessions = NaviampPlaybackSessionController(EmptyPlaybackSessionRepository, CoroutineScope(Dispatchers.Unconfined)),
     ),
-    providerActions = NaviampProviderActionController(EmptyPendingProviderActionRepository),
+    providerActions = NaviampProviderActionController(EmptyPendingProviderActionRepository) { 0L },
     clockEpochMillis = { 1_000L },
     favoritedAtIso8601 = { "2026-07-21T00:00:00Z" },
 )
 
 private object EmptyPlaybackSessionRepository : PlaybackSessionRepository {
-    override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-    override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+    override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+    override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
 }
 
 private object EmptyPendingProviderActionRepository : PendingProviderActionRepository {
-    override fun enqueuePendingProviderAction(
+    override suspend fun enqueuePendingProviderAction(
         sourceId: String,
         actionType: String,
         entityId: String,
@@ -130,9 +134,13 @@ private object EmptyPendingProviderActionRepository : PendingProviderActionRepos
         replaceMatchingEntityAction: Boolean,
     ) = Unit
 
-    override fun pendingProviderActions(sourceId: String, limit: Int): List<PendingProviderAction> = emptyList()
-    override fun deletePendingProviderAction(id: Long) = Unit
-    override fun markPendingProviderActionFailed(id: Long, errorMessage: String?) = Unit
+    override suspend fun pendingProviderActions(sourceId: String): List<PendingProviderAction> = emptyList()
+    override suspend fun pendingProviderAction(id: Long): PendingProviderAction? = null
+    override suspend fun deletePendingProviderAction(id: Long) = Unit
+    override suspend fun deletePendingProviderActions(sourceId: String, actionType: String, entityId: String) = Unit
+    override suspend fun settlePendingProviderAction(id: Long, heart: ServerHeart?, requestedAtEpochMillis: Long) = FavoriteChanges.None
+    override suspend fun postponePendingProviderAction(id: Long) = Unit
+    override suspend fun refusePendingProviderAction(id: Long, nextTryAtEpochMillis: Long) = Unit
 }
 
 private fun testSettingsSyncServices(): NaviampCoreSettingsSyncServices {

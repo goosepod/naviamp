@@ -24,17 +24,16 @@ private fun createNaviampControllerGraph(
     initialPlaybackState: NaviampLivePlaybackState,
     initialConnectionState: NaviampConnectionRuntimeState,
     pendingProviderActions: PendingProviderActionRepository,
-): NaviampControllerGraph {
-    val status = NaviampApplicationStatusController()
-    return NaviampControllerGraph(
+    nowEpochMillis: () -> Long,
+): NaviampControllerGraph =
+    NaviampControllerGraph(
         navigation = NaviampNavigationController(initialNavigationState),
         playback = NaviampLivePlaybackController(initialPlaybackState),
         connection = NaviampConnectionController(initialConnectionState),
-        providerActions = NaviampProviderActionController(pendingProviderActions, status),
-        status = status,
+        providerActions = NaviampProviderActionController(pendingProviderActions, nowEpochMillis = nowEpochMillis),
+        status = NaviampApplicationStatusController(),
         playbackReporting = NaviampPlaybackReportingController(),
     )
-}
 
 class NaviampApplicationControllers private constructor(graph: NaviampControllerGraph) {
     val navigation = graph.navigation
@@ -49,12 +48,14 @@ class NaviampApplicationControllers private constructor(graph: NaviampController
         initialPlaybackState: NaviampLivePlaybackState = NaviampLivePlaybackState(),
         initialConnectionState: NaviampConnectionRuntimeState = NaviampConnectionRuntimeState(),
         pendingProviderActions: PendingProviderActionRepository,
+        nowEpochMillis: () -> Long,
     ) : this(
         createNaviampControllerGraph(
             initialNavigationState = initialNavigationState,
             initialPlaybackState = initialPlaybackState,
             initialConnectionState = initialConnectionState,
             pendingProviderActions = pendingProviderActions,
+            nowEpochMillis = nowEpochMillis,
         ),
     )
 

@@ -804,6 +804,8 @@
     <string name="status_queue_empty">Kolejka jest pusta.</string>
     <string name="status_playlist_failed">Nie udało się zaktualizować playlisty.</string>
     <string name="status_favorite_failed">Nie udało się zaktualizować ulubionych.</string>
+    <string name="status_changes_not_saved">Nie udało się zapisać na serwerze niektórych ulubionych lub odsłuchów.</string>
+    <string name="status_favorite_not_saved">Nie udało się zapisać na serwerze zmiany ulubionych dla „%1$s”.</string>
     <string name="status_rating_failed">Nie udało się zaktualizować oceny.</string>
     <string name="status_favorites_unsupported">Ten serwer nie obsługuje ulubionych dla tego elementu.</string>
     <string name="status_ratings_unsupported">Ten serwer nie obsługuje ocen.</string>
@@ -1560,7 +1562,7 @@
     <string name="diagnostics_saved_sources">Zapisane źródła</string>
     <string name="diagnostics_playback_sessions">Sesje odtwarzania</string>
     <string name="diagnostics_pending_provider_actions">Oczekujące operacje dostawcy</string>
-    <string name="diagnostics_failed_provider_actions">Nieudane operacje dostawcy</string>
+    <string name="diagnostics_refused_provider_actions">Odrzucone operacje dostawcy</string>
     <string name="diagnostics_storage">Pamięć</string>
     <string name="diagnostics_images">Obrazy</string>
     <string name="diagnostics_provider_responses">Odpowiedzi dostawcy</string>

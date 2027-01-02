@@ -9,8 +9,11 @@ import app.naviamp.app.NaviampRecentRadioStreamController
 import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
-import app.naviamp.domain.cache.ProviderResponseService
+import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
+import app.naviamp.domain.diagnostics.NaviampLog
+import app.naviamp.domain.diagnostics.NaviampLogField
 import app.naviamp.domain.home.FavoriteArtistActivityRepository
+import app.naviamp.domain.library.FavoriteChanges
 import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.savingHearts
@@ -26,6 +29,7 @@ import app.naviamp.domain.media.favoriteAlbumUpdate
 import app.naviamp.domain.media.favoriteArtistUpdate
 import app.naviamp.domain.media.favoriteTrackUpdate
 import app.naviamp.domain.media.resolveTrackArtistNavigation
+import app.naviamp.domain.provider.requestOr
 import app.naviamp.domain.radio.RadioService
 import app.naviamp.domain.radio.SeededRadioBuildResult
 import app.naviamp.domain.radio.SeededRadioRequest
@@ -47,12 +51,9 @@ import app.naviamp.ui.sessionSubtitleLabel
 import app.naviamp.domain.Genre
 import app.naviamp.domain.settings.RecentRadioStream
 import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
-import app.naviamp.ui.NaviampHomeScreenUi
 import app.naviamp.ui.NaviampPlaylistChoiceUi
 import app.naviamp.ui.NaviampQueueUndoKind
 import app.naviamp.ui.NaviampStatusMessage
-import app.naviamp.ui.SharedHomeCollectionSectionUi
-import app.naviamp.ui.SharedMediaItemKind
 import app.naviamp.ui.SharedMediaItemUi
 import app.naviamp.ui.withRecentRadioStreams
 import kotlinx.coroutines.CancellationException
@@ -62,7 +63,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 fun interface NaviampCoreExternalUriPort {
     fun open(uri: String)
@@ -206,7 +209,7 @@ class NaviampCoreMediaTransactions(
     /** One came or went, or its radio was played, which their order can depend on. */
     private val onFavoriteArtistsChanged: () -> Unit = {},
     private val savedFavorites: FavoriteRepository? = null,
-    private val providerResponses: ProviderResponseService? = null,
+    private val pageHearts: NaviampCorePageHearts = NaviampCorePageHearts(registry),
     private val queueUndo: NaviampCoreQueueUndoController? = null,
     private val onAlbumDownloadFinished: (Album, NaviampCoreDownloadOutcome) -> Unit = { _, _ -> },
     /** A playlist's songs changed and the result was not read; Add to playlists must read it again. */
@@ -582,10 +585,6 @@ class NaviampCoreMediaTransactions(
             favoriteTrackUpdate(provider, track, favoritedAtIso8601(), favorite)
         }.getOrElse { return isSameSession() && fail(NaviampStatusMessage.FavoriteFailed) }
             ?: return isSameSession() && fail(NaviampStatusMessage.FavoritesUnsupported)
-        if (sourceId != activeSourceId()) return false
-        registry.updateTrack(updated)
-        downloads.trackFavoriteChanged(updated)
-        updateTrackFavoriteUi(updated.id.value, favorite)
         // The queue may be another one by now, or that of the device this one controls.
         if (!isSameSession()) return false
         val update = queue.updateTrack(updated)
@@ -599,39 +598,90 @@ class NaviampCoreMediaTransactions(
     suspend fun toggleFavorite(album: Album, shownAsFavorite: Boolean) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        val updated = changeFavorite(sourceId, FavoriteKind.Album, album.id.value, Album::favoritedAtIso8601) {
-            favoriteAlbumUpdate(provider, album, favoritedAtIso8601(), favorite = !shownAsFavorite)?.also {
-                // Home rebuilds from these saved lists, which would bring the old heart back.
-                runCatching { providerResponses?.updateAlbumFavorite(provider, it) }
-            }
-        }.getOrElse { return publish(NaviampStatusMessage.FavoriteFailed) } ?: return publish(NaviampStatusMessage.FavoritesUnsupported)
-        if (sourceId != activeSourceId()) return
-        registry.updateAlbum(updated)
-        updateAlbumFavoriteUi(updated.id.value, updated.favoritedAtIso8601 != null)
+        changeFavorite(sourceId, FavoriteKind.Album, album.id.value, Album::favoritedAtIso8601) {
+            favoriteAlbumUpdate(provider, album, favoritedAtIso8601(), favorite = !shownAsFavorite)
+        }.getOrElse { return publish(NaviampStatusMessage.FavoriteFailed) } ?: publish(NaviampStatusMessage.FavoritesUnsupported)
     }
 
     /** Reverses the state the user saw: a saved copy of the artist may hold an older one. */
     suspend fun toggleFavorite(artist: Artist, shownAsFavorite: Boolean) {
         val provider = providerOrPublish() ?: return
         val sourceId = activeSourceId()
-        val updated = changeFavorite(sourceId, FavoriteKind.Artist, artist.id.value, Artist::favoritedAtIso8601,
+        changeFavorite(sourceId, FavoriteKind.Artist, artist.id.value, Artist::favoritedAtIso8601,
             saveMore = { hearts, source -> hearts.saveArtistNames(source, listOf(artist)) },
         ) {
             favoriteArtistUpdate(provider, artist, favoritedAtIso8601(), favorite = !shownAsFavorite)
-        }.getOrElse { return publish(NaviampStatusMessage.FavoriteFailed) } ?: return publish(NaviampStatusMessage.FavoritesUnsupported)
-        if (sourceId != activeSourceId()) return
-        registry.updateArtist(updated)
-        updateArtistFavoriteUi(updated.id.value, updated.favoritedAtIso8601 != null)
-        onFavoriteArtistsChanged()
+        }.getOrElse { return publish(NaviampStatusMessage.FavoriteFailed) } ?: publish(NaviampStatusMessage.FavoritesUnsupported)
+    }
+
+    /** Keeps the newest heart last when two are shown shortly after each other. */
+    private val showingSavedHearts = Mutex()
+
+    /** See [NaviampCoreShowSavedHearts]. What storage has by now is shown, because [changes] can be out of date already. */
+    fun showSavedHearts(sourceId: String, changes: FavoriteChanges) {
+        scope.launch {
+            showingSavedHearts.withLock {
+                if (changes.isEmpty || sourceId != activeSourceId()) return@withLock
+                val revision = registry.favoriteRevision
+                val saved = changes.byKind.mapValues { (kind, hearts) -> savedHearts(sourceId, kind, hearts) }
+                // The user can have changed one while they were read.
+                val newer = registry.heartsSince(revision)
+                show(sourceId, FavoriteChanges(saved.mapValues { (kind, hearts) -> hearts - newer.of(kind).keys }), areSaved = true)
+            }
+        }
+    }
+
+    /**
+     * After a check, however it ended: it may have saved the first whole answer, and then only what storage has counts. This
+     * goes on when the check's caller is cancelled.
+     */
+    fun showSavedHeartsOfLoadedItems(sourceId: String) {
+        scope.launch {
+            showingSavedHearts.withLock {
+                if (sourceId == activeSourceId()) show(sourceId, pageHearts.ofLoadedItems(), areSaved = true)
+            }
+        }
+    }
+
+    /** The saved dates of the items in [hearts], or [hearts] when they cannot be read. */
+    private suspend fun savedHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String?>): Map<String, String?> {
+        if (savedFavorites == null || hearts.isEmpty()) return hearts
+        return requestOr(onFailure = {
+            NaviampLog.warn(
+                "favorite.readFailed", "kind" to NaviampLogField.EnumName(kind),
+                "code" to NaviampLogField.Code(NaviampDiagnosticCode.FavoriteReadFailed), throwable = it,
+            )
+            hearts
+        }) {
+            val dates = savedFavorites.favorites(sourceId, kind, hearts.keys)
+            hearts.mapValues { dates[it.key] }
+        }
+    }
+
+    /**
+     * Gives every loaded page the hearts in [changes]. Does nothing when [sourceId] is not shown any more. The queue and
+     * Now Playing have their own copies and keep them. Call it on the thread of the commands.
+     */
+    private fun show(sourceId: String?, changes: FavoriteChanges, areSaved: Boolean) {
+        if (changes.isEmpty || sourceId != activeSourceId()) return
+        registry.updateHearts(changes)
+        // The server has them, so the lists show them although their saved rows do not.
+        if (!areSaved && sourceId != null) changes.byKind.forEach { (kind, hearts) ->
+            hearts.forEach { (id, favoritedAt) -> registry.keepUnsavedFavorite(sourceId, kind, id, favoritedAt) }
+        }
+        downloads.trackHeartsChanged(changes.of(FavoriteKind.Track))
+        stateStore.updateShell { it.withHearts(changes) }
+        if (changes.of(FavoriteKind.Artist).isNotEmpty()) onFavoriteArtistsChanged()
     }
 
     /** The change of a heart that runs last, by its server, kind and ID. */
     private val favoriteChanges = mutableMapOf<Triple<String?, FavoriteKind, String>, Job>()
 
     /**
-     * Has the server [change] the heart of one item, and saves it. The page must not show it before that, or rows that are
-     * loaded just then could bring the old heart back. Once asked for, this goes on to its end although the caller stops,
-     * and the next change of the same item waits for it, so that server and storage end with the same one.
+     * Has the server [change] the heart of one item, saves it and shows it on the pages. They must not show it before it is
+     * saved, or rows that are loaded just then could bring the old heart back. Once asked for, this goes on to its end
+     * although the caller stops, and the next change of the same item waits for it, so that server and storage end with the
+     * same one.
      *
      * Returns the changed item, null when the server cannot do it, or the failure.
      */
@@ -647,7 +697,11 @@ class NaviampCoreMediaTransactions(
             val changed = runCatching { change() }
             // A request that the server's connection cancelled has failed; this work itself has not.
             currentCoroutineContext().ensureActive()
-            changed.getOrNull()?.let { saveFavorite(sourceId, kind, id, favoritedAt(it), saveMore) }
+            changed.getOrNull()?.let {
+                val date = favoritedAt(it)
+                val isSaved = saveFavorite(sourceId, kind, id, date, saveMore)
+                show(sourceId, FavoriteChanges(mapOf(kind to mapOf(id to date))), isSaved)
+            }
             if (favoriteChanges[key] === currentCoroutineContext()[Job]) favoriteChanges -= key
             changed
         }
@@ -656,19 +710,16 @@ class NaviampCoreMediaTransactions(
         return work.await().also { currentCoroutineContext().ensureActive() }
     }
 
+    /** False when it failed. */
     private suspend fun saveFavorite(
         sourceId: String?, kind: FavoriteKind, id: String, favoritedAtIso8601: String?,
         saveMore: suspend (FavoriteRepository, sourceId: String) -> Unit,
-    ) {
-        if (sourceId == null || savedFavorites == null) return
-        val failure = savingHearts(kind) {
+    ): Boolean {
+        if (sourceId == null || savedFavorites == null) return true
+        return savingHearts(kind) {
             savedFavorites.setFavorite(sourceId, kind, id, favoritedAtIso8601)
             saveMore(savedFavorites, sourceId)
-        }
-        if (sourceId != activeSourceId()) return
-        // The server has the change, so the lists show it although their saved rows do not.
-        if (failure == null) registry.dropUnsavedFavorite(sourceId, kind, id)
-        else registry.keepUnsavedFavorite(sourceId, kind, id, favoritedAtIso8601)
+        } == null
     }
 
     suspend fun openAlbum(track: Track) {
@@ -906,96 +957,4 @@ class NaviampCoreMediaTransactions(
     }
 
     fun publish(message: NaviampStatusMessage) = stateStore.publishStatus(message)
-
-    private fun updateAlbumFavoriteUi(id: String, active: Boolean) {
-        fun List<SharedMediaItemUi>.updated() = map { if (it.id == id) it.copy(favoriteActive = active) else it }
-        stateStore.updateShell { shell ->
-            val homeScreen = shell.home.withFavorite(id, SharedMediaItemKind.Album, active)
-            val home = homeScreen.content
-            val artist = shell.artistDetail.detail
-            shell.copy(
-                library = shell.library.copy(albums = shell.library.albums.copy(items = shell.library.albums.items.updated())),
-                home = homeScreen.copy(content = home.copy(
-                    recentlyAddedAlbums = home.recentlyAddedAlbums.updated(),
-                    mixAlbums = home.mixAlbums.updated(),
-                    recentAlbums = home.recentAlbums.updated(),
-                    frequentAlbums = home.frequentAlbums.updated(),
-                    randomAlbums = home.randomAlbums.updated(),
-                    genreSpotlightAlbums = home.genreSpotlightAlbums.updated(),
-                    decadeAlbums = home.decadeAlbums.updated(),
-                )),
-                search = shell.search.copy(results = shell.search.results.copy(albums = shell.search.results.albums.updated())),
-                albumDetail = shell.albumDetail.copy(
-                    selectedAlbum = shell.albumDetail.selectedAlbum?.let { if (it.id == id) it.copy(favoriteActive = active) else it },
-                    detail = shell.albumDetail.detail?.let { detail ->
-                        detail.copy(album = if (detail.album.id == id) detail.album.copy(favoriteActive = active) else detail.album)
-                    },
-                ),
-                artistDetail = shell.artistDetail.copy(detail = artist?.copy(
-                    albums = artist.albums.updated(),
-                    albumSections = artist.albumSections.map { it.copy(albums = it.albums.updated()) },
-                    appearanceAlbums = artist.appearanceAlbums.updated(),
-                )),
-            )
-        }
-    }
-
-    private fun updateArtistFavoriteUi(id: String, active: Boolean) {
-        fun List<SharedMediaItemUi>.updated() = map { if (it.id == id) it.copy(favoriteActive = active) else it }
-        stateStore.updateShell { shell -> shell.copy(
-            home = shell.home.withFavorite(id, SharedMediaItemKind.Artist, active),
-            search = shell.search.copy(results = shell.search.results.copy(artists = shell.search.results.artists.updated())),
-            library = shell.library.copy(
-                artists = shell.library.artists.copy(items = shell.library.artists.items.updated()),
-            ),
-            artistDetail = shell.artistDetail.copy(
-                selectedArtist = shell.artistDetail.selectedArtist?.let { if (it.id == id) it.copy(favoriteActive = active) else it },
-                detail = shell.artistDetail.detail?.let { detail ->
-                    detail.copy(artist = if (detail.artist.id == id) detail.artist.copy(favoriteActive = active) else detail.artist)
-                },
-            ),
-        ) }
-    }
-
-    private fun updateTrackFavoriteUi(id: String, active: Boolean) {
-        fun List<app.naviamp.ui.SharedTrackRowUi>.updated() = map {
-            if (it.id == id) it.copy(favoriteActive = active) else it
-        }
-        stateStore.updateShell { shell -> shell.copy(
-            library = shell.library.copy(
-                songs = shell.library.songs.copy(tracks = shell.library.songs.tracks.updated()),
-            ),
-            home = shell.home.copy(content = shell.home.content.copy(
-                recentlyPlayedTracks = shell.home.content.recentlyPlayedTracks.updated(),
-                sonicDiscoveryRows = shell.home.content.sonicDiscoveryRows.map { it.copy(tracks = it.tracks.updated()) },
-            )),
-            search = shell.search.copy(results = shell.search.results.copy(tracks = shell.search.results.tracks.updated())),
-            albumDetail = shell.albumDetail.copy(detail = shell.albumDetail.detail?.let { it.copy(tracks = it.tracks.updated()) }),
-            artistDetail = shell.artistDetail.copy(
-                detail = shell.artistDetail.detail?.let {
-                    it.copy(
-                        popularTracks = it.popularTracks.updated(),
-                        appearanceTracks = it.appearanceTracks.updated(),
-                    )
-                },
-            ),
-            playlistDetail = shell.playlistDetail.copy(detail = shell.playlistDetail.detail?.let { it.copy(tracks = it.tracks.updated()) }),
-        ) }
-    }
 }
-
-/** Home's collections and the open collection page, so the next tap on a card reverses the new state. */
-private fun NaviampHomeScreenUi.withFavorite(id: String, kind: SharedMediaItemKind, active: Boolean) = copy(
-    content = content.copy(collectionSections = content.collectionSections.map { it.withFavorite(id, kind, active) }),
-    collectionPage = collectionPage?.let { it.copy(section = it.section.withFavorite(id, kind, active)) },
-)
-
-private fun SharedHomeCollectionSectionUi.withFavorite(id: String, kind: SharedMediaItemKind, active: Boolean) = copy(
-    items = items.map { item ->
-        if (item.mediaKind == kind && item.mediaItem.id == id) {
-            item.copy(mediaItem = item.mediaItem.copy(favoriteActive = active))
-        } else {
-            item
-        }
-    },
-)

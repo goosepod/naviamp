@@ -1369,6 +1369,8 @@
     <string name="status_queue_empty">La cola está vacía.</string>
     <string name="status_playlist_failed">No se pudo actualizar la lista de reproducción.</string>
     <string name="status_favorite_failed">No se pudo actualizar el favorito.</string>
+    <string name="status_changes_not_saved">No se pudieron guardar algunos favoritos o escuchas en tu servidor.</string>
+    <string name="status_favorite_not_saved">No se pudo guardar el cambio de favorito de «%1$s» en tu servidor.</string>
     <string name="status_rating_failed">No se pudo actualizar la valoración.</string>
     <string name="status_favorites_unsupported">Este servidor no admite favoritos para este elemento.</string>
     <string name="status_ratings_unsupported">Este servidor no admite valoraciones.</string>
@@ -2079,7 +2081,7 @@
     <string name="diagnostics_saved_sources">Fuentes guardadas</string>
     <string name="diagnostics_playback_sessions">Sesiones de reproducción</string>
     <string name="diagnostics_pending_provider_actions">Acciones pendientes del proveedor</string>
-    <string name="diagnostics_failed_provider_actions">Acciones fallidas del proveedor</string>
+    <string name="diagnostics_refused_provider_actions">Acciones rechazadas por el proveedor</string>
     <string name="diagnostics_storage">Almacenamiento</string>
     <string name="diagnostics_images">Imágenes</string>
     <string name="diagnostics_provider_responses">Respuestas del proveedor</string>

@@ -84,18 +84,11 @@ private val synchronousFunctions = listOf(
     "LocalLibraryIndexRepository.upsertLibraryArtists",
     "LocalLibraryIndexRepository.upsertLibraryTracks",
     "TrackMetadataRepository.updateTrack",
-    // Stage 3: favorite artist activity
-    "FavoriteArtistActivityRepository.favoriteArtistRadioLastPlayed",
-    "FavoriteArtistActivityRepository.recordArtistRadioPlayed",
     // Stage 4: downloads
     "DownloadRepository.downloadedAudioBytes",
     "DownloadRepository.downloadedTracks",
     "DownloadRepository.removeDownloadedAudio",
     "DownloadRepository.removeDownloadedAudio",
-    // Stage 5: playback session
-    "PlaybackSessionRepository.loadPlaybackSession",
-    "PlaybackSessionRepository.performanceSnapshot",
-    "PlaybackSessionRepository.savePlaybackSession",
     // Stage 6: saved servers, responses, history, lyrics offsets, caches and maintenance
     "AudioCacheRepository.cachedAudioMetadata",
     "AudioCacheRepository.cachedAudioReader",
@@ -120,6 +113,7 @@ private val synchronousFunctions = listOf(
     "ProviderResponseCacheRepository.invalidateProviderResponses",
     "ProviderResponseCacheRepository.storeExternalResponse",
     "ProviderResponseCacheRepository.storeProviderPayload",
-    "ProviderResponseCacheRepository.updateProviderPayloads",
     "SidecarStatusRepository.recordSidecarStatus",
+    // These only read memory and stay
+    "PlaybackSessionRepository.performanceSnapshot",
 )

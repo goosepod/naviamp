@@ -22,13 +22,16 @@ sealed interface PlaybackSessionSavePlan {
 
 sealed interface PlaybackSessionRestorePlan {
     val status: String?
+    val nowPlayingOpen: Boolean
 
     data object None : PlaybackSessionRestorePlan {
         override val status: String? = null
+        override val nowPlayingOpen: Boolean = false
     }
 
     data class InternetRadio(
         val station: InternetRadioStation,
+        override val nowPlayingOpen: Boolean,
         val currentTrack: Track? = null,
         val playbackQueue: PlaybackQueue = PlaybackQueue(),
         val playbackProgress: PlaybackProgress = PlaybackProgress.Unknown,
@@ -39,6 +42,7 @@ sealed interface PlaybackSessionRestorePlan {
     data class TrackSession(
         val restoredSession: RestoredPlaybackSession,
         val restoredStartPositionSeconds: Double?,
+        override val nowPlayingOpen: Boolean,
         val streamMetadata: PlaybackStreamMetadata = PlaybackStreamMetadata(),
         override val status: String = "Restored ${restoredSession.currentTrack.title}. Press play to resume.",
     ) : PlaybackSessionRestorePlan {
@@ -84,7 +88,6 @@ fun planPlaybackSessionSave(
     currentTrack: Track?,
     playbackQueue: PlaybackQueue,
     progressPositionSeconds: Double?,
-    notificationPositionSeconds: Double?,
     existingSession: PlaybackSessionSettings?,
 ): PlaybackSessionSavePlan {
     if (activeSourceId == null) return PlaybackSessionSavePlan.None
@@ -101,7 +104,6 @@ fun planPlaybackSessionSave(
         ?.takeIf { session -> session.currentTrack()?.id == track.id }
         ?.positionSeconds
     val positionSeconds = progressPositionSeconds
-        ?: notificationPositionSeconds
         ?: existingPositionSeconds
     val session = playbackSessionFromCurrentTrack(
         currentTrack = track,
@@ -119,6 +121,7 @@ fun planPlaybackSessionRestore(session: PlaybackSessionSettings?): PlaybackSessi
     savedSession.internetRadioStation?.toStation()?.let { station ->
         return PlaybackSessionRestorePlan.InternetRadio(
             station = station,
+            nowPlayingOpen = savedSession.nowPlayingOpen,
             currentTrack = savedSession.currentTrack(),
         )
     }
@@ -126,5 +129,6 @@ fun planPlaybackSessionRestore(session: PlaybackSessionSettings?): PlaybackSessi
     return PlaybackSessionRestorePlan.TrackSession(
         restoredSession = restoredSession,
         restoredStartPositionSeconds = savedSession.positionSeconds,
+        nowPlayingOpen = savedSession.nowPlayingOpen,
     )
 }

@@ -31,8 +31,8 @@ suspend fun verifyNaviampRecentRadioPlayback(
         val defaults = naviampCoreTestServices(provider)
         val playback = naviampCoreStreamingPlaybackServices(this, engine, defaults.content.providerSource,
             PlaybackSettings(volumePercent = 0), {}, object : PlaybackSessionRepository {
-                override fun loadPlaybackSession(sourceId: String?) = null
-                override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+                override suspend fun loadPlaybackSession(sourceId: String?) = null
+                override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
             }, {})
         val core = NaviampCore.create(this, defaults.copy(
             playback = playback, clockEpochMillis = { now },

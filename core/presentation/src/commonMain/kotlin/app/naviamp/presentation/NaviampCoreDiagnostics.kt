@@ -175,7 +175,7 @@ internal fun naviampCoreDiagnostics(
             row("Playback sessions", storage.playbackSessionCount.toString())
             row("Pending provider actions", storage.pendingProviderActionCount.toString())
             row("Pending listens", storage.pendingListenCount.toString())
-            row("Failed provider actions", storage.failedPendingProviderActionCount.toString())
+            row("Refused provider actions", storage.refusedPendingProviderActionCount.toString())
         }
         sections += naviampDiagnosticsSection("Storage") {
             row("Images", "${storage.imageCount} (${storage.imageBytes.bytesLabel()})")

@@ -29,15 +29,15 @@ class NaviampApplicationStatusControllerTest {
     fun scopedClearDoesNotDiscardAnotherAreasStatus() {
         val controller = NaviampApplicationStatusController()
         controller.publish(
-            NaviampApplicationStatusArea.ProviderActions,
+            NaviampApplicationStatusArea.Runtime,
             NaviampApplicationStatusLevel.Warning,
-            "One action remains pending.",
+            "Could not start.",
         )
 
         controller.clear(NaviampApplicationStatusArea.Connection)
-        assertEquals(NaviampApplicationStatusArea.ProviderActions, controller.state.value?.area)
+        assertEquals(NaviampApplicationStatusArea.Runtime, controller.state.value?.area)
 
-        controller.clear(NaviampApplicationStatusArea.ProviderActions)
+        controller.clear(NaviampApplicationStatusArea.Runtime)
         assertNull(controller.state.value)
     }
 }

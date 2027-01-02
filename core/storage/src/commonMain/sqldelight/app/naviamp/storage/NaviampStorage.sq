@@ -469,6 +469,7 @@ CREATE TABLE playback_history (
   PRIMARY KEY(source_id, remote_track_id, played_at_epoch_millis)
 );
 
+-- attempt_count and last_error are not used any more: the first also counted lost connections, the second can hold an address.
 CREATE TABLE pending_provider_action (
   id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
   source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
@@ -479,7 +480,10 @@ CREATE TABLE pending_provider_action (
   created_at_epoch_millis INTEGER NOT NULL,
   last_attempt_at_epoch_millis INTEGER,
   attempt_count INTEGER NOT NULL DEFAULT 0,
-  last_error TEXT
+  last_error TEXT,
+  refusal_count INTEGER NOT NULL DEFAULT 0,
+  first_refused_at_epoch_millis INTEGER,
+  next_try_at_epoch_millis INTEGER
 );
 
 CREATE TABLE radio_dj_preset (
@@ -633,12 +637,6 @@ SELECT substr(payload, CAST(:start AS INTEGER), CAST(:length AS INTEGER)) AS pay
 FROM cached_response
 WHERE cache_key = :cache_key;
 
-selectResponseKeysByProviderAndType:
-SELECT cache_key
-FROM cached_response
-WHERE provider_id = ?
-  AND resource_type = ?;
-
 upsertResponse:
 INSERT OR REPLACE INTO cached_response(
   cache_key,
@@ -658,11 +656,6 @@ WHERE cache_key = ?;
 responseCacheCount:
 SELECT COUNT(*)
 FROM cached_response;
-
-updateResponsePayload:
-UPDATE cached_response
-SET payload = ?
-WHERE cache_key = ?;
 
 deleteResponsesByProviderAndType:
 DELETE FROM cached_response
@@ -1031,13 +1024,16 @@ WHERE source_id = ?;
 
 -- The names of favorites are saved apart from the list of artists, which can miss one.
 selectFavoriteArtists:
-SELECT heart.remote_id, COALESCE(NULLIF(activity.artist_name, ''), artist.name) AS name, heart.favorited_at_iso8601
+SELECT heart.remote_id, COALESCE(NULLIF(activity.artist_name, ''), artist.name) AS name, heart.favorited_at_iso8601,
+  heart.catalog_key, heart.last_verified_at_epoch_millis, state.last_complete_at_epoch_millis AS scope_checked_at_epoch_millis
 FROM favorite_item AS heart
+LEFT JOIN favorite_sync_state AS state
+  ON state.source_id = heart.source_id AND state.catalog_key = :catalogKey
 LEFT JOIN favorite_artist_activity AS activity
   ON activity.source_id = heart.source_id AND activity.remote_artist_id = heart.remote_id
 LEFT JOIN library_artist AS artist
   ON artist.source_id = heart.source_id AND artist.remote_artist_id = heart.remote_id
-WHERE heart.source_id = ? AND heart.kind = 'artist' AND heart.catalog_key IN ?;
+WHERE heart.source_id = :sourceId AND heart.kind = 'artist' AND heart.catalog_key IN (:catalogKey, :neverChecked);
 
 selectLibraryAlbumYears:
 SELECT CASE
@@ -1697,18 +1693,15 @@ INSERT INTO pending_provider_action(
   entity_id,
   bool_value,
   long_value,
-  created_at_epoch_millis,
-  last_attempt_at_epoch_millis,
-  attempt_count,
-  last_error
-) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, NULL);
+  created_at_epoch_millis
+) VALUES (?, ?, ?, ?, ?, ?);
 
+-- Those never tried come first. Hearts that always end the run must not keep listens from their turn.
 selectPendingProviderActions:
 SELECT *
 FROM pending_provider_action
 WHERE source_id = ?
-ORDER BY created_at_epoch_millis ASC, id ASC
-LIMIT ?;
+ORDER BY last_attempt_at_epoch_millis, action_type = 'submit_listen', created_at_epoch_millis, id;
 
 selectPendingProviderAction:
 SELECT *
@@ -1725,25 +1718,25 @@ WHERE source_id = ?
 AND action_type = ?
 AND entity_id = ?;
 
-markPendingProviderActionFailed:
+postponePendingProviderAction:
 UPDATE pending_provider_action
-SET attempt_count = attempt_count + 1,
-last_attempt_at_epoch_millis = ?,
-last_error = ?
+SET last_attempt_at_epoch_millis = ?
 WHERE id = ?;
 
-pendingProviderActionCount:
-SELECT COUNT(*) FROM pending_provider_action;
+-- A first refusal in the future is from a wrong clock, and the change could wait years until it is given up.
+refusePendingProviderAction:
+UPDATE pending_provider_action
+SET refusal_count = refusal_count + 1,
+  first_refused_at_epoch_millis = CASE WHEN first_refused_at_epoch_millis <= :now THEN first_refused_at_epoch_millis ELSE :now END,
+  next_try_at_epoch_millis = :nextTryAt,
+  last_attempt_at_epoch_millis = :now
+WHERE id = :id;
 
 selectServerDataSummary:
 SELECT
   (SELECT COUNT(*) FROM downloaded_audio WHERE downloaded_audio.source_id IN :sourceIds) AS download_count,
   (SELECT COALESCE(SUM(size_bytes), 0) FROM downloaded_audio WHERE downloaded_audio.source_id IN :sourceIds) AS download_bytes,
   (SELECT COUNT(*) FROM pending_provider_action WHERE pending_provider_action.source_id IN :sourceIds) AS unsent_change_count;
-
-failedPendingProviderActionCount:
-SELECT COUNT(*) FROM pending_provider_action
-WHERE attempt_count > 0;
 
 selectCachedLyrics:
 SELECT *
@@ -1889,7 +1882,7 @@ SELECT
   (SELECT COUNT(*) FROM library_track) AS library_track_count,
   (SELECT COUNT(*) FROM pending_provider_action) AS pending_provider_action_count,
   (SELECT COUNT(*) FROM pending_provider_action WHERE action_type = 'submit_listen') AS pending_listen_count,
-  (SELECT COUNT(*) FROM pending_provider_action WHERE attempt_count > 0) AS failed_pending_provider_action_count;
+  (SELECT COUNT(*) FROM pending_provider_action WHERE refusal_count > 0) AS refused_pending_provider_action_count;
 
 clearLibraryForSource:
 DELETE FROM library_track
@@ -2455,6 +2448,45 @@ CREATE TABLE favorite_item (
   PRIMARY KEY(source_id, kind, remote_id)
 );
 
+-- When the favorites were last checked with the server, and when it last had a whole answer, per folder scope.
+CREATE TABLE favorite_sync_state (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  catalog_key TEXT NOT NULL,
+  last_check_at_epoch_millis INTEGER NOT NULL,
+  last_complete_at_epoch_millis INTEGER,
+  PRIMARY KEY(source_id, catalog_key)
+);
+
+selectFavoriteSyncState:
+SELECT last_check_at_epoch_millis, last_complete_at_epoch_millis
+FROM favorite_sync_state
+WHERE source_id = ? AND catalog_key = ?;
+
+hasWholeFavoriteCheck:
+SELECT EXISTS(SELECT 1 FROM favorite_sync_state WHERE source_id = ? AND last_complete_at_epoch_millis IS NOT NULL);
+
+updateFavoriteSyncState:
+UPDATE favorite_sync_state
+SET last_check_at_epoch_millis = ?, last_complete_at_epoch_millis = ?
+WHERE source_id = ? AND catalog_key = ?;
+
+insertFavoriteSyncState:
+INSERT INTO favorite_sync_state
+VALUES ?;
+
+clearFavoriteSyncStatesForSource:
+DELETE FROM favorite_sync_state
+WHERE source_id = ?;
+
+selectFavoriteSyncStatesOfOtherFolders:
+SELECT *
+FROM favorite_sync_state
+WHERE source_id = ? AND catalog_key <> ?;
+
+deleteFavoriteSyncStatesOfOtherFolders:
+DELETE FROM favorite_sync_state
+WHERE source_id = ? AND catalog_key <> ?;
+
 -- What the saved album and artist lists cover: one folder scope per server and list.
 CREATE TABLE library_catalog_state (
   source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
@@ -2513,6 +2545,23 @@ UPDATE favorite_item
 SET favorited_at_iso8601 = ?, catalog_key = ?, last_verified_at_epoch_millis = ?
 WHERE source_id = ? AND kind = ? AND remote_id = ?;
 
+markFavoriteItemVerified:
+UPDATE favorite_item
+SET last_verified_at_epoch_millis = ?
+WHERE source_id = ? AND kind = ? AND remote_id = ?;
+
+-- Those never verified come first. A time in the future, from a wrong clock, counts as never, or they would wait for it.
+selectFavoritesToLookUp:
+SELECT kind, remote_id
+FROM favorite_item AS heart
+WHERE heart.source_id = :sourceId AND heart.catalog_key != :catalogKey AND NOT EXISTS (
+  SELECT 1 FROM pending_provider_action AS change
+  WHERE change.source_id = heart.source_id AND change.entity_id = heart.remote_id AND change.action_type =
+    CASE heart.kind WHEN 'artist' THEN :artistAction WHEN 'album' THEN :albumAction ELSE :trackAction END
+)
+ORDER BY CASE WHEN heart.last_verified_at_epoch_millis <= :now THEN heart.last_verified_at_epoch_millis END, kind, remote_id
+LIMIT :limit;
+
 deleteFavoriteItem:
 DELETE FROM favorite_item
 WHERE source_id = ? AND kind = ? AND remote_id = ?;
@@ -2521,6 +2570,11 @@ selectEntitiesWithPendingAction:
 SELECT DISTINCT entity_id
 FROM pending_provider_action
 WHERE source_id = ? AND action_type = ? AND entity_id IN ?;
+
+selectEntitiesOfPendingAction:
+SELECT DISTINCT entity_id
+FROM pending_provider_action
+WHERE source_id = ? AND action_type = ?;
 
 selectLibraryCatalogState:
 SELECT *

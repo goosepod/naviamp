@@ -1,6 +1,5 @@
 package app.naviamp.storage
 
-import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
@@ -9,7 +8,9 @@ import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.AudioByteStoreService
+import app.naviamp.domain.library.FavoriteKey
 import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoritesAnswer
 import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.popular.ArtistPopularTrackCandidate
 import app.naviamp.domain.provider.PendingActionTrackFavorite
@@ -19,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 
 /** Every heart is in `favorite_item`; the places that show one read it from there. */
@@ -42,7 +44,6 @@ class StorageHeartPlacesTest {
     }
 
     init {
-        // Not saved through the store, so there is nothing to convert and the IDs are plain.
         listOf("home", "work").forEach { driver.addServer(it) }
     }
 
@@ -143,14 +144,60 @@ class StorageHeartPlacesTest {
 
     @Test fun favoriteArtistsAreThoseOfTheFoldersAndThoseNeverChecked() = runBlocking {
         favorites.saveArtistNames("home", listOf("a", "b", "never checked").map { Artist(ArtistId(it), it) })
-        favorites.saveServerHearts("home", FavoriteKind.Artist, "folder a", listOf(ServerHeart("a", New)), 1)
-        favorites.saveServerHearts("home", FavoriteKind.Artist, "folder b", listOf(ServerHeart("b", New)), 1)
+        listOf("a", "b").forEach { id ->
+            favorites.saveCheck("home", "folder $id",
+                FavoritesAnswer(listOf(Artist(ArtistId(id), id, New)), emptyList(), emptyList(), failure = null), 1)
+        }
+        // Where an artist on a page belongs is not known.
+        favorites.saveServerHearts("home", FavoriteKind.Artist, "folder b", listOf(ServerHeart("a", New)), 2)
         favorites.setFavorite("home", FavoriteKind.Artist, "never checked", New)
 
         suspend fun shown(scope: String) = favorites.favoriteArtists("home", scope).map { it.id.value }.toSet()
         assertEquals(setOf("a", "never checked"), shown("folder a"))
         assertEquals(setOf("b", "never checked"), shown("folder b"))
         assertEquals(setOf("never checked"), shown("folders a and b"))
+    }
+
+    /** An artist on a page can be of any folder, and only a whole check says which are of these. */
+    @Test fun anArtistOfOtherFoldersIsHiddenOnceACheckCouldHaveListedIt() = runBlocking {
+        val checkedAt = Instant.parse("2026-01-15T00:00:00Z").toEpochMilliseconds()
+        now = checkedAt + 1_000
+        suspend fun check(scope: String, failure: Exception? = null) = favorites.saveCheck("home", scope,
+            FavoritesAnswer(listOf(Artist(ArtistId("here"), "here", New)), emptyList(), emptyList(), failure), checkedAt)
+        suspend fun seen(id: String, date: String, at: Long) =
+            favorites.saveServerHearts("home", FavoriteKind.Artist, "folders", listOf(ServerHeart(id, date)), at)
+        suspend fun shown(scope: String = "folders") = favorites.favoriteArtists("home", scope).map { it.id.value }.toSet()
+        favorites.saveArtistNames("home", listOf("elsewhere", "favorited since", "seen since", "of this app").map { Artist(ArtistId(it), it) })
+        seen("elsewhere", New, checkedAt - 1)
+        assertEquals(setOf("elsewhere"), shown())
+        check("folders", failure = Exception("cut short"))
+        assertEquals(setOf("elsewhere", "here"), shown())
+
+        check("folders")
+        assertEquals(setOf("here"), shown())
+        favorites.saveLookUp("home", FavoriteKey(FavoriteKind.Artist, "elsewhere"), ServerHeart("elsewhere", New), checkedAt + 1)
+        seen("seen since", New, checkedAt + 1)
+        assertEquals(setOf("here"), shown())
+        seen("favorited since", Newer, checkedAt + 1)
+        // Its date says nothing: an offline favorite gets the one of the device.
+        favorites.setFavorite("home", FavoriteKind.Artist, "of this app", New)
+        assertEquals(setOf("here", "favorited since", "of this app"), shown())
+        // Nobody knows yet what is in these.
+        assertEquals(setOf("elsewhere", "seen since", "favorited since", "of this app"), shown("other folders"))
+    }
+
+    /** As on the first connect, and after a change of folders, when the list of artists loads beside the check. */
+    @Test fun anArtistThatAPageBroughtDuringTheCheckStillGetsItsFolders() = runBlocking {
+        val checkedAt = Instant.parse("2026-01-15T00:00:00Z").toEpochMilliseconds()
+        now = checkedAt + 1_000
+        val artists = listOf("new", "of other folders").map { Artist(ArtistId(it), it, New) }
+        favorites.saveCheck("home", "other folders", FavoritesAnswer(artists.drop(1), emptyList(), emptyList(), failure = null), checkedAt - 1)
+
+        favorites.saveServerHearts("home", FavoriteKind.Artist, "folders", artists.map { ServerHeart(it.id.value, New) }, checkedAt + 1)
+        favorites.saveCheck("home", "folders", FavoritesAnswer(artists, emptyList(), emptyList(), failure = null), checkedAt)
+
+        assertEquals(artists.toSet(), favorites.favoriteArtists("home", "folders").toSet())
+        assertEquals(emptyList(), favorites.favoritesToLookUp("home", "folders", 20))
     }
 
     @Test fun savingTheSameArtistNamesAgainWritesNothing() = runBlocking {
@@ -178,7 +225,7 @@ class StorageHeartPlacesTest {
         assertEquals(mapOf("dated" to New, "new" to Newer, "undated" to "1970-01-01T00:01:00Z"),
             driver.savedHearts("home", FavoriteKind.Track).mapValues { it.value.replace(Regex("\\.\\d+Z"), "Z") })
         // The next answer of the server decides, whatever folders it is for.
-        assertEquals(setOf("new"), favorites.saveServerHearts("home", FavoriteKind.Track, "folders", listOf(ServerHeart("new", null)), 1))
+        assertEquals(setOf("new"), favorites.saveServerHearts("home", FavoriteKind.Track, "folders", listOf(ServerHeart("new", null)), 1).of(FavoriteKind.Track).keys)
     }
 
     /** All of one answer, so that favorites without a date from the server stay in the order of their names. */
@@ -200,10 +247,12 @@ class StorageHeartPlacesTest {
         // The time stays when the artist is no favorite any more, for when it becomes one again.
         library.recordArtistRadioPlayed("home", Artist(ArtistId("favorite"), "Favorite"), Newer)
         library.recordArtistRadioPlayed("home", Artist(ArtistId("other"), "Other"), New)
+        library.recordArtistRadioPlayed("deleted", Artist(ArtistId("other"), "Other"), New)
         favorites.setFavorite("home", FavoriteKind.Artist, "favorite", null)
         assertFalse(library.recordTrackArtistRadioPlayedIfFavorite("home", ArtistId("favorite"), "Favorite", New))
         assertEquals(mapOf(ArtistId("favorite") to Newer, ArtistId("other") to New), library.favoriteArtistRadioLastPlayed("home"))
         assertEquals(emptyMap(), driver.savedHearts("home", FavoriteKind.Artist))
+        assertEquals(emptyMap(), library.favoriteArtistRadioLastPlayed("deleted"))
     }
 
     /**
@@ -248,13 +297,6 @@ class StorageHeartPlacesTest {
             }.replace(Regex(""":\w+"""), "1").replace(Regex("""\?\d*"""), "1")
         }
     }
-
-    private fun SqlDriver.addServer(id: String) = execute(
-        null,
-        "INSERT INTO media_source(id, provider_id, cache_namespace, display_name, base_url, username, token, salt, created_at_epoch_millis) " +
-            "VALUES ('$id', 'navidrome', '$id', '$id', 'https://$id.example.test', 'listener', 'token', 'salt', 1)",
-        0,
-    )
 }
 
 private const val New = "2026-01-01T00:00:00Z"

@@ -60,12 +60,18 @@ internal fun SqlDriver.undoMigration34() {
 }
 
 private fun SqlDriver.undoMigration35() {
+    undoMigration36()
     val indexes = listOf("library_album_list_title", "library_album_list_added", "library_artist_list")
     val tables = listOf("favorite_item", "library_catalog_state")
     val columns = listOf("library_album" to AlbumListColumns, "library_artist" to ArtistListColumns)
         .flatMap { (table, added) -> added.keys.map { "ALTER TABLE $table DROP COLUMN $it" } }
     val views = listOf("library_track_with_heart", "downloaded_audio_with_heart")
     (views.map { "DROP VIEW $it" } + indexes.map { "DROP INDEX $it" } + tables.map { "DROP TABLE $it" } + columns).forEach { execute(null, it, 0) }
+}
+
+private fun SqlDriver.undoMigration36() {
+    execute(null, "DROP TABLE favorite_sync_state", 0)
+    RefusalColumns.keys.forEach { execute(null, "ALTER TABLE pending_provider_action DROP COLUMN $it", 0) }
 }
 
 internal fun SqlDriver.userVersion(): Long = queryLong("PRAGMA user_version")
@@ -99,6 +105,10 @@ private class KeptTable(
     private val beforeCreated: ((SqlDriver) -> List<List<String?>>)? = null,
     /** Columns a migration adds, each with the SQL value it gives the rows that were already there. */
     private val addedColumns: Map<String, String> = emptyMap(),
+    /** Columns that a migration empties. */
+    private val clearedColumns: Set<String> = emptySet(),
+    /** Which rows stay, when the migration that adds the columns also deletes some. */
+    private val keptRows: String = "1",
 ) {
     fun missing(driver: SqlDriver): List<String> =
         if (!driver.hasTable(name)) listOf(name)
@@ -108,11 +118,13 @@ private class KeptTable(
         // Asked of the database, not the version number, so the same reader works before and after an upgrade.
         if (beforeCreated != null && !driver.hasTable(name)) return beforeCreated.invoke(driver)
         val selected = "$primaryKey, $columns".trimEnd(',', ' ').split(", ")
+        val isUpgraded = addedColumns.keys.all { driver.hasColumn(name, it) }
         val expressions = selected.map { column ->
-            addedColumns[column]?.takeUnless { driver.hasColumn(name, column) } ?: column
+            if (!isUpgraded && column in clearedColumns) "NULL"
+            else addedColumns[column]?.takeUnless { driver.hasColumn(name, column) } ?: column
         }
         return driver.queryRows(
-            "SELECT ${expressions.joinToString()} FROM $name ORDER BY $primaryKey",
+            "SELECT ${expressions.joinToString()} FROM $name WHERE ${if (isUpgraded) "1" else keptRows} ORDER BY $primaryKey",
             columns = selected.size,
         )
     }
@@ -133,6 +145,13 @@ private val AlbumListColumns = mapOf(
     "last_played_at_iso8601" to "NULL",
 )
 private val ArtistListColumns = mapOf("in_catalog" to "0", "sort_letter" to "''", "sort_name" to "''")
+
+/** What 36.sqm adds to the unsent changes: none was refused yet. */
+private val RefusalColumns = mapOf(
+    "refusal_count" to "0",
+    "first_refused_at_epoch_millis" to "NULL",
+    "next_try_at_epoch_millis" to "NULL",
+)
 
 private val KeptTables = listOf(
     KeptTable(
@@ -196,7 +215,10 @@ private val KeptTables = listOf(
     KeptTable(
         "pending_provider_action", "id",
         "source_id, action_type, entity_id, bool_value, long_value, created_at_epoch_millis, " +
-            "last_attempt_at_epoch_millis, attempt_count, last_error",
+            "last_attempt_at_epoch_millis, attempt_count, last_error, " + RefusalColumns.keys.joinToString(),
+        addedColumns = RefusalColumns,
+        clearedColumns = setOf("last_error"),
+        keptRows = "action_type != 'report_now_playing'",
     ),
     KeptTable(
         "playback_history", "source_id, remote_track_id, played_at_epoch_millis",
@@ -241,6 +263,11 @@ private val KeptTables = listOf(
         "catalog_key, refreshed_at_epoch_millis, scan_signature, item_count",
         beforeCreated = { emptyList() },
     ),
+    // Migration 36 creates it empty.
+    KeptTable(
+        "favorite_sync_state", "source_id, catalog_key", "last_check_at_epoch_millis, last_complete_at_epoch_millis",
+        beforeCreated = { emptyList() },
+    ),
     KeptTable("album_catalog_snapshot", "source_id, catalog_key", "albums_json, refreshed_at_epoch_millis"),
     KeptTable(
         "cached_response", "cache_key",
@@ -277,6 +304,14 @@ private fun SqlDriver.hasTable(name: String): Boolean =
 
 private fun SqlDriver.hasColumn(table: String, column: String): Boolean =
     queryRows("SELECT name FROM pragma_table_info('$table') WHERE name = '$column'", columns = 1).isNotEmpty()
+
+/** Not saved through the store, so there is nothing to convert and the ID is plain. */
+internal fun SqlDriver.addServer(id: String) = execute(
+    null,
+    "INSERT INTO media_source(id, provider_id, cache_namespace, display_name, base_url, username, token, salt, created_at_epoch_millis) " +
+        "VALUES ('$id', 'navidrome', '$id', '$id', 'https://$id.example.test', 'listener', 'token', 'salt', 1)",
+    0,
+)
 
 /** The saved hearts by ID, with their dates. */
 internal fun SqlDriver.savedHearts(sourceId: String, kind: FavoriteKind): Map<String, String> =

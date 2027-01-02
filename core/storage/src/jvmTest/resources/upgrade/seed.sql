@@ -51,7 +51,8 @@ INSERT INTO pending_provider_action(source_id, action_type, entity_id, bool_valu
   last_attempt_at_epoch_millis, attempt_count, last_error)
 VALUES
  ('a', 'track_favorite', 't2', 1, NULL, 50, 55, 2, 'offline'),
- ('a', 'submit_listen', 't1', NULL, 51000, 51, NULL, 0, NULL);
+ ('a', 'submit_listen', 't1', NULL, 51000, 51, NULL, 0, NULL),
+ ('a', 'report_now_playing', 't1', NULL, NULL, 52, 56, 1, 'offline');
 INSERT INTO playback_history(source_id, remote_track_id, title, artist_name, album_title, duration_seconds, played_at_epoch_millis)
 VALUES
  ('a', 't1', 'One', 'Artist', 'Album', 180, 60),

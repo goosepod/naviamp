@@ -1362,6 +1362,8 @@
     <string name="status_queue_empty">Die Warteschlange ist leer.</string>
     <string name="status_playlist_failed">Die Playlist konnte nicht aktualisiert werden.</string>
     <string name="status_favorite_failed">Der Favorit konnte nicht aktualisiert werden.</string>
+    <string name="status_changes_not_saved">Einige Favoriten oder Wiedergaben konnten nicht auf deinem Server gespeichert werden.</string>
+    <string name="status_favorite_not_saved">Die Favoritenänderung für „%1$s“ konnte nicht auf deinem Server gespeichert werden.</string>
     <string name="status_rating_failed">Die Bewertung konnte nicht aktualisiert werden.</string>
     <string name="status_favorites_unsupported">Dieser Server unterstützt für diesen Eintrag keine Favoriten.</string>
     <string name="status_ratings_unsupported">Dieser Server unterstützt keine Bewertungen.</string>
@@ -2072,7 +2074,7 @@
     <string name="diagnostics_saved_sources">Gespeicherte Quellen</string>
     <string name="diagnostics_playback_sessions">Wiedergabesitzungen</string>
     <string name="diagnostics_pending_provider_actions">Ausstehende Anbieteraktionen</string>
-    <string name="diagnostics_failed_provider_actions">Fehlgeschlagene Anbieteraktionen</string>
+    <string name="diagnostics_refused_provider_actions">Abgelehnte Anbieteraktionen</string>
     <string name="diagnostics_storage">Speicher</string>
     <string name="diagnostics_images">Bilder</string>
     <string name="diagnostics_provider_responses">Anbieterantworten</string>

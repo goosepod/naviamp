@@ -129,9 +129,9 @@ class NaviampVehicleLifecycleTest {
             }
             val saved = assertNotNull(PlaybackSessionSettings.fromTracks(listOf(fake.track), 0, positionSeconds = 34.0))
             val sessions = NaviampPlaybackSessionController(object : PlaybackSessionRepository {
-                override fun loadPlaybackSession(sourceId: String?) = saved
-                override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
-            })
+                override suspend fun loadPlaybackSession(sourceId: String?) = saved
+                override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+            }, backgroundScope)
             val runtime = NaviampApplicationRuntimeOwner(create = { NaviampCore.create(backgroundScope,
                 defaults.copy(connection = port, playback = defaults.playback.copy(effects = effects, sessions = sessions)),
                 initialState = NaviampCoreInitialState(connectionInventory = inventory)) }, dispose = { disposals++; it.close() })

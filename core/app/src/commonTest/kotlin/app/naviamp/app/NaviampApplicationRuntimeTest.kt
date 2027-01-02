@@ -12,6 +12,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 class NaviampApplicationRuntimeTest {
     @Test
@@ -122,7 +124,7 @@ private class RuntimeFixture(
                 PlatformCapabilityStatus.Available,
             ),
             session = session,
-            playbackSessions = NaviampPlaybackSessionController(EmptyPlaybackSessionRepository),
+            playbackSessions = NaviampPlaybackSessionController(EmptyPlaybackSessionRepository, CoroutineScope(Dispatchers.Unconfined)),
             playbackExecution = NoOpPlaybackExecution,
             clock = NaviampClock { 0L },
             connectivity = NaviampConnectivityMonitor { connectivitySnapshot },
@@ -131,7 +133,7 @@ private class RuntimeFixture(
         controllers = NaviampApplicationControllers.from(
             navigation = navigation,
             playback = playback,
-            providerActions = NaviampProviderActionController(EmptyPendingProviderActions),
+            providerActions = NaviampProviderActionController(EmptyPendingProviderActions) { 0L },
         ),
     )
 }
@@ -153,9 +155,9 @@ private object NoOpPlaybackExecution : NaviampPlaybackExecution {
 }
 
 private object EmptyPlaybackSessionRepository : PlaybackSessionRepository {
-    override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+    override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
 
-    override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+    override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
 }
 
 private class RecordingSession(

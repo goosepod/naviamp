@@ -84,8 +84,8 @@ class NaviampCoreAlbumPlaybackProfileTest {
         val streaming = naviampCoreStreamingPlaybackServices(this, engine, defaults.content.providerSource,
             global, {},
             object : PlaybackSessionRepository {
-                override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-                override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+                override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+                override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
             }, {}).copy(profiles = profiles)
         val initial = NaviampCoreInitialState()
         val shell = initial.product.shell
@@ -159,8 +159,8 @@ class NaviampCoreAlbumPlaybackProfileTest {
             val streaming = naviampCoreStreamingPlaybackServices(this, engine, defaults.content.providerSource,
                 PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8), {},
                 object : PlaybackSessionRepository {
-                    override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-                    override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+                    override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+                    override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
                 }, {}).copy(profiles = profiles)
             val initial = NaviampCoreInitialState()
             val core = NaviampCore.create(this, defaults.copy(playback = streaming), initial.copy(

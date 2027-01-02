@@ -17,6 +17,7 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.Track
 import app.naviamp.domain.app.NaviampNavigationState
 import app.naviamp.domain.connect.NaviampConnectDeviceCapability
+import app.naviamp.domain.library.FavoriteChecker
 import app.naviamp.domain.playback.AudioOutputDevice
 import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
@@ -37,6 +38,7 @@ import app.naviamp.ui.SharedRoute
 import app.naviamp.ui.toSharedMediaItemUi
 import app.naviamp.ui.toCacheSettingsUi
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -116,6 +118,7 @@ class NaviampCore private constructor(
     private val startBackgroundWork: (CoroutineScope) -> Unit = {},
     private val runtimeScope: CoroutineScope,
     private val homeController: NaviampCoreHomeController,
+    private val favoriteSync: NaviampCoreFavoriteSyncController,
     private val providerSource: NaviampCoreMediaProviderSource,
     private val namedMedia: NaviampCoreNamedMediaController,
     private val sidecars: NaviampCoreNowPlayingSidecarPort,
@@ -265,7 +268,9 @@ class NaviampCore private constructor(
     suspend fun shutdown() {
         if (closed) return
         castPicker?.close()
-        try { castController?.shutdown() } finally { close() }
+        try {
+            try { castController?.shutdown() } finally { playbackController.saveSessionBeforeClosing() }
+        } finally { close() }
     }
 
     fun close() {
@@ -350,6 +355,9 @@ class NaviampCore private constructor(
     }
     suspend fun maintainDiscoveryAcquisitions() = homeController.maintainDiscoveryAcquisitions()
 
+    /** See [NaviampCoreFavoriteSyncController.keepInSync]. */
+    internal suspend fun keepFavoritesInSync() = favoriteSync.keepInSync()
+
     companion object {
         fun create(
             scope: CoroutineScope,
@@ -386,6 +394,7 @@ class NaviampCore private constructor(
             val providerSource = naviampCoreRuntimeProviderSource(
                 services = services,
                 sourceId = { stateStore.state.value.shell.connectionSettings.currentSourceId },
+                scope = scope,
                 offline = { stateStore.state.value.shell.connectionSettings.connection.offline },
             )
             val navigationState = NaviampNavigationController(initialState.navigation)
@@ -408,8 +417,15 @@ class NaviampCore private constructor(
                 stateStore.update { it.copy(playbackSelectionGeneration = it.playbackSelectionGeneration + 1L) }
             }
             routedPlaybackEffects.onSelectionStarted = selectionStarted
+            val savedFavorites = services.content.libraryIndex?.favorites
+            // The pages that show hearts, and the sync, are created after the controllers that save some.
+            var showHearts: NaviampCoreShowSavedHearts = { _, _ -> }
+            val showSavedHearts: NaviampCoreShowSavedHearts = { sourceId, changes -> showHearts(sourceId, changes) }
+            var syncFavoritesNow: () -> Unit = {}
             val deferredArtistNavigator = DeferredArtistNavigator()
             val mediaRegistry = NaviampCoreMediaRegistry()
+            val pageHearts = NaviampCorePageHearts(mediaRegistry, savedFavorites, providerSource,
+                { stateStore.state.value.shell.connectionSettings.currentSourceId }, services.clockEpochMillis, showSavedHearts)
             // The connection editor belongs to the route it was opened on; it is created below.
             var routeSelected: (app.naviamp.ui.SharedRoute) -> Unit = {}
             val navigation = NaviampCoreNavigationController(
@@ -431,9 +447,10 @@ class NaviampCore private constructor(
                 navigation,
                 scope,
                 // Discovery is built from the offline-aware source, never the raw session provider.
-                services.content.artistDiscovery.create(providerSource),
+                services.content.artistDiscovery.create(providerSource, showSavedHearts),
                 mediaRegistry,
                 playbackProfiles,
+                pageHearts,
             )
             deferredArtistNavigator.target = mediaDetails
 
@@ -445,8 +462,11 @@ class NaviampCore private constructor(
                 libraryIndex = services.content.libraryIndex,
                 libraryLists = services.content.libraryLists,
                 mediaRegistry = mediaRegistry,
+                pageHearts = pageHearts,
                 onLibraryAlbumSortOrderChanged = { persistLibraryAlbumSortOrder(it) },
                 nowEpochMillis = services.clockEpochMillis,
+                showSavedHearts = showSavedHearts,
+                onRefreshRequested = { syncFavoritesNow() },
             )
             var notifyLocalSettingsChanged: () -> Unit = services.settings.sync.controller::markLocalChanged
             var completeDatabaseReset: suspend () -> Unit = {}
@@ -461,8 +481,9 @@ class NaviampCore private constructor(
                 services.content.homeLibrary,
                 services.content.sonicHomeDiscovery,
                 mediaRegistry = mediaRegistry,
-                favorites = services.content.libraryIndex?.favorites,
-                onSavedArtistHeartsChanged = { scope.launch { catalog.reloadSavedArtists() } },
+                favorites = savedFavorites,
+                pageHearts = pageHearts,
+                onRefreshRequested = { syncFavoritesNow() },
                 externalUri = services.content.externalUri,
                 openLibraryArtist = { mediaDetails.selectArtist(it.toSharedMediaItemUi()) },
                 openLibraryAlbum = { album -> mediaDetails.selectAlbum(album.toSharedMediaItemUi(coverArtUrl = { id ->
@@ -484,7 +505,10 @@ class NaviampCore private constructor(
                 services.playback.settings,
                 services.settings.cacheSettings,
                 services.settings.maintenance,
-                refreshLibrary = catalog::refreshLocalLibraryIndex,
+                refreshLibrary = {
+                    syncFavoritesNow()
+                    catalog.refreshLocalLibraryIndex()
+                },
                 testSimilarity = similarity::test,
                 onDatabaseReset = { completeDatabaseReset() },
                 onLibraryCleared = { scope.launch { catalog.openAfterClear() } },
@@ -515,6 +539,7 @@ class NaviampCore private constructor(
                 navigation,
                 services.content.playlistSupplement,
                 mediaRegistry = mediaRegistry,
+                pageHearts = pageHearts,
                 playbackProfiles = playbackProfiles,
                 savedPlaylists = services.content.providerResponses?.savedPlaylistList()
                     ?: app.naviamp.domain.cache.SavedPlaylistList(),
@@ -585,7 +610,7 @@ class NaviampCore private constructor(
                 NaviampCoreDownloadedPlaybackPort { tracks, index -> queuePlayback.play(tracks, index) },
                 services.downloads.network,
                 services.downloads.offlinePlaylists,
-                awaitSavedHearts = { services.content.libraryIndex?.favorites?.awaitSavedHearts() },
+                awaitSavedHearts = { savedFavorites?.awaitSavedHearts() },
                 onPlaylistContentsChanged = playlistBrowse::forgetContents,
             )
             val storageReclaimer = NaviampCoreStorageReclaimer(
@@ -675,8 +700,8 @@ class NaviampCore private constructor(
                 navigation::openNowPlaying,
                 favoriteArtistActivity = services.content.homeLibrary,
                 onFavoriteArtistsChanged = { scope.launch { home.refreshFavoriteArtists() } },
-                savedFavorites = services.content.libraryIndex?.favorites,
-                providerResponses = services.content.providerResponses,
+                savedFavorites = savedFavorites,
+                pageHearts = pageHearts,
                 queueUndo = queueUndo,
                 onPlaylistContentsChanged = playlistBrowse::forgetContents,
                 onAlbumDownloadFinished = { album, outcome ->
@@ -686,6 +711,21 @@ class NaviampCore private constructor(
                     }
                 },
             )
+            showHearts = mediaTransactions::showSavedHearts
+            val favoriteSync = NaviampCoreFavoriteSyncController(
+                stateStore,
+                services.content.providerSource,
+                services.providerActions,
+                checker = savedFavorites?.let { FavoriteChecker(it, services.clockEpochMillis) },
+                savedName = { sourceId, key -> savedFavorites?.savedName(sourceId, key) },
+                onHeartsChanged = showSavedHearts,
+                onChecked = { sourceId, wasAnswered ->
+                    // Also of a check that was stopped or failed: it can have been saved before that.
+                    mediaTransactions.showSavedHeartsOfLoadedItems(sourceId)
+                    scope.launch { home.favoritesChecked(sourceId, wasAnswered) }
+                },
+            )
+            syncFavoritesNow = favoriteSync::syncNow
             val playlistMembership = NaviampCorePlaylistMembershipCoordinator(
                 providerSource = providerSource,
                 currentEditor = { stateStore.state.value.shell.playlistMembership },
@@ -695,6 +735,7 @@ class NaviampCore private constructor(
                 onPlaylistCreated = playlistBrowse::publishCreated,
                 offline = stateStore::connectionOffline,
                 savedMemberships = playlistMemberships,
+                readContents = pageHearts::playlistTracks,
             )
             val nowPlaying = NaviampCoreNowPlayingMediaController(
                 stateStore,
@@ -729,7 +770,7 @@ class NaviampCore private constructor(
                 recents = generatedRadioRecents,
                 media = mediaTransactions,
             )
-            val mixServices = services.mixes.create(providerSource)
+            val mixServices = services.mixes.create(providerSource, showSavedHearts)
             val standardMixes = NaviampCoreStandardMixController(
                 stateStore,
                 providerSource,
@@ -799,34 +840,31 @@ class NaviampCore private constructor(
                 sessionPort = services.connection,
                 paused = { stateStore.state.value.shell.connectionSettings.connection.offline },
             )
-            // Offline, or with Offline Mode on before the saved session is restored, artwork and
-            // now-playing details come from the cache only instead of asking the server.
-            val sessionOffline: (NaviampCoreState) -> Boolean = { state ->
-                state.shell.connectionSettings.connection.offline || state.shell.cache.settings.offlineModeEnabled
-            }
-            app.naviamp.domain.network.OfflineSessionGate.offline = sessionOffline(stateStore.state.value)
+            // Offline, artwork and now-playing details come from the cache only instead of asking the server.
+            app.naviamp.domain.network.OfflineSessionGate.offline = stateStore.state.value.isOffline()
             scope.launch {
-                stateStore.state.map(sessionOffline).distinctUntilChanged()
-                    .collect { app.naviamp.domain.network.OfflineSessionGate.offline = it }
+                stateStore.state.map { it.isOffline() }.distinctUntilChanged().collect {
+                    app.naviamp.domain.network.OfflineSessionGate.offline = it
+                    // Home says when its favorite artists may be out of date.
+                    scope.launch { home.refreshFavoriteArtists() }
+                }
             }
             var connectionRestore: kotlinx.coroutines.Job? = null
-            val restoreLocalSession: (String, Boolean) -> Unit = { sourceId, reconcileDownloads ->
+            // Undispatched, so that it notes at once what plays now: anything started from here on overtakes the restore.
+            val restoreSession: (String, Boolean) -> Unit = { sourceId, restorePhoneUi ->
                 connectionRestore?.cancel()
-                connectionRestore = scope.launch {
-                    val reopenNowPlaying = services.playback.sessions.load(sourceId)?.nowPlayingOpen == true
-                    if (playback.restoreSession(sourceId) && reopenNowPlaying) {
-                        navigation.restoreNowPlayingOpen()
-                    }
+                connectionRestore = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    val wasNowPlayingOpen = playback.restoreSession(sourceId, allowAutoPlay = restorePhoneUi)
+                    if (wasNowPlayingOpen && restorePhoneUi) navigation.restoreNowPlayingOpen()
                 }
+            }
+            val restoreLocalSession: (String, Boolean) -> Unit = { sourceId, reconcileDownloads ->
+                restoreSession(sourceId, true)
                 scope.launch { downloads.refresh(reconcile = reconcileDownloads) }
             }
             val refreshConnectedSource: (String, Boolean, Boolean) -> Unit = { sourceId, restorePlayback, restorePhoneUi ->
                     scope.launch { providerSessionLifecycle.refreshNow() }
-                    scope.launch {
-                        services.content.providerSource.current()?.let { provider ->
-                            services.providerActions.replay(sourceId, provider)
-                        }
-                    }
+                    scope.launch { favoriteSync.sendOnly(sourceId) }
                     services.content.providerSource.current()?.capabilities?.let { providerCapabilities ->
                         stateStore.updateShell { shell ->
                             val capabilities = shell.capabilities.copy(
@@ -843,8 +881,11 @@ class NaviampCore private constructor(
                     }
                     if (restorePlayback && restorePhoneUi) restoreLocalSession(sourceId, true)
                     else {
-                        connectionRestore?.cancel()
-                        connectionRestore = if (restorePlayback) scope.launch { playback.restoreSession(sourceId, allowAutoPlay = false) } else null
+                        if (restorePlayback) restoreSession(sourceId, false)
+                        else {
+                            connectionRestore?.cancel()
+                            connectionRestore = null
+                        }
                         scope.launch { downloads.refresh(reconcile = true) }
                     }
                     scope.launch {
@@ -1220,6 +1261,7 @@ class NaviampCore private constructor(
                 },
                 runtimeScope = scope,
                 homeController = home,
+                favoriteSync = favoriteSync,
                 providerSource = providerSource,
                 namedMedia = namedMedia,
                 sidecars = services.playback.sidecars,

@@ -36,7 +36,10 @@ data class LibrarySyncResult(
     val trackCount: Int,
 )
 
-/** Saves everything the server sends. Hearts count as of [startedAtEpochMillis], a time before the call. */
+/**
+ * Saves everything the server sends. Hearts count as of [startedAtEpochMillis], a time before the call, and [onHeartsSaved]
+ * gets those that changed as soon as they are saved.
+ */
 suspend fun syncLibraryIndex(
     sourceId: String,
     provider: MediaProvider,
@@ -44,19 +47,21 @@ suspend fun syncLibraryIndex(
     artistLimit: Int,
     albumPageSize: Int,
     startedAtEpochMillis: Long,
+    onHeartsSaved: suspend (FavoriteChanges) -> Unit,
     includeAlbumTracks: Boolean = false,
     onProgress: suspend (LibrarySyncProgress) -> Unit = {},
 ): LibrarySyncResult {
     // For every page, because a provider may answer later pages from what it read for the first one.
     suspend fun saveHearts(kind: FavoriteKind, hearts: List<ServerHeart>) {
-        libraryIndexRepository.favorites?.saveServerHearts(sourceId, provider, kind, hearts, startedAtEpochMillis)
+        libraryIndexRepository.favorites?.saveServerHearts(sourceId, provider, kind, hearts, startedAtEpochMillis, onHeartsSaved)
     }
     libraryIndexRepository.markLibrarySyncStarted(sourceId)
     onProgress(LibrarySyncProgress(LibrarySyncProgressPhase.LoadingArtists))
     // Not artists(), which can answer with what the provider remembers, and with hearts that were changed since.
     val artists = collectBoundedMediaPages(maximumItems = artistLimit) { provider.artistsPage(it) }
-    saveHearts(FavoriteKind.Artist, artists.map { it.serverHeart() })
+    // Before their hearts, because a new favorite is shown with its name as soon as its heart is saved.
     libraryIndexRepository.upsertLibraryArtists(sourceId, artists)
+    saveHearts(FavoriteKind.Artist, artists.map { it.serverHeart() })
     onProgress(
         LibrarySyncProgress(
             phase = LibrarySyncProgressPhase.IndexedArtists,
@@ -168,13 +173,14 @@ suspend fun refreshLibraryGenreInventory(
 
 /**
  * Preview needs track metadata, not a refresh of artists, genres or scan state. Hearts count as of [startedAtEpochMillis],
- * a time before the call.
+ * a time before the call, and [onHeartsSaved] gets those that changed as soon as they are saved.
  */
 suspend fun syncSmartPlaylistPreviewTracks(
     sourceId: String,
     provider: MediaProvider,
     repository: LocalLibraryIndexRepository,
     startedAtEpochMillis: Long,
+    onHeartsSaved: suspend (FavoriteChanges) -> Unit,
     onProgress: suspend (LibrarySyncProgress) -> Unit = {},
 ): Int {
     val seen = mutableSetOf<app.naviamp.domain.TrackId>()
@@ -187,7 +193,9 @@ suspend fun syncSmartPlaylistPreviewTracks(
     suspend fun store(tracks: List<app.naviamp.domain.Track>) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val new = tracks.filter { seen.add(it.id) }
-        repository.favorites?.saveServerHearts(sourceId, provider, FavoriteKind.Track, new.map { it.serverHeart() }, startedAtEpochMillis)
+        repository.favorites?.saveServerHearts(
+            sourceId, provider, FavoriteKind.Track, new.map { it.serverHeart() }, startedAtEpochMillis, onHeartsSaved,
+        )
         repository.upsertLibraryTracks(sourceId, new)
     }
     report()

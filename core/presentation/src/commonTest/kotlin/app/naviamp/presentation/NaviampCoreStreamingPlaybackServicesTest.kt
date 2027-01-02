@@ -61,8 +61,8 @@ class NaviampCoreStreamingPlaybackServicesTest {
 }
 
 private object EmptyStreamingPlaybackSessions : PlaybackSessionRepository {
-    override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-    override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+    override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+    override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
 }
 
 private class RecordingStreamingEngine : PlaybackEngine, QueueAwarePlaybackEngine {

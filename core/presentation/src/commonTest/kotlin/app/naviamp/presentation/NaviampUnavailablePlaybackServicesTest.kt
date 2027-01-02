@@ -6,12 +6,15 @@ import app.naviamp.domain.settings.PlaybackSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 class NaviampUnavailablePlaybackServicesTest {
     @Test
     fun advertisesNoNativeAudioCapabilitiesAndRetainsSharedSettingsPolicy() {
         var persisted: PlaybackSettings? = null
         val services = unavailableNaviampCorePlaybackServices(
+            scope = CoroutineScope(Dispatchers.Unconfined),
             persistSettings = { persisted = it },
             sessions = EmptyPlaybackSessions,
         )
@@ -31,6 +34,6 @@ class NaviampUnavailablePlaybackServicesTest {
 }
 
 private object EmptyPlaybackSessions : PlaybackSessionRepository {
-    override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-    override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+    override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+    override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
 }

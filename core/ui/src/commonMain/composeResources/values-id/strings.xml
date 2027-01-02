@@ -718,6 +718,8 @@
     <string name="status_queue_empty">Antrean kosong.</string>
     <string name="status_playlist_failed">Tidak dapat memperbarui playlist.</string>
     <string name="status_favorite_failed">Tidak dapat memperbarui favorit.</string>
+    <string name="status_changes_not_saved">Beberapa favorit atau pemutaran tidak dapat disimpan di server Anda.</string>
+    <string name="status_favorite_not_saved">Perubahan favorit untuk “%1$s” tidak dapat disimpan di server Anda.</string>
     <string name="status_rating_failed">Tidak dapat memperbarui rating.</string>
     <string name="status_favorites_unsupported">Server ini tidak mendukung favorit untuk item ini.</string>
     <string name="status_ratings_unsupported">Server ini tidak mendukung rating.</string>
@@ -1441,7 +1443,7 @@
     <string name="diagnostics_saved_sources">Sumber tersimpan</string>
     <string name="diagnostics_playback_sessions">Sesi pemutaran</string>
     <string name="diagnostics_pending_provider_actions">Tindakan penyedia tertunda</string>
-    <string name="diagnostics_failed_provider_actions">Tindakan penyedia gagal</string>
+    <string name="diagnostics_refused_provider_actions">Tindakan yang ditolak penyedia</string>
     <string name="diagnostics_storage">Penyimpanan</string>
     <string name="diagnostics_images">Gambar</string>
     <string name="diagnostics_provider_responses">Respons penyedia</string>

@@ -1,15 +1,21 @@
 package app.naviamp.storage
 
-import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoriteChanges
+import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.provider.PendingProviderAction
 import app.naviamp.domain.provider.PendingProviderActionRepository
+import app.naviamp.domain.provider.favoriteKindOfAction
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class StoragePendingProviderActionStore(
     private val queries: NaviampStorageQueries,
-    private val nowMillis: () -> Long,
-    private val favoriteChangeTimes: StorageFavoriteChangeTimes,
+    private val executor: NaviampStorageExecutor,
+    private val favorites: StorageFavoriteStore,
+    private val changeTimes: StorageFavoriteChangeTimes,
+    private val nowEpochMillis: () -> Long,
 ) : PendingProviderActionRepository {
-    override fun enqueuePendingProviderAction(
+    override suspend fun enqueuePendingProviderAction(
         sourceId: String,
         actionType: String,
         entityId: String,
@@ -17,60 +23,77 @@ class StoragePendingProviderActionStore(
         longValue: Long?,
         replaceMatchingEntityAction: Boolean,
     ) {
-        // Together, so that a server answer never finds a favorite without its unsent change.
-        queries.transaction {
-            if (replaceMatchingEntityAction) {
-                queries.deletePendingProviderActionsForEntity(sourceId, actionType, entityId)
-            }
+        // In one transaction, so that a server answer never finds a favorite without its unsent change.
+        keeping {
+            if (!queries.isServerSaved(sourceId)) return@keeping
+            if (replaceMatchingEntityAction) queries.deletePendingProviderActionsForEntity(sourceId, actionType, entityId)
             queries.insertPendingProviderAction(
-                source_id = sourceId,
-                action_type = actionType,
-                entity_id = entityId,
-                bool_value = boolValue?.let { if (it) 1L else 0L },
-                long_value = longValue,
-                created_at_epoch_millis = nowMillis(),
+                sourceId, actionType, entityId, boolValue?.let { if (it) 1L else 0L }, longValue, nowEpochMillis(),
             )
         }
     }
 
-    override fun pendingProviderActions(sourceId: String, limit: Int): List<PendingProviderAction> =
-        queries.selectPendingProviderActions(sourceId, limit.toLong())
-            .executeAsList()
-            .map { row -> row.toPendingProviderAction() }
+    override suspend fun pendingProviderActions(sourceId: String): List<PendingProviderAction> =
+        executor.read { queries.selectPendingProviderActions(sourceId).executeAsList().map { it.toPendingProviderAction() } }
 
-    /** The action was sent. A favorite's time is noted before its row goes, so an answer always finds one of them. */
-    override fun deletePendingProviderAction(id: Long) {
-        queries.transaction {
-            queries.takeWriteLock()
-            queries.selectPendingProviderAction(id).executeAsOneOrNull()?.let { action ->
-                FavoriteKind.entries.firstOrNull { it.pendingAction == action.action_type }?.let { kind ->
-                    favoriteChangeTimes.note(action.source_id, kind, action.entity_id)
-                    queries.keepSentHeart(kind, action, nowMillis())
-                }
+    override suspend fun pendingProviderAction(id: Long): PendingProviderAction? =
+        executor.read { queries.selectPendingProviderAction(id).executeAsOneOrNull()?.toPendingProviderAction() }
+
+    override suspend fun deletePendingProviderAction(id: Long) {
+        keeping {
+            val sent = queries.selectPendingProviderAction(id).executeAsOneOrNull() ?: return@keeping
+            favoriteKindOfAction(sent.action_type)?.let { kind ->
+                changeTimes.note(sent.source_id, kind, sent.entity_id)
+                queries.keepSentHeart(kind, sent, nowEpochMillis())
             }
             queries.deletePendingProviderAction(id)
         }
     }
 
-    override fun markPendingProviderActionFailed(id: Long, errorMessage: String?) {
-        queries.markPendingProviderActionFailed(
-            last_attempt_at_epoch_millis = nowMillis(),
-            last_error = errorMessage,
-            id = id,
-        )
+    override suspend fun deletePendingProviderActions(sourceId: String, actionType: String, entityId: String) {
+        keeping {
+            favoriteKindOfAction(actionType)?.let { kind -> changeTimes.note(sourceId, kind, entityId) }
+            queries.deletePendingProviderActionsForEntity(sourceId, actionType, entityId)
+        }
+    }
+
+    override suspend fun settlePendingProviderAction(id: Long, heart: ServerHeart?, requestedAtEpochMillis: Long): FavoriteChanges =
+        favorites.settleUnsentChange(id, heart, requestedAtEpochMillis)
+
+    override suspend fun postponePendingProviderAction(id: Long) {
+        executor.write { queries.postponePendingProviderAction(nowEpochMillis(), id) }
+    }
+
+    override suspend fun refusePendingProviderAction(id: Long, nextTryAtEpochMillis: Long) {
+        executor.write { queries.refusePendingProviderAction(nowEpochMillis(), nextTryAtEpochMillis, id) }
+    }
+
+    /**
+     * Runs [change] in one transaction, also for a caller that is cancelled while it waits for its turn: a change the user
+     * made must not be lost, and one the server has must not be sent again, because a listen would count twice.
+     */
+    private suspend fun keeping(change: () -> Unit) = withContext(NonCancellable) {
+        executor.write {
+            retryingInterrupted {
+                queries.transaction {
+                    queries.takeWriteLock()
+                    change()
+                }
+            }
+        }
     }
 }
 
-private fun Pending_provider_action.toPendingProviderAction(): PendingProviderAction =
-    PendingProviderAction(
-        id = id,
-        sourceId = source_id,
-        actionType = action_type,
-        entityId = entity_id,
-        boolValue = bool_value?.let { it != 0L },
-        longValue = long_value,
-        createdAtEpochMillis = created_at_epoch_millis,
-        lastAttemptAtEpochMillis = last_attempt_at_epoch_millis,
-        attemptCount = attempt_count,
-        lastError = last_error,
-    )
+private fun Pending_provider_action.toPendingProviderAction() = PendingProviderAction(
+    id = id,
+    sourceId = source_id,
+    actionType = action_type,
+    entityId = entity_id,
+    boolValue = bool_value?.let { it != 0L },
+    longValue = long_value,
+    createdAtEpochMillis = created_at_epoch_millis,
+    lastAttemptAtEpochMillis = last_attempt_at_epoch_millis,
+    refusalCount = refusal_count.toInt(),
+    firstRefusedAtEpochMillis = first_refused_at_epoch_millis,
+    nextTryAtEpochMillis = next_try_at_epoch_millis,
+)

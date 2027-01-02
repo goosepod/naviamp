@@ -215,7 +215,7 @@ class DesktopStorageRepositoriesTest {
             assertTrue(trackedConvertedCache.exists())
             assertTrue(unrelatedCache.exists())
             assertTrue(unrelatedCacheNested.exists())
-            repositories.playbackSessions.savePlaybackSession(
+            runBlocking { repositories.playbackSessions.savePlaybackSession(
                 PlaybackSessionSettings.fromTracks(
                     listOf(
                         Track(
@@ -232,10 +232,10 @@ class DesktopStorageRepositoriesTest {
                     currentIndex = 0,
                 ),
                 sourceId,
-            )
+            ) }
             assertEquals(
                 "track",
-                repositories.playbackSessions.loadPlaybackSession(sourceId)?.currentTrack()?.id?.value,
+                runBlocking { repositories.playbackSessions.loadPlaybackSession(sourceId) }?.currentTrack()?.id?.value,
             )
 
             runBlocking { repositories.maintenance.clearCacheData() }

@@ -1,5 +1,6 @@
 package app.naviamp.storage
 
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
@@ -11,15 +12,28 @@ import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
+import app.naviamp.domain.library.ServerHeart
+import app.naviamp.domain.provider.PendingActionAlbumFavorite
+import app.naviamp.domain.provider.PendingActionArtistFavorite
+import app.naviamp.domain.provider.PendingActionSubmitListen
+import app.naviamp.domain.provider.PendingActionTrackFavorite
+import app.naviamp.domain.provider.PendingProviderAction
 import app.naviamp.domain.radio.RadioArtistRunMode
 import app.naviamp.domain.radio.RadioArtistSpread
 import app.naviamp.domain.radio.RadioDjPreset
 import app.naviamp.domain.radio.RadioFamiliarity
 import app.naviamp.domain.radio.RadioTuningSettings
 import app.naviamp.domain.waveform.AudioWaveform
+import java.util.Properties
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -68,7 +82,6 @@ class StorageCriticalStoresTest {
                 val stored = responses.cachedResponse("key")
                 assertTrue(payload == stored?.payload, "$length of $character")
                 assertEquals(7L, stored?.createdAtEpochMillis)
-                assertTrue(mapOf("key" to payload) == responses.responsePayloads("provider", "tracks"))
             }
             val bytes = ByteArray(length) { it.toByte() }
             runBlocking { images.writeObjectBytes("image", bytes) }
@@ -255,12 +268,11 @@ class StorageCriticalStoresTest {
     }
 
     @Test
-    fun lyricsOffsetsResponsesSidecarsAndPendingActionsRoundTrip() = withStorage { fixture ->
+    fun lyricsOffsetsResponsesAndSidecarsRoundTrip() = withStorage { fixture ->
         val lyrics = StorageLyricsSidecarStore(fixture.queries)
         val offsets = StorageLyricsOffsetStore(fixture.queries) { 50L }
         val responses = StorageProviderResponseStore(fixture.queries)
         val sidecars = StorageSidecarStatusStore(fixture.queries)
-        val pending = StoragePendingProviderActionStore(fixture.queries, { 60L }, StorageFavoriteChangeTimes { 60L })
 
         lyrics.upsertCachedLyrics(
             fixture.sourceId, "track", "Embedded", true, "[]", "Artist", "Title", "en",
@@ -273,35 +285,224 @@ class StorageCriticalStoresTest {
         offsets.saveLyricsOffsetMillis(fixture.sourceId, TrackId("track"), 375)
         responses.upsertResponse("key", "navidrome", "album", "one", "{}", 1L, 1L)
         sidecars.upsertSidecarStatus(fixture.sourceId, "track", "original", "lyrics", "failed", 2L, "error", 3L)
-        pending.enqueuePendingProviderAction(fixture.sourceId, "favorite", "track", true, null, true)
 
         assertEquals(125L, lyrics.cachedLyrics(fixture.sourceId, "track")?.offsetMillis)
         assertEquals("Lrclib", lyrics.cachedOnlineLyrics(fixture.sourceId, "track", "lrclib")?.lyricSource)
         assertEquals(375, offsets.lyricsOffsetMillis(fixture.sourceId, TrackId("track")))
         assertEquals("{}", responses.cachedResponse("key")?.payload)
-        responses.upsertResponse("other-type", "navidrome", "artist", "one", "{}", 1L, 1L)
-        responses.upsertResponse("other-provider", "jellyfin", "album", "one", "{}", 1L, 1L)
-        assertEquals(mapOf("key" to "{}"), responses.responsePayloads("navidrome", "album"))
-        responses.updateResponsePayload("key", "[]")
-        assertEquals(app.naviamp.domain.cache.CachedProviderResponse("[]", 1L), responses.cachedResponse("key"))
-        assertEquals("{}", responses.cachedResponse("other-provider")?.payload)
         assertEquals(
             "failed",
             fixture.queries.selectCachedSidecarStatus(fixture.sourceId, "track", "original").executeAsOne().status,
         )
+    }
 
-        val action = pending.pendingProviderActions(fixture.sourceId, 10).single()
-        pending.markPendingProviderActionFailed(action.id, "offline")
-        val failed = pending.pendingProviderActions(fixture.sourceId, 10).single()
-        assertEquals(1L, failed.attemptCount)
-        assertEquals("offline", failed.lastError)
+    @Test
+    fun anUnsentChangeIsReadBackAsItWasStored() = withUnsentChanges { fixture ->
+        fixture.now = 60
+        fixture.pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionSubmitListen, "track", longValue = 1_234)
+        fixture.pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionTrackFavorite, "track", boolValue = false)
+        fixture.pending.enqueuePendingProviderAction(fixture.otherSourceId, PendingActionTrackFavorite, "track", boolValue = true)
+
+        val (heart, listen) = fixture.pending.pendingProviderActions(fixture.sourceId)
+
+        assertEquals(
+            PendingProviderAction(heart.id, fixture.sourceId, PendingActionTrackFavorite, "track", boolValue = false, createdAtEpochMillis = 60),
+            heart,
+        )
+        assertEquals(
+            PendingProviderAction(listen.id, fixture.sourceId, PendingActionSubmitListen, "track", longValue = 1_234, createdAtEpochMillis = 60),
+            listen,
+        )
+        assertEquals(heart, fixture.pending.pendingProviderAction(heart.id))
+        fixture.pending.deletePendingProviderAction(heart.id)
+        assertNull(fixture.pending.pendingProviderAction(heart.id))
+    }
+
+    @Test
+    fun onlyRefusalsAreCounted() = withUnsentChanges { fixture ->
+        val pending = fixture.pending
+        pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionTrackFavorite, "track", boolValue = true)
+        pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionTrackFavorite, "other", boolValue = true)
+        val stored = pending.pendingProviderActions(fixture.sourceId).single { it.entityId == "track" }
+        suspend fun change() = pending.pendingProviderActions(fixture.sourceId).single { it.id == stored.id }
+        fun refusedChanges() = fixture.queries.storageStats().executeAsOne().refused_pending_provider_action_count
+
+        repeat(20) {
+            fixture.now = 100L + it
+            pending.postponePendingProviderAction(stored.id)
+        }
+        assertEquals(stored.copy(lastAttemptAtEpochMillis = 119), change())
+        assertEquals(0L, refusedChanges())
+
+        fixture.now = 200
+        pending.refusePendingProviderAction(stored.id, nextTryAtEpochMillis = 1_000)
+        val refusedOnce = stored.copy(
+            lastAttemptAtEpochMillis = 200, refusalCount = 1, firstRefusedAtEpochMillis = 200, nextTryAtEpochMillis = 1_000,
+        )
+        assertEquals(refusedOnce, change())
+        assertEquals(1L, refusedChanges())
+
+        fixture.now = 300
+        pending.refusePendingProviderAction(stored.id, nextTryAtEpochMillis = 2_000)
+        assertEquals(refusedOnce.copy(lastAttemptAtEpochMillis = 300, refusalCount = 2, nextTryAtEpochMillis = 2_000), change())
+
+        // What the server said before about waiting still holds.
+        fixture.now = 400
+        pending.postponePendingProviderAction(stored.id)
+        assertEquals(refusedOnce.copy(lastAttemptAtEpochMillis = 400, refusalCount = 2, nextTryAtEpochMillis = 2_000), change())
+        assertNull(pending.pendingProviderActions(fixture.sourceId).single { it.entityId == "other" }.lastAttemptAtEpochMillis)
+    }
+
+    @Test
+    fun aFirstRefusalInTheFutureIsReplaced() = withUnsentChanges { fixture ->
+        fixture.pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionSubmitListen, "track", longValue = 1)
+        val id = fixture.pending.pendingProviderActions(fixture.sourceId).single().id
+        for ((time, first) in listOf(9_000L to 9_000L, 200L to 200L, 300L to 200L)) {
+            fixture.now = time
+            fixture.pending.refusePendingProviderAction(id, nextTryAtEpochMillis = time + 1)
+            assertEquals(first, fixture.pending.pendingProviderAction(id)?.firstRefusedAtEpochMillis)
+        }
+    }
+
+    /** The user has changed it, so what the server refused was something else. */
+    @Test
+    fun aNewChangeOfTheItemBeginsWithoutRefusals() = withUnsentChanges { fixture ->
+        suspend fun enqueue(favorite: Boolean) = fixture.pending.enqueuePendingProviderAction(
+            fixture.sourceId, PendingActionTrackFavorite, "track", boolValue = favorite, replaceMatchingEntityAction = true,
+        )
+        enqueue(true)
+        val old = fixture.pending.pendingProviderActions(fixture.sourceId).single()
+        fixture.pending.refusePendingProviderAction(old.id, nextTryAtEpochMillis = 1_000)
+
+        enqueue(false)
+        fixture.pending.refusePendingProviderAction(old.id, nextTryAtEpochMillis = 2_000)
+        fixture.pending.postponePendingProviderAction(old.id)
+
+        val new = fixture.pending.pendingProviderActions(fixture.sourceId).single()
+        assertEquals(old.copy(id = new.id, boolValue = false), new)
+        assertTrue(new.id != old.id)
+    }
+
+    @Test
+    fun aStuckChangeMovesBehindTheOthers() = withUnsentChanges { fixture ->
+        val pending = fixture.pending
+        suspend fun order() = pending.pendingProviderActions(fixture.sourceId).map { it.entityId }
+        suspend fun id(entityId: String) = pending.pendingProviderActions(fixture.sourceId).single { it.entityId == entityId }.id
+        listOf("listen 1" to PendingActionSubmitListen, "heart 1" to PendingActionTrackFavorite, "heart 2" to PendingActionAlbumFavorite,
+            "listen 2" to PendingActionSubmitListen, "heart 3" to PendingActionArtistFavorite).forEachIndexed { index, (entityId, type) ->
+            fixture.now = 100L + index
+            pending.enqueuePendingProviderAction(fixture.sourceId, type, entityId)
+        }
+        assertEquals(listOf("heart 1", "heart 2", "heart 3", "listen 1", "listen 2"), order())
+
+        fixture.now = 200
+        pending.postponePendingProviderAction(id("heart 1"))
+        pending.postponePendingProviderAction(id("listen 1"))
+        assertEquals(listOf("heart 2", "heart 3", "listen 2", "heart 1", "listen 1"), order())
+
+        fixture.now = 300
+        pending.refusePendingProviderAction(id("heart 2"), nextTryAtEpochMillis = 1_000)
+        assertEquals(listOf("heart 3", "listen 2", "heart 1", "listen 1", "heart 2"), order())
+    }
+
+    @Test
+    fun noUnsentChangeIsLeftOut() = withUnsentChanges { fixture ->
+        repeat(60) { fixture.pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionSubmitListen, "track", longValue = it.toLong()) }
+        assertEquals((0L until 60).toList(), fixture.pending.pendingProviderActions(fixture.sourceId).map { it.longValue })
+    }
+
+    @Test
+    fun aDirectChangeDeletesOnlyTheStoredOnesOfItsItem() = withUnsentChanges { fixture ->
+        val pending = fixture.pending
+        listOf(PendingActionTrackFavorite to "one", PendingActionTrackFavorite to "two", PendingActionAlbumFavorite to "one",
+            PendingActionSubmitListen to "one").forEach { (type, id) -> pending.enqueuePendingProviderAction(fixture.sourceId, type, id) }
+        pending.enqueuePendingProviderAction(fixture.otherSourceId, PendingActionTrackFavorite, "one")
+
+        pending.deletePendingProviderActions(fixture.sourceId, PendingActionTrackFavorite, "one")
+
+        assertEquals(
+            listOf(PendingActionTrackFavorite to "two", PendingActionAlbumFavorite to "one", PendingActionSubmitListen to "one"),
+            pending.pendingProviderActions(fixture.sourceId).map { it.actionType to it.entityId },
+        )
+        assertEquals(1, pending.pendingProviderActions(fixture.otherSourceId).size)
+    }
+
+    @Test
+    fun aChangeOfADeletedServerIsNotStored() = withUnsentChanges { fixture ->
+        fixture.pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionSubmitListen, "track", longValue = 1)
+        val id = fixture.pending.pendingProviderActions(fixture.sourceId).single().id
+        fixture.catalog.serverData.deleteServer(fixture.sourceId)
+
+        fixture.pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionSubmitListen, "track", longValue = 2)
+
+        assertEquals(emptyList(), fixture.pending.pendingProviderActions(fixture.sourceId))
+        // What a run that began before says about the old one does no harm.
+        fixture.pending.refusePendingProviderAction(id, nextTryAtEpochMillis = 1)
+        assertTrue(fixture.pending.settlePendingProviderAction(id, heart = null, requestedAtEpochMillis = 1).isEmpty)
+    }
+
+    @Test
+    fun noPendingChangeIsReadOnTheCallersThread() {
+        val threads = Executors.newSingleThreadExecutor { Thread(it, StorageThread).apply { isDaemon = true } }
+        try {
+            val used = mutableSetOf<String>()
+            fun note() { used += Thread.currentThread().name.substringBefore(" @") }
+            withUnsentChanges(threads.asCoroutineDispatcher(), ::note) { fixture ->
+                val pending = fixture.pending
+                suspend fun store(id: String): Long {
+                    pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionTrackFavorite, id, boolValue = true)
+                    return pending.pendingProviderActions(fixture.sourceId).last().id
+                }
+                val ids = List(3) { store("track-$it") }
+                listOf<Pair<String, suspend () -> Unit>>(
+                    "enqueue" to { store("new") },
+                    "read" to { pending.pendingProviderActions(fixture.sourceId) },
+                    "read one" to { pending.pendingProviderAction(ids[0]) },
+                    "sent" to { pending.deletePendingProviderAction(ids[0]) },
+                    "sent directly" to { pending.deletePendingProviderActions(fixture.sourceId, PendingActionTrackFavorite, "new") },
+                    "settled" to { pending.settlePendingProviderAction(ids[1], ServerHeart("track-1", null), 1) },
+                    "postponed" to { pending.postponePendingProviderAction(ids[2]) },
+                    "refused" to { pending.refusePendingProviderAction(ids[2], 1) },
+                ).forEach { (name, use) ->
+                    used.clear()
+                    withTimeout(20_000) { use() }
+                    assertEquals(setOf(StorageThread), used.toSet(), name)
+                }
+            }
+        } finally {
+            threads.shutdown()
+        }
+    }
+
+    /** The server has it already, or the app cannot ask the user again; a page that closes must not lose it. */
+    @Test
+    fun aCancelledCallerStillStoresAndDeletesItsChange() {
+        val threads = Executors.newSingleThreadExecutor { Thread(it, StorageThread).apply { isDaemon = true } }
+        try {
+            withUnsentChanges(threads.asCoroutineDispatcher()) { fixture ->
+                val pending = fixture.pending
+                suspend fun cancelled(use: suspend () -> Unit) = coroutineScope {
+                    launch(start = CoroutineStart.UNDISPATCHED) { cancel(); use() }.join()
+                }
+
+                cancelled { pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionSubmitListen, "track", longValue = 1) }
+                val stored = pending.pendingProviderActions(fixture.sourceId).single()
+                cancelled { pending.deletePendingProviderAction(stored.id) }
+                assertEquals(emptyList(), pending.pendingProviderActions(fixture.sourceId))
+
+                pending.enqueuePendingProviderAction(fixture.sourceId, PendingActionTrackFavorite, "track", boolValue = true)
+                cancelled { pending.deletePendingProviderActions(fixture.sourceId, PendingActionTrackFavorite, "track") }
+                assertEquals(emptyList(), pending.pendingProviderActions(fixture.sourceId))
+            }
+        } finally {
+            threads.shutdown()
+        }
     }
 
     @Test
     fun storageStatsExposePendingListenCountSeparately() = withStorage { fixture ->
-        val pending = StoragePendingProviderActionStore(fixture.queries, { 60L }, StorageFavoriteChangeTimes { 60L })
-        pending.enqueuePendingProviderAction(fixture.sourceId, "submit_listen", "track", longValue = 1_234L)
-        pending.enqueuePendingProviderAction(fixture.sourceId, "favorite", "track", boolValue = true)
+        fixture.queries.insertPendingProviderAction(fixture.sourceId, "submit_listen", "track", null, 1_234L, 60L)
+        fixture.queries.insertPendingProviderAction(fixture.sourceId, "favorite", "track", 1L, null, 60L)
 
         val stats = StorageMaintenanceStore(fixture.queries, NaviampStorageExecutor(InlineDispatcher)) { 60L }.stats(databaseLabel = "test")
 
@@ -358,6 +559,34 @@ private inline fun <T> withStorage(block: (CriticalStorageFixture) -> T): T {
     } finally {
         driver.close()
     }
+}
+
+private fun withUnsentChanges(
+    dispatcher: CoroutineDispatcher = InlineDispatcher,
+    note: () -> Unit = {},
+    test: suspend (UnsentChangesFixture) -> Unit,
+) = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties().apply { setProperty("foreign_keys", "true") }).use { driver ->
+    NaviampStorageDatabase.Schema.create(driver)
+    runBlocking { test(UnsentChangesFixture(NotingDriver(driver, note), dispatcher)) }
+}
+
+private class UnsentChangesFixture(driver: SqlDriver, dispatcher: CoroutineDispatcher) {
+    var now = 1L
+    val queries = NaviampStorageDatabase(driver).naviampStorageQueries
+    val catalog = StorageCoreRepositoryCatalog(
+        NaviampStorageDatabase(driver), driver, NaviampStorageExecutor(dispatcher), PassthroughStorageCredentialProtector,
+        { now }, "test.db", cachedAudioFileExists = { true }, downloadedAudioFileExists = { true },
+        deleteKnownAudioCacheFile = { true }, deleteKnownDownloadFile = { true }, audioFolderAvailable = { true },
+    )
+    val pending = catalog.pendingProviderActions
+    val sourceId = saveServer("home")
+    val otherSourceId = saveServer("work")
+
+    private fun saveServer(name: String) = catalog.mediaSources.upsertProviderMediaSource(
+        ProviderMediaSourceConnection(name, "https://$name.example.test", "user", "token", "salt"),
+        cacheNamespace = name,
+        providerId = "navidrome",
+    ).id
 }
 
 private data class CriticalStorageFixture(

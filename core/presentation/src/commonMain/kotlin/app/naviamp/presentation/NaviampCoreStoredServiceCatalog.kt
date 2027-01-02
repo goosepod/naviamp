@@ -211,12 +211,13 @@ fun naviampCoreStoredServiceCatalog(
                     cache = repositories.providerResponses,
                     nowMillis = clockEpochMillis,
                 )
-                NaviampCoreArtistDiscoveryFactory { runtimeProviderSource ->
+                NaviampCoreArtistDiscoveryFactory { runtimeProviderSource, showSavedHearts ->
                     providerArtistDiscoveryServices(
                         providerSource = runtimeProviderSource,
                         sourceId = sourceId,
                         libraryIndex = repositories.libraryIndex,
                         nowEpochMillis = clockEpochMillis,
+                        showSavedHearts = showSavedHearts,
                         externalArtistArtwork = fanartTv,
                     )
                 }

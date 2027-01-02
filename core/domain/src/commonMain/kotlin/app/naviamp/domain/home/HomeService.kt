@@ -8,19 +8,12 @@ import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
 import app.naviamp.domain.cache.ProviderResponseService
-import app.naviamp.domain.library.FavoriteKind
-import app.naviamp.domain.library.FavoriteRepository
-import app.naviamp.domain.library.libraryCatalogKey
-import app.naviamp.domain.library.saveServerHearts
-import app.naviamp.domain.library.savingHearts
-import app.naviamp.domain.library.serverHeart
 import app.naviamp.domain.navibeat.NavibeatMix
 import app.naviamp.domain.navibeat.partitionNavibeatMixes
 import app.naviamp.domain.navibeat.prioritizedForHour
 import app.naviamp.domain.provider.AlbumListType
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.RecentRadioStream
-import kotlinx.coroutines.CancellationException
 
 data class HomeContent(
     val date: HomeDate = HomeDate(year = 1970, dayOfYear = 1),
@@ -30,6 +23,7 @@ data class HomeContent(
     val frequentAlbums: List<Album> = emptyList(),
     val randomAlbums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
+    /** These are not loaded with the rest: they are the saved ones, read again whenever those change. */
     val favoriteArtists: List<Artist> = emptyList(),
     val favoriteArtistsStatus: FavoriteArtistsStatus = FavoriteArtistsStatus.Unsupported,
     val favoriteArtistLastPlayed: Map<ArtistId, String> = emptyMap(),
@@ -102,9 +96,9 @@ data class HomeDate(
 
 /** When an artist's radio was last played, for the order of the favorite artists. */
 interface FavoriteArtistActivityRepository {
-    fun favoriteArtistRadioLastPlayed(sourceId: String): Map<ArtistId, String> = emptyMap()
+    suspend fun favoriteArtistRadioLastPlayed(sourceId: String): Map<ArtistId, String> = emptyMap()
 
-    fun recordArtistRadioPlayed(sourceId: String, artist: Artist, playedAtIso8601: String) = Unit
+    suspend fun recordArtistRadioPlayed(sourceId: String, artist: Artist, playedAtIso8601: String) = Unit
 
     suspend fun recordTrackArtistRadioPlayedIfFavorite(
         sourceId: String,
@@ -133,10 +127,6 @@ class HomeService(
     private val libraryRepository: HomeLibraryRepository? = null,
     private val sourceId: String? = null,
     private val date: HomeDate,
-    private val favorites: FavoriteRepository? = null,
-    private val nowEpochMillis: () -> Long = { 0L },
-    /** Called as soon as the server's answer has changed saved hearts of artists; what shows them must read them again. */
-    private val onArtistHeartsChanged: () -> Unit = {},
 ) {
     suspend fun load(
         recentRadioStreams: List<RecentRadioStream> = emptyList(),
@@ -153,7 +143,6 @@ class HomeService(
             .getOrDefault(emptyList())
             .partitionNavibeatMixes()
 
-        val favoriteArtists = loadFavoriteArtists()
         val randomPool = runCatching { albumList(AlbumListType.Random, limit = 14) }.getOrDefault(emptyList())
         return HomeContent(
             date = date,
@@ -169,12 +158,7 @@ class HomeService(
             recentAlbums = runCatching { albumList(AlbumListType.Recent, limit = 6) }.getOrDefault(emptyList()),
             frequentAlbums = runCatching { albumList(AlbumListType.Frequent, limit = 6) }.getOrDefault(emptyList()),
             randomAlbums = randomPool.drop(8).ifEmpty { randomPool }.take(6),
-            artists = withSavedFavorites(runCatching { artists(limit = artistLimit) }.getOrDefault(emptyList())),
-            favoriteArtists = favoriteArtists,
-            favoriteArtistsStatus = favoriteStatus,
-            favoriteArtistLastPlayed = sourceId?.let { id ->
-                runCatching { libraryRepository?.favoriteArtistRadioLastPlayed(id) }.getOrNull()
-            }.orEmpty(),
+            artists = runCatching { artists(limit = artistLimit) }.getOrDefault(emptyList()),
             playlists = playlistPartition.ordinary,
             navibeatMixes = playlistPartition.mixes.prioritizedForHour(date.hourOfDay),
             recentRadioStreams = recentRadioStreams,
@@ -193,48 +177,6 @@ class HomeService(
             decadeToYear = decadePick?.toYear ?: 0,
             decadeAlbums = decadePick?.albums.orEmpty(),
         )
-    }
-
-    private var favoriteStatus = FavoriteArtistsStatus.Unsupported
-
-    /** The saved favorites, brought up to date with the server's, or only the server's when none can be saved. */
-    private suspend fun loadFavoriteArtists(): List<Artist> {
-        if (!provider.capabilities.supportsArtistFavorites) return emptyList()
-        val requestedAt = nowEpochMillis()
-        val answer = try { provider.favoriteArtists(limit = FavoriteArtistRequestLimit) }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { null }
-        favoriteStatus = if (answer != null) FavoriteArtistsStatus.Ready else FavoriteArtistsStatus.Failed
-        val saved = favorites ?: return answer.orEmpty()
-        val id = sourceId ?: return answer.orEmpty()
-        var artists = answer.orEmpty()
-        savingHearts(FavoriteKind.Artist) {
-            if (answer != null) save(answer, id, saved, requestedAt)
-            artists = saved.favoriteArtists(id, provider.libraryCatalogKey)
-        }
-        if (answer == null && artists.isNotEmpty()) favoriteStatus = FavoriteArtistsStatus.Cached
-        return artists
-    }
-
-    private suspend fun save(answer: List<Artist>, sourceId: String, favorites: FavoriteRepository, requestedAt: Long) {
-        val changed = favorites.saveServerHearts(
-            sourceId, provider, FavoriteKind.Artist, answer.map { it.serverHeart() }, requestedAt,
-            // A full answer may leave some out.
-            hasAllFavorites = answer.size < FavoriteArtistRequestLimit,
-        )
-        if (changed.isNotEmpty()) onArtistHeartsChanged()
-        favorites.saveArtistNames(sourceId, answer)
-    }
-
-    /** The list of artists is saved without an expiry, so its hearts can be old. */
-    private suspend fun withSavedFavorites(artists: List<Artist>): List<Artist> {
-        if (favoriteStatus != FavoriteArtistsStatus.Ready && favoriteStatus != FavoriteArtistsStatus.Cached) return artists
-        val saved = favorites ?: return artists
-        val id = sourceId ?: return artists
-        return runCatching { saved.favorites(id, FavoriteKind.Artist, artists.map { it.id.value }) }
-            .onFailure { if (it is CancellationException) throw it }
-            .map { dates -> artists.withArtistFavorites(artists.associate { it.id to dates[it.id.value] }) }
-            .getOrDefault(artists)
     }
 
     private suspend fun pickHomeDecade(): HomeDecadePick? {
@@ -288,7 +230,6 @@ class HomeService(
             ?: provider.internetRadioStations()
 }
 
-private const val FavoriteArtistRequestLimit = 500
 private const val HomeRecentlyAddedMaximumAgeMillis = 5 * 60 * 1000L
 
 /** What a Home station plays; the shared UI words its title and subtitle in the selected language. */

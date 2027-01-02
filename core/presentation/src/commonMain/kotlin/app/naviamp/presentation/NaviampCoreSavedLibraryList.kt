@@ -1,13 +1,9 @@
 package app.naviamp.presentation
 
 import app.naviamp.domain.Album
-import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
-import app.naviamp.domain.ArtistId
 import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
 import app.naviamp.domain.diagnostics.NaviampLog
-import app.naviamp.domain.home.withArtistFavorites
-import app.naviamp.domain.home.withFavorites
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
 import app.naviamp.domain.library.LibraryListKind
@@ -16,6 +12,8 @@ import app.naviamp.domain.library.LibraryListPager
 import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListSlice
+import app.naviamp.domain.library.withAlbumHearts
+import app.naviamp.domain.library.withArtistHearts
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.domain.source.providerFailureMessage
@@ -49,6 +47,7 @@ internal class NaviampCoreSavedLibraryList<T>(
     private val nextAddedItemsGeneration: () -> Long,
     /** Counts a refresh while it runs. */
     private val countingSync: suspend (suspend () -> Unit) -> Unit,
+    private val showSavedHearts: NaviampCoreShowSavedHearts,
     private val afterRefresh: suspend () -> Unit = {},
 ) {
     private class Shown<T>(val scope: LibraryListScope, val order: LibraryAlbumSortOrder, val pager: LibraryListPager<T>) {
@@ -173,11 +172,6 @@ internal class NaviampCoreSavedLibraryList<T>(
         val found = rows.withFavoritesSince(saved, list.scope.sourceId, revision)
         rows.keepFound(found)
         change { it.withItems(found.toUi()).copy(resultsQuery = null) }
-    }
-
-    /** Reads the loaded rows again, if there are any. */
-    suspend fun reloadRows() {
-        if (hasRows) reload()
     }
 
     /** Whether there are rows to show without reading them first. */
@@ -459,7 +453,7 @@ internal class NaviampCoreSavedLibraryList<T>(
             try {
                 refresh.isFirst = lists.state(scope)?.refreshedAtEpochMillis == null
                 val forgetAnsweredFavorites = reading { rows.answeredFavorites(scope.sourceId) }
-                val result = refresher.refresh(scope, provider, ::isCurrent) { seen ->
+                val result = refresher.refresh(scope, provider, ::isCurrent, { showSavedHearts(scope.sourceId, it) }) { seen ->
                     change(show(rows.statusWhileRefreshing(seen)))
                     if (refresh.isFirst) reload()
                 }
@@ -602,8 +596,7 @@ internal fun savedAlbumRows(refresher: LibraryListRefresher, registry: NaviampCo
     load = refresher.lists::albums,
     favoriteRevision = { registry.favoriteRevision },
     withFavoritesSince = { albums, sourceId, revision ->
-        val unsaved = registry.unsavedFavorites(sourceId, FavoriteKind.Album).mapKeys { AlbumId(it.key) }
-        albums.withFavorites(unsaved + registry.albumFavoritesSince(revision))
+        albums.withAlbumHearts(registry.unsavedFavorites(sourceId, FavoriteKind.Album) + registry.heartsSince(revision).of(FavoriteKind.Album))
     },
     answeredFavorites = { registry.answeredFavorites(it, FavoriteKind.Album, refresher.favorites) },
     find = refresher.lists::albumsWithText,
@@ -629,9 +622,7 @@ internal fun savedArtistRows(refresher: LibraryListRefresher, registry: NaviampC
     load = { scope, _, offset, limit -> refresher.lists.artists(scope, offset, limit) },
     favoriteRevision = { registry.favoriteRevision },
     withFavoritesSince = { artists, sourceId, revision ->
-        val unsaved = registry.unsavedFavorites(sourceId, FavoriteKind.Artist).mapKeys { ArtistId(it.key) }
-        val changed = unsaved + registry.artistFavoritesSince(revision)
-        artists.withArtistFavorites(changed)
+        artists.withArtistHearts(registry.unsavedFavorites(sourceId, FavoriteKind.Artist) + registry.heartsSince(revision).of(FavoriteKind.Artist))
     },
     answeredFavorites = { registry.answeredFavorites(it, FavoriteKind.Artist, refresher.favorites) },
     find = { scope, _, text, limit -> refresher.lists.artistsWithText(scope, text, limit) },
