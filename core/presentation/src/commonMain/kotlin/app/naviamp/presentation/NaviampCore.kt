@@ -881,11 +881,8 @@ class NaviampCore private constructor(
                     }
                     if (restorePlayback && restorePhoneUi) restoreLocalSession(sourceId, true)
                     else {
+                        // Otherwise a restore that still reads goes on. It is of this server: a switch has ended any other.
                         if (restorePlayback) restoreSession(sourceId, false)
-                        else {
-                            connectionRestore?.cancel()
-                            connectionRestore = null
-                        }
                         scope.launch { downloads.refresh(reconcile = true) }
                     }
                     scope.launch {

@@ -16,9 +16,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -30,9 +32,7 @@ class NaviampCoreSessionRestoreTest {
         val app = App(this)
         runCurrent()
 
-        assertEquals("saved", app.shownTrack)
-        assertTrue(app.nowPlayingOpen)
-        assertEquals(1, app.effects.restoredQueues)
+        app.assertRestoredOnce()
         assertEquals(1, app.reads)
     }
 
@@ -74,6 +74,60 @@ class NaviampCoreSessionRestoreTest {
         app.assertKeepsPlayingWhatStarted()
     }
 
+    /** Android Auto, an edited password and the end of an outage connect again and keep what plays. */
+    @Test
+    fun aReconnectWhileTheSavedSessionIsReadKeepsTheRestore() = runTest {
+        val app = App(this)
+        val read = app.holdReads()
+        runCurrent()
+
+        app.select("alice", reconnect = true)
+        assertEquals(2, app.connects)
+        read.complete(Unit)
+        runCurrent()
+
+        app.assertRestoredOnce()
+        assertEquals(1, app.reads)
+    }
+
+    @Test
+    fun theEndOfAnOutageWhileTheSavedSessionIsReadKeepsTheRestore() = runTest {
+        val app = App(this)
+        app.isReachable = false
+        val read = app.holdReads()
+        runCurrent()
+        assertTrue(app.isOffline)
+
+        app.startRecovery()
+        app.isReachable = true
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertFalse(app.isOffline)
+        read.complete(Unit)
+        runCurrent()
+
+        app.assertRestoredOnce()
+        assertEquals(1, app.reads)
+    }
+
+    @Test
+    fun aQueueStartedBeforeAReconnectKeepsPlaying() = startedWhileReadingKeepsPlaying { playFromCar(); select("alice", reconnect = true) }
+
+    @Test
+    fun selectingAnotherServerEndsTheRestoreOfTheFirst() = runTest {
+        val app = App(this)
+        val read = app.holdReads()
+        runCurrent()
+
+        app.select("bob")
+        read.complete(Unit)
+        runCurrent()
+
+        assertEquals("bob", app.sourceId)
+        assertEquals(1, app.effects.restoredQueues)
+        assertEquals(listOf<String?>("alice"), app.cancelledReads.toList())
+    }
+
     @Test
     fun whatPlaysAfterARestoreStoppedWhileReadingIsSaved() = whatPlaysAfterAStoppedRestoreIsSaved { runCurrent() }
 
@@ -109,10 +163,15 @@ class NaviampCoreSessionRestoreTest {
             server.id to assertNotNull(PlaybackSessionSettings.fromTracks(listOf(savedTrack), 0)).copy(nowPlayingOpen = true)
         }
         var reads = 0
+        val cancelledReads = mutableListOf<String?>()
+        var connects = 0
+        var isReachable = true
         val effects = Effects()
         private val defaults = fakeCoreServices(provider, effects)
         private val connection = object : NaviampCoreProviderSessionPort by defaults.connection {
             override suspend fun connect(request: NaviampCoreConnectionRequest, plan: NaviampConnectionAttemptPlan): NaviampCoreConnectedSession {
+                connects += 1
+                if (!isReachable) error("Connection refused")
                 val id = (request as NaviampCoreConnectionRequest.Saved).id
                 return NaviampCoreConnectedSession(id, id, inventory = NaviampCoreConnectionInventory(records, id))
             }
@@ -122,7 +181,12 @@ class NaviampCoreSessionRestoreTest {
         private val sessions = NaviampPlaybackSessionController(object : PlaybackSessionRepository {
             override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? {
                 reads += 1
-                readIsHeld?.await()
+                try {
+                    readIsHeld?.await()
+                } catch (cancelled: CancellationException) {
+                    cancelledReads += sourceId
+                    throw cancelled
+                }
                 return saved[sourceId]
             }
 
@@ -138,11 +202,19 @@ class NaviampCoreSessionRestoreTest {
         )
         val sourceId get() = core.state.value.shell.connectionSettings.currentSourceId
         val shownTrack get() = core.state.value.shell.nowPlaying?.id
+        val isOffline get() = core.state.value.isOffline()
         val nowPlayingOpen get() = core.state.value.shell.shellChrome.nowPlayingOpen
 
         fun holdReads() = CompletableDeferred<Unit>().also { readIsHeld = it }
 
         suspend fun switchTo(id: String) { core.execute(NaviampCoreCommand.Connection.SwitchAccount(connection(id))) }
+
+        fun startRecovery() = core.startRuntimeServices()
+
+        suspend fun select(id: String, reconnect: Boolean = false) {
+            assertEquals(NaviampCoreCommandResult.SavedSourceSelected(true),
+                core.execute(NaviampCoreCommand.Connection.SelectSavedSource(id, reconnect)))
+        }
 
         suspend fun failToDelete(id: String) { core.execute(NaviampCoreCommand.Connection.Delete(connection(id))) }
 
@@ -160,6 +232,12 @@ class NaviampCoreSessionRestoreTest {
 
         /** Leaves Now Playing, which every start opens. */
         suspend fun openLibrary() { core.execute(NaviampCoreCommand.Navigation.SelectRoute(SharedRoute.Library)) }
+
+        fun assertRestoredOnce() {
+            assertEquals("saved", shownTrack)
+            assertTrue(nowPlayingOpen)
+            assertEquals(1, effects.restoredQueues)
+        }
 
         fun assertKeepsPlayingWhatStarted() {
             assertEquals(listOf("core-track"), effects.selections.map { it.current?.id?.value })
