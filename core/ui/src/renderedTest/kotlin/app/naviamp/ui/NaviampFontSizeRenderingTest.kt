@@ -56,7 +56,7 @@ class NaviampFontSizeRenderingTest {
                             0 -> NaviampMiniNowPlaying(nowPlaying, NaviampColors(), {}, actions)
                             1 -> NaviampQueueContent(nowPlaying, null, NaviampColors(), actions)
                             2 -> CenteredLyricsList(
-                                listOf(NaviampLyricLineUi(0, text = "Lyric line")), 0, null, 0,
+                                listOf(NaviampLyricLineUi(0, text = "Lyric line")), 0, { null }, 0,
                                 NaviampColors(), rememberLazyListState(), {},
                             )
                         }

@@ -12,6 +12,8 @@ import org.jetbrains.skia.Image
 internal class WindowsRasterPresenter(private val window: Window) : NaviampRasterPresenter {
     // The composition target is the main HWND; owned Compose popup HWNDs stack above it.
     override val contentBelowOwnedWindows = true
+    override val presentsVerticalMotion = true
+    override val presentsOpacity = true
     override fun create(): NaviampRasterRegion = object : NaviampRasterRegion {
         private var handle = 0L
         private var cachedImages = emptyList<ImageBitmap>()
@@ -34,14 +36,18 @@ internal class WindowsRasterPresenter(private val window: Window) : NaviampRaste
                     }
                 }.toTypedArray()
                 val placements = layers.map { it.placement(bounds.width, bounds.height) }
-                val scalars = placements.flatMap { listOf(it.x, it.left, it.right) }
+                // Per layer: horizontal position, clip edges, vertical position and opacity.
+                val scalars = placements.flatMapIndexed { index, it ->
+                    listOf(it.x, it.left, it.right, it.top, NaviampRasterScalar(layers[index].opacity, layers[index].opacityMotion))
+                }
                 WindowsRasterNative.present(handle,
                     doubleArrayOf(clip.left.toDouble(), clip.top.toDouble(), clip.width.toDouble(), clip.height.toDouble(),
                         (bounds.left - clip.left).toDouble(), (bounds.top - clip.top).toDouble(),
                         bounds.width.toDouble(), bounds.height.toDouble(), cornerRadius.toDouble()),
                     pngs,
-                    placements.map { doubleArrayOf(it.x.value.toDouble(), it.y.toDouble(),
-                        it.left.value.toDouble(), it.right.value.toDouble(), it.height.toDouble()) }.toTypedArray(),
+                    placements.mapIndexed { index, it -> doubleArrayOf(it.x.value.toDouble(), it.top.value.toDouble(),
+                        it.left.value.toDouble(), it.right.value.toDouble(), it.height.toDouble(),
+                        layers[index].opacity.toDouble()) }.toTypedArray(),
                     scalars.map { scalar -> scalar.motion?.values?.map(Float::toDouble)?.toDoubleArray() ?: doubleArrayOf() }.toTypedArray(),
                     scalars.map { scalar -> scalar.motion?.timesMillis?.map { it / 1000.0 }?.toDoubleArray() ?: doubleArrayOf() }.toTypedArray(),
                     scalars.map { it.motion?.repeat == true }.toBooleanArray(), restart)

@@ -2,6 +2,7 @@ package app.naviamp.ui
 
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** Shared deadlines for cached pixels. Translation retains its original sampling cadence. */
 internal fun naviampRasterMotionDelay(
@@ -20,7 +21,14 @@ internal fun naviampRasterFrameDelay(
     if (needsUpdate) return 0L
     var next: Long? = null
     for (layer in layers) {
-        val delay = naviampRasterMotionDelay(layer.translation, layer.revealMotion, width, elapsedMillis) ?: continue
+        val delay = listOfNotNull(
+            naviampRasterMotionDelay(layer.translation, layer.revealMotion, width, elapsedMillis),
+            // A frame samples vertical motion in whole pixels and opacity in its drawn levels.
+            layer.offsetYMotion?.nextQuantizedChangeMillis(elapsedMillis) { it.roundToInt().toLong() }
+                ?.minus(elapsedMillis.coerceAtLeast(0L)),
+            layer.opacityMotion?.nextQuantizedChangeMillis(elapsedMillis, ::naviampOpacityStep)
+                ?.minus(elapsedMillis.coerceAtLeast(0L)),
+        ).minOrNull() ?: continue
         next = next?.let { minOf(it, delay) } ?: delay
     }
     return next

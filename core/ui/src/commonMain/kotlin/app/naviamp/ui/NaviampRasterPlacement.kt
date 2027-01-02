@@ -8,6 +8,8 @@ internal data class NaviampRasterScalar(val value: Float, val motion: NaviampLay
 internal data class NaviampRasterPlacement(
     val x: NaviampRasterScalar,
     val y: Float,
+    /** [y] with the layer's vertical displacement. */
+    val top: NaviampRasterScalar,
     val left: NaviampRasterScalar,
     val right: NaviampRasterScalar,
     val height: Float,
@@ -21,6 +23,8 @@ internal fun naviampRasterPlacement(
     clipFromStart: Boolean,
     width: Float,
     height: Float,
+    offsetY: Float = 0f,
+    offsetYMotion: NaviampLayerMotion? = null,
 ): NaviampRasterPlacement {
     fun NaviampLayerMotion?.mapped(scale: Float, offset: Float = 0f) =
         this?.copy(values = values.map { it * scale + offset })
@@ -28,6 +32,7 @@ internal fun naviampRasterPlacement(
     return NaviampRasterPlacement(
         x = NaviampRasterScalar(origin.x, translation.mapped(1f, origin.x)),
         y = origin.y,
+        top = NaviampRasterScalar(origin.y + offsetY, offsetYMotion.mapped(1f, origin.y)),
         left = if (clipFromStart) edge else NaviampRasterScalar(0f),
         right = if (clipFromStart) NaviampRasterScalar(width) else edge,
         height = height,
@@ -35,7 +40,7 @@ internal fun naviampRasterPlacement(
 }
 
 internal fun NaviampRasterLayer.placement(width: Float, height: Float): NaviampRasterPlacement =
-    naviampRasterPlacement(origin, translation, reveal, revealMotion, clipFromStart, width, height)
+    naviampRasterPlacement(origin, translation, reveal, revealMotion, clipFromStart, width, height, offsetY, offsetYMotion)
 
 /** Layout moves preserve the timeline; new pixels, motion, or viewport size start a new scene. */
 internal class NaviampRasterSceneClock {

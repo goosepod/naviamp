@@ -63,6 +63,7 @@ struct Layer {
     ComPtr<IDCompositionVisual> mask, pixels;
     ComPtr<IDCompositionRectangleClip> clip;
     ComPtr<IDCompositionSurface> surface;
+    ComPtr<IDCompositionEffectGroup> effect;
 };
 struct Region {
     std::shared_ptr<Host> host;
@@ -118,6 +119,8 @@ ComPtr<IDCompositionAnimation> animation(IDCompositionDevice* device,
     if (values.size() < 2 || times.size() != values.size()) throw std::runtime_error("Invalid scalar timeline");
     checked(device->CreateAnimation(&result));
     checked(result->SetAbsoluteBeginTime(begin));
+    // A timeline that starts later holds its first value until then.
+    if (times.front() > 0.0) checked(result->AddCubic(0.0, static_cast<float>(values.front()), 0, 0, 0));
     for (size_t i = 0; i + 1 < values.size(); ++i) {
         checked(result->AddCubic(times[i], static_cast<float>(values[i]),
             static_cast<float>((values[i + 1] - values[i]) / (times[i + 1] - times[i])), 0, 0));
@@ -203,8 +206,10 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_WindowsRasterNative_presen
             }
         }
         LARGE_INTEGER begin; QueryPerformanceCounter(&begin);
-        std::vector<jboolean> repeats(count * 3);
-        env->GetBooleanArrayRegion(repeatArray, 0, count * 3, repeats.data());
+        // Channels per layer: horizontal position, clip left, clip right, vertical position, opacity.
+        constexpr int channels = 5;
+        std::vector<jboolean> repeats(count * channels);
+        env->GetBooleanArrayRegion(repeatArray, 0, count * channels, repeats.data());
         for (int i = 0; i < count; ++i) {
             auto& layer = region->layers[i];
             auto png = static_cast<jbyteArray>(env->GetObjectArrayElement(pngs, i));
@@ -212,11 +217,10 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_WindowsRasterNative_presen
             if (!restart) continue;
             auto raw = static_cast<jdoubleArray>(env->GetObjectArrayElement(geometryArray, i));
             auto geometry = doubles(env, raw); env->DeleteLocalRef(raw);
-            if (geometry.size() != 5) throw std::runtime_error("Invalid layer geometry");
-            checked(layer.pixels->SetOffsetY(static_cast<float>(geometry[1])));
+            if (geometry.size() != 6) throw std::runtime_error("Invalid layer geometry");
             checked(layer.clip->SetTop(0.0f)); checked(layer.clip->SetBottom(static_cast<float>(geometry[4])));
-            for (int channel = 0; channel < 3; ++channel) {
-                const int index = i * 3 + channel;
+            for (int channel = 0; channel < channels; ++channel) {
+                const int index = i * channels + channel;
                 auto v = static_cast<jdoubleArray>(env->GetObjectArrayElement(valuesArray, index));
                 auto t = static_cast<jdoubleArray>(env->GetObjectArrayElement(timesArray, index));
                 auto motion = animation(host.device.Get(), doubles(env, v), doubles(env, t), repeats[index], begin);
@@ -224,6 +228,18 @@ extern "C" JNIEXPORT void JNICALL Java_app_naviamp_ui_WindowsRasterNative_presen
                 if (channel == 0) checked(motion ? layer.pixels->SetOffsetX(motion.Get()) : layer.pixels->SetOffsetX(static_cast<float>(geometry[0])));
                 if (channel == 1) checked(motion ? layer.clip->SetLeft(motion.Get()) : layer.clip->SetLeft(static_cast<float>(geometry[2])));
                 if (channel == 2) checked(motion ? layer.clip->SetRight(motion.Get()) : layer.clip->SetRight(static_cast<float>(geometry[3])));
+                if (channel == 3) checked(motion ? layer.pixels->SetOffsetY(motion.Get()) : layer.pixels->SetOffsetY(static_cast<float>(geometry[1])));
+                if (channel == 4) {
+                    // An effect group composes its visual off screen, so only layers that fade have one.
+                    if (motion || geometry[5] < 1.0) {
+                        if (!layer.effect) checked(host.device->CreateEffectGroup(&layer.effect));
+                        checked(motion ? layer.effect->SetOpacity(motion.Get()) : layer.effect->SetOpacity(static_cast<float>(geometry[5])));
+                        checked(layer.pixels->SetEffect(layer.effect.Get()));
+                    } else if (layer.effect) {
+                        checked(layer.pixels->SetEffect(nullptr));
+                        layer.effect.Reset();
+                    }
+                }
             }
         }
         checked(host.device->Commit());

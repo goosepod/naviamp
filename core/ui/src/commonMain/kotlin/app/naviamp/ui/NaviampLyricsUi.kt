@@ -7,44 +7,107 @@ internal fun Lyrics.toNaviampLyricLinesUi(): List<NaviampLyricLineUi> {
     val cuesByLineIndex = cueLines.associateBy { it.lineIndex }
     return lines.mapIndexed { index, line ->
         val cueLine = cuesByLineIndex[index]
+        val text = line.text.withPlainLatinApostrophes()
         NaviampLyricLineUi(
             startMillis = cueLine?.startMillis ?: line.startMillis,
-            text = line.text,
+            text = text,
             endMillis = cueLine?.endMillis,
             agentId = cueLine?.agentId,
-            cues = cueLine?.cues.orEmpty().map { it.toNaviampLyricCueUi() },
+            // Byte offsets describe the text as it arrived; a rewritten line finds its words by text.
+            cues = cueLine?.cues.orEmpty().map { it.toNaviampLyricCueUi(keepByteRange = text == line.text) },
         )
     }
 }
 
-private fun LyricCue.toNaviampLyricCueUi(): NaviampLyricCueUi =
+private fun LyricCue.toNaviampLyricCueUi(keepByteRange: Boolean): NaviampLyricCueUi =
     NaviampLyricCueUi(
         startMillis = startMillis,
         endMillis = endMillis,
-        text = text,
-        byteStart = byteStart,
-        byteEnd = byteEnd,
+        text = text.withPlainLatinApostrophes(),
+        byteStart = byteStart.takeIf { keepByteRange },
+        byteEnd = byteEnd.takeIf { keepByteRange },
     )
+
+/**
+ * Some lyric files write the apostrophe of a Latin word (I'm, livin') as the full-width form, which
+ * fonts draw a whole character cell wide. Next to a Latin letter it is shown as a plain apostrophe.
+ */
+internal fun String.withPlainLatinApostrophes(): String {
+    if (FullWidthApostrophe !in this) return this
+    return buildString(length) {
+        this@withPlainLatinApostrophes.forEachIndexed { index, char ->
+            val besideLatinLetter = char == FullWidthApostrophe &&
+                (this@withPlainLatinApostrophes.getOrNull(index - 1).isLatinLetter() ||
+                    this@withPlainLatinApostrophes.getOrNull(index + 1).isLatinLetter())
+            append(if (besideLatinLetter) '\'' else char)
+        }
+    }
+}
+
+private const val FullWidthApostrophe = '\uFF07'
+
+private fun Char?.isLatinLetter(): Boolean = this != null && (this in 'a'..'z' || this in 'A'..'Z')
+
+/** The last line that has started, allowing the scroll its short lead; -1 before the first. */
+internal fun List<NaviampLyricLineUi>.activeLyricLineIndex(positionMillis: Long?, offsetMillis: Int): Int {
+    val position = positionMillis ?: return -1
+    return indexOfLast { line ->
+        line.startMillis?.plus(offsetMillis)?.let { it <= position + LyricsAutoScrollLeadMillis } == true
+    }
+}
+
+/** A stretch with no singing before the line at [beforeLineIndex]. Times are lyric time, without offset. */
+internal data class NaviampLyricBreak(val beforeLineIndex: Int, val startMillis: Long, val endMillis: Long)
+
+/** The shortest silence shown as a break; shorter ones are a singer's breath. */
+internal const val LyricBreakMinMillis = 6_000L
+
+/**
+ * Instrumental breaks: the introduction before the first timed line, and the time between a line
+ * that says when it ends and the next line. A line without an end time may still be sounding when
+ * the next begins, so nothing is assumed after it. Breaks belong to word-synced display: lines shown
+ * line by line or as plain text carry no word timing and have none.
+ */
+internal fun List<NaviampLyricLineUi>.lyricBreaks(): List<NaviampLyricBreak> {
+    val breaks = mutableListOf<NaviampLyricBreak>()
+    if (none { it.cues.isNotEmpty() }) return breaks
+    val first = indexOfFirst { it.startMillis != null }
+    if (first < 0) return breaks
+    val firstStart = requireNotNull(this[first].startMillis)
+    if (firstStart >= LyricBreakMinMillis) breaks += NaviampLyricBreak(first, 0L, firstStart)
+    for (index in first until lastIndex) {
+        val end = this[index].endMillis ?: continue
+        val next = this[index + 1].startMillis ?: continue
+        if (next - end >= LyricBreakMinMillis) breaks += NaviampLyricBreak(index + 1, end, next)
+    }
+    return breaks
+}
+
+/** The break in progress, until its line becomes active. */
+internal fun List<NaviampLyricBreak>.activeLyricBreak(positionMillis: Long?, offsetMillis: Int): NaviampLyricBreak? {
+    val lyricMillis = (positionMillis ?: return null) - offsetMillis
+    return firstOrNull { lyricMillis >= it.startMillis && lyricMillis + LyricsAutoScrollLeadMillis < it.endMillis }
+}
+
+/** How long until a break starts or the one in progress ends, or null when neither will happen. */
+internal fun List<NaviampLyricBreak>.millisUntilLyricBreakChange(positionMillis: Long?, offsetMillis: Int): Long? {
+    val lyricMillis = (positionMillis ?: return null) - offsetMillis
+    return flatMap { listOf(it.startMillis, it.endMillis - LyricsAutoScrollLeadMillis) }
+        .map { it - lyricMillis }.filter { it > 0L }.minOrNull()
+}
+
+/** How long until another line becomes active, or null when no later line will. */
+internal fun List<NaviampLyricLineUi>.millisUntilNextLyricLine(positionMillis: Long?, offsetMillis: Int): Long? {
+    val position = positionMillis ?: return null
+    return mapNotNull { line ->
+        line.startMillis?.plus(offsetMillis)?.minus(LyricsAutoScrollLeadMillis)?.minus(position)?.takeIf { it > 0L }
+    }.minOrNull()
+}
 
 internal data class NaviampLyricHighlightSegment(
     val text: String,
     val progress: Float,
 )
-
-/**
- * A stable revision for word-synced text layout. Karaoke text only needs a new paragraph when a
- * cue begins; rebuilding it for every playback tick overwhelms native text-resource cleanup on
- * Desktop during long sessions.
- */
-internal fun NaviampLyricLineUi.karaokeHighlightRevision(
-    positionMillis: Long?,
-    offsetMillis: Int,
-): Int {
-    val position = positionMillis ?: return 0
-    return cues.count { cue ->
-        cue.startMillis?.plus(offsetMillis.toLong())?.let { it < position } == true
-    }
-}
 
 /**
  * Converts absolute karaoke cue timing into non-overlapping display segments for one lyric line.
@@ -63,7 +126,7 @@ internal fun NaviampLyricLineUi.karaokeHighlightSegments(
     var cursor = 0
     var precedingProgress = 0f
     cues.forEachIndexed { index, cue ->
-        val range = text.resolveCueRange(cue, cursor) ?: return@forEachIndexed
+        val range = text.resolveLyricCueRange(cue, cursor) ?: return@forEachIndexed
         if (range.start < cursor || range.endExclusive <= range.start) return@forEachIndexed
 
         val progress = cue.highlightProgress(
@@ -107,7 +170,7 @@ private fun NaviampLyricCueUi.highlightProgress(
     return ((position - start).toFloat() / (end - start).toFloat()).coerceIn(0f, 1f)
 }
 
-private fun String.resolveCueRange(cue: NaviampLyricCueUi, searchFrom: Int): LyricTextRange? {
+internal fun String.resolveLyricCueRange(cue: NaviampLyricCueUi, searchFrom: Int): LyricTextRange? {
     val byteRange = cue.byteRangeIn(this)
     if (byteRange != null &&
         byteRange.start >= searchFrom &&
@@ -152,7 +215,7 @@ private fun String.utf8ByteOffsetToCharIndex(targetOffset: Int): Int? {
     return charIndex.takeIf { byteOffset == targetOffset }
 }
 
-private data class LyricTextRange(
+internal data class LyricTextRange(
     val start: Int,
     val endExclusive: Int,
 )
