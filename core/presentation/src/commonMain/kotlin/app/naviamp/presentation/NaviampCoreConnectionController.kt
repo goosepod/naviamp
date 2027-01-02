@@ -7,6 +7,7 @@ import app.naviamp.domain.diagnostics.NaviampLog
 import app.naviamp.domain.settings.ConnectionFormState
 import app.naviamp.domain.settings.connectionFormError
 import app.naviamp.domain.settings.defaultSelectedMusicFolderIds
+import app.naviamp.domain.settings.musicFolderSelectionToSave
 import app.naviamp.domain.settings.selectedMusicFolderSummary
 import app.naviamp.domain.settings.toggleSelectedMusicFolderId
 import app.naviamp.domain.source.ConnectionFailure
@@ -968,7 +969,8 @@ class NaviampCoreConnectionController(
                 librarySourceConnection = editable
                 val knownIds = editable.availableMusicFolders.map { it.id }.toSet()
                 val retainedSelection = editable.form.selectedMusicFolderIds.filter { it in knownIds }
-                val selectedIds = defaultSelectedMusicFolderIds(retainedSelection, editable.availableMusicFolders)
+                val selectedIds = defaultSelectedMusicFolderIds(
+                    retainedSelection, editable.availableMusicFolders, editable.requiresMusicFolderSelection)
                 updateLibrarySourcePicker {
                     NaviampLibrarySourcePickerUi(
                         visible = true,
@@ -1010,7 +1012,8 @@ class NaviampCoreConnectionController(
         updateLibrarySourcePicker { it.copy(saving = true, errorKind = null) }
         val connected = connect(
             request = NaviampCoreConnectionRequest.Form(
-                form = editable.form.copy(selectedMusicFolderIds = picker.selectedIds),
+                form = editable.form.copy(selectedMusicFolderIds = musicFolderSelectionToSave(
+                    picker.selectedIds, picker.libraries, editable.requiresMusicFolderSelection)),
                 savedConnectionId = sourceId,
             ),
             trigger = NaviampConnectionAttemptTrigger.LibrarySources,
@@ -1191,8 +1194,9 @@ class NaviampCoreConnectionController(
      * suspends; a check that completes after Cancel, a form change or a newer save is discarded.
      */
     private suspend fun save() {
-        val form = stateStore.state.value.shell.connectionSettings.connection.form
         val editId = editingConnectionId
+        val form = stateStore.state.value.shell.connectionSettings.connection.form
+            .let { if (editId == null) it.withLibrariesOfSavedAccount() else it }
         val original = originalEditingForm
         val generation = ++editorGeneration
         val request = NaviampCoreConnectionRequest.Form(form, editId)
@@ -1248,6 +1252,13 @@ class NaviampCoreConnectionController(
             app.naviamp.domain.provider.ProviderDiscoveryStatus.Unavailable
         }
         return aurralCompanionVerificationError(status)
+    }
+
+    /** An account that is already saved keeps its libraries, so storage refuses a second copy of it. */
+    private fun ConnectionFormState.withLibrariesOfSavedAccount(): ConnectionFormState {
+        if (selectedMusicFolderIds.isNotEmpty()) return this
+        val saved = inventory.connections.firstOrNull { it.isSameLogin(this) } ?: return this
+        return copy(selectedMusicFolderIds = saved.selectedMusicFolderIds)
     }
 
     /** Same saved account, server and Library scope as the session in use; only details such as the name or password differ. */
@@ -1383,6 +1394,7 @@ class NaviampCoreConnectionController(
                     selectedIds = saved.selectedMusicFolderIds,
                     availableFolders = availableFolders,
                 ),
+                allLibrariesSelected = saved.selectedMusicFolderIds.isEmpty(),
                 current = saved.id == currentId,
             )
         }

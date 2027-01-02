@@ -429,8 +429,8 @@ class SettingsSyncMappingTest {
         assertEquals("Goosepod", result.firstConnectionForm?.displayName)
         assertEquals(
             listOf(
-                "navidrome:https://navidrome.lan:ursasmar",
-                "navidrome:https://away.example:demo2",
+                "navidrome:https://navidrome.lan:ursasmar:folders=folder-one,folder-two",
+                "navidrome:https://away.example:demo2:folders=folder-one,folder-two",
             ),
             repository.cacheNamespaces,
         )

@@ -3,6 +3,7 @@ package app.naviamp.provider.navidrome
 import app.naviamp.domain.source.ConnectionTlsSettings
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.provider.ProviderIdBandcamp
+import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.ProviderIdSubsonic
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -263,27 +264,30 @@ class NavidromeConnectionPreparationTest {
     }
 
     @Test
-    fun backfillsFirstMusicFolderWhenSelectionIsEmpty() = runTest {
-        val prepared = prepareNavidromeConnection(
-            NavidromeConnectionLoginRequest(
-                baseUrl = "https://music.example.test",
-                username = "demo",
-                password = "secret",
-                displayName = "Home Music",
-                tlsSettings = ConnectionTlsSettings(),
-                savedConnectionForLogin = null,
-            ),
-            validateConnection = {},
-            musicFolders = {
-                listOf(
-                    NavidromeMusicFolder(id = "1", name = "Music Library"),
-                    NavidromeMusicFolder(id = "2", name = "Classical"),
-                )
-            },
-            nativeTokenFromPassword = { connection, _, _ -> connection },
-        )
+    fun aNewConnectionUsesAllLibrariesWhenNoneIsChosen() = runTest {
+        for (providerId in listOf(ProviderIdNavidrome, ProviderIdSubsonic)) {
+            val prepared = prepareNavidromeConnection(
+                NavidromeConnectionLoginRequest(
+                    providerId = providerId,
+                    baseUrl = "https://music.example.test",
+                    username = "demo",
+                    password = "secret",
+                    displayName = "Home Music",
+                    tlsSettings = ConnectionTlsSettings(),
+                    savedConnectionForLogin = null,
+                ),
+                validateConnection = {},
+                musicFolders = {
+                    listOf(
+                        NavidromeMusicFolder(id = "1", name = "Downloads"),
+                        NavidromeMusicFolder(id = "2", name = "Music Library"),
+                    )
+                },
+                nativeTokenFromPassword = { connection, _, _ -> connection },
+            )
 
-        assertEquals(listOf("1"), prepared.connection.selectedMusicFolderIds)
+            assertEquals(emptyList(), prepared.connection.selectedMusicFolderIds, providerId)
+        }
     }
 
     @Test
@@ -312,22 +316,23 @@ class NavidromeConnectionPreparationTest {
     }
 
     @Test
-    fun keepsEmptySelectionWhenMusicFolderBackfillFails() = runTest {
+    fun bandcampStartsWithItsFirstMusicCollection() = runTest {
         val prepared = prepareNavidromeConnection(
             NavidromeConnectionLoginRequest(
-                baseUrl = "https://music.example.test",
-                username = "demo",
-                password = "secret",
-                displayName = "Home Music",
+                providerId = ProviderIdBandcamp,
+                baseUrl = "https://bandcamp.com/api/subsonic",
+                username = "fan",
+                password = "generated-password",
+                displayName = "Bandcamp",
                 tlsSettings = ConnectionTlsSettings(),
                 savedConnectionForLogin = null,
+                nativeAuthEnabled = false,
             ),
             validateConnection = {},
-            musicFolders = { error("music folders unavailable") },
-            nativeTokenFromPassword = { connection, _, _ -> connection },
+            musicFolders = { listOf(NavidromeMusicFolder("collection", "Collection"), NavidromeMusicFolder("other", "Other")) },
         )
 
-        assertEquals(emptyList(), prepared.connection.selectedMusicFolderIds)
+        assertEquals(listOf("collection"), prepared.connection.selectedMusicFolderIds)
     }
 
     @Test

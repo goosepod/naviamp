@@ -245,8 +245,10 @@ private fun SettingsSyncServerProfile.toProviderMediaSourceConnection(existing: 
         selectedMusicFolderIds = existing?.selectedMusicFolderIds ?: selectedMusicFolderIds,
     )
 
+/** Names the chosen libraries, because the name without any belongs to the connection that uses all of them. */
 private val SettingsSyncServerProfile.cacheNamespace: String
-    get() = "${providerId}:${primaryUrl}:${username}"
+    get() = "${providerId}:${primaryUrl}:${username}" +
+        selectedMusicFolderIds.takeIf { it.isNotEmpty() }?.joinToString(",", prefix = ":folders=").orEmpty()
 
 private fun PlaybackSettings.withoutDeviceLocalSettings(): PlaybackSettings =
     withDeviceLocalSettingsFrom(PlaybackSettings())

@@ -55,6 +55,7 @@
     <string name="library_sources_choose">Bibliotheken kiezen</string>
     <string name="library_sources_title">Bibliotheken</string>
     <string name="library_sources_description">Kies welke bibliotheken in Naviamp verschijnen.</string>
+    <string name="library_sources_all">Alle toegankelijke bibliotheken</string>
     <string name="library_sources_loading">Bibliotheken laden…</string>
     <string name="library_sources_empty">Deze server heeft geen bibliotheken die je kunt selecteren.</string>
     <string name="library_sources_save">Opslaan</string>

@@ -1126,9 +1126,10 @@ private fun SmartPlaylistOptionsControls(
     selectedConnectionLibraryIds: List<String>,
     onDraftChange: (SmartPlaylistDraft) -> Unit,
 ) {
-    if (selectedConnectionLibraryIds.size > 1) {
-        val selectedIds = draft.selectedLibraryIds.orEmpty().toSet()
-        val libraries = selectedConnectionLibraryIds.map { id ->
+    val libraryIds = selectedConnectionLibraryIds.ifEmpty { availableLibraries.map { it.id } }
+    if (libraryIds.size > 1) {
+        val selectedIds = (draft.selectedLibraryIds ?: libraryIds).toSet()
+        val libraries = libraryIds.map { id ->
             availableLibraries.firstOrNull { library -> library.id == id }
                 ?: ConnectionFormMusicFolder(id = id, name = smartPlaylistLibraryName(id, availableLibraries))
         }
@@ -1150,7 +1151,9 @@ private fun SmartPlaylistOptionsControls(
                             if (updated.isNotEmpty()) {
                                 onDraftChange(
                                     draft.copy(
-                                        selectedLibraryIds = selectedConnectionLibraryIds.filter { it in updated },
+                                        // All libraries of the account need no limit, which also covers ones added later.
+                                        selectedLibraryIds = libraryIds.filter { it in updated }
+                                            .takeUnless { selectedConnectionLibraryIds.isEmpty() && it == libraryIds },
                                     ),
                                 )
                             }

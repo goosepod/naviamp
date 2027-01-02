@@ -2617,7 +2617,7 @@ class NaviampCoreConnectionControllerTest {
         val fixture = fixture(
             selectedMusicFolderIds = listOf("2", "stale-id"),
             availableMusicFolders = listOf(
-                ConnectionFormMusicFolder("1", "Music", defaultSelected = true),
+                ConnectionFormMusicFolder("1", "Music"),
                 ConnectionFormMusicFolder("2", "Classical"),
             ),
         )
@@ -2638,7 +2638,7 @@ class NaviampCoreConnectionControllerTest {
         val fixture = fixture(
             selectedMusicFolderIds = listOf("1"),
             availableMusicFolders = listOf(
-                ConnectionFormMusicFolder("1", "Music", defaultSelected = true),
+                ConnectionFormMusicFolder("1", "Music"),
                 ConnectionFormMusicFolder("2", "Classical"),
             ),
             onSourceChanging = { previous, next -> transitions += previous to next },
@@ -2654,12 +2654,76 @@ class NaviampCoreConnectionControllerTest {
         fixture.controller.execute(NaviampCoreCommand.Library.SaveSources)
 
         val (request, plan) = fixture.port.connectRequests.single()
-        assertEquals(listOf("1", "2"), (request as NaviampCoreConnectionRequest.Form).form.selectedMusicFolderIds)
+        assertEquals(emptyList(), (request as NaviampCoreConnectionRequest.Form).form.selectedMusicFolderIds)
         assertEquals("source-1", request.savedConnectionId)
         assertTrue(plan.restoreSavedSession)
         assertEquals(listOf<Pair<String?, String>>("source-1" to "source-1"), transitions)
         assertEquals(1, connectedNotifications)
         assertFalse(fixture.store.state.value.shell.library.sourcePicker.visible)
+    }
+
+    @Test
+    fun aConnectionWithoutALibraryChoiceTicksAllAndCanBeNarrowedAndWidened() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(
+            availableMusicFolders = listOf(ConnectionFormMusicFolder("1", "Downloads"), ConnectionFormMusicFolder("2", "Music")),
+        )
+        suspend fun savedAfter(vararg toggled: String): List<String> {
+            fixture.port.connectRequests.clear()
+            fixture.controller.execute(NaviampCoreCommand.Library.OpenSources)
+            assertEquals(listOf("1", "2"), fixture.store.state.value.shell.library.sourcePicker.selectedIds)
+            toggled.forEach { fixture.controller.dispatch(NaviampCoreCommand.Library.ToggleSource(it)) }
+            fixture.controller.execute(NaviampCoreCommand.Library.SaveSources)
+            return (fixture.port.connectRequests.single().first as NaviampCoreConnectionRequest.Form).form.selectedMusicFolderIds
+        }
+
+        assertEquals(emptyList(), savedAfter())
+        assertEquals(listOf("2"), savedAfter("1"))
+        assertEquals(emptyList(), savedAfter("1", "1"))
+    }
+
+    @Test
+    fun aProviderThatRequiresALibraryChoiceSavesEveryTickedLibrary() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(
+            selectedMusicFolderIds = listOf("1"),
+            availableMusicFolders = listOf(ConnectionFormMusicFolder("1", "Collection"), ConnectionFormMusicFolder("2", "Other")),
+        )
+        fixture.port.requiresMusicFolderSelection = true
+        fixture.controller.execute(NaviampCoreCommand.Library.OpenSources)
+        fixture.controller.dispatch(NaviampCoreCommand.Library.ToggleSource("2"))
+
+        fixture.controller.execute(NaviampCoreCommand.Library.SaveSources)
+
+        val request = fixture.port.connectRequests.single().first as NaviampCoreConnectionRequest.Form
+        assertEquals(listOf("1", "2"), request.form.selectedMusicFolderIds)
+    }
+
+    /** With the same libraries, storage refuses it as a duplicate instead of hiding the saved account behind a new one. */
+    @Test
+    fun addingASavedAccountAgainAsksForItsSavedLibraries() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord().copy(selectedMusicFolderIds = listOf("1"))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+        for ((server, expected) in listOf("https://music.example" to listOf("1"), "https://new.example" to emptyList())) {
+            fixture.port.connectRequests.clear()
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.AddAccount)
+            fixture.controller.dispatch(NaviampCoreCommand.Connection.ChangeForm(
+                ConnectionFormState(serverUrl = server, username = "demo", password = "secret")))
+
+            fixture.controller.execute(NaviampCoreCommand.Connection.Connect)
+
+            val request = fixture.port.connectRequests.single().first as NaviampCoreConnectionRequest.Form
+            assertEquals(null, request.savedConnectionId)
+            assertEquals(expected, request.form.selectedMusicFolderIds, server)
+        }
+    }
+
+    @Test
+    fun savedConnectionsSayWhetherTheyUseAllLibraries() = kotlinx.coroutines.test.runTest {
+        val fixture = fixture(savedRecords = listOf(savedRecord(),
+            savedRecord(id = "source-2", serverUrl = "https://other.example").copy(selectedMusicFolderIds = listOf("1"))))
+        fixture.controller.execute(NaviampCoreCommand.Connection.ConnectSaved(savedConnectionUi()))
+
+        assertEquals(mapOf("source-1" to true, "source-2" to false),
+            fixture.store.state.value.shell.connectionSettings.connection.savedConnections.associate { it.id to it.allLibrariesSelected })
     }
 
     @Test
@@ -2969,7 +3033,10 @@ private class FakeProviderSessionPort(
         ),
         availableMusicFolders = availableMusicFolders,
         musicFoldersLoadFailed = musicFoldersLoadFailed,
+        requiresMusicFolderSelection = requiresMusicFolderSelection,
     )
+
+    var requiresMusicFolderSelection = false
 
     /** The server under its other music folder selections; the list of saved connections shows one of them. */
     var otherFolderSelections = emptySet<String>()

@@ -55,6 +55,7 @@
     <string name="library_sources_choose">Вибрати бібліотеки</string>
     <string name="library_sources_title">Бібліотеки</string>
     <string name="library_sources_description">Виберіть бібліотеки, які відображатимуться в Naviamp.</string>
+    <string name="library_sources_all">Усі доступні медіатеки</string>
     <string name="library_sources_loading">Завантаження бібліотек…</string>
     <string name="library_sources_empty">На цьому сервері немає бібліотек, які можна вибрати.</string>
     <string name="library_sources_save">Зберегти</string>

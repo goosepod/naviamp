@@ -455,8 +455,22 @@ class NavidromeCoreProviderSessionPortTest {
 
         assertEquals("https://music.example", success.form.serverUrl)
         assertEquals(listOf("Main", "Archive"), success.availableMusicFolders.map { it.name })
+        assertFalse(success.requiresMusicFolderSelection)
         assertEquals(emptyList(), failure.availableMusicFolders)
         assertTrue(failure.musicFoldersLoadFailed)
+    }
+
+    @Test
+    fun editableBandcampConnectionRequiresALibraryChoice() = runTest {
+        val repository = TestMediaSourceRepository(savedSource().copy(providerId = app.naviamp.domain.provider.ProviderIdBandcamp))
+        val editable = NavidromeCoreProviderSessionPort(
+            mediaSources = repository,
+            serverData = repository,
+            sessionOpener = NavidromeProviderSessionOpener { _, _ -> error("not used") },
+            musicFolders = { emptyList() },
+        ).editableConnection("source-1")
+
+        assertTrue(editable.requiresMusicFolderSelection)
     }
 
     @Test

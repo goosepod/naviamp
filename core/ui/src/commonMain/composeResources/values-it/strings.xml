@@ -55,6 +55,7 @@
     <string name="library_sources_choose">Scegli librerie</string>
     <string name="library_sources_title">Librerie</string>
     <string name="library_sources_description">Scegli quali librerie mostrare in Naviamp.</string>
+    <string name="library_sources_all">Tutte le librerie accessibili</string>
     <string name="library_sources_loading">Caricamento librerie…</string>
     <string name="library_sources_empty">Questo server non ha librerie selezionabili.</string>
     <string name="library_sources_save">Salva</string>

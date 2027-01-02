@@ -21,7 +21,7 @@ import app.naviamp.domain.settings.ConnectionFormHeader
 import app.naviamp.domain.settings.ConnectionFormSecondaryUrl
 import app.naviamp.domain.settings.ConnectionFormState
 import app.naviamp.domain.settings.ProviderIdentitySettingsMigrationRepository
-import app.naviamp.domain.settings.connectionFormMusicFolders
+import app.naviamp.domain.settings.ConnectionFormMusicFolder
 import app.naviamp.domain.settings.toConnectionHeaderDefinitions
 import app.naviamp.domain.settings.toConnectionSecondaryUrls
 import app.naviamp.domain.settings.toSelectedMusicFolderIds
@@ -123,10 +123,9 @@ class NavidromeCoreProviderSessionPort(
         val folders = runCatching { musicFolders(connection) }
         return NaviampCoreEditableConnection(
             form = saved.toConnectionForm().withActiveSourcePassword(id),
-            availableMusicFolders = connectionFormMusicFolders(
-                folders.getOrDefault(emptyList()).map { it.id to it.name },
-            ),
+            availableMusicFolders = folders.getOrDefault(emptyList()).map { ConnectionFormMusicFolder(it.id, it.name) },
             musicFoldersLoadFailed = folders.isFailure,
+            requiresMusicFolderSelection = subsonicProviderProfile(saved.providerId).requiresMusicFolderSelection,
         )
     }
 

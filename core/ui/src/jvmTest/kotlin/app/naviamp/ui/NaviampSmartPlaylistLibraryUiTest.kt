@@ -2,6 +2,7 @@ package app.naviamp.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertTextContains
@@ -78,6 +79,29 @@ class NaviampSmartPlaylistLibraryUiTest {
         onNodeWithText("Libraries").assertExists()
         onNodeWithText("Ambient").assertExists()
         onNodeWithText("Rock").assertExists()
+    }
+
+    @Test
+    fun aConnectionWithAllLibrariesCanStillLimitAPlaylist() = runComposeUiTest {
+        var saved: SmartPlaylistDefinition? = null
+        val draft = SmartPlaylistDraft.fromDefinition(SmartPlaylistDefinition("Mix", rules = listOf(
+            SmartPlaylistCondition(SmartPlaylistOperator.Is, SmartPlaylistFields.LibraryId, SmartPlaylistValue.Number(2)))))
+        setContent { SmartPlaylistBuilderDialog(NaviampColors(), draft, availableLibraries = testLibraries(),
+            onDismissRequest = {}, onSave = { saved = it }) }
+        fun savedLibraries(): List<String>? {
+            saved = null
+            onNodeWithTag(SmartPlaylistSaveTestTag).performClick()
+            waitUntil(timeoutMillis = 5_000) { saved != null }
+            return saved?.libraryIds
+        }
+        fun toggleAmbient() = onAllNodesWithText("Ambient").onLast().performScrollTo().performClick()
+        onNodeWithTag("smart-playlist-options-toggle").performScrollTo().performClick()
+
+        assertEquals(null, savedLibraries(), "All libraries, also ones added on the server later")
+        toggleAmbient()
+        assertEquals(listOf("4"), savedLibraries())
+        toggleAmbient()
+        assertEquals(null, savedLibraries())
     }
 
     @Test

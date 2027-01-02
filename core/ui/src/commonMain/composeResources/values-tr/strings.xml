@@ -55,6 +55,7 @@
     <string name="library_sources_choose">Kitaplıkları seç</string>
     <string name="library_sources_title">Kitaplıklar</string>
     <string name="library_sources_description">Naviamp’ta görünecek kitaplıkları seçin.</string>
+    <string name="library_sources_all">Erişilebilen tüm kitaplıklar</string>
     <string name="library_sources_loading">Kitaplıklar yükleniyor…</string>
     <string name="library_sources_empty">Bu sunucuda seçilebilir kitaplık yok.</string>
     <string name="library_sources_save">Kaydet</string>

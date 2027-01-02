@@ -53,6 +53,7 @@
     <string name="library_sources_choose">Escolher bibliotecas</string>
     <string name="library_sources_title">Bibliotecas</string>
     <string name="library_sources_description">Escolha quais bibliotecas aparecem no Naviamp.</string>
+    <string name="library_sources_all">Todas as bibliotecas acessíveis</string>
     <string name="library_sources_loading">Carregando bibliotecas…</string>
     <string name="library_sources_empty">Este servidor não tem bibliotecas selecionáveis.</string>
     <string name="library_sources_save">Salvar</string>

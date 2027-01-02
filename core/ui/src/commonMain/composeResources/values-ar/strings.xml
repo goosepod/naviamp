@@ -53,6 +53,7 @@
     <string name="library_sources_choose">اختيار المكتبات</string>
     <string name="library_sources_title">المكتبات</string>
     <string name="library_sources_description">اختر المكتبات التي تظهر في Naviamp.</string>
+    <string name="library_sources_all">جميع المكتبات المتاحة</string>
     <string name="library_sources_loading">جارٍ تحميل المكتبات…</string>
     <string name="library_sources_empty">لا يحتوي هذا الخادم على مكتبات قابلة للاختيار.</string>
     <string name="library_sources_save">حفظ</string>

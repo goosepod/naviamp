@@ -55,6 +55,7 @@
     <string name="library_sources_choose">选择媒体库</string>
     <string name="library_sources_title">媒体库</string>
     <string name="library_sources_description">选择要在 Naviamp 中显示的媒体库。</string>
+    <string name="library_sources_all">所有可访问的音乐库</string>
     <string name="library_sources_loading">正在加载媒体库…</string>
     <string name="library_sources_empty">此服务器没有可选择的媒体库。</string>
     <string name="library_sources_save">保存</string>

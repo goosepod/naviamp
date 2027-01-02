@@ -198,9 +198,15 @@ data class NaviampSavedConnectionUi(
     val serverUrl: String,
     val username: String,
     val providerId: String = ProviderIdNavidrome,
+    /** The names of the chosen libraries that are known. */
     val selectedLibrarySummary: String = "",
+    val allLibrariesSelected: Boolean = false,
     val current: Boolean = false,
 )
+
+@Composable
+internal fun NaviampSavedConnectionUi.librarySummary(): String =
+    if (allLibrariesSelected) stringResource(Res.string.library_sources_all) else selectedLibrarySummary
 
 @Composable
 fun NaviampSharedSettingsContent(
