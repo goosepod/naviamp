@@ -528,13 +528,16 @@ class NavidromeProvider(
     private suspend fun libraryScopedArtistAlbums(artistId: ArtistId, albums: List<JsonObject>): List<Album> {
         val entries = albums.map { json -> json to json.toAlbum() }
         val selected = selectedMusicFolderIds
-        val libraries = if (selected.isNotEmpty() && entries.isNotEmpty()) {
+        val copyKeys = entries.mapNotNull { (json, _) -> json.releaseCopyKey() }
+        // All libraries hide no album, so they only matter when releases look alike.
+        val needsLibraries = if (selected.isEmpty()) copyKeys.size > copyKeys.toSet().size else entries.isNotEmpty()
+        val libraries = if (needsLibraries) {
             artistAlbumLibraries(artistId, entries.mapTo(mutableSetOf()) { it.second.id.value })
         } else null
         fun libraryOf(album: Album): String? = libraries?.get(album.id.value)
         fun selectionRank(library: String?): Int =
             library?.let(selected::indexOf)?.takeIf { it >= 0 } ?: Int.MAX_VALUE
-        val inScope = entries.filter { (_, album) -> libraryOf(album)?.let { it in selected } ?: true }
+        val inScope = entries.filter { (_, album) -> selected.isEmpty() || libraryOf(album)?.let { it in selected } ?: true }
         return inScope
             .withIndex()
             .groupBy { (index, entry) -> entry.first.releaseCopyKey() ?: "unique:$index" }

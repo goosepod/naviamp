@@ -327,9 +327,10 @@ private fun NaviampSavedConnectionRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (connection.selectedLibrarySummary.isNotBlank()) {
+        val libraries = connection.librarySummary()
+        if (libraries.isNotBlank()) {
             Text(
-                stringResource(Res.string.settings_source_libraries_prefix, connection.selectedLibrarySummary),
+                stringResource(Res.string.settings_source_libraries_prefix, libraries),
                 color = colors.secondaryText,
                 fontSize = 12.sp,
                 maxLines = 1,

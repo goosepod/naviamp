@@ -4,36 +4,28 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ConnectionFormMusicFoldersTest {
-    @Test
-    fun firstReturnedFolderIsMarkedAsDefaultCandidate() {
-        val folders = connectionFormMusicFolders(
-            listOf(
-                "1" to "Music Library",
-                "2" to "Classical",
-            ),
-        )
+    private val folders = listOf(
+        ConnectionFormMusicFolder("1", "Music Library"),
+        ConnectionFormMusicFolder("2", "Classical"),
+    )
 
-        assertEquals(
-            listOf(
-                ConnectionFormMusicFolder(id = "1", name = "Music Library", defaultSelected = true),
-                ConnectionFormMusicFolder(id = "2", name = "Classical", defaultSelected = false),
-            ),
-            folders,
-        )
+    @Test
+    fun allLibrariesAreTickedWhenNoneIsChosen() {
+        assertEquals(listOf("1", "2"), defaultSelectedMusicFolderIds(emptyList(), folders, selectionRequired = false))
+        assertEquals(listOf("2"), defaultSelectedMusicFolderIds(listOf("2"), folders, selectionRequired = false))
+        assertEquals(emptyList(), defaultSelectedMusicFolderIds(emptyList(), emptyList(), selectionRequired = false))
     }
 
     @Test
-    fun defaultSelectionOnlyAppliesWhenNoLibraryIsSelected() {
-        val folders = connectionFormMusicFolders(
-            listOf(
-                "1" to "Music Library",
-                "2" to "Classical",
-            ),
-        )
+    fun aProviderThatRequiresAChoiceStartsWithTheFirstLibrary() {
+        assertEquals(listOf("1"), defaultSelectedMusicFolderIds(emptyList(), folders, selectionRequired = true))
+    }
 
-        assertEquals(listOf("1"), defaultSelectedMusicFolderIds(emptyList(), folders))
-        assertEquals(listOf("2"), defaultSelectedMusicFolderIds(listOf("2"), folders))
-        assertEquals(emptyList(), defaultSelectedMusicFolderIds(emptyList(), emptyList()))
+    @Test
+    fun allTickedIsSavedAsNoChoiceInAnyOrder() {
+        assertEquals(emptyList(), musicFolderSelectionToSave(listOf("2", "1"), folders, selectionRequired = false))
+        assertEquals(listOf("2"), musicFolderSelectionToSave(listOf("2"), folders, selectionRequired = false))
+        assertEquals(listOf("2", "1"), musicFolderSelectionToSave(listOf("2", "1"), folders, selectionRequired = true))
     }
 
     @Test
@@ -67,21 +59,7 @@ class ConnectionFormMusicFoldersTest {
 
     @Test
     fun summaryUsesNamesWithoutExposingUnknownInternalIds() {
-        val folders = connectionFormMusicFolders(
-            listOf(
-                "1" to "Music Library",
-                "2" to "Classical",
-            ),
-        )
-
-        assertEquals(
-            "Music Library",
-            selectedMusicFolderSummary(listOf("1", "3"), folders),
-        )
-        assertEquals(
-            "All accessible libraries",
-            selectedMusicFolderSummary(emptyList(), folders),
-        )
+        assertEquals("Music Library", selectedMusicFolderSummary(listOf("1", "3"), folders))
         assertEquals("", selectedMusicFolderSummary(listOf("3"), folders))
     }
 }

@@ -908,7 +908,7 @@ private fun TelevisionSourcesSettings(
                 TelevisionSettingsRow(
                     title = source.displayName,
                     subtitle = listOf(localizedProviderName(source.providerId), source.username).filter(String::isNotBlank).joinToString(" • "),
-                    value = if (source.current) stringResource(Res.string.common_current) else source.selectedLibrarySummary,
+                    value = if (source.current) stringResource(Res.string.common_current) else source.librarySummary(),
                     serviceProviderId = source.providerId,
                     selected = source.current,
                     colors = colors,

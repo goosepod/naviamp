@@ -250,6 +250,17 @@ class NaviampConnectProtocolTest {
     }
 
     @Test
+    fun allLibrariesOfAnAccountAreCompatibleWithAnySelectionOfIt() {
+        val all = NaviampConnectSourceIdentity("navidrome", "https://music.example.test", "listener")
+        val rock = all.copy(libraryIds = listOf("rock"))
+
+        assertTrue(all.isCompatibleWith(rock))
+        assertTrue(rock.isCompatibleWith(all))
+        assertFalse(rock.isCompatibleWith(all.copy(libraryIds = listOf("jazz"))))
+        assertFalse(all.isCompatibleWith(rock.copy(accountIdentity = "someone-else")))
+    }
+
+    @Test
     fun versionedEnvelopeRoundTripsQueueOccurrencesAndGroups() {
         val original = NaviampConnectEnvelope(
             protocolVersion = 1,

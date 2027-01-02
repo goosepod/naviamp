@@ -868,6 +868,7 @@
     <string name="library_sources_choose">Choose libraries</string>
     <string name="library_sources_title">Libraries</string>
     <string name="library_sources_description">Choose which libraries appear in Naviamp.</string>
+    <string name="library_sources_all">All accessible libraries</string>
     <string name="library_sources_loading">Loading libraries…</string>
     <string name="library_sources_empty">This server has no selectable libraries.</string>
     <string name="library_sources_connection_required">Connect to a music server to choose libraries.</string>

@@ -36,7 +36,7 @@ class NaviampLibrarySourcePickerUiTest {
                     picker = NaviampLibrarySourcePickerUi(
                         visible = true,
                         libraries = listOf(
-                            ConnectionFormMusicFolder("1", "Music", defaultSelected = true),
+                            ConnectionFormMusicFolder("1", "Music"),
                             ConnectionFormMusicFolder("2", "Classical"),
                         ),
                         selectedIds = listOf("1"),

@@ -154,6 +154,7 @@ data class NaviampConnectSourceIdentity(
     val providerId: String,
     val canonicalServerOrigin: String,
     val accountIdentity: String,
+    /** Empty when the device uses all libraries of the account. */
     val libraryIds: List<String> = emptyList(),
 ) {
     fun normalized(): NaviampConnectSourceIdentity = copy(
@@ -163,7 +164,13 @@ data class NaviampConnectSourceIdentity(
         libraryIds = libraryIds.map(String::trim).filter(String::isNotEmpty).distinct().sorted(),
     )
 
-    fun isCompatibleWith(other: NaviampConnectSourceIdentity): Boolean = normalized() == other.normalized()
+    /** The same account, with the same libraries or with all of them on one of the devices. */
+    fun isCompatibleWith(other: NaviampConnectSourceIdentity): Boolean {
+        val own = normalized()
+        val others = other.normalized()
+        return own.copy(libraryIds = emptyList()) == others.copy(libraryIds = emptyList()) &&
+            (own.libraryIds.isEmpty() || others.libraryIds.isEmpty() || own.libraryIds == others.libraryIds)
+    }
 }
 
 @Serializable

@@ -1365,6 +1365,28 @@ class NavidromeProviderTest {
     }
 
     @Test
+    fun matchingEditionsInTheSameLibraryAreBothKeptWithAllLibraries() = runTest {
+        val provider = NavidromeProvider(
+            connection = connection("https://music.example.test", nativeToken = "native-token"),
+            httpClient = pressingsClient(),
+        )
+
+        assertEquals(listOf("press-1", "press-2"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+    }
+
+    @Test
+    fun allLibrariesNeedNoLibraryLookupForAnArtistWithoutCopies() = runTest {
+        val client = libraryScopedArtistClient(
+            artistAlbums = """{"id":"only","name":"Only","artist":"A","artistId":"a","year":2020,"songCount":5,"duration":1200}""",
+            nativePages = emptyList(),
+        )
+        val provider = NavidromeProvider(connection("https://music.example.test", nativeToken = "native-token"), client)
+
+        assertEquals(listOf("only"), provider.artist(ArtistId("a")).albums.map { it.id.value })
+        assertTrue(client.nativeUrls.isEmpty())
+    }
+
+    @Test
     fun ambiguousPressingsInALowerRankedLibraryAreAllKept() = runTest {
         // Library 2 has one copy and library 1 has two indistinguishable pressings, so nothing
         // says which pressing the copy matches. Keep both pressings in either response order.

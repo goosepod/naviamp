@@ -6,6 +6,7 @@ import app.naviamp.domain.source.normalizedMusicFolderIds
 import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.providerDescriptor
 import app.naviamp.domain.source.SubsonicAuthApiKey
+import kotlinx.coroutines.CancellationException
 
 data class NavidromeConnectionLoginRequest(
     val providerId: String = ProviderIdNavidrome,
@@ -114,40 +115,29 @@ suspend fun prepareNavidromeConnection(
         }
         reachableConnection.copy(username = resolvedUsername)
     } else reachableConnection)
-        .withBackfilledDefaultMusicFolder(musicFolders)
+        .withRequiredMusicFolder(musicFolders)
     return PreparedNavidromeConnection(
         connection = activeConnection,
         nativeAuthErrorMessage = nativeAuthErrorMessage,
     )
 }
 
-suspend fun NavidromeConnection.withBackfilledDefaultMusicFolder(
-    musicFolders: suspend (NavidromeConnection) -> List<NavidromeMusicFolder> = { connection ->
-        NavidromeProvider(connection).musicFolders()
-    },
+/** No choice means all libraries, except for a provider that needs one named. */
+private suspend fun NavidromeConnection.withRequiredMusicFolder(
+    musicFolders: suspend (NavidromeConnection) -> List<NavidromeMusicFolder>,
 ): NavidromeConnection {
-    if (normalizedMusicFolderIds(selectedMusicFolderIds).isNotEmpty()) {
-        return this
-    }
     val profile = subsonicProviderProfile(providerId)
-    return try {
-        val defaultMusicFolderId = musicFolders(this).firstOrNull()?.id
-        if (defaultMusicFolderId == null) {
-            if (profile.requiresMusicFolderSelection) {
-                throw NavidromeException("${profile.displayName} did not return an accessible music collection.")
-            }
-            return this
-        }
-        val selectedIds = normalizedMusicFolderIds(listOf(defaultMusicFolderId))
-        if (selectedIds.isEmpty()) this else copy(selectedMusicFolderIds = selectedIds)
-    } catch (cause: Throwable) {
-        if (profile.requiresMusicFolderSelection) {
-            throw NavidromeException(
-                "Could not access the ${profile.displayName} music collection. Check the generated credentials and try again.",
-            )
-        }
-        this
-    }
+    if (!profile.requiresMusicFolderSelection || selectedMusicFolderIds.isNotEmpty()) return this
+    val firstId = try {
+        musicFolders(this).firstOrNull()?.id
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Throwable) {
+        null
+    } ?: throw NavidromeException(
+        "Could not access the ${profile.displayName} music collection. Check the generated credentials and try again.",
+    )
+    return copy(selectedMusicFolderIds = normalizedMusicFolderIds(listOf(firstId)))
 }
 
 private suspend fun NavidromeConnection.withReachableBaseUrl(

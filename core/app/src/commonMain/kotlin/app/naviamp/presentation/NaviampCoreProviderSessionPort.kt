@@ -28,6 +28,8 @@ data class NaviampCoreEditableConnection(
     val form: ConnectionFormState,
     val availableMusicFolders: List<ConnectionFormMusicFolder> = emptyList(),
     val musicFoldersLoadFailed: Boolean = false,
+    /** The provider cannot use all libraries without naming them, so an empty selection is not saved. */
+    val requiresMusicFolderSelection: Boolean = false,
 )
 
 sealed interface NaviampCoreConnectionRequest {

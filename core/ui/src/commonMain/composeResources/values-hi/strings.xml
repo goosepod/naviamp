@@ -55,6 +55,7 @@
     <string name="library_sources_choose">लाइब्रेरी चुनें</string>
     <string name="library_sources_title">लाइब्रेरी</string>
     <string name="library_sources_description">चुनें कि Naviamp में कौन-सी लाइब्रेरी दिखाई दें।</string>
+    <string name="library_sources_all">सभी उपलब्ध लाइब्रेरी</string>
     <string name="library_sources_loading">लाइब्रेरी लोड हो रही हैं…</string>
     <string name="library_sources_empty">इस सर्वर पर चुनने योग्य कोई लाइब्रेरी नहीं है।</string>
     <string name="library_sources_save">सहेजें</string>

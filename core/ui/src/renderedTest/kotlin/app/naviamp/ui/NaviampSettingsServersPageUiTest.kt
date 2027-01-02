@@ -47,6 +47,13 @@ class NaviampSettingsServersPageUiTest {
         assertEquals(emptyList(), calls)
     }
 
+    @Test fun aConnectionSaysWhichLibrariesItUses() = runComposeUiTest {
+        connections = listOf(Home.copy(allLibrariesSelected = true), Work.copy(selectedLibrarySummary = "Jazz"))
+        openPage()
+        onNodeWithText("Libraries: All accessible libraries").assertExists()
+        onNodeWithText("Libraries: Jazz").assertExists()
+    }
+
     @Test fun anEmptyListSaysSoAndStillOffersANewConnection() = runComposeUiTest {
         connections = emptyList()
         openPage()

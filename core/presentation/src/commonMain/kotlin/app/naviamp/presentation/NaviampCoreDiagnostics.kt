@@ -82,10 +82,8 @@ internal fun naviampCoreDiagnostics(
             ?: row("Status", NaviampDiagnosticValue.None)
         rowOr("Server version", connection.serverVersion, NaviampDiagnosticValue.Unknown)
         row("Saved connections", connection.savedConnections.size.toString())
-        when (val summary = currentConnection?.selectedLibrarySummary) {
-            null -> row("Selected libraries", NaviampDiagnosticValue.Unknown)
-            else -> rowOr("Selected libraries", summary, NaviampDiagnosticValue.All)
-        }
+        if (currentConnection?.allLibrariesSelected == true) row("Selected libraries", NaviampDiagnosticValue.All)
+        else rowOr("Selected libraries", currentConnection?.selectedLibrarySummary, NaviampDiagnosticValue.Unknown)
     }
     if (connectionAttemptRows.isNotEmpty()) {
         sections += naviampDiagnosticsSection("Connection attempts") { rows(connectionAttemptRows) }

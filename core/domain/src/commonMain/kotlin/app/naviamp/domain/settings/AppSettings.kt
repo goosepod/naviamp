@@ -47,7 +47,6 @@ data class ConnectionFormHeader(
 data class ConnectionFormMusicFolder(
     val id: String,
     val name: String,
-    val defaultSelected: Boolean = false,
 )
 
 @Serializable
@@ -113,22 +112,22 @@ fun List<ConnectionFormHeader>.toConnectionHeaderDefinitions(): List<ConnectionH
 fun List<String>.toSelectedMusicFolderIds(): List<String> =
     normalizedMusicFolderIds(this)
 
-fun connectionFormMusicFolders(folders: List<Pair<String, String>>): List<ConnectionFormMusicFolder> =
-    folders.mapIndexed { index, folder ->
-        ConnectionFormMusicFolder(
-            id = folder.first,
-            name = folder.second,
-            defaultSelected = index == 0,
-        )
-    }
-
+/** The libraries the chooser ticks: the chosen ones, or all when none is chosen. */
 fun defaultSelectedMusicFolderIds(
     selectedIds: List<String>,
     availableFolders: List<ConnectionFormMusicFolder>,
+    selectionRequired: Boolean,
+): List<String> = selectedIds.ifEmpty {
+    (if (selectionRequired) availableFolders.take(1) else availableFolders).map { it.id }
+}
+
+/** All ticked is saved as no choice, which also covers libraries added on the server later. */
+fun musicFolderSelectionToSave(
+    tickedIds: List<String>,
+    availableFolders: List<ConnectionFormMusicFolder>,
+    selectionRequired: Boolean,
 ): List<String> =
-    selectedIds.takeIf { it.isNotEmpty() }
-        ?: availableFolders.firstOrNull()?.let { listOf(it.id) }
-        ?: emptyList()
+    if (!selectionRequired && availableFolders.all { it.id in tickedIds }) emptyList() else tickedIds
 
 fun List<String>.toggleSelectedMusicFolderId(
     id: String,
@@ -140,22 +139,12 @@ fun List<String>.toggleSelectedMusicFolderId(
         (this + id).distinct()
     }
 
-fun selectedMusicFolderLabels(
-    selectedIds: List<String>,
-    availableFolders: List<ConnectionFormMusicFolder>,
-): List<String> {
-    val folderNameById = availableFolders.associate { it.id to it.name }
-    return selectedIds.mapNotNull(folderNameById::get)
-}
-
 fun selectedMusicFolderSummary(
     selectedIds: List<String>,
     availableFolders: List<ConnectionFormMusicFolder>,
-    emptyLabel: String = "All accessible libraries",
-): String = if (selectedIds.isEmpty()) {
-    emptyLabel
-} else {
-    selectedMusicFolderLabels(selectedIds, availableFolders).joinToString(", ")
+): String {
+    val folderNameById = availableFolders.associate { it.id to it.name }
+    return selectedIds.mapNotNull(folderNameById::get).joinToString(", ")
 }
 
 @Serializable

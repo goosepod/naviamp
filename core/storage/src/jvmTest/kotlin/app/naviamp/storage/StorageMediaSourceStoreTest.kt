@@ -27,6 +27,25 @@ class StorageMediaSourceStoreTest {
         }
     }
 
+    @Test fun anAllLibrariesConnectionKeepsItsScopeThroughExportAndImportNextToAChosenOne() {
+        withDatabase { driver, database ->
+            val store = StorageMediaSourceStore(database.naviampStorageQueries, driver, NaviampStorageExecutor(InlineDispatcher), { 42L })
+            val all = providerConnection().copy(selectedMusicFolderIds = emptyList())
+            val id = store.upsertProviderMediaSource(all, "navidrome:${all.baseUrl}:${all.username}", "navidrome").id
+            val text = app.naviamp.domain.settings.SettingsSyncJson.encode(app.naviamp.domain.settings.buildSettingsSyncDocument(
+                app.naviamp.domain.settings.SettingsSyncLocalSnapshot(serverProfiles = store.mediaSources()), 43L, "device"))
+            val profile = app.naviamp.domain.settings.SettingsSyncJson.decode(text).serverProfiles.single()
+            assertEquals(emptyList(), profile.selectedMusicFolderIds)
+
+            app.naviamp.domain.settings.importSettingsSyncServerProfiles(listOf(profile), store)
+            assertEquals(listOf(id to emptyList()), store.mediaSources().map { it.id to it.selectedMusicFolderIds })
+
+            app.naviamp.domain.settings.importSettingsSyncServerProfiles(listOf(profile.copy(selectedMusicFolderIds = listOf("one"))), store)
+            assertEquals(setOf(emptyList(), listOf("one")), store.mediaSources().map { it.selectedMusicFolderIds }.toSet())
+            assertEquals(all.token, store.mediaSource(id)!!.token)
+        }
+    }
+
     @Test fun brokenOptionalCompanionPayloadsDoNotHideOrRewriteThePrimaryAccount() {
         for (payload in listOf("broken-json", "unreadable")) withDatabase { driver, database ->
             val queries = database.naviampStorageQueries

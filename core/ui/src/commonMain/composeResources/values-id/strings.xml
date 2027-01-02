@@ -55,6 +55,7 @@
     <string name="library_sources_choose">Pilih pustaka</string>
     <string name="library_sources_title">Pustaka</string>
     <string name="library_sources_description">Pilih pustaka yang muncul di Naviamp.</string>
+    <string name="library_sources_all">Semua pustaka yang dapat diakses</string>
     <string name="library_sources_loading">Memuat pustaka…</string>
     <string name="library_sources_empty">Server ini tidak memiliki pustaka yang dapat dipilih.</string>
     <string name="library_sources_save">Simpan</string>
