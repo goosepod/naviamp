@@ -10,6 +10,10 @@ import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.ProviderIdSubsonic
 import app.naviamp.domain.provider.providerFailureKind
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
@@ -34,7 +38,7 @@ class OpenSubsonicAuditTest {
         val responses = mutableMapOf<String, String>()
         var serverType: String? = null
         /** Answers with a whole body, or throws. Null leaves it to [responses]. */
-        var answer: (endpoint: String, query: String) -> String? = { _, _ -> null }
+        var answer: suspend (endpoint: String, query: String) -> String? = { _, _ -> null }
         override suspend fun get(url: String): String {
             calls += url.substringBefore('?').substringAfterLast('/') to url.substringAfter('?', "")
             val (endpoint, query) = calls.last()
@@ -168,6 +172,35 @@ class OpenSubsonicAuditTest {
         http.payload = "\"starred2\":{}"
         assertTrue(p.favoriteTracks(10).isEmpty())
         assertEquals(2, http.calls.count { it.first == "getStarred2.view" })
+    }
+
+    /** On a slow server the heart would show only after the whole answer. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aHeartDoesNotWaitForFavoritesThatAreBeingRead() = runTest {
+        val reads = mapOf<String, suspend NavidromeProvider.() -> Unit>("check" to { favorites() }, "list" to { favoriteTracks() })
+        val changes = mapOf<String, suspend NavidromeProvider.() -> Unit>(
+            "track" to { setTrackFavorite(TrackId("new"), true) },
+            "album" to { setAlbumFavorite(AlbumId("new"), true) },
+            "artist" to { setArtistFavorite(ArtistId("new"), true) },
+        )
+        for ((reading, read) in reads) for ((kind, change) in changes) {
+            val answered = CompletableDeferred<String>()
+            val http = Http().apply { answer = { endpoint, _ -> if (endpoint == "getStarred2.view") answered.await() else null } }
+            val provider = provider(http)
+            val running = launch { provider.read() }
+            runCurrent()
+            val changing = launch { provider.change() }
+            runCurrent()
+            assertTrue(changing.isCompleted, "$kind during a $reading")
+
+            // What was asked for before the change does not have it, so it is not remembered.
+            answered.complete(starred(""""song":[${song("old")}]"""))
+            running.join()
+            http.answer = { _, _ -> starred(""""song":[${song("new")}]""") }
+            assertEquals(listOf("new"), provider.favoriteTracks().map { it.id.value }, "$kind during a $reading")
+            assertEquals(listOf("new"), provider.favoriteTracks().map { it.id.value })
+            assertEquals(2, http.calls.count { it.first == "getStarred2.view" })
+        }
     }
 
     @Test fun favoriteTrackPagesUseSharedFolderFilteredSnapshotAndAdvancePastFirstPage() = runTest {

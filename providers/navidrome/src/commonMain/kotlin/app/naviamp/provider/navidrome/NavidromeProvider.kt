@@ -211,8 +211,9 @@ class NavidromeProvider(
     private var canonicalIdMigrationSupport: NavidromeCanonicalIdMigrationSupport =
         NavidromeCanonicalIdMigrationSupport.Inconclusive
     private var libraryArtistsCache: List<Artist>? = null
+    /** One request for the favorites at a time. A change of a favorite does not wait for it. */
     private val favoritesMutex = Mutex()
-    private var favoriteSnapshot: Pair<Long, List<JsonObject>>? = null
+    private val favoriteSnapshot = AtomicReference(FavoriteSnapshot())
     private val knownTracks = AtomicReference<Map<TrackId, Track>>(emptyMap())
     private var authenticatedUsername = connection.username
     // API-key sign-in cannot reach Navidrome's native smart-playlist API or renew it with a password.
@@ -224,10 +225,23 @@ class NavidromeProvider(
     private var nativeSmartProbeResults: Map<String, Boolean> = emptyMap()
     private var bulkMetadataEnumeration = profile.nativeAuthentication
 
+    /** What the server sent last, and when. Each change of a favorite puts a new one without an answer in its place. */
+    private class FavoriteSnapshot(val answer: Pair<Long, List<JsonObject>>? = null)
+
     private suspend fun starredSnapshot(): List<JsonObject> = favoritesMutex.withLock {
-        favoriteSnapshot?.takeIf { navidromeCurrentTimeMillis() - it.first < 15_000L }?.let { return@withLock it.second }
-        forSelectedMusicFolders { folder -> listOfNotNull(starred(folder)) }
-            .also { favoriteSnapshot = navidromeCurrentTimeMillis() to it }
+        val before = favoriteSnapshot.load()
+        before.answer?.takeIf { navidromeCurrentTimeMillis() - it.first < 15_000L }?.let { return@withLock it.second }
+        forSelectedMusicFolders { folder -> listOfNotNull(starred(folder)) }.also { rememberFavorites(it, before) }
+    }
+
+    /** Unless a favorite was changed since [before], which was read before the request: the answer may not have that change. */
+    private fun rememberFavorites(starred: List<JsonObject>, before: FavoriteSnapshot) {
+        favoriteSnapshot.compareAndSet(before, FavoriteSnapshot(navidromeCurrentTimeMillis() to starred))
+    }
+
+    private suspend fun changeFavorite(idParameter: String, id: String, favorite: Boolean) {
+        get(endpoint = if (favorite) "star.view" else "unstar.view", params = mapOf(idParameter to id))
+        favoriteSnapshot.store(FavoriteSnapshot())
     }
 
     /** Null when the answer does not have the favorites, which is not the same as having none. */
@@ -1218,6 +1232,7 @@ class NavidromeProvider(
     override suspend fun favorites(): FavoritesAnswer? {
         if (!profile.favorites) return null
         return favoritesMutex.withLock {
+            val before = favoriteSnapshot.load()
             val folders: List<String?> = selectedMusicFolderIds.ifEmpty { listOf(null) }
             val starred = mutableListOf<JsonObject>()
             var failure: Exception? = null
@@ -1235,7 +1250,7 @@ class NavidromeProvider(
                     if (failure == null) failure = error
                 }
             }
-            if (failure == null) favoriteSnapshot = navidromeCurrentTimeMillis() to starred
+            if (failure == null) rememberFavorites(starred, before)
             fun hearts(kind: String) = starred.flatMap { it.arrayValue(kind) }
                 .mapNotNull { item ->
                     (item as? JsonObject)?.stringValue("id")?.let { ServerHeart(it, item.stringValue("starred")) }
@@ -1968,29 +1983,11 @@ class NavidromeProvider(
         }
     }
 
-    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) {
-        get(
-            endpoint = if (favorite) "star.view" else "unstar.view",
-            params = mapOf("id" to trackId.value),
-        )
-        favoritesMutex.withLock { favoriteSnapshot = null }
-    }
+    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) = changeFavorite("id", trackId.value, favorite)
 
-    override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) {
-        get(
-            endpoint = if (favorite) "star.view" else "unstar.view",
-            params = mapOf("artistId" to artistId.value),
-        )
-        favoritesMutex.withLock { favoriteSnapshot = null }
-    }
+    override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) = changeFavorite("artistId", artistId.value, favorite)
 
-    override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) {
-        get(
-            endpoint = if (favorite) "star.view" else "unstar.view",
-            params = mapOf("albumId" to albumId.value),
-        )
-        favoritesMutex.withLock { favoriteSnapshot = null }
-    }
+    override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) = changeFavorite("albumId", albumId.value, favorite)
 
     override suspend fun setTrackRating(trackId: TrackId, rating: Int?) {
         val normalizedRating = rating?.coerceIn(1, 5) ?: 0
