@@ -44,7 +44,7 @@ fun naviampCoreServiceDefaults(
         playlistSupplement = NaviampCorePlaylistBrowseSupplementSource {
             NaviampCorePlaylistBrowseSupplement()
         },
-        artistDiscovery = NaviampCoreArtistDiscoveryFactory { NaviampCoreArtistDiscoveryServices() },
+        artistDiscovery = NaviampCoreArtistDiscoveryFactory { _, _ -> NaviampCoreArtistDiscoveryServices() },
         sonicHomeDiscovery = libraryIndex?.let(::naviampCoreSonicHomeDiscoverySource),
         libraryIndex = libraryIndex,
         libraryLists = libraryIndex?.savedLists?.let { lists ->
@@ -82,16 +82,19 @@ fun naviampCoreServiceDefaults(
             save = {},
         ),
     ),
-    mixes = NaviampCoreMixServicesFactory { runtimeProviderSource ->
+    mixes = NaviampCoreMixServicesFactory { runtimeProviderSource, showSavedHearts ->
         naviampCoreStandardMixServices(
             providerSource = runtimeProviderSource,
             sourceId = sourceId,
             libraryIndex = libraryIndex,
             nowEpochMillis = clockEpochMillis,
+            showSavedHearts = showSavedHearts,
         )
     },
     playback = playback,
-    providerActions = NaviampProviderActionController(pendingProviderActions),
+    providerActions = NaviampProviderActionController(
+        pendingProviderActions, awaitSavedHearts = { libraryIndex?.favorites?.awaitSavedHearts() }, nowEpochMillis = clockEpochMillis,
+    ),
     clockEpochMillis = clockEpochMillis,
     favoritedAtIso8601 = favoritedAtIso8601,
 )

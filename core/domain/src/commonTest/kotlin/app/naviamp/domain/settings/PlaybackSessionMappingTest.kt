@@ -12,6 +12,7 @@ import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.PlaybackQueueGroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PlaybackSessionMappingTest {
@@ -159,7 +160,6 @@ class PlaybackSessionMappingTest {
             currentTrack = track("ignored"),
             playbackQueue = PlaybackQueue(),
             progressPositionSeconds = 10.0,
-            notificationPositionSeconds = null,
             existingSession = null,
         )
 
@@ -183,7 +183,6 @@ class PlaybackSessionMappingTest {
             currentTrack = currentTrack,
             playbackQueue = PlaybackQueue(tracks = listOf(currentTrack), currentIndex = 0),
             progressPositionSeconds = null,
-            notificationPositionSeconds = null,
             existingSession = existing,
         )
 
@@ -208,7 +207,6 @@ class PlaybackSessionMappingTest {
             currentTrack = currentTrack,
             playbackQueue = PlaybackQueue(tracks = listOf(currentTrack), currentIndex = 0),
             progressPositionSeconds = 10.0,
-            notificationPositionSeconds = null,
             existingSession = existing,
         ) as PlaybackSessionSavePlan.Save
 
@@ -227,19 +225,21 @@ class PlaybackSessionMappingTest {
         )
         assertEquals(station, (stationPlan as PlaybackSessionRestorePlan.InternetRadio).station)
         assertEquals("Restored Station. Press play to resume.", stationPlan.status)
+        assertFalse(stationPlan.nowPlayingOpen)
 
         val trackSession = PlaybackSessionSettings.fromTracks(
             tracks = listOf(track("one"), track("two")),
             currentIndex = 0,
             playNextCount = 1,
             positionSeconds = 12.0,
-        )
+        )?.copy(nowPlayingOpen = true)
         val trackPlan = planPlaybackSessionRestore(trackSession)
         val restoredTrack = trackPlan as PlaybackSessionRestorePlan.TrackSession
         assertEquals(TrackId("one"), restoredTrack.currentTrack.id)
         assertEquals(1, restoredTrack.playbackQueue.playNextCount)
         assertEquals(12.0, restoredTrack.restoredStartPositionSeconds)
         assertEquals("Restored Track one. Press play to resume.", restoredTrack.status)
+        assertTrue(restoredTrack.nowPlayingOpen)
     }
 
     @Test

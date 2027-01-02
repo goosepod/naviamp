@@ -723,6 +723,8 @@
     <string name="status_queue_empty">La coda è vuota.</string>
     <string name="status_playlist_failed">Impossibile aggiornare la playlist.</string>
     <string name="status_favorite_failed">Impossibile aggiornare il preferito.</string>
+    <string name="status_changes_not_saved">Impossibile salvare alcuni preferiti o ascolti sul tuo server.</string>
+    <string name="status_favorite_not_saved">Impossibile salvare la modifica ai preferiti per “%1$s” sul tuo server.</string>
     <string name="status_rating_failed">Impossibile aggiornare la valutazione.</string>
     <string name="status_favorites_unsupported">Questo server non supporta i preferiti per questo elemento.</string>
     <string name="status_ratings_unsupported">Questo server non supporta le valutazioni.</string>
@@ -1457,7 +1459,7 @@
     <string name="diagnostics_saved_sources">Sorgenti salvate</string>
     <string name="diagnostics_playback_sessions">Sessioni di riproduzione</string>
     <string name="diagnostics_pending_provider_actions">Azioni del provider in sospeso</string>
-    <string name="diagnostics_failed_provider_actions">Azioni del provider non riuscite</string>
+    <string name="diagnostics_refused_provider_actions">Azioni rifiutate dal provider</string>
     <string name="diagnostics_storage">Archiviazione</string>
     <string name="diagnostics_images">Immagini</string>
     <string name="diagnostics_provider_responses">Risposte del provider</string>

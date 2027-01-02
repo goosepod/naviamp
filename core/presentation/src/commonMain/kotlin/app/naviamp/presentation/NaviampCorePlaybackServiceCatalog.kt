@@ -32,6 +32,8 @@ import app.naviamp.domain.waveform.waveformRemoteAudioAllowed
 import app.naviamp.ui.NaviampVisualizer
 import app.naviamp.domain.network.NetworkMeteringSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -158,7 +160,7 @@ fun naviampCorePlaybackServiceCatalog(
                 saveVisualizerSettings(VisualizerSettings(visualizer.name))
             }
         },
-        sessions = NaviampPlaybackSessionController(playbackSessionRepository),
+        sessions = NaviampPlaybackSessionController(playbackSessionRepository, scope + Dispatchers.Default),
         outputFade = { factor -> (engine as? OutputFadePlaybackEngine)?.setOutputFadeFactor(factor) },
         profiles = playbackProfileRepository,
         networkMetering = networkMetering,

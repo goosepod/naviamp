@@ -1,34 +1,24 @@
 package app.naviamp.domain.home
 
-import app.naviamp.domain.Album
-import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.library.realFavoriteDate
 import app.naviamp.domain.settings.FavoriteArtistSort
 
-enum class FavoriteArtistsStatus { Unsupported, Ready, Cached, Failed }
+enum class FavoriteArtistsStatus {
+    /** The server has no favorite artists, or Home is not loaded. */
+    Unsupported,
 
-/** These albums with the favorite dates in [favoritedAt], null meaning not a favorite; others stay as they are. */
-fun List<Album>.withFavorites(favoritedAt: Map<AlbumId, String?>): List<Album> = map { album ->
-    if (album.id in favoritedAt) album.copy(favoritedAtIso8601 = favoritedAt[album.id]) else album
+    /** None is saved, but the server was never asked for all of them, so nobody knows whether there are any. */
+    NotChecked,
+    Ready,
+
+    /** The saved ones are shown, which may be out of date. */
+    Cached,
+
+    /** None is saved, and the server cannot be asked. */
+    Failed,
 }
-
-fun List<Artist>.withArtistFavorites(favoritedAt: Map<ArtistId, String?>): List<Artist> = map { artist ->
-    if (artist.id in favoritedAt) artist.copy(favoritedAtIso8601 = favoritedAt[artist.id]) else artist
-}
-
-/** Every album on Home with the favorite dates in [favoritedAt]. */
-fun HomeContent.withAlbumFavorites(favoritedAt: Map<AlbumId, String?>): HomeContent =
-    if (favoritedAt.isEmpty()) this else copy(
-        recentlyAddedAlbums = recentlyAddedAlbums.withFavorites(favoritedAt),
-        mixAlbums = mixAlbums.withFavorites(favoritedAt),
-        recentAlbums = recentAlbums.withFavorites(favoritedAt),
-        frequentAlbums = frequentAlbums.withFavorites(favoritedAt),
-        randomAlbums = randomAlbums.withFavorites(favoritedAt),
-        genreSpotlightAlbums = genreSpotlightAlbums.withFavorites(favoritedAt),
-        decadeAlbums = decadeAlbums.withFavorites(favoritedAt),
-    )
 
 /** Missing timestamps sort last; stable names and identities resolve every tie. */
 fun List<Artist>.sortedFavoriteArtists(sort: FavoriteArtistSort, lastPlayed: Map<ArtistId, String>): List<Artist> {

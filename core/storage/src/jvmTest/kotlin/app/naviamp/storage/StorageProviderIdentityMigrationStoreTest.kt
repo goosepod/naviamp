@@ -10,7 +10,9 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
 import app.naviamp.domain.cache.ProviderIdentityProbeState
+import app.naviamp.domain.library.FavoriteCheckTimes
 import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoritesAnswer
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.playback.PlaybackProfile
@@ -103,18 +105,20 @@ class StorageProviderIdentityMigrationStoreTest {
                 endIndexExclusive = 1,
                 profile = PlaybackProfile(),
             )
-            catalog.playbackSessions.savePlaybackSession(
-                PlaybackSessionSettings.fromTracks(listOf(track), 0, queueGroups = listOf(queueGroup))?.copy(
-                    internetRadioStation = SavedInternetRadioStation(
-                        id = oldPlaylist,
-                        name = "Station",
-                        streamUrl = "https://radio.example/stream",
-                        sourceId = source.id,
+            runBlocking {
+                catalog.playbackSessions.savePlaybackSession(
+                    PlaybackSessionSettings.fromTracks(listOf(track), 0, queueGroups = listOf(queueGroup))?.copy(
+                        internetRadioStation = SavedInternetRadioStation(
+                            id = oldPlaylist,
+                            name = "Station",
+                            streamUrl = "https://radio.example/stream",
+                            sourceId = source.id,
+                        ),
                     ),
-                ),
-                source.id,
-            )
-            catalog.libraryIndex.recordArtistRadioPlayed(source.id, Artist(ArtistId(oldArtist), "Artist"), "2026-01-02T00:00:00Z")
+                    source.id,
+                )
+                catalog.libraryIndex.recordArtistRadioPlayed(source.id, Artist(ArtistId(oldArtist), "Artist"), "2026-01-02T00:00:00Z")
+            }
             queries.upsertPlaybackProfile(source.id, "Album", oldAlbum, "Gapless", null, "Album", 2L)
             driver.saveAlbumCatalog(source.id, "all", "[{\"id\":\"$oldAlbum\"}]", 2L)
             queries.upsertPlaybackHistory(
@@ -159,19 +163,22 @@ class StorageProviderIdentityMigrationStoreTest {
             assertEquals("new-disc-cover", download.disc_cover_art_id)
             assertEquals(listOf("new-track"), queries.selectKeepDownloadedTrackIds(source.id, "playlist", "new-playlist").executeAsList())
             assertEquals(listOf("new-track"), queries.selectManagedKeepDownloadedTrackIds(source.id).executeAsList())
-            val playbackSession = catalog.playbackSessions.loadPlaybackSession(source.id)
+            val playbackSession = runBlocking { catalog.playbackSessions.loadPlaybackSession(source.id) }
             assertEquals("new-track", playbackSession?.tracks?.single()?.id)
             assertEquals("new-artist", playbackSession?.tracks?.single()?.artistId)
             assertEquals("new-disc-cover", playbackSession?.tracks?.single()?.discCoverArtId)
             assertEquals("new-album", playbackSession?.queueGroups?.single()?.target?.id)
             assertEquals("Album:new-album:after:0", playbackSession?.queueGroups?.single()?.id)
             assertEquals("new-playlist", playbackSession?.internetRadioStation?.id)
-            assertEquals(mapOf(ArtistId("new-artist") to "2026-01-02T00:00:00Z"), catalog.libraryIndex.favoriteArtistRadioLastPlayed(source.id))
+            assertEquals(
+                mapOf(ArtistId("new-artist") to "2026-01-02T00:00:00Z"),
+                runBlocking { catalog.libraryIndex.favoriteArtistRadioLastPlayed(source.id) },
+            )
             assertEquals("Gapless", queries.selectPlaybackProfile(source.id, "Album", "new-album").executeAsOne().transition_mode)
             assertNull(queries.selectAlbumCatalogSnapshotPart("1", "10", source.id, "all").executeAsOneOrNull())
             assertEquals("new-track", queries.selectPlaybackHistory(source.id, 1L).executeAsOne().remote_track_id)
             assertEquals("new-disc-cover", queries.selectPlaybackHistory(source.id, 1L).executeAsOne().disc_cover_art_id)
-            assertEquals("new-track", queries.selectPendingProviderActions(source.id, 1L).executeAsOne().entity_id)
+            assertEquals("new-track", queries.selectPendingProviderActions(source.id).executeAsOne().entity_id)
             assertNull(queries.selectResponsePart("1", "10", "$namespace:playlists-v2:50").executeAsOneOrNull())
             assertNull(queries.selectResponsePart("1", "10", "$namespace:playlistTracks:$oldPlaylist").executeAsOneOrNull())
             assertNull(queries.selectResponsePart("1", "10", "legacy").executeAsOneOrNull())
@@ -277,6 +284,11 @@ class StorageProviderIdentityMigrationStoreTest {
             heart(server, FavoriteKind.Track, "merged", 7, 10),
         )
         before.forEach(queries::insertFavoriteItem)
+        runBlocking {
+            listOf(server, other).forEach {
+                catalog.favorites.saveCheck(it, "never used", FavoritesAnswer(emptyList(), emptyList(), emptyList(), failure = null), 40)
+            }
+        }
         val scopes = runBlocking {
             listOf(server, other).flatMap { id -> LibraryListKind.entries.map { catalog.libraryLists.selectedScope(id, it)!! } }
         }
@@ -304,6 +316,9 @@ class StorageProviderIdentityMigrationStoreTest {
                 scopes.map { catalog.libraryLists.state(it) },
             )
             assertEquals(0L, catalog.libraryIndex.libraryIndexStats(server).albumCount)
+            // So the next check is due at once.
+            assertEquals(null, catalog.favorites.checkTimes(server, "never used"))
+            assertEquals(FavoriteCheckTimes(40, 40), catalog.favorites.checkTimes(other, "never used"))
         }
 
         val expected = unchanged + FavoriteKind.entries.map { heart(server, it, "new", 3, 7) } +

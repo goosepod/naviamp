@@ -32,9 +32,12 @@ class StorageConnectionRecoveryTest {
             StorageLyricsOffsetStore(queries, { 20L }, state).saveLyricsOffsetMillis(savedId, TrackId("track"), -175)
             sources.migrateProviderIdentities(savedId, "navidrome", 1) { "new-$it" }
             state.write("naviamp.playback", "portable prefs")
-            StoragePlaybackSessionStore(queries, { 20L }).savePlaybackSession(
-                PlaybackSessionSettings(tracks = listOf(SavedTrack("track", "Track", artistName = "Artist")), currentIndex = 0, positionSeconds = 80.0), savedId,
-            )
+            runBlocking {
+                StoragePlaybackSessionStore(queries, NaviampStorageExecutor(InlineDispatcher), { 20L }).savePlaybackSession(
+                    PlaybackSessionSettings(tracks = listOf(SavedTrack("track", "Track", artistName = "Artist")), currentIndex = 0, positionSeconds = 80.0), savedId,
+                )
+            }
+            assertEquals(1, queries.selectPlaybackSessionQueueTrackIds(savedId).executeAsList().size)
             assertFalse(requireNotNull(fixture.document.value).contains("main-password"))
         } finally { first.close() }
 
@@ -55,7 +58,7 @@ class StorageConnectionRecoveryTest {
             assertEquals(connection().aurralCompanion, saved.aurralCompanion)
             assertEquals(activeId, sources.latestMediaSource()?.id)
             assertNull(saved.lastSyncCompletedAtEpochMillis)
-            assertNull(StoragePlaybackSessionStore(queries, { 99L }).loadPlaybackSession(savedId))
+            assertNull(runBlocking { StoragePlaybackSessionStore(queries, NaviampStorageExecutor(InlineDispatcher), { 99L }).loadPlaybackSession(savedId) })
             assertEquals(listOf(RadioDjPreset("dj", "My DJ")), StorageRadioDjPresetStore(queries, { 99L }, state).radioDjPresets())
             assertEquals("portable prefs", state.read("naviamp.playback"))
             assertEquals(profile, StoragePlaybackProfileStore(queries, { 99L }, state).playbackProfile(savedId, profileTarget.copy(id = "new-album")))

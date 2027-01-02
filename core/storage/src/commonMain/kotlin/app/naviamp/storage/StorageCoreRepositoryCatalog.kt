@@ -69,10 +69,13 @@ class StorageCoreRepositoryCatalog(
         certificates?.inOpenForm = paths
     }
 
-    /** Protects the current track and bounded upcoming queue from cache eviction on every host. */
+    /**
+     * Protects the current track and bounded upcoming queue from cache eviction on every host. It reads on the thread of the
+     * trim that asks: storage work, but still the caller's own thread when the cache limit changes.
+     */
     fun protectedCachedAudioTrackIds(): Set<String> {
         val sourceId = mediaSources.latestMediaSource()?.id ?: return emptySet()
-        val session = playbackSessions.loadPlaybackSession(sourceId) ?: return emptySet()
+        val session = playbackSessions.read(sourceId) ?: return emptySet()
         if (session.currentIndex !in session.tracks.indices) return emptySet()
         return session.tracks
             .drop(session.currentIndex)
@@ -98,10 +101,10 @@ class StorageCoreRepositoryCatalog(
     )
     val keepDownloaded = StorageKeepDownloadedStore(queries, nowEpochMillis)
     val radioDjPresets = StorageRadioDjPresetStore(queries, nowEpochMillis, recoveryState)
-    val playbackSessions = StoragePlaybackSessionStore(queries, nowEpochMillis)
+    val playbackSessions = StoragePlaybackSessionStore(queries, executor, nowEpochMillis)
     val playbackProfiles = StoragePlaybackProfileStore(queries, nowEpochMillis, recoveryState)
     val playbackHistory = StoragePlaybackHistoryStore(queries)
-    val pendingProviderActions = StoragePendingProviderActionStore(queries, nowEpochMillis, favoriteChangeTimes)
+    val pendingProviderActions = StoragePendingProviderActionStore(queries, executor, favorites, favoriteChangeTimes, nowEpochMillis)
     val discoveryAcquisitions = StorageDiscoveryAcquisitionStore(queries)
     val audioWaveforms = StorageAudioWaveformStore(
         queries = queries,

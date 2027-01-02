@@ -1,9 +1,6 @@
 package app.naviamp.storage
 
 import app.naviamp.domain.library.FavoriteKind
-import app.naviamp.domain.provider.PendingActionAlbumFavorite
-import app.naviamp.domain.provider.PendingActionArtistFavorite
-import app.naviamp.domain.provider.PendingActionTrackFavorite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -19,17 +16,15 @@ class StorageFavoriteChangeTimes(private val nowEpochMillis: () -> Long) {
         times.update { it + (Item(sourceId, kind, id) to now) }
     }
 
-    /** A change in the same millisecond counts as later. */
+    /**
+     * A change in the same millisecond counts as later. A time in the future is from before the clock was set back, and
+     * would keep every answer out until then.
+     */
     internal fun isChangedSince(sourceId: String, kind: FavoriteKind, id: String, epochMillis: Long): Boolean =
-        times.value[Item(sourceId, kind, id)].let { it != null && it >= epochMillis }
+        times.value[Item(sourceId, kind, id)].let { it != null && it in epochMillis..nowEpochMillis() }
+
+    /** Since the app started, whatever the clock said. */
+    internal fun isChanged(sourceId: String, kind: FavoriteKind, id: String): Boolean = Item(sourceId, kind, id) in times.value
 
     private data class Item(val sourceId: String, val kind: FavoriteKind, val id: String)
 }
-
-/** The type of the unsent change of such a heart. */
-internal val FavoriteKind.pendingAction: String
-    get() = when (this) {
-        FavoriteKind.Artist -> PendingActionArtistFavorite
-        FavoriteKind.Album -> PendingActionAlbumFavorite
-        FavoriteKind.Track -> PendingActionTrackFavorite
-    }

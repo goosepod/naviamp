@@ -111,6 +111,7 @@ fun NaviampCoreApp(
 ) {
     val state by core.state.collectAsState()
     NaviampDiscoveryAcquisitionRefresh(core, state)
+    NaviampFavoriteSyncEffect(core)
     NaviampCoreSettingsStorageRefresh(
         core = core,
         visible = state.shell.shellChrome.selectedRoute == SharedRoute.Settings,

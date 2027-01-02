@@ -733,6 +733,8 @@
     <string name="status_queue_empty">قائمة الانتظار فارغة.</string>
     <string name="status_playlist_failed">تعذّر تحديث قائمة التشغيل.</string>
     <string name="status_favorite_failed">تعذّر تحديث المفضلة.</string>
+    <string name="status_changes_not_saved">تعذّر حفظ بعض المفضلة أو عمليات الاستماع على خادمك.</string>
+    <string name="status_favorite_not_saved">تعذّر حفظ تغيير المفضلة للعنصر «%1$s» على خادمك.</string>
     <string name="status_rating_failed">تعذّر تحديث التقييم.</string>
     <string name="status_favorites_unsupported">لا يدعم هذا الخادم المفضلة لهذا العنصر.</string>
     <string name="status_ratings_unsupported">لا يدعم هذا الخادم التقييمات.</string>
@@ -1511,7 +1513,7 @@
     <string name="diagnostics_saved_sources">المصادر المحفوظة</string>
     <string name="diagnostics_playback_sessions">جلسات التشغيل</string>
     <string name="diagnostics_pending_provider_actions">إجراءات المزوّد المعلّقة</string>
-    <string name="diagnostics_failed_provider_actions">إجراءات المزوّد الفاشلة</string>
+    <string name="diagnostics_refused_provider_actions">إجراءات المزوّد المرفوضة</string>
     <string name="diagnostics_storage">التخزين</string>
     <string name="diagnostics_images">الصور</string>
     <string name="diagnostics_provider_responses">استجابات المزوّد</string>

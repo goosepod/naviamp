@@ -8,6 +8,8 @@ import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.settings.VisualizerSettings
 import app.naviamp.ui.NaviampVisualizer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 
 /**
  * Core composition for hosts that can stream through their native engine before file-backed
@@ -50,7 +52,7 @@ fun naviampCoreStreamingPlaybackServices(
                 saveVisualizerSettings(VisualizerSettings(visualizer.name))
             }
         },
-        sessions = NaviampPlaybackSessionController(playbackSessionRepository),
+        sessions = NaviampPlaybackSessionController(playbackSessionRepository, scope + Dispatchers.Default),
         outputFade = { factor -> (engine as? OutputFadePlaybackEngine)?.setOutputFadeFactor(factor) },
     )
 }

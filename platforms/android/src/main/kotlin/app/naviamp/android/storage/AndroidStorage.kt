@@ -36,7 +36,6 @@ import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.PendingProviderActionRepository
 import app.naviamp.domain.playback.PlaybackProfileRepository
 import app.naviamp.domain.radio.RadioDjPresetRepository
-import app.naviamp.domain.settings.PlaybackSessionSettings
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.waveform.AudioWaveform
 import app.naviamp.storage.DefaultStorageAudioCacheBytes
@@ -104,10 +103,6 @@ class AndroidStorage private constructor(
     }
 
     fun keepCertificatesOfOpenForm(paths: () -> Set<String>) = graph.repositories.keepCertificatesOfOpenForm(paths)
-
-    fun savePlaybackSession(sourceId: String, session: PlaybackSessionSettings?) {
-        savePlaybackSession(session = session, sourceId = sourceId)
-    }
 
     fun removeDownloadedAudioForTrack(sourceId: String, trackId: TrackId) {
         removeDownloadedAudio(sourceId, trackId)

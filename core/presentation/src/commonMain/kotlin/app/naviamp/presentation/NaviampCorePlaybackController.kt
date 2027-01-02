@@ -36,7 +36,6 @@ import app.naviamp.domain.settings.streamQualityForNetwork
 import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.settings.effectiveSonicSimilarityEnabled
 import app.naviamp.domain.settings.PlaybackSessionRestorePlan
-import app.naviamp.domain.settings.PlaybackSessionSavePlan
 import app.naviamp.domain.radio.internetRadioTrack
 import app.naviamp.domain.queue.PlaybackQueue
 import app.naviamp.domain.queue.RepeatMode
@@ -56,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Owns Now Playing transport, queue commands, volume, repeat/shuffle, and sleep-timer policy. */
 class NaviampCorePlaybackController(
@@ -515,12 +515,35 @@ class NaviampCorePlaybackController(
         presenter.publish(display)
     }
 
-    suspend fun restoreSession(sourceId: String, allowAutoPlay: Boolean = true): Boolean {
+    /**
+     * Shows the saved session, unless something else was started while it was read. However this ends, what plays is saved
+     * from then on, unless the app is already switching to another server. True when the session is back and Now Playing was
+     * open with it.
+     */
+    suspend fun restoreSession(sourceId: String, allowAutoPlay: Boolean = true): Boolean = try {
+        restoreSavedSession(sourceId, allowAutoPlay)
+    } finally {
+        if (sourceTransitionTargetId == sourceId) {
+            sourceTransitionTargetId = null
+            // What was started during the switch could not be saved yet.
+            persistSession(force = false)
+        }
+    }
+
+    private suspend fun restoreSavedSession(sourceId: String, allowAutoPlay: Boolean): Boolean {
+        val before = playback.state.value
         val restored = sessions.restorePlan(sourceId)
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        currentCoroutineContext().ensureActive()
+        if (stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return false
+        // Playback that the user started while the session was read stays.
+        val live = playback.state.value
+        if (
+            live.currentTrack != before.currentTrack || live.currentStation != before.currentStation || live.queue != before.queue
+        ) {
+            return false
+        }
         when (restored) {
             PlaybackSessionRestorePlan.None -> {
-                if (sourceTransitionTargetId == sourceId) sourceTransitionTargetId = null
                 presenter.publish(display)
                 return false
             }
@@ -567,32 +590,38 @@ class NaviampCorePlaybackController(
                 }
             }
         }
-        if (sourceTransitionTargetId == sourceId) sourceTransitionTargetId = null
         presenter.publish(display)
-        return true
+        return restored.nowPlayingOpen
+    }
+
+    /**
+     * Saves what plays now and waits until it is on the device, but no longer than [SessionSaveLimitMillis]: the app closes,
+     * and the writer may be busy with a long job. What is then not written yet is lost: as a rule the last position.
+     */
+    suspend fun saveSessionBeforeClosing() {
+        persistSession(force = true)
+        withTimeoutOrNull(SessionSaveLimitMillis) { sessions.awaitSaved() }
     }
 
     private fun persistSession(force: Boolean) {
         if (sourceTransitionTargetId != null) return
         val live = playback.state.value
         val structuralChange = live.queue != persistedQueue || live.currentStation?.id != persistedStationId
-        val plan = runCatching {
-            sessions.planAndSaveThrottled(
-                request = NaviampPlaybackSessionSaveRequest(
-                    sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId,
-                    station = live.currentStation,
-                    currentTrack = live.currentTrack,
-                    playbackQueue = live.queue,
-                    progressPositionSeconds = live.progress.positionSeconds,
-                ),
-                // A seek can follow Pause within the telemetry save interval and then receive no
-                // further clock updates. Persist each accepted seek independently of that throttle.
-                force = force || structuralChange || live.progress.seekGeneration != persistedSeekGeneration,
-                nowMillis = nowEpochMillis(),
-                saveIntervalMillis = PlaybackSessionSaveIntervalMillis,
-            )
-        }.getOrNull()
-        if (plan is PlaybackSessionSavePlan.Save) {
+        val saves = sessions.planAndSaveThrottled(
+            request = NaviampPlaybackSessionSaveRequest(
+                sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId,
+                station = live.currentStation,
+                currentTrack = live.currentTrack,
+                playbackQueue = live.queue,
+                progressPositionSeconds = live.progress.positionSeconds,
+            ),
+            // A seek can follow Pause within the telemetry save interval and then receive no
+            // further clock updates. Persist each accepted seek independently of that throttle.
+            force = force || structuralChange || live.progress.seekGeneration != persistedSeekGeneration,
+            nowMillis = nowEpochMillis(),
+            saveIntervalMillis = PlaybackSessionSaveIntervalMillis,
+        )
+        if (saves) {
             persistedQueue = live.queue
             persistedStationId = live.currentStation?.id
             persistedSeekGeneration = live.progress.seekGeneration
@@ -1101,4 +1130,5 @@ internal fun playbackProfileDiagnosticRows(
 }
 
 private const val PlaybackSessionSaveIntervalMillis = 5_000L
+private const val SessionSaveLimitMillis = 3_000L
 private const val ConnectHandoffFavoriteMarker = "1970-01-01T00:00:00Z"

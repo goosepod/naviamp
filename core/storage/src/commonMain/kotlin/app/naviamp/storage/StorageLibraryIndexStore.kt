@@ -306,11 +306,18 @@ class StorageLibraryIndexStore(
     override fun recordLibraryTrackPlayed(sourceId: String, track: Track, playedAtEpochMillis: Long) =
         recentPlayback.recordPlaybackHistory(sourceId, track, playedAtEpochMillis)
 
-    override fun favoriteArtistRadioLastPlayed(sourceId: String): Map<ArtistId, String> =
+    override suspend fun favoriteArtistRadioLastPlayed(sourceId: String): Map<ArtistId, String> = executor.read {
         queries.selectArtistRadioTimes(sourceId) { id, playedAt -> ArtistId(id) to playedAt!! }.executeAsList().toMap()
+    }
 
-    override fun recordArtistRadioPlayed(sourceId: String, artist: Artist, playedAtIso8601: String) =
-        queries.saveArtistActivity(sourceId, artist, playedAtIso8601, nowMillis())
+    override suspend fun recordArtistRadioPlayed(sourceId: String, artist: Artist, playedAtIso8601: String) = executor.write {
+        retryingInterrupted {
+            queries.transaction {
+                queries.takeWriteLock()
+                if (queries.isServerSaved(sourceId)) queries.saveArtistActivity(sourceId, artist, playedAtIso8601, nowMillis())
+            }
+        }
+    }
 
     override suspend fun recordTrackArtistRadioPlayedIfFavorite(
         sourceId: String,

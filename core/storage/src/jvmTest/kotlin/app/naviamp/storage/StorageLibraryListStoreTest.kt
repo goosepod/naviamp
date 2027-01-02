@@ -475,7 +475,7 @@ class StorageLibraryListStoreTest {
             selectFolders()
             val server = AlbumServer(Albums) { offset -> if (offset == changedAt) selectFolders("2") }
 
-            assertNull(LibraryListRefresher(lists, catalog.favorites) { now }.refresh(albumList, server, { true }) {}, "$changedAt")
+            assertNull(LibraryListRefresher(lists, catalog.favorites) { now }.refresh(albumList, server, { true }, {}) {}, "$changedAt")
 
             assertEquals(emptyList(), savedAlbums(), "$changedAt")
             assertNull(lists.state(albumList), "$changedAt")
@@ -597,12 +597,14 @@ class StorageLibraryListStoreTest {
         val hearts = albums.filter { it.favoritedAtIso8601 != null }.map { it.id.value }.toSet()
         val server = AlbumServer(albums)
         val refresher = LibraryListRefresher(lists, catalog.favorites) { now }
-        val first = refresher.refresh(albumList, server, { true }) {}
-        assertEquals(LibraryListRefreshResult(Albums.size, emptySet(), hearts), first)
+        val changed = mutableSetOf<String>()
+        val first = refresher.refresh(albumList, server, { true }, { changed += it.of(FavoriteKind.Album).keys }) {}
+        assertEquals(LibraryListRefreshResult(Albums.size, emptySet()), first)
+        assertEquals(hearts, changed)
         now += 1_000
 
         driver.statements.clear()
-        assertEquals(LibraryListRefreshResult(Albums.size, emptySet(), emptySet()), refresher.refresh(albumList, server, { true }) {})
+        assertEquals(LibraryListRefreshResult(Albums.size, emptySet()), refresher.refresh(albumList, server, { true }, {}) {})
 
         assertEquals(setOf(TakeWriteLock, "UPDATE library_catalog_state SET"), driver.writes().toSet())
         assertEquals(LibraryListState(Albums.size, now, null), lists.state(albumList))
@@ -614,7 +616,7 @@ class StorageLibraryListStoreTest {
         val new = Albums[402].id.value
         val server = AlbumServer(Albums.take(450).map { if (it.id.value == gone) it.copy(favoritedAtIso8601 = HeartDate) else it })
 
-        LibraryListRefresher(lists, catalog.favorites) { now }.refresh(albumList, server, { true }) { seen ->
+        LibraryListRefresher(lists, catalog.favorites) { now }.refresh(albumList, server, { true }, {}) { seen ->
             now += 1_000
             if (seen == 200) {
                 catalog.favorites.setFavorite(home, FavoriteKind.Album, gone, null)
@@ -857,7 +859,7 @@ private class HeldDispatcher : CoroutineDispatcher() {
     }
 }
 
-private class AlbumServer(private val albums: List<Album>, private val beforePage: (offset: Int) -> Unit = {}) : MediaProvider {
+internal class AlbumServer(private val albums: List<Album>, private val beforePage: (offset: Int) -> Unit = {}) : MediaProvider {
     override val id = ProviderId("test")
     override val displayName = "Test"
     override val capabilities = ProviderCapabilities(false, false, false, false, false)

@@ -61,6 +61,8 @@ import kotlin.test.assertNotNull
 import app.naviamp.domain.queue.groupAt
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NaviampCorePlaybackControllerTest {
@@ -199,7 +201,7 @@ class NaviampCorePlaybackControllerTest {
             val presenter = NaviampCoreNowPlayingPresenter(store, providers, live, coordinator, adapter, sidecars)
             val controller = NaviampCorePlaybackController(this, store, providers, live, coordinator, adapter,
                 NaviampCorePlaybackSettingsPort { value, _ -> value }, sidecars,
-                NaviampPlaybackSessionController(RecordingPlaybackSessionRepository()), presenter, nowEpochMillis = { 10_000L })
+                NaviampPlaybackSessionController(RecordingPlaybackSessionRepository(), sessionWrites), presenter, nowEpochMillis = { 10_000L })
             val gate = CompletableDeferred<Unit>()
             val candidates = if (eligible) tracks.take(5) + List(15) { playbackTrack("new-${it % 10}") } else tracks
             tracks.takeLast(3).forEach { seed ->
@@ -770,12 +772,12 @@ class NaviampCorePlaybackControllerTest {
             listOf(playbackTrack("long-track")),
             currentIndex = 0,
             positionSeconds = 151.0,
-        )
+        )?.copy(nowPlayingOpen = true)
 
-        val restored = fixture.controller.restoreSession("source")
+        val wasNowPlayingOpen = fixture.controller.restoreSession("source")
         runCurrent()
 
-        assertTrue(restored)
+        assertTrue(wasNowPlayingOpen)
         assertEquals("long-track", fixture.store.state.value.shell.nowPlaying?.title)
         assertEquals(151.0, fixture.store.state.value.shell.nowPlaying?.positionSeconds)
         assertEquals(true, fixture.store.state.value.shell.nowPlaying?.canPlayPause)
@@ -1700,10 +1702,78 @@ class NaviampCorePlaybackControllerTest {
             restoredTracks,
             currentIndex = 0,
         )
+        fixture.selectSource("source-two")
         fixture.controller.restoreSession("source-two")
 
         assertEquals("new-one", fixture.live.state.value.currentTrack?.id?.value)
         assertEquals(restoredTracks, fixture.live.state.value.queue.tracks)
+    }
+
+    @Test
+    fun playbackGoesOnWhileItsSessionCannotBeWritten() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        val busy = CompletableDeferred<Unit>().also { fixture.sessionRepository.writeIsBusy = it }
+
+        fixture.effects.observer!!.onProgressChanged(PlaybackProgress(30.0, 180.0))
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Finished)
+
+        assertEquals("three", fixture.live.state.value.currentTrack?.id?.value)
+        assertEquals(listOf<PlaybackQueueNavigationCommand>(PlaybackQueueNavigationCommand.Next), fixture.effects.navigation)
+        fixture.effects.observer!!.onStateChanged(PlaybackState.Paused)
+        assertEquals(0, fixture.sessionRepository.saveCount)
+        busy.complete(Unit)
+        assertEquals("three", fixture.sessionRepository.sessions["source"]?.currentTrack()?.id?.value)
+    }
+
+    @Test
+    fun aRestoreThatWasOvertakenChangesNothing() = runTest {
+        val playing = listOf(playbackTrack("playing"))
+        val overtakings = listOf<suspend (PlaybackFixture) -> Unit>(
+            { it.selectSource("source-three") },
+            { it.live.replace(it.live.state.value.copy(currentTrack = playing[0], queue = PlaybackQueue(playing, 0))) },
+        )
+        for (overtake in overtakings) {
+            val fixture = playbackFixture(this)
+            fixture.controller.attachNativePlayback()
+            fixture.controller.resetForSourceChange("source", "source-two")
+            fixture.selectSource("source-two")
+            fixture.sessionRepository.sessions["source-two"] =
+                PlaybackSessionSettings.fromTracks(listOf(playbackTrack("saved")), currentIndex = 0)?.copy(nowPlayingOpen = true)
+            val read = CompletableDeferred<Unit>().also { fixture.sessionRepository.readIsBusy = it }
+            val opensNowPlaying = async { fixture.controller.restoreSession("source-two") }
+            runCurrent()
+
+            overtake(fixture)
+            val before = fixture.live.state.value
+            val queues = fixture.effects.queues.size
+            read.complete(Unit)
+
+            assertFalse(opensNowPlaying.await())
+            assertEquals(before, fixture.live.state.value)
+            assertEquals(queues, fixture.effects.queues.size)
+            assertEquals(0, fixture.effects.starts)
+        }
+    }
+
+    /** Otherwise nothing of what plays next would be saved until the app starts again. */
+    @Test
+    fun whatPlaysAfterACancelledRestoreIsSaved() = runTest {
+        val fixture = playbackFixture(this)
+        fixture.controller.attachNativePlayback()
+        fixture.controller.resetForSourceChange("source", "source-two")
+        fixture.selectSource("source-two")
+        val read = CompletableDeferred<Unit>().also { fixture.sessionRepository.readIsBusy = it }
+        val restore = launch { fixture.controller.restoreSession("source-two") }
+        runCurrent()
+        restore.cancel()
+        runCurrent()
+        read.complete(Unit)
+
+        val tracks = listOf(playbackTrack("next"))
+        fixture.live.replace(fixture.live.state.value.copy(currentTrack = tracks[0], queue = PlaybackQueue(tracks, 0)))
+
+        assertEquals("next", fixture.sessionRepository.sessions["source-two"]?.currentTrack()?.id?.value)
     }
 }
 
@@ -1771,7 +1841,7 @@ private fun playbackFixture(
             settings
         },
         sidecars = sidecars,
-        sessions = NaviampPlaybackSessionController(sessionRepository),
+        sessions = NaviampPlaybackSessionController(sessionRepository, sessionWrites),
         presenter = presenter,
         nowEpochMillis = nowEpochMillis,
         onTrackPlayed = onTrackPlayed,
@@ -1779,6 +1849,9 @@ private fun playbackFixture(
     presenter.publish()
     return PlaybackFixture(store, provider, live, effects, sidecars, sessionRepository, controller, saved)
 }
+
+/** Writes at once, unless the repository makes them wait. */
+private val sessionWrites = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
 
 private const val Minute = 60_000L
 
@@ -1792,6 +1865,10 @@ private fun albumFixture(scope: kotlinx.coroutines.CoroutineScope, currentIndex:
     val queue = PlaybackQueue(tracks, currentIndex)
     fixture.live.replace(fixture.live.state.value.copy(currentTrack = queue.current, queue = queue))
     return fixture
+}
+
+private fun PlaybackFixture.selectSource(sourceId: String) = store.updateShell { shell ->
+    shell.copy(connectionSettings = shell.connectionSettings.copy(currentSourceId = sourceId))
 }
 
 private suspend fun PlaybackFixture.selectEndTimer(request: app.naviamp.domain.playback.SleepTimerRequest) {
@@ -1889,8 +1966,18 @@ private class PlaybackTestEffects : NaviampCorePlaybackEffectPort {
 private class RecordingPlaybackSessionRepository : PlaybackSessionRepository {
     val sessions = mutableMapOf<String?, PlaybackSessionSettings?>()
     var saveCount = 0
-    override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = sessions[sourceId]
-    override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) {
+
+    /** Reads and writes wait until they are completed. */
+    var readIsBusy: CompletableDeferred<Unit>? = null
+    var writeIsBusy: CompletableDeferred<Unit>? = null
+
+    override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? {
+        readIsBusy?.await()
+        return sessions[sourceId]
+    }
+
+    override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) {
+        writeIsBusy?.await()
         saveCount += 1
         sessions[sourceId] = session
     }

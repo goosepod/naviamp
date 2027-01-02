@@ -1371,6 +1371,8 @@
     <string name="status_queue_empty">A fila está vazia.</string>
     <string name="status_playlist_failed">Não foi possível atualizar a playlist.</string>
     <string name="status_favorite_failed">Não foi possível atualizar o favorito.</string>
+    <string name="status_changes_not_saved">Não foi possível salvar alguns favoritos ou reproduções no seu servidor.</string>
+    <string name="status_favorite_not_saved">Não foi possível salvar a alteração de favorito de “%1$s” no seu servidor.</string>
     <string name="status_rating_failed">Não foi possível atualizar a avaliação.</string>
     <string name="status_favorites_unsupported">Este servidor não oferece favoritos para este item.</string>
     <string name="status_ratings_unsupported">Este servidor não oferece avaliações.</string>
@@ -2082,7 +2084,7 @@
     <string name="diagnostics_saved_sources">Fontes salvas</string>
     <string name="diagnostics_playback_sessions">Sessões de reprodução</string>
     <string name="diagnostics_pending_provider_actions">Ações pendentes do provedor</string>
-    <string name="diagnostics_failed_provider_actions">Ações do provedor com falha</string>
+    <string name="diagnostics_refused_provider_actions">Ações recusadas pelo provedor</string>
     <string name="diagnostics_storage">Armazenamento</string>
     <string name="diagnostics_images">Imagens</string>
     <string name="diagnostics_provider_responses">Respostas do provedor</string>

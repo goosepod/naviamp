@@ -7,6 +7,8 @@ import app.naviamp.domain.provider.ProviderIdJellyfin
 import app.naviamp.domain.source.ConnectionHeaderDefinition
 import app.naviamp.domain.source.ConnectionSecondaryUrl
 import app.naviamp.domain.source.ConnectionTlsSettings
+import app.naviamp.domain.provider.ProviderFailure
+import app.naviamp.domain.provider.ProviderFailureKind
 import app.naviamp.domain.source.ProviderCredentialFailure
 import app.naviamp.domain.source.SavedMediaSource
 import app.naviamp.domain.source.normalizedBaseUrl
@@ -285,14 +287,20 @@ class JellyfinSessionService(
         response.requireSuccess("Jellyfin request failed")
     }
 
+    /** Reads the answer, because a hotspot's sign-in page would otherwise pass for a saved favorite. */
     internal suspend fun setFavorite(
         connection: JellyfinConnection,
         itemId: String,
         favorite: Boolean,
     ) {
-        val path = "UserFavoriteItems/$itemId"
-        val parameters = listOf("userId" to connection.userId)
-        if (favorite) post(connection, path, parameters) else delete(connection, path, parameters)
+        val url = connection.apiUrl("UserFavoriteItems/$itemId", listOf("userId" to connection.userId))
+        val headers = requestHeaders(connection.accessToken, connection.customHeaders)
+        val response = if (favorite) httpClient.post(url, headers) else httpClient.delete(url, headers)
+        response.requireSuccess("Jellyfin request failed")
+        val userData = response.jsonObject("Jellyfin returned an invalid response")
+        if (userData.string("IsFavorite") != favorite.toString()) {
+            throw JellyfinException("Jellyfin did not save the favorite.")
+        }
     }
 
     /** Restores a persisted Jellyfin token and resolves the user id instead of persisting it. */
@@ -348,7 +356,17 @@ class JellyfinSessionService(
 class JellyfinException(
     message: String,
     override val credentialRejected: Boolean = false,
-) : RuntimeException(message), ProviderCredentialFailure
+    /** Null when the failure is not about the HTTP status, for example when the answer was not understood. */
+    val statusCode: Int? = null,
+) : RuntimeException(message), ProviderCredentialFailure, ProviderFailure {
+    /** Never "gone": a wrong server address answers 404 too. */
+    override val failureKind: ProviderFailureKind get() = when (statusCode) {
+        401, 407 -> ProviderFailureKind.SignIn
+        408, 425, 429 -> ProviderFailureKind.Connection
+        in 400..499 -> ProviderFailureKind.Refused
+        else -> ProviderFailureKind.Connection
+    }
+}
 
 private fun JellyfinHttpResponse.requireSuccess(
     action: String,
@@ -365,7 +383,11 @@ private fun JellyfinHttpResponse.requireSuccess(
             404 -> "$action. Check that the server address points to Jellyfin."
             else -> "$action (HTTP $statusCode)."
         }
-        throw JellyfinException(message, credentialRejected = authenticationAttempt && statusCode == 401 && !basicSignInRequested)
+        throw JellyfinException(
+            message,
+            credentialRejected = authenticationAttempt && statusCode == 401 && !basicSignInRequested,
+            statusCode = statusCode,
+        )
     }
 }
 

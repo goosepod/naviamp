@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Queries that a page or a loop runs, and the index and columns each must use without sorting. */
 class StorageQueryPlanTest {
@@ -11,13 +12,13 @@ class StorageQueryPlanTest {
         "selectLibraryTracksForAlbum" to "library_track_source_album (source_id=? AND remote_album_id=?)",
         "selectLibraryTracksForAlbumTitle" to "library_track_source_album_title (source_id=? AND search_album_title=?)",
         "selectLibraryTracksForArtist" to "library_track_source_artist_id (source_id=? AND remote_artist_id=?)",
-        "selectResponseKeysByProviderAndType" to "cached_response_type (provider_id=? AND resource_type=?)",
         "deleteResponsesByProviderAndType" to "cached_response_type (provider_id=? AND resource_type=?)",
         "oldestCachedAudio" to "cached_audio_access",
         "oldestImages" to "cached_image_access",
         // Covers the query, so the images are not read.
         "imageCacheSize" to "cached_image_access",
         "deletePendingProviderActionsForEntity" to "pending_provider_action_entity (source_id=? AND action_type=? AND entity_id=?)",
+        "selectEntitiesOfPendingAction" to "pending_provider_action_entity (source_id=? AND action_type=?)",
         "audioFileReferenceCount" to "cached_audio_path (file_path=?)",
         "audioFileReferenceCount" to "downloaded_audio_path (file_path=?)",
         // Migration 34 drops the indexes that only repeated the start of these primary keys.
@@ -69,6 +70,19 @@ class StorageQueryPlanTest {
                 heart in plan && listOf("SCAN", "CO-ROUTINE", "MATERIALIZE").none { it in plan }
             }
             assertEquals("", wrong.joinToString("\n"))
+        }
+    }
+
+    /** The favorites of one server, and for each the unsent changes of that one item. */
+    @Test fun favoritesToLookUpAreFoundByTheirServer() = withTempDatabase { file ->
+        openRaw(file).use { driver ->
+            NaviampStorageDatabase.Schema.create(driver)
+            val plan = driver.explain("selectFavoritesToLookUp")
+            val searches = listOf(
+                "SEARCH heart USING INDEX sqlite_autoindex_favorite_item_1 (source_id=?)",
+                "SEARCH change USING COVERING INDEX pending_provider_action_entity (source_id=? AND action_type=? AND entity_id=?)",
+            )
+            assertTrue(searches.all { it in plan } && "SCAN" !in plan, plan)
         }
     }
 

@@ -29,18 +29,23 @@ import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.library.FavoriteKey
+import app.naviamp.domain.library.FavoritesAnswer
+import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.AlbumListType
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.CoverArtSize
 import app.naviamp.domain.provider.MediaPage
 import app.naviamp.domain.provider.MediaPageRequest
+import app.naviamp.domain.provider.MaximumMediaPageSize
 import app.naviamp.domain.provider.collectBoundedMediaPages
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.ProviderCapabilities
+import app.naviamp.domain.provider.providerFailureKind
 import app.naviamp.domain.provider.ProviderIdJellyfin
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.network.urlEncodedParameter
@@ -151,16 +156,6 @@ class JellyfinProvider(
             mapper = { it.toArtist() },
         )
 
-    override suspend fun favoriteArtists(limit: Int): List<Artist> =
-        collectBoundedMediaPages(maximumItems = limit.coerceIn(1, 500)) { request ->
-        itemPage(
-            request = request,
-            includeItemTypes = "MusicArtist",
-            extraParameters = listOf("isFavorite" to "true"),
-            mapper = { it.toArtist() },
-        )
-        }
-
     override suspend fun favoriteArtistsPage(request: MediaPageRequest): MediaPage<Artist> =
         itemPage(
             request = request,
@@ -235,6 +230,75 @@ class JellyfinProvider(
     override suspend fun favoriteTracksPage(request: MediaPageRequest): MediaPage<Track> =
         itemPage(request = request, includeItemTypes = "Audio",
             extraParameters = listOf("isFavorite" to "true"), mapper = { it.toTrack() })
+
+    override suspend fun favorites(): FavoritesAnswer {
+        var wasReached = false
+        var failure: Exception? = null
+        suspend fun favoritesOf(itemType: String): List<JsonObject> {
+            val items = LinkedHashMap<String, JsonObject>()
+            try {
+                var start = 0
+                var end = 0
+                var lastId: String? = null
+                var firstTotal: Int? = null
+                var isWhole = true
+                do {
+                    val page = itemsResponse(
+                        request = MediaPageRequest(offset = start, limit = MaximumMediaPageSize),
+                        includeItemTypes = itemType,
+                        extraParameters = listOf("isFavorite" to "true"),
+                        fields = null,
+                    )
+                    val received = page.listedItems()
+                    wasReached = true
+                    val total = page.int("TotalRecordCount")
+                    val isFirst = end == 0
+                    if (isFirst) firstTotal = total
+                    // After a change between two pages, items can have moved to a place that was read already.
+                    val continues = isFirst || received.firstOrNull()?.string("Id") == lastId
+                    if (total == null || total != firstTotal || !continues) isWhole = false
+                    val before = items.size
+                    received.forEach { item -> item.string("Id")?.let { items[it] = item } }
+                    end = start + received.size
+                    lastId = received.lastOrNull()?.string("Id")
+                    // The next page starts with the last item of this one, which shows that nothing has moved.
+                    start = end - 1
+                } while (items.size > before && (total == null || end < total))
+                if (!isWhole || items.size != firstTotal) throw JellyfinException("Jellyfin did not send all favorites.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!wasReached && !providerFailureKind(error).isAnswer) throw error
+                wasReached = true
+                if (failure == null) failure = error
+            }
+            // A server that ignores the filter lists everything.
+            return items.values.filter { it.isFavorite() != false }
+        }
+        fun JsonObject.heart() = ServerHeart(string("Id").orEmpty(), favoriteMarker())
+        return FavoritesAnswer(
+            artists = favoritesOf("MusicArtist").map { it.toArtist() },
+            albums = favoritesOf("MusicAlbum").map { it.heart() },
+            tracks = favoritesOf("Audio").map { it.heart() },
+            failure = failure,
+        )
+    }
+
+    /** Asks for a list, because "Items/id" answers 404 for a missing item as well as for a wrong address. */
+    override suspend fun lookUpFavorite(key: FavoriteKey): ServerHeart? {
+        val connection = readyConnection()
+        val items = service.getJson(
+            connection,
+            path = "Items",
+            parameters = listOf(
+                "ids" to key.id, "userId" to connection.userId, "enableUserData" to "true", "limit" to "1",
+            ),
+        ).listedItems()
+        if (items.isEmpty()) return null
+        val item = items.firstOrNull { it.string("Id") == key.id && it.isFavorite() != null }
+            ?: throw JellyfinException("Jellyfin did not send the requested item.")
+        return ServerHeart(key.id, item.favoriteMarker())
+    }
 
     override suspend fun tracksPage(request: MediaPageRequest): MediaPage<Track> =
         trackPage(request)
@@ -954,8 +1018,29 @@ class JellyfinProvider(
         extraParameters: List<Pair<String, String>> = emptyList(),
         mapper: (JsonObject) -> T,
     ): MediaPage<T> {
+        val response = itemsResponse(request, includeItemTypes, parentId, sortBy, sortOrder, extraParameters)
+        val items = response.items().map(mapper)
+        val total = response.int("TotalRecordCount")
+        return MediaPage(
+            items = items,
+            offset = request.offset,
+            limit = request.limit,
+            hasMore = total?.let { request.offset + items.size < it } ?: (items.size == request.limit),
+            totalItemCount = total,
+        )
+    }
+
+    private suspend fun itemsResponse(
+        request: MediaPageRequest,
+        includeItemTypes: String,
+        parentId: String? = selectedMusicFolderIds.singleOrNull(),
+        sortBy: String = "SortName",
+        sortOrder: String = "Ascending",
+        extraParameters: List<Pair<String, String>> = emptyList(),
+        fields: String? = JellyfinItemFields,
+    ): JsonObject {
         val connection = readyConnection()
-        val response = service.getJson(
+        return service.getJson(
             connection,
             path = "Items",
             parameters = buildList {
@@ -966,21 +1051,12 @@ class JellyfinProvider(
                 add("limit" to request.limit.toString())
                 add("sortBy" to sortBy)
                 add("sortOrder" to sortOrder)
-                add("fields" to JellyfinItemFields)
+                fields?.let { add("fields" to it) }
                 add("enableUserData" to "true")
                 add("imageTypeLimit" to "1")
                 parentId?.let { add("parentId" to it) }
                 addAll(extraParameters)
             },
-        )
-        val items = response.items().map(mapper)
-        val total = response.int("TotalRecordCount")
-        return MediaPage(
-            items = items,
-            offset = request.offset,
-            limit = request.limit,
-            hasMore = total?.let { request.offset + items.size < it } ?: (items.size == request.limit),
-            totalItemCount = total,
         )
     }
 
@@ -1152,7 +1228,16 @@ class JellyfinProvider(
     }
 
     private fun JsonObject.favoriteMarker(): String? =
-        "favorite".takeIf { objectValue("UserData")?.boolean("IsFavorite") == true }
+        "favorite".takeIf { isFavorite() == true }
+
+    /** Null when the answer does not say. */
+    private fun JsonObject.isFavorite(): Boolean? = objectValue("UserData")?.boolean("IsFavorite")
+}
+
+/** For answers where a missing list must not look like an empty one. */
+private fun JsonObject.listedItems(): List<JsonObject> {
+    if (this["Items"] !is JsonArray) throw JellyfinException("Jellyfin did not send a list of items.")
+    return items()
 }
 
 private fun JsonObject.items(): List<JsonObject> =

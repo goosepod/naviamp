@@ -49,7 +49,7 @@ class LibrarySyncTest {
                     hasMore = requests == 1, nextContinuationToken = if (requests == 1) "next" else null, totalItemCount = 2)
             }
         }
-        assertEquals(2, syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, events::add))
+        assertEquals(2, syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, {}, onProgress = events::add))
         assertEquals(listOf(null, "next"), tokens)
         assertEquals(0, events.first().trackCount)
         assertEquals(listOf(1, 2), events.filter { it.total == 2 }.map { it.trackCount })
@@ -74,7 +74,7 @@ class LibrarySyncTest {
                         hasMore = mode != "truncated", totalItemCount = 2)
                 }
             }
-            kotlin.test.assertFails { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt) }
+            kotlin.test.assertFails { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, {}) }
             assertEquals(null, repository.pruned)
             assertTrue(repository.tracks.any { it.id.value == "previous" })
         }
@@ -94,7 +94,7 @@ class LibrarySyncTest {
                         app.naviamp.domain.provider.MediaPage(listOf(previewTrack("3")), request.offset, request.limit, hasMore = false)
                     }
             }
-            runCatching { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt) }
+            runCatching { syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, {}) }
             return repository
         }
         assertEquals(null, sync(reportedTotal = 4).pruned)
@@ -109,7 +109,7 @@ class LibrarySyncTest {
             override suspend fun genres(limit: Int): List<Genre> = error("Unnecessary genre lookup")
         }
         val events = mutableListOf<LibrarySyncProgress>()
-        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, events::add)
+        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, {}, onProgress = events::add)
         assertTrue(events.any { it.phase == LibrarySyncProgressPhase.LoadingAlbums })
         assertTrue(repository.tracks.isNotEmpty())
         assertEquals(repository.tracks.map { it.id }.toSet(), repository.pruned)
@@ -130,7 +130,7 @@ class LibrarySyncTest {
             }
             override suspend fun album(albumId: AlbumId): AlbumDetails = error("Bulk sync must not fetch album tracks")
         }
-        val result = syncLibraryIndex("source", provider, repository, 10, 10, StartedAt, includeAlbumTracks = true)
+        val result = syncLibraryIndex("source", provider, repository, 10, 10, StartedAt, {}, includeAlbumTracks = true)
         assertEquals(listOf(null, "next"), tokens)
         assertEquals(2, result.trackCount)
         assertEquals(2, repository.tracks.size)
@@ -149,6 +149,7 @@ class LibrarySyncTest {
             artistLimit = 10,
             albumPageSize = 2,
             startedAtEpochMillis = StartedAt,
+            onHeartsSaved = {},
             onProgress = progress::add,
         )
 
@@ -190,6 +191,7 @@ class LibrarySyncTest {
             artistLimit = 10,
             albumPageSize = 10,
             startedAtEpochMillis = StartedAt,
+            onHeartsSaved = {},
             includeAlbumTracks = true,
         )
 
@@ -205,6 +207,7 @@ class LibrarySyncTest {
         favorites.hearts[FavoriteKind.Track to "one-b"] = "2025-01-01T00:00:00Z"
         favorites.hearts[FavoriteKind.Track to "elsewhere"] = "2025-01-01T00:00:00Z"
         val date = "2026-01-01T00:00:00Z"
+        var handedOut = FavoriteChanges.None
 
         syncLibraryIndex(
             sourceId = "source",
@@ -217,12 +220,24 @@ class LibrarySyncTest {
             artistLimit = 10,
             albumPageSize = 10,
             startedAtEpochMillis = StartedAt,
+            onHeartsSaved = {
+                handedOut += it
+                // Home shows a new favorite with its name.
+                if (FavoriteKind.Artist in it.byKind) assertEquals(listOf("one", "two"), repository.artists.map { artist -> artist.id.value })
+            },
             includeAlbumTracks = true,
         )
 
         assertEquals(mapOf("one" to date), favorites.dates(FavoriteKind.Artist))
         assertEquals(mapOf("one" to date), favorites.dates(FavoriteKind.Album))
         assertEquals(mapOf("one-a" to date, "elsewhere" to "2025-01-01T00:00:00Z"), favorites.dates(FavoriteKind.Track))
+        assertEquals(
+            mapOf(
+                FavoriteKind.Artist to mapOf<String, String?>("one" to date), FavoriteKind.Album to mapOf("one" to date),
+                FavoriteKind.Track to mapOf("one-a" to date, "one-b" to null),
+            ),
+            handedOut.byKind,
+        )
         assertEquals(setOf(StartedAt), favorites.answers.map { it.requestedAt }.toSet())
         assertEquals(setOf(libraryCatalogKey("provider", "provider", emptyList())), favorites.answers.map { it.catalogKey }.toSet())
     }
@@ -236,7 +251,7 @@ class LibrarySyncTest {
             override suspend fun artistsPage(request: app.naviamp.domain.provider.MediaPageRequest) =
                 app.naviamp.domain.provider.MediaPage(server.drop(request.offset).take(2), request.offset, request.limit, hasMore = request.offset == 0)
         }
-        syncLibraryIndex("source", provider, repository, Int.MAX_VALUE, 10, StartedAt)
+        syncLibraryIndex("source", provider, repository, Int.MAX_VALUE, 10, StartedAt, {})
         assertEquals(server, repository.artists)
         assertEquals(emptyMap(), repository.favorites.dates(FavoriteKind.Artist))
     }
@@ -251,7 +266,9 @@ class LibrarySyncTest {
                     request.offset, request.limit, hasMore = requests == 1, nextContinuationToken = "next".takeIf { requests == 1 })
             }
         }
-        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt)
+        val handedOut = mutableListOf<Map<String, String?>>()
+        syncSmartPlaylistPreviewTracks("source", provider, repository, StartedAt, { handedOut += it.of(FavoriteKind.Track) })
+        assertEquals(listOf<Map<String, String?>>(mapOf("1" to "2026-01-01T00:00:00Z"), mapOf("2" to "2026-01-02T00:00:00Z")), handedOut)
         assertEquals(mapOf("1" to "2026-01-01T00:00:00Z", "2" to "2026-01-02T00:00:00Z"), repository.favorites.dates(FavoriteKind.Track))
         assertEquals(listOf(StartedAt, StartedAt), repository.favorites.answers.map { it.requestedAt })
     }

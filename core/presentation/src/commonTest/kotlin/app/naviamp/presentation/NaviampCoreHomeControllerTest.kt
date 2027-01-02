@@ -123,15 +123,16 @@ class NaviampCoreHomeControllerTest {
         }
     }
 
-    @Test fun homeArtistsUseCurrentFavoritesInsteadOfTheSavedArtistResponse() = runTest {
-        var starred: String? = "2026-01-01T00:00:00Z"
+    @Test fun homeArtistsUseTheSavedFavoritesInsteadOfTheSavedArtistResponse() = runTest {
         var artistFetches = 0
         val base = HomeTestProvider()
-        fun current() = Artist(ArtistId("artist"), "Artist", starred)
+        val saved = FakeSavedLibrary()
         val provider = object : MediaProvider by base {
             override val capabilities = base.capabilities.copy(supportsArtistFavorites = true)
-            override suspend fun artists(limit: Int): List<Artist> { artistFetches++; return listOf(current()) }
-            override suspend fun favoriteArtists(limit: Int) = listOf(current()).filter { it.favoritedAtIso8601 != null }
+            override suspend fun artists(limit: Int): List<Artist> {
+                artistFetches++
+                return listOf(Artist(ArtistId("artist"), "Artist", "2026-01-01T00:00:00Z"))
+            }
         }
         val store = NaviampCoreStateStore()
         val registry = NaviampCoreMediaRegistry()
@@ -141,37 +142,66 @@ class NaviampCoreHomeControllerTest {
             NaviampCoreHomeDateSource { HomeDate(2026, 100) },
             supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
             providerResponseService = ProviderResponseService(ProviderResponseCacheService(HomeResponseStore()) { 1L }),
-            favorites = FakeSavedLibrary(),
+            favorites = saved,
+            pageHearts = NaviampCorePageHearts(registry, saved, { provider }, { "source" }),
             mediaRegistry = registry)
         home.refreshAfterConnection()
-        assertEquals(starred, registry.artist("artist")?.favoritedAtIso8601)
+        assertEquals("2026-01-01T00:00:00Z", registry.artist("artist")?.favoritedAtIso8601)
 
-        starred = null
+        // Of any folders, and not only of those that are in use.
+        saved.checks["source" to "other folders"] = app.naviamp.domain.library.FavoriteCheckTimes(1, lastWholeAtEpochMillis = 1)
         home.refreshAfterConnection()
         assertEquals(null, registry.artist("artist")?.favoritedAtIso8601)
 
-        starred = "2026-02-02T00:00:00Z"
+        saved.setFavorite("source", app.naviamp.domain.library.FavoriteKind.Artist, "artist", "2026-02-02T00:00:00Z")
         home.refreshAfterConnection()
-        assertEquals(starred, registry.artist("artist")?.favoritedAtIso8601)
+        assertEquals("2026-02-02T00:00:00Z", registry.artist("artist")?.favoritedAtIso8601)
         assertEquals(1, artistFetches, "The artist list itself still comes from the saved response")
     }
 
-    @Test fun aRadioThatWasPlayedReordersTheFavoriteArtistsWithoutAskingTheServer() = runTest {
+    /** The artists are saved, and only the check asks for the favorites. */
+    @Test fun homeShowsSavedArtistsWithoutAsking() = runTest {
+        val saved = FakeSavedLibrary()
+        saved.artistNames["one"] = "One"
+        saved.setFavorite("source", app.naviamp.domain.library.FavoriteKind.Artist, "one", "2026-01-01T00:00:00Z")
+        val requests = mutableListOf<String>()
+        val base = HomeTestProvider()
+        val provider = object : MediaProvider by base {
+            override val capabilities = base.capabilities.copy(supportsArtistFavorites = true)
+            override suspend fun artists(limit: Int) = emptyList<Artist>().also { requests += "artists" }
+            override suspend fun favorites() = base.favorites().also { requests += "favorites" }
+            override suspend fun favoriteArtistsPage(request: MediaPageRequest) =
+                base.favoriteArtistsPage(request).also { requests += "favorite artists" }
+        }
+        val store = NaviampCoreStateStore().apply { useSource("source") }
+        val home = NaviampCoreHomeController(store, { provider },
+            NaviampCoreNavigationController(NaviampNavigationController(), store, NaviampCoreArtistNavigator { error("unused") }),
+            NaviampCoreHomeDateSource { HomeDate(2026, 100) }, supplementSource = { NaviampCoreHomeSupplement(sourceId = "source") },
+            favorites = saved)
+
+        home.refreshAfterConnection()
+
+        val section = store.state.value.shell.home.content.collectionSections
+            .first { it.id == app.naviamp.domain.settings.HomeSectionIds.FavoriteArtists }
+        assertEquals(listOf("One"), section.items.map { it.mediaItem.title })
+        assertEquals(app.naviamp.domain.home.FavoriteArtistsStatus.Ready, section.favoriteArtistsStatus)
+        assertEquals(listOf("artists"), requests)
+    }
+
+    @Test fun aRadioThatWasPlayedReordersTheFavoriteArtists() = runTest {
         val saved = FakeSavedLibrary()
         listOf("Alpha" to "2026-01-02T00:00:00Z", "Beta" to "2026-01-01T00:00:00Z").forEach { (name, date) ->
             saved.artistNames[name] = name
             saved.setFavorite("source", app.naviamp.domain.library.FavoriteKind.Artist, name, date)
         }
-        var requests = 0
         val base = HomeTestProvider()
         val provider = object : MediaProvider by base {
             override val capabilities = base.capabilities.copy(supportsArtistFavorites = true)
-            override suspend fun favoriteArtists(limit: Int): List<Artist> { requests++; error("offline") }
         }
         val played = mutableMapOf(ArtistId("Alpha") to "2026-02-01T00:00:00Z")
         val library = object : app.naviamp.domain.home.HomeLibraryRepository {
             override fun albumYears(sourceId: String) = emptyList<app.naviamp.domain.home.HomeAlbumYear>()
-            override fun favoriteArtistRadioLastPlayed(sourceId: String) = played.toMap()
+            override suspend fun favoriteArtistRadioLastPlayed(sourceId: String) = played.toMap()
         }
         val store = NaviampCoreStateStore().apply { useSource("source") }
         fun sortBy(sort: app.naviamp.domain.settings.FavoriteArtistSort) = store.updateShell { shell -> shell.copy(general = shell.general.copy(
@@ -190,7 +220,6 @@ class NaviampCoreHomeControllerTest {
         played[ArtistId("Beta")] = "2026-03-01T00:00:00Z"
         home.refreshFavoriteArtists()
         assertEquals(listOf("Beta", "Alpha"), names())
-        assertEquals(1, requests)
 
         sortBy(app.naviamp.domain.settings.FavoriteArtistSort.DateFavorited)
         home.refreshFavoriteArtists()

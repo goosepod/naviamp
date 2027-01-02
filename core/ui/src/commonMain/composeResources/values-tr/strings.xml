@@ -721,6 +721,8 @@
     <string name="status_queue_empty">Kuyruk boş.</string>
     <string name="status_playlist_failed">Çalma listesi güncellenemedi.</string>
     <string name="status_favorite_failed">Favori güncellenemedi.</string>
+    <string name="status_changes_not_saved">Bazı favoriler veya dinlemeler sunucunuza kaydedilemedi.</string>
+    <string name="status_favorite_not_saved">“%1$s” için favori değişikliği sunucunuza kaydedilemedi.</string>
     <string name="status_rating_failed">Puan güncellenemedi.</string>
     <string name="status_favorites_unsupported">Bu sunucu bu öğe için favorileri desteklemiyor.</string>
     <string name="status_ratings_unsupported">Bu sunucu puanlamayı desteklemiyor.</string>
@@ -1455,7 +1457,7 @@
     <string name="diagnostics_saved_sources">Kayıtlı kaynaklar</string>
     <string name="diagnostics_playback_sessions">Çalma oturumları</string>
     <string name="diagnostics_pending_provider_actions">Bekleyen sağlayıcı işlemleri</string>
-    <string name="diagnostics_failed_provider_actions">Başarısız sağlayıcı işlemleri</string>
+    <string name="diagnostics_refused_provider_actions">Reddedilen sağlayıcı işlemleri</string>
     <string name="diagnostics_storage">Depolama</string>
     <string name="diagnostics_images">Görseller</string>
     <string name="diagnostics_provider_responses">Sağlayıcı yanıtları</string>

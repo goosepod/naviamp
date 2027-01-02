@@ -9,7 +9,7 @@ import kotlin.test.assertSame
 class NaviampApplicationControllersTest {
     @Test
     fun queueCoordinatorMutatesTheBundledPlaybackController() {
-        val controllers = NaviampApplicationControllers(pendingProviderActions = EmptyPendingProviderActions)
+        val controllers = NaviampApplicationControllers(pendingProviderActions = EmptyPendingProviderActions, nowEpochMillis = { 0L })
         val track = Track(
             id = TrackId("track"),
             title = "Track",
@@ -31,7 +31,7 @@ class NaviampApplicationControllersTest {
         val navigation = NaviampNavigationController()
         val playback = NaviampLivePlaybackController()
         val connection = NaviampConnectionController()
-        val providerActions = NaviampProviderActionController(EmptyPendingProviderActions)
+        val providerActions = NaviampProviderActionController(EmptyPendingProviderActions) { 0L }
         val playbackReporting = NaviampPlaybackReportingController()
 
         val controllers = NaviampApplicationControllers.from(
@@ -51,7 +51,7 @@ class NaviampApplicationControllersTest {
 
     @Test
     fun controllerGraphIncludesConnectionLifecycleState() {
-        val controllers = NaviampApplicationControllers(pendingProviderActions = EmptyPendingProviderActions)
+        val controllers = NaviampApplicationControllers(pendingProviderActions = EmptyPendingProviderActions, nowEpochMillis = { 0L })
 
         assertEquals(NaviampConnectionPhase.Disconnected, controllers.connection.state.value.phase)
         controllers.connection.failed(app.naviamp.domain.source.NaviampConnectionStatus.Failed(app.naviamp.domain.source.ConnectionFailure.Unknown))

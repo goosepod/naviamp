@@ -246,9 +246,9 @@ class NaviampVehicleConnectionTest {
             val saved = (if (radio) PlaybackSessionSettings.fromInternetRadioStation(InternetRadioStation("radio", "Radio", "https://example.test/live"))
                 else assertNotNull(PlaybackSessionSettings.fromTracks(listOf(provider.track), 0, positionSeconds = 24.0))).copy(nowPlayingOpen = true)
             val sessions = NaviampPlaybackSessionController(object : PlaybackSessionRepository {
-                override fun loadPlaybackSession(sourceId: String?) = saved.takeIf { sourceId == "1" }
-                override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
-            })
+                override suspend fun loadPlaybackSession(sourceId: String?) = saved.takeIf { sourceId == "1" }
+                override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+            }, backgroundScope)
             val core = NaviampCore.create(backgroundScope, defaults.copy(connection = port,
                 playback = defaults.playback.copy(effects = effects, sessions = sessions)),
                 initialState = NaviampCoreInitialState(connection = NaviampConnectionRuntimeState(phase = NaviampConnectionPhase.Offline, sourceId = "0"),

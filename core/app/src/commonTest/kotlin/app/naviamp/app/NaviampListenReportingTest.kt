@@ -3,9 +3,12 @@ package app.naviamp.app
 import app.naviamp.domain.*
 import app.naviamp.domain.playback.*
 import app.naviamp.domain.provider.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class NaviampListenReportingTest {
     @Test fun discoveryPreviewsNeverBecomeLibraryPresenceOrListens() = runTest {
         val provider = Provider(timeline = true)
@@ -255,17 +258,18 @@ class NaviampListenReportingTest {
     @Test fun offlineListensPersistWithOriginalTimestampAndReplayOnReconnect() = runTest {
         val repository = RecordingPendingActions()
         val p = Provider(timeline = true).apply { offline = true }
-        val actions = NaviampProviderActionController(repository)
-        val offlineProvider = actions.offlineCapable(p, "source")
+        val actions = NaviampProviderActionController(repository) { 0L }
+        val offlineProvider = actions.offlineCapable(p, "source", scope = this)
         val reporter = NaviampListenReporting()
         reporter.observe(offlineProvider, track, PlaybackState.Playing, PlaybackProgress(0.0, 60.0), 1234)
         reporter.observe(offlineProvider, track, PlaybackState.Stopped, PlaybackProgress(35.0, 60.0), 36_234)
         val pending = repository.pendingProviderActions("source").single()
         assertEquals(PendingActionSubmitListen, pending.actionType)
         assertEquals(1234L, pending.longValue)
+        runCurrent()
         p.offline = false
-        val restartedActions = NaviampProviderActionController(repository)
-        restartedActions.replay("source", p)
+        val restartedActions = NaviampProviderActionController(repository) { 0L }
+        restartedActions.send("source", p)
         assertEquals(listOf(1234L), p.listens)
         assertTrue(repository.pendingProviderActions("source").isEmpty())
     }

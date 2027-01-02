@@ -1,8 +1,19 @@
 package app.naviamp.provider.navidrome
 
 import app.naviamp.domain.*
+import app.naviamp.domain.library.FavoriteKey
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.ServerHeart
+import app.naviamp.domain.provider.ProviderFailureKind
+import app.naviamp.domain.provider.ProviderIdBandcamp
 import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.ProviderIdSubsonic
+import app.naviamp.domain.provider.providerFailureKind
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
@@ -26,9 +37,12 @@ class OpenSubsonicAuditTest {
         var payload: String = ""
         val responses = mutableMapOf<String, String>()
         var serverType: String? = null
+        /** Answers with a whole body, or throws. Null leaves it to [responses]. */
+        var answer: suspend (endpoint: String, query: String) -> String? = { _, _ -> null }
         override suspend fun get(url: String): String {
             calls += url.substringBefore('?').substringAfterLast('/') to url.substringAfter('?', "")
-            return response(url.substringBefore('?').substringAfterLast('/'))
+            val (endpoint, query) = calls.last()
+            return answer(endpoint, query) ?: response(endpoint)
         }
         override suspend fun postForm(url: String, body: String, headers: Map<String, String>): String {
             calls += "POST:${url.substringAfterLast('/')}" to body
@@ -40,8 +54,10 @@ class OpenSubsonicAuditTest {
             else -> envelope(responses[endpoint] ?: payload)
         }
     }
-    private fun provider(http: Http, folders: List<String> = emptyList()) = NavidromeProvider(
-        NavidromeConnection(providerId = ProviderIdSubsonic, baseUrl = "https://test.invalid",
+    private fun provider(
+        http: Http, folders: List<String> = emptyList(), providerId: String = ProviderIdSubsonic,
+    ) = NavidromeProvider(
+        NavidromeConnection(providerId = providerId, baseUrl = "https://test.invalid",
             username = "me", token = "token", salt = "salt", selectedMusicFolderIds = folders), http,
     )
 
@@ -150,12 +166,41 @@ class OpenSubsonicAuditTest {
         val http = Http().apply { payload = "\"starred2\":{\"song\":[${song("s")}],\"artist\":[{\"id\":\"a\",\"name\":\"Artist\"}]}" }
         val p = provider(http)
         assertEquals(1, p.favoriteTracks(10).size)
-        assertEquals(1, p.favoriteArtists(10).size)
+        assertEquals(1, p.favoriteArtistsPage(app.naviamp.domain.provider.MediaPageRequest(limit = 10)).items.size)
         assertEquals(1, http.calls.size)
         p.setTrackFavorite(TrackId("s"), false)
         http.payload = "\"starred2\":{}"
         assertTrue(p.favoriteTracks(10).isEmpty())
         assertEquals(2, http.calls.count { it.first == "getStarred2.view" })
+    }
+
+    /** On a slow server the heart would show only after the whole answer. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aHeartDoesNotWaitForFavoritesThatAreBeingRead() = runTest {
+        val reads = mapOf<String, suspend NavidromeProvider.() -> Unit>("check" to { favorites() }, "list" to { favoriteTracks() })
+        val changes = mapOf<String, suspend NavidromeProvider.() -> Unit>(
+            "track" to { setTrackFavorite(TrackId("new"), true) },
+            "album" to { setAlbumFavorite(AlbumId("new"), true) },
+            "artist" to { setArtistFavorite(ArtistId("new"), true) },
+        )
+        for ((reading, read) in reads) for ((kind, change) in changes) {
+            val answered = CompletableDeferred<String>()
+            val http = Http().apply { answer = { endpoint, _ -> if (endpoint == "getStarred2.view") answered.await() else null } }
+            val provider = provider(http)
+            val running = launch { provider.read() }
+            runCurrent()
+            val changing = launch { provider.change() }
+            runCurrent()
+            assertTrue(changing.isCompleted, "$kind during a $reading")
+
+            // What was asked for before the change does not have it, so it is not remembered.
+            answered.complete(starred(""""song":[${song("old")}]"""))
+            running.join()
+            http.answer = { _, _ -> starred(""""song":[${song("new")}]""") }
+            assertEquals(listOf("new"), provider.favoriteTracks().map { it.id.value }, "$kind during a $reading")
+            assertEquals(listOf("new"), provider.favoriteTracks().map { it.id.value })
+            assertEquals(2, http.calls.count { it.first == "getStarred2.view" })
+        }
     }
 
     @Test fun favoriteTrackPagesUseSharedFolderFilteredSnapshotAndAdvancePastFirstPage() = runTest {
@@ -178,6 +223,132 @@ class OpenSubsonicAuditTest {
         assertEquals("album", p.favoriteAlbumsPage(app.naviamp.domain.provider.MediaPageRequest(limit = 1)).items.single().id.value)
         assertEquals("artist", p.favoriteArtistsPage(app.naviamp.domain.provider.MediaPageRequest(limit = 1)).items.single().id.value)
         assertEquals(1, http.calls.count { it.first == "getStarred2.view" })
+    }
+
+    @Test fun favoritesComeFromEverySelectedFolder() = runTest {
+        val http = Http().apply {
+            answer = { _, query ->
+                if ("musicFolderId=one" in query) starred(
+                    """"artist":[{"id":"ar","name":"Artist","starred":"2026-01-01T00:00:00Z"}],
+                        "song":[{"id":"both","title":"Both","starred":"2026-01-02T00:00:00Z"}]""",
+                ) else starred(
+                    """"artist":[{"id":"ar","name":"Artist","starred":"2026-01-01T00:00:00Z"}],
+                        "album":[{"id":"al","name":"Album","starred":"2026-01-03T00:00:00Z"}],
+                        "song":[{"id":"both","title":"Both","starred":"2026-01-02T00:00:00Z"},{"id":"undated","title":"Undated"}]""",
+                )
+            }
+        }
+
+        val favorites = assertNotNull(provider(http, listOf("one", "two")).favorites())
+
+        assertTrue(favorites.isWhole)
+        assertEquals(listOf(Artist(ArtistId("ar"), "Artist", "2026-01-01T00:00:00Z")), favorites.artists)
+        assertEquals(listOf(ServerHeart("al", "2026-01-03T00:00:00Z")), favorites.albums)
+        assertEquals(listOf(ServerHeart("both", "2026-01-02T00:00:00Z"), ServerHeart("undated", null)), favorites.tracks)
+        assertEquals(listOf("one", "two"), http.calls.map { io.ktor.http.parseQueryString(it.second)["musicFolderId"] })
+        assertTrue(http.calls.all { it.first == "getStarred2.view" })
+    }
+
+    @Test fun aFolderThatFailsLeavesTheOthersHearts() = runTest {
+        fun failing(vararg failures: Pair<String, () -> String>) = Http().apply {
+            answer = { _, query ->
+                val folder = io.ktor.http.parseQueryString(query)["musicFolderId"]
+                failures.toMap()[folder]?.invoke() ?: starred(""""song":[${song("of-$folder")}]""")
+            }
+        }
+        val folders = listOf("one", "two", "three")
+
+        val lost = assertNotNull(provider(failing("two" to { throw NavidromeHttpException(500) }), folders).favorites())
+        assertFalse(lost.isWhole)
+        assertEquals(listOf("of-one", "of-three"), lost.tracks.map { it.id })
+
+        val refused = assertNotNull(provider(failing("one" to { failed(50) }), folders).favorites())
+        assertFalse(refused.isWhole)
+        assertEquals(listOf("of-two", "of-three"), refused.tracks.map { it.id })
+
+        for (first in listOf<() -> String>({ throw NavidromeHttpException(503) }, { failed(40) }, { "<html>Welcome</html>" })) {
+            val http = failing("one" to first)
+            assertFails { provider(http, folders).favorites() }
+            assertEquals(1, http.calls.size)
+        }
+    }
+
+    @Test fun anAnswerWithoutStarred2IsNotWhole() = runTest {
+        assertTrue(assertNotNull(provider(Http().apply { payload = "\"starred2\":{}" }).favorites()).isWhole)
+        assertTrue(assertNotNull(provider(Http().apply { payload = "\"starred2\":{\"song\":null}" }).favorites()).isWhole)
+        for (incomplete in listOf(
+            "", "\"starred2\":\"\"", "\"starred2\":{\"song\":{\"id\":\"a\"}}", "\"starred2\":{\"song\":[{\"title\":\"No id\"}]}",
+        )) {
+            val http = Http().apply { payload = incomplete }
+            val provider = provider(http)
+            assertFalse(assertNotNull(provider.favorites()).isWhole, incomplete)
+            provider.favoriteAlbumsPage(app.naviamp.domain.provider.MediaPageRequest())
+            assertEquals(2, http.calls.size, "Not remembered: $incomplete")
+        }
+    }
+
+    @Test fun aCheckNeverUsesTheRememberedAnswer() = runTest {
+        val http = Http().apply { payload = "\"starred2\":{\"song\":[${song("old")}]}" }
+        val provider = provider(http)
+        provider.favorites()
+        http.payload = "\"starred2\":{\"song\":[${song("new")}]}"
+        assertEquals(listOf("new"), provider.favorites()?.tracks?.map { it.id })
+        assertEquals(2, http.calls.size)
+        assertEquals(listOf("new"), provider.favoriteTracks().map { it.id.value })
+        assertEquals(2, http.calls.size)
+    }
+
+    @Test fun aServerWithoutFavoritesIsNotAsked() = runTest {
+        val http = Http()
+        assertNull(provider(http, providerId = ProviderIdBandcamp).favorites())
+        assertTrue(http.calls.isEmpty())
+    }
+
+    @Test fun aLookUpMakesOneRequest() = runTest {
+        for ((kind, endpoint, field) in listOf(
+            Triple(FavoriteKind.Track, "getSong.view", "song"),
+            Triple(FavoriteKind.Album, "getAlbum.view", "album"),
+            Triple(FavoriteKind.Artist, "getArtist.view", "artist"),
+        )) {
+            val http = Http().apply { payload = "\"$field\":{\"id\":\"x\",\"starred\":\"2026-01-01T00:00:00Z\"}" }
+            val provider = provider(http)
+            val key = FavoriteKey(kind, "x")
+            assertEquals(ServerHeart("x", "2026-01-01T00:00:00Z"), provider.lookUpFavorite(key))
+            assertEquals(listOf(endpoint), http.calls.map { it.first })
+            assertEquals("x", io.ktor.http.parseQueryString(http.calls.single().second)["id"])
+
+            http.payload = "\"$field\":{\"id\":\"x\"}"
+            assertEquals(ServerHeart("x", null), provider.lookUpFavorite(key))
+            for (without in listOf("", "\"$field\":{}", "\"$field\":{\"id\":\"another\"}")) {
+                http.payload = without
+                assertEquals(ProviderFailureKind.Connection, providerFailureKind(assertFails { provider.lookUpFavorite(key) }))
+            }
+            http.answer = { _, _ -> failed(70) }
+            assertNull(provider.lookUpFavorite(key))
+            http.answer = { _, _ -> failed(50) }
+            assertEquals(ProviderFailureKind.Refused, providerFailureKind(assertFails { provider.lookUpFavorite(key) }))
+        }
+    }
+
+    @Test fun failuresAreSortedByMeaning() = runTest {
+        val cases: List<Pair<ProviderFailureKind, () -> String>> = buildList {
+            for (code in listOf(0, 10, 30, 50, 60)) add(ProviderFailureKind.Refused to { failed(code) })
+            for (code in 40..44) add(ProviderFailureKind.SignIn to { failed(code) })
+            add(ProviderFailureKind.Gone to { failed(70) })
+            for (status in listOf(401, 407)) add(ProviderFailureKind.SignIn to { throw NavidromeHttpException(status) })
+            for (status in listOf(403, 404, 429, 500, 503)) {
+                add(ProviderFailureKind.Connection to { throw NavidromeHttpException(status) })
+            }
+            add(ProviderFailureKind.Connection to { "<!DOCTYPE html><html>Sign in to the hotspot</html>" })
+            add(ProviderFailureKind.Connection to { "{\"hotspot\":true}" })
+            add(ProviderFailureKind.Connection to { throw NavidromeRateLimitException(1L, "Rate limit") })
+            add(ProviderFailureKind.Connection to { throw HttpRequestTimeoutException("https://test.invalid", 1L) })
+        }
+        cases.forEachIndexed { index, (kind, respond) ->
+            val provider = provider(Http().apply { answer = { _, _ -> respond() } })
+            val error = assertFails { provider.setTrackFavorite(TrackId("s"), true) }
+            assertEquals(kind, providerFailureKind(error), "Case $index: $error")
+        }
     }
 
     @Test fun downloadMemberPagesUseCompleteSubsonicAlbumAndArtistResponses() = runTest {
@@ -308,6 +479,9 @@ class OpenSubsonicAuditTest {
 
     companion object {
         private fun envelope(body: String) = "{\"subsonic-response\":{\"status\":\"ok\"${if (body.isEmpty()) "" else ",$body"}}}"
+        private fun starred(lists: String) = envelope("\"starred2\":{$lists}")
+        private fun failed(code: Int) =
+            "{\"subsonic-response\":{\"status\":\"failed\",\"error\":{\"code\":$code,\"message\":\"No\"}}}"
         private fun song(id: String) = "{\"id\":\"$id\",\"title\":\"Song\",\"artist\":\"Artist\"}"
     }
 }

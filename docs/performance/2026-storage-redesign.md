@@ -422,3 +422,144 @@ Random IDs, database upgraded from v2.14.3 (SQLite 3.50.6). 100,000 tracks and 1
 
 - One phone, one TV device and one emulator. The tables show one or two runs, not medians of many.
 - The server answered at once. A real one makes refreshes and folder changes longer.
+
+# Favorites checked every hour (#956)
+
+Issue: https://github.com/goosepod/naviamp/issues/956
+
+What the hourly check of all favorites costs, measured on 1 January 2027. "Before" is `main` at `df9469c96`. "After" is
+`cd983d8d2`. The check asks the server for all favorites, compares them with the saved ones and changes the hearts on
+open pages. Pages now show the saved hearts, and the playback session is saved away from the main thread.
+
+## Method
+
+The same programs, fake server and machine as for #951, with the large library of 15,000 albums, 3,000 artists and
+100,000 tracks in two folders. 5,000 of its items are favorites: 116 artists, 883 albums and 4,001 tracks. Both versions
+ran in turn. On the Pixel 6a the builds were compiled ahead of time. No audio device was used.
+
+The desktop window was measured without waiting for the display. Its times are for comparing the two versions, not for
+what a user sees.
+
+## Requests and writes
+
+"Writes" are rows of `favorite_item`, when nothing had changed on the server. Starts were counted on the Pixel 6a, the
+return after an hour on desktop, and the other rows on both with the same result.
+
+| | Before: favorites requests | Before: writes | After: favorites requests | After: writes |
+| --- | ---: | ---: | ---: | ---: |
+| Start, last check over an hour ago | 2 | 0 | 2 | 0 |
+| Start within the hour | 2 | 0 | **0** | 0 |
+| Return to the app within the hour | 0 | 0 | 0 | 0 |
+| Return after over an hour | 0 | 0 | 2 | 0 |
+| Refresh in Library | 0 | 883 | 2 | **0** |
+| Music in the background for over an hour | not measured | not measured | 0 | 0 |
+
+- Two requests are one check: one `getStarred2` for each selected folder. The two answers are 2.1 and 1.2 MB here.
+- Before, a start fetched favorites only for Home, and Refresh took only the hearts of albums.
+- A check writes one row, the time of the check. It reads about 10,000 short rows, none of them on the main thread.
+- The background line is from the Android emulator, whose clock was moved forward by more than two hours. On the
+  Pixel 6a a check that became due in the background also waited until the app was opened.
+
+## Pauses of the main thread
+
+Longest block in milliseconds, each run.
+
+| | Desktop: before | Desktop: after | Pixel 6a: before | Pixel 6a: after |
+| --- | ---: | ---: | ---: | ---: |
+| Start within the hour | 7,243 / 7,505 / 7,706 | 7,371 / 7,521 / 7,626 | 340 / 334 | 166 / 180 / 191 |
+| Start with a check | the same start | not measured | 214 / 329 | 234 / 181 / 170 |
+| Return within the hour | 167 / 177 / 193 | 179 / 185 / 193 | 28 / 24 | 34 / 26 / 29 |
+| Return with a check | no check | 133 / 135 / 139 | no check | not measured |
+| Refresh in Library | 250 / 298 / 318 | 331 / 338 / 339 | 28 / 26 | 54 / 42 / 45 |
+| Start playback while the library is cleared, second server with 1,500 albums kept | 1,196 / 1,096 | 92 / 100 | **2,807** | **45** |
+| The same, clearing the small server | not measured | not measured | 457 | 58 |
+
+- **Starting playback no longer waits for a long write.** It still did after #951. What waited was one row, written by
+  the main thread.
+- A return with a check blocks no longer than one without.
+- The start on the Pixel 6a is up to 77 ms above the 157 ms noted for #951, but `main` is above it too.
+- The start on desktop is mostly the loading of classes from the class path.
+
+## Opening a page
+
+**This got slower.** A page now waits until its hearts are saved and read, so that it never shows an old heart first.
+In `95fec5666` an album needed six storage calls for that, and an artist nine. Now each needs one: all hearts of an answer are
+saved in one transaction, which also reads those to show. That took back most of the added time for albums and artists,
+and hardly any for a playlist of 5,000 tracks.
+
+Milliseconds from the click to the first track, or to the play button of an artist. Medians of five runs on desktop,
+with ranges.
+
+| Desktop | Before | `95fec5666` | Now |
+| --- | ---: | ---: | ---: |
+| Album, first | 271 (257–286) | 293 (283–320) | 281 (261–285) |
+| Album, third | 170 (163–190) | 212 (198–225) | 184 (182–208) |
+| Artist, first | 540 (520–552) | 609 (572–634) | 555 (538–587) |
+| Artist, third | 237 (229–258) | 272 (249–285) | 245 (232–248) |
+| Playlist, 40 tracks, first | 304 (294–372) | 325 (323–333) | 316 (292–353) |
+| Playlist, 5,000 tracks, first | 1,889 (1,809–2,006) | 2,160 (2,039–2,180) | 2,073 (2,014–2,101) |
+| Playlist, 5,000 tracks, third | 831 (783–899) | 913 (898–928) | 931 (916–968) |
+| Album during a refresh, first | 214 (194–234) | 321 (295–336) | 339 (215–377) |
+| Album during a refresh, third | 183 (161–204) | 200 (194–252) | 189 (177–192) |
+| Playlist, 5,000 tracks, during a refresh | 781 (762–802) | 946 (903–986) | 936 (833–950) |
+
+- The three versions ran in turn, in a different order each round.
+- The first album during a refresh, and the large playlist, are still clearly slower than before.
+
+The Pixel 6a was measured only before this step, with `cd983d8d2`. All openings of two runs before and three after, in
+one number:
+
+| Pixel 6a | Before | `cd983d8d2` |
+| --- | ---: | ---: |
+| Album | 82 | 96 |
+| Artist | 110 | 104 |
+| Playlist, 40 tracks | 144 | 180 |
+| Playlist, 5,000 tracks | 908 | 1,009 |
+
+- Home after the start took 13,134 ms before and 12,884 with `cd983d8d2`, on desktop.
+- The server answered at once. With a real one the same time is added to a longer wait.
+
+On desktop, a page opened right after the start that follows an update from v2.14.3, while the database is still being
+converted. Four runs each, with `cd983d8d2`.
+
+| | Before | After |
+| --- | ---: | ---: |
+| First page, a playlist of 40 tracks | 1,049 (1,005–1,089) | **1,717 (1,330–1,922)** |
+| Then a playlist of 5,000 tracks | 1,580 (1,489–1,632) | 1,644 (1,592–2,732) |
+| Then an album | 640 (545–708) | 770 (676–918) |
+
+This happens once. The page probably waits for the conversion, which uses the same storage thread.
+
+## A queue of 5,000 tracks
+
+- The queue is written once, 5,000 rows, when playback starts. After that only the position is written, every 5 seconds.
+  That is as before, and in neither version did these writes run on the main thread.
+- On desktop, closing the window while playing now keeps the exact position. Before, up to 5 seconds were lost: 5.1 s
+  was saved and the track was at 8.5.
+- Tapping a track right after the start plays it, and its queue replaces the saved one, on desktop, Pixel 6a and
+  emulator.
+- Leaving the app, stopping it and starting it again brought back the track, on the Pixel 6a and the emulator, and the
+  position. On desktop all 5,000 entries were still saved after the next start.
+
+## Upgrade check
+
+Profiles of v2.14.3 and of `main`, both with hearts that had not been sent, were compared field by field before and
+after. The process was also stopped at different moments of the first start: before and after the tables were
+upgraded, and while favorites and lists were being converted.
+
+| | From v2.14.3, 15,000 albums | From `main`, 1,500 albums |
+| --- | --- | --- |
+| Desktop | undisturbed, and stopped at 13 moments | undisturbed, and stopped at 6 |
+| Pixel 6a | undisturbed, and stopped 2, 3 and 5 times in a row | not run |
+| Emulator, Android 14 | undisturbed, and stopped 2, 3 and 5 times in a row | undisturbed, and stopped 2 and 3 times in a row |
+
+Lists, hearts, downloads, queue and history were the same each time. Every unsent change reached the server, and those
+hearts then had the date that the server gave them.
+
+Stopping the app during the first check left the saved hearts as they were. The next start checked again.
+
+## Limits
+
+- No real server was used. Look-ups of single items were only tested against the fake server and recorded answers.
+- One phone, one emulator and one computer. iOS was neither built nor measured.
+- The Pixel 6a numbers come from few runs. Differences below about 20 ms there say little.

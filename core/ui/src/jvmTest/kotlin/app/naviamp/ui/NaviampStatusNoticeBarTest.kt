@@ -13,6 +13,19 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class NaviampStatusNoticeBarTest {
+    /** A name can look like a place for an argument. */
+    @Test
+    fun whatCouldNotBeSavedIsTold() = runComposeUiTest {
+        val message = mutableStateOf<NaviampStatusMessage>(NaviampStatusMessage.ChangesNotSaved)
+        setContent { NaviampStatusNoticeBar(NaviampColors.Dark, NaviampStatusNotice(1, message.value), onDismiss = {}, onLifetime = { _, _ -> }) }
+        onNodeWithText("Some favorites or plays could not be saved on your server.").assertExists()
+        for (name in listOf("Bad", "100% %1\$s & \\1 “Live”")) {
+            message.value = NaviampStatusMessage.FavoriteNotSaved(name)
+            waitForIdle()
+            onNodeWithText("The favorite change for “$name” could not be saved on your server.").assertExists()
+        }
+    }
+
     @Test
     fun aNoticeThatReplacesAFocusedOneKeepsTheFocusPause() = runComposeUiTest {
         val notice = mutableStateOf(NaviampStatusNotice(1, NaviampStatusMessage.LibraryRefreshed))

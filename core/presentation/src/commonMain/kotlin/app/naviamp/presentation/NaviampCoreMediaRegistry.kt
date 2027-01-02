@@ -2,14 +2,20 @@ package app.naviamp.presentation
 
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumDetails
-import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
-import app.naviamp.domain.ArtistId
 import app.naviamp.domain.ArtistDetails
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
 import app.naviamp.domain.home.HomeContent
+import app.naviamp.domain.library.FavoriteChanges
 import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.ServerHeart
+import app.naviamp.domain.library.hearts
+import app.naviamp.domain.library.heartsOf
+import app.naviamp.domain.library.withAlbumHearts
+import app.naviamp.domain.library.withArtistHearts
+import app.naviamp.domain.library.withHearts
+import app.naviamp.domain.library.withTrackHearts
 import app.naviamp.domain.popular.SimilarArtistMatch
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.sonichome.SonicHomeDiscoveryRows
@@ -49,6 +55,8 @@ class NaviampCoreMediaRegistry {
         private set
     var selectedPlaylistTracks: List<Track> = emptyList()
         private set
+    /** Rows of an offline playlist without a file, which cannot be played. */
+    private var unavailablePlaylistTracks: List<Track> = emptyList()
     var sonicRows: SonicHomeDiscoveryRows = SonicHomeDiscoveryRows()
         private set
 
@@ -107,9 +115,10 @@ class NaviampCoreMediaRegistry {
         this.playlists = playlists
     }
 
-    fun updateSelectedPlaylist(playlist: Playlist?, tracks: List<Track>) {
+    fun updateSelectedPlaylist(playlist: Playlist?, tracks: List<Track>, unavailableTracks: List<Track> = emptyList()) {
         selectedPlaylist = playlist
         selectedPlaylistTracks = tracks
+        unavailablePlaylistTracks = unavailableTracks
     }
 
     fun album(id: String): Album? = sequenceOf(
@@ -137,7 +146,10 @@ class NaviampCoreMediaRegistry {
             ?: home.playlists.firstOrNull { it.id == id }
             ?: home.navibeatMixes.firstOrNull { it.playlist.id == id }?.playlist
 
-    fun tracks(): List<Track> = (
+    fun tracks(): List<Track> = allTracks().distinctBy { it.id }
+
+    /** With every copy of a track, which can have different hearts. */
+    private fun allTracks(): List<Track> =
         home.recentlyPlayedTracks +
             search.tracks +
             albumDetails?.tracks.orEmpty() +
@@ -146,7 +158,6 @@ class NaviampCoreMediaRegistry {
             selectedPlaylistTracks +
             libraryTracks +
             sonicRows.rows.flatMap { it.tracks }
-        ).distinctBy { it.id }
 
     fun track(id: String): Track? = tracks().firstOrNull { it.id.value == id }
 
@@ -155,31 +166,54 @@ class NaviampCoreMediaRegistry {
             ?.tracks
             ?.firstOrNull { it.id.value == trackId }
 
-    fun updateTrack(track: Track) {
-        home = home.copy(recentlyPlayedTracks = home.recentlyPlayedTracks.replace(track))
-        search = search.copy(tracks = search.tracks.replace(track))
-        albumDetails = albumDetails?.copy(tracks = albumDetails!!.tracks.replace(track))
-        artistPopularTracks = artistPopularTracks.replace(track)
-        artistAppearanceTracks = artistAppearanceTracks.replace(track)
-        selectedPlaylistTracks = selectedPlaylistTracks.replace(track)
-        libraryTracks = libraryTracks.replace(track)
-        sonicRows = sonicRows.copy(
-            rows = sonicRows.rows.map { row -> row.copy(tracks = row.tracks.replace(track)) },
-        )
-    }
-
-    /** Counts album and artist favorite changes, so a load that began before one can tell. */
+    /** Counts changes of hearts, so a load that began before one can tell. */
     var favoriteRevision = 0L
         private set
-    private val albumFavoriteChanges = mutableMapOf<AlbumId, Pair<Long, String?>>()
-    private val artistFavoriteChanges = mutableMapOf<ArtistId, Pair<Long, String?>>()
+    private val heartChanges = FavoriteKind.entries.associateWith { mutableMapOf<String, Pair<Long, String?>>() }
 
-    /** The favorite dates set after [revision], null meaning no longer a favorite. */
-    fun albumFavoritesSince(revision: Long): Map<AlbumId, String?> =
-        albumFavoriteChanges.filterValues { it.first > revision }.mapValues { it.value.second }
+    /** What changed after [revision]. Anything that was being loaded then has to get it, or it brings old hearts back. */
+    fun heartsSince(revision: Long): FavoriteChanges = if (revision == favoriteRevision) FavoriteChanges.None else FavoriteChanges(
+        heartChanges.mapValues { (_, hearts) -> hearts.filterValues { it.first > revision }.mapValues { it.value.second } },
+    )
 
-    fun artistFavoritesSince(revision: Long): Map<ArtistId, String?> =
-        artistFavoriteChanges.filterValues { it.first > revision }.mapValues { it.value.second }
+    /** The hearts of everything loaded. Home's favorite artists are not among them: storage says which these are. */
+    fun loadedHearts(): Map<FavoriteKind, List<ServerHeart>> {
+        val homeHearts = home.hearts()
+        val pages = heartsOf(
+            artists = search.artists + libraryArtists + savedArtists + listOfNotNull(artistDetails?.artist),
+            albums = search.albums + libraryAlbums + savedAlbums + listOfNotNull(albumDetails?.album) +
+                artistDetails?.albums.orEmpty() + artistAppearanceAlbums,
+            tracks = allTracks() + unavailablePlaylistTracks,
+        )
+        return pages.mapValues { (kind, hearts) -> homeHearts.getValue(kind) + hearts }
+    }
+
+    /** These changes are newer than everything here, also than what could not be saved. */
+    fun updateHearts(changes: FavoriteChanges) {
+        val revision = ++favoriteRevision
+        changes.byKind.forEach { (kind, hearts) -> hearts.forEach { (id, favoritedAt) ->
+            heartChanges.getValue(kind)[id] = revision to favoritedAt
+            unsavedFavorites -= kind to id
+        } }
+        val artists = changes.of(FavoriteKind.Artist)
+        val albums = changes.of(FavoriteKind.Album)
+        val tracks = changes.of(FavoriteKind.Track)
+        home = home.withHearts(changes)
+        sonicRows = sonicRows.withHearts(changes)
+        search = search.withHearts(changes)
+        libraryArtists = libraryArtists.withArtistHearts(artists)
+        libraryAlbums = libraryAlbums.withAlbumHearts(albums)
+        libraryTracks = libraryTracks.withTrackHearts(tracks)
+        savedArtists = savedArtists.withArtistHearts(artists)
+        savedAlbums = savedAlbums.withAlbumHearts(albums)
+        albumDetails = albumDetails?.withHearts(changes)
+        artistDetails = artistDetails?.withHearts(changes)
+        artistPopularTracks = artistPopularTracks.withTrackHearts(tracks)
+        artistAppearanceAlbums = artistAppearanceAlbums.withAlbumHearts(albums)
+        artistAppearanceTracks = artistAppearanceTracks.withTrackHearts(tracks)
+        selectedPlaylistTracks = selectedPlaylistTracks.withTrackHearts(tracks)
+        unavailablePlaylistTracks = unavailablePlaylistTracks.withTrackHearts(tracks)
+    }
 
     /** Of [unsavedSourceId] only: another server's are dropped as soon as it is asked for its own. */
     private val unsavedFavorites = mutableMapOf<Pair<FavoriteKind, String>, Pair<Long, String?>>()
@@ -188,10 +222,6 @@ class NaviampCoreMediaRegistry {
     /** The server accepted this favorite, or its removal, but the storage did not save it. The saved lists still show it. */
     fun keepUnsavedFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) {
         unsavedFavoritesOf(sourceId)[kind to id] = ++favoriteRevision to favoritedAtIso8601
-    }
-
-    fun dropUnsavedFavorite(sourceId: String, kind: FavoriteKind, id: String) {
-        unsavedFavoritesOf(sourceId) -= kind to id
     }
 
     /** Those of [ids] that were kept up to [revision]; the user may have changed one again since. */
@@ -209,38 +239,6 @@ class NaviampCoreMediaRegistry {
         return unsavedFavorites
     }
 
-    fun updateAlbum(album: Album) {
-        albumFavoriteChanges[album.id] = ++favoriteRevision to album.favoritedAtIso8601
-        savedAlbums = savedAlbums.replace(album)
-        libraryAlbums = libraryAlbums.replace(album)
-        artistAppearanceAlbums = artistAppearanceAlbums.replace(album)
-        home = home.copy(
-            recentlyAddedAlbums = home.recentlyAddedAlbums.replace(album),
-            mixAlbums = home.mixAlbums.replace(album),
-            recentAlbums = home.recentAlbums.replace(album),
-            frequentAlbums = home.frequentAlbums.replace(album),
-            randomAlbums = home.randomAlbums.replace(album),
-            genreSpotlightAlbums = home.genreSpotlightAlbums.replace(album),
-            decadeAlbums = home.decadeAlbums.replace(album),
-        )
-        search = search.copy(albums = search.albums.replace(album))
-        albumDetails = albumDetails?.let { it.copy(album = if (it.album.id == album.id) album else it.album) }
-        artistDetails = artistDetails?.copy(albums = artistDetails!!.albums.replace(album))
-    }
-
-    fun updateArtist(artist: Artist) {
-        artistFavoriteChanges[artist.id] = ++favoriteRevision to artist.favoritedAtIso8601
-        savedArtists = savedArtists.replace(artist)
-        home = home.copy(artists = home.artists.replace(artist), favoriteArtists = home.favoriteArtists.replace(artist))
-        search = search.copy(artists = search.artists.replace(artist))
-        libraryArtists = libraryArtists.replace(artist)
-        artistDetails = artistDetails?.let { it.copy(artist = if (it.artist.id == artist.id) artist else it.artist) }
-    }
-
     private fun homeAlbums() = home.recentlyAddedAlbums + home.mixAlbums + home.recentAlbums +
         home.frequentAlbums + home.randomAlbums + home.genreSpotlightAlbums + home.decadeAlbums
 }
-
-private fun List<Track>.replace(updated: Track) = map { if (it.id == updated.id) updated else it }
-private fun List<Album>.replace(updated: Album) = map { if (it.id == updated.id) updated else it }
-private fun List<Artist>.replace(updated: Artist) = map { if (it.id == updated.id) updated else it }

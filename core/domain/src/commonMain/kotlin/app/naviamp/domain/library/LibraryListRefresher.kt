@@ -16,8 +16,6 @@ data class LibraryListRefreshResult(
     val itemCount: Int,
     /** Items that are new since the last refresh that finished; empty when this was the first one that finished. */
     val addedIds: Set<String>,
-    /** Items whose heart appeared, disappeared or got another date. */
-    val changedHearts: Set<String>,
 )
 
 /** Decides when a saved album or artist list is refreshed, and brings it up to date page by page. */
@@ -47,6 +45,9 @@ class LibraryListRefresher(
      * not have any more leaves the list only after the last page, and what is new enters a list that was whole only then,
      * so a refresh that fails or stops removes and adds nothing.
      *
+     * [onHeartsSaved] gets the hearts that a page has changed as soon as they are saved, also when the refresh ends right
+     * after. It must be short.
+     *
      * Null when [isCurrent] turned false, or when the server or the list this refresh was filling is gone. The list
      * then stays due.
      */
@@ -54,13 +55,14 @@ class LibraryListRefresher(
         scope: LibraryListScope,
         provider: MediaProvider,
         isCurrent: () -> Boolean,
+        onHeartsSaved: suspend (FavoriteChanges) -> Unit,
         onPageSaved: suspend (seen: Int) -> Unit,
     ): LibraryListRefreshResult? = when (scope.kind) {
         LibraryListKind.Albums -> refresh(
-            scope, provider, isCurrent, onPageSaved, FavoriteKind.Album, provider::albumsPage, lists::saveAlbums,
+            scope, provider, isCurrent, onHeartsSaved, onPageSaved, FavoriteKind.Album, provider::albumsPage, lists::saveAlbums,
         ) { it.serverHeart() }
         LibraryListKind.Artists -> refresh(
-            scope, provider, isCurrent, onPageSaved, FavoriteKind.Artist, provider::artistsPage, lists::saveArtists,
+            scope, provider, isCurrent, onHeartsSaved, onPageSaved, FavoriteKind.Artist, provider::artistsPage, lists::saveArtists,
         ) { it.serverHeart() }
     }
 
@@ -68,6 +70,7 @@ class LibraryListRefresher(
         scope: LibraryListScope,
         provider: MediaProvider,
         isCurrent: () -> Boolean,
+        onHeartsSaved: suspend (FavoriteChanges) -> Unit,
         onPageSaved: suspend (seen: Int) -> Unit,
         favoriteKind: FavoriteKind,
         loadPage: suspend (MediaPageRequest) -> MediaPage<T>,
@@ -84,7 +87,6 @@ class LibraryListRefresher(
         val requestedAt = nowEpochMillis()
         val seen = mutableSetOf<String>()
         val addedIds = mutableSetOf<String>()
-        val changedHearts = mutableSetOf<String>()
         var before: LibraryListState? = null
         // Not only different items: one that moved to the next page, or that the server lists twice, is in the total too.
         var received = 0
@@ -107,7 +109,9 @@ class LibraryListRefresher(
             // Only now, so that a server that does not answer leaves no list that has begun.
             if (before == null) before = lists.beginRefresh(scope) ?: return null
             addedIds += savePage(scope, page.items)
-            changedHearts += favorites.saveServerHearts(scope.sourceId, favoriteKind, scope.catalogKey, hearts, requestedAt)
+            saveAndHandOut(onHeartsSaved) {
+                favorites.saveServerHearts(scope.sourceId, favoriteKind, scope.catalogKey, hearts, requestedAt)
+            }
             if (!mayGoOn()) return null
             onPageSaved(seen.size)
         }
@@ -115,7 +119,7 @@ class LibraryListRefresher(
         val finished = lists.finishRefresh(scope, seen, LibraryListState(seen.size, nowEpochMillis(), scanSignature))
         if (!finished) return null
         val wasWhole = before?.refreshedAtEpochMillis != null
-        return LibraryListRefreshResult(seen.size, if (wasWhole) addedIds else emptySet(), changedHearts)
+        return LibraryListRefreshResult(seen.size, if (wasWhole) addedIds else emptySet())
     }
 
     /** Null when the server has none or does not answer. */

@@ -4,6 +4,7 @@ import app.naviamp.domain.Album
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.diagnostics.NaviampLog
+import app.naviamp.domain.library.FavoriteChanges
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListScope
@@ -392,7 +393,7 @@ class NaviampCoreSavedLibraryListTest {
 
         // The rows were read before the change and arrive after it.
         page.saved.setFavorite("source", FavoriteKind.Album, "alpha", Now)
-        page.registry.updateAlbum(testAlbum("Alpha").copy(favoritedAtIso8601 = Now))
+        page.registry.updateHearts(FavoriteChanges(mapOf(FavoriteKind.Album to mapOf("alpha" to Now))))
         gate.complete(Unit)
         refresh.join()
 
@@ -683,27 +684,28 @@ class NaviampCoreSavedLibraryListTest {
             val server = Server()
             val page = pageWith(titles(3_000), server)
             page.open()
-            val album = testAlbum("Album 00003").copy(favoritedAtIso8601 = Now)
+            val id = "album 00003"
+            val heart = FavoriteChanges(mapOf(FavoriteKind.Album to mapOf(id to Now)))
             suspend fun readAgain(): Boolean {
                 page.show(2_500)
                 page.show(0)
                 return page.albums.itemAt(3)!!.favoriteActive
             }
-            page.registry.keepUnsavedFavorite("source", FavoriteKind.Album, album.id.value, Now)
-            page.registry.updateAlbum(album)
+            page.registry.updateHearts(heart)
+            page.registry.keepUnsavedFavorite("source", FavoriteKind.Album, id, Now)
             assertTrue(readAgain(), savedBy)
             page.send(NaviampCoreCommand.Library.ChangeQuery("00003"))
             page.send(NaviampCoreCommand.Library.ChangeQuery(""))
             assertTrue(readAgain(), savedBy)
             // The server does not know it yet.
-            page.saved.unsentHearts = setOf(album.id.value)
+            page.saved.unsentHearts = setOf(id)
             page.send(NaviampCoreCommand.Library.Refresh)
             page.saved.unsentHearts = emptySet()
             assertTrue(readAgain(), savedBy)
             // Nor may it have known it when this refresh asked.
             server.beforePage = {
                 server.beforePage = {}
-                page.registry.keepUnsavedFavorite("source", FavoriteKind.Album, album.id.value, Now)
+                page.registry.keepUnsavedFavorite("source", FavoriteKind.Album, id, Now)
             }
             page.send(NaviampCoreCommand.Library.Refresh)
             assertTrue(readAgain(), savedBy)
@@ -711,7 +713,7 @@ class NaviampCoreSavedLibraryListTest {
             when (savedBy) {
                 // Another client removed it meanwhile, so the server and the storage agree that it is none.
                 "refresh" -> page.send(NaviampCoreCommand.Library.Refresh)
-                "save" -> page.registry.dropUnsavedFavorite("source", FavoriteKind.Album, album.id.value)
+                "save" -> page.registry.updateHearts(heart)
                 else -> {
                     page.saved.saveAlbums("second", server, listOf(testAlbum("Other")))
                     page.store.useSource("second")

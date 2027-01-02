@@ -24,6 +24,8 @@ import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackTransitionMode
 import app.naviamp.domain.playback.PlaybackSource
+import app.naviamp.domain.library.FavoriteChanges
+import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.PendingProviderAction
 import app.naviamp.domain.provider.PendingProviderActionRepository
@@ -67,9 +69,17 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest as coroutineRunTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NaviampCoreTest {
@@ -162,9 +172,9 @@ class NaviampCoreTest {
         var certificatesInUse: () -> Set<String> = { error("Not connected to storage") }
         val savedSessions = mutableListOf<String?>()
         private val sessions = NaviampPlaybackSessionController(object : PlaybackSessionRepository {
-            override fun loadPlaybackSession(sourceId: String?) = PlaybackSessionSettings(nowPlayingOpen = true)
-            override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) { savedSessions += sourceId }
-        })
+            override suspend fun loadPlaybackSession(sourceId: String?) = PlaybackSessionSettings(nowPlayingOpen = true)
+            override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) { savedSessions += sourceId }
+        }, CoroutineScope(Dispatchers.Unconfined))
         val core = createTrackedCore(scope, defaults.copy(connection = port, playback = defaults.playback.copy(sessions = sessions),
             keepCertificatesOfOpenForm = { certificatesInUse = it }),
             initialState = NaviampCoreInitialState(
@@ -266,6 +276,45 @@ class NaviampCoreTest {
     }
 
     @Test
+    fun shutdownWaitsForTheLastSave() = runTest {
+        val busy = CompletableDeferred<Unit>()
+        val saved = mutableListOf<PlaybackSessionSettings?>()
+        val core = coreWithSessions(backgroundScope, save = { busy.await(); saved += it })
+
+        val shutdown = launch { core.shutdown() }
+        runCurrent()
+        assertFalse(shutdown.isCompleted)
+        busy.complete(Unit)
+        shutdown.join()
+
+        assertEquals(listOf<Double?>(31.0), saved.map { it?.positionSeconds })
+        assertEquals(0, currentTime)
+    }
+
+    /** The writer may have a job of minutes before it, and the window is already closing. */
+    @Test
+    fun shutdownDoesNotWaitForeverForTheLastSave() = runTest {
+        val core = coreWithSessions(backgroundScope, save = { awaitCancellation() })
+
+        core.shutdown()
+
+        assertEquals(3_000, currentTime)
+        assertFailsWith<CancellationException> { core.execute(NaviampCoreCommand.Navigation.CloseNowPlaying) }
+    }
+
+    private fun coreWithSessions(scope: CoroutineScope, save: suspend (PlaybackSessionSettings?) -> Unit): NaviampCore {
+        val defaults = fakeCoreServices()
+        val sessions = NaviampPlaybackSessionController(object : PlaybackSessionRepository {
+            override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+            override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = save(session)
+        }, scope)
+        val track = coreTrack("playing")
+        return NaviampCore.create(scope, defaults.copy(playback = defaults.playback.copy(sessions = sessions)),
+            NaviampCoreInitialState().withSource("source").copy(playback = NaviampLivePlaybackState(currentTrack = track,
+                queue = PlaybackQueue(listOf(track), 0), progress = app.naviamp.domain.playback.PlaybackProgress(31.0, 180.0))))
+    }
+
+    @Test
     fun aRefusedSelectionLeavesTheShownAndTheEngineQueueTheSame() = runTest {
         val commands = listOf<suspend (NaviampCore) -> Unit>(
             { it.handleGlobalShortcut(app.naviamp.domain.settings.GlobalShortcutAction.NextTrack) },
@@ -354,7 +403,7 @@ class NaviampCoreTest {
         val services = fakeCoreServices(
             provider = provider,
             playbackEffects = effects,
-            providerActions = NaviampProviderActionController(pending),
+            providerActions = NaviampProviderActionController(pending) { 0L },
         )
         val initial = NaviampCoreInitialState().let { state ->
             state.copy(
@@ -953,14 +1002,14 @@ class NaviampCoreTest {
             }
         }
         val pending = object : PendingProviderActionRepository by EmptyCorePendingProviderActionRepository {
-            override fun pendingProviderActions(sourceId: String, limit: Int) = pendingListenIds.mapIndexed { index, id ->
+            override suspend fun pendingProviderActions(sourceId: String) = pendingListenIds.mapIndexed { index, id ->
                 PendingProviderAction(index.toLong(), sourceId, app.naviamp.domain.provider.PendingActionSubmitListen,
                     id, longValue = 1L, createdAtEpochMillis = 1L)
             }
         }
         val effects = FakeCorePlaybackEffects()
         val defaults = fakeCoreServices(provider, playbackEffects = effects,
-            providerActions = NaviampProviderActionController(pending))
+            providerActions = NaviampProviderActionController(pending) { 0L })
         val services = defaults.copy(downloads = defaults.downloads.copy(
             storage = object : NaviampCoreDownloadStoragePort by defaults.downloads.storage {
                 override suspend fun availableDownloads(sourceId: String) =
@@ -1248,16 +1297,14 @@ internal fun fakeCoreServices(
     provider: MediaProvider? = null,
     playbackEffects: NaviampCorePlaybackEffectPort = FakeCorePlaybackEffects(),
     profiles: PlaybackProfileRepository = app.naviamp.domain.playback.EmptyPlaybackProfileRepository,
-    providerActions: NaviampProviderActionController = NaviampProviderActionController(
-        EmptyCorePendingProviderActionRepository,
-    ),
+    providerActions: NaviampProviderActionController = NaviampProviderActionController(EmptyCorePendingProviderActionRepository) { 0L },
 ) = NaviampCoreServices(
     content = NaviampCoreContentServices(
         providerSource = NaviampCoreMediaProviderSource { provider },
         homeDate = NaviampCoreHomeDateSource { HomeDate(2026, 202) },
         homeSupplement = NaviampCoreHomeSupplementSource { NaviampCoreHomeSupplement() },
         playlistSupplement = NaviampCorePlaylistBrowseSupplementSource { NaviampCorePlaylistBrowseSupplement() },
-        artistDiscovery = NaviampCoreArtistDiscoveryFactory { NaviampCoreArtistDiscoveryServices() },
+        artistDiscovery = NaviampCoreArtistDiscoveryFactory { _, _ -> NaviampCoreArtistDiscoveryServices() },
         externalUri = NaviampCoreExternalUriPort {},
     ),
     connection = object : NaviampCoreProviderSessionPort {
@@ -1313,7 +1360,7 @@ internal fun fakeCoreServices(
             save = {},
         ),
     ),
-    mixes = NaviampCoreMixServicesFactory {
+    mixes = NaviampCoreMixServicesFactory { _, _ ->
         NaviampCoreMixServices(
             artist = { error("Artist mix service is lazy") },
             album = { error("Album mix service is lazy") },
@@ -1332,10 +1379,7 @@ internal fun fakeCoreServices(
         visualizerSettings = object : NaviampCoreVisualizerSettingsPort {
             override fun save(visualizer: NaviampVisualizer) = Unit
         },
-        sessions = NaviampPlaybackSessionController(object : PlaybackSessionRepository {
-            override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-            override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
-        }),
+        sessions = emptyPlaybackSessions(),
         profiles = profiles,
     ),
     providerActions = providerActions,
@@ -1343,7 +1387,7 @@ internal fun fakeCoreServices(
     favoritedAtIso8601 = { "2026-07-21T00:00:00Z" },
 )
 
-private fun NaviampCoreInitialState.withSource(sourceId: String) = copy(
+internal fun NaviampCoreInitialState.withSource(sourceId: String) = copy(
     connection = NaviampConnectionRuntimeState(
         phase = NaviampConnectionPhase.Connected,
         sourceId = sourceId,
@@ -1372,7 +1416,7 @@ private fun singlePlaybackProfile(
 }
 
 private object EmptyCorePendingProviderActionRepository : PendingProviderActionRepository {
-    override fun enqueuePendingProviderAction(
+    override suspend fun enqueuePendingProviderAction(
         sourceId: String,
         actionType: String,
         entityId: String,
@@ -1381,15 +1425,20 @@ private object EmptyCorePendingProviderActionRepository : PendingProviderActionR
         replaceMatchingEntityAction: Boolean,
     ) = Unit
 
-    override fun pendingProviderActions(sourceId: String, limit: Int): List<PendingProviderAction> = emptyList()
-    override fun deletePendingProviderAction(id: Long) = Unit
-    override fun markPendingProviderActionFailed(id: Long, errorMessage: String?) = Unit
+    override suspend fun pendingProviderActions(sourceId: String): List<PendingProviderAction> = emptyList()
+    override suspend fun pendingProviderAction(id: Long): PendingProviderAction? = null
+    override suspend fun deletePendingProviderAction(id: Long) = Unit
+    override suspend fun deletePendingProviderActions(sourceId: String, actionType: String, entityId: String) = Unit
+    override suspend fun settlePendingProviderAction(id: Long, heart: ServerHeart?, requestedAtEpochMillis: Long) = FavoriteChanges.None
+    override suspend fun postponePendingProviderAction(id: Long) = Unit
+    override suspend fun refusePendingProviderAction(id: Long, nextTryAtEpochMillis: Long) = Unit
 }
 
-private class RecordingCorePendingProviderActionRepository : PendingProviderActionRepository {
+private class RecordingCorePendingProviderActionRepository :
+    PendingProviderActionRepository by EmptyCorePendingProviderActionRepository {
     val enqueued = mutableListOf<String>()
 
-    override fun enqueuePendingProviderAction(
+    override suspend fun enqueuePendingProviderAction(
         sourceId: String,
         actionType: String,
         entityId: String,
@@ -1399,10 +1448,6 @@ private class RecordingCorePendingProviderActionRepository : PendingProviderActi
     ) {
         enqueued += "$sourceId:$actionType:$entityId"
     }
-
-    override fun pendingProviderActions(sourceId: String, limit: Int): List<PendingProviderAction> = emptyList()
-    override fun deletePendingProviderAction(id: Long) = Unit
-    override fun markPendingProviderActionFailed(id: Long, errorMessage: String?) = Unit
 }
 
 private fun fakeCoreSettingsSyncServices(): NaviampCoreSettingsSyncServices {

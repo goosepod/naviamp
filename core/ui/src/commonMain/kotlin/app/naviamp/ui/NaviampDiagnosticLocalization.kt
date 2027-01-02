@@ -210,7 +210,7 @@ private val CoreDiagnosticLabels: Map<String, StringResource> by lazy {
         "Saved sources" to Res.string.diagnostics_saved_sources,
         "Playback sessions" to Res.string.diagnostics_playback_sessions,
         "Pending provider actions" to Res.string.diagnostics_pending_provider_actions,
-        "Failed provider actions" to Res.string.diagnostics_failed_provider_actions,
+        "Refused provider actions" to Res.string.diagnostics_refused_provider_actions,
         "Storage" to Res.string.diagnostics_storage,
         "Images" to Res.string.diagnostics_images,
         "Provider responses" to Res.string.diagnostics_provider_responses,

@@ -4,56 +4,56 @@ import app.naviamp.domain.AlbumId
 import app.naviamp.domain.AlbumInfo
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
+import app.naviamp.domain.diagnostics.NaviampLog
+import app.naviamp.domain.diagnostics.NaviampLogField
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.PendingActionAlbumFavorite
 import app.naviamp.domain.provider.PendingActionArtistFavorite
-import app.naviamp.domain.provider.PendingActionReportNowPlaying
 import app.naviamp.domain.provider.PendingActionSubmitListen
 import app.naviamp.domain.provider.PendingActionTrackFavorite
 import app.naviamp.domain.provider.PendingProviderActionRepository
-import app.naviamp.domain.provider.PendingProviderActionSyncResult
-import app.naviamp.domain.provider.replayPendingProviderActions
+import app.naviamp.domain.provider.ProviderFailureKind
+import app.naviamp.domain.provider.UnsentChangeResult
+import app.naviamp.domain.provider.UnsentChangeSender
+import app.naviamp.domain.provider.providerFailureKind
+import app.naviamp.domain.provider.requestOr
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
-/** Coordinates provider mutations that can be replayed after an offline or failed request. */
+/** Coordinates provider mutations that can be sent later after an offline or failed request. */
 class NaviampProviderActionController(
     private val repository: PendingProviderActionRepository,
-    private val applicationStatus: NaviampApplicationStatusController? = null,
+    /** Returns when the hearts of earlier versions are saved, or could not be. What the server answers must come after them. */
+    private val awaitSavedHearts: suspend () -> Unit = {},
+    nowEpochMillis: () -> Long,
 ) {
-    private val replayMutex = Mutex()
-    fun enqueueNowPlaying(sourceId: String, trackId: TrackId) {
-        repository.enqueuePendingProviderAction(
-            sourceId = sourceId,
-            actionType = PendingActionReportNowPlaying,
-            entityId = trackId.value,
-        )
-    }
+    private val sender = UnsentChangeSender(repository, nowEpochMillis)
 
-    fun enqueueTrackFavorite(sourceId: String, trackId: TrackId, favorite: Boolean) {
-        repository.enqueuePendingProviderAction(
-            sourceId = sourceId,
-            actionType = PendingActionTrackFavorite,
-            entityId = trackId.value,
-            boolValue = favorite,
-            replaceMatchingEntityAction = true,
-        )
-    }
+    /** Makes looking for a listen and storing it one step. It is never held during a request. */
+    private val listenStorage = Mutex()
 
     /** Tracks whose listens are stored locally but have not reached the server yet. */
-    fun pendingListenTrackIds(sourceId: String): Set<TrackId> =
-        repository.pendingProviderActions(sourceId, Int.MAX_VALUE)
+    suspend fun pendingListenTrackIds(sourceId: String): Set<TrackId> =
+        repository.pendingProviderActions(sourceId)
             .filter { it.actionType == PendingActionSubmitListen }
             .mapTo(mutableSetOf()) { TrackId(it.entityId) }
 
     /**
      * [offline]: while true, playback presence is not reported and listens and favorites are only
-     * stored; [replay] sends them once the connection is back.
+     * stored; [send] sends them once the connection is back.
+     * [scope]: the app's. Listens are sent in it, so nobody waits for that.
      */
     fun offlineCapable(
         provider: MediaProvider,
         sourceId: String?,
+        scope: CoroutineScope,
         offline: () -> Boolean = { false },
     ): MediaProvider =
         object : MediaProvider by provider {
@@ -105,99 +105,90 @@ class NaviampProviderActionController(
                     provider.submitListen(trackId, startedAtEpochMillis)
                     return
                 }
-                // Persist before the network effect, so process death/offline playback does not
-                // discard a qualifying listen. The timestamp distinguishes repeated plays.
-                replayMutex.withLock {
-                    val pending = repository.pendingProviderActions(sourceId, Int.MAX_VALUE)
-                    if (pending.none { it.actionType == PendingActionSubmitListen &&
-                            it.entityId == trackId.value && it.longValue == startedAtEpochMillis }) {
-                        repository.enqueuePendingProviderAction(sourceId, PendingActionSubmitListen,
-                            trackId.value, longValue = startedAtEpochMillis)
+                // Persist before the network effect, and before waiting for a run, so process death or offline
+                // playback does not discard a qualifying listen. The timestamp distinguishes repeated plays.
+                withContext(NonCancellable) {
+                    listenStorage.withLock {
+                        val pending = repository.pendingProviderActions(sourceId)
+                        if (pending.none { it.actionType == PendingActionSubmitListen &&
+                                it.entityId == trackId.value && it.longValue == startedAtEpochMillis }) {
+                            repository.enqueuePendingProviderAction(sourceId, PendingActionSubmitListen,
+                                trackId.value, longValue = startedAtEpochMillis)
+                        }
                     }
-                    if (!offline()) replayPendingProviderActions(sourceId, provider, repository)
                 }
+                if (!offline()) scope.launch { sendInBackground(sourceId, provider, offline) }
             }
 
             override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) {
-                runOrEnqueue(sourceId, PendingActionTrackFavorite, trackId.value, favorite, true, offline = offline()) {
+                changeFavorite(sourceId, PendingActionTrackFavorite, trackId.value, favorite, isOffline = offline()) {
                     provider.setTrackFavorite(trackId, favorite)
                 }
             }
 
             override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) {
-                runOrEnqueue(sourceId, PendingActionArtistFavorite, artistId.value, favorite, true, offline = offline()) {
+                changeFavorite(sourceId, PendingActionArtistFavorite, artistId.value, favorite, isOffline = offline()) {
                     provider.setArtistFavorite(artistId, favorite)
                 }
             }
 
             override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) {
-                runOrEnqueue(sourceId, PendingActionAlbumFavorite, albumId.value, favorite, true, offline = offline()) {
+                changeFavorite(sourceId, PendingActionAlbumFavorite, albumId.value, favorite, isOffline = offline()) {
                     provider.setAlbumFavorite(albumId, favorite)
                 }
             }
         }
 
-    suspend fun replay(sourceId: String, provider: MediaProvider): PendingProviderActionSyncResult {
-        val result = replayMutex.withLock { replayPendingProviderActions(sourceId, provider, repository) }
-        providerActionSyncStatus(result)?.let { status ->
-            applicationStatus?.publish(
-                area = NaviampApplicationStatusArea.ProviderActions,
-                level = if (result.failed > 0) {
-                    NaviampApplicationStatusLevel.Warning
-                } else {
-                    NaviampApplicationStatusLevel.Information
-                },
-                message = status,
-            )
-        }
-        return result
+    /**
+     * Sends the stored changes of a server; see [UnsentChangeSender.send]. [provider] must not come from [offlineCapable],
+     * which would wait for the very change that is being sent.
+     */
+    suspend fun send(
+        sourceId: String,
+        provider: MediaProvider,
+        includesWaiting: Boolean = false,
+        mayGiveUp: Boolean = false,
+        mayGoOn: () -> Boolean = { true },
+    ): UnsentChangeResult {
+        awaitSavedHearts()
+        return sender.send(sourceId, provider, includesWaiting, mayGiveUp, mayGoOn)
     }
 
-    private suspend fun runOrEnqueue(
+    private suspend fun sendInBackground(sourceId: String, provider: MediaProvider, offline: () -> Boolean) = try {
+        awaitSavedHearts()
+        sender.sendWithoutResult(sourceId, provider, mayGoOn = { !offline() })
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        // What could not be sent is still stored, and the next run tries it.
+        NaviampLog.warn(
+            "unsentChange.storageFailed",
+            "code" to NaviampLogField.Code(NaviampDiagnosticCode.UnsentChangesStorageFailed), throwable = failure,
+        )
+    }
+
+    /** Has the server [change] the favorite, or stores it for later. Fails when the server does not have the item. */
+    private suspend fun changeFavorite(
         sourceId: String?,
         actionType: String,
         entityId: String,
-        boolValue: Boolean? = null,
-        replaceMatchingEntityAction: Boolean = false,
-        offline: Boolean = false,
-        action: suspend () -> Unit,
+        favorite: Boolean,
+        isOffline: Boolean,
+        change: suspend () -> Unit,
     ) {
-        if (offline && sourceId != null) {
-            repository.enqueuePendingProviderAction(
-                sourceId = sourceId,
-                actionType = actionType,
-                entityId = entityId,
-                boolValue = boolValue,
-                replaceMatchingEntityAction = replaceMatchingEntityAction,
-            )
-            return
-        }
-        runCatching { action() }.onFailure { error ->
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            sourceId?.let { activeSourceId ->
-                repository.enqueuePendingProviderAction(
-                    sourceId = activeSourceId,
-                    actionType = actionType,
-                    entityId = entityId,
-                    boolValue = boolValue,
-                    replaceMatchingEntityAction = replaceMatchingEntityAction,
-                )
-            } ?: throw error
+        if (sourceId == null) return change()
+        suspend fun store() = repository.enqueuePendingProviderAction(
+            sourceId, actionType, entityId, boolValue = favorite, replaceMatchingEntityAction = true,
+        )
+        if (isOffline) return store()
+        sender.inOrder(sourceId, actionType, entityId) {
+            val failure = requestOr<Exception?>(onFailure = { it }) { change(); null }
+            when {
+                // An older stored change would undo this one later.
+                failure == null -> repository.deletePendingProviderActions(sourceId, actionType, entityId)
+                providerFailureKind(failure) == ProviderFailureKind.Gone -> throw failure
+                else -> store()
+            }
         }
     }
 }
-
-fun providerActionSyncStatus(result: PendingProviderActionSyncResult): String? =
-    when {
-        result.attempted == 0 -> null
-        result.completed > 0 && result.failed == 0 ->
-            "Synced ${result.completed} offline ${result.completed.providerActionLabel()}."
-        result.completed > 0 ->
-            "Synced ${result.completed} offline ${result.completed.providerActionLabel()}; " +
-                "${result.failed} still pending."
-        else ->
-            "Could not sync ${result.failed} offline ${result.failed.providerActionLabel()}; " +
-                if (result.failed == 1) "it remains pending." else "they remain pending."
-    }
-
-private fun Int.providerActionLabel(): String = if (this == 1) "action" else "actions"

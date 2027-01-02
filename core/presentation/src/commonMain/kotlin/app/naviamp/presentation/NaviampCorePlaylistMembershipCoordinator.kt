@@ -25,6 +25,8 @@ class NaviampCorePlaylistMembershipCoordinator(
     private val offline: () -> Boolean = { false },
     /** Saved memberships the editor opens from before the server copy is revalidated. */
     private val savedMemberships: PlaylistMembershipIndex = PlaylistMembershipIndex(),
+    /** Reads the songs for [onContentsReconciled], which shows them. */
+    private val readContents: suspend (MediaProvider, playlistId: String) -> List<Track> = { provider, id -> provider.playlistTracks(id) },
 ) {
     private var generation = 0L
     private var editorSource: Pair<String, String>? = null
@@ -185,7 +187,7 @@ class NaviampCorePlaylistMembershipCoordinator(
                 // Holds the playlist's songs when the first read already shows the requested state,
                 // or null once a write was sent and the result still needs a read to confirm it.
                 val mutation = attempt {
-                    val contents = provider.playlistTracks(row.playlist.id)
+                    val contents = readContents(provider, row.playlist.id)
                     if (!isCurrent(request, key)) return@attempt null
                     val id = TrackId(editor.trackId)
                     if (contents.any { it.id == id } == row.selected) return@attempt contents
@@ -199,7 +201,7 @@ class NaviampCorePlaylistMembershipCoordinator(
                 }
                 if (!isCurrent(request, key)) return
                 val contents = mutation.getOrNull()?.let { Result.success(it) }
-                    ?: attempt { provider.playlistTracks(row.playlist.id) }
+                    ?: attempt { readContents(provider, row.playlist.id) }
                 if (!isCurrent(request, key)) return
                 contents.onSuccess { tracks -> savedMemberships.storeChanged(provider, row.playlist.id, tracks.map { it.id.value }) }
                 val selected = contents.getOrNull()?.any { it.id.value == editor.trackId }

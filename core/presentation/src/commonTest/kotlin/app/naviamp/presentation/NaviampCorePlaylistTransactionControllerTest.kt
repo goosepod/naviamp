@@ -12,6 +12,8 @@ import app.naviamp.domain.ProviderId
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.library.FavoriteChanges
+import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.MediaSearchResults
@@ -234,6 +236,35 @@ class NaviampCorePlaylistTransactionControllerTest {
             item, requested.map(::trackRow), expectedTrackIds = listOf("track-1", "track-2", "track-2"),
         ))
         assertEquals(requested, fixture.store.state.value.shell.playlistDetail.detail?.tracks?.map { it.id })
+    }
+
+    /** The queue has its own copies, so they must start with the hearts that the page shows. */
+    @Test
+    fun playingAPlaylistPassesTheHeartsOfItsPage() = runTest {
+        val hearts = FakeSavedLibrary().apply { unsentHearts = setOf("track-1") }
+        hearts.setFavorite("source", FavoriteKind.Track, "track-1", "2026-12-31T00:00:00Z")
+        val fixture = fixture(hearts = hearts)
+        val item = playlistItem("playlist-a", "Playlist A")
+        for (command in listOf(NaviampPlaylistDetailCommand.Play(shuffle = false), NaviampPlaylistDetailCommand.AddToQueue)) {
+            fixture.controller.execute(detail(item, command))
+            assertEquals(listOf("2026-12-31T00:00:00Z", null, null), fixture.effects.lastTracks.map { it.favoritedAtIso8601 }, "$command")
+            fixture.effects.lastTracks = emptyList()
+        }
+    }
+
+    @Test
+    fun aHeartChangedWhileItsPlaylistIsSavedStays() = runTest {
+        val fixture = fixture(hearts = FakeSavedLibrary())
+        fixture.browse.execute(NaviampCoreCommand.Playlists.Refresh)
+        val item = playlistItem("playlist-a", "Playlist A")
+        fixture.browse.execute(NaviampCoreCommand.Media.ItemAction(item.playlistActionRequest(NaviampPlaylistMediaCommand.Select)))
+        fixture.provider.afterReplacement = {
+            fixture.registry.updateHearts(FavoriteChanges(mapOf(FavoriteKind.Track to mapOf("track-1" to "2026-12-31T00:00:00Z"))))
+        }
+
+        fixture.controller.execute(NaviampCoreCommand.Playlists.UpdateTracks(item, listOf("track-2", "track-1").map(::trackRow)))
+
+        assertEquals(listOf(false, true), fixture.store.state.value.shell.playlistDetail.detail?.tracks?.map { it.favoriteActive })
     }
 
     @Test
@@ -559,8 +590,10 @@ class NaviampCorePlaylistTransactionControllerTest {
         provider: TransactionTestProvider? = TransactionTestProvider(),
         saved: app.naviamp.domain.cache.SavedPlaylistList = app.naviamp.domain.cache.SavedPlaylistList(),
         memberships: app.naviamp.domain.cache.PlaylistMembershipIndex = app.naviamp.domain.cache.PlaylistMembershipIndex(),
+        hearts: FakeSavedLibrary? = null,
     ): TransactionFixture {
         val store = NaviampCoreStateStore()
+        val registry = NaviampCoreMediaRegistry()
         val navigation = NaviampCoreNavigationController(
             NaviampNavigationController(),
             store,
@@ -568,7 +601,8 @@ class NaviampCorePlaylistTransactionControllerTest {
         )
         var active: MediaProvider? = provider
         val source = NaviampCoreMediaProviderSource { active }
-        val browse = NaviampCorePlaylistBrowseController(store, source, navigation, savedPlaylists = saved, savedMemberships = memberships)
+        val browse = NaviampCorePlaylistBrowseController(store, source, navigation, savedPlaylists = saved, savedMemberships = memberships,
+            mediaRegistry = registry, pageHearts = NaviampCorePageHearts(registry, hearts, source, { "source" }))
         val effects = TransactionTestEffects()
         val passwords = mutableListOf<String?>()
         var persistedSessions = 0
@@ -606,6 +640,7 @@ class NaviampCorePlaylistTransactionControllerTest {
         )
         return TransactionFixture(
             store,
+            registry,
             provider ?: TransactionTestProvider(),
             browse,
             controller,
@@ -638,6 +673,7 @@ class NaviampCorePlaylistTransactionControllerTest {
 
 private data class TransactionFixture(
     val store: NaviampCoreStateStore,
+    val registry: NaviampCoreMediaRegistry,
     val provider: TransactionTestProvider,
     val browse: NaviampCorePlaylistBrowseController,
     val controller: NaviampCorePlaylistTransactionController,
@@ -683,6 +719,7 @@ private class TransactionTestProvider(override val cacheNamespace: String = "ori
         false,
         false,
         supportsSmartPlaylists = true,
+        supportsTrackFavorites = true,
     )
     private val smartDefinition = SmartPlaylistDefinition(
         name = "Smart Mix",

@@ -718,6 +718,8 @@
     <string name="status_queue_empty">キューは空です。</string>
     <string name="status_playlist_failed">プレイリストを更新できませんでした。</string>
     <string name="status_favorite_failed">お気に入りを更新できませんでした。</string>
+    <string name="status_changes_not_saved">一部のお気に入りまたは再生記録をサーバーに保存できませんでした。</string>
+    <string name="status_favorite_not_saved">「%1$s」のお気に入りの変更をサーバーに保存できませんでした。</string>
     <string name="status_rating_failed">評価を更新できませんでした。</string>
     <string name="status_favorites_unsupported">このサーバーはこの項目のお気に入りに対応していません。</string>
     <string name="status_ratings_unsupported">このサーバーは評価に対応していません。</string>
@@ -1441,7 +1443,7 @@
     <string name="diagnostics_saved_sources">保存済みのソース</string>
     <string name="diagnostics_playback_sessions">再生セッション</string>
     <string name="diagnostics_pending_provider_actions">保留中のプロバイダー操作</string>
-    <string name="diagnostics_failed_provider_actions">失敗したプロバイダー操作</string>
+    <string name="diagnostics_refused_provider_actions">拒否されたプロバイダー操作</string>
     <string name="diagnostics_storage">ストレージ</string>
     <string name="diagnostics_images">画像</string>
     <string name="diagnostics_provider_responses">プロバイダーの応答</string>

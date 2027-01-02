@@ -356,12 +356,6 @@ internal class MemoryResponseStore : ProviderResponseStore {
     private data class Entry(val providerId: String, val resourceType: String, val resourceId: String, val response: CachedProviderResponse)
     private val entries = mutableMapOf<String, Entry>()
     override fun cachedResponse(cacheKey: String) = entries[cacheKey]?.response
-    override fun responsePayloads(providerId: String, resourceType: String) =
-        entries.filterValues { it.providerId == providerId && it.resourceType == resourceType }.mapValues { it.value.response.payload }
-    override fun updateResponsePayload(cacheKey: String, payload: String) {
-        val entry = entries.getValue(cacheKey)
-        entries[cacheKey] = entry.copy(response = entry.response.copy(payload = payload))
-    }
     override fun touchResponse(cacheKey: String, lastAccessedEpochMillis: Long) = Unit
     override fun upsertResponse(
         cacheKey: String, providerId: String, resourceType: String, resourceId: String,

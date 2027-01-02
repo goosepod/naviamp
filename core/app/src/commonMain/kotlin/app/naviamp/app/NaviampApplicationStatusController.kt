@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class NaviampApplicationStatusArea {
     Runtime,
     Connection,
-    ProviderActions,
     CacheMaintenance,
     Downloads,
     SettingsSync,
@@ -30,7 +29,7 @@ data class NaviampApplicationStatus(
  * Shared owner for application-wide messages that must be presented consistently by every host.
  *
  * Page-local loading and validation text remains with the page that owns it. This controller is
- * reserved for cross-cutting runtime, connection, and provider-action outcomes.
+ * reserved for cross-cutting outcomes such as those of the runtime and the connection.
  */
 class NaviampApplicationStatusController {
     private val mutableState = MutableStateFlow<NaviampApplicationStatus?>(null)

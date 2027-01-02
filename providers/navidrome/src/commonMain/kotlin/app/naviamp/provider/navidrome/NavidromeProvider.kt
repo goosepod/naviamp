@@ -30,6 +30,10 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.library.FavoriteKey
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoritesAnswer
+import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.provider.AlbumListType
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.ConnectionValidation
@@ -46,8 +50,11 @@ import app.naviamp.domain.provider.ProviderMediaByteResponse
 import app.naviamp.domain.provider.MediaSearchResults
 import app.naviamp.domain.provider.PlaybackReportState
 import app.naviamp.domain.provider.ProviderCapabilities
+import app.naviamp.domain.provider.ProviderFailure
+import app.naviamp.domain.provider.ProviderFailureKind
 import app.naviamp.domain.provider.ProviderIdNavidrome
 import app.naviamp.domain.provider.effectiveStreamingQuality
+import app.naviamp.domain.provider.providerFailureKind
 import app.naviamp.domain.provider.ProviderApiCallDiagnostic
 import app.naviamp.domain.provider.SonicSimilarTrack
 import app.naviamp.domain.provider.SonicPathMatch
@@ -82,6 +89,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -203,8 +211,9 @@ class NavidromeProvider(
     private var canonicalIdMigrationSupport: NavidromeCanonicalIdMigrationSupport =
         NavidromeCanonicalIdMigrationSupport.Inconclusive
     private var libraryArtistsCache: List<Artist>? = null
+    /** One request for the favorites at a time. A change of a favorite does not wait for it. */
     private val favoritesMutex = Mutex()
-    private var favoriteSnapshot: Pair<Long, List<JsonObject>>? = null
+    private val favoriteSnapshot = AtomicReference(FavoriteSnapshot())
     private val knownTracks = AtomicReference<Map<TrackId, Track>>(emptyMap())
     private var authenticatedUsername = connection.username
     // API-key sign-in cannot reach Navidrome's native smart-playlist API or renew it with a password.
@@ -216,13 +225,29 @@ class NavidromeProvider(
     private var nativeSmartProbeResults: Map<String, Boolean> = emptyMap()
     private var bulkMetadataEnumeration = profile.nativeAuthentication
 
+    /** What the server sent last, and when. Each change of a favorite puts a new one without an answer in its place. */
+    private class FavoriteSnapshot(val answer: Pair<Long, List<JsonObject>>? = null)
+
     private suspend fun starredSnapshot(): List<JsonObject> = favoritesMutex.withLock {
-        favoriteSnapshot?.takeIf { navidromeCurrentTimeMillis() - it.first < 15_000L }?.let { return@withLock it.second }
-        forSelectedMusicFolders { folder ->
-            val response = get("getStarred2.view", folder?.let { mapOf("musicFolderId" to it) }.orEmpty())
-            listOfNotNull(response.subsonicResponse()["starred2"] as? JsonObject)
-        }.also { favoriteSnapshot = navidromeCurrentTimeMillis() to it }
+        val before = favoriteSnapshot.load()
+        before.answer?.takeIf { navidromeCurrentTimeMillis() - it.first < 15_000L }?.let { return@withLock it.second }
+        forSelectedMusicFolders { folder -> listOfNotNull(starred(folder)) }.also { rememberFavorites(it, before) }
     }
+
+    /** Unless a favorite was changed since [before], which was read before the request: the answer may not have that change. */
+    private fun rememberFavorites(starred: List<JsonObject>, before: FavoriteSnapshot) {
+        favoriteSnapshot.compareAndSet(before, FavoriteSnapshot(navidromeCurrentTimeMillis() to starred))
+    }
+
+    private suspend fun changeFavorite(idParameter: String, id: String, favorite: Boolean) {
+        get(endpoint = if (favorite) "star.view" else "unstar.view", params = mapOf(idParameter to id))
+        favoriteSnapshot.store(FavoriteSnapshot())
+    }
+
+    /** Null when the answer does not have the favorites, which is not the same as having none. */
+    private suspend fun starred(musicFolderId: String?): JsonObject? =
+        get("getStarred2.view", musicFolderId?.let { mapOf("musicFolderId" to it) }.orEmpty())
+            .subsonicResponse()["starred2"] as? JsonObject
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -1204,13 +1229,72 @@ class NavidromeProvider(
         return playlistTracksForMusicFolder(playlistId, musicFolderId = null)
     }
 
+    override suspend fun favorites(): FavoritesAnswer? {
+        if (!profile.favorites) return null
+        return favoritesMutex.withLock {
+            val before = favoriteSnapshot.load()
+            val folders: List<String?> = selectedMusicFolderIds.ifEmpty { listOf(null) }
+            val starred = mutableListOf<JsonObject>()
+            var failure: Exception? = null
+            folders.forEachIndexed { index, folder ->
+                try {
+                    val answer = starred(folder)
+                    answer?.let(starred::add)
+                    if (failure == null && answer?.hasReadableFavorites() != true) {
+                        failure = NavidromeException("$displayName did not send all favorites.")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (index == 0 && !providerFailureKind(error).isAnswer) throw error
+                    if (failure == null) failure = error
+                }
+            }
+            if (failure == null) rememberFavorites(starred, before)
+            fun hearts(kind: String) = starred.flatMap { it.arrayValue(kind) }
+                .mapNotNull { item ->
+                    (item as? JsonObject)?.stringValue("id")?.let { ServerHeart(it, item.stringValue("starred")) }
+                }.distinctBy { it.id }
+            FavoritesAnswer(
+                artists = starred.flatMap { it.arrayValue("artist") }
+                    .mapNotNull { item -> (item as? JsonObject)?.takeIf { it.stringValue("id") != null }?.toArtist() }
+                    .distinctBy { it.id },
+                albums = hearts("album"),
+                tracks = hearts("song"),
+                failure = failure,
+            )
+        }
+    }
+
+    /** Whether each list is a list, or left out because it is empty, and each item can be told apart. */
+    private fun JsonObject.hasReadableFavorites(): Boolean = listOf("artist", "album", "song").all { kind ->
+        when (val items = this[kind]) {
+            null, JsonNull -> true
+            is JsonArray -> items.all { (it as? JsonObject)?.stringValue("id") != null }
+            else -> false
+        }
+    }
+
+    override suspend fun lookUpFavorite(key: FavoriteKey): ServerHeart? {
+        val (endpoint, field) = when (key.kind) {
+            FavoriteKind.Artist -> "getArtist.view" to "artist"
+            FavoriteKind.Album -> "getAlbum.view" to "album"
+            FavoriteKind.Track -> "getSong.view" to "song"
+        }
+        val response = try {
+            get(endpoint, mapOf("id" to key.id))
+        } catch (error: NavidromeException) {
+            if (error.failureKind == ProviderFailureKind.Gone) return null
+            throw error
+        }
+        val item = (response.subsonicResponse()[field] as? JsonObject)?.takeIf { it.stringValue("id") == key.id }
+            ?: throw NavidromeException("$displayName did not send the requested item.")
+        return ServerHeart(key.id, item.stringValue("starred"))
+    }
+
     override suspend fun favoriteTracks(limit: Int): List<Track> =
         starredSnapshot().flatMap { it.arrayValue("song") }
             .mapNotNull { (it as? JsonObject)?.toTrack() }.distinctBy { it.id }.take(limit)
-
-    override suspend fun favoriteArtists(limit: Int): List<Artist> =
-        starredSnapshot().flatMap { it.arrayValue("artist") }
-            .mapNotNull { (it as? JsonObject)?.toArtist() }.distinctBy { it.id }.take(limit)
 
     override suspend fun favoriteTracksPage(request: MediaPageRequest): MediaPage<Track> =
         request.toMediaPage(
@@ -1899,29 +1983,11 @@ class NavidromeProvider(
         }
     }
 
-    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) {
-        get(
-            endpoint = if (favorite) "star.view" else "unstar.view",
-            params = mapOf("id" to trackId.value),
-        )
-        favoritesMutex.withLock { favoriteSnapshot = null }
-    }
+    override suspend fun setTrackFavorite(trackId: TrackId, favorite: Boolean) = changeFavorite("id", trackId.value, favorite)
 
-    override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) {
-        get(
-            endpoint = if (favorite) "star.view" else "unstar.view",
-            params = mapOf("artistId" to artistId.value),
-        )
-        favoritesMutex.withLock { favoriteSnapshot = null }
-    }
+    override suspend fun setArtistFavorite(artistId: ArtistId, favorite: Boolean) = changeFavorite("artistId", artistId.value, favorite)
 
-    override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) {
-        get(
-            endpoint = if (favorite) "star.view" else "unstar.view",
-            params = mapOf("albumId" to albumId.value),
-        )
-        favoritesMutex.withLock { favoriteSnapshot = null }
-    }
+    override suspend fun setAlbumFavorite(albumId: AlbumId, favorite: Boolean) = changeFavorite("albumId", albumId.value, favorite)
 
     override suspend fun setTrackRating(trackId: TrackId, rating: Int?) {
         val normalizedRating = rating?.coerceIn(1, 5) ?: 0
@@ -2915,9 +2981,17 @@ internal fun String?.sanitizedNavidromeErrorMessage(): String? {
 open class NavidromeException(
     message: String,
     val subsonicErrorCode: Int? = null,
-) : RuntimeException(message), app.naviamp.domain.source.ProviderCredentialFailure {
+) : RuntimeException(message), app.naviamp.domain.source.ProviderCredentialFailure, ProviderFailure {
     /** Subsonic code 40 is "wrong username or password"; every other code leaves the password in doubt. */
     override val credentialRejected: Boolean get() = subsonicErrorCode == 40
+
+    /** Without a code the answer was not understood, so it may not be the server's. */
+    override val failureKind: ProviderFailureKind get() = when (subsonicErrorCode) {
+        null -> ProviderFailureKind.Connection
+        in 40..44 -> ProviderFailureKind.SignIn
+        70 -> ProviderFailureKind.Gone
+        else -> ProviderFailureKind.Refused
+    }
 }
 
 class NavidromePasswordRequiredException :
@@ -2936,6 +3010,10 @@ class NavidromeHttpException(
 ) :
     NavidromeException("Navidrome returned HTTP $statusCode.") {
     override val credentialRejected: Boolean get() = statusCode == 401 && !basicSignInRequested
+
+    /** Navidrome reports refusals inside a normal answer, so any other status comes from a proxy or an outage. */
+    override val failureKind: ProviderFailureKind get() =
+        if (statusCode == 401 || statusCode == 407) ProviderFailureKind.SignIn else ProviderFailureKind.Connection
 }
 
 class NavidromeRateLimitException(

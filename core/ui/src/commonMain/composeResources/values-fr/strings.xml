@@ -723,6 +723,8 @@
     <string name="status_queue_empty">La file d'attente est vide.</string>
     <string name="status_playlist_failed">Impossible de mettre à jour la playlist.</string>
     <string name="status_favorite_failed">Impossible de mettre à jour le favori.</string>
+    <string name="status_changes_not_saved">Certains favoris ou certaines écoutes n'ont pas pu être enregistrés sur votre serveur.</string>
+    <string name="status_favorite_not_saved">Le changement de favori pour « %1$s » n'a pas pu être enregistré sur votre serveur.</string>
     <string name="status_rating_failed">Impossible de mettre à jour la note.</string>
     <string name="status_favorites_unsupported">Ce serveur ne prend pas en charge les favoris pour cet élément.</string>
     <string name="status_ratings_unsupported">Ce serveur ne prend pas en charge les notes.</string>
@@ -1457,7 +1459,7 @@
     <string name="diagnostics_saved_sources">Sources enregistrées</string>
     <string name="diagnostics_playback_sessions">Sessions de lecture</string>
     <string name="diagnostics_pending_provider_actions">Actions du fournisseur en attente</string>
-    <string name="diagnostics_failed_provider_actions">Actions du fournisseur échouées</string>
+    <string name="diagnostics_refused_provider_actions">Actions refusées par le fournisseur</string>
     <string name="diagnostics_storage">Stockage</string>
     <string name="diagnostics_images">Images</string>
     <string name="diagnostics_provider_responses">Réponses du fournisseur</string>

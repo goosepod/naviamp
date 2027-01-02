@@ -84,7 +84,7 @@ class StorageMaintenanceStore(
             libraryTrackCount = row.library_track_count,
             pendingProviderActionCount = row.pending_provider_action_count,
             pendingListenCount = row.pending_listen_count,
-            failedPendingProviderActionCount = row.failed_pending_provider_action_count,
+            refusedPendingProviderActionCount = row.refused_pending_provider_action_count,
             hotImageCount = hotImageCount,
             hotImageBytes = hotImageBytes,
             maxImageBytes = maxImageBytes,

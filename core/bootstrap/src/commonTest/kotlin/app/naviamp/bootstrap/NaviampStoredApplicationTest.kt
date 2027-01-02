@@ -220,9 +220,9 @@ class NaviampStoredApplicationTest {
             val services = app.environment.services.let { stored ->
                 stored.copy(content = stored.content.copy(providerSource = NaviampCoreMediaProviderSource { provider }))
             }
-            val runtimeSource = naviampCoreRuntimeProviderSource(services, sourceId = { "source" }, offline = { offline })
-            val discovery = services.content.artistDiscovery.create(runtimeSource)
-            val artistMix = services.mixes.create(runtimeSource).artist()
+            val runtimeSource = naviampCoreRuntimeProviderSource(services, sourceId = { "source" }, scope = this, offline = { offline })
+            val discovery = services.content.artistDiscovery.create(runtimeSource) { _, _ -> }
+            val artistMix = services.mixes.create(runtimeSource) { _, _ -> }.artist()
             val online = Artist(ArtistId("online"), "Online")
 
             discovery.artistTopTracks("source", online, 10)

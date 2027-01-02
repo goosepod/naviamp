@@ -3,9 +3,16 @@ package app.naviamp.presentation
 import app.naviamp.domain.diagnostics.NaviampLog as catalogLog
 import app.naviamp.domain.diagnostics.NaviampLogField as Field
 import app.naviamp.domain.Album
+import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.LibraryListRefresher
+import app.naviamp.domain.library.hearts
+import app.naviamp.domain.library.heartsOf
 import app.naviamp.domain.library.libraryLetterJumpIndex
 import app.naviamp.domain.library.syncLibraryIndex
+import app.naviamp.domain.library.withAlbumHearts
+import app.naviamp.domain.library.withArtistHearts
+import app.naviamp.domain.library.withHearts
+import app.naviamp.domain.library.withTrackHearts
 import app.naviamp.domain.source.providerFailureMessage
 import app.naviamp.domain.settings.InterfaceSettings
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
@@ -48,6 +55,10 @@ class NaviampCoreCatalogController(
     libraryLists: LibraryListRefresher? = null,
     private val onLibraryAlbumSortOrderChanged: (LibraryAlbumSortOrder) -> Unit = {},
     private val nowEpochMillis: () -> Long = { 0L },
+    private val pageHearts: NaviampCorePageHearts = NaviampCorePageHearts(mediaRegistry),
+    private val showSavedHearts: NaviampCoreShowSavedHearts = { _, _ -> },
+    /** The user asked for news from the server. */
+    private val onRefreshRequested: () -> Unit = {},
 ) : NaviampCoreCommandController {
     init {
         val order = stateStore.state.value.shell.general.interfaceSettings.libraryAlbumSortOrder
@@ -65,6 +76,8 @@ class NaviampCoreCatalogController(
         val sourceKey: Pair<String, String>?,
         val loadedSource: Pair<String, String>?,
         val media: MediaSearchResults,
+        /** [NaviampCoreMediaRegistry.favoriteRevision] of it. */
+        val favoriteRevision: Long,
     )
     private data class LibraryLoadState(
         var generation: Long = 0L,
@@ -99,6 +112,7 @@ class NaviampCoreCatalogController(
         nextJump = { letter, index -> app.naviamp.ui.NaviampLibraryJumpUi(view, letter, ++jumpGeneration, index) },
         nextAddedItemsGeneration = { ++addedItemsGeneration },
         countingSync = ::librarySync,
+        showSavedHearts = showSavedHearts,
         afterRefresh = afterRefresh,
     )
 
@@ -165,7 +179,10 @@ class NaviampCoreCatalogController(
                     ?.takeIf { stateStore.state.value.shell.library.catalog(command.view).query.isBlank() }
                     ?.showRange(command.first, command.last)
             is NaviampCoreCommand.Library.MarkAddedItemsSeen -> savedList(command.view)?.markAddedItemsSeen(command.ids)
-            NaviampCoreCommand.Library.Refresh -> refreshLibraryExplicitly()
+            NaviampCoreCommand.Library.Refresh -> {
+                onRefreshRequested()
+                refreshLibraryExplicitly()
+            }
             NaviampCoreCommand.Library.LoadMore -> loadMoreLibrary()
             is NaviampCoreCommand.Library.JumpToLetter -> jumpToLetter(command.letter)
             is NaviampCoreCommand.Library.ChangeAlbumSortOrder -> showAlbumSortOrder()
@@ -188,11 +205,13 @@ class NaviampCoreCatalogController(
             return
         }
         updateSearchState { it.copy(searching = true, status = SearchStatus.Searching) }
+        val hearts = pageHearts.begin()
         val update = searchResultsUpdate(normalized) { searchQuery, limit ->
             provider.search(searchQuery, limit)
         }
+        hearts.answer(provider, update.results.hearts())
         if (generation != searchGeneration || !providerSource.isCurrent(provider)) return
-        publishSearch(update.results, update.status, searching = false, provider = provider)
+        publishSearch(update.results.withHearts(hearts.hearts()), update.status, searching = false, provider = provider)
     }
 
     private suspend fun refreshLibraryExplicitly() {
@@ -312,7 +331,9 @@ class NaviampCoreCatalogController(
                 val provider = providerSource.current() ?: throw IllegalStateException(NoLibraryConnection)
                 val sourceId = activeLibrarySourceId() ?: throw IllegalStateException(NoLibraryConnection)
                 val repository = checkNotNull(libraryIndex)
-                app.naviamp.domain.library.syncSmartPlaylistPreviewTracks(sourceId, provider, repository, nowEpochMillis()) { progress ->
+                app.naviamp.domain.library.syncSmartPlaylistPreviewTracks(
+                    sourceId, provider, repository, nowEpochMillis(), onHeartsSaved = { showSavedHearts(sourceId, it) },
+                ) { progress ->
                     if (!providerSource.isCurrent(provider) || activeLibrarySourceId() != sourceId) {
                         throw CancellationException("Library source changed during preview sync")
                     }
@@ -345,6 +366,7 @@ class NaviampCoreCatalogController(
             artistLimit = Int.MAX_VALUE,
             albumPageSize = MaximumMediaPageSize,
             startedAtEpochMillis = nowEpochMillis(),
+            onHeartsSaved = { showSavedHearts(sourceId, it) },
             includeAlbumTracks = true,
             onProgress = { requireCurrentSource() },
         )
@@ -416,6 +438,7 @@ class NaviampCoreCatalogController(
         } else {
             updateLibraryCatalog(view) { it.copy(searching = true, syncStatus = NaviampLibrarySyncStatusUi()) }
         }
+        val hearts = pageHearts.begin()
         val result = runCatching {
             when (view) {
                 NaviampLibraryView.Artists -> {
@@ -424,9 +447,13 @@ class NaviampCoreCatalogController(
                     } else {
                         provider.searchArtistsPage(query.trim(), request)
                     }
+                    val received = heartsOf(artists = page.items)
+                    // Navidrome keeps the whole list in memory from the first page on, so the later ones can be old.
+                    if (query.isBlank() && request.offset > 0) hearts.copies(provider, received) else hearts.answer(provider, received)
                     if (!isCurrentLibraryLoad(load, generation, sourceKey)) return@runCatching false to null
-                    mediaRegistry.updateLibraryArtists(page.items, replace)
-                    val mapped = page.items.map { artist ->
+                    val artists = page.items.withArtistHearts(hearts.hearts().of(FavoriteKind.Artist))
+                    mediaRegistry.updateLibraryArtists(artists, replace)
+                    val mapped = artists.map { artist ->
                         artist.toSharedMediaItemUi(
                             coverArtUrl = { id -> id?.let { provider.coverArtUrl(it) } },
                             canFavorite = provider.capabilities.supportsArtistFavorites,
@@ -444,9 +471,11 @@ class NaviampCoreCatalogController(
                     } else {
                         provider.searchAlbumsPage(query.trim(), request)
                     }
+                    hearts.answer(provider, heartsOf(albums = page.items))
                     if (!isCurrentLibraryLoad(load, generation, sourceKey)) return@runCatching false to null
-                    mediaRegistry.updateLibraryAlbums(page.items, replace)
-                    val mapped = page.items.map { album ->
+                    val albums = page.items.withAlbumHearts(hearts.hearts().of(FavoriteKind.Album))
+                    mediaRegistry.updateLibraryAlbums(albums, replace)
+                    val mapped = albums.map { album ->
                         album.toSharedMediaItemUi(
                             coverArtUrl = { id -> id?.let { provider.coverArtUrl(it) } },
                             canFavorite = provider.capabilities.supportsAlbumFavorites,
@@ -464,11 +493,13 @@ class NaviampCoreCatalogController(
                     } else {
                         provider.searchTracksPage(query.trim(), request)
                     }
+                    hearts.answer(provider, heartsOf(tracks = page.items))
                     if (!isCurrentLibraryLoad(load, generation, sourceKey)) return@runCatching false to null
+                    val tracks = page.items.withTrackHearts(hearts.hearts().of(FavoriteKind.Track))
                     val merged = if (replace) {
-                        page.items
+                        tracks
                     } else {
-                        (mediaRegistry.libraryTracks + page.items).distinctBy { it.id }
+                        (mediaRegistry.libraryTracks + tracks).distinctBy { it.id }
                     }
                     val ordered = if (page.alphabeticallySortedByTitle) {
                         merged
@@ -589,12 +620,14 @@ class NaviampCoreCatalogController(
             if (snapshot != null && snapshot.sourceKey == sourceKey) {
                 load.nextRequest = snapshot.nextRequest
                 load.loadedSource = snapshot.loadedSource
+                val newerHearts = mediaRegistry.heartsSince(snapshot.favoriteRevision)
+                val media = snapshot.media.withHearts(newerHearts)
                 when (view) {
-                    NaviampLibraryView.Artists -> mediaRegistry.updateLibraryArtists(snapshot.media.artists, true)
-                    NaviampLibraryView.Albums -> mediaRegistry.updateLibraryAlbums(snapshot.media.albums, true)
-                    NaviampLibraryView.Songs -> mediaRegistry.updateLibraryTracks(snapshot.media.tracks, true)
+                    NaviampLibraryView.Artists -> mediaRegistry.updateLibraryArtists(media.artists, true)
+                    NaviampLibraryView.Albums -> mediaRegistry.updateLibraryAlbums(media.albums, true)
+                    NaviampLibraryView.Songs -> mediaRegistry.updateLibraryTracks(media.tracks, true)
                 }
-                updateLibraryCatalog(view) { snapshot.catalog.copy(query = query,
+                updateLibraryCatalog(view) { snapshot.catalog.withHearts(view, newerHearts).copy(query = query,
                     refreshGeneration = it.refreshGeneration) }
                 return
             }
@@ -615,6 +648,7 @@ class NaviampCoreCatalogController(
             loadedSource = load.loadedSource,
             media = MediaSearchResults(artists = mediaRegistry.libraryArtists,
                 albums = mediaRegistry.libraryAlbums, tracks = mediaRegistry.libraryTracks),
+            favoriteRevision = mediaRegistry.favoriteRevision,
         )
     }
 
@@ -650,11 +684,6 @@ class NaviampCoreCatalogController(
     suspend fun savedAlbum(id: String): Album? = savedAlbums?.find(id)
 
     suspend fun savedArtist(id: String): Artist? = savedArtists?.find(id)
-
-    /** Their saved hearts changed. */
-    suspend fun reloadSavedArtists() {
-        savedArtists?.reloadRows()
-    }
 
     /** Call [showAlbumSortOrder] afterwards. */
     fun interfaceSettingsChanged(settings: InterfaceSettings) {

@@ -1,0 +1,14 @@
+CREATE TABLE favorite_sync_state (
+  source_id TEXT NOT NULL REFERENCES media_source(id) ON DELETE CASCADE,
+  catalog_key TEXT NOT NULL,
+  last_check_at_epoch_millis INTEGER NOT NULL,
+  last_complete_at_epoch_millis INTEGER,
+  PRIMARY KEY(source_id, catalog_key)
+);
+-- Old "now playing" reports are never sent.
+DELETE FROM pending_provider_action WHERE action_type = 'report_now_playing';
+ALTER TABLE pending_provider_action ADD COLUMN refusal_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pending_provider_action ADD COLUMN first_refused_at_epoch_millis INTEGER;
+ALTER TABLE pending_provider_action ADD COLUMN next_try_at_epoch_millis INTEGER;
+-- They can hold the server's address, and nothing reads or writes them any more.
+UPDATE pending_provider_action SET last_error = NULL;

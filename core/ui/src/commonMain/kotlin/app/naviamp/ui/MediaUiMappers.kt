@@ -3,6 +3,7 @@ package app.naviamp.ui
 import app.naviamp.domain.artwork.resolveArtistArtwork
 import app.naviamp.domain.media.albumDiscSections
 
+import app.naviamp.domain.home.FavoriteArtistsStatus
 import app.naviamp.domain.home.sortedFavoriteArtists
 import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumDetails
@@ -257,7 +258,9 @@ fun HomeContent.toSharedHomeUi(
             )
         }
 
-        if (favoriteArtists.isNotEmpty() || favoriteArtistsStatus != app.naviamp.domain.home.FavoriteArtistsStatus.Unsupported) {
+        // An empty one says that there are none, which is not known before the first check.
+        if (favoriteArtists.isNotEmpty() || favoriteArtistsStatus != FavoriteArtistsStatus.Unsupported &&
+            favoriteArtistsStatus != FavoriteArtistsStatus.NotChecked) {
             val presentation = interfaceSettings.homeSectionPresentation(HomeSectionIds.FavoriteArtists)
             add(
                 SharedHomeCollectionSectionUi(
@@ -541,6 +544,17 @@ fun Track.toSharedTrackRowUi(
         detailSections = toNowPlayingDetailSections(),
         trackNumber = trackNumber?.takeIf { it > 0 },
     )
+
+/** This row after its heart changed, also in its details. */
+fun SharedTrackRowUi.withFavorite(active: Boolean): SharedTrackRowUi = copy(
+    favoriteActive = active,
+    detailSections = detailSections.map { section ->
+        if (section.title != TrackDetailSectionLibrary) section
+        else section.copy(rows = section.rows.map { if (it.first == TrackDetailFavorite) favoriteDetail(active) else it })
+    },
+)
+
+private fun favoriteDetail(active: Boolean) = TrackDetailFavorite to if (active) "Yes" else "No"
 
 fun Track.toDownloadedTrackUi(
     id: String,
@@ -1198,12 +1212,12 @@ fun Track.toNowPlayingDetailSections(
         )
         add(
             NaviampDetailSectionUi(
-                title = "Library",
+                title = TrackDetailSectionLibrary,
                 rows = listOfNotNull(
                     "Track ID" to id.value,
                     artistId?.let { "Artist ID" to it.value },
                     albumId?.let { "Album ID" to it.value },
-                    "Favorite" to if (favoritedAtIso8601 != null) "Yes" else "No",
+                    favoriteDetail(favoritedAtIso8601 != null),
                     userRating?.let { "Rating" to it.ratingLabel() },
                     bpm?.let { "BPM" to it.toString() },
                     moods.takeIf { it.isNotEmpty() }?.let { "Mood" to it.joinToString(", ") },

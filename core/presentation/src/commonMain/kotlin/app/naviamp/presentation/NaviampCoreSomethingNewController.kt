@@ -12,7 +12,7 @@ class NaviampCoreSomethingNewController(
     private val stateStore: NaviampCoreStateStore,
     private val providerSource: NaviampCoreMediaProviderSource,
     private val downloadedTracks: suspend (sourceId: String) -> List<Track>,
-    private val pendingListens: (sourceId: String) -> Set<TrackId>,
+    private val pendingListens: suspend (sourceId: String) -> Set<TrackId>,
     private val currentTrack: () -> Track?,
     private val radio: NaviampCoreTrackRadioTransactions,
     private val playTrack: (Track) -> Unit,

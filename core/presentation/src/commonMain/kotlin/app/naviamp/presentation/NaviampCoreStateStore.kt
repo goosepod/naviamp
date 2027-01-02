@@ -32,13 +32,17 @@ data class NaviampCoreOverlayState(
     val crashNotice: app.naviamp.ui.NaviampCrashNoticeUi? = null,
 )
 
+/** Whether the session is offline; server-side changes such as playlist edits are not attempted then. */
+internal fun NaviampCoreStateStore.connectionOffline(): Boolean = state.value.shell.connectionSettings.connection.offline
+
+/** Offline, or with Offline Mode on, which can be before the saved session is restored. */
+internal fun NaviampCoreState.isOffline(): Boolean =
+    shell.connectionSettings.connection.offline || shell.cache.settings.offlineModeEnabled
+
 /**
  * Single state owner for the product graph. Feature controllers update slices through this store;
  * hosts only collect [state].
  */
-/** Whether the session is offline; server-side changes such as playlist edits are not attempted then. */
-internal fun NaviampCoreStateStore.connectionOffline(): Boolean = state.value.shell.connectionSettings.connection.offline
-
 class NaviampCoreStateStore(initialState: NaviampCoreState = NaviampCoreState()) {
     private val mutableState = MutableStateFlow(initialState)
 

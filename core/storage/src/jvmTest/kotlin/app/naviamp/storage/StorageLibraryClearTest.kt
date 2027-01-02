@@ -279,7 +279,7 @@ class StorageLibraryClearTest {
 }
 
 /** Calls [note] on the thread of every statement and query. */
-private class NotingDriver(private val delegate: SqlDriver, private val note: () -> Unit) : SqlDriver by delegate {
+internal class NotingDriver(private val delegate: SqlDriver, private val note: () -> Unit) : SqlDriver by delegate {
     override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> {
         note()
         return delegate.execute(identifier, sql, parameters, binders)
@@ -297,5 +297,5 @@ private class NotingDriver(private val delegate: SqlDriver, private val note: ()
     }
 }
 
-private const val StorageThread = "storage"
+internal const val StorageThread = "storage"
 private val LibraryTables = listOf("library_artist", "library_album", "library_track", "library_track_artist_credit")
