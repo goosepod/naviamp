@@ -33,13 +33,15 @@ private fun replayGainValueLabel(label: String, value: String): NaviampLabel? = 
 
 internal const val TrackDetailSectionEmbeddedTags = "Embedded tags"
 internal const val TrackDetailStatus = "Status"
+internal const val TrackDetailSectionLibrary = "Library"
+internal const val TrackDetailFavorite = "Favorite"
 
 private val TrackDetailText: Map<String, StringResource> = mapOf(
     "Song" to Res.string.track_details_section_song,
     "Stream" to Res.string.track_details_section_stream,
     TrackDetailSectionEmbeddedTags to Res.string.track_details_section_embedded_tags,
     "File" to Res.string.track_details_section_file,
-    "Library" to Res.string.library_title,
+    TrackDetailSectionLibrary to Res.string.library_title,
     "ReplayGain inspector" to Res.string.track_details_section_replay_gain_inspector,
     "Replay gain" to Res.string.settings_replay_gain_title,
     "Title" to Res.string.tv_album_sort_title,
@@ -58,7 +60,7 @@ private val TrackDetailText: Map<String, StringResource> = mapOf(
     "Track ID" to Res.string.track_details_track_id,
     "Artist ID" to Res.string.track_details_artist_id,
     "Album ID" to Res.string.track_details_album_id,
-    "Favorite" to Res.string.tv_favorite,
+    TrackDetailFavorite to Res.string.tv_favorite,
     "Rating" to Res.string.track_details_rating,
     "BPM" to Res.string.smart_playlist_unit_bpm,
     "Mood" to Res.string.track_details_mood,

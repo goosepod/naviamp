@@ -21,6 +21,7 @@ fun naviampCoreStandardMixServices(
     sourceId: () -> String? = { providerSource.current()?.cacheNamespace },
     libraryIndex: LocalLibraryIndexRepository? = null,
     nowEpochMillis: () -> Long,
+    showSavedHearts: NaviampCoreShowSavedHearts,
 ): NaviampCoreMixServices {
     val popularTracks = ArtistPopularTracksService(
         repository = libraryIndex ?: SessionArtistPopularTracksRepository(),
@@ -42,7 +43,7 @@ fun naviampCoreStandardMixServices(
             clientProvider = { providerSource.current()?.artistPopularTracksClient },
         ),
         nowMillis = nowEpochMillis,
-        saveServerHearts = saveTrackHearts(providerSource, sourceId, libraryIndex),
+        saveServerHearts = saveTrackHearts(providerSource, sourceId, libraryIndex, showSavedHearts),
         awaitSavedHearts = { libraryIndex?.favorites?.awaitSavedHearts() },
     )
     val similarArtists = SimilarArtistsService(

@@ -7,6 +7,9 @@ import app.naviamp.domain.cache.KeepDownloadedCollectionKind
 import app.naviamp.domain.cache.KeepDownloadedRepository
 import app.naviamp.domain.cache.PlaylistMembershipIndex
 import app.naviamp.domain.cache.SavedPlaylistList
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.heartsOf
+import app.naviamp.domain.library.withTrackHearts
 import app.naviamp.domain.navibeat.navibeatMixOrNull
 import app.naviamp.domain.smartplaylist.SmartPlaylistGenreOption
 import app.naviamp.ui.NaviampAlbumDetailScreenUi
@@ -68,6 +71,7 @@ class NaviampCorePlaylistBrowseController(
     private val savedPlaylists: SavedPlaylistList = SavedPlaylistList(),
     /** The Add to playlists saved copy, kept in step with changes Naviamp makes. */
     private val savedMemberships: PlaylistMembershipIndex = PlaylistMembershipIndex(),
+    internal val pageHearts: NaviampCorePageHearts = NaviampCorePageHearts(mediaRegistry),
 ) : NaviampCoreCommandController {
     // Mutations capture this separately from ordinary list/detail refresh generations.
     internal var sourceGeneration = 0L
@@ -308,7 +312,10 @@ class NaviampCorePlaylistBrowseController(
     /** Re-reads availability so a file removed since the page opened is never queued. */
     internal suspend fun offlinePlayableTracks(playlistId: String): List<app.naviamp.domain.Track> {
         val sourceId = currentSourceId() ?: return emptyList()
-        return offlinePlaylists.playlist(sourceId, playlistId)?.availability?.playableTracks.orEmpty()
+        val hearts = pageHearts.begin()
+        val tracks = offlinePlaylists.playlist(sourceId, playlistId)?.availability?.playableTracks.orEmpty()
+        hearts.copies(providerSource.current(), heartsOf(tracks = tracks))
+        return tracks.withTrackHearts(hearts.hearts().of(FavoriteKind.Track))
     }
 
     private fun currentSourceId(): String? = stateStore.state.value.shell.connectionSettings.currentSourceId
@@ -360,16 +367,21 @@ class NaviampCorePlaylistBrowseController(
         provider: app.naviamp.domain.provider.MediaProvider?,
     ): Boolean {
         val sourceId = currentSourceId() ?: return false
+        val hearts = pageHearts.begin()
         val saved = runCatching { offlinePlaylists.playlist(sourceId, item.id) }.getOrNull() ?: return false
+        hearts.copies(provider, heartsOf(tracks = saved.availability.entries.map { it.track }))
         if (generation != detailGeneration || currentSourceId() != sourceId) return true
         if (stateStore.state.value.shell.playlistDetail.selectedPlaylist?.id != item.id) return true
         val playlist = saved.playlist
         val availability = saved.availability
+        val shownHearts = hearts.hearts().of(FavoriteKind.Track)
+        val tracks = availability.entries.map { it.track }.withTrackHearts(shownHearts)
         val coverArtUrl = offlineCoverArtUrl(provider)
         playlistsById = playlistsById + (playlist.id to playlist)
         offlinePlaylistIds = offlinePlaylistIds + playlist.id
         offlineUnavailableTrackIds = availability.entries.filterNot { it.available }.mapTo(mutableSetOf()) { it.track.id.value }
-        mediaRegistry.updateSelectedPlaylist(playlist, availability.playableTracks)
+        mediaRegistry.updateSelectedPlaylist(playlist, availability.playableTracks.withTrackHearts(shownHearts),
+            unavailableTracks = tracks.filter { it.id.value in offlineUnavailableTrackIds })
         val mapped = playlist.toSharedMediaItemUi(
             coverArtUrl = coverArtUrl,
             tracks = saved.snapshot.tracks,
@@ -383,8 +395,8 @@ class NaviampCorePlaylistBrowseController(
                     selectedPlaylist = mapped,
                     detail = SharedPlaylistDetailUi(
                         playlist = mapped,
-                        tracks = availability.entries.map { entry ->
-                            entry.track.toSharedTrackRowUi(coverArtUrl).copy(
+                        tracks = availability.entries.zip(tracks) { entry, track ->
+                            track.toSharedTrackRowUi(coverArtUrl).copy(
                                 canToggleFavorite = false,
                                 hasAlbum = false,
                                 hasArtist = false,
@@ -491,6 +503,7 @@ class NaviampCorePlaylistBrowseController(
         savedMemberships.forget(provider, playlistId)
     }
 
+    /** [tracks] have the hearts to show; see [NaviampCorePageHearts.playlistTracks]. */
     internal fun reconcileContents(playlistId: String, tracks: List<app.naviamp.domain.Track>) {
         val provider = providerSource.current() ?: return
         // The songs are confirmed by the server read that produced them.
@@ -576,7 +589,7 @@ class NaviampCorePlaylistBrowseController(
         val playlist = resolvePlaylist(item)
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
         loadLibraries(provider)
-        runCatching { provider.playlistTracks(playlist.id) }
+        runCatching { pageHearts.playlistTracks(provider, playlist.id) }
             .onSuccess { tracks ->
                 if (generation != detailGeneration || !providerSource.isCurrent(provider)) return@onSuccess
                 if (stateStore.state.value.shell.playlistDetail.selectedPlaylist?.id != playlist.id) return@onSuccess

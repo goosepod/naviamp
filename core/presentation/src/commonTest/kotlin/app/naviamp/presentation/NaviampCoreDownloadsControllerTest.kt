@@ -423,9 +423,9 @@ class NaviampCoreDownloadsControllerTest {
         fixture.controller.refresh()
         fun hearts() = fixture.store.state.value.shell.downloads.downloads.map { it.track.id to it.track.favoriteActive }
         val titles = fixture.store.state.value.shell.downloads.downloads.map { it.track.title }
-        val favorite = downloadTrack("two").copy(title = "As a page has it", favoritedAtIso8601 = "2026-01-01T00:00:00Z")
+        val favorite = mapOf("two" to "2026-01-01T00:00:00Z")
 
-        fixture.controller.trackFavoriteChanged(favorite)
+        fixture.controller.trackHeartsChanged(favorite)
 
         assertEquals(listOf("one" to false, "two" to true), hearts())
         assertEquals(titles, fixture.store.state.value.shell.downloads.downloads.map { it.track.title })
@@ -437,7 +437,7 @@ class NaviampCoreDownloadsControllerTest {
         fixture.storage.beforeSnapshot = { read.await() }
         val refresh = launch { fixture.controller.refresh() }
         runCurrent()
-        fixture.controller.trackFavoriteChanged(favorite)
+        fixture.controller.trackHeartsChanged(favorite)
         read.complete(Unit)
         refresh.join()
         assertEquals(listOf("one" to false, "two" to true), hearts())
@@ -1048,7 +1048,7 @@ private class DownloadsTestTransfer(
     }
 }
 
-private class DownloadsTestKeep(
+internal class DownloadsTestKeep(
     initialFavoritesPolicy: Boolean,
     initialPlaylistPolicy: Boolean,
 ) : NaviampCoreKeepDownloadedPort {

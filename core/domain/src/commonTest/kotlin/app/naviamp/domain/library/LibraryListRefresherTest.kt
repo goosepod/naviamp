@@ -29,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 
 class LibraryListRefresherTest {
     private var now = 1_000 * Day
@@ -133,14 +134,14 @@ class LibraryListRefresherTest {
         server.beforePage = { now += 1_000 }
         val seen = mutableListOf<Int>()
 
-        val result = refresher.refresh(albums, server, { true }) { count ->
+        val result = refresher.refresh(albums, server, { true }, {}) { count ->
             // What is reported is saved.
             assertEquals(count, lists.rows.size)
             seen += count
         }
 
         // The first load of a list adds nothing that is worth a notice.
-        assertEquals(LibraryListRefreshResult(450, emptySet(), emptySet()), result)
+        assertEquals(LibraryListRefreshResult(450, emptySet()), result)
         assertEquals(listOf(200, 400, 450), seen)
         assertEquals(listOf(0 to 200, 200 to 200, 400 to 200), server.requests)
         assertEquals(listOf(null, "after 200", "after 400"), server.tokens)
@@ -154,9 +155,12 @@ class LibraryListRefresherTest {
         server.titles = names(201)
         server.hearts = mapOf("id-3" to "2026-01-01")
 
-        val result = refresher.refresh(artists, server, { true }) {}
+        val handedOut = mutableListOf<FavoriteChanges>()
 
-        assertEquals(LibraryListRefreshResult(201, emptySet(), setOf("id-3")), result)
+        val result = refresher.refresh(artists, server, { true }, { handedOut += it }) {}
+
+        assertEquals(LibraryListRefreshResult(201, emptySet()), result)
+        assertEquals(mapOf(FavoriteKind.Artist to mapOf<String, String?>("id-3" to "2026-01-01")), handedOut.single().byKind)
         assertEquals(server.titles, lists.rows)
         assertEquals(setOf(FavoriteKind.Artist), hearts.answers.map { it.kind }.toSet())
     }
@@ -168,7 +172,7 @@ class LibraryListRefresherTest {
         server.titles = names(450) - "id-0" - "id-449" + ("new" to "New")
         var saved = 0
 
-        val result = refresher.refresh(albums, server, { true }) { seen ->
+        val result = refresher.refresh(albums, server, { true }, {}) { seen ->
             saved = seen
             assertTrue(lists.rows.keys.containsAll(names(450).keys), "$seen")
         }
@@ -176,7 +180,7 @@ class LibraryListRefresherTest {
         // Also after the last page.
         assertEquals(449, saved)
 
-        assertEquals(LibraryListRefreshResult(449, setOf("new"), emptySet()), result)
+        assertEquals(LibraryListRefreshResult(449, setOf("new")), result)
         assertEquals(server.titles, lists.rows)
     }
 
@@ -186,7 +190,7 @@ class LibraryListRefresherTest {
         refresh()
         server.titles = emptyMap()
 
-        assertEquals(LibraryListRefreshResult(0, emptySet(), emptySet()), refresh())
+        assertEquals(LibraryListRefreshResult(0, emptySet()), refresh())
         assertEquals(LibraryListState(0, now, null), lists.state(albums))
         assertEquals(emptyMap(), lists.rows)
     }
@@ -292,7 +296,7 @@ class LibraryListRefresherTest {
     fun aCancelledRefreshStops() = runTest {
         server.titles = names(450)
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
-            refresher.refresh(albums, server, { true }) { awaitCancellation() }
+            refresher.refresh(albums, server, { true }, {}) { awaitCancellation() }
         }
         job.cancel()
         job.join()
@@ -316,18 +320,18 @@ class LibraryListRefresherTest {
         val saved = lists.state(albums)
         server.titles = mapOf("other" to "Other") + names(449)
 
-        assertNull(refresher.refresh(albums, server, { false }) { error("Not current") })
+        assertNull(refresher.refresh(albums, server, { false }, {}) { error("Not current") })
         assertEquals(3, server.requests.size)
 
         var current = true
         server.beforePage = { current = false }
-        assertNull(refresher.refresh(albums, server, { current }) { error("Not current") })
+        assertNull(refresher.refresh(albums, server, { current }, {}) { error("Not current") })
         assertEquals(names(450), lists.rows)
 
         // The last page is saved, but the list is not finished.
         server.beforePage = {}
         current = true
-        assertNull(refresher.refresh(albums, server, { current }) { seen -> if (seen == 450) current = false })
+        assertNull(refresher.refresh(albums, server, { current }, {}) { seen -> if (seen == 450) current = false })
         assertEquals(names(450), lists.rows)
         assertEquals(saved, lists.state(albums))
 
@@ -343,19 +347,19 @@ class LibraryListRefresherTest {
         refresh()
         val other = albums.copy(catalogKey = "other")
         server.beforePage = { error("Offline") }
-        assertFailsWith<IllegalStateException> { refresher.refresh(other, server, { true }) {} }
+        assertFailsWith<IllegalStateException> { refresher.refresh(other, server, { true }, {}) {} }
         assertEquals(names(3), lists.rows)
 
         server.beforePage = {}
         server.titles = names(5) - "id-0"
-        assertEquals(LibraryListRefreshResult(4, emptySet(), emptySet()), refresher.refresh(other, server, { true }) {})
+        assertEquals(LibraryListRefreshResult(4, emptySet()), refresher.refresh(other, server, { true }, {}) {})
         assertEquals(server.titles, lists.rows)
     }
 
     @Test
     fun aListClearedDuringTheRefreshIsNotFinished() = runTest {
         server.titles = names(450)
-        assertNull(refresher.refresh(albums, server, { true }) { seen -> if (seen == 200) lists.clear() })
+        assertNull(refresher.refresh(albums, server, { true }, {}) { seen -> if (seen == 200) lists.clear() })
         assertTrue(refresher.isDue(albums, server))
     }
 
@@ -363,7 +367,7 @@ class LibraryListRefresherTest {
     fun aDeletedServerIsNotCurrent() = runTest {
         server.titles = names(3)
         lists.isServerSaved = false
-        assertNull(refresher.refresh(albums, server, { true }) { error("Nothing is saved") })
+        assertNull(refresher.refresh(albums, server, { true }, {}) { error("Nothing is saved") })
         assertEquals(emptyList(), hearts.answers)
     }
 
@@ -394,7 +398,7 @@ class LibraryListRefresherTest {
         server.beforePage = { now += 10 }
         hearts.beforeSave = { ids -> assertTrue(lists.rows.keys.containsAll(ids)) }
 
-        assertEquals(setOf("id-1", "id-200"), refresh()?.changedHearts)
+        refresh()
 
         assertEquals(
             listOf(
@@ -403,10 +407,49 @@ class LibraryListRefresherTest {
             ),
             hearts.answers,
         )
-        assertEquals(emptySet(), refresh()?.changedHearts)
     }
 
-    private suspend fun refresh() = refresher.refresh(albums, server, { true }) {}
+    /** No later refresh finds them different any more, so nobody else would show them. */
+    @Test
+    fun everyHeartThatAPageChangesIsHandedOut() = runTest {
+        val handedOut = mutableListOf<Map<String, String?>>()
+        suspend fun refresh(isCurrent: () -> Boolean = { true }, onPageSaved: suspend (Int) -> Unit = {}) =
+            refresher.refresh(albums, server, isCurrent, { handedOut += it.of(FavoriteKind.Album) }, onPageSaved)
+        fun handedOut() = handedOut.toList().also { handedOut.clear() }
+        server.titles = names(201)
+        server.hearts = mapOf("id-1" to "2026-01-01", "id-200" to "2026-01-02")
+        refresh()
+        assertEquals(listOf<Map<String, String?>>(mapOf("id-1" to "2026-01-01"), mapOf("id-200" to "2026-01-02")), handedOut())
+        refresh()
+        assertEquals(emptyList(), handedOut())
+
+        // Another server is shown by the time the page is saved.
+        var isCurrent = true
+        server.hearts = mapOf("id-1" to "2026-01-03", "id-200" to "2026-01-02")
+        hearts.beforeSave = { isCurrent = false }
+        refresh({ isCurrent })
+        assertEquals(listOf<Map<String, String?>>(mapOf("id-1" to "2026-01-03")), handedOut())
+
+        // As the real storage does: it finishes the write, and only then is the caller cancelled.
+        lateinit var job: Job
+        server.hearts = emptyMap()
+        hearts.beforeSave = { job.cancel() }
+        hearts.afterSave = { yield() }
+        job = launch(start = CoroutineStart.LAZY) { refresh() }
+        job.join()
+        assertEquals(listOf<Map<String, String?>>(mapOf("id-1" to null)), handedOut())
+
+        // The server fails later.
+        hearts.beforeSave = {}
+        hearts.afterSave = {}
+        server.hearts = mapOf("id-1" to "2026-01-04")
+        server.beforePage = { if (server.requests.size > 1) error("Offline") }
+        server.requests.clear()
+        assertFailsWith<IllegalStateException> { refresh() }
+        assertEquals(listOf<Map<String, String?>>(mapOf("id-1" to "2026-01-04")), handedOut())
+    }
+
+    private suspend fun refresh() = refresher.refresh(albums, server, { true }, {}) {}
 
     private fun saveList(age: Long, signature: String?) = lists.save(albums, LibraryListState(3, now - age, signature))
 
@@ -495,6 +538,7 @@ private data class Answer(
 private class SavedHearts : FavoriteRepository {
     val answers = mutableListOf<Answer>()
     var beforeSave: (ids: List<String>) -> Unit = {}
+    var afterSave: suspend () -> Unit = {}
     private val saved = mutableMapOf<String, String?>()
 
     override suspend fun saveServerHearts(
@@ -503,25 +547,34 @@ private class SavedHearts : FavoriteRepository {
         catalogKey: String,
         hearts: List<ServerHeart>,
         requestedAtEpochMillis: Long,
-        hasAllFavorites: Boolean,
-    ): Set<String> {
+    ): FavoriteChanges {
         beforeSave(hearts.map { it.id })
         answers += Answer(sourceId, kind, catalogKey, hearts, requestedAtEpochMillis)
         val changed = hearts.filter { saved[it.id] != it.favoritedAtIso8601 }
         changed.forEach { saved[it.id] = it.favoritedAtIso8601 }
-        return changed.map { it.id }.toSet()
+        afterSave()
+        return FavoriteChanges(mapOf(kind to changed.associate { it.id to it.favoritedAtIso8601 }))
     }
 
     override suspend fun setFavorite(sourceId: String, kind: FavoriteKind, id: String, favoritedAtIso8601: String?) = error("Unused")
+    override suspend fun savePageHearts(
+        sourceId: String, catalogKey: String, received: Map<FavoriteKind, List<ServerHeart>>, requestedAtEpochMillis: Long,
+    ) = error("Unused")
+    override suspend fun checkTimes(sourceId: String, catalogKey: String) = error("Unused")
+    override suspend fun saveCheck(sourceId: String, catalogKey: String, answer: FavoritesAnswer, requestedAtEpochMillis: Long) = error("Unused")
+    override suspend fun favoritesToLookUp(sourceId: String, catalogKey: String, limit: Int) = error("Unused")
+    override suspend fun saveLookUp(sourceId: String, key: FavoriteKey, heart: ServerHeart?, requestedAtEpochMillis: Long) = error("Unused")
     override suspend fun addHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String>) = error("Unused")
     override suspend fun favoriteArtists(sourceId: String, catalogKey: String) = error("Unused")
     override suspend fun saveArtistNames(sourceId: String, artists: List<Artist>) = error("Unused")
+    override suspend fun savedName(sourceId: String, key: FavoriteKey) = error("Unused")
     override suspend fun awaitSavedHearts() = error("Unused")
+    override suspend fun heartsToShow(sourceId: String, kind: FavoriteKind, received: List<ServerHeart>) = error("Unused")
     override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")
     override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = error("Unused")
 }
 
-private class ListServer : MediaProvider {
+internal class ListServer : MediaProvider {
     /** Name by ID, for albums and artists alike. */
     var titles = emptyMap<String, String>()
     var hearts = emptyMap<String, String>()

@@ -16,7 +16,9 @@ import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.cache.ProviderMediaSourceConnection
+import app.naviamp.domain.library.FavoriteKey
 import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.FavoritesAnswer
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListPage
 import app.naviamp.domain.library.LibraryListScope
@@ -444,6 +446,27 @@ class StorageLibraryConversionTest {
         assertEquals(LibraryListState(1, 102, null), runBlocking { fixture.catalog.libraryLists.state(AlbumsOfB) })
     }
 
+    /** Nobody noted that the server said "no", so the next start converts the old hearts after all. */
+    @Test fun aCheckCorrectsAFailedConversion() = withUpgraded { fixture ->
+        listOf("removed", "kept").forEach { fixture.libraryTrack(it, Date, 10) }
+        fixture.failToConvert()
+        val app = fixture.startAgain(FailingWrites(fixture.driver, "INSERT INTO favorite_item"))
+        val removed = FavoriteKey(FavoriteKind.Track, "removed")
+        suspend fun StorageCoreRepositoryCatalog.check(at: Long, vararg tracks: ServerHeart) =
+            favorites.saveCheck("b", "key", FavoritesAnswer(emptyList(), emptyList(), tracks.toList(), failure = null), at)
+        runBlocking {
+            app.check(at = 100)
+            val next = fixture.startAgain()
+            next.convert()
+            assertEquals(mapOf("removed" to Date, "kept" to Date), fixture.hearts(FavoriteKind.Track))
+
+            next.check(at = 200, ServerHeart("kept", Date))
+            assertEquals(listOf(removed), next.favorites.favoritesToLookUp("b", "key", 20).filter { it.kind == FavoriteKind.Track })
+            next.favorites.saveLookUp("b", removed, ServerHeart("removed", null), 300)
+            assertEquals(mapOf("kept" to Date), fixture.hearts(FavoriteKind.Track))
+        }
+    }
+
     @Test fun aFailureOfOneServerDoesNotKeepTheOthersWaiting() = withUpgraded { fixture ->
         fixture.driver.run("CREATE TRIGGER broken BEFORE INSERT ON favorite_item WHEN NEW.source_id = 'a' BEGIN SELECT RAISE(ABORT, 'broken'); END")
         fixture.libraryTrack("track", Date, 10)
@@ -538,9 +561,9 @@ class StorageLibraryConversionTest {
             val library = fixture.catalog.libraryIndex
 
             library.upsertLibraryTracks("b", listOf("in library", "downloaded", "replaced", "no favorite", "new").map { testTrack(it, Later) })
-            library.recordArtistRadioPlayed("b", Artist(ArtistId("artist"), "Artist"), Later)
-            library.recordArtistRadioPlayed("b", Artist(ArtistId("no favorite"), "Artist"), Later)
             runBlocking {
+                library.recordArtistRadioPlayed("b", Artist(ArtistId("artist"), "Artist"), Later)
+                library.recordArtistRadioPlayed("b", Artist(ArtistId("no favorite"), "Artist"), Later)
                 fixture.downloadStore(fixture.catalog).replaceDownloadedAudioTrack(
                     "b", FakeTransport(flac()), testTrack("replaced", null), StreamQuality.Original, Long.MAX_VALUE,
                 )
@@ -549,7 +572,9 @@ class StorageLibraryConversionTest {
 
             assertEquals(mapOf("in library" to Date, "downloaded" to Date, "replaced" to Date), fixture.hearts(FavoriteKind.Track))
             assertEquals(mapOf("artist" to Date), fixture.hearts(FavoriteKind.Artist))
-            assertEquals(mapOf(ArtistId("artist") to Later, ArtistId("no favorite") to Later), library.favoriteArtistRadioLastPlayed("b"))
+            assertEquals(
+                mapOf(ArtistId("artist") to Later, ArtistId("no favorite") to Later), runBlocking { library.favoriteArtistRadioLastPlayed("b") },
+            )
         }
     }
 
@@ -609,10 +634,26 @@ class StorageLibraryConversionTest {
         fixture.unsent("track_favorite", "added and removed", 0, 82)
         fixture.unsent("track_rating", "kept", 0, 90)
 
-        fixture.catalog.pendingProviderActions.run { pendingProviderActions("b").forEach { deletePendingProviderAction(it.id) } }
+        runBlocking { fixture.catalog.pendingProviderActions.run { pendingProviderActions("b").forEach { deletePendingProviderAction(it.id) } } }
         fixture.convert()
 
         assertEquals(mapOf("added" to at(60), "removed and added" to at(80), "kept" to Date), fixture.hearts(FavoriteKind.Track))
+    }
+
+    /** The next start would take the old copy for the heart, because the change that says otherwise is gone. */
+    @Test fun aRemovalTheServerAgreedToAfterAFailedConversionIsNotUndone() = withUpgraded { fixture ->
+        listOf("removed", "kept").forEach { fixture.libraryTrack(it, Date, 10) }
+        fixture.unsent("track_favorite", "removed", 0, 50)
+        val app = fixture.startAgain(FailingWrites(fixture.driver, "INSERT INTO favorite_item"))
+        assertFailsWith<StoppedUpgrade> { app.convert() }
+
+        runBlocking {
+            val change = app.pendingProviderActions.pendingProviderActions("b").single()
+            app.pendingProviderActions.settlePendingProviderAction(change.id, ServerHeart("removed", null), 60)
+        }
+        fixture.startAgain().convert()
+
+        assertEquals(mapOf("kept" to Date), fixture.hearts(FavoriteKind.Track))
     }
 
     /** On Android the app connects at the same moment, and writes on the main thread. */

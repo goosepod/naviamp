@@ -79,7 +79,7 @@ class StorageCoreRepositoryCatalogTest {
                 cacheNamespace = "cache",
                 providerId = "navidrome",
             )
-            catalog.playbackSessions.savePlaybackSession(PlaybackSessionSettings(), source.id)
+            runBlocking { catalog.playbackSessions.savePlaybackSession(PlaybackSessionSettings(), source.id) }
             catalog.playbackHistory.recordPlaybackHistory(
                 source.id,
                 Track(
@@ -166,10 +166,9 @@ class StorageCoreRepositoryCatalogTest {
                     replayGain = null,
                 )
             }
-            catalog.playbackSessions.savePlaybackSession(
-                PlaybackSessionSettings.fromTracks(tracks, currentIndex = 2),
-                source.id,
-            )
+            runBlocking {
+                catalog.playbackSessions.savePlaybackSession(PlaybackSessionSettings.fromTracks(tracks, currentIndex = 2), source.id)
+            }
 
             assertEquals((2..12).mapTo(mutableSetOf()) { "track-$it" }, catalog.protectedCachedAudioTrackIds())
         } finally {

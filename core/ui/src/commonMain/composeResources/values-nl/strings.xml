@@ -722,6 +722,8 @@
     <string name="status_queue_empty">De wachtrij is leeg.</string>
     <string name="status_playlist_failed">Kan de afspeellijst niet bijwerken.</string>
     <string name="status_favorite_failed">Kan de favoriet niet bijwerken.</string>
+    <string name="status_changes_not_saved">Sommige favorieten of luisterbeurten konden niet op je server worden opgeslagen.</string>
+    <string name="status_favorite_not_saved">De favorietwijziging voor ‘%1$s’ kon niet op je server worden opgeslagen.</string>
     <string name="status_rating_failed">Kan de beoordeling niet bijwerken.</string>
     <string name="status_favorites_unsupported">Deze server ondersteunt geen favorieten voor dit item.</string>
     <string name="status_ratings_unsupported">Deze server ondersteunt geen beoordelingen.</string>
@@ -1456,7 +1458,7 @@
     <string name="diagnostics_saved_sources">Opgeslagen bronnen</string>
     <string name="diagnostics_playback_sessions">Afspeelsessies</string>
     <string name="diagnostics_pending_provider_actions">Wachtende provideracties</string>
-    <string name="diagnostics_failed_provider_actions">Mislukte provideracties</string>
+    <string name="diagnostics_refused_provider_actions">Geweigerde provideracties</string>
     <string name="diagnostics_storage">Opslag</string>
     <string name="diagnostics_images">Afbeeldingen</string>
     <string name="diagnostics_provider_responses">Providerantwoorden</string>

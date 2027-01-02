@@ -7,12 +7,18 @@ import app.naviamp.domain.AudioCodec
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.library.FavoriteKey
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.network.SharedHttpResponse
 import app.naviamp.domain.provider.AlphabeticalLibraryKind
 import app.naviamp.domain.provider.MediaPageRequest
 import app.naviamp.domain.provider.PlaybackReportState
+import app.naviamp.domain.provider.ProviderFailureKind
 import app.naviamp.domain.provider.ProviderMediaByteResponse
+import app.naviamp.domain.provider.providerFailureKind
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -24,6 +30,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -108,21 +115,6 @@ class JellyfinProviderTest {
         assertEquals("primary", result.primary.albums.single().id.value)
         assertTrue(result.appearanceLoadFailed)
         assertTrue(result.appearanceTracks.isEmpty())
-    }
-
-    @Test
-    fun homeFavoriteRequestCollectsFiveHundredArtistsThroughValidPages() = runTest {
-        fun page(start: Int, count: Int): String =
-            """{"Items":[${(start until start + count).joinToString(",") { """{"Id":"artist-$it","Name":"Artist $it"}""" }}],"TotalRecordCount":600}"""
-        val fixture = fixture(responses = mapOf(
-            "startIndex=0" to page(0, 200),
-            "startIndex=200" to page(200, 200),
-            "startIndex=400" to page(400, 100),
-        ))
-        assertEquals(500, fixture.provider.favoriteArtists(500).size)
-        assertEquals(3, fixture.http.requestedUrls.size)
-        assertTrue(fixture.http.requestedUrls.all { "isFavorite=true" in it })
-        assertTrue(fixture.http.requestedUrls.last().contains("limit=100"))
     }
 
     @Test
@@ -965,6 +957,204 @@ class JellyfinProviderTest {
         assertTrue(plain.cueLines.isEmpty())
     }
 
+    private val noItems = """{"Items":[],"TotalRecordCount":0}"""
+
+    private fun favoritePage(ids: List<String>, total: Int?): String {
+        val items = ids.joinToString(",") { """{"Id":"$it","Name":"$it","UserData":{"IsFavorite":true}}""" }
+        return """{"Items":[$items]${total?.let { ""","TotalRecordCount":$it""" }.orEmpty()}}"""
+    }
+
+    /** Answers [answer] for tracks and "none" for artists and albums. */
+    private fun trackFixture(answer: (startIndex: Int) -> JellyfinHttpResponse) = fixture().also { fixture ->
+        fixture.http.answer = { url ->
+            if ("includeItemTypes=Audio" in url) answer(url.startIndex()) else JellyfinHttpResponse(200, noItems)
+        }
+    }
+
+    private fun String.startIndex() = substringAfter("startIndex=").substringBefore('&').toInt()
+
+    @Test
+    fun allPagesOfAllKindsAreRead() = runTest {
+        val all = mapOf(
+            "MusicArtist" to List(501) { "artist-$it" }, "MusicAlbum" to listOf("album"), "Audio" to List(201) { "track-$it" },
+        )
+        val fixture = fixture(selectedMusicFolderIds = listOf("folder"))
+        fixture.http.answer = { url ->
+            val ids = all.getValue(url.substringAfter("includeItemTypes=").substringBefore('&'))
+            JellyfinHttpResponse(200, favoritePage(ids.drop(url.startIndex()).take(200), ids.size))
+        }
+
+        val favorites = assertNotNull(fixture.provider.favorites())
+
+        assertTrue(favorites.isWhole)
+        assertEquals(all.getValue("MusicArtist"), favorites.artists.map { it.id.value })
+        assertEquals("artist-0", favorites.artists.first().name)
+        assertEquals(listOf(ServerHeart("album", "favorite")), favorites.albums)
+        assertEquals(all.getValue("Audio").map { ServerHeart(it, "favorite") }, favorites.tracks)
+        assertEquals(6, fixture.http.requestedUrls.size)
+        assertTrue(fixture.http.requestedUrls.all { "isFavorite=true" in it && "parentId=folder" in it && "MediaSources" !in it })
+    }
+
+    @Test
+    fun itemsThatAreNoFavoritesAreLeftOut() = runTest {
+        val fixture = fixture()
+        fixture.http.answer = {
+            JellyfinHttpResponse(200, """{"Items":[
+                {"Id":"yes","Name":"Yes","UserData":{"IsFavorite":true}},
+                {"Id":"no","Name":"No","UserData":{"IsFavorite":false}},
+                {"Id":"unmarked","Name":"Unmarked"}
+            ],"TotalRecordCount":3}""")
+        }
+
+        val favorites = assertNotNull(fixture.provider.favorites())
+
+        assertTrue(favorites.isWhole)
+        val expected = listOf(ServerHeart("yes", "favorite"), ServerHeart("unmarked", null))
+        assertEquals(expected, favorites.artists.map { ServerHeart(it.id.value, it.favoritedAtIso8601) })
+        assertEquals(expected, favorites.albums)
+        assertEquals(expected, favorites.tracks)
+    }
+
+    @Test
+    fun aListThatEndsBeforeItsTotalIsNotWhole() = runTest {
+        suspend fun check(name: String, expected: List<String>, page: (startIndex: Int) -> String) {
+            val favorites = assertNotNull(trackFixture { JellyfinHttpResponse(200, page(it)) }.provider.favorites(), name)
+            assertFalse(favorites.isWhole, name)
+            assertEquals(expected, favorites.tracks.map { it.id }, name)
+        }
+        check("ends early", listOf("a")) { favoritePage(listOf("a").drop(it), 2) }
+        check("no total", listOf("a", "b")) { favoritePage(listOf("a", "b").drop(it), null) }
+        check("empty without a total", emptyList()) { favoritePage(emptyList(), null) }
+        check("repeats a page", listOf("a", "b")) { favoritePage(listOf("a", "b"), 4) }
+        check("repeats an item", listOf("a", "b", "c")) { favoritePage(if (it == 0) listOf("a", "b") else listOf("b", "c"), 4) }
+        // One favorite was removed after the first page, so "c" moved to a place that was read already.
+        check("changes meanwhile", listOf("a", "b", "d")) { if (it == 0) favoritePage(listOf("a", "b"), 4) else favoritePage(listOf("d"), 3) }
+        check("an item without an id", listOf("a")) { """{"Items":[{"Id":"a","UserData":{"IsFavorite":true}},{}],"TotalRecordCount":2}""" }
+        check("no list", emptyList()) { """{"TotalRecordCount":0}""" }
+    }
+
+    @Test
+    fun aFavoriteRemovedAndOneAddedBetweenTwoPagesIsNotWhole() = runTest {
+        // The total stays the same, and "c" moves to a place that was read already.
+        val favorites = assertNotNull(trackFixture {
+            val list = if (it == 0) listOf("a", "b", "c", "d") else listOf("b", "c", "d", "e")
+            JellyfinHttpResponse(200, favoritePage(list.drop(it).take(2), 4))
+        }.provider.favorites())
+        assertFalse(favorites.isWhole)
+        assertTrue("c" in favorites.tracks.map { it.id })
+    }
+
+    @Test
+    fun anUnchangedListHasEachItemOnce() = runTest {
+        suspend fun check(size: Int, total: Int?, isWhole: Boolean, starts: List<Int>) {
+            val ids = List(size) { "track-$it" }
+            val fixture = trackFixture { JellyfinHttpResponse(200, favoritePage(ids.drop(it).take(200), total)) }
+            val favorites = assertNotNull(fixture.provider.favorites())
+            assertEquals(isWhole, favorites.isWhole, "$size of $total")
+            assertEquals(ids, favorites.tracks.map { it.id }, "$size of $total")
+            assertEquals(starts, fixture.http.requestedUrls.filter { "=Audio" in it }.map { it.startIndex() }, "$size of $total")
+        }
+        check(size = 450, total = 450, isWhole = true, starts = listOf(0, 199, 398))
+        check(size = 200, total = 200, isWhole = true, starts = listOf(0))
+        // The last page has only the item that was read already.
+        check(size = 200, total = 201, isWhole = false, starts = listOf(0, 199))
+        check(size = 200, total = null, isWhole = false, starts = listOf(0, 199))
+    }
+
+    @Test
+    fun aPageThatFailsKeepsWhatCame() = runTest {
+        val first = List(200) { "track-$it" }
+        for (status in listOf(403, 500)) {
+            val favorites = assertNotNull(
+                trackFixture { if (it == 0) JellyfinHttpResponse(200, favoritePage(first, 201)) else JellyfinHttpResponse(status, "") }
+                    .provider.favorites(),
+            )
+            assertFalse(favorites.isWhole)
+            assertEquals(first, favorites.tracks.map { it.id })
+        }
+
+        fun artistsFail(status: Int) = fixture().also { fixture ->
+            fixture.http.answer = { url ->
+                if ("MusicArtist" in url) JellyfinHttpResponse(status, "") else JellyfinHttpResponse(200, favoritePage(listOf("x"), 1))
+            }
+        }
+        val refused = assertNotNull(artistsFail(403).provider.favorites())
+        assertFalse(refused.isWhole)
+        assertEquals(listOf("x"), refused.albums.map { it.id })
+        for (status in listOf(401, 503)) {
+            val fixture = artistsFail(status)
+            assertFailsWith<JellyfinException> { fixture.provider.favorites() }
+            assertEquals(1, fixture.http.requestedUrls.size)
+        }
+    }
+
+    @Test
+    fun aLookUpAsksForTheItemInAList() = runTest {
+        val fixture = fixture(selectedMusicFolderIds = listOf("folder"))
+        var response = JellyfinHttpResponse(200, favoritePage(listOf("x"), 1))
+        fixture.http.answer = { response }
+        for (kind in FavoriteKind.entries) {
+            assertEquals(ServerHeart("x", "favorite"), fixture.provider.lookUpFavorite(FavoriteKey(kind, "x")))
+        }
+        assertEquals(3, fixture.http.requestedUrls.size)
+        fixture.http.requestedUrls.forEach { url ->
+            assertTrue("/Items?" in url && "ids=x" in url && "userId=user-id" in url && "parentId" !in url, url)
+        }
+
+        val key = FavoriteKey(FavoriteKind.Track, "x")
+        suspend fun kindOfFailure() = providerFailureKind(assertFails { fixture.provider.lookUpFavorite(key) })
+        response = JellyfinHttpResponse(200, """{"Items":[{"Id":"x","UserData":{"IsFavorite":false}}],"TotalRecordCount":1}""")
+        assertEquals(ServerHeart("x", null), fixture.provider.lookUpFavorite(key))
+        response = JellyfinHttpResponse(200, noItems)
+        assertNull(fixture.provider.lookUpFavorite(key))
+        response = JellyfinHttpResponse(404, "")
+        assertEquals(ProviderFailureKind.Refused, kindOfFailure())
+        for (unclear in listOf("{}", favoritePage(listOf("another"), 1), """{"Items":[{"Id":"x"}],"TotalRecordCount":1}""")) {
+            response = JellyfinHttpResponse(200, unclear)
+            assertEquals(ProviderFailureKind.Connection, kindOfFailure(), unclear)
+        }
+    }
+
+    @Test
+    fun failuresAreSortedByMeaning() = runTest {
+        val fixture = fixture()
+        val requests = listOf<suspend () -> Unit>(
+            { fixture.provider.albums(1) },
+            { fixture.provider.setTrackFavorite(TrackId("x"), true) },
+            { fixture.provider.setTrackFavorite(TrackId("x"), false) },
+        )
+        suspend fun kindOf(answer: () -> JellyfinHttpResponse): ProviderFailureKind {
+            fixture.http.answer = { answer() }
+            return requests.map { request -> providerFailureKind(assertFails { request() }) }.distinct().single()
+        }
+        for (status in listOf(400, 403, 404)) assertEquals(ProviderFailureKind.Refused, kindOf { JellyfinHttpResponse(status, "") }, "$status")
+        for (status in listOf(401, 407)) assertEquals(ProviderFailureKind.SignIn, kindOf { JellyfinHttpResponse(status, "") }, "$status")
+        for (status in listOf(302, 408, 425, 429, 500, 503)) {
+            assertEquals(ProviderFailureKind.Connection, kindOf { JellyfinHttpResponse(status, "") }, "$status")
+        }
+        assertEquals(ProviderFailureKind.Connection, kindOf { JellyfinHttpResponse(200, "<html>Sign in to the hotspot</html>") })
+        assertEquals(ProviderFailureKind.Connection, kindOf { throw HttpRequestTimeoutException("https://music.example.test", 1L) })
+    }
+
+    @Test
+    fun aFavoriteIsSavedOnlyWhenJellyfinSaysSo() = runTest {
+        val fixture = fixture()
+        for (favorite in listOf(true, false)) {
+            suspend fun set(body: String, status: Int = 200) {
+                fixture.http.answer = { JellyfinHttpResponse(status, body) }
+                fixture.provider.setArtistFavorite(ArtistId("x"), favorite)
+            }
+            set("""{"IsFavorite":$favorite,"ItemId":"x"}""")
+            val foreign = listOf("<html>Sign in</html>", "", "[]", "true", "{}", """{"ItemId":"x"}""", """{"error":"Sign in"}""")
+            for (notSaved in foreign + listOf("""{"IsFavorite":${!favorite}}""", """{"IsFavorite":null}""")) {
+                val error = assertFailsWith<JellyfinException>(notSaved) { set(notSaved) }
+                assertNull(error.statusCode)
+                assertEquals(ProviderFailureKind.Connection, providerFailureKind(error), notSaved)
+            }
+            assertFailsWith<JellyfinException> { set("", status = 204) }
+        }
+    }
+
     private fun fixture(
         responses: Map<String, String> = emptyMap(),
         binaryResponse: JellyfinBinaryResponse = JellyfinBinaryResponse(404, byteArrayOf()),
@@ -1005,6 +1195,8 @@ private class FixtureJellyfinHttpClient(
     private val binaryResponse: JellyfinBinaryResponse,
     private val responseStatus: Int,
 ) : JellyfinHttpClient {
+    /** Answers instead of [responses]. */
+    var answer: ((url: String) -> JellyfinHttpResponse)? = null
     val requestedUrls = mutableListOf<String>()
     val mutations = mutableListOf<Pair<String, String>>()
     val jsonPosts = mutableListOf<Pair<String, String>>()
@@ -1020,6 +1212,7 @@ private class FixtureJellyfinHttpClient(
 
     override suspend fun get(url: String, headers: Map<String, String>): JellyfinHttpResponse {
         requestedUrls += url
+        answer?.let { return it(url) }
         val body = responses.entries.firstOrNull { (key, _) -> url.contains(key) }?.value
         return if (body == null) JellyfinHttpResponse(404, "") else JellyfinHttpResponse(responseStatus, body)
     }
@@ -1046,14 +1239,16 @@ private class FixtureJellyfinHttpClient(
 
     override suspend fun post(url: String, headers: Map<String, String>): JellyfinHttpResponse {
         mutations += "POST" to url
-        return JellyfinHttpResponse(200, "{}")
+        answer?.let { return it(url) }
+        return JellyfinHttpResponse(200, """{"IsFavorite":true}""")
     }
 
     override suspend fun delete(url: String, headers: Map<String, String>): JellyfinHttpResponse {
         mutations += "DELETE" to url
+        answer?.let { return it(url) }
         delay(deleteDelayMillis)
         deleteFailure?.let { throw it }
-        return JellyfinHttpResponse(200, "{}")
+        return JellyfinHttpResponse(200, """{"IsFavorite":false}""")
     }
 
     override suspend fun getBytes(url: String, headers: Map<String, String>): JellyfinBinaryResponse {

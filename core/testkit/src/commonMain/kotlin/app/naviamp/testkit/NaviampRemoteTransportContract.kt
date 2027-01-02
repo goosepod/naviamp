@@ -17,11 +17,13 @@ suspend fun <Artwork> verifyNaviampRemoteTransport(host: NaviampAudioRecoveryHos
     val provider = RemoteTransportProvider(host.writeWave(naviampDiscoveryPreviewFixtureWave(90)))
     val defaults = naviampCoreTestServices(provider)
     val saved = mutableListOf<PlaybackSessionSettings>()
+    val sessions = object : PlaybackSessionRepository {
+        override suspend fun loadPlaybackSession(sourceId: String?) = null
+        override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) { session?.let(saved::add) }
+    }
+    // Written on this test's own thread, so that what was saved can be checked without waiting for another one.
     val services = naviampCoreStreamingPlaybackServices(this, host.engine, defaults.content.providerSource,
-        PlaybackSettings(volumePercent = 0), {}, object : PlaybackSessionRepository {
-            override fun loadPlaybackSession(sourceId: String?) = null
-            override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) { session?.let(saved::add) }
-        }, {})
+        PlaybackSettings(volumePercent = 0), {}, sessions, {}).copy(sessions = NaviampPlaybackSessionController(sessions, this))
     val queue = PlaybackQueue(provider.queue, 0)
     val core = NaviampCore.create(this, defaults.copy(playback = services), NaviampCoreInitialState(
         playback = NaviampLivePlaybackState(currentTrack = queue.tracks.first(), queue = queue),

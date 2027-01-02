@@ -557,7 +557,8 @@ class NaviampCoreMediaDetailControllerTest {
             mediaItem("album-1", "Album").albumActionRequest(NaviampArtistAlbumCommand.Select)))
         runCurrent()
 
-        registry.updateAlbum(registry.albumDetails!!.album.copy(favoritedAtIso8601 = "2026-01-01T00:00:00Z"))
+        registry.updateHearts(app.naviamp.domain.library.FavoriteChanges(
+            mapOf(app.naviamp.domain.library.FavoriteKind.Album to mapOf("album-1" to "2026-01-01T00:00:00Z"))))
         albumInfoGate.complete(Unit)
         runCurrent()
 

@@ -11,9 +11,6 @@ import app.naviamp.domain.ProviderId
 import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
-import app.naviamp.domain.library.FakeFavorites
-import app.naviamp.domain.library.FavoriteKind
-import app.naviamp.domain.library.libraryCatalogKey
 import app.naviamp.domain.provider.AlbumListType
 import app.naviamp.domain.provider.ConnectionValidation
 import app.naviamp.domain.provider.MediaProvider
@@ -25,100 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-private const val Old = "2026-01-01T00:00:00Z"
-
 class HomeServiceTest {
-    private val favorites = FakeFavorites()
-
-    private suspend fun FakeHomeProvider.home(artistLimit: Int = 5, now: () -> Long = { 1_000L }, onHeartsChanged: () -> Unit = {}) = HomeService(
-        provider = this, sourceId = "source", date = HomeDate(2026, 1), favorites = favorites, nowEpochMillis = now, onArtistHeartsChanged = onHeartsChanged,
-    ).load(artistLimit = artistLimit)
-
-    private fun favorite(id: String, date: String? = Old) = Artist(ArtistId(id), "Name of $id", date)
-
-    private fun server(favoriteArtists: List<Artist>, onRequest: () -> Unit = {}) =
-        FakeHomeProvider(supportsArtistFavorites = true, favoriteArtists = favoriteArtists, onFavoriteArtists = onRequest)
-
-    private fun HomeContent.favoriteDates() = favoriteArtists.associate { it.id.value to it.favoritedAtIso8601 }
-
-    @Test
-    fun favoriteArtistsAreTheSavedOnesAlsoWithoutAnAnswer() = runTest {
-        // Jellyfin says that an artist is a favorite, but not since when.
-        val provider = server(listOf(favorite("dated"), favorite("undated", "favorite")))
-        val home = provider.home()
-        assertEquals(mapOf("dated" to Old, "undated" to FakeFavorites.FirstSeen), home.favoriteDates())
-        assertEquals(FavoriteArtistsStatus.Ready, home.favoriteArtistsStatus)
-
-        provider.favoriteFailure = true
-        val offline = provider.home()
-        assertEquals(home.favoriteArtists, offline.favoriteArtists)
-        assertEquals(FavoriteArtistsStatus.Cached, offline.favoriteArtistsStatus)
-
-        favorites.hearts.clear()
-        assertEquals(FavoriteArtistsStatus.Failed, provider.home().favoriteArtistsStatus)
-    }
-
-    @Test
-    fun aCompleteAnswerRemovesTheFavoritesItDoesNotHave() = runTest {
-        server(listOf(favorite("removed elsewhere"), favorite("not sent yet"))).home()
-        favorites.hearts[FavoriteKind.Album to "album"] = Old
-        favorites.unsent = setOf("not sent yet")
-
-        var changes = 0
-        server(listOf(favorite("kept"))).home { changes++ }
-
-        assertEquals(mapOf("kept" to Old, "not sent yet" to Old), favorites.dates(FavoriteKind.Artist))
-        assertEquals(mapOf("album" to Old), favorites.dates(FavoriteKind.Album))
-        assertEquals(1, changes)
-        server(listOf(favorite("kept"))).home { changes++ }
-        assertEquals(1, changes, "Nothing is new")
-    }
-
-    @Test
-    fun anAnswerSaysNothingAboutTheFavoritesOfOtherFolders() = runTest {
-        favorites.hearts[FavoriteKind.Artist to "never checked"] = Old
-        favorites.names["never checked"] = "Never checked"
-        val a = server(listOf(favorite("of a"))).apply { selectedMusicFolderIds = listOf("a") }
-        fun b(vararg ids: String) = server(ids.map { favorite(it) }).apply { selectedMusicFolderIds = listOf("b") }
-        a.home()
-
-        assertEquals(setOf("of b", "gone", "never checked"), b("of b", "gone").home().favoriteDates().keys)
-        assertEquals(setOf("of b", "never checked"), b("of b").home().favoriteDates().keys)
-
-        // Without a server only what is saved tells, and it has the date.
-        a.favoriteFailure = true
-        assertEquals(mapOf("of a" to Old, "never checked" to Old), a.home().favoriteDates())
-    }
-
-    @Test
-    fun anAnswerCutAtTheLimitRemovesNoFavorite() = runTest {
-        favorites.hearts[FavoriteKind.Artist to "artist-5"] = Old
-        favorites.names["artist-5"] = "Artist 5"
-
-        val home = server(List(500) { favorite("favorite-$it") }).home(artistLimit = 5)
-
-        assertEquals(501, home.favoriteArtists.size)
-        // The list of artists is saved without an expiry and says nothing about this one.
-        assertEquals(Old, home.artists.single().favoritedAtIso8601)
-    }
-
-    @Test
-    fun theAnswerIsAsOldAsItsRequest() = runTest {
-        var now = 1_000L
-        server(listOf(favorite("one"))) { now = 2_000L }.home(now = { now })
-        assertEquals(listOf(1_000L), favorites.answers.map { it.requestedAt })
-        assertEquals(libraryCatalogKey("fake-home", "fake-home", emptyList()), favorites.answers.single().catalogKey)
-    }
-
-    @Test
-    fun withoutStorageHomeShowsTheAnswerOfTheServer() = runTest {
-        favorites.isBroken = true
-        val home = server(listOf(favorite("native"))).home()
-        assertEquals(listOf(favorite("native")), home.favoriteArtists)
-        assertEquals(listOf(album("newest")), home.recentlyAddedAlbums)
-        assertEquals(listOf(Playlist("playlist", "Playlist", trackCount = 2)), home.playlists)
-    }
-
     @Test
     fun loadUsesSharedArtistLimitAndAggregatesProviderSections() = runTest {
         val provider = FakeHomeProvider()
@@ -292,10 +196,7 @@ class HomeServiceTest {
 
     private class FakeHomeProvider(
         private val playlists: List<Playlist> = listOf(Playlist("playlist", "Playlist", trackCount = 2)),
-        supportsArtistFavorites: Boolean = false,
         supportsTrackRadio: Boolean = true,
-        private val favoriteArtists: List<Artist> = emptyList(),
-        private val onFavoriteArtists: () -> Unit = {},
     ) : MediaProvider {
         override val id: ProviderId = ProviderId("fake-home")
         override val displayName: String = "Fake Home"
@@ -305,12 +206,9 @@ class HomeServiceTest {
             supportsArtistRadio = false,
             supportsAlbumRadio = false,
             supportsTrackRadio = supportsTrackRadio,
-            supportsArtistFavorites = supportsArtistFavorites,
         )
 
         var artistLimit: Int? = null
-        var favoriteFailure: Boolean = false
-        override var selectedMusicFolderIds = emptyList<String>()
 
         override suspend fun validateConnection(): ConnectionValidation =
             ConnectionValidation(serverVersion = null, apiVersion = null)
@@ -330,12 +228,6 @@ class HomeServiceTest {
         override suspend fun artists(limit: Int): List<Artist> {
             artistLimit = limit
             return listOf(Artist(ArtistId("artist-$limit"), "Artist $limit"))
-        }
-
-        override suspend fun favoriteArtists(limit: Int): List<Artist> {
-            onFavoriteArtists()
-            if (favoriteFailure) error("favorite lookup failed")
-            return favoriteArtists.take(limit)
         }
 
         override suspend fun playlists(limit: Int): List<Playlist> =

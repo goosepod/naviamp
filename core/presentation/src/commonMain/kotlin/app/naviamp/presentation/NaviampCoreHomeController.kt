@@ -2,10 +2,11 @@ package app.naviamp.presentation
 
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.diagnostics.NaviampDiagnosticCode
+import app.naviamp.domain.diagnostics.NaviampLog
+import app.naviamp.domain.diagnostics.NaviampLogField
 import app.naviamp.domain.home.FavoriteArtistsStatus
 import app.naviamp.domain.home.sortedFavoriteArtists
-import app.naviamp.domain.home.withAlbumFavorites
-import app.naviamp.domain.home.withArtistFavorites
 
 import app.naviamp.domain.InternetRadioStation
 import app.naviamp.domain.Track
@@ -20,7 +21,11 @@ import app.naviamp.ui.NaviampStatusMessage
 import app.naviamp.domain.home.loadHomeContent
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.hearts
+import app.naviamp.domain.library.heartsOf
 import app.naviamp.domain.library.libraryCatalogKey
+import app.naviamp.domain.library.withHearts
+import app.naviamp.domain.library.withTrackHearts
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.radio.sessionSubtitle
 import app.naviamp.ui.sessionSubtitleLabel
@@ -110,10 +115,10 @@ fun localLibraryHomeRepository(
     override fun recordPlayedTrack(sourceId: String, track: Track, playedAtEpochMillis: Long) =
         libraryIndex.recordLibraryTrackPlayed(sourceId, track, playedAtEpochMillis)
 
-    override fun favoriteArtistRadioLastPlayed(sourceId: String) =
+    override suspend fun favoriteArtistRadioLastPlayed(sourceId: String) =
         libraryIndex.favoriteArtistRadioLastPlayed(sourceId)
 
-    override fun recordArtistRadioPlayed(
+    override suspend fun recordArtistRadioPlayed(
         sourceId: String,
         artist: app.naviamp.domain.Artist,
         playedAtIso8601: String,
@@ -141,8 +146,9 @@ class NaviampCoreHomeController(
     private val artistLimit: Int = 50,
     private val mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
     private val favorites: FavoriteRepository? = null,
-    /** The server's answer changed saved hearts of artists that other pages may show. */
-    private val onSavedArtistHeartsChanged: () -> Unit = {},
+    private val pageHearts: NaviampCorePageHearts = NaviampCorePageHearts(mediaRegistry),
+    /** The user asked for news from the server. */
+    private val onRefreshRequested: () -> Unit = {},
     private val externalUri: NaviampCoreExternalUriPort = NaviampCoreExternalUriPort {},
     private val playDiscoverySample: suspend (Track) -> Unit = {},
     private val stopDiscoverySample: () -> Unit = {},
@@ -159,16 +165,20 @@ class NaviampCoreHomeController(
         val repository = libraryRepository ?: return@withLock
         val provider = providerSource.current() ?: return@withLock
         if (stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return@withLock
-        val tracks = try {
+        val hearts = pageHearts.begin()
+        val saved = try {
             withContext(Dispatchers.Default) {
                 repository.recordPlayedTrack(sourceId, track, playedAtEpochMillis)
                 repository.recentlyPlayedTracks(sourceId, 12)
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { return@withLock }
+        // A row keeps the heart from when it was played.
+        hearts.copies(provider, heartsOf(tracks = saved))
         if (!providerSource.isCurrent(provider) ||
             stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return@withLock
         recentHistoryRevision++
+        val tracks = saved.withTrackHearts(hearts.hearts().of(FavoriteKind.Track))
         mediaRegistry.updateHome(mediaRegistry.home.copy(recentlyPlayedTracks = tracks), mediaRegistry.sonicRows)
         stateStore.updateShell { shell ->
             val content = shell.home.content.withRecentlyPlayedTracks(tracks,
@@ -232,7 +242,10 @@ class NaviampCoreHomeController(
     override suspend fun execute(command: NaviampCoreCommand): NaviampCoreCommandResult? {
         discoveryController.execute(command)?.let { return it }
         when (command) {
-            NaviampCoreCommand.Home.Refresh -> refresh(forceRefreshRecentlyAdded = true)
+            NaviampCoreCommand.Home.Refresh -> {
+                onRefreshRequested()
+                refresh(forceRefreshRecentlyAdded = true)
+            }
             else -> return null
         }
         return NaviampCoreCommandResult.Completed
@@ -241,8 +254,7 @@ class NaviampCoreHomeController(
     private suspend fun refresh(forceRefreshRecentlyAdded: Boolean = false) = coroutineScope {
         val generation = ++refreshGeneration
         val historyRevision = recentHistoryRevision
-        val favoriteRevision = mediaRegistry.favoriteRevision
-        val artistsRevision = favoriteArtistsRevision
+        val hearts = pageHearts.begin()
         val provider = providerSource.current()
         if (provider == null) {
             stateStore.updateShell { it.copy(home = it.home.copy(providerDiscovery = null)) }
@@ -264,10 +276,6 @@ class NaviampCoreHomeController(
                     recentInternetRadioStations = supplement.recentInternetRadioStations,
                     artistLimit = artistLimit,
                     forceRefreshRecentlyAdded = forceRefreshRecentlyAdded,
-                    favorites = favorites,
-                    nowEpochMillis = nowMillis,
-                    // At once, because this load may still fail or be overtaken, and the next one finds nothing new.
-                    onArtistHeartsChanged = onSavedArtistHeartsChanged,
                 ),
             )
             val sonicEnabled = stateStore.state.value.shell.playback.settings.effectiveSonicSimilarityEnabled() &&
@@ -277,20 +285,21 @@ class NaviampCoreHomeController(
             } else {
                 SonicHomeDiscoveryRows()
             }
+            // Most lists are saved responses, and some never expire.
+            hearts.copies(provider, content.hearts())
+            hearts.copies(provider, sonicRows.hearts())
             content to sonicRows
-        }.onSuccess { (loadedContent, sonicRows) ->
+        }.onSuccess { (loadedContent, loadedSonicRows) ->
             favoriteArtistsMutex.withLock {
-                val newerArtists = supplement.sourceId?.takeIf {
-                    favoriteArtistsRevision != artistsRevision || mediaRegistry.favoriteRevision != favoriteRevision
-                }?.let { savedFavoriteArtists(it, provider) }
+                val favoriteArtists = savedFavoriteArtists(supplement.sourceId, provider)
                 if (generation != refreshGeneration || !providerSource.isCurrent(provider)) return@onSuccess
                 // A network/sidecar refresh started before a play must not restore older history.
-                // Nor may it restore the heart an album had before a favorite made meanwhile.
+                val shownHearts = hearts.hearts()
+                val sonicRows = loadedSonicRows.withHearts(shownHearts)
                 val content = (if (recentHistoryRevision == historyRevision) loadedContent else
                     loadedContent.copy(recentlyPlayedTracks = mediaRegistry.home.recentlyPlayedTracks))
-                    .withAlbumFavorites(mediaRegistry.albumFavoritesSince(favoriteRevision))
-                    .let { it.copy(artists = it.artists.withArtistFavorites(mediaRegistry.artistFavoritesSince(favoriteRevision))) }
-                    .withFavoriteArtists(newerArtists)
+                    .withHearts(shownHearts)
+                    .withFavoriteArtists(favoriteArtists)
                 mediaRegistry.updateHome(content, sonicRows)
                 val sonicEnabled = stateStore.state.value.shell.playback.settings.effectiveSonicSimilarityEnabled() &&
                     provider.capabilities.supportsSonicSimilarity
@@ -332,58 +341,112 @@ class NaviampCoreHomeController(
 
     /** Keeps an older reading of the favorite artists from being shown after a newer one. */
     private val favoriteArtistsMutex = Mutex()
-    private var favoriteArtistsRevision = 0L
 
-    /** Shows the favorite artists as they are saved, without asking the server. */
+    /** A reading waits for its turn, and will have every change until then. */
+    private var isFavoriteArtistsReadingWaiting = false
+
+    /** The last check got no answer, or could not save it. Storage does not know that, as it does for a partial answer. */
+    private var wasFavoriteCheckInVain = false
+
+    /** Shows what a check has saved. Null for [wasAnswered] when it was stopped, which says nothing about the server. */
+    suspend fun favoritesChecked(sourceId: String, wasAnswered: Boolean?) {
+        if (sourceId != stateStore.state.value.shell.connectionSettings.currentSourceId) return
+        if (wasAnswered != null) wasFavoriteCheckInVain = !wasAnswered
+        refreshFavoriteArtists()
+    }
+
+    /**
+     * Shows the favorite artists as they are saved, without asking the server. Returns at once if a call before this one
+     * still waits to read them. Call it on the thread of the commands.
+     */
     suspend fun refreshFavoriteArtists() {
-        // Nothing is saved, so only the server knows them.
-        if (favorites == null) return refresh()
-        favoriteArtistsMutex.withLock {
-            favoriteArtistsRevision++
-            val provider = providerSource.current()?.takeIf { it.capabilities.supportsArtistFavorites } ?: return
-            val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId ?: return
-            val home = savedFavoriteArtists(sourceId, provider)
-            if (!providerSource.isCurrent(provider) || stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return
-            // Until Home is loaded, it reads them itself.
-            if (mediaRegistry.home.favoriteArtistsStatus == FavoriteArtistsStatus.Unsupported) return
-            val content = mediaRegistry.home.withFavoriteArtists(home)
-            mediaRegistry.updateHome(content, mediaRegistry.sonicRows)
-            stateStore.updateShell { shell ->
-                val updated = shell.home.content.withFavoriteArtists(content,
-                    coverArtUrl = { id -> id?.let(provider::coverArtUrl) }, interfaceSettings = shell.general.interfaceSettings)
-                val page = shell.home.collectionPage?.let { page ->
-                    if (page.section.id != HomeSectionIds.FavoriteArtists) page else
-                        updated.collectionSections.firstOrNull { it.id == page.section.id }?.let { page.copy(section = it) }
-                }
-                shell.copy(home = shell.home.copy(content = updated, collectionPage = page))
-            }
+        if (isFavoriteArtistsReadingWaiting) return
+        isFavoriteArtistsReadingWaiting = true
+        try {
+            favoriteArtistsMutex.lock()
+        } finally {
+            isFavoriteArtistsReadingWaiting = false
+        }
+        try {
+            showSavedFavoriteArtists()
+        } finally {
+            favoriteArtistsMutex.unlock()
         }
     }
 
-    private class FavoriteArtists(val artists: List<Artist>, val lastPlayed: Map<ArtistId, String>)
-
-    /** Null when they cannot be read. */
-    private suspend fun savedFavoriteArtists(sourceId: String, provider: MediaProvider): FavoriteArtists? {
-        val saved = favorites ?: return null
-        return runCatching {
-            FavoriteArtists(
-                saved.favoriteArtists(sourceId, provider.libraryCatalogKey),
-                withContext(Dispatchers.Default) { libraryRepository?.favoriteArtistRadioLastPlayed(sourceId) }.orEmpty(),
-            )
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+    private suspend fun showSavedFavoriteArtists() {
+        // Until Home is loaded, it reads them itself.
+        fun isHomeLoaded() = mediaRegistry.home.favoriteArtistsStatus != FavoriteArtistsStatus.Unsupported
+        if (!isHomeLoaded()) return
+        val provider = providerSource.current() ?: return
+        val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
+        val saved = savedFavoriteArtists(sourceId, provider) ?: return
+        if (!providerSource.isCurrent(provider) || stateStore.state.value.shell.connectionSettings.currentSourceId != sourceId) return
+        if (!isHomeLoaded()) return
+        val content = mediaRegistry.home.withFavoriteArtists(saved)
+        mediaRegistry.updateHome(content, mediaRegistry.sonicRows)
+        stateStore.updateShell { shell ->
+            val updated = shell.home.content.withFavoriteArtists(content,
+                coverArtUrl = { id -> id?.let(provider::coverArtUrl) }, interfaceSettings = shell.general.interfaceSettings)
+            val page = shell.home.collectionPage?.let { page ->
+                if (page.section.id != HomeSectionIds.FavoriteArtists) page else
+                    updated.collectionSections.firstOrNull { it.id == page.section.id }?.let { page.copy(section = it) }
+            }
+            shell.copy(home = shell.home.copy(content = updated, collectionPage = page))
+        }
     }
 
-    /** With [saved], if they could be read, and the changes that the server has but the storage could not save. */
+    private class FavoriteArtists(
+        val sourceId: String,
+        /** Null when they cannot be read. */
+        val artists: List<Artist>? = null,
+        val lastPlayed: Map<ArtistId, String> = emptyMap(),
+        /** Whether the server was ever asked for all of them, so that there are no others. */
+        val areAllSaved: Boolean = false,
+        /** Whether the last answer was cut short. */
+        val isPartial: Boolean = false,
+    )
+
+    /** Null when the server has none or nothing is saved. */
+    private suspend fun savedFavoriteArtists(sourceId: String?, provider: MediaProvider): FavoriteArtists? {
+        if (favorites == null || sourceId == null || !provider.capabilities.supportsArtistFavorites) return null
+        return requestOr(onFailure = {
+            NaviampLog.warn(
+                "favorite.readFailed", "kind" to NaviampLogField.EnumName(FavoriteKind.Artist),
+                "code" to NaviampLogField.Code(NaviampDiagnosticCode.FavoriteReadFailed), throwable = it,
+            )
+            // As it was said before.
+            FavoriteArtists(sourceId, isPartial = mediaRegistry.home.favoriteArtistsStatus == FavoriteArtistsStatus.Cached)
+        }) {
+            val catalogKey = provider.libraryCatalogKey
+            val checked = favorites.checkTimes(sourceId, catalogKey)
+            FavoriteArtists(
+                sourceId,
+                favorites.favoriteArtists(sourceId, catalogKey),
+                libraryRepository?.favoriteArtistRadioLastPlayed(sourceId).orEmpty(),
+                areAllSaved = checked?.lastWholeAtEpochMillis != null,
+                isPartial = checked?.isPartial == true,
+            )
+        }
+    }
+
+    /** With [saved], or those shown now if they cannot be read, and the changes that the server has but the storage could not save. */
     private fun HomeContent.withFavoriteArtists(saved: FavoriteArtists?): HomeContent {
-        val sourceId = stateStore.state.value.shell.connectionSettings.currentSourceId
-        val unsaved = sourceId?.let { mediaRegistry.unsavedFavorites(it, FavoriteKind.Artist) }.orEmpty()
-        val shown = (saved?.artists ?: favoriteArtists).filter { it.id.value !in unsaved } +
+        if (saved == null) return this
+        val shown = mediaRegistry.home
+        val unsaved = mediaRegistry.unsavedFavorites(saved.sourceId, FavoriteKind.Artist)
+        val artists = (saved.artists ?: shown.favoriteArtists).filter { it.id.value !in unsaved } +
             unsaved.mapNotNull { (id, date) -> date?.let { mediaRegistry.artist(id)?.copy(favoritedAtIso8601 = it) } }
+        val mayBeOld = wasFavoriteCheckInVain || saved.isPartial || stateStore.state.value.isOffline()
         return copy(
-            favoriteArtists = shown,
-            favoriteArtistLastPlayed = saved?.lastPlayed ?: favoriteArtistLastPlayed,
-            favoriteArtistsStatus = favoriteArtistsStatus.takeUnless { it == FavoriteArtistsStatus.Failed && shown.isNotEmpty() }
-                ?: FavoriteArtistsStatus.Cached,
+            favoriteArtists = artists,
+            favoriteArtistLastPlayed = if (saved.artists != null) saved.lastPlayed else shown.favoriteArtistLastPlayed,
+            favoriteArtistsStatus = when {
+                artists.isEmpty() && (mayBeOld || saved.artists == null) -> FavoriteArtistsStatus.Failed
+                mayBeOld -> FavoriteArtistsStatus.Cached
+                artists.isEmpty() && !saved.areAllSaved -> FavoriteArtistsStatus.NotChecked
+                else -> FavoriteArtistsStatus.Ready
+            },
         )
     }
 
@@ -495,6 +558,7 @@ class NaviampCoreHomeController(
         discoveryController.resetForSourceChange()
         refreshGeneration += 1
         discoveryFeedGeneration++
+        wasFavoriteCheckInVain = false
         mediaRegistry.updateHome(
             app.naviamp.domain.home.HomeContent(),
             SonicHomeDiscoveryRows(),

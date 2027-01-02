@@ -37,6 +37,7 @@ import app.naviamp.domain.settings.TrackSwipeSettings
 import app.naviamp.domain.settings.UpNextSelectionBehavior
 import app.naviamp.domain.settings.VisualizerSettings
 import app.naviamp.domain.settings.normalized
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -177,17 +178,20 @@ fun migrateLegacyNaviampSettings(
 fun migrateLegacyNaviampPlaybackSession(
     values: NaviampCoreMutableSettingsValueStore,
     sourceId: String,
-    loadCurrent: (String) -> PlaybackSessionSettings?,
-    save: (PlaybackSessionSettings, String) -> Unit,
+    loadCurrent: suspend (String) -> PlaybackSessionSettings?,
+    save: suspend (PlaybackSessionSettings, String) -> Unit,
     json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
 ): Boolean {
-    if (loadCurrent(sourceId) != null) return false
     val legacy = values.read(LegacyPlaybackSessionKey)
         ?.let { encoded ->
             runCatching { json.decodeFromString(PlaybackSessionSettings.serializer(), encoded) }.getOrNull()
         }
         ?: return false
-    save(legacy, sourceId)
+    // The app is being built and nothing plays yet; its session may be read only after this.
+    val isSaved = runBlocking {
+        (loadCurrent(sourceId) == null).also { if (it) save(legacy, sourceId) }
+    }
+    if (!isSaved) return false
     values.remove(LegacyPlaybackSessionKey)
     return true
 }

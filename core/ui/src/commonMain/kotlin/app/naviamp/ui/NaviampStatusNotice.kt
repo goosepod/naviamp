@@ -58,6 +58,10 @@ sealed class NaviampStatusMessage(internal val text: StringResource) : NaviampLa
     data object QueueEmpty : NaviampStatusMessage(Res.string.status_queue_empty)
     data object PlaylistFailed : NaviampStatusMessage(Res.string.status_playlist_failed)
     data object FavoriteFailed : NaviampStatusMessage(Res.string.status_favorite_failed)
+    data object ChangesNotSaved : NaviampStatusMessage(Res.string.status_changes_not_saved)
+    data class FavoriteNotSaved(val name: String) : NaviampStatusMessage(Res.string.status_favorite_not_saved) {
+        override val arguments get() = listOf(name)
+    }
     data object RatingFailed : NaviampStatusMessage(Res.string.status_rating_failed)
     data object FavoritesUnsupported : NaviampStatusMessage(Res.string.status_favorites_unsupported)
     data object RatingsUnsupported : NaviampStatusMessage(Res.string.status_ratings_unsupported)

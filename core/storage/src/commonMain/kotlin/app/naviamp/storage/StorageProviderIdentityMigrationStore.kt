@@ -44,6 +44,8 @@ internal class StorageProviderIdentityMigrationStore(
             queries.clearAlbumCatalogSnapshotsForSource(sourceId)
 
             migrateFavoriteItems(sourceId, ::migrate)
+            // So that the next check is due at once.
+            queries.clearFavoriteSyncStatesForSource(sourceId)
             migrateFavoriteArtistActivities(sourceId, ::migrate)
             migratePlaybackProfiles(sourceId, ::migrate)
 

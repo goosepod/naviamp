@@ -722,6 +722,8 @@
     <string name="status_queue_empty">कतार खाली है।</string>
     <string name="status_playlist_failed">प्लेलिस्ट अपडेट नहीं हो सकी।</string>
     <string name="status_favorite_failed">पसंदीदा अपडेट नहीं हो सका।</string>
+    <string name="status_changes_not_saved">कुछ पसंदीदा या सुनाइयाँ आपके सर्वर पर सहेजी नहीं जा सकीं।</string>
+    <string name="status_favorite_not_saved">“%1$s” के लिए पसंदीदा का बदलाव आपके सर्वर पर सहेजा नहीं जा सका।</string>
     <string name="status_rating_failed">रेटिंग अपडेट नहीं हो सकी।</string>
     <string name="status_favorites_unsupported">यह सर्वर इस आइटम के लिए पसंदीदा का समर्थन नहीं करता।</string>
     <string name="status_ratings_unsupported">यह सर्वर रेटिंग का समर्थन नहीं करता।</string>
@@ -1456,7 +1458,7 @@
     <string name="diagnostics_saved_sources">सहेजे गए स्रोत</string>
     <string name="diagnostics_playback_sessions">प्लेबैक सत्र</string>
     <string name="diagnostics_pending_provider_actions">लंबित प्रोवाइडर कार्रवाइयाँ</string>
-    <string name="diagnostics_failed_provider_actions">विफल प्रोवाइडर कार्रवाइयाँ</string>
+    <string name="diagnostics_refused_provider_actions">अस्वीकृत प्रोवाइडर कार्रवाइयाँ</string>
     <string name="diagnostics_storage">स्टोरेज</string>
     <string name="diagnostics_images">इमेज</string>
     <string name="diagnostics_provider_responses">प्रोवाइडर प्रतिक्रियाएँ</string>

@@ -3,6 +3,7 @@ package app.naviamp.testkit
 import app.naviamp.app.NaviampLivePlaybackState
 import app.naviamp.app.NaviampConnectionRuntimeState
 import app.naviamp.app.NaviampConnectionPhase
+import app.naviamp.app.NaviampPlaybackSessionController
 import app.naviamp.domain.*
 import app.naviamp.domain.cache.PlaybackSessionRepository
 import app.naviamp.domain.playback.ReleasablePlaybackEngine
@@ -38,11 +39,13 @@ suspend fun <Artwork> verifyNaviampAudioRecovery(host: NaviampAudioRecoveryHost<
     val provider = AudioRecoveryProvider(url)
     val defaults = naviampCoreTestServices(provider)
     val saved = mutableListOf<PlaybackSessionSettings>()
+    val sessions = object : PlaybackSessionRepository {
+        override suspend fun loadPlaybackSession(sourceId: String?) = null
+        override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) { session?.let(saved::add) }
+    }
+    // Written on this test's own thread, so that what was saved can be checked without waiting for another one.
     val services = naviampCoreStreamingPlaybackServices(this, host.engine, defaults.content.providerSource,
-        PlaybackSettings(volumePercent = 0), {}, object : PlaybackSessionRepository {
-            override fun loadPlaybackSession(sourceId: String?) = null
-            override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) { session?.let(saved::add) }
-        }, {})
+        PlaybackSettings(volumePercent = 0), {}, sessions, {}).copy(sessions = NaviampPlaybackSessionController(sessions, this))
     val queue = PlaybackQueue(listOf(provider.track.copy(id = TrackId("before")), provider.track,
         provider.track.copy(id = TrackId("after"))), 1)
     val core = NaviampCore.create(this, defaults.copy(playback = services), NaviampCoreInitialState(
@@ -87,7 +90,8 @@ suspend fun <Artwork> verifyNaviampAudioRecovery(host: NaviampAudioRecoveryHost<
             check(abs(checkNotNull(host.nativePositionSeconds()) - before) < 0.08) { "Paused native clock advanced" }
         }
     }
-    fun verifyQueue() {
+    suspend fun verifyQueue() {
+        services.sessions.awaitSaved()
         check(core.state.value.shell.nowPlaying?.queueSnapshot == queue)
         check(saved.isNotEmpty()) { "The selected queue never reached shared session persistence" }
         check(saved.all { it.toTracks().map(Track::id) == queue.tracks.map(Track::id) && it.currentIndex == 1 }) {
@@ -95,7 +99,7 @@ suspend fun <Artwork> verifyNaviampAudioRecovery(host: NaviampAudioRecoveryHost<
         }
         check(failures.isEmpty()) { failures.toString() }
     }
-    fun passed(name: String) { verifyQueue(); println("audio recovery passed: $name") }
+    suspend fun passed(name: String) { verifyQueue(); println("audio recovery passed: $name") }
     try {
         // An initial UI snapshot is not an engine lease. Select through Core to resolve and own the queue.
         core.execute(NaviampCoreCommand.NowPlaying.Selection(NowPlayingSelectionActionRequest(
@@ -103,6 +107,7 @@ suspend fun <Artwork> verifyNaviampAudioRecovery(host: NaviampAudioRecoveryHost<
         playing()
         // Setup legitimately persisted the preceding selection. Start recovery observations after
         // the selected lease is active, and require a fresh real pause to persist its current queue.
+        services.sessions.awaitSaved()
         saved.clear()
         command(NaviampExternalPlaybackSurfaceCommand.Pause); paused()
         command(NaviampExternalPlaybackSurfaceCommand.Play); playing()

@@ -588,7 +588,7 @@ private const val Client = "/data/certificates/7c9e6679-7425-40de-944b-e07fc1f90
 private const val AurralCa = "/data/certificates/9B2F1C34-5D6E-4F70-8A91-B2C3D4E5F607"
 private const val AurralClient = "/data/certificates/1B4E28BA-2FA1-41D2-883F-0016D3CCA427"
 
-private class CountingDispatcher : kotlinx.coroutines.CoroutineDispatcher() {
+internal class CountingDispatcher : kotlinx.coroutines.CoroutineDispatcher() {
     var dispatched = 0
     override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: kotlinx.coroutines.Runnable) {
         dispatched++
@@ -701,8 +701,7 @@ private class ServerFixture(val driver: SqlDriver) {
     }
 
     fun unsentChange(sourceId: String) =
-        StoragePendingProviderActionStore(queries, { now }, StorageFavoriteChangeTimes { now })
-            .enqueuePendingProviderAction(sourceId, "favorite", "track")
+        queries.insertPendingProviderAction(sourceId, "favorite", "track", null, null, now)
 
     fun count(table: String) = driver.queryLong("SELECT COUNT(*) FROM $table")
 

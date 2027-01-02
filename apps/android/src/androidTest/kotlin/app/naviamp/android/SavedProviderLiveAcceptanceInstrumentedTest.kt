@@ -222,7 +222,7 @@ class SavedProviderLiveAcceptanceInstrumentedTest {
                             val scope = refresher.scope(server.id, LibraryListKind.Albums, provider)
                             val started = System.nanoTime()
                             var pages = 0
-                            val result = assertNotNull(refresher.refresh(scope, provider, isCurrent = { true }, onPageSaved = { pages++ }))
+                            val result = assertNotNull(refresher.refresh(scope, provider, isCurrent = { true }, onHeartsSaved = {}, onPageSaved = { pages++ }))
                             assertTrue(result.itemCount > 0)
                             assertEquals(result.itemCount, lists.state(scope)?.itemCount)
                             record("complete album catalog=${result.itemCount} pages=$pages elapsedMs=${(System.nanoTime() - started) / 1_000_000}")

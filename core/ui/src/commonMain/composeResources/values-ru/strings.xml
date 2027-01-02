@@ -728,6 +728,8 @@
     <string name="status_queue_empty">Очередь пуста.</string>
     <string name="status_playlist_failed">Не удалось обновить плейлист.</string>
     <string name="status_favorite_failed">Не удалось обновить избранное.</string>
+    <string name="status_changes_not_saved">Не удалось сохранить на сервере часть избранного или прослушиваний.</string>
+    <string name="status_favorite_not_saved">Не удалось сохранить на сервере изменение избранного для «%1$s».</string>
     <string name="status_rating_failed">Не удалось обновить оценку.</string>
     <string name="status_favorites_unsupported">Этот сервер не поддерживает избранное для этого элемента.</string>
     <string name="status_ratings_unsupported">Этот сервер не поддерживает оценки.</string>
@@ -1484,7 +1486,7 @@
     <string name="diagnostics_saved_sources">Сохранённые источники</string>
     <string name="diagnostics_playback_sessions">Сеансы воспроизведения</string>
     <string name="diagnostics_pending_provider_actions">Ожидающие действия провайдера</string>
-    <string name="diagnostics_failed_provider_actions">Неудачные действия провайдера</string>
+    <string name="diagnostics_refused_provider_actions">Отклонённые действия провайдера</string>
     <string name="diagnostics_storage">Хранилище</string>
     <string name="diagnostics_images">Изображения</string>
     <string name="diagnostics_provider_responses">Ответы провайдера</string>

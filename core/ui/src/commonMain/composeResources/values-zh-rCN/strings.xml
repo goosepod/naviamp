@@ -719,6 +719,8 @@
     <string name="status_queue_empty">队列为空。</string>
     <string name="status_playlist_failed">无法更新播放列表。</string>
     <string name="status_favorite_failed">无法更新收藏。</string>
+    <string name="status_changes_not_saved">部分收藏或收听记录无法保存到你的服务器。</string>
+    <string name="status_favorite_not_saved">无法将“%1$s”的收藏更改保存到你的服务器。</string>
     <string name="status_rating_failed">无法更新评分。</string>
     <string name="status_favorites_unsupported">此服务器不支持收藏此项目。</string>
     <string name="status_ratings_unsupported">此服务器不支持评分。</string>
@@ -1442,7 +1444,7 @@
     <string name="diagnostics_saved_sources">已保存的来源</string>
     <string name="diagnostics_playback_sessions">播放会话</string>
     <string name="diagnostics_pending_provider_actions">待处理的提供方操作</string>
-    <string name="diagnostics_failed_provider_actions">失败的提供方操作</string>
+    <string name="diagnostics_refused_provider_actions">被拒绝的提供方操作</string>
     <string name="diagnostics_storage">存储</string>
     <string name="diagnostics_images">图片</string>
     <string name="diagnostics_provider_responses">提供方响应</string>

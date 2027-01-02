@@ -60,7 +60,6 @@ class AndroidLargeStoredListInstrumentedTest {
             val payload = "🎵".repeat(1_500_000)
             responses.upsertResponse("key", "cache", "tracks", "playlist", payload, 1L, 1L)
             assertTrue(payload == responses.cachedResponse("key")?.payload)
-            assertTrue(payload == responses.responsePayloads("cache", "tracks")["key"])
 
             val images = StorageObjectByteStore(queries, { 1L }, Long.MAX_VALUE, executor)
             val image = ByteArray(5_000_000) { it.toByte() }

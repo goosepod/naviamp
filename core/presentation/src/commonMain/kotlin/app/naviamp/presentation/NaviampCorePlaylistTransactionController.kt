@@ -6,6 +6,9 @@ import app.naviamp.ui.load
 import app.naviamp.domain.Playlist
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.heartsOf
+import app.naviamp.domain.library.withTrackHearts
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.provider.recentPlaylistIdsAfterPlayed
 import app.naviamp.domain.smartplaylist.SmartPlaylistDefinition
@@ -97,6 +100,8 @@ class NaviampCorePlaylistTransactionController(
     private val syncLibrary: app.naviamp.ui.NaviampSmartPlaylistSync = { error("Library sync is unavailable") },
     private val messages: NaviampCorePlaylistMessages = NaviampCorePlaylistMessages(),
 ) : NaviampCoreCommandController {
+    private val pageHearts = browseController.pageHearts
+
     override fun dispatch(command: NaviampCoreCommand): NaviampCoreImmediateCommandResult = when (command) {
         is NaviampCoreCommand.Playlists.Detail,
         is NaviampCoreCommand.Playlists.UpdateTracks,
@@ -181,13 +186,13 @@ class NaviampCorePlaylistTransactionController(
         runCatching {
             when (val command = request.command) {
                 is NaviampPlaylistDetailCommand.Play -> {
-                    val tracks = provider.playlistTracks(playlist.id).requireNotEmpty(playlist)
+                    val tracks = pageHearts.playlistTracks(provider, playlist.id).requireNotEmpty(playlist)
                     playback.play(playlist, tracks, command.shuffle)
                     openNowPlaying()
                     recordPlayed(playlist.id)
                 }
                 NaviampPlaylistDetailCommand.AddToQueue ->
-                    queue.addToQueue(playlist, provider.playlistTracks(playlist.id))
+                    queue.addToQueue(playlist, pageHearts.playlistTracks(provider, playlist.id))
                 is NaviampPlaylistDetailCommand.Download -> {
                     // Read first so an unreachable playlist never leaves a starting status behind.
                     val tracks = provider.playlistTracks(playlist.id)
@@ -210,7 +215,7 @@ class NaviampCorePlaylistTransactionController(
                     browseController.forgetContents(provider, command.choice.id)
                     if (!isCurrent()) return
                     // Read the destination back so Add to playlists shows the songs it now holds.
-                    val destination = runCatching { provider.playlistTracks(command.choice.id) }
+                    val destination = runCatching { pageHearts.playlistTracks(provider, command.choice.id) }
                     if (!isCurrent()) return
                     destination.onSuccess { browseController.reconcileContents(command.choice.id, it) }
                     onPlaylistTracksChanged(command.choice.id)
@@ -319,7 +324,9 @@ class NaviampCorePlaylistTransactionController(
         publishStatus(NaviampPlaylistStatus.Updating(playlist.name))
         try {
             // Read again on every attempt: a lost response may follow a successful or partial write.
+            val hearts = pageHearts.begin()
             val currentTracks = provider.playlistTracks(playlist.id)
+            hearts.answer(provider, heartsOf(tracks = currentTracks))
             val currentTrackIds = currentTracks.map(Track::id)
             if (!isCurrent()) throw CancellationException()
             // Reject a stale draft, but allow retrying a write whose response was lost.
@@ -338,7 +345,9 @@ class NaviampCorePlaylistTransactionController(
             if (!isCurrent()) throw CancellationException()
             val tracksById = currentTracks.associateBy(Track::id)
             val savedTracks = requestedTrackIds.mapNotNull(tracksById::get)
-            if (savedTracks.size == requestedTrackIds.size) browseController.reconcileContents(playlist.id, savedTracks)
+            if (savedTracks.size == requestedTrackIds.size) {
+                browseController.reconcileContents(playlist.id, savedTracks.withTrackHearts(hearts.hearts().of(FavoriteKind.Track)))
+            }
             browseController.refreshAfterMutation(NaviampPlaylistStatus.Updated)
             if (isCurrent()) publishStatus(NaviampPlaylistStatus.Updated)
         } catch (cause: Throwable) {

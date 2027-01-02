@@ -3,6 +3,7 @@ package app.naviamp.testkit
 import app.naviamp.app.NaviampLivePlaybackState
 import app.naviamp.app.NaviampConnectionRuntimeState
 import app.naviamp.app.NaviampConnectionPhase
+import app.naviamp.app.NaviampPlaybackSessionController
 import app.naviamp.domain.*
 import app.naviamp.domain.cache.PlaybackSessionRepository
 import app.naviamp.domain.playback.PlaybackEngine
@@ -36,13 +37,15 @@ suspend fun verifyNaviampDiscoveryPreviewPlayback(
         }),
     ) }
     val sessions = mutableListOf<PlaybackSessionSettings>()
+    val repository = object : PlaybackSessionRepository {
+        override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+        override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) {
+            session?.let { sessions += it }
+        }
+    }
+    // Written on this test's own thread, so that what was saved can be checked without waiting for another one.
     val playbackServices = naviampCoreStreamingPlaybackServices(this, engine, defaults.content.providerSource,
-        PlaybackSettings(volumePercent = 0), {}, object : PlaybackSessionRepository {
-            override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-            override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) {
-                session?.let { sessions += it }
-            }
-        }, {})
+        PlaybackSettings(volumePercent = 0), {}, repository, {}).copy(sessions = NaviampPlaybackSessionController(repository, this))
     val queue = PlaybackQueue(listOf(provider.owned("before"), provider.owned("current"), provider.owned("next")), 1)
     val core = NaviampCore.create(this, defaults.copy(playback = playbackServices),
         NaviampCoreInitialState(
@@ -70,7 +73,8 @@ suspend fun verifyNaviampDiscoveryPreviewPlayback(
             check(!core.state.value.shell.home.samplePlayback.failed) { "Native preview failed" }
         }
     }
-    fun verifyQueue() {
+    suspend fun verifyQueue() {
+        playbackServices.sessions.awaitSaved()
         val playing = checkNotNull(core.state.value.shell.nowPlaying)
         check(playing.queueSnapshot == queue) { "A discovery preview changed the main queue: ${playing.queueSnapshot}" }
         check(playing.id == "current") { "A preview replaced the main track" }
@@ -98,6 +102,7 @@ suspend fun verifyNaviampDiscoveryPreviewPlayback(
         }
         core.execute(NaviampCoreCommand.Home.BrowseDiscoveryArtist("preview-source", provider.artist))
         core.execute(NaviampCoreCommand.Home.SelectDiscoveryRelease(provider.release.id))
+        playbackServices.sessions.awaitSaved()
         sessions.clear()
         sample("101")
         waitSample(true)

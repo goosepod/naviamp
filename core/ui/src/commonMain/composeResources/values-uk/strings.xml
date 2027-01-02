@@ -728,6 +728,8 @@
     <string name="status_queue_empty">Черга порожня.</string>
     <string name="status_playlist_failed">Не вдалося оновити плейлист.</string>
     <string name="status_favorite_failed">Не вдалося оновити обране.</string>
+    <string name="status_changes_not_saved">Не вдалося зберегти на сервері частину обраного або прослуховувань.</string>
+    <string name="status_favorite_not_saved">Не вдалося зберегти на сервері зміну обраного для «%1$s».</string>
     <string name="status_rating_failed">Не вдалося оновити оцінку.</string>
     <string name="status_favorites_unsupported">Цей сервер не підтримує обране для цього елемента.</string>
     <string name="status_ratings_unsupported">Цей сервер не підтримує оцінки.</string>
@@ -1484,7 +1486,7 @@
     <string name="diagnostics_saved_sources">Збережені джерела</string>
     <string name="diagnostics_playback_sessions">Сеанси відтворення</string>
     <string name="diagnostics_pending_provider_actions">Очікувані дії провайдера</string>
-    <string name="diagnostics_failed_provider_actions">Невдалі дії провайдера</string>
+    <string name="diagnostics_refused_provider_actions">Відхилені дії провайдера</string>
     <string name="diagnostics_storage">Сховище</string>
     <string name="diagnostics_images">Зображення</string>
     <string name="diagnostics_provider_responses">Відповіді провайдера</string>

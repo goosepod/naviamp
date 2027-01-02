@@ -16,12 +16,15 @@ import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.settings.normalized
 import app.naviamp.ui.NaviampVisualizer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 
 /**
  * Core-owned capability catalog for a host whose native audio engine has not been mounted yet.
  * This keeps an early host browseable without inventing platform playback policy or capabilities.
  */
 fun unavailableNaviampCorePlaybackServices(
+    scope: CoroutineScope,
     persistSettings: (PlaybackSettings) -> Unit = {},
     sessions: PlaybackSessionRepository,
 ): NaviampCorePlaybackServices {
@@ -40,7 +43,7 @@ fun unavailableNaviampCorePlaybackServices(
         visualizerSettings = object : NaviampCoreVisualizerSettingsPort {
             override fun save(visualizer: NaviampVisualizer) = Unit
         },
-        sessions = NaviampPlaybackSessionController(sessions),
+        sessions = NaviampPlaybackSessionController(sessions, scope + Dispatchers.Default),
     )
 }
 

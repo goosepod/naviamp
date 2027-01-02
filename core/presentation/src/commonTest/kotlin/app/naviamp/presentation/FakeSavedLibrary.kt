@@ -4,8 +4,12 @@ import app.naviamp.domain.Album
 import app.naviamp.domain.AlbumId
 import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
+import app.naviamp.domain.library.FavoriteChanges
+import app.naviamp.domain.library.FavoriteCheckTimes
+import app.naviamp.domain.library.FavoriteKey
 import app.naviamp.domain.library.FavoriteKind
 import app.naviamp.domain.library.FavoriteRepository
+import app.naviamp.domain.library.FavoritesAnswer
 import app.naviamp.domain.library.LibraryListKind
 import app.naviamp.domain.library.LibraryListPage
 import app.naviamp.domain.library.LibraryListRefresher
@@ -13,10 +17,12 @@ import app.naviamp.domain.library.LibraryListRepository
 import app.naviamp.domain.library.LibraryListScope
 import app.naviamp.domain.library.LibraryListState
 import app.naviamp.domain.library.LibrarySortKey
+import app.naviamp.domain.library.SavedPageHearts
 import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.library.addedSort
 import app.naviamp.domain.library.albumSortKey
 import app.naviamp.domain.library.artistSortKey
+import app.naviamp.domain.library.serverHeart
 import app.naviamp.domain.provider.MediaProvider
 import app.naviamp.domain.settings.LibraryAlbumSortOrder
 import app.naviamp.domain.source.ProviderCredentialFailure
@@ -61,11 +67,21 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
     var isBroken = false
     var failedReads = 0
 
-    /** Where a heart was seen last; one that is missing was in no answer yet. */
+    /** The folder scope in which a check saw a heart; no check saw one that is missing here. */
     val heartScopes = mutableMapOf<Triple<String, FavoriteKind, String>, String>()
     val artistNames = mutableMapOf<String, String>()
     var beforeSetFavorite: suspend () -> Unit = {}
     var beforeFavoriteArtists: suspend () -> Unit = {}
+    /** When they are read, but not returned yet. */
+    var afterFavorites: suspend (FavoriteKind) -> Unit = {}
+    /** Of which kind and when the server was asked for hearts that were saved. */
+    val answers = mutableListOf<Pair<FavoriteKind, Long>>()
+    /** As with the real storage, a caller that is cancelled here does not stop the write. */
+    var beforeSaveCheck: suspend () -> Unit = {}
+    val checks = mutableMapOf<Pair<String, String>, FavoriteCheckTimes>()
+    var beforeName: suspend () -> Unit = {}
+    /** What [savedName] finds. */
+    val names = mutableMapOf<FavoriteKey, String>()
 
     /** Hearts cannot be saved. */
     var refusesHearts = false
@@ -213,18 +229,71 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
 
     override suspend fun saveServerHearts(
         sourceId: String, kind: FavoriteKind, catalogKey: String, hearts: List<ServerHeart>, requestedAtEpochMillis: Long,
-        hasAllFavorites: Boolean,
-    ): Set<String> {
+    ): FavoriteChanges {
         if (refusesHearts) error(StorageProblem)
-        val missing = if (!hasAllFavorites) emptyList() else allFavorites(sourceId, kind).keys
-            .filter { id -> heartScopes[Triple(sourceId, kind, id)] == catalogKey && hearts.none { it.id == id } }.map { ServerHeart(it, null) }
-        return (hearts + missing).filter { it.id !in unsentHearts }.mapNotNullTo(mutableSetOf()) { (id, date) ->
+        answers += kind to requestedAtEpochMillis
+        return FavoriteChanges(mapOf(kind to saveHearts(sourceId, kind, hearts)))
+    }
+
+    override suspend fun savePageHearts(
+        sourceId: String, catalogKey: String, received: Map<FavoriteKind, List<ServerHeart>>, requestedAtEpochMillis: Long,
+    ): SavedPageHearts {
+        val changes = received.map { (kind, hearts) -> saveServerHearts(sourceId, kind, catalogKey, hearts, requestedAtEpochMillis) }
+        val shown = received.mapValues { (kind, hearts) -> allFavorites(sourceId, kind).let { saved -> hearts.associate { it.id to saved[it.id] } } }
+        received.keys.forEach { afterFavorites(it) }
+        return SavedPageHearts(changes.fold(FavoriteChanges.None, FavoriteChanges::plus), FavoriteChanges(shown))
+    }
+
+    private fun saveHearts(sourceId: String, kind: FavoriteKind, hearts: List<ServerHeart>): Map<String, String?> {
+        val changed = mutableMapOf<String, String?>()
+        hearts.filter { it.id !in unsentHearts }.forEach { (id, date) ->
             val key = Triple(sourceId, kind, id)
             val before = this.hearts[key]
             if (date == null) this.hearts -= key else this.hearts[key] = date
-            heartScopes[key] = catalogKey
-            id.takeIf { before != date }
+            if (before != date) changed[id] = date
         }
+        return changed
+    }
+
+    override suspend fun checkTimes(sourceId: String, catalogKey: String): FavoriteCheckTimes? {
+        checkReadable()
+        return checks[sourceId to catalogKey]
+    }
+
+    override suspend fun saveCheck(
+        sourceId: String, catalogKey: String, answer: FavoritesAnswer, requestedAtEpochMillis: Long,
+    ): FavoriteChanges {
+        beforeSaveCheck()
+        if (refusesHearts) error(StorageProblem)
+        val wholeAt = if (answer.isWhole) requestedAtEpochMillis else checks[sourceId to catalogKey]?.lastWholeAtEpochMillis
+        // Simpler than in the storage: also when no favorite has got this scope.
+        checks.keys.removeAll { it.first == sourceId }
+        checks[sourceId to catalogKey] = FavoriteCheckTimes(requestedAtEpochMillis, wholeAt)
+        answer.artists.forEach { artistNames[it.id.value] = it.name }
+        val received = mapOf(
+            FavoriteKind.Artist to answer.artists.map { it.serverHeart() }, FavoriteKind.Album to answer.albums, FavoriteKind.Track to answer.tracks,
+        )
+        return FavoriteChanges(received.mapValues { (kind, listed) ->
+            val missing = allFavorites(sourceId, kind).keys.filter { answer.isWhole && heartScopes[Triple(sourceId, kind, it)] == catalogKey } -
+                listed.map { it.id }.toSet()
+            listed.forEach { heartScopes[Triple(sourceId, kind, it.id)] = catalogKey }
+            saveHearts(sourceId, kind, listed + missing.map { ServerHeart(it, null) })
+        }.filterValues { it.isNotEmpty() })
+    }
+
+    override suspend fun favoritesToLookUp(sourceId: String, catalogKey: String, limit: Int): List<FavoriteKey> =
+        hearts.keys.filter { it.first == sourceId && heartScopes[it] != catalogKey && it.third !in unsentHearts }
+            .map { (_, kind, id) -> FavoriteKey(kind, id) }.take(limit)
+
+    override suspend fun saveLookUp(sourceId: String, key: FavoriteKey, heart: ServerHeart?, requestedAtEpochMillis: Long): FavoriteChanges {
+        if (refusesHearts) error(StorageProblem)
+        return FavoriteChanges(mapOf(key.kind to saveHearts(sourceId, key.kind, listOfNotNull(heart))))
+    }
+
+    override suspend fun savedName(sourceId: String, key: FavoriteKey): String? {
+        beforeName()
+        checkReadable()
+        return names[key]
     }
 
     override suspend fun addHearts(sourceId: String, kind: FavoriteKind, hearts: Map<String, String>) {
@@ -246,8 +315,20 @@ internal class FakeSavedLibrary : LibraryListRepository, FavoriteRepository {
 
     override suspend fun awaitSavedHearts() = Unit
 
-    override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>) =
-        allFavorites(sourceId, kind).filterKeys { it in ids }
+    override suspend fun heartsToShow(sourceId: String, kind: FavoriteKind, received: List<ServerHeart>): Map<String, String?> {
+        checkReadable()
+        val saved = allFavorites(sourceId, kind)
+        val isEachSaved = checks.any { it.key.first == sourceId && it.value.lastWholeAtEpochMillis != null }
+        val shown = received.associate { (id, date) -> id to (saved[id] ?: date.takeUnless { isEachSaved || id in unsentHearts }) }
+        afterFavorites(kind)
+        return shown
+    }
+
+    override suspend fun favorites(sourceId: String, kind: FavoriteKind, ids: Collection<String>): Map<String, String> {
+        val found = allFavorites(sourceId, kind).filterKeys { it in ids }
+        afterFavorites(kind)
+        return found
+    }
 
     override suspend fun unsentChanges(sourceId: String, kind: FavoriteKind, ids: Collection<String>) = ids.filterTo(mutableSetOf()) { it in unsentHearts }
 

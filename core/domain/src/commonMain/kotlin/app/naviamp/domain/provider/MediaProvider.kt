@@ -16,6 +16,9 @@ import app.naviamp.domain.StreamRequest
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
+import app.naviamp.domain.library.FavoriteKey
+import app.naviamp.domain.library.FavoritesAnswer
+import app.naviamp.domain.library.ServerHeart
 import app.naviamp.domain.network.SharedHttpClient
 import app.naviamp.domain.smartplaylist.SmartPlaylistDefinition
 import app.naviamp.domain.smartplaylist.editingResult
@@ -67,8 +70,6 @@ interface MediaProvider {
     suspend fun artistDiscography(artistId: ArtistId): ArtistDiscography =
         ArtistDiscography(primary = artist(artistId))
     suspend fun artists(limit: Int = 50): List<Artist>
-    suspend fun favoriteArtists(limit: Int = 500): List<Artist> =
-        artists(limit).filter { it.favoritedAtIso8601 != null }
     /** Null means this source cannot enumerate favorite artists completely for a subscription. */
     suspend fun favoriteArtistsPage(request: MediaPageRequest): MediaPage<Artist>? = null
     suspend fun artistsPage(request: MediaPageRequest = MediaPageRequest()): MediaPage<Artist> =
@@ -94,6 +95,15 @@ interface MediaProvider {
     suspend fun favoriteTracksPage(request: MediaPageRequest): MediaPage<Track>? = null
     suspend fun favoriteTracks(limit: Int = 5000): List<Track> =
         tracks(limit).filter { it.favoritedAtIso8601 != null }
+    /**
+     * All favorites of the selected folders, asked for now. Null when the provider has no favorites.
+     *
+     * Throws when the server was not reached or wants a new sign-in. An answer that came only in part, or that the
+     * server refused, is not whole.
+     */
+    suspend fun favorites(): FavoritesAnswer? = null
+    /** One item's heart, by the lightest request. Null when the server does not have the item. */
+    suspend fun lookUpFavorite(key: FavoriteKey): ServerHeart? = error("No favorites")
     suspend fun tracksPage(request: MediaPageRequest = MediaPageRequest()): MediaPage<Track> =
         if (request.offset == 0) {
             request.toMediaPage(tracks(limit = request.limit))

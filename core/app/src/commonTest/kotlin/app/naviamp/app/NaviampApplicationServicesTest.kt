@@ -123,6 +123,7 @@ class NaviampApplicationServicesTest {
         }
         val controllers = NaviampApplicationControllers(
             pendingProviderActions = pendingActions,
+            nowEpochMillis = { 0L },
         )
         val runtime = NaviampApplicationRuntime(
             services = NaviampPlatformServices(
@@ -131,7 +132,7 @@ class NaviampApplicationServicesTest {
                     PlatformCapabilityStatus.Available,
                 ),
                 session = session,
-                playbackSessions = NaviampPlaybackSessionController(EmptyCompositionPlaybackSessions),
+                playbackSessions = NaviampPlaybackSessionController(EmptyCompositionPlaybackSessions, backgroundScope),
                 playbackExecution = EmptyCompositionPlaybackExecution,
                 clock = NaviampClock { 0L },
                 connectivity = NaviampConnectivityMonitor { NaviampConnectivitySnapshot(available = true) },
@@ -178,10 +179,8 @@ class NaviampApplicationServicesTest {
             serverVersion = "1.2.3",
             status = app.naviamp.domain.source.NaviampConnectionStatus.Connected("Home"),
         )
-        val replayResult = composition.controllers.providerActions.replay(
-            sourceId = "source",
-            provider = RecordingProvider(failReports = false),
-        )
+        val provider = RecordingProvider(failReports = false)
+        composition.controllers.providerActions.send(sourceId = "source", provider = provider)
         val exported = composition.services.settingsSync.exportCurrent(markChanged = true)
         composition.services.cacheMaintenance.clearCache()
         val job = composition.services.downloadJobs.create(
@@ -196,12 +195,8 @@ class NaviampApplicationServicesTest {
         assertTrue(retryConnectionPlan?.restoreSavedSession == true)
         assertEquals(NaviampConnectionPhase.Connected, composition.controllers.connection.state.value.phase)
         assertEquals("source", composition.controllers.connection.state.value.sourceId)
-        assertEquals(1, replayResult.completed)
+        assertEquals(listOf("queued-track"), provider.nowPlayingReports)
         assertTrue(pendingActions.pending.isEmpty())
-        assertEquals(
-            "Synced 1 offline action.",
-            composition.controllers.status.state.value?.message,
-        )
         assertSame(controllers, composition.controllers)
         assertTrue(composition.capabilities.downloads.enabled)
         assertEquals(SettingsSyncOperationKind.Exported, exported.kind)
@@ -325,8 +320,8 @@ private class RecordingApplicationSession(private var restoreFailures: Int = 0) 
 }
 
 private object EmptyCompositionPlaybackSessions : PlaybackSessionRepository {
-    override fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
-    override fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
+    override suspend fun loadPlaybackSession(sourceId: String?): PlaybackSessionSettings? = null
+    override suspend fun savePlaybackSession(session: PlaybackSessionSettings?, sourceId: String?) = Unit
 }
 
 private object EmptyCompositionPlaybackExecution : NaviampPlaybackExecution {

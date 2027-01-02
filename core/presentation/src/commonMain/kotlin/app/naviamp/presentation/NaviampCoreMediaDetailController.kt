@@ -7,9 +7,14 @@ import app.naviamp.domain.Artist
 import app.naviamp.domain.ArtistId
 import app.naviamp.domain.Track
 import app.naviamp.domain.library.FavoriteKind
+import app.naviamp.domain.library.hearts
+import app.naviamp.domain.library.heartsOf
 import app.naviamp.domain.library.saveServerHearts
 import app.naviamp.domain.library.savingHearts
 import app.naviamp.domain.library.serverHeart
+import app.naviamp.domain.library.withAlbumHearts
+import app.naviamp.domain.library.withHearts
+import app.naviamp.domain.library.withTrackHearts
 import app.naviamp.domain.media.loadArtistPopularTracksUpdate
 import app.naviamp.domain.media.ArtistDiscographyAppearances
 import app.naviamp.domain.media.loadSimilarArtistsUpdate
@@ -64,16 +69,19 @@ data class NaviampCoreArtistDiscoveryServices(
     val externalArtistArtwork: ExternalArtistArtworkLookup = ExternalArtistArtworkLookup { _, _ -> null },
 )
 
-/** Saves the hearts of tracks that the current server sent. */
+/** Saves the hearts of tracks that the current server sent, and shows those that changed. */
 internal fun saveTrackHearts(
     providerSource: NaviampCoreMediaProviderSource,
     sourceId: () -> String?,
     libraryIndex: LocalLibraryIndexRepository?,
+    showSavedHearts: NaviampCoreShowSavedHearts,
 ): suspend (sourceId: String, List<Track>, requestedAtEpochMillis: Long) -> Unit = save@{ answeredBy, tracks, requestedAt ->
     val favorites = libraryIndex?.favorites ?: return@save
     val provider = providerSource.current()?.takeIf { sourceId() == answeredBy } ?: return@save
     savingHearts(FavoriteKind.Track) {
-        favorites.saveServerHearts(answeredBy, provider, FavoriteKind.Track, tracks.map { it.serverHeart() }, requestedAt)
+        favorites.saveServerHearts(answeredBy, provider, FavoriteKind.Track, tracks.map { it.serverHeart() }, requestedAt) {
+            showSavedHearts(answeredBy, it)
+        }
     }
 }
 
@@ -83,6 +91,7 @@ fun providerArtistDiscoveryServices(
     sourceId: () -> String?,
     libraryIndex: LocalLibraryIndexRepository,
     nowEpochMillis: () -> Long,
+    showSavedHearts: NaviampCoreShowSavedHearts,
     externalArtistArtwork: ExternalArtistArtworkLookup = ExternalArtistArtworkLookup { _, _ -> null },
 ): NaviampCoreArtistDiscoveryServices {
     val popular = ArtistPopularTracksService(
@@ -96,7 +105,7 @@ fun providerArtistDiscoveryServices(
             clientProvider = { providerSource.current()?.artistPopularTracksClient },
         ),
         nowMillis = nowEpochMillis,
-        saveServerHearts = saveTrackHearts(providerSource, sourceId, libraryIndex),
+        saveServerHearts = saveTrackHearts(providerSource, sourceId, libraryIndex, showSavedHearts),
         awaitSavedHearts = { libraryIndex.favorites?.awaitSavedHearts() },
     )
     val similar = SimilarArtistsService(
@@ -136,6 +145,7 @@ class NaviampCoreMediaDetailController(
     private val mediaRegistry: NaviampCoreMediaRegistry = NaviampCoreMediaRegistry(),
     private val playbackProfiles: NaviampCorePlaybackProfileController =
         NaviampCorePlaybackProfileController(stateStore),
+    private val pageHearts: NaviampCorePageHearts = NaviampCorePageHearts(mediaRegistry),
 ) : NaviampCoreCommandController, NaviampCoreArtistNavigator {
     private var albumGeneration = 0L
     private var albumDownloadResults = emptyMap<String, app.naviamp.ui.NaviampLabel>()
@@ -262,6 +272,7 @@ class NaviampCoreMediaDetailController(
         val artist = mediaRegistry.artistDetails?.artist ?: return
         val generation = topTracksGeneration
         val artistLoad = artistGeneration
+        val favoriteRevision = mediaRegistry.favoriteRevision
         topTracksJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val popular = loadArtistPopularTracksUpdate(
                 sourceId = discovery.sourceId(), artist = artist,
@@ -269,12 +280,13 @@ class NaviampCoreMediaDetailController(
                 displayLimit = settings.artistTopTracksLimit, loadPopularTracks = discovery.artistTopTracks,
             )
             if (generation != topTracksGeneration || artistLoad != artistGeneration || !providerSource.isCurrent(provider)) return@launch
-            mediaRegistry.updateArtistPopularTracks(popular.tracks)
+            val tracks = popular.tracks.withTrackHearts(mediaRegistry.heartsSince(favoriteRevision).of(FavoriteKind.Track))
+            mediaRegistry.updateArtistPopularTracks(tracks)
             stateStore.updateShell { shell ->
                 val current = shell.artistDetail.detail
                 if (current?.artist?.id != artist.id.value || !current.popularTracksVisible) shell
                 else shell.copy(artistDetail = shell.artistDetail.copy(detail = current.copy(
-                    popularTracks = popular.tracks.map { it.toSharedTrackRowUi(coverArtUrl = { id -> id?.let(provider::coverArtUrl) }).copy(hasArtist = false) },
+                    popularTracks = tracks.map { it.toSharedTrackRowUi(coverArtUrl = { id -> id?.let(provider::coverArtUrl) }).copy(hasArtist = false) },
                     popularTracksStatus = popular.status?.label(),
                 )))
             }
@@ -543,9 +555,11 @@ class NaviampCoreMediaDetailController(
         val coverArtUrl = { id: String? -> id?.let(provider::coverArtUrl) }
         val heroCoverArtUrl = { id: String? -> id?.let { provider.coverArtUrl(it, app.naviamp.domain.provider.CoverArtSize.Hero) } }
         val albumId = AlbumId(item.id)
-        runCatching { provider.album(albumId) }
-            .onSuccess { detail ->
+        val hearts = pageHearts.begin()
+        runCatching { provider.album(albumId).also { hearts.answer(provider, it.hearts()) } }
+            .onSuccess { loaded ->
                 if (generation != albumGeneration || !providerSource.isCurrent(provider)) return@onSuccess
+                val detail = loaded.withHearts(hearts.hearts())
                 val albumArtist = detail.tracks.firstOrNull()?.let { track ->
                     track.artistId?.let { Artist(it, track.artistName) }
                         ?: track.artistName.takeIf(String::isNotBlank)?.let(::nameOnlyArtistCredit)
@@ -663,11 +677,17 @@ class NaviampCoreMediaDetailController(
             id?.takeUnless { nameOnlyCredit && it == artist.id.value }
                 ?.let { provider.coverArtUrl(it, app.naviamp.domain.provider.CoverArtSize.Hero) }
         }
+        val hearts = pageHearts.begin()
         runCatching {
             if (nameOnlyCredit) {
-                app.naviamp.domain.media.ArtistDiscography(primary = loadNameOnlyArtistCreditDetails(provider, artist))
+                // Put together from tracks, so an album without a heart can have one.
+                app.naviamp.domain.media.ArtistDiscography(primary = loadNameOnlyArtistCreditDetails(provider, artist)).also {
+                    hearts.copies(provider, heartsOf(albums = it.primary.albums))
+                }
             } else {
-                provider.artistDiscography(artist.id)
+                provider.artistDiscography(artist.id).also {
+                    hearts.answer(provider, heartsOf(listOf(it.primary.artist), it.primary.albums + it.appearanceAlbums, it.appearanceTracks))
+                }
             }
         }.map { providerDiscography ->
             if (generation != artistGeneration || !providerSource.isCurrent(provider)) return@map providerDiscography
@@ -680,6 +700,7 @@ class NaviampCoreMediaDetailController(
                             providerDiscography.primary.albums.mapTo(mutableSetOf()) { it.id })
                     }.getOrElse { ArtistDiscographyAppearances(failed = true) }
                 } ?: ArtistDiscographyAppearances()
+                hearts.copies(provider, heartsOf(albums = stored.albums, tracks = stored.tracks))
                 providerDiscography.copy(
                     appearanceAlbums = stored.albums,
                     appearanceTracks = stored.tracks,
@@ -690,22 +711,25 @@ class NaviampCoreMediaDetailController(
             combined.reconciledAppearances()
         }
             .onSuccess { discography ->
-                val detail = discography.primary
                 if (generation != artistGeneration || !providerSource.isCurrent(provider)) return@onSuccess
-                navigationController.updateActiveArtist(detail.artist)
+                navigationController.updateActiveArtist(discography.primary.artist)
                 val popular = app.naviamp.domain.media.ArtistPopularTracksUpdate(emptyList(), null)
                 val similar = if (loadSimilar) {
-                    loadSimilarArtistsUpdate(detail.artist, loadSimilarArtists = discovery.similarArtists)
+                    loadSimilarArtistsUpdate(discography.primary.artist, loadSimilarArtists = discovery.similarArtists)
                 } else {
                     app.naviamp.domain.media.SimilarArtistsUpdate(emptyList(), null)
                 }
                 if (generation != artistGeneration || !providerSource.isCurrent(provider)) return@onSuccess
+                val shownHearts = hearts.hearts()
+                val detail = discography.primary.withHearts(shownHearts)
+                val appearanceAlbums = discography.appearanceAlbums.withAlbumHearts(shownHearts.of(FavoriteKind.Album))
+                val appearanceTracks = discography.appearanceTracks.withTrackHearts(shownHearts.of(FavoriteKind.Track))
                 mediaRegistry.updateArtist(
                     detail,
                     popular.tracks,
                     similar.artists,
-                    discography.appearanceAlbums,
-                    discography.appearanceTracks,
+                    appearanceAlbums,
+                    appearanceTracks,
                 )
                 stateStore.updateShell { shell ->
                     shell.copy(
@@ -717,8 +741,8 @@ class NaviampCoreMediaDetailController(
                             detail = detail.toSharedArtistDetailUi(
                                 coverArtUrl = coverArtUrl,
                                 heroCoverArtUrl = heroCoverArtUrl,
-                                appearanceAlbums = discography.appearanceAlbums,
-                                appearanceTracks = discography.appearanceTracks,
+                                appearanceAlbums = appearanceAlbums,
+                                appearanceTracks = appearanceTracks,
                                 appearanceLoadFailed = discography.appearanceLoadFailed,
                                 appearancesTruncated = discography.appearancesTruncated,
                                 popularTracks = popular.tracks,
@@ -756,7 +780,9 @@ class NaviampCoreMediaDetailController(
 
     private fun publishAlbumFailure(item: SharedMediaItemUi, status: NaviampMediaDetailStatus) {
         stateStore.updateShell { shell ->
-            shell.copy(albumDetail = shell.albumDetail.copy(selectedAlbum = item, detail = null, status = status))
+            // The shown one has the newer heart.
+            shell.copy(albumDetail = shell.albumDetail.copy(
+                selectedAlbum = shell.albumDetail.selectedAlbum ?: item, detail = null, status = status))
         }
     }
 
@@ -776,7 +802,9 @@ class NaviampCoreMediaDetailController(
 
     private fun publishArtistFailure(item: SharedMediaItemUi, status: NaviampMediaDetailStatus) {
         stateStore.updateShell { shell ->
-            shell.copy(artistDetail = shell.artistDetail.copy(selectedArtist = item, detail = null, status = status))
+            // The shown one has the newer heart.
+            shell.copy(artistDetail = shell.artistDetail.copy(
+                selectedArtist = shell.artistDetail.selectedArtist ?: item, detail = null, status = status))
         }
     }
 }

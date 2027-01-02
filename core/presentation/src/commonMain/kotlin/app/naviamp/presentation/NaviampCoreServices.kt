@@ -1,5 +1,6 @@
 package app.naviamp.presentation
 
+import app.naviamp.domain.library.FavoriteChanges
 import app.naviamp.domain.library.LibraryListRefresher
 import app.naviamp.app.NaviampPlaybackSessionController
 import app.naviamp.app.NaviampProviderActionController
@@ -24,6 +25,7 @@ import app.naviamp.ui.playlistDownloadFailedMessage
 import app.naviamp.ui.playlistDownloadMobileDataMessage
 import app.naviamp.ui.playlistDownloadStorageLimitMessage
 import app.naviamp.ui.downloadStorageLimitReachedMessage
+import kotlinx.coroutines.CoroutineScope
 
 /** Provider-backed product inputs that do not depend on an operating-system API. */
 data class NaviampCoreContentServices(
@@ -54,24 +56,28 @@ fun interface NaviampCoreLibraryGenreRefreshPort {
 fun naviampCoreRuntimeProviderSource(
     services: NaviampCoreServices,
     sourceId: () -> String?,
+    scope: CoroutineScope,
     offline: () -> Boolean,
 ): NaviampCoreMediaProviderSource = NaviampCoreMediaProviderSource {
     services.content.providerSource.current()?.let { provider ->
-        services.providerActions.offlineCapable(provider = provider, sourceId = sourceId(), offline = offline)
+        services.providerActions.offlineCapable(provider, sourceId(), scope, offline)
     }
 }
 
+/** Shows hearts that were just saved on every loaded page. It returns at once, and can be called on any thread. */
+typealias NaviampCoreShowSavedHearts = (sourceId: String, changes: FavoriteChanges) -> Unit
+
 /**
  * Builds artist discovery from the provider source Core gives it: the runtime's offline-aware
- * source, so discovery never reaches the server while the shell is offline.
+ * source, so discovery never reaches the server while the shell is offline. It hands on the hearts of tracks it saves.
  */
 fun interface NaviampCoreArtistDiscoveryFactory {
-    fun create(providerSource: NaviampCoreMediaProviderSource): NaviampCoreArtistDiscoveryServices
+    fun create(providerSource: NaviampCoreMediaProviderSource, showSavedHearts: NaviampCoreShowSavedHearts): NaviampCoreArtistDiscoveryServices
 }
 
-/** Builds the standard mix services from the runtime's offline-aware provider source. */
+/** Builds the standard mix services from the runtime's offline-aware provider source. They hand on the hearts of tracks they save. */
 fun interface NaviampCoreMixServicesFactory {
-    fun create(providerSource: NaviampCoreMediaProviderSource): NaviampCoreMixServices
+    fun create(providerSource: NaviampCoreMediaProviderSource, showSavedHearts: NaviampCoreShowSavedHearts): NaviampCoreMixServices
 }
 
 /** Common services used to construct the three standard mix feature controllers. */
