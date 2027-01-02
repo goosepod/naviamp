@@ -118,7 +118,7 @@ class FavoriteCheckerTest {
 
     @Test
     fun atMostTwentyItemsAreLookedUp() = runTest {
-        val ids = List(45) { "%02d".format(it) }
+        val ids = List(45) { it.toString().padStart(2, '0') }
         elsewhere(*ids.toTypedArray())
         val rounds = List(3) {
             now += Hour
