@@ -115,19 +115,6 @@ data class PlaybackQueue(
             wrapQueue = wrapQueue,
         )
 
-    fun withTracks(
-        tracks: List<Track>,
-        currentIndex: Int = 0,
-    ): PlaybackQueue =
-        if (tracks.isEmpty()) {
-            PlaybackQueue()
-        } else {
-            PlaybackQueue(
-                tracks = tracks,
-                currentIndex = currentIndex.coerceIn(tracks.indices),
-            )
-        }
-
     fun appendTracks(
         tracks: List<Track>,
         maxHistory: Int? = null,

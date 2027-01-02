@@ -73,9 +73,6 @@ object EmptyPlaybackProfileRepository : PlaybackProfileRepository {
     override fun savePlaybackProfile(sourceId: String, target: PlaybackProfileTarget, profile: PlaybackProfile?) = Unit
 }
 
-fun PlaybackProfile.resolveAgainst(global: PlaybackSettings): PlaybackSettings =
-    resolveLayers(group = this, albumDefaults = null, global = global).settings
-
 /** Which layer supplied a resolved playback setting. */
 enum class PlaybackProfileLayer {
     Group,

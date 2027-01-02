@@ -423,4 +423,15 @@ class NamedMediaRequestTest {
             "Music", NamedMediaHints.heardAs(NamedMediaKind.Track, "Music", "Madonna", null, null), nameOnly = true))
         assertFalse(assertIs<VoicePlayIntent.Named>(byArtist).resumeIfMissing)
     }
+
+    /** The first interpretation of a request that names something. */
+    private fun namedMediaRequest(query: String, hintedKind: NamedMediaKind? = null, hintedName: String? = null): NamedMediaRequest? {
+        val hints = when (hintedKind) {
+            null -> NamedMediaHints()
+            NamedMediaKind.Album -> NamedMediaHints(hintedKind, album = hintedName)
+            NamedMediaKind.Playlist -> NamedMediaHints(hintedKind, playlist = hintedName)
+            else -> NamedMediaHints(hintedKind, artist = hintedName)
+        }
+        return (interpretVoicePlayRequest(VoicePlayRequest(query, hints)) as? VoicePlayIntent.Named)?.attempts?.firstOrNull()
+    }
 }

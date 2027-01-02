@@ -283,19 +283,6 @@ fun interpretVoicePlayRequest(request: VoicePlayRequest): VoicePlayIntent {
     return named(withArtistSplit(anyOf(words, exactOnly = false)))
 }
 
-/** The first interpretation of [query], or null when nothing was named. */
-fun namedMediaRequest(query: String, hintedKind: NamedMediaKind? = null, hintedName: String? = null): NamedMediaRequest? {
-    val hints = when (hintedKind) {
-        null -> NamedMediaHints()
-        NamedMediaKind.Track -> NamedMediaHints(hintedKind, title = hintedName)
-        NamedMediaKind.Album -> NamedMediaHints(hintedKind, album = hintedName)
-        NamedMediaKind.Playlist -> NamedMediaHints(hintedKind, playlist = hintedName)
-        NamedMediaKind.Genre -> NamedMediaHints(hintedKind, genre = hintedName)
-        else -> NamedMediaHints(hintedKind, artist = hintedName)
-    }
-    return (interpretVoicePlayRequest(VoicePlayRequest(query, hints)) as? VoicePlayIntent.Named)?.attempts?.firstOrNull()
-}
-
 private fun NamedMediaHints.nameFor(kind: NamedMediaKind): String? = when (kind) {
     NamedMediaKind.Track -> title
     NamedMediaKind.Artist, NamedMediaKind.ArtistRadio -> artist

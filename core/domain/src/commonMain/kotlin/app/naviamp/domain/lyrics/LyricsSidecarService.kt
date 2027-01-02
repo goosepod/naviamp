@@ -31,13 +31,10 @@ class LyricsSidecarService(
     private val playbackAudioAssets: PlaybackAudioAssetRepository,
     private val audioMetadataSidecarService: AudioMetadataSidecarService,
 ) {
-    val onlineProviders: List<LyricsProvider>
-        get() = lyricsRepository.onlineProviders
-
     private val completedLookupMutex = Mutex()
     private val completedLookups = linkedMapOf<LyricsLookupKey, LyricsSidecarResult>()
 
-    suspend fun providerLyrics(
+    private suspend fun providerLyrics(
         sourceId: String?,
         provider: MediaProvider,
         track: Track,
@@ -47,23 +44,7 @@ class LyricsSidecarService(
             lyricsRepository.providerLyrics(activeSourceId, provider, track.id, acceptedTimings)
         } ?: provider.lyrics(track.id)
 
-    suspend fun embeddedLyrics(
-        sourceId: String?,
-        track: Track,
-        quality: StreamQuality,
-        audioCachingEnabled: Boolean,
-    ): Lyrics? {
-        val localAudio = localAudio(sourceId, track, quality, audioCachingEnabled)
-        val lyrics = audioMetadataSidecarService.embeddedLyrics(
-            audioMetadataSidecarService.audioTags(localAudio),
-        )
-        if (sourceId != null && lyrics != null) {
-            lyricsRepository.cacheEmbeddedLyrics(sourceId, track.id, lyrics)
-        }
-        return lyrics
-    }
-
-    suspend fun onlineLyrics(
+    private suspend fun onlineLyrics(
         sourceId: String?,
         track: Track,
         provider: LyricsProvider,

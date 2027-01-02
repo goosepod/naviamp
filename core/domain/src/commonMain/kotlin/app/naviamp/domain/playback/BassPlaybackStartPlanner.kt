@@ -13,19 +13,6 @@ data class BassPlaybackStartPolicy(
                 muteBeforePlayWhenRetryingSeek = true,
             )
 
-        val AndroidService: BassPlaybackStartPolicy =
-            BassPlaybackStartPolicy(
-                seekBeforePlay = true,
-                retrySeekAfterPlayWhenInitialSeekFails = true,
-                muteBeforePlayWhenRetryingSeek = true,
-            )
-
-        val DesktopEngine: BassPlaybackStartPolicy =
-            BassPlaybackStartPolicy(
-                seekBeforePlay = true,
-                retrySeekAfterPlayWhenInitialSeekFails = false,
-                muteBeforePlayWhenRetryingSeek = false,
-            )
     }
 }
 

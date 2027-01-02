@@ -417,18 +417,6 @@ enum class ReplayGainMode(
     Album("Album"),
 }
 
-data class CrossfadeSettings(
-    val enabled: Boolean = false,
-    val durationSeconds: Int = 0,
-) {
-    init {
-        require(durationSeconds >= 0) { "Crossfade duration cannot be negative." }
-    }
-
-    val isActive: Boolean
-        get() = enabled && durationSeconds > 0
-}
-
 data class PlaybackProgress(
     val positionSeconds: Double?,
     val durationSeconds: Double?,

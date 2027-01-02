@@ -34,7 +34,7 @@ import app.naviamp.domain.playback.PlaybackProfileRepository
 import app.naviamp.domain.playback.PlaybackProfileTarget
 import app.naviamp.domain.playback.PlaybackProfileTargetType
 import app.naviamp.domain.playback.PlaybackTransitionMode
-import app.naviamp.domain.playback.resolveAgainst
+import app.naviamp.domain.playback.resolvePlaybackProfile
 import app.naviamp.domain.settings.PlaybackSettings
 import app.naviamp.domain.playback.PlaybackQueueNavigationCommand
 import app.naviamp.domain.playback.PlaybackSource
@@ -2050,7 +2050,7 @@ class NaviampCoreConnectTrackSelectionTargetTest {
             assertEquals(PlaybackProfileTarget(PlaybackProfileTargetType.Playlist, "mix"), group.target, command.toString())
             assertEquals(gapless, group.profile, command.toString())
             // The playlist's Gapless profile wins over global crossfade, as it does for local starts.
-            val resolved = group.profile.resolveAgainst(PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8))
+            val resolved = resolvePlaybackProfile(group, PlaybackSettings(gaplessEnabled = false, crossfadeDurationSeconds = 8)).settings
             assertEquals(0, resolved.crossfadeDurationSeconds)
             assertTrue(resolved.gaplessEnabled)
         }

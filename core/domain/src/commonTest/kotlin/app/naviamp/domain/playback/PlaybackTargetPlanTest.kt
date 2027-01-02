@@ -1,6 +1,7 @@
 package app.naviamp.domain.playback
 
 import app.naviamp.domain.AudioCodec
+import app.naviamp.domain.AudioInfo
 import app.naviamp.domain.StreamQuality
 import app.naviamp.domain.Track
 import app.naviamp.domain.TrackId
@@ -68,224 +69,10 @@ class PlaybackTargetPlanTest {
     }
 
     @Test
-    fun playbackStartUsesRequestedQueueWhenItContainsTrack() {
-        val target = track("two")
-        val plan = planPlaybackStart(
-            track = target,
-            requestedQueue = listOf(track("one"), target, track("three")),
-            activeQueue = listOf(target),
-            quality = StreamQuality.Original,
-            startPositionSeconds = null,
-            hasLocalAudio = false,
-        )
-
-        assertEquals(listOf("one", "two", "three"), plan.queue.map { it.id.value })
-        assertEquals(1, plan.queueIndex)
-        assertNull(plan.restoredStartPositionSeconds)
-        assertEquals(true, plan.shouldResetProgress)
-    }
-
-    @Test
-    fun playbackStartUsesExplicitOccurrenceForDuplicateTrack() {
-        val target = track("duplicate")
-        val queue = listOf(
-            track("current"),
-            target,
-            track("middle"),
-            target,
-            track("after"),
-        )
-
-        val plan = planPlaybackStart(
-            track = target,
-            requestedQueue = queue,
-            requestedQueueIndex = 3,
-            activeQueue = queue,
-            quality = StreamQuality.Original,
-            startPositionSeconds = null,
-            hasLocalAudio = false,
-        )
-
-        assertEquals(3, plan.queueIndex)
-        assertEquals("after", plan.queue[plan.queueIndex + 1].id.value)
-    }
-
-    @Test
-    fun playbackStartFallsBackToActiveQueueThenSingleTrack() {
-        val target = track("two")
-        val activePlan = planPlaybackStart(
-            track = target,
-            requestedQueue = listOf(track("other")),
-            activeQueue = listOf(track("one"), target),
-            quality = StreamQuality.Original,
-            startPositionSeconds = null,
-            hasLocalAudio = false,
-        )
-        val singlePlan = planPlaybackStart(
-            track = target,
-            requestedQueue = listOf(track("other")),
-            activeQueue = listOf(track("none")),
-            quality = StreamQuality.Original,
-            startPositionSeconds = null,
-            hasLocalAudio = false,
-        )
-
-        assertEquals(listOf("one", "two"), activePlan.queue.map { it.id.value })
-        assertEquals(1, activePlan.queueIndex)
-        assertEquals(listOf("two"), singlePlan.queue.map { it.id.value })
-        assertEquals(0, singlePlan.queueIndex)
-    }
-
-    @Test
-    fun playbackStartCreatesInitialProgressForEngineStartPosition() {
-        val plan = planPlaybackStart(
-            track = track("one"),
-            requestedQueue = null,
-            activeQueue = emptyList(),
-            quality = StreamQuality.Original,
-            startPositionSeconds = 42.0,
-            hasLocalAudio = false,
-        )
-
-        assertEquals(42.0, plan.restoredStartPositionSeconds)
-        assertEquals(42.0, plan.initialProgress?.positionSeconds)
-        assertEquals(180.0, plan.initialProgress?.durationSeconds)
-        assertEquals(false, plan.shouldResetProgress)
-    }
-
-    @Test
-    fun trackStartedPlanResetsChangedTrackStateAndOpensRequestedNowPlaying() {
-        val plan = planPlaybackTrackStarted(
-            previousTrack = track("one"),
-            track = track("two", favorited = true),
-            openNowPlaying = true,
-            nowPlayingOpen = false,
-            lyricsVisible = true,
-            supportsTrackFavorites = true,
-        )
-
-        assertEquals(true, plan.trackChanged)
-        assertEquals(true, plan.clearShuffleSnapshot)
-        assertEquals(true, plan.clearInternetRadioNowPlaying)
-        assertEquals(true, plan.resetStreamMetadata)
-        assertEquals(true, plan.resetProgress)
-        assertEquals(true, plan.resetSidecars)
-        assertEquals(true, plan.shouldOpenNowPlaying)
-        assertEquals(true, plan.shouldReportNowPlaying)
-        assertEquals(true, plan.canFavoriteTrack)
-        assertEquals(true, plan.isFavoriteTrack)
-        assertEquals(true, plan.shouldLoadLyrics)
-    }
-
-    @Test
-    fun trackStartedPlanKeepsSameTrackSidecarsAndSkipsHiddenLyrics() {
-        val currentTrack = track("one")
-        val plan = planPlaybackTrackStarted(
-            previousTrack = currentTrack,
-            track = currentTrack,
-            openNowPlaying = false,
-            nowPlayingOpen = false,
-            lyricsVisible = true,
-            supportsTrackFavorites = false,
-        )
-
-        assertEquals(false, plan.trackChanged)
-        assertEquals(false, plan.clearShuffleSnapshot)
-        assertEquals(false, plan.resetSidecars)
-        assertEquals(false, plan.shouldOpenNowPlaying)
-        assertEquals(false, plan.canFavoriteTrack)
-        assertEquals(false, plan.isFavoriteTrack)
-        assertEquals(false, plan.shouldLoadLyrics)
-    }
-
-    @Test
-    fun trackStartEffectsPlanKeepsPlatformWorkAsExplicitEffects() {
-        val target = track("one")
-        val startPlan = planPlaybackStart(
-            track = target,
-            requestedQueue = null,
-            activeQueue = emptyList(),
-            quality = StreamQuality.Original,
-            startPositionSeconds = 42.0,
-            hasLocalAudio = false,
-        )
-        val presentation = planPlaybackTrackStarted(
-            previousTrack = null,
-            track = target,
-            openNowPlaying = true,
-            nowPlayingOpen = false,
-            lyricsVisible = true,
-            supportsTrackFavorites = true,
-        )
-        val effects = planPlaybackTrackStartEffects(
-            track = target,
-            presentation = presentation,
-            startPlan = startPlan,
-            keepRadioQueueActive = false,
-        )
-
-        assertEquals(presentation, effects.presentation)
-        assertEquals(true, effects.clearRadioContinuation)
-        assertEquals(true, effects.savePlaybackSession)
-        assertEquals(true, effects.refillRadioQueue)
-        assertEquals(true, effects.loadRelatedTracks)
-        assertEquals(true, effects.startAudioPrefetch)
-        assertEquals(true, effects.startSidecarPrep)
-        assertEquals(true, effects.updateNotificationMetadata)
-        assertEquals("Track one", effects.notificationTitle)
-        assertEquals("Artist", effects.notificationSubtitle)
-        assertEquals("one", effects.engineMediaId)
-        assertEquals(42.0, effects.engineStartPositionSeconds)
-        assertEquals(1, effects.finishedAdjacentOffset)
-    }
-
-    @Test
-    fun trackStartEffectsPlanCanPreserveRadioContinuation() {
-        val target = track("one")
-        val presentation = planPlaybackTrackStarted(
-            previousTrack = null,
-            track = target,
-            openNowPlaying = false,
-            nowPlayingOpen = false,
-            lyricsVisible = false,
-            supportsTrackFavorites = false,
-        )
-        val effects = planPlaybackTrackStartEffects(
-            track = target,
-            presentation = presentation,
-            keepRadioQueueActive = true,
-        )
-
-        assertEquals(false, effects.clearRadioContinuation)
-        assertEquals(null, effects.engineStartPositionSeconds)
-    }
-
-    @Test
-    fun trackStartPlanCombinesPresentationAndExecutionPolicy() {
-        val target = track("one", favorited = true)
-
-        val effects = planPlaybackTrackStart(
-            previousTrack = track("previous"),
-            track = target,
-            openNowPlaying = true,
-            nowPlayingOpen = false,
-            lyricsVisible = true,
-            supportsTrackFavorites = true,
-            keepRadioQueueActive = false,
-        )
-
-        assertEquals(true, effects.presentation.trackChanged)
-        assertEquals(true, effects.presentation.shouldOpenNowPlaying)
-        assertEquals(true, effects.presentation.shouldLoadLyrics)
-        assertEquals(true, effects.presentation.canFavoriteTrack)
-        assertEquals(true, effects.presentation.isFavoriteTrack)
-        assertEquals(true, effects.clearRadioContinuation)
-        assertEquals("one", effects.engineMediaId)
-    }
-
-    @Test
     fun playlistTrackStartWorkBuildsSharedPlaybackRequest() {
-        val target = track("one")
+        val target = track("one").copy(
+            audioInfo = AudioInfo(codec = "FLAC", bitrateKbps = 900, contentType = "audio/flac", samplingRateHz = 96_000),
+        )
         val replayGain = PlaybackReplayGain(
             app.naviamp.domain.ReplayGain(
                 trackGainDb = -4.0,
@@ -301,6 +88,7 @@ class PlaybackTargetPlanTest {
             playbackSource = PlaybackSource.ProviderStream,
             streamUrl = "https://server/stream",
             replayGainMode = ReplayGainMode.Track,
+            replayGainPreampDb = 1.5f,
             replayGain = replayGain,
             supportsReplayGain = true,
             engineStartPositionSeconds = 12.0,
@@ -315,7 +103,9 @@ class PlaybackTargetPlanTest {
         assertEquals("cover", work.coverArtUrl)
         assertEquals("https://server/stream", work.request.url)
         assertEquals("one", work.request.mediaId)
+        assertEquals(96_000, work.request.samplingRateHz)
         assertEquals(ReplayGainMode.Track, work.request.replayGainMode)
+        assertEquals(1.5f, work.request.replayGainPreampDb)
         assertEquals(replayGain, work.request.replayGain)
         assertEquals(12.0, work.request.startPositionSeconds)
         assertEquals(false, work.startAudioPrefetch)

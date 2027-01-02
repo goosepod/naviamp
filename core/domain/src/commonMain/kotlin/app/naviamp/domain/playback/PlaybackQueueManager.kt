@@ -49,13 +49,6 @@ class PlaybackQueueManager(
             group = group,
         )
 
-    fun appendQueueTracks(
-        currentQueue: PlaybackQueue,
-        tracksToAdd: List<Track>,
-        maxHistory: Int? = null,
-    ): PlaybackQueueMutationUpdate =
-        mutation.appendQueueTracks(currentQueue, tracksToAdd, maxHistory)
-
     fun playNextTracks(
         currentQueue: PlaybackQueue,
         tracksToAdd: List<Track>,
@@ -149,16 +142,6 @@ class PlaybackQueueManager(
     ): PlaybackQueueNavigationCommand =
         controls.nextCommand(queue, repeatMode)
 
-    fun jumpCommand(
-        queue: PlaybackQueue,
-        index: Int,
-        moveSelectedToCurrent: Boolean = true,
-    ): PlaybackQueueNavigationCommand =
-        controls.jumpCommand(queue, index, moveSelectedToCurrent)
-
-    fun selectCurrent(queue: PlaybackQueue): PlaybackQueueSelectionUpdate =
-        selection.selectCurrent(queue)
-
     fun selectNext(
         queue: PlaybackQueue,
         repeatMode: RepeatMode,
@@ -189,18 +172,6 @@ class PlaybackQueueManager(
             removePlayedTracksFromQueue = removePlayedTracksFromQueue,
         )
 
-    fun nextPreparedQueueIndex(
-        queue: PlaybackQueue,
-        repeatMode: RepeatMode,
-    ): Int? =
-        selection.nextPreparedQueueIndex(queue, repeatMode)
-
-    fun shouldPrepareNextQueueIndex(
-        preparedNextIndex: Int?,
-        nextQueueIndex: Int,
-    ): Boolean =
-        selection.shouldPrepareNextQueueIndex(preparedNextIndex, nextQueueIndex)
-
     fun selectAdjacent(
         queue: PlaybackQueue,
         offset: Int,
@@ -209,22 +180,4 @@ class PlaybackQueueManager(
     ): PlaybackQueueSelectionUpdate =
         selection.selectAdjacent(queue, offset, repeatMode, wrapQueue)
 
-    fun planAdjacentAction(
-        currentTrack: Track?,
-        activeQueue: List<Track>,
-        offset: Int,
-        repeatMode: RepeatMode,
-        previousButtonBehavior: PreviousButtonBehavior,
-        positionSeconds: Double?,
-        restartThresholdSeconds: Double,
-    ): PlaybackAdjacentAction =
-        selection.planAdjacentAction(
-            currentTrack = currentTrack,
-            activeQueue = activeQueue,
-            offset = offset,
-            repeatMode = repeatMode,
-            previousButtonBehavior = previousButtonBehavior,
-            positionSeconds = positionSeconds,
-            restartThresholdSeconds = restartThresholdSeconds,
-        )
 }

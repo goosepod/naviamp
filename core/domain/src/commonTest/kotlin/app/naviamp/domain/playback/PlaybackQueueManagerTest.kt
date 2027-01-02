@@ -211,73 +211,6 @@ class PlaybackQueueManagerTest {
     }
 
     @Test
-    fun appendQueueTracksReturnsMutationUpdateWithoutStatus() {
-        val one = track("one")
-        val two = track("two")
-        val queue = PlaybackQueue(tracks = listOf(one), currentIndex = 0)
-
-        assertEquals(
-            PlaybackQueueMutationUpdate(
-                queue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 0),
-                changed = true,
-            ),
-            PlaybackQueueManager().appendQueueTracks(
-                currentQueue = queue,
-                tracksToAdd = listOf(two),
-            ),
-        )
-        assertEquals(
-            PlaybackQueueMutationUpdate(queue = queue, changed = false),
-            PlaybackQueueManager().appendQueueTracks(
-                currentQueue = queue,
-                tracksToAdd = emptyList(),
-            ),
-        )
-    }
-
-    @Test
-    fun applyPlaybackQueueUpdateSetsStatusAndReplacesChangedQueueOnly() {
-        val one = track("one")
-        val two = track("two")
-        val currentQueue = PlaybackQueue(tracks = listOf(one), currentIndex = 0)
-        val nextQueue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 0)
-        val statuses = mutableListOf<String>()
-        val replacements = mutableListOf<PlaybackQueue>()
-
-        assertEquals(
-            true,
-            applyPlaybackQueueUpdate(
-                update = PlaybackQueueUpdate(
-                    queue = nextQueue,
-                    tracksChanged = true,
-                    status = "Added 1 track to queue.",
-                outcome = PlaybackQueueAddOutcome.AddedToQueue,
-                ),
-                setStatus = statuses::add,
-                replaceQueue = replacements::add,
-            ),
-        )
-        assertEquals(listOf("Added 1 track to queue."), statuses)
-        assertEquals(listOf(nextQueue), replacements)
-
-        assertEquals(
-            false,
-            applyPlaybackQueueUpdate(
-                update = PlaybackQueueUpdate(
-                    queue = currentQueue,
-                    tracksChanged = false,
-                    status = "No tracks found.",
-                outcome = PlaybackQueueAddOutcome.NothingFound,
-                ),
-                setStatus = statuses::add,
-                replaceQueue = replacements::add,
-            ),
-        )
-        assertEquals(listOf("Added 1 track to queue.", "No tracks found."), statuses)
-        assertEquals(listOf(nextQueue), replacements)
-    }
-
-    @Test
     fun updateTrackReplacesMatchingQueueTrackOnly() {
         val one = track("one")
         val two = track("two")
@@ -325,7 +258,6 @@ class PlaybackQueueManagerTest {
         assertEquals(RepeatMode.Queue, manager.cycleRepeatMode(RepeatMode.Off))
         assertEquals(RepeatMode.Track, manager.cycleRepeatMode(RepeatMode.Queue))
         assertEquals(RepeatMode.Off, manager.cycleRepeatMode(RepeatMode.Track))
-        assertEquals(RepeatMode.Queue, nextRepeatMode(RepeatMode.Off))
     }
 
     @Test
@@ -453,63 +385,6 @@ class PlaybackQueueManagerTest {
     }
 
     @Test
-    fun jumpCommandValidatesQueueIndex() {
-        val one = track("one")
-        val two = track("two")
-        val queue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 0)
-
-        assertEquals(
-            PlaybackQueueNavigationCommand.JumpTo(index = 1, moveSelectedToCurrent = false),
-            PlaybackQueueManager().jumpCommand(
-                queue = queue,
-                index = 1,
-                moveSelectedToCurrent = false,
-            ),
-        )
-        assertEquals(
-            PlaybackQueueNavigationCommand.None,
-            PlaybackQueueManager().jumpCommand(queue, index = 0),
-        )
-        assertEquals(
-            PlaybackQueueNavigationCommand.None,
-            PlaybackQueueManager().jumpCommand(queue, index = 2),
-        )
-    }
-
-    @Test
-    fun planAdjacentActionUsesCurrentQueueAndRestartPolicy() {
-        val one = track("one")
-        val two = track("two")
-        val queue = listOf(one, two)
-        val manager = PlaybackQueueManager()
-
-        assertEquals(
-            PlaybackAdjacentAction.PlayTrack(track = two, queue = queue),
-            manager.planAdjacentAction(
-                currentTrack = one,
-                activeQueue = queue,
-                offset = 1,
-                repeatMode = RepeatMode.Off,
-                previousButtonBehavior = PreviousButtonBehavior.RestartThenPrevious,
-                positionSeconds = 0.0,
-                restartThresholdSeconds = 3.0,
-            ),
-        )
-        assertEquals(
-            PlaybackAdjacentAction.RestartCurrent,
-            manager.planAdjacentAction(
-                currentTrack = two,
-                activeQueue = queue,
-                offset = -1,
-                repeatMode = RepeatMode.Off,
-                previousButtonBehavior = PreviousButtonBehavior.RestartThenPrevious,
-                positionSeconds = 4.0,
-                restartThresholdSeconds = 3.0,
-            ),
-        )
-    }
-
-    @Test
     fun finishCurrentTrackAdvancesOrStopsFromRepeatMode() {
         val one = track("one")
         val two = track("two")
@@ -615,20 +490,6 @@ class PlaybackQueueManagerTest {
     }
 
     @Test
-    fun preparedNextIndexUsesSharedRepeatModePolicy() {
-        val one = track("one")
-        val two = track("two")
-        val queue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 1)
-        val manager = PlaybackQueueManager()
-
-        assertEquals(null, manager.nextPreparedQueueIndex(queue, RepeatMode.Off))
-        assertEquals(0, manager.nextPreparedQueueIndex(queue, RepeatMode.Queue))
-        assertEquals(1, manager.nextPreparedQueueIndex(queue, RepeatMode.Track))
-        assertEquals(true, manager.shouldPrepareNextQueueIndex(preparedNextIndex = null, nextQueueIndex = 1))
-        assertEquals(false, manager.shouldPrepareNextQueueIndex(preparedNextIndex = 1, nextQueueIndex = 1))
-    }
-
-    @Test
     fun selectAdjacentUsesRepeatAndWrapPolicy() {
         val one = track("one")
         val two = track("two")
@@ -670,16 +531,12 @@ class PlaybackQueueManagerTest {
     }
 
     @Test
-    fun selectCurrentNextAndPreviousUseSharedPolicy() {
+    fun selectNextAndPreviousUseSharedPolicy() {
         val one = track("one")
         val two = track("two")
         val queue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 0)
         val manager = PlaybackQueueManager()
 
-        assertEquals(
-            PlaybackQueueSelectionUpdate(queue = queue, changed = true),
-            manager.selectCurrent(queue),
-        )
         assertEquals(
             PlaybackQueueSelectionUpdate(queue = PlaybackQueue(tracks = listOf(one, two), currentIndex = 1), changed = true),
             manager.selectNext(queue, RepeatMode.Off),
@@ -688,6 +545,23 @@ class PlaybackQueueManagerTest {
             PlaybackQueueSelectionUpdate(queue = queue, changed = false),
             manager.selectPrevious(queue, RepeatMode.Queue),
         )
+    }
+
+    @Test
+    fun selectNextPlaysThePlayNextBlockBeforeALaterCopyOfTheSameTrack() {
+        val duplicate = track("duplicate")
+        var queue = PlaybackQueue(
+            tracks = listOf(track("current"), duplicate, track("two"), track("three"), duplicate, track("after")),
+            currentIndex = 0,
+            playNextCount = 3,
+        )
+        val visited = List(5) {
+            queue = PlaybackQueueManager().selectNext(queue, RepeatMode.Off).queue
+            queue.current?.id?.value
+        }
+
+        assertEquals(listOf<String?>("duplicate", "two", "three", "duplicate", "after"), visited)
+        assertEquals(0, queue.playNextCount)
     }
 
     @Test

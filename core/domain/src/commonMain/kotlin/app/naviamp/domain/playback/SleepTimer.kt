@@ -245,12 +245,6 @@ fun sleepTimerDisplay(timer: SleepTimerState, nowEpochMillis: Long): SleepTimerD
         SleepTimerTarget.QueueEnd -> SleepTimerDisplay.AfterQueue
     }
 
-fun shouldExpireSleepTimer(
-    timer: SleepTimerState?,
-    nowEpochMillis: Long,
-    snapshot: SleepTimerPlaybackSnapshot,
-): Boolean = timer?.isDuration == true && sleepTimerRemainingMillis(timer, nowEpochMillis) == 0L
-
 /**
  * Whether the current queue item is the last one an end-of-track, album or queue timer plays.
  * Ending at the queue boundary, rather than near the track's reported duration, stops at the
@@ -272,4 +266,3 @@ fun sleepTimerEndsAfterCurrentTrack(
         SleepTimerTarget.QueueEnd -> queue.currentIndex >= queue.tracks.lastIndex
     }
 }
-
